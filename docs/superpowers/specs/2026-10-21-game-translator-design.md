@@ -1,15 +1,19 @@
+
 # Game Translator: Visual Novel Translation & Patching Studio
-**Design Specification**  
-**Date:** 2026-10-21  
-**Status:** Approved for Implementation  
-**Path:** Architectural  
+
+**Design Specification**
+**Date:** 2026-10-21
+**Status:** Approved for Implementation
+**Path:** Architectural
 
 ---
 
 ## 1. Executive Summary
+
 **Game Translator** is a modular, agent-centric desktop web application designed specifically for translating, reviewing, quality-controlling (QC), and patching visual novels (VNs), with an initial focus on Japanese-to-English translation.
 
 The software addresses the unique challenges of visual novel localization:
+
 1. **Proprietary Archive & Script Formats**: Extraction, deobfuscation/decryption, and repacking of engine-specific packages.
 2. **Context-Aware Dialogue**: Preservation of character voices, speaker identification, and scene continuity via a sliding-window context mechanism.
 3. **Control Tag Safety**: Isolation and 1:1 preservation of engine control codes (voice cues, ruby text, font styles, newlines).
@@ -86,6 +90,7 @@ All project assets, lines, and metadata are stored in a local SQLite database pe
 ### 3.1 Entities
 
 #### Project
+
 - `id`: String (Primary Key, e.g. `v11` for Fate/stay night, derived from VNDB ID or slug).
 - `vndb_id`: Optional string (e.g. `v11`).
 - `title`: String.
@@ -99,6 +104,7 @@ All project assets, lines, and metadata are stored in a local SQLite database pe
 - `updated_at`: DateTime.
 
 #### ScriptFile
+
 - `id`: Integer (Primary Key).
 - `project_id`: String (Foreign Key -> Project.id).
 - `relative_path`: String (e.g. `scenario/first_day.ks`).
@@ -108,6 +114,7 @@ All project assets, lines, and metadata are stored in a local SQLite database pe
 - `status`: Enum (`extracted`, `drafting`, `reviewing`, `ready_to_patch`).
 
 #### DialogueLine (Core Unit of Work)
+
 - `id`: String (UUID, Primary Key).
 - `file_id`: Integer (Foreign Key -> ScriptFile.id).
 - `project_id`: String (Foreign Key -> Project.id).
@@ -123,6 +130,7 @@ All project assets, lines, and metadata are stored in a local SQLite database pe
 - `revision_history`: JSON list of revision snapshots `[{"timestamp": "...", "author": "agent:agy", "text": "..."}]`.
 
 #### GlossaryEntry
+
 - `id`: Integer (Primary Key).
 - `project_id`: String (Foreign Key -> Project.id).
 - `source_term`: String (e.g. `聖杯戦争`).
@@ -131,6 +139,7 @@ All project assets, lines, and metadata are stored in a local SQLite database pe
 - `notes`: Optional string (Usage guidelines).
 
 #### CharacterProfile
+
 - `id`: Integer (Primary Key).
 - `project_id`: String (Foreign Key -> Project.id).
 - `name_jp`: String.
@@ -140,6 +149,7 @@ All project assets, lines, and metadata are stored in a local SQLite database pe
 - `aliases`: JSON list of aliases or script speaker tags.
 
 #### PromptTemplate
+
 - `id`: Integer (Primary Key).
 - `project_id`: String (Foreign Key -> Project.id).
 - `stage`: Enum (`drafting`, `polishing`, `qc_autofix`).
@@ -153,6 +163,7 @@ All project assets, lines, and metadata are stored in a local SQLite database pe
 ## 4. Engine Adapter Subsystem
 
 ### 4.1 Interface Specification
+
 Every game engine integrates via `BaseEngineAdapter`:
 
 ```python
@@ -184,6 +195,7 @@ class BaseEngineAdapter(ABC):
 ```
 
 ### 4.2 Reference Adapter: Kirikiri / KAG (`KirikiriAdapter`)
+
 1. **Detection**: Looks for `*.xp3` files (e.g. `data.xp3`, `scenario.xp3`) and game executable (`*.exe` with TVP / Kirikiri signatures).
 2. **Extraction (`xp3_archive.py`)**:
    - Reads 11-byte XP3 header (`58 50 33 0D 0A 20 0A 1A 8B 67 01`).
@@ -206,7 +218,9 @@ class BaseEngineAdapter(ABC):
 ## 5. Multi-Stage Translation & Custom Prompt Subsystem
 
 ### 5.1 Composable Stage Execution
+
 Translation operates as a multi-stage pipeline where users configure the runner for each stage independently:
+
 - **Supported Providers**:
   - `api`: OpenAI-compatible endpoint (supports Ollama, LM Studio, vLLM, OpenAI, Anthropic, Google Gemini, Groq, DeepSeek).
   - `agy`: Antigravity CLI / autonomous agent runner executing in a sandboxed subagent process.
@@ -217,7 +231,9 @@ Translation operates as a multi-stage pipeline where users configure the runner 
   - `agy + api`: Agentic nuanced draft + deterministic fast API validation.
 
 ### 5.2 Contextual Sliding Window
+
 When processing line $i$, the prompt context includes:
+
 1. **Scene History**: The previous $N$ lines ($N=5$ default) with speaker and translation.
 2. **Current Target**: Line $i$ with speaker and original Japanese text.
 3. **Scene Preview**: The upcoming $M$ lines ($M=2$ default) for lookahead subject/pronoun clarity.
@@ -225,9 +241,11 @@ When processing line $i$, the prompt context includes:
 5. **Applicable Glossary Entries**: Terms found in the current line and surrounding context.
 
 ### 5.3 Prompt & Personality Studio
+
 Users have total control over prompts with live variable injection:
 
 #### Available Template Variables:
+
 - `{{source_lang}}`, `{{target_lang}}`
 - `{{speaker_name}}`, `{{character_profile}}`
 - `{{context_history}}`, `{{context_preview}}`
@@ -235,6 +253,7 @@ Users have total control over prompts with live variable injection:
 - `{{original_text}}`
 
 #### Default Drafting Prompt Example:
+
 ```
 You are an expert visual novel translator localizing Japanese games into English.
 Maintain character personality, cultural tone, and natural dialogue flow while strictly adhering to the project glossary.
@@ -260,15 +279,16 @@ Output ONLY the localized English translation. Do not remove or alter placeholde
 
 Automated rules execute whenever a translation is generated or modified:
 
-| Rule Name | Check Performed | Severity | Behavior |
-| :--- | :--- | :--- | :--- |
-| `TAG_PRESERVATION` | Compares placeholders/tags in translated line against original. | **Error** | Blocks line from patch build; highlights missing/corrupted tags. |
-| `RESIDUAL_JAPANESE` | Regex scan for untranslated Kanji (`[\u4e00-\u9faf]`), Hiragana (`[\u3040-\u309f]`), or Katakana (`[\u30a0-\u30ff]`). | **Warning** | Flags line for review; allows exception for intentional JP (e.g. untranslated SFX). |
-| `GLOSSARY_CONSISTENCY` | Ensures terms in `GlossaryEntry` present in source are correctly translated in target. | **Warning** | Highlights missing or inconsistent glossary usage. |
-| `LINE_LENGTH_OVERFLOW` | Checks line character count against engine text-box limit (default 80 characters without `[r]` break). | **Warning** | Suggests optimal line breaks. |
-| `EMPTY_TRANSLATION` | Ensures original non-empty text has a non-empty translation. | **Error** | Blocks patch build. |
+| Rule Name                | Check Performed                                                                                                             | Severity          | Behavior                                                                            |
+| :----------------------- | :-------------------------------------------------------------------------------------------------------------------------- | :---------------- | :---------------------------------------------------------------------------------- |
+| `TAG_PRESERVATION`     | Compares placeholders/tags in translated line against original.                                                             | **Error**   | Blocks line from patch build; highlights missing/corrupted tags.                    |
+| `RESIDUAL_JAPANESE`    | Regex scan for untranslated Kanji (`[\u4e00-\u9faf]`), Hiragana (`[\u3040-\u309f]`), or Katakana (`[\u30a0-\u30ff]`). | **Warning** | Flags line for review; allows exception for intentional JP (e.g. untranslated SFX). |
+| `GLOSSARY_CONSISTENCY` | Ensures terms in `GlossaryEntry` present in source are correctly translated in target.                                    | **Warning** | Highlights missing or inconsistent glossary usage.                                  |
+| `LINE_LENGTH_OVERFLOW` | Checks line character count against engine text-box limit (default 80 characters without `[r]` break).                    | **Warning** | Suggests optimal line breaks.                                                       |
+| `EMPTY_TRANSLATION`    | Ensures original non-empty text has a non-empty translation.                                                                | **Error**   | Blocks patch build.                                                                 |
 
 ### 6.1 Agent Auto-Fix
+
 Each flagged line provides a 1-click **"Auto-Fix with Agent"** action. The system sends the original line, failed translation, and exact QC violations to the configured QC runner, prompting a targeted fix that resolves the issue while keeping the translation natural.
 
 ---
@@ -278,6 +298,7 @@ Each flagged line provides a 1-click **"Auto-Fix with Agent"** action. The syste
 Built with React, Vite, Tailwind CSS, and Lucide Icons.
 
 ### 7.1 Key Views:
+
 1. **Project Dashboard**:
    - Quick VNDB search by title or ID (fetches game cover, developers, original title, characters).
    - Game directory picker and engine detection badge.
@@ -336,7 +357,8 @@ Built with React, Vite, Tailwind CSS, and Lucide Icons.
 ---
 
 ## 10. Spec Review Checklist
-- [x] **Placeholder Scan**: No "TBD", "TODO", or vague requirements.
-- [x] **Internal Consistency**: Data model, adapter interface, and UI specifications match.
-- [x] **Scope Check**: Focused on v1 MVP (Kirikiri engine reference, dual-stage API/agy runners, custom prompt studio, SQLite persistence, React web UI).
-- [x] **Ambiguity Check**: Formats, encoding, error handling, and pipeline combinations are explicitly defined.
+
+- [X] **Placeholder Scan**: No "TBD", "TODO", or vague requirements.
+- [X] **Internal Consistency**: Data model, adapter interface, and UI specifications match.
+- [X] **Scope Check**: Focused on v1 MVP (Kirikiri engine reference, dual-stage API/agy runners, custom prompt studio, SQLite persistence, React web UI).
+- [X] **Ambiguity Check**: Formats, encoding, error handling, and pipeline combinations are explicitly defined.
