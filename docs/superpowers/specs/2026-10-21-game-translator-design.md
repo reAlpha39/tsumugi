@@ -1,364 +1,626 @@
-
 # Game Translator: Visual Novel Translation & Patching Studio
 
 **Design Specification**
-**Date:** 2026-10-21
-**Status:** Approved for Implementation
-**Path:** Architectural
+**Date:** 2026-10-21 (revised after review, same day)
+**Status:** Draft, revised and awaiting owner approval
+**Platform:** Windows 10/11 only (v1)
 
 ---
 
-## 1. Executive Summary
+## 1. Intent
 
-**Game Translator** is a modular, agent-centric desktop web application designed specifically for translating, reviewing, quality-controlling (QC), and patching visual novels (VNs), with an initial focus on Japanese-to-English translation.
+A local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It covers the whole loop in one place: pull script text out of the game, draft it with LLMs or agents using character and glossary context, review and QC it, build a patch, and launch the game to see the text in-engine.
 
-The software addresses the unique challenges of visual novel localization:
+**Why (assumed, owner has not stated it; correct if wrong):** today this loop is stitched together from separate tools (extractor, spreadsheet, LLM chat, inserter, packer). Context such as who is speaking, what was said earlier and what terms mean gets lost between them, and LLM output silently breaks engine tags.
 
-1. **Proprietary Archive & Script Formats**: Extraction, deobfuscation/decryption, and repacking of engine-specific packages.
-2. **Context-Aware Dialogue**: Preservation of character voices, speaker identification, and scene continuity via a sliding-window context mechanism.
-3. **Control Tag Safety**: Isolation and 1:1 preservation of engine control codes (voice cues, ruby text, font styles, newlines).
-4. **Composable Translation Runners**: Mix-and-match combinations of API (cloud/local LLM) and autonomous agent (`agy`) execution for multi-stage drafting, reviewing, and QC.
-5. **Full Prompt Customizability**: User-editable system prompts, stage templates, dynamic variable interpolation, and live prompt testing.
-6. **VNDB Integration**: Native project initialization using Visual Novel Database (VNDB) IDs to auto-populate metadata, character rosters, and lore.
+**Target user (assumed):** a solo translator or small fan-translation group working on one game at a time, running everything on their own Windows machine.
+
+### 1.1 Goals
+
+1. Import a Kirikiri game's scripts so every translatable message lands in a database with its speaker and order intact.
+2. Draft translations in scene-sized chunks with context, glossary and character profiles. Use configurable runners (API or `agy`) across one or more stages.
+3. Review and edit in a fast grid, with QC that catches broken tags, leftover Japanese, glossary misses and textbox overflow.
+4. Build a patch that loads in the real game without touching original files, then launch the game.
+
+### 1.2 Non-goals (v1)
+
+- Engines other than Kirikiri. The adapter interface allows more later. VNTextPatch (arcusmaximus/VNTranslationTools, MIT) supports about 20 engines and is the likely route when that happens.
+- Decrypting or cracking encrypted XP3 archives. The user extracts those with GARbro or KrkrExtract and points the tool at the extracted folder.
+- Strings inside `.tjs` code (system menus, config UI).
+- Compiled Kirikiri Z scenarios (`.scn`, binary PSB, often compressed). v1 handles `.ks` only. A game whose scenarios exist only as `.scn` gets a clear "not supported in v1" message at import.
+- An installer or packaged build. v1 runs from source (2.3).
+- Image or texture translation.
+- Real-time hook-based translation (LunaTranslator covers that).
+- User accounts, per-user permissions or cloud sync. LAN access uses one shared access token (8).
+- Automatic font replacement and proportional-font wrapping.
+- macOS and Linux.
+
+### 1.3 Anti-goals (failure even if it technically works)
+
+- A patch that modifies or overwrites original game files, or shadows an official `patch*.xp3`.
+- A runner overwriting a line a human has reviewed or approved.
+- Translations lost when scripts are re-extracted.
+- A patch that loads but breaks the text: words split mid-word, text overflowing the textbox, voice cues lost.
+
+### 1.4 Success criteria
+
+- Untouched round trip: importing a game and exporting it with zero translations reproduces each `.ks` byte for byte, and the game runs. This holds because export changes encoding and speaker names only for translated lines (4.2).
+- A translated scene plays in-game with correct voice cues, word-wrapped English and no overflow.
+- A batch job interrupted mid-run resumes without losing or redoing completed chunks.
 
 ---
 
-## 2. System Architecture
+## 2. Architecture
 
-The application is structured into a Python FastAPI backend and a React (Vite + Tailwind CSS) frontend running locally.
+The backend is Python with FastAPI. The frontend is React with Vite, Tailwind CSS and Lucide icons. Everything runs on the user's Windows machine (the host). The backend is reachable from other devices on the local network, behind an access token (8). In production FastAPI serves the built frontend as static files; in development the Vite dev server proxies to the backend.
+
+### 2.1 Bundled external tools
+
+The tools below are pinned and shipped in `tools/`, and are always invoked as subprocesses with argument lists, never through a shell.
+
+| Tool | Source | Use |
+| :--- | :--- | :--- |
+| `Xp3Pack.exe` | arcusmaximus/KirikiriTools (MIT) | Build an unencrypted `.xp3` patch |
+| `KirikiriDescrambler.exe` | arcusmaximus/KirikiriTools (MIT) | Descramble scrambled or compressed `.ks` scripts |
+| `version.dll` (KirikiriUnencryptedArchive) | arcusmaximus/KirikiriTools (MIT) | Copied into an encrypted game's folder so it accepts the unencrypted patch |
+
+**Risk:** KirikiriTools has been archived (read-only) since June 2023, so no upstream fixes will come. It is MIT-licensed, so it can be forked if a fix is needed.
+
+Script parsing is our own Python code (4.2), so no external extractor is bundled. VNTextPatch is used only in M0 as a cross-check on the parser.
+
+### 2.2 Layout
 
 ```
 game-translator/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                     # REST routes & WebSocket handlers
-│   │   │   ├── projects.py          # Project creation, VNDB lookup, settings
-│   │   │   ├── extraction.py        # Archive unpack and script parse endpoints
-│   │   │   ├── translation.py       # Translation stage triggers & job status
-│   │   │   ├── dialogue.py          # Line query, virtualized paging, line updates
-│   │   │   ├── glossary.py          # Term and character CRUD
-│   │   │   ├── qc.py                # Validation triggers and rule settings
-│   │   │   └── patcher.py           # Patch generation and verification
-│   │   ├── core/                    # App config, database session, logging
-│   │   ├── db/                      # SQLite database models & migrations
-│   │   ├── engines/                 # Pluggable Game Engine Adapters
-│   │   │   ├── base.py              # BaseEngineAdapter abstract interface
-│   │   │   ├── kirikiri/            # Kirikiri KAG (.xp3, .ks) reference adapter
-│   │   │   │   ├── xp3_archive.py   # XP3 index unpacker & packer (zlib / filter)
-│   │   │   │   ├── ks_parser.py     # KAG script tag parser & serializer
-│   │   │   │   └── crypto.py        # XP3 decryption keys & XOR handlers
-│   │   │   └── registry.py          # Adapter factory & auto-detection
-│   │   ├── translation/             # Multi-stage translation engine
-│   │   │   ├── runner_base.py       # Abstract TranslationRunner
-│   │   │   ├── openai_runner.py     # OpenAI-compatible runner (Ollama, LM Studio, Cloud)
-│   │   │   ├── agy_runner.py        # Antigravity (agy) CLI / subagent runner
-│   │   │   ├── prompt_engine.py     # Template parser & variable injector
-│   │   │   └── pipeline.py          # Multi-stage orchestrator (Draft -> Polish -> QC)
-│   │   ├── qc/                      # Quality Control validation engine
-│   │   │   ├── rules.py             # Rule implementations (Tags, Length, Kanji, Glossary)
-│   │   │   └── validator.py         # Batch & single-line validation runner
-│   │   └── patcher/                 # Drop-in game patch builder
-│   │       └── builder.py           # Patch compiler & font/encoding injector
-│   ├── main.py                      # FastAPI app entrypoint
+│   │   ├── api/                 # REST routes + SSE job events
+│   │   │   ├── projects.py      # create, VNDB lookup, import, re-import
+│   │   │   ├── lines.py         # windowed query, edit, approve
+│   │   │   ├── glossary.py      # glossary + character CRUD
+│   │   │   ├── jobs.py          # start/pause/resume/cancel, SSE progress
+│   │   │   ├── prompts.py       # templates + playground dry run
+│   │   │   ├── patch.py         # export, build, install, uninstall, launch
+│   │   │   └── settings.py      # runners, tool paths, keyring-backed keys
+│   │   ├── core/                # config, security (host/origin/token), logging
+│   │   ├── db/                  # SQLAlchemy models
+│   │   ├── engines/
+│   │   │   ├── base.py          # EngineAdapter interface + adapter list
+│   │   │   └── kirikiri/
+│   │   │       ├── adapter.py
+│   │   │       ├── xp3_reader.py   # unencrypted XP3 read (index + zlib)
+│   │   │       ├── ks_parser.py    # .ks decode, message regions, splice
+│   │   │       └── tags.py         # inline tag table, mask/unmask
+│   │   ├── translation/
+│   │   │   ├── runners.py       # Runner interface, ApiRunner, AgyRunner
+│   │   │   ├── chunker.py       # chunks + context assembly + TM prefill
+│   │   │   ├── prompt.py        # template rendering
+│   │   │   └── pipeline.py      # job execution, retries, pause/resume
+│   │   ├── qc/rules.py
+│   │   ├── wrap.py              # word wrap shared by export and QC
+│   │   └── vndb.py
+│   ├── main.py
 │   └── requirements.txt
-├── frontend/                        # React (Vite, Tailwind CSS, Lucide Icons)
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── dialogue/            # Virtualized grid, line editor, diff viewer
-│   │   │   ├── inspector/           # Context window, character profile, QC issue list
-│   │   │   ├── glossary/            # Glossary manager & VNDB sync dialog
-│   │   │   ├── prompts/             # Prompt & Personality Studio editor
-│   │   │   └── layout/              # Navbar, sidebar, project header, hotkeys
-│   │   ├── pages/
-│   │   │   ├── ProjectDashboard.tsx # Project setup, engine detection, VNDB search
-│   │   │   ├── Workspace.tsx        # Main dual-pane translation & review workspace
-│   │   │   ├── Settings.tsx         # Provider configs (API keys, agy path, models)
-│   │   │   └── PatchExport.tsx      # Patch builder, readiness audit, test run
-│   │   ├── services/                # Axios API client & WebSocket streaming
-│   │   └── types/                   # TypeScript interfaces matching backend models
-│   ├── package.json
-│   └── vite.config.ts
-└── workspace/                       # Local projects storage (.db, unpacked, patches)
+├── frontend/
+│   └── src/{pages,components,services,types}
+├── tools/                       # pinned external tools (2.1)
+└── start.bat                    # see 2.3
+
+<workspace>/<project_slug>/      # workspace root: see 2.3
+├── project.db
+├── source/                      # extracted original scripts, read-only copy
+└── build/                       # spliced scripts, patch
 ```
+
+### 2.3 Running v1
+
+v1 runs from a source checkout, with no installer. `start.bat` does five things:
+
+1. installs Python and npm dependencies on first run;
+2. builds the frontend if it is out of date;
+3. starts the backend on `0.0.0.0:8765` (`bind_host` and port are configurable);
+4. prints the local and LAN URLs, each including the access token (8);
+5. opens the local URL in the browser.
+
+The workspace root defaults to `%LOCALAPPDATA%\GameTranslator\workspace`, and can be changed in settings. The code folder itself is never written to.
 
 ---
 
-## 3. Data Model & Storage
+## 3. Data Model
 
-All project assets, lines, and metadata are stored in a local SQLite database per workspace (`workspace/projects.db` or `<project_id>/project.db`), managed via SQLAlchemy.
+Each project has its own SQLite database at `<workspace>/<slug>/project.db`, accessed through SQLAlchemy. Global settings (runner configs, tool paths, Locale Emulator path) live in `%APPDATA%\GameTranslator\settings.json`. API keys are stored in Windows Credential Manager through `keyring`, and never in any database, settings file or log.
 
-### 3.1 Entities
+### Project
 
-#### Project
+- `id`: slug (primary key). It is not the VNDB id, so two projects for the same VN can coexist.
+- `title`, `developer`, `vndb_id` (nullable), `cover_path` (locally cached image).
+- `engine`: `kirikiri`.
+- `game_path`: absolute path to the game folder. `game_exe`: relative path of the executable to launch.
+- `source_lang` (`ja`), `target_lang` (`en`).
+- `chars_per_line`: integer, wrap width in half-width characters. `lines_per_box`: integer.
+- `parser_config`: JSON holding the per-game parser settings (4.2).
+- `needs_unencrypted_dll`: boolean, set at import when the archives are encrypted.
+- `installed_patch_name`, `installed_patch_sha256`: track which file in the game folder belongs to us.
+- `created_at`, `updated_at`.
 
-- `id`: String (Primary Key, e.g. `v11` for Fate/stay night, derived from VNDB ID or slug).
-- `vndb_id`: Optional string (e.g. `v11`).
-- `title`: String.
-- `developer`: Optional string.
-- `cover_image_url`: Optional string (cached locally).
-- `engine_type`: String (e.g. `kirikiri`).
-- `game_path`: String (Absolute path to game root directory).
-- `source_lang`: String (default `ja`).
-- `target_lang`: String (default `en`).
-- `created_at`: DateTime.
-- `updated_at`: DateTime.
+### ScriptFile
 
-#### ScriptFile
+- `id` (primary key), `relative_path` (unique), `source_sha256`.
+- There are no counters and no status column. Progress is computed with queries, so it cannot drift.
 
-- `id`: Integer (Primary Key).
-- `project_id`: String (Foreign Key -> Project.id).
-- `relative_path`: String (e.g. `scenario/first_day.ks`).
-- `total_lines`: Integer.
-- `translated_lines`: Integer.
-- `approved_lines`: Integer.
-- `status`: Enum (`extracted`, `drafting`, `reviewing`, `ready_to_patch`).
+### Line (the unit of work: one message region as the parser finds it)
 
-#### DialogueLine (Core Unit of Work)
+- `id`: integer primary key. `file_id` and `ordinal` together are unique, where `ordinal` is the message's index within its file.
+- `line_type`: `dialogue` (has a speaker), `narration`, or `choice` (choice text, 4.2).
+- `speaker_raw`: the speaker as written in the script, for example `セイバー` or `？？？`. `character_id`: foreign key resolved through `Character.aliases`, nullable.
+- `source_raw`: the message text after the speaker is split off, with its tags inline, exactly as in the file.
+- `source_hash`: SHA-1 of the whole raw region, speaker included. It doesn't depend on the tag table or the speaker settings, so changing either never orphans a line.
+- `translation`: the current translation in raw form, with tags inline as original tag text. It never contains reflow tags, because wrapping adds those on export. Nullable.
+- `status`: `untranslated`, `drafted`, `reviewed`, `approved` or `orphaned`.
+- `qc_status`: `clean`, `warning` or `error`. `qc_issues`: JSON list of `{rule, message, severity}`. `qc_ignored`: JSON list of rule names the user has dismissed for this line.
+- `updated_at`.
 
-- `id`: String (UUID, Primary Key).
-- `file_id`: Integer (Foreign Key -> ScriptFile.id).
-- `project_id`: String (Foreign Key -> Project.id).
-- `line_number`: Integer (Line position in original script).
-- `speaker_original`: Optional string (e.g. `セイバー`).
-- `speaker_translated`: Optional string (e.g. `Saber`).
-- `original_text`: String (Clean dialogue text without control tags).
-- `translated_text`: Optional string.
-- `control_tags`: JSON list (e.g. `["[voice storage=\"s01\"]", "[r]"]` with position markers).
-- `status`: Enum (`untranslated`, `agent_drafted`, `human_reviewed`, `approved`).
-- `qc_status`: Enum (`clean`, `warning`, `error`).
-- `qc_issues`: JSON list of issue objects `[{"rule": "TAG_MISMATCH", "message": "...", "severity": "error"}]`.
-- `revision_history`: JSON list of revision snapshots `[{"timestamp": "...", "author": "agent:agy", "text": "..."}]`.
+**Masking is a view, not stored data.** `tags.py` builds the masked form whenever it is needed: for prompts, for the grid editor, and for QC. In that form, keep-class tags become `[[T0]]`, `[[T1]]`…, reflow tags and Japanese line breaks are removed, and ruby is shown as `base《reading》`. Runner replies and grid edits are unmasked against the same source before they are saved. A placeholder that doesn't exist in the source stays as literal text, and `TAG_PRESERVATION` flags it. Because nothing masked is stored, changing the tag table needs no migration.
 
-#### GlossaryEntry
+**Lock invariant:** jobs never change `translation` on a `reviewed` or `approved` line unless the job was started with `overwrite_reviewed=true`. Single-line actions the user triggers directly (`Alt+R`, `Alt+Q`, the auto-fix button) work on any status and set it to `drafted`. The previous text stays in the line's revisions, so it can be restored.
 
-- `id`: Integer (Primary Key).
-- `project_id`: String (Foreign Key -> Project.id).
-- `source_term`: String (e.g. `聖杯戦争`).
-- `target_term`: String (e.g. `Holy Grail War`).
-- `category`: Enum (`character`, `location`, `item`, `concept`).
-- `notes`: Optional string (Usage guidelines).
+### Revision
 
-#### CharacterProfile
+- `id`, `line_id`, `stage` (`draft`, `polish`, `autofix`, `human` or `tm`), `author` (for example `api:<model>`, `agy`, `human`, `tm`), `job_id` (nullable), `text`, `created_at`.
+- Every change to `Line.translation` appends exactly one row. The diff viewer compares any two revisions.
 
-- `id`: Integer (Primary Key).
-- `project_id`: String (Foreign Key -> Project.id).
-- `name_jp`: String.
-- `name_en`: String.
-- `gender`: Optional string.
-- `personality_prompt`: Text (e.g. `Speaks formal, archaic warrior Japanese. Never uses modern slang. Calls herself 'I' (私).`).
-- `aliases`: JSON list of aliases or script speaker tags.
+### Character
 
-#### PromptTemplate
+This entity merges the old `CharacterProfile` with the glossary's character entries, so characters live in one place.
 
-- `id`: Integer (Primary Key).
-- `project_id`: String (Foreign Key -> Project.id).
-- `stage`: Enum (`drafting`, `polishing`, `qc_autofix`).
-- `name`: String.
-- `system_prompt`: Text.
-- `user_prompt_template`: Text.
-- `is_active`: Boolean.
+- `id`, `name_jp`, `name_en`, `aliases` (JSON: script speaker tags and nicknames), `gender`, `notes` (VNDB description), `personality_prompt` (speaking style; written by the user or an LLM, since VNDB doesn't supply it), `vndb_char_id`.
+- `user_edited_fields`: a JSON list of fields the user has changed, so VNDB re-syncs never overwrite them.
+
+### GlossaryEntry
+
+- `id`, `source_term` (unique), `target_term`, `category` (`location`, `item`, `concept` or `other`), `notes`.
+
+### PromptTemplate
+
+- `id`, `stage` (`draft`, `polish` or `autofix`), `name`, `system_prompt`, `user_prompt_template`, `is_active` (exactly one active template per stage). Defaults are seeded when a project is created.
+
+### Job
+
+- `id`, `stage`, `runner` (a snapshot of the runner config, without the key), `scope` (file ids and/or a line filter), `status` (`queued`, `running`, `paused`, `done`, `done_with_errors`, `failed` or `cancelled`), `chunks_done`, `chunks_total`, `log` (JSON list of errors), timestamps.
+- `options`: `include_drafted`, `include_warnings`, `overwrite_reviewed` (see 5.2).
+- Resume needs no per-chunk table. Every job skips lines that already have a revision with its `job_id`, so resuming never redoes completed work, whatever the stage or options.
 
 ---
 
 ## 4. Engine Adapter Subsystem
 
-### 4.1 Interface Specification
+### 4.1 Interface
 
-Every game engine integrates via `BaseEngineAdapter`:
+Engine adapters are pluggable because the owner asked for that. In v1 the adapter list holds only `KirikiriAdapter`, and detection tries each adapter in turn.
 
 ```python
-class BaseEngineAdapter(ABC):
-    @abstractmethod
-    def identify(self, game_path: Path) -> bool:
-        """Detect whether this adapter can handle the target directory."""
-        pass
-
-    @abstractmethod
-    def extract_archives(self, source_path: Path, output_dir: Path, crypto_key: Optional[str] = None) -> List[Path]:
-        """Extract scenario and text archives into output_dir."""
-        pass
-
-    @abstractmethod
-    def parse_script(self, script_path: Path) -> List[ExtractedLineData]:
-        """Parse script into dialogue, speaker, and decoupled engine control tags."""
-        pass
-
-    @abstractmethod
-    def serialize_script(self, original_script_path: Path, lines: List[DialogueLine], output_path: Path) -> None:
-        """Recombine translated text with control tags, encoding into original/patched script syntax."""
-        pass
-
-    @abstractmethod
-    def build_patch(self, project_path: Path, translated_scripts: List[Path], output_dir: Path) -> Path:
-        """Create game-ready patch package (e.g. patch.xp3) or mod directory."""
-        pass
+class EngineAdapter(ABC):
+    def identify(self, game_path: Path) -> bool: ...
+    def import_scripts(self, game_path: Path, extracted_dir: Path | None, workdir: Path) -> ImportResult: ...
+        # ImportResult: files -> [ExtractedMessage(ordinal, speaker_raw, text_raw, line_type)], needs_unencrypted_dll
+    def export_scripts(self, workdir: Path, messages: dict[str, list[ExportMessage]], out_dir: Path) -> list[Path]: ...
+    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path: ...
+    def install_patch(self, patch: Path, project: Project) -> str: ...  # returns installed file name
+    def uninstall_patch(self, project: Project) -> None: ...
 ```
 
-### 4.2 Reference Adapter: Kirikiri / KAG (`KirikiriAdapter`)
+### 4.2 KirikiriAdapter
 
-1. **Detection**: Looks for `*.xp3` files (e.g. `data.xp3`, `scenario.xp3`) and game executable (`*.exe` with TVP / Kirikiri signatures).
-2. **Extraction (`xp3_archive.py`)**:
-   - Reads 11-byte XP3 header (`58 50 33 0D 0A 20 0A 1A 8B 67 01`).
-   - Supports compressed File Table (`zlib`) and standard file entry indices.
-   - Filters out non-script files (images, audio, videos) during extraction to save disk space, extracting only `.ks`, `.tjs`, and text data.
-3. **Encryption & Deobfuscation (`crypto.py`)**:
-   - Supports XOR masking and standard Kirikiri filter keys (including Fate/stay night XP3 table de-obfuscation).
-   - Allows user-supplied XOR hex keys via project settings for protected titles.
-4. **Script Tokenizer (`ks_parser.py`)**:
-   - Parses KAG dialogue scripts:
-     - Detects speaker lines (e.g. `【セイバー】`, `*saber`).
-     - Extracts inline control tags: `[r]` (newline), `[p]` (page break), `[ruby text="..."]`, `[voice storage="..."]`, `[font ...]`, `@playbgm`.
-     - Tags are replaced in translation payloads with numbered placeholders `[[TAG_0]]`, `[[TAG_1]]` to prevent LLM destruction, and safely resolved during re-serialization.
-5. **Patch Generation (`builder.py`)**:
-   - Generates a standalone `patch.xp3` container placed in the game directory.
-   - Retains original text encoding compatibility (UTF-16 LE or CP932 with Shift-JIS surrogate handling).
+**Detection.** The game folder contains at least one `*.xp3` and an `.exe`.
+
+**Import.**
+
+1. **Check for encryption, always,** even when the user supplies an extracted folder. Read each `*.xp3` index with `xp3_reader.py`, which parses the header, the zlib-compressed index and the file segments. Then test-decode `.ks` entries:
+   - a `.ks` must start with a UTF-16 LE BOM or decode cleanly as CP932;
+   - a file starting with `FE FE` is scrambled rather than encrypted, so run KirikiriDescrambler on it and test the result.
+
+   If the scripts fail these checks, the game is encrypted, so set `needs_unencrypted_dll`. If the XP3 index itself can't be parsed, ask the user with a checkbox: "this game uses encrypted archives".
+2. **Get the scripts.**
+   - If the user supplied an extracted folder, copy its `.ks` files into `source/`.
+   - If not, and the game isn't encrypted, extract `.ks` files from the archives into `source/`, keeping their relative paths.
+   - If not, and the game is encrypted, stop and tell the user to extract it with GARbro or KrkrExtract, then choose the extracted folder.
+   - If the only scenario files are `.scn`, stop with "not supported in v1".
+3. **Parse** each file with `ks_parser.py` (below) into `Line` rows.
+4. **Write everything in one transaction.** If any step fails, the import fails and nothing is written. A parse error, such as an unclosed tag or quote, reports the file and line number.
+
+**Parser** (`ks_parser.py`, pure Python).
+
+*Decoding:*
+
+- A UTF-16 LE BOM means UTF-16; a UTF-8 BOM means UTF-8; anything else is strict CP932.
+- A decode failure counts as "not text", which feeds the encryption check in step 1.
+
+*KAG rules applied line by line:*
+
+| Line or construct | Treatment |
+| :--- | :--- |
+| `;` at line start | comment, skipped |
+| `*` at line start | label, and a message boundary |
+| `@` at line start | a command; one tag on its own line, the same as `[tag …]` |
+| `[[` | an escaped literal `[` |
+| `[` … `]` | a tag; quoted attribute values may contain `]` |
+| any other character | message text |
+
+*Message regions.* A message is the stretch of the file from its first text character up to, but not including, the next boundary. A region keeps every tag, command line and line break inside it, so the stored raw text is exact.
+
+*Per-game settings* (`parser_config`; the defaults are listed with each one):
+
+- `boundary_tags`: `["p", "cm", "er"]`. Games often add a custom page macro here.
+- `skip_blocks`: `[["iscript", "endscript"], ["macro", "endmacro"]]`. These are never parsed for text, and each one is a boundary.
+- `speaker_pattern`: `^【(.+?)】`, applied to the start of the message. Only capture group 1 is the name. On export only that group is replaced, so `【セイバー】` becomes `【Saber】`.
+- `speaker_tag`: an optional `tag.attr` (for example `name.text`) for games that set the name with a tag. The attribute value is the speaker.
+- `choice_pairs`: `[["link", "endlink"]]`. The text between each pair is its own `choice` line.
+- `text_attrs`: `[]`. A list of `tag.attr` (for example `select.text`) whose values are translatable. Each value becomes its own `choice` line.
+- `tag_classes`: the table below.
+
+Changing the boundaries, skip blocks, choice pairs or text attributes changes the regions, so the game must be re-imported. Changing the speaker settings or tag classes needs no re-import.
+
+**Inline tag classes** (`tags.py`, editable per project). These are the defaults, and M0 tunes them on the target game.
+
+| Class | Tags | Treatment |
+| :--- | :--- | :--- |
+| keep | `[voice …]`, `[wait …]`, `[playse …]`, `[font …]`, `[resetfont]`, any unknown tag, and `@` command lines inside a region | Replaced by `[[Tn]]`. Must appear exactly once in the translation and is restored on export. A `@` line is restored in its inline form `[tag …]`, because a placeholder can land mid-sentence. |
+| reflow | `[r]` and literal line breaks | Removed before translation. Wrapping recreates them on export. |
+| ruby | `[ruby text="X"]Y`, where Y is the next character | Shown as `Y《X》` so the translator sees the reading. Dropped on export. |
+| comment | `;` lines inside a region | Hidden from the translator. Dropped on export. |
+| boundary | `[l]`, `[p]` when they appear mid-message | Treated as keep. |
+
+**Re-import** (for a game update or a change to the region-shaping parser settings). Each new message is matched against the existing lines:
+
+1. Same file, same `ordinal` and same `source_hash`: the line is kept, and `speaker_raw`, `source_raw` and `line_type` are refreshed.
+2. Same file and same `source_hash`, but a different `ordinal`: the line moves to the new `ordinal` with its translation.
+3. No match: the message becomes a new line with status `untranslated`.
+
+Old lines left unmatched are marked `orphaned`. They are never deleted, and they stay visible under an "Orphaned" filter so their translations can be copied over. A summary reports how many lines were kept, moved, new and orphaned.
+
+**Export.**
+
+1. **Choose what each line exports.**
+   - Untranslated lines and lines with an `error` QC status export exactly as extracted: the original speaker and `source_raw`, untouched. The game then shows Japanese rather than broken text.
+   - Every other line exports its translation, wrapped with `wrap.py`. Its speaker becomes `Character.name_en` (falling back to `speaker_raw`), written back through the speaker setting.
+
+   `wrap.py` uses `textwrap` with all inline tags counted as zero width, at width `chars_per_line`, and joins the wrapped lines with `[r]`.
+2. **Splice:**
+   - Re-parse each file in `source/` with the current `parser_config`. For each translated line, find its region by `ordinal` and replace it with the speaker part followed by the translation.
+   - Choice lines replace only the attribute value, or only the text between the pair. Quoting is handled safely when a translation contains quote characters.
+   - Replacement runs from the end of the file backwards, so earlier offsets stay valid.
+   - Before splicing a file, check every region's hash against its `source_hash`. A mismatch means the settings changed since import, so export stops and asks for a re-import.
+3. **Encoding:** a file with at least one translated region is written to `build/scripts/` as UTF-16 LE with a BOM. Kirikiri reads that natively, and it can hold any English punctuation. Files with no translations are copied byte for byte, which is what makes the zero-translation round trip byte-identical.
+
+**Patch build and install.**
+
+1. Run `Xp3Pack` on `build/scripts/` to produce `build/patch.xp3`.
+2. Install by copying the patch into the game folder under the first unused name among `patch.xp3`, `patch2.xp3`, `patch3.xp3` and so on. Existing files are never overwritten, because official updates often use these names. Record the installed name and its SHA-256. A reinstall replaces only a file whose hash matches ours. Kirikiri should load higher-numbered patches last, so they override earlier ones; M0 verifies this.
+3. If `needs_unencrypted_dll` is set, also copy `version.dll`. If a `version.dll` that isn't ours is already present, stop and warn.
+4. Uninstall removes only our patch and our DLL.
+
+**Launch.** Start `game_exe` with the game folder as the working directory. If a Locale Emulator path is configured, run `LEProc.exe -run <exe>` instead, since many Japanese games need a Japanese locale on non-Japanese Windows.
 
 ---
 
-## 5. Multi-Stage Translation & Custom Prompt Subsystem
+## 5. Translation Pipeline
 
-### 5.1 Composable Stage Execution
+### 5.1 Runners
 
-Translation operates as a multi-stage pipeline where users configure the runner for each stage independently:
+A runner takes a chunk request and returns `{line_id: translation}`. Each stage picks its runner independently, so any combination of API and `agy` works with no special cases.
 
-- **Supported Providers**:
-  - `api`: OpenAI-compatible endpoint (supports Ollama, LM Studio, vLLM, OpenAI, Anthropic, Google Gemini, Groq, DeepSeek).
-  - `agy`: Antigravity CLI / autonomous agent runner executing in a sandboxed subagent process.
-- **Supported Pairings**:
-  - `api + api`: Fast draft + high-tier API polish.
-  - `api + agy`: Fast draft + autonomous agent deep QC and lore refinement.
-  - `agy + agy`: Full agentic drafting + agentic adversarial review.
-  - `agy + api`: Agentic nuanced draft + deterministic fast API validation.
+- **ApiRunner** calls an OpenAI-compatible chat completions endpoint, configured with `base_url`, `model`, and a key from keyring. That covers OpenAI, Ollama, LM Studio, vLLM, Groq and DeepSeek, plus Gemini and Anthropic through their OpenAI-compatible endpoints. It asks for JSON output (`response_format` where supported; otherwise it parses the first JSON object in the reply). It also has a per-runner `max_concurrency` (default 2) and `timeout`.
+- **AgyRunner** runs the Antigravity CLI as a subprocess once per chunk:
+  - it writes the chunk request to a JSON file in a temporary per-chunk folder, which is also the working directory, so the agent gets no access to the game folder;
+  - it tells the agent to write its answer to an output JSON file, then reads that file;
+  - the per-chunk timeout defaults to 10 minutes; on timeout the whole process tree is killed.
 
-### 5.2 Contextual Sliding Window
+  Running an agent per line is not supported, since it is impractical at 100k lines.
 
-When processing line $i$, the prompt context includes:
+### 5.2 Stages
 
-1. **Scene History**: The previous $N$ lines ($N=5$ default) with speaker and translation.
-2. **Current Target**: Line $i$ with speaker and original Japanese text.
-3. **Scene Preview**: The upcoming $M$ lines ($M=2$ default) for lookahead subject/pronoun clarity.
-4. **Active Character Profile**: Name, gender, relationship notes, and speaking style.
-5. **Applicable Glossary Entries**: Terms found in the current line and surrounding context.
+| Stage | Lines selected | Prompt receives | Result |
+| :--- | :--- | :--- | :--- |
+| `draft` | `untranslated`; also `drafted` with `include_drafted` (bulk re-draft after a glossary or prompt change) | source | translation set, status `drafted` |
+| `polish` (optional) | `drafted` | source and current draft | translation replaced, status stays `drafted` |
+| `autofix` | `qc_status = error`; also `warning` with `include_warnings` | source, translation and issues | translation replaced, QC re-run |
 
-### 5.3 Prompt & Personality Studio
+**Options that apply to every stage:**
 
-Users have total control over prompts with live variable injection:
+- `overwrite_reviewed` adds `reviewed` and `approved` lines to the selection.
+- Every job processes each line at most once, using the `job_id` rule (3). A line that still fails QC after one auto-fix stays flagged for a human, and is not retried by that job.
 
-#### Available Template Variables:
+Each job runs one stage over a scope. "Run pipeline" queues a `draft` job and then a `polish` job. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`.
 
-- `{{source_lang}}`, `{{target_lang}}`
-- `{{speaker_name}}`, `{{character_profile}}`
-- `{{context_history}}`, `{{context_preview}}`
-- `{{glossary_terms}}`
-- `{{original_text}}`
+### 5.3 Chunking and context
 
-#### Default Drafting Prompt Example:
+- **Chunk:** consecutive lines from one file. `chunk_size` defaults to 30.
+- **Context for each chunk:**
+  - history: the 10 lines before the chunk, with source and current translation;
+  - preview: the next 3 source lines;
+  - characters: profiles of the speakers who appear in the chunk or its history;
+  - glossary: entries whose `source_term` appears in the chunk's source.
+- **Order:** chunks within a file run one after another, so history always uses fresh translations. Different files run in parallel, up to `max_concurrency`.
+- **Translation memory:** before a chunk is sent, any line whose `source_raw` exactly matches an approved line's source (and is at least 6 characters long) is prefilled from it. It gets status `drafted` and a revision with stage `tm`, and is sent to the runner as context only. Short lines are excluded because their meaning depends on the scene. *(Exact match only. Add fuzzy matching if reuse turns out low.)*
+- **Response validation:** the reply must be a JSON object whose keys are exactly the chunk's line ids and whose values are non-empty strings. Missing ids are retried once as a smaller chunk. If they still fail, those lines stay `untranslated` and the job logs an error. Extra ids are ignored. Placeholder problems are caught by QC.
+- **Retries:** on HTTP 429, a 5xx error or a timeout, back off exponentially for up to 5 attempts, honouring `Retry-After`. A chunk that exhausts its retries is logged, and the job continues and ends as `done_with_errors`.
+- **Progress:** each chunk is committed in its own transaction, then an SSE event is emitted. Pause and cancel are checked between chunks.
+- **Single-line re-translate:** a chunk of one line with the same context rules, using the active runner of the `draft` stage.
+
+### 5.4 Prompts
+
+Templates use plain `{{name}}` substitution. Saving a template with an unknown variable is rejected.
+
+| Variable | Content |
+| :--- | :--- |
+| `{{source_lang}}`, `{{target_lang}}` | language names |
+| `{{characters}}` | formatted profiles: name, gender, notes, speaking style |
+| `{{glossary}}` | `source → target (notes)`, one per line |
+| `{{history}}`, `{{preview}}` | `speaker: source` / `→ translation` lines |
+| `{{lines}}` | JSON array of `{id, speaker, text}`, plus `draft` for polish and `issues` for autofix |
+
+Default draft template:
 
 ```
+[system]
 You are an expert visual novel translator localizing Japanese games into English.
-Maintain character personality, cultural tone, and natural dialogue flow while strictly adhering to the project glossary.
+Keep each character's voice, the scene's tone, and natural English dialogue flow.
+Follow the glossary exactly.
+Tokens like [[T0]] are engine codes: keep every one, unchanged, in a sensible position.
+Text in 《》 is a ruby reading hint; never output it.
 
-Character Profile:
-{{character_profile}}
+[user]
+Characters:
+{{characters}}
 
-Project Glossary:
-{{glossary_terms}}
+Glossary:
+{{glossary}}
 
-Context:
-{{context_history}}
+Previous lines (context only, do not translate):
+{{history}}
 
-Translate the following line spoken by [{{speaker_name}}]:
-"{{original_text}}"
+Translate these lines:
+{{lines}}
 
-Output ONLY the localized English translation. Do not remove or alter placeholder tags such as [[TAG_0]].
+Upcoming lines (context only, do not translate):
+{{preview}}
+
+Reply with only a JSON object mapping each line id to its English translation.
 ```
 
----
-
-## 6. Quality Control (QC) & Validation Engine
-
-Automated rules execute whenever a translation is generated or modified:
-
-| Rule Name                | Check Performed                                                                                                             | Severity          | Behavior                                                                            |
-| :----------------------- | :-------------------------------------------------------------------------------------------------------------------------- | :---------------- | :---------------------------------------------------------------------------------- |
-| `TAG_PRESERVATION`     | Compares placeholders/tags in translated line against original.                                                             | **Error**   | Blocks line from patch build; highlights missing/corrupted tags.                    |
-| `RESIDUAL_JAPANESE`    | Regex scan for untranslated Kanji (`[\u4e00-\u9faf]`), Hiragana (`[\u3040-\u309f]`), or Katakana (`[\u30a0-\u30ff]`). | **Warning** | Flags line for review; allows exception for intentional JP (e.g. untranslated SFX). |
-| `GLOSSARY_CONSISTENCY` | Ensures terms in `GlossaryEntry` present in source are correctly translated in target.                                    | **Warning** | Highlights missing or inconsistent glossary usage.                                  |
-| `LINE_LENGTH_OVERFLOW` | Checks line character count against engine text-box limit (default 80 characters without `[r]` break).                    | **Warning** | Suggests optimal line breaks.                                                       |
-| `EMPTY_TRANSLATION`    | Ensures original non-empty text has a non-empty translation.                                                                | **Error**   | Blocks patch build.                                                                 |
-
-### 6.1 Agent Auto-Fix
-
-Each flagged line provides a 1-click **"Auto-Fix with Agent"** action. The system sends the original line, failed translation, and exact QC violations to the configured QC runner, prompting a targeted fix that resolves the issue while keeping the translation natural.
+**Prompt Studio** lets the user edit templates per stage. They can pick any line, see the full rendered prompt for its chunk, and run it against any runner as a dry run that never writes to the line.
 
 ---
 
-## 7. Web User Interface
+## 6. Quality Control
 
-Built with React, Vite, Tailwind CSS, and Lucide Icons.
+Rules run whenever a translation changes, which is synchronous and cheap, and also as a batch over a scope. A rule the user has dismissed for a line (`qc_ignored`) is skipped for that line.
 
-### 7.1 Key Views:
+| Rule | Check | Severity |
+| :--- | :--- | :--- |
+| `TAG_PRESERVATION` | the keep-class tags in the translation (as a multiset) equal the source's, and there are no stray `[[Tn]]` placeholders | error |
+| `EMPTY_TRANSLATION` | the source is non-empty but the translation is empty | error |
+| `RESIDUAL_JAPANESE` | `[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]` appears in the translation | warning |
+| `GLOSSARY_CONSISTENCY` | the source contains a `source_term` and the translation lacks its `target_term` (case-insensitive) | warning |
+| `JP_PUNCTUATION` | `「」『』、。！？～` and other full-width forms in the translation; one-click fix to ASCII equivalents | warning |
+| `BOX_OVERFLOW` | the wrapped line count from `wrap.py` (the same function export uses) exceeds `lines_per_box` | warning |
 
-1. **Project Dashboard**:
-   - Quick VNDB search by title or ID (fetches game cover, developers, original title, characters).
-   - Game directory picker and engine detection badge.
-   - Global progress stats (% translated, % reviewed, % QC clean).
-2. **Translation Workspace (Dual-Pane Grid)**:
-   - Virtualized data table supporting 100,000+ lines with 60 FPS scrolling.
-   - Dual columns: Original Japanese vs Editable English translation.
-   - Filter bar: Filter by File, Speaker, Status (`untranslated`, `drafted`, `warning`, `error`), or Search keyword.
-   - Keyboard Shortcuts:
-     - `Ctrl + Enter`: Approve line and advance to next.
-     - `Ctrl + R`: Re-translate current line with active runner.
-     - `Ctrl + Up / Down`: Navigate lines.
-     - `Ctrl + Shift + F`: Trigger Auto-Fix on flagged line.
-3. **Side-by-Side Context & QC Inspector**:
-   - Displays sliding window dialogue context.
-   - Speaker card with portrait/icon, VNDB character info, and tone profile.
-   - Active QC issue panel with 1-click auto-fix button.
-4. **Prompt Studio & Playground**:
-   - Full-featured prompt editor for Drafting, Polish, and QC stages.
-   - Interactive tester: Select any script line to preview the interpolated prompt and test model output.
-5. **Patch Builder & Game Launcher**:
-   - Readiness checklist (e.g. "0 Tag Errors, 12 Warnings, 98% Translated").
-   - "Build Patch" button: Compiles and generates `patch.xp3`.
-   - "Launch Game" button: Executes game binary with patch overlay for instant in-game testing.
+Errors do not block the build. Lines with errors export as the original Japanese, and the readiness checklist shows how many there are. **Auto-fix** sends one line, or a scope as a job (5.2), through the `autofix` stage.
 
 ---
 
-## 8. Error Handling & Edge Cases
+## 7. User Interface
 
-1. **Custom Encryption / Corrupt Archives**:
-   - If XP3 extraction fails due to custom filters, UI prompts the user to provide an XOR key, select a known game preset, or designate an external CLI decryptor (e.g. GARbro).
-2. **API Rate Limiting & Network Drops**:
-   - Exponential backoff retry logic (up to 5 retries).
-   - All completed lines are committed immediately to SQLite; batch jobs can be paused and resumed seamlessly without losing progress.
-3. **Subprocess / `agy` Timeouts**:
-   - Agent runner processes run with configurable timeout limits and health heartbeats. Hanging runs are aborted safely and logged with error diagnostics.
-4. **Encoding & Font Handling**:
-   - Original Japanese VNs often rely on Shift-JIS (CP932) fonts that lack Western accented characters or fail on certain punctuation. The serializer replaces unsupported characters with standard ASCII equivalents or provides UTF-16 LE encoding options.
+Built with React, Vite, Tailwind CSS and Lucide icons.
+
+1. **Projects**
+   - List of projects.
+   - Create a project:
+     - search VNDB by title or `v<id>`, which prefills title, developer, cover and characters;
+     - paste the game folder path (validated by the backend);
+     - optionally give an extracted scripts folder.
+   - Shows an engine detection badge, an encryption warning, and import progress.
+2. **Workspace**
+   - A virtualized grid (TanStack Virtual) with columns #, speaker, source, translation (editable), status and QC. The server returns windows of 200 rows, and it has to scroll smoothly at 100k lines.
+   - Filters: file, speaker, status (including orphaned), QC state, and a text search over source and translation.
+   - Inspector panel: surrounding context, character card, QC issues with auto-fix, and revision history with a diff.
+   - Edits save when the field loses focus.
+   - Hotkeys work only while the grid has focus and avoid combinations the browser reserves:
+
+     | Key | Action |
+     | :--- | :--- |
+     | `Ctrl+Enter` | approve the line and move to the next |
+     | `Alt+↑` / `Alt+↓` | previous / next line |
+     | `Alt+R` | re-translate the line |
+     | `Alt+Q` | auto-fix the line |
+3. **Glossary & Characters**
+   - CRUD tables.
+   - VNDB character re-sync, which merges by `vndb_char_id` and never overwrites fields listed in `user_edited_fields`.
+4. **Prompt Studio** (5.4).
+5. **Jobs**
+   - Queue with live progress over SSE.
+   - Pause, resume and cancel.
+   - Error log.
+6. **Patch**
+   - Readiness counts: translated, approved, errors, warnings.
+   - Export & Build, Install, Uninstall, Launch.
+7. **Settings**
+   - Runners (name, type, base URL, model, key stored in keyring, concurrency, timeout).
+   - Tool paths and the Locale Emulator path.
+
+The session endpoint reports whether the client is the host. LAN clients see host-only buttons (8) disabled, with a "host only" tooltip.
+
+VNDB is accessed through the public Kana API (`https://api.vndb.org/kana`), which needs no authentication for reads. Character data provides `name_jp`, `name_en`, aliases, gender and notes.
 
 ---
 
-## 9. Testing Strategy
+## 8. Security
 
-1. **Unit Tests**:
-   - Engine parser test suite: Parse sample `.ks` scripts with complex tags (`[ruby]`, `[voice]`, `[r]`), verify tag decoupling and clean re-serialization.
-   - XP3 archive test suite: Compress and decompress test payloads, verify checksum integrity.
-   - QC rule validator test suite: Test tag mismatches, residual Japanese regex, length boundaries.
-   - Prompt engine test suite: Verify variable substitution and edge cases with missing speaker profiles.
-2. **Integration Tests**:
-   - End-to-end extraction -> translate -> QC -> patch build flow on a fixture Kirikiri project.
-   - Provider tests with mock API endpoints and simulated `agy` agent responses.
-3. **UI Verification**:
-   - Component rendering tests for the virtualized dialogue table.
-   - Hotkey response and state synchronization via WebSocket.
+The backend listens on the local network so other devices can use it. It can start processes and write into the game folder. A secret token gates all access, and the threat model is a trusted home or studio network.
+
+**Network**
+
+- **Bind:** `0.0.0.0:8765` by default, so the app is reachable on the LAN (owner's call). Setting `bind_host` to `127.0.0.1` makes it local-only. On first start, Windows Firewall asks whether to allow access: allow private networks only.
+- **Plain HTTP:** LAN traffic, including the token exchange, is unencrypted. That is accepted for v1 on a trusted network. On public Wi-Fi, switch `bind_host` to `127.0.0.1`. Add TLS later if needed.
+- **DNS rebinding:** accept a `Host` only if it is an IP literal, `localhost`, or the machine's own hostname. Reject any other name.
+- **CSRF:** state-changing requests must carry an `Origin` matching their `Host`. The `SameSite=Strict` cookie backs this up.
+
+**Access token**
+
+- A random 32-byte token is generated on first run and stored in the settings file. URLs carry it as `http://<ip>:8765/?token=…`.
+- The frontend exchanges it once for an `HttpOnly`, `SameSite=Strict` session cookie, then removes it from the address bar.
+- Every API and SSE request without a valid session gets `401`.
+- Settings has "Regenerate token", which ends every session.
+
+**Host-only actions**
+
+These are accepted only from a loopback client, meaning someone at the host machine. They are the actions that choose or run a program, or write into the game folder:
+
+- Launch.
+- Patch install and uninstall.
+- Creating a project, or changing `game_path` or `game_exe`.
+- Executable paths (`agy`, Locale Emulator, tool overrides).
+- `bind_host`.
+
+LAN clients can do everything else: import, translate, review, QC, glossary, prompts, jobs, export and build (build writes only into the workspace). This way a leaked token can't become "run any program on the host".
+
+**Other rules**
+
+- **Write-only secrets:** API keys can be set or cleared through the API, but never read back.
+- **File operations** are restricted to the workspace root plus the project's `game_path`. The game folder only ever receives our own patch file and `version.dll`.
+- Never use `shell=True` for subprocesses.
+- Keep keys in keyring, and redact `Authorization` headers and the access token from logs.
+- Treat VNDB and LLM responses as untrusted. Validate them against a schema and render them as text, never as HTML.
 
 ---
 
-## 10. Spec Review Checklist
+## 9. Error Handling
 
-- [X] **Placeholder Scan**: No "TBD", "TODO", or vague requirements.
-- [X] **Internal Consistency**: Data model, adapter interface, and UI specifications match.
-- [X] **Scope Check**: Focused on v1 MVP (Kirikiri engine reference, dual-stage API/agy runners, custom prompt studio, SQLite persistence, React web UI).
-- [X] **Ambiguity Check**: Formats, encoding, error handling, and pipeline combinations are explicitly defined.
+| Situation | Behaviour |
+| :--- | :--- |
+| Encrypted or garbled archive | Detected at import (4.2). Stop and explain the external extraction step. The DLL is handled automatically at install. |
+| Parse error | Show the file, line number and reason. The import transaction rolls back. |
+| Settings changed since import | Export stops before writing anything and asks for a re-import. |
+| Game update or parser change | Re-import with line matching (4.2) and a summary report. |
+| LLM rate limit or network error | Backoff and retry per chunk. The job continues past failed chunks and ends as `done_with_errors`. |
+| `agy` hangs | Kill the process tree on timeout. The chunk is logged as failed. |
+| Install conflict | A foreign `version.dll`, or a patch name that isn't ours: stop and leave game files untouched. |
+
+---
+
+## 10. Milestones
+
+**M0, spike (throwaway, on a real game the owner picks).** Answers these:
+
+- **Coverage:** run `ks_parser.py` and VNTextPatch (`extractlocal`, JSON mode) on the same scripts and diff the message sets. Every message VNTextPatch finds and we miss, or that we split differently, is a gap in `parser_config` or in the parser.
+- **Game settings:** which page macros, speaker form, choice tags and inline tags the game uses. These feed `parser_config` and the tag table.
+- **In-game checks:**
+  - a zero-translation export is byte-identical and the game runs;
+  - a test translation shows correct wrapping, voice and ruby behaviour;
+  - a UTF-16 rewrite of a CP932 script loads.
+- **Patching:** does the `Xp3Pack` patch load, does override order across `patchN.xp3` work, and does `version.dll` work on an encrypted title?
+
+The results update the parser defaults and tag table in 4.2.
+
+**Later milestones:**
+
+| Milestone | Scope |
+| :--- | :--- |
+| M1, vertical slice | Create a project (no VNDB), import, view and edit in the grid, draft with ApiRunner, then export, build, install and launch. |
+| M2 | QC rules and auto-fix, glossary, characters, translation memory, revisions and diff. |
+| M3 | VNDB import, Prompt Studio and playground, polish stage, Jobs view with pause and resume. |
+| M4 | AgyRunner. |
+
+---
+
+## 11. Testing
+
+1. **Round trip.** Fixture `.ks` files written by us, in both UTF-16 LE and CP932, covering speakers, ruby, voice, `[r]`, `[l]`, `[p]` and choices. Import them, export with zero translations, and require identical bytes. Then export with a translation on every line, re-import the result, and require every translation to come back in its own line. The parser is pure Python, so this runs on any OS. Only the patch build and install tests need Windows.
+2. **Unit tests:**
+   - `tags.py`: classify, mask and unmask round trip. A stray placeholder stays literal.
+   - `wrap.py`: width, placeholders counted as zero width, words longer than the width.
+   - Each QC rule: one pass case and one fail case.
+   - Chunker: boundaries; history uses the latest translations; TM prefill threshold.
+   - Runner response validation against a mock HTTP server: missing ids, extra ids, non-JSON reply, retry path.
+   - Re-import matching: changed, inserted and deleted lines. A changed `speaker_pattern` orphans nothing.
+   - `ks_parser.py`:
+     - Splice: replacing every region with its own raw text reproduces the file exactly.
+     - Rules: comments, labels, `@` lines, `[[`, `]` inside quotes, skip blocks, custom boundary tags, choice pairs, `text_attrs`.
+     - Speaker: regex and tag forms, replaced on export.
+     - Encoding: UTF-16, UTF-8 and CP932 input; CRLF preserved outside regions.
+     - Errors: an unclosed tag reports the file and line number.
+   - Job selection: `include_drafted`, `include_warnings` and `overwrite_reviewed`. A resumed job skips lines that carry its `job_id`.
+   - Encryption check: it runs, and sets the flag, even when the user supplies an extracted folder.
+   - Patch install in a temp folder: never overwrites an existing `patch*.xp3` or a foreign `version.dll`.
+   - Security:
+     - requests with a hostname `Host`, a mismatched `Origin`, or no session are rejected;
+     - the token exchange sets the cookie, and regenerating the token ends existing sessions;
+     - host-only endpoints return `403` to a non-loopback client;
+     - no endpoint ever returns an API key.
+3. **UI tests:**
+   - The grid renders windowed rows and the hotkeys fire.
+   - A Playwright smoke test: create a project from the fixture, draft with a mock runner, approve, build.
+
+---
+
+## 12. Left to the Builder
+
+- The `agy` CLI flags and the agent instructions wrapped around the chunk file.
+- How attribute values are quoted when a translation contains quote characters.
+- The editor for parser settings in the UI. A JSON editor is fine.
+- Tuning chunk size, history length and concurrency defaults.
+- Visual layout and styling.
+- How the database schema is created and upgraded: `create_all` is enough for v1, so Alembic can wait for the first schema change after a release.
+- The heuristic for detecting the game executable.
+
+---
+
+## 13. Decision Log
+
+**Owner's decisions:**
+
+- Windows only.
+- Kirikiri first.
+- API and `agy` runners, composable per stage.
+- Fully customizable prompts.
+- VNDB integration.
+- React, FastAPI and SQLite stack.
+- The server is reachable on the local network.
+- Our own Python `.ks` parser instead of VNTextPatch, which is kept only as an M0 cross-check.
+- "Go" on the review recommendations below.
+
+**Review recommendations the owner accepted:**
+
+- Message as the unit of work, with chunked LLM calls.
+- Tag classes.
+- Stable line identity and translation memory.
+- No in-house decryption in v1; reuse KirikiriTools for packing and for loading patches in encrypted games.
+- The local server hardening in section 8.
+- Data model fixes: slug id, one DB per project, revisions per stage, characters merged, `line_type`, no stored counters.
+- SSE instead of WebSocket.
+- Non-conflicting hotkeys.
+- Phased milestones.
+
+**Assistant's calls (check these):**
+
+- Xp3Pack and `version.dll` for patching.
+- A `textwrap`-based monospace wrap that inserts `[r]`.
+- Parser rules: `@` lines restored inline, comments dropped from translated regions, hash check before splicing.
+- Error lines export as the original Japanese rather than blocking the build.
+- `patchN.xp3` naming, never overwriting.
+- Keys in keyring.
+- Translation memory as exact match with a 6-character minimum.
+- Chunk 30, history 10, preview 3.
+- Game folder chosen by pasting a path.
+- `.tjs` strings out of scope.
+- `.scn` out of scope for v1.
+- Masked form derived on the fly, not stored, with identity hashed from the raw region.
+- Bulk re-draft through `include_drafted`.
+- Single-line user actions bypass the lock and set the line to `drafted`.
+- Auto-fix targets errors by default, one attempt per line per job.
+- The encryption check always runs.
+- v1 runs from source via `start.bat`, with the workspace in `%LOCALAPPDATA%`.
+- LAN access works with one shared token exchanged for a cookie, over plain HTTP on a trusted network.
+- Host-only actions: project setup, patch install, launch, executable paths.
+- Milestone order.
+- The why and target user in section 1, which are assumptions.
