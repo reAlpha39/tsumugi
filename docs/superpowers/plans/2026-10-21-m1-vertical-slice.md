@@ -77,7 +77,7 @@
     - reflow tags and line breaks become a single space;
     - each literal `[` becomes `[[`;
     - repeated spaces collapse to one, and the ends are trimmed.
-13. **M1 fields for later stages:** `Line.flags`, `Revision.note` and `JobLine` are created in M1 even though the review stage is M3. Resume already depends on `JobLine`, and human edits must already clear flags, so later plans need no schema migration.
+13. **M1 fields for later stages:** `Line.flags` and the full `AiResponse` table are created in M1 even though the review stage is M3. Resume and the draft note already depend on `AiResponse`, and human edits must already clear flags, so later plans need no schema migration.
 14. **Sessions** are kept in memory, so a server restart logs everyone out. The token URL printed by `start.bat` logs them back in.
 15. **Interrupted jobs:** when a project DB is opened, any job still `running` or `queued` is set to `failed` with the log entry `"server restarted"`. Re-running a draft job skips finished lines, because it only selects untranslated ones.
 16. **Origin check:** a missing `Origin` header is allowed, since non-browser clients carry no cookie. A present `Origin` whose `host:port` differs from `Host` gets `403`.
@@ -575,9 +575,9 @@ def test_bad_magic(tmp_path):
     - **ScriptFile**, as in the spec.
     - **Line**: as in the spec, with `UniqueConstraint(file_id, ordinal)`; `status` defaults to `"untranslated"`, `qc_status` to `"clean"`, and `qc_issues`/`qc_ignored` to `[]`.
     - **Line** also gets `flags` (JSON, default `[]`).
-    - **Revision** (including the nullable `note`) and **PromptTemplate**, as in the spec.
+    - **Revision** and **PromptTemplate**, as in the spec.
     - **Job**: as in the spec, with `options` and `log` stored as JSON.
-    - **JobLine**: `job_id` and `line_id` as the composite primary key.
+    - **AiResponse**: as in the spec, with an index on `(job_id, line_id)`.
     - Character and GlossaryEntry wait until M2.
   - `db/session.py`: `open_db(db_path: Path) -> sessionmaker[Session]`. It is cached per path, uses `check_same_thread=False`, runs the pragmas `journal_mode=WAL` and `foreign_keys=ON`, calls `create_all`, and applies Decision 15.
   - `projects.py`:
@@ -878,7 +878,8 @@ Add these fixtures to `conftest.py`:
   - `LineOut`, with these fields:
     - `id`, `file_id`, `file_path`, `ordinal`, `line_type`, `speaker_raw`;
     - `source` (masked view), `translation` (`mask_translation` view, or null);
-    - `status`, `qc_status`, `qc_issues`, `flags`.
+    - `status`, `qc_status`, `qc_issues`, `flags`;
+    - `note`: the note of the line's latest `AiResponse`, or null.
   - `GET /api/projects/{slug}/lines?offset=0&limit=200&file_id=&status=&qc=&q=` returns `{"total": int, "items": [LineOut]}`:
     - ordered by `ScriptFile.relative_path` then `ordinal`;
     - `limit` capped at 500;
@@ -956,7 +957,7 @@ Add the fixture `db_for(slug)` to `conftest.py`: a context manager that yields a
   - `chunker.py`:
     - `ContextLine(id: int, speaker: str | None, source: str, translation: str | None)`, where `source` and `translation` are masked views.
     - `ChunkContext(history: list[ContextLine], lines: list[ContextLine], preview: list[ContextLine])`.
-    - `select_lines(db, job: Job) -> list[Line]`: applies the spec 5.2 draft row plus `overwrite_reviewed`, excludes lines with a `JobLine` for this job, and filters by `job.scope.get("file_ids")`. M1 implements only the `draft` stage.
+    - `select_lines(db, job: Job) -> list[Line]`: applies the spec 5.2 draft row plus `overwrite_reviewed`, excludes lines with an `AiResponse` for this job, and filters by `job.scope.get("file_ids")`. M1 implements only the `draft` stage.
     - `make_chunks(lines: list[Line], size: int = 30) -> list[list[Line]]`: grouped by file and ordered by ordinal.
     - `build_context(db, chunk, config) -> ChunkContext`: history is the 10 lines before, preview the 3 after, both from the same file, excluding orphaned lines.
     - `format_context(lines: list[ContextLine], with_translation: bool) -> str`: one `speaker: source` line each (just `source` without a speaker), followed by `→ translation` on the next line when `with_translation` and a translation exists.
@@ -981,7 +982,7 @@ def test_selection_respects_lock_and_job_id(db, imported_lines, make_job):
     assert imported_lines[0] not in select_lines(db, job) and imported_lines[1] not in select_lines(db, job)
     job2 = make_job(stage="draft", options={"include_drafted": True, "overwrite_reviewed": True})
     assert {imported_lines[0], imported_lines[1]} <= set(select_lines(db, job2))
-    db.add(JobLine(job_id=job2.id, line_id=imported_lines[2].id)); db.flush()
+    db.add(AiResponse(job_id=job2.id, line_id=imported_lines[2].id, stage="draft", author="x", action="translated")); db.flush()
     assert imported_lines[2] not in select_lines(db, job2)
 
 def test_chunks_and_context(db, many_lines):  # 75 lines in one file
@@ -1016,10 +1017,12 @@ Add these fixtures to `conftest.py`:
 - Produces:
   - `ChunkRequest`, a frozen dataclass: `system: str`, `user: str`, `line_ids: tuple[int, ...]`.
   - `RunnerError(Exception)`.
-  - `Runner(Protocol)`, with attribute `author: str` and method `translate(self, req: ChunkRequest) -> dict[int, str]`.
-  - `parse_reply(content: str, line_ids) -> dict[int, str]`:
+  - `Reply`, a frozen dataclass: `text: str`, `note: str | None`.
+  - `Runner(Protocol)`, with attribute `author: str` and method `translate(self, req: ChunkRequest) -> dict[int, Reply]`.
+  - `parse_reply(content: str, line_ids) -> dict[int, Reply]`:
     - it strips ```` ``` ```` fences and decodes the first JSON object (`json.JSONDecoder().raw_decode` from the first `{`);
-    - keys are id strings converted with `int()`, and non-numeric keys are dropped; values must be non-empty strings;
+    - keys are id strings converted with `int()`, and non-numeric keys are dropped;
+    - a value is either a non-empty string (meaning text, no note) or an object `{"text": <non-empty str>, "note": <str, optional>}`; an empty or whitespace note becomes `None`;
     - ids outside `line_ids` are dropped;
     - with no JSON object at all it raises `RunnerError("reply is not JSON")`.
   - `ApiRunner(config: RunnerConfig, api_key: str | None, transport: httpx.BaseTransport | None = None, sleep=time.sleep)`:
@@ -1032,10 +1035,14 @@ Add these fixtures to `conftest.py`:
 
 ```python
 def test_parse_reply_tolerates_fences_and_prose():  # Review Focus 1
-    assert parse_reply('```json\n{"1": "A", "2": "B"}\n```', (1, 2)) == {1: "A", 2: "B"}
-    assert parse_reply('Sure! {"1": "A", "9": "x", "2": "", "id": "y"}', (1, 2)) == {1: "A"}
+    assert parse_reply('```json\n{"1": "A", "2": "B"}\n```', (1, 2)) == {1: Reply("A", None), 2: Reply("B", None)}
+    assert parse_reply('Sure! {"1": "A", "9": "x", "2": "", "id": "y"}', (1, 2)) == {1: Reply("A", None)}
     with pytest.raises(RunnerError):
         parse_reply("no json here", (1,))
+
+def test_parse_reply_object_form_with_note():
+    content = '{"1": {"text": "Ren-senpai!", "note": "Kept -senpai per style guide."}, "2": {"text": "Yes.", "note": " "}, "3": {"note": "no text"}}'
+    assert parse_reply(content, (1, 2, 3)) == {1: Reply("Ren-senpai!", "Kept -senpai per style guide."), 2: Reply("Yes.", None)}
 
 def test_translate_sends_json_mode_and_key():
     seen = {}
@@ -1043,7 +1050,7 @@ def test_translate_sends_json_mode_and_key():
         seen["body"] = json.loads(req.content); seen["auth"] = req.headers.get("authorization")
         return httpx.Response(200, json={"choices": [{"message": {"content": '{"7": "Hello"}'}}]})
     r = ApiRunner(RunnerConfig(name="x", base_url="http://llm/v1", model="m"), "sk-1", httpx.MockTransport(handler))
-    assert r.translate(ChunkRequest("s", "u", (7,))) == {7: "Hello"}
+    assert r.translate(ChunkRequest("s", "u", (7,))) == {7: Reply("Hello", None)}
     assert seen["body"]["response_format"] == {"type": "json_object"} and seen["auth"] == "Bearer sk-1"
     assert r.author == "api:m"
 
@@ -1054,7 +1061,7 @@ def test_retries_429_with_retry_after_then_succeeds():
         if len(calls) < 3: return httpx.Response(429, headers={"retry-after": "3"})
         return httpx.Response(200, json={"choices": [{"message": {"content": '{"1": "A"}'}}]})
     r = ApiRunner(RunnerConfig(name="x", base_url="http://l/v1", model="m"), None, httpx.MockTransport(handler), sleeps.append)
-    assert r.translate(ChunkRequest("s", "u", (1,))) == {1: "A"} and sleeps == [3, 3]
+    assert r.translate(ChunkRequest("s", "u", (1,))) == {1: Reply("A", None)} and sleeps == [3, 3]
 
 def test_gives_up_after_five_attempts():
     sleeps = []
@@ -1085,11 +1092,11 @@ def test_error_never_contains_key():
 - Test: `backend/tests/translation/test_pipeline.py`, `backend/tests/api/test_jobs_api.py`
 
 **Interfaces:**
-- Consumes (Tasks 11, 14, 15): `select_lines`, `make_chunks`, `build_context`, `render`, `lines_json`, `format_context`, `Runner`, `ChunkRequest`, `RunnerError`, `unmask`, `apply_qc`, `get_key`.
+- Consumes (Tasks 11, 14, 15): `select_lines`, `make_chunks`, `build_context`, `render`, `lines_json`, `format_context`, `Runner`, `Reply`, `ChunkRequest`, `RunnerError`, `unmask`, `apply_qc`, `get_key`.
 - Produces:
   - `pipeline.py`:
     - `build_request(db, project, chunk, config) -> ChunkRequest`: uses the active draft `PromptTemplate`. `style_guide` is `project.style_guide`; `characters` and `glossary` render as `""` in M1.
-    - `save_translation(db, line, view_text, *, stage, author, job_id, config) -> None`: `unmask`, append a Revision, set status `drafted`, run `apply_qc`, and add a `JobLine` when `job_id` is set.
+    - `save_translation(db, line, reply: Reply, *, stage, author, job_id, config) -> None`: `unmask` `reply.text`, append a Revision, set status `drafted`, run `apply_qc`, and add an `AiResponse(action="translated", note=reply.note, revision_id=<new revision>, job_id=job_id)`. Single-line re-translate passes `job_id=None` and still records the response and its note.
     - `run_job(ctx: ProjectContext, job_id: int, runner: Runner, *, chunk_size: int = 30, max_workers: int = 2) -> None`:
       1. set `running` and compute `chunks_total`;
       2. process files in a `ThreadPoolExecutor(max_workers)`, with each file's chunks in sequence, one session per worker;
@@ -1114,7 +1121,7 @@ class FakeRunner:
     def __init__(self, drop=()): self.drop, self.requests = set(drop), []
     def translate(self, req):
         self.requests.append(req)
-        return {i: f"EN{i}" for i in req.line_ids if i not in self.drop}
+        return {i: Reply(f"EN{i}", f"note {i}") for i in req.line_ids if i not in self.drop}
 
 def test_run_job_drafts_untranslated_and_skips_locked(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines  # 7 sample lines; line 0 approved with translation "X"
@@ -1126,6 +1133,9 @@ def test_run_job_drafts_untranslated_and_skips_locked(ctx_with_lines, make_job_c
         assert db.get(Line, lines[0].id).translation == "X"
         drafted = db.query(Line).filter_by(status="drafted").all()
         assert len(drafted) == 6 and all(db.query(Revision).filter_by(line_id=l.id, job_id=job_id).count() == 1 for l in drafted)
+        resp = db.query(AiResponse).filter_by(line_id=drafted[0].id, job_id=job_id).one()
+        assert resp.action == "translated" and resp.note == f"note {drafted[0].id}"
+        assert resp.revision_id == db.query(Revision).filter_by(line_id=drafted[0].id).one().id
 
 def test_missing_ids_retried_once_then_logged(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
@@ -1172,7 +1182,7 @@ def test_retranslate_bypasses_lock(client, project_slug, monkeypatch):
     line = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]
     client.patch(f"/api/projects/{project_slug}/lines/{line['id']}", json={"translation": "Mine"})
     out = client.post(f"/api/projects/{project_slug}/lines/{line['id']}/retranslate").json()
-    assert out["status"] == "drafted" and out["translation"] == f"EN{line['id']}"
+    assert out["status"] == "drafted" and out["translation"] == f"EN{line['id']}" and out["note"] == f"note {line['id']}"
 ```
 
 Add these fixtures to `conftest.py`:
@@ -1564,7 +1574,7 @@ test("LAN client sees no create form", () => {
     - it fetches 200-row pages on demand (`offset = page*200`) and caches them in a `Map`;
     - the cache resets when `filters` change.
   - `LineGrid`:
-    - a `@tanstack/react-virtual` list (estimated row height 64), with columns #, speaker, source (read-only, whitespace preserved), translation (`<textarea>`), a status badge and a QC icon whose tooltip lists the issues;
+    - a `@tanstack/react-virtual` list (estimated row height 64), with columns #, speaker, source (read-only, whitespace preserved), translation (`<textarea>`), a status badge, a QC icon whose tooltip lists the issues, and a speech icon (lucide `MessageSquareText`) when `note` is set, whose tooltip shows the AI's note;
     - saving happens when the textarea loses focus and its value changed (`editLine`, then `replace`).
   - Hotkeys on the grid container (`onKeyDown`), each calling `preventDefault`:
 
@@ -1681,7 +1691,7 @@ test("key field is write-only", async () => {
 **Interfaces:**
 - Consumes: the whole app.
 - Produces:
-  - `fake_openai.py`: a FastAPI app on `127.0.0.1:8799` whose `/v1/chat/completions` parses `{{lines}}` JSON out of the user message (the text after `Translate these lines:\n`) and replies `{"<id>": "EN <id>"}`.
+  - `fake_openai.py`: a FastAPI app on `127.0.0.1:8799` whose `/v1/chat/completions` parses `{{lines}}` JSON out of the user message (the text after `Translate these lines:\n`) and replies `{"<id>": {"text": "EN <id>", "note": "fake note <id>"}}`.
   - `make_fixture_game.py <dir>`: writes `game.exe` and a `data.xp3` with `SAMPLE_KS` in CP932, using `backend/tests/helpers/xp3.py`. Importing that is allowed here because this is test tooling.
   - `playwright.config.ts`:
     - `webServer` entries for the fake server and for `python backend/main.py --no-browser`, run with env `GT_CONFIG_DIR` and `GT_WORKSPACE` pointing at a temp folder;

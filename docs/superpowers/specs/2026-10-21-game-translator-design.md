@@ -169,7 +169,7 @@ Each project has its own SQLite database at `<workspace>/<slug>/project.db`, acc
 
 ### Revision
 
-- `id`, `line_id`, `stage` (`draft`, `review`, `fluency`, `autofix`, `human` or `tm`), `author` (for example `api:<model>`, `agy`, `human`, `tm`), `job_id` (nullable), `text`, `note` (nullable; the reviewer's reason for a rewrite), `created_at`.
+- `id`, `line_id`, `stage` (`draft`, `review`, `fluency`, `autofix`, `human` or `tm`), `author` (for example `api:<model>`, `agy`, `human`, `tm`), `job_id` (nullable), `text`, `created_at`. The AI's explanation for a change lives in `AiResponse`.
 - Every change to `Line.translation` appends exactly one row. The diff viewer compares any two revisions.
 
 ### Character
@@ -192,11 +192,19 @@ This entity merges the old `CharacterProfile` with the glossary's character entr
 
 - `id`, `stage`, `runner` (a snapshot of the runner config, without the key), `scope` (file ids and/or a line filter), `status` (`queued`, `running`, `paused`, `done`, `done_with_errors`, `failed` or `cancelled`), `chunks_done`, `chunks_total`, `log` (JSON list of errors), timestamps.
 - `options`: `include_drafted`, `include_warnings`, `overwrite_reviewed` (see 5.2).
-- Resume uses `JobLine` (below). Every job skips lines it has already processed, so resuming never redoes completed work, whatever the stage or options.
+- Resume uses `AiResponse` (below). Every job skips lines that already have an `AiResponse` with its `job_id`, so resuming never redoes completed work, whatever the stage or options.
 
-### JobLine
+### AiResponse
 
-- `job_id`, `line_id`: the composite primary key. One row is written in the same transaction as the line's result, for every line a job processes successfully. That includes review results that change nothing ("keep") or only flag, which write no revision. Lines that fail are not recorded, so a resume retries them.
+What the AI said about a line each time it handled it. This is where you see why a line was translated the way it was, why the reviewer kept or rewrote it, and why something was flagged.
+
+- `id`, `line_id`, `job_id` (null for single-line actions such as `Alt+R`), `stage`, `author`.
+- `action`: `translated`, `kept`, `rewrote`, `flagged` or `fixed`.
+- `note`: the AI's explanation, nullable. For a guard-converted flag, this is the guard's message.
+- `revision_id`: the revision this response produced, nullable.
+- `created_at`.
+
+One row is written, in the same transaction as the result, for every line a runner returns a valid result for. That includes review results that change nothing (`kept`) or only flag, which write no revision. Lines that fail get no row, so a resume retries them.
 
 ---
 
@@ -337,7 +345,7 @@ A runner takes a chunk request and returns `{line_id: translation}`. Each stage 
 **Review** checks accuracy against the source (meaning, tone, character voice, glossary and style guide) and fixes awkward English. For each line it does one of three things:
 
 - **keep:** nothing changes;
-- **rewrite:** writes a better translation, recorded as a revision with stage `review` and, optionally, a `note` saying why;
+- **rewrite:** writes a better translation, recorded as a revision with stage `review`, with the reason in its `AiResponse` note;
 - **flag:** leaves the text unchanged and adds a `flags` entry with a note, for doubts it can't settle alone (an ambiguous subject, a possible mistranslation, a wordplay choice).
 
 Flags don't block export.
@@ -355,7 +363,7 @@ Otherwise the rewrite is not applied, and becomes a flag. Its note names what wa
 **Options that apply to every stage:**
 
 - `overwrite_reviewed` adds `reviewed` and `approved` lines to the selection.
-- Every job processes each line at most once, using `JobLine` (3). A line that still fails QC after one auto-fix stays flagged for a human, and is not retried by that job.
+- Every job processes each line at most once, using `AiResponse` (3). A line that still fails QC after one auto-fix stays flagged for a human, and is not retried by that job.
 
 Each job runs one stage over a scope. "Run pipeline" queues `draft`, then `review`, then `fluency`, skipping any stage the project has no runner for. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`. Each extra stage is another LLM pass over the same lines, so it adds roughly one draft's worth of tokens.
 
@@ -389,7 +397,22 @@ Templates use plain `{{name}}` substitution. Saving a template with an unknown v
 
 For `fluency`, `{{lines}}` holds `{id, speaker, text}` where `text` is the current English translation. `{{history}}` and `{{preview}}` hold English translations only, with untranslated lines left out. Speakers use `name_en`.
 
-**Reply formats.** `draft` and `autofix` reply with `{"<id>": "<translation>"}`. `review` and `fluency` reply with `{"<id>": {"action": "keep"}}`, `{"<id>": {"action": "rewrite", "text": "…", "note": "…"}}` (the note is optional) or `{"<id>": {"action": "flag", "note": "…"}}`. An entry with an unknown action, a rewrite without text, or a flag without a note counts as missing, so it is retried once and then logged.
+**Reply formats.** Every stage can explain itself through a `note`, which is stored in `AiResponse`.
+
+| Stage | Reply per line |
+| :--- | :--- |
+| `draft`, `autofix` | `{"<id>": {"text": "…", "note": "…"}}`; a bare string `"<id>": "…"` is also accepted, as text with no note |
+| `review`, `fluency` | `{"action": "keep", "note": "…"}`, `{"action": "rewrite", "text": "…", "note": "…"}` or `{"action": "flag", "note": "…"}` |
+
+**When to write a note.** Prompts ask for a note in one short sentence when a choice isn't obvious, and an empty note when the line is straightforward. That keeps the token cost down. Notes are optional, except on `flag`, where the note is required. Non-obvious choices include:
+
+- a cultural term or honorific kept;
+- wordplay or a pun adapted;
+- an ambiguous subject resolved from context;
+- tone shifted to match a character;
+- a reviewer's reason for a rewrite, or for keeping a line it considered changing.
+
+**Invalid entries:** an unknown action, a rewrite without text, or a flag without a note counts as missing, so it is retried once and then logged.
 
 Default draft template:
 
@@ -420,7 +443,7 @@ Translate these lines:
 Upcoming lines (context only, do not translate):
 {{preview}}
 
-Reply with only a JSON object mapping each line id to its English translation.
+Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}.
 ```
 
 Default fluency template:
@@ -453,7 +476,7 @@ Lines to edit:
 Upcoming lines (context only):
 {{preview}}
 
-Reply with only a JSON object mapping each line id to {"action": "keep"}, {"action": "rewrite", "text": "...", "note": "..."} or {"action": "flag", "note": "..."}.
+Reply with only a JSON object mapping each line id to {"action": "keep", "note": "..."}, {"action": "rewrite", "text": "...", "note": "..."} or {"action": "flag", "note": "..."}. Explain every rewrite and flag in one short sentence; leave the note empty on a keep unless you considered changing the line.
 ```
 
 **Prompt Studio** lets the user edit templates per stage. They can pick any line, see the full rendered prompt for its chunk, and run it against any runner as a dry run that never writes to the line.
@@ -492,6 +515,8 @@ Built with React, Vite, Tailwind CSS and Lucide icons.
    - A virtualized grid (TanStack Virtual) with columns #, speaker, source, translation (editable), status and QC. The server returns windows of 200 rows, and it has to scroll smoothly at 100k lines.
    - Filters: file, speaker, status (including orphaned), QC state, flagged, and a text search over source and translation.
    - Flagged lines show a flag icon. Their notes appear in the inspector next to the QC issues.
+   - A line whose latest AI response has a note shows a small speech icon in the State column; hovering shows the note.
+   - The inspector's **History** tab is a timeline per line. Each entry shows the stage, the author, the time and the action (translated, kept, rewrote, flagged, fixed), the AI's note, and a diff against the previous text when the text changed. For example: "Review rewrote, 2 min ago. 'Ren is teasing here; "You ready?" fits his voice better than "Are you prepared?"'"
    - Inspector panel: surrounding context, character card, QC issues with auto-fix, and revision history with a diff.
    - Edits save when the field loses focus.
    - Hotkeys work only while the grid has focus and avoid combinations the browser reserves:
@@ -618,8 +643,9 @@ The results update the parser defaults and tag table in 4.2.
      - Speaker: regex and tag forms, replaced on export.
      - Encoding: UTF-16, UTF-8 and CP932 input; CRLF preserved outside regions.
      - Errors: an unclosed tag reports the file and line number.
-   - Job selection: `include_drafted`, `include_warnings` and `overwrite_reviewed`. A resumed job skips lines it recorded in `JobLine`, including review "keep" results, and retries lines that failed.
-   - Review replies: keep changes nothing; rewrite adds one revision with its note; flag adds one `flags` entry; invalid entries are retried once. A human edit or approval clears flags.
+   - Job selection: `include_drafted`, `include_warnings` and `overwrite_reviewed`. A resumed job skips lines that have an `AiResponse` for it, including review "keep" results, and retries lines that failed.
+   - Review replies: keep changes nothing but records an `AiResponse`; rewrite adds one revision plus an `AiResponse` that links to it, carrying the note; flag adds one `flags` entry plus an `AiResponse`; invalid entries are retried once. A human edit or approval clears flags.
+   - Draft replies: both the object form (text and note) and the bare string form are accepted. The note lands in `AiResponse`, linked to the revision.
    - Fluency:
      - the rendered prompt contains no Japanese characters from the source;
      - a rewrite that drops a placeholder, a glossary term (`onigiri`) or an honorific (`Shirou-kun` becomes `Shirou`) is turned into a flag carrying the proposed text;
@@ -664,6 +690,7 @@ The results update the parser defaults and tag table in 4.2.
 - Our own Python `.ks` parser instead of VNTextPatch, which is kept only as an M0 cross-check.
 - The reviewer can both rewrite and flag.
 - An English-only fluency stage that still preserves cultural elements.
+- Show the AI's reasoning: why it translated, kept, rewrote or flagged a line.
 - A project-wide style guide is injected into every stage.
 - "Go" on the review recommendations below.
 
@@ -701,7 +728,8 @@ The results update the parser defaults and tag table in 4.2.
 - LAN access works with one shared token exchanged for a cookie, over plain HTTP on a trusted network.
 - Host-only actions: project setup, patch install, launch, executable paths.
 - `polish` renamed to `review`. Review flags are stored apart from QC issues and cleared by human action.
-- Resume tracking moved to a `JobLine` table, because review keep and flag results write no revision.
+- An `AiResponse` table records every AI result per line (action and note). It serves both the "why" timeline and resume tracking, because review keep and flag results write no revision.
+- Notes are requested only for non-obvious choices, to limit token cost.
 - No orchestrator prompt: orchestration stays in code.
 - The fluency cultural guard: a code check on placeholders, glossary terms and a fixed honorific list, which turns a violating rewrite into a flag rather than discarding it.
 - Milestone order.
