@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the first end-to-end loop: create a Kirikiri project, import its `.ks` scripts, draft translations with an OpenAI-compatible API, review and approve them in a virtualized grid, then export, build, install and launch a patch. All of it sits behind LAN token auth.
+**Goal:** Build the first end-to-end agent-centric loop. Create a Kirikiri project and import its `.ks` scripts. "Run pipeline" drafts every line with an OpenAI-compatible API, checks it with QC, and auto-accepts the clean lines. The user handles only the Needs you queue, with a full grid for spot-checks. Then export, build, install and launch a patch. All of it sits behind LAN token auth.
 
 **Architecture:**
 - The backend is FastAPI with synchronous SQLAlchemy, using one SQLite file per project.
@@ -17,7 +17,7 @@
 **Spec:** `docs/superpowers/specs/2026-10-21-game-translator-design.md`
 
 **Scope:**
-- **In this plan (M1):** project creation without VNDB, import and re-import, the grid, the draft stage, two QC rules (`TAG_PRESERVATION`, `EMPTY_TRANSLATION`), export, build, install, uninstall, launch, settings and security.
+- **In this plan (M1):** project creation without VNDB, import and re-import, Run pipeline (the draft stage, then QC, then auto-acceptance), the Needs you view and the grid, two QC rules (`TAG_PRESERVATION`, `EMPTY_TRANSLATION`), export, build, install, uninstall, launch, settings and security.
 - **Later plans:**
   - M2: the remaining QC rules, auto-fix, glossary, characters, translation memory, the revision diff UI.
   - M3: VNDB, Prompt Studio, the review and English-only fluency stages (keep, rewrite or flag; fluency with the cultural guard) with flags in the UI, pause and resume, the Jobs view.
@@ -576,7 +576,7 @@ def test_bad_magic(tmp_path):
     - **Line**: as in the spec, with `UniqueConstraint(file_id, ordinal)`; `status` defaults to `"untranslated"`, `qc_status` to `"clean"`, and `qc_issues`/`qc_ignored` to `[]`.
     - **Line** also gets `flags` (JSON, default `[]`).
     - **Revision** and **PromptTemplate**, as in the spec.
-    - **Job**: as in the spec, with `options` and `log` stored as JSON.
+    - **Job**: as in the spec, with `options`, `log` and `summary` (default `{}`) stored as JSON.
     - **AiResponse**: as in the spec, with an index on `(job_id, line_id)`.
     - Character and GlossaryEntry wait until M2.
   - `db/session.py`: `open_db(db_path: Path) -> sessionmaker[Session]`. It is cached per path, uses `check_same_thread=False`, runs the pragmas `journal_mode=WAL` and `foreign_keys=ON`, calls `create_all`, and applies Decision 15.
@@ -832,7 +832,7 @@ def test_reflow_tags_not_checked():
   - `NeedsEncryptionAnswer` returns `409 {"detail":"needs_encryption_answer"}`.
   - `EncryptedArchive` returns `409 {"detail":"encrypted", "message": "...extract with GARbro or KrkrExtract and set the extracted folder"}`.
   - `ImportFailed` returns `422 {"detail":"parse_error","file","line","reason"}`.
-- `ProjectOut` holds every Project column except the installed-patch hash, plus `progress: {"total","translated","approved","errors","warnings"}`, computed by queries.
+- `ProjectOut` holds every Project column except the installed-patch hash, plus `progress: {"total","translated","accepted","approved","needs_you","errors","warnings"}`, computed by queries. `needs_you` uses `patching.needs_you_query` from Task 18; until that exists, count with the same rule as Task 13.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -880,7 +880,13 @@ Add these fixtures to `conftest.py`:
     - `source` (masked view), `translation` (`mask_translation` view, or null);
     - `status`, `qc_status`, `qc_issues`, `flags`;
     - `note`: the note of the line's latest `AiResponse`, or null.
-  - `GET /api/projects/{slug}/lines?offset=0&limit=200&file_id=&status=&qc=&q=` returns `{"total": int, "items": [LineOut]}`:
+  - `needs_you_filter(db) -> ColumnElement[bool]`, in `app/api/lines.py`, true for:
+    - `drafted` lines whose `qc_status != "clean"` or whose `flags` are non-empty;
+    - `orphaned` lines;
+    - lines whose id appears in `log[*].line_ids` of the most recent job with `options.pipeline = true`.
+
+    Task 18 reuses this rule.
+  - `GET /api/projects/{slug}/lines?offset=0&limit=200&file_id=&status=&qc=&q=&needs_you=` returns `{"total": int, "items": [LineOut]}`. `needs_you=true` applies `needs_you_filter`, and `status=accepted` is a valid filter:
     - ordered by `ScriptFile.relative_path` then `ordinal`;
     - `limit` capped at 500;
     - orphaned lines are excluded unless `status=orphaned`;
@@ -924,6 +930,18 @@ def test_edit_dropping_tag_flags_error(client, project_slug):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
     out = client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "Get back!"}).json()
     assert out["qc_status"] == "error"
+
+def test_needs_you_filter(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    with db_for(project_slug) as db:
+        a, b, c = (db.get(Line, items[i]["id"]) for i in (0, 1, 2))
+        a.status, a.translation, a.qc_status = "drafted", "x", "error"
+        b.status, b.translation, b.flags = "drafted", "y", [{"stage": "review", "author": "m", "note": "n", "created_at": "t"}]
+        c.status, c.translation = "accepted", "z"
+        db.commit()
+    got = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()
+    assert {i["id"] for i in got["items"]} == {items[0]["id"], items[1]["id"]}
+    assert client.get(f"/api/projects/{project_slug}/lines", params={"status": "accepted"}).json()["total"] == 1
 
 def test_approve_requires_translation(client, project_slug):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
@@ -1102,13 +1120,16 @@ def test_error_never_contains_key():
       2. process files in a `ThreadPoolExecutor(max_workers)`, with each file's chunks in sequence, one session per worker;
       3. check `job.status == "cancelled"` from the DB before each chunk;
       4. retry ids missing from a reply once, as a sub-chunk of only those lines;
-      5. when lines still fail, or on a `RunnerError`, append to `job.log` (`{"chunk_first_line": id, "error": str}`) and keep going;
+      5. when lines still fail, or on a `RunnerError`, append to `job.log` (`{"line_ids": [int], "error": str}`) and keep going;
       6. commit after each chunk and increment `chunks_done`;
       7. finish as `done`, `done_with_errors` or `cancelled`.
     - `runner_for(settings, project, stage) -> ApiRunner`: raises `LookupError("no runner set for draft stage")` when `project.stage_runners` has no valid runner name.
+    - `accept_clean(db, scope: dict) -> int`: sets `accepted` on every `drafted` line in scope with `qc_status == "clean"` and empty `flags`, and returns the count. It never touches any other status.
+    - `run_pipeline(ctx, job_id, runner) -> None`: `run_job`, then, unless the job was cancelled, `accept_clean` over the job's scope. The count goes into `job.summary = {"accepted": n}`. In M1 the pipeline is draft → QC (inside `save_translation`) → acceptance; M2 and M3 insert their stages before acceptance.
   - `api/jobs.py`:
+    - `POST /api/projects/{slug}/pipeline {scope:{file_ids?}, options:{include_drafted?, overwrite_reviewed?}}` creates a draft Job with `options.pipeline = true`, starts `run_pipeline` in a daemon thread, and returns `201 {"id"}`. A missing runner gets `409`.
     - `POST /api/projects/{slug}/jobs {stage:"draft", scope:{file_ids?}, options:{include_drafted?, overwrite_reviewed?}}` returns `201 {"id"}` and starts `run_job` in a daemon thread. Any stage other than `draft` gets `422`; a missing runner gets `409`.
-    - `GET /api/projects/{slug}/jobs/{id}` returns `JobOut`: `id`, `stage`, `status`, `chunks_done`, `chunks_total`, `log`.
+    - `GET /api/projects/{slug}/jobs/{id}` returns `JobOut`: `id`, `stage`, `status`, `chunks_done`, `chunks_total`, `log`, `summary`.
     - `POST .../jobs/{id}/cancel` sets `cancelled` if the job is queued or running.
     - `GET .../jobs/{id}/events` returns `text/event-stream`: a sync generator that polls the row every 1 s, emits `data: <JobOut json>\n\n` on each change, and stops after a terminal status.
   - `POST /api/projects/{slug}/lines/{id}/retranslate` runs a chunk of one line synchronously with the draft runner (lock bypass, `job_id=None`, `stage="draft"`), and returns `LineOut`.
@@ -1169,6 +1190,33 @@ def test_prompt_contains_masked_lines_and_style_guide(ctx_with_lines, make_job_c
     run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), runner)
     assert '"text": "夜の聖《せい》杯戦争が始まる。もう戻れない。"' in runner.requests[0].user
     assert "Keep honorifics (-san, -kun)." in runner.requests[0].user
+
+def test_pipeline_auto_accepts_clean_lines_only(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines  # line 0 (the voice-tag line) is approved "X"
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())  # FakeRunner drops [[T0]], so tag lines fail TAG_PRESERVATION
+    with ctx.Session() as db:
+        statuses = {l.id: l.status for l in db.query(Line)}
+        assert statuses[lines[0].id] == "approved"  # locked line untouched
+        tag_lines = [l for l in db.query(Line) if "[voice" in l.source_raw and l.id != lines[0].id]
+        assert all(statuses[l.id] == "drafted" for l in tag_lines)
+        clean = [l for l in db.query(Line) if l.status == "accepted"]
+        assert clean and all(l.qc_status == "clean" and not l.flags for l in clean)
+        assert db.get(Job, job_id).summary == {"accepted": len(clean)}
+
+def test_standalone_draft_job_accepts_nothing(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), FakeRunner())
+    with ctx.Session() as db:
+        assert db.query(Line).filter_by(status="accepted").count() == 0
+
+def test_failed_lines_reach_needs_you(client, project_slug, monkeypatch):
+    first_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][2]["id"]
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner(drop={first_id}))
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    list(client.get(f"/api/projects/{project_slug}/jobs/{jid}/events").iter_lines())
+    needs = {i["id"] for i in client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()["items"]}
+    assert first_id in needs
 
 def test_jobs_api(client, project_slug, monkeypatch):
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
@@ -1285,10 +1333,10 @@ Add these fixtures to `conftest.py`:
 - Produces:
   - `patching.py`:
     - `collect_exports(db, project) -> dict[str, list[ExportMessage]]`:
-      - it covers lines with status `drafted`, `reviewed` or `approved` and `qc_status != "error"`, excluding orphaned lines;
+      - it covers lines with status `drafted`, `accepted`, `reviewed` or `approved` and `qc_status != "error"`, excluding orphaned lines;
       - `body` is `wrap_for_export(translation, project.chars_per_line)`, except for `choice` lines, which are not wrapped;
       - `speaker` is `None` in M1 (Character arrives in M2).
-    - `readiness(db) -> dict`, with keys `total`, `translated`, `approved`, `errors`, `warnings`.
+    - `readiness(db) -> dict`, with keys `total`, `translated`, `accepted`, `approved`, `needs_you` (counted with `needs_you_filter` from Task 13), `errors`, `warnings`.
     - `build(ctx, settings) -> Path`: exports into `<dir>/build/patch/`, then runs `build_patch` into `<dir>/build/`.
     - `install(ctx, settings) -> InstallResult` and `uninstall(ctx, settings)`: these update the Project's `installed_*` fields.
     - `launch(ctx, settings) -> None`:
@@ -1464,7 +1512,7 @@ def test_access_log_redacts_token():
   - `api.ts`:
     - `class ApiError extends Error { status: number; body: unknown }`.
     - `request<T>(method, path, body?) -> Promise<T>`: sends JSON with `credentials: "same-origin"`, and throws `ApiError` on any non-2xx status.
-    - Typed wrappers: `listProjects`, `createProject`, `getProject`, `updateProject`, `importProject(slug, encrypted?)`, `getLines(slug, params)`, `editLine`, `approveLine`, `retranslateLine`, `startJob`, `cancelJob`, `jobEvents(slug, id, onEvent) -> () => void` (wraps `EventSource`), `getReadiness`, `buildPatch`, `installPatch`, `uninstallPatch`, `launchGame`, `getSettings`, `putRunners`, `putRunnerKey`, `deleteRunnerKey`, `putHostSettings`.
+    - Typed wrappers: `listProjects`, `createProject`, `getProject`, `updateProject`, `importProject(slug, encrypted?)`, `getLines(slug, params)` (params include `needs_you`), `editLine`, `approveLine`, `retranslateLine`, `runPipeline(slug, scope?)`, `startJob`, `cancelJob`, `jobEvents(slug, id, onEvent) -> () => void` (wraps `EventSource`), `getReadiness`, `buildPatch`, `installPatch`, `uninstallPatch`, `launchGame`, `getSettings`, `putRunners`, `putRunnerKey`, `deleteRunnerKey`, `putHostSettings`.
   - `session.ts`: `bootstrapSession(): Promise<{ok: true; isHost: boolean} | {ok: false}>`:
     1. if `location.search` has `token`, call `POST /api/session`, then `history.replaceState` to remove it;
     2. then call `GET /api/session`;
@@ -1584,8 +1632,15 @@ test("LAN client sees no create form", () => {
     | `Alt+ArrowDown` / `Alt+ArrowUp` | focus the next / previous row |
     | `Alt+R` | `retranslateLine`, then replace the row |
 
-  - `FilterBar`: file select, status select (`untranslated`, `drafted`, `reviewed`, `approved`, `orphaned`), a QC select, and a debounced (300 ms) search box.
-  - `JobBar`: a "Draft untranslated" button (`startJob(slug, {stage:"draft", scope:{}, options:{}})`) with a progress bar from `jobEvents` (`chunks_done/chunks_total`), a Cancel button, and the log errors listed when the job ends `done_with_errors`. A `409` shows "Choose a draft runner in Settings first."
+  - **View switch** at the top of the Workspace: "Needs you" (the default; `needs_you=true`) and "All lines".
+    - When Needs you is empty after loading: "Nothing needs you. {accepted} lines accepted." plus a text button "Show all lines".
+    - When the project has untranslated lines and no pipeline has run: "Run the pipeline to translate {n} lines."
+  - `FilterBar` (All lines only): file select, status select (`untranslated`, `drafted`, `accepted`, `reviewed`, `approved`, `orphaned`), a QC select, and a debounced (300 ms) search box.
+  - `JobBar`:
+    - the primary button "Run pipeline" calls `runPipeline(slug)`;
+    - a progress bar from `jobEvents` shows `chunks_done/chunks_total`, with a Cancel button;
+    - at the end it shows "{summary.accepted} lines accepted", lists the log errors on `done_with_errors`, and refreshes the Needs you view;
+    - a `409` shows "Choose a draft runner in Settings first."
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1611,6 +1666,14 @@ test("Ctrl+Enter saves, approves and moves focus", async () => {
   expect(edit).toHaveBeenCalledWith("s", 0, "Hello");
   expect(approve).toHaveBeenCalledWith("s", 0);
   expect(second).toHaveFocus();
+});
+
+test("workspace opens on Needs you and shows the empty state", async () => {
+  const get = vi.spyOn(api, "getLines").mockResolvedValue({ total: 0, items: [] });
+  vi.spyOn(api, "getProject").mockResolvedValue({ ...project(), progress: { total: 7, translated: 6, accepted: 6, approved: 0, needs_you: 0, errors: 0, warnings: 0 } });
+  render(<WorkspacePage slug="s" />);
+  expect(await screen.findByText("Nothing needs you. 6 lines accepted.")).toBeInTheDocument();
+  expect(get).toHaveBeenCalledWith("s", expect.objectContaining({ needs_you: true }));
 });
 
 test("Alt+R retranslates current row", async () => {
@@ -1640,7 +1703,7 @@ Put the test helpers in the test file. `line(i)` builds a `LineOut`. `renderGrid
 - Consumes (Task 21): the readiness, build, install, uninstall and launch calls, settings calls, `updateProject`, `IsHostContext`.
 - Produces:
   - **`PatchPage`:**
-    - a readiness checklist: "N translated / total · N approved · N errors (export as Japanese) · N warnings";
+    - a readiness checklist: "{accepted} accepted by the pipeline", "{approved} approved by you", "{needs_you} need you", "{errors} errors (export as Japanese)", "{warnings} warnings";
     - a Build button (any client), which shows the patch path, or the `stale` message "Settings changed since import: re-import first.", or the `424` tool message;
     - Install, Uninstall and Launch buttons, disabled for LAN clients with the title "host only".
   - **`RunnerEditor`:**
@@ -1657,7 +1720,7 @@ Put the test helpers in the test file. `line(i)` builds a `LineOut`. `renderGrid
 
 ```tsx
 test("LAN client cannot install or launch but can build", async () => {
-  vi.spyOn(api, "getReadiness").mockResolvedValue({ total: 7, translated: 3, approved: 1, errors: 1, warnings: 0 });
+  vi.spyOn(api, "getReadiness").mockResolvedValue({ total: 7, translated: 3, accepted: 2, approved: 1, needs_you: 1, errors: 1, warnings: 0 });
   render(<IsHostContext.Provider value={false}><PatchPage slug="s" /></IsHostContext.Provider>);
   expect(await screen.findByText(/1 errors \(export as Japanese\)/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /install/i })).toBeDisabled();
@@ -1700,7 +1763,7 @@ test("key field is write-only", async () => {
 - [ ] **Step 1: Write the smoke test**
 
 ```ts
-test("create, import, draft, approve, build", async ({ page }) => {
+test("create, import, run pipeline, clear needs-you, build", async ({ page }) => {
   await page.goto("http://127.0.0.1:8765/?token=e2e-token");
   await page.getByLabel(/title/i).fill("Smoke");
   await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!);
@@ -1711,12 +1774,15 @@ test("create, import, draft, approve, build", async ({ page }) => {
   await page.goto(page.url().replace(/\/p\/([^/]+).*/, "/settings"));
   await page.getByLabel(/draft runner/i).selectOption("fake");
   await page.goBack();
-  await page.getByRole("button", { name: /draft untranslated/i }).click();
-  await expect(page.getByText(/EN \d+/).first()).toBeVisible();
-  await page.getByRole("textbox").first().focus();
+  await page.getByRole("button", { name: /run pipeline/i }).click();
+  await expect(page.getByText(/6 lines accepted/)).toBeVisible();   // fake runner drops [[T0]], so the voice line needs you
+  const fix = page.getByRole("textbox").first();                      // Needs you shows only that line
+  await fix.fill("[[T0]]EN fixed");
   await page.keyboard.press("Control+Enter");
+  await expect(page.getByText(/Nothing needs you/)).toBeVisible();
   await page.getByRole("link", { name: /patch/i }).click();
-  await expect(page.getByText(/1 approved/)).toBeVisible();
+  await expect(page.getByText(/6 accepted by the pipeline/)).toBeVisible();
+  await expect(page.getByText(/1 approved by you/)).toBeVisible();
   if (process.platform === "win32") {
     await page.getByRole("button", { name: /build/i }).click();
     await expect(page.getByText(/patch\.xp3/)).toBeVisible();

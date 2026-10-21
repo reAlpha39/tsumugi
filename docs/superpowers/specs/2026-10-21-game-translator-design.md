@@ -9,7 +9,14 @@
 
 ## 1. Intent
 
-A local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It covers the whole loop in one place: pull script text out of the game, draft it with LLMs or agents using character and glossary context, review and QC it, build a patch, and launch the game to see the text in-engine.
+A local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It covers the whole loop in one place: pull script text out of the game, translate, review and QC it, build a patch, and launch the game to see the text in-engine.
+
+**Agent-centric (owner's direction).** Agents do the work and the user handles exceptions. The user rarely touches individual lines.
+
+- **Setup:** an agent proposes the glossary, the characters' speaking styles and the style guide. The user approves them once.
+- **The pipeline:** "Run pipeline" drafts, reviews, smooths, checks and fixes every line without stopping. A line that comes through clean is **accepted** automatically and ships in the patch, with no human approval.
+- **Hard lines:** a line the agents can't settle is escalated to an agent with wider context. Only what that agent can't resolve lands in the user's **Needs you** queue, each line with the agent's note saying why.
+- **The user's job:** approve the setup once, clear Needs you, spot-check a sample of accepted lines, and play-test in the game. The per-line grid, Re-translate and Approve remain for when the user wants them, but they are not the main path.
 
 **Why (assumed, owner has not stated it; correct if wrong):** today this loop is stitched together from separate tools (extractor, spreadsheet, LLM chat, inserter, packer). Context such as who is speaking, what was said earlier and what terms mean gets lost between them, and LLM output silently breaks engine tags.
 
@@ -18,9 +25,10 @@ A local tool that translates Japanese visual novels into English and ships the r
 ### 1.1 Goals
 
 1. Import a Kirikiri game's scripts so every translatable message lands in a database with its speaker and order intact.
-2. Draft translations in scene-sized chunks with context, glossary and character profiles. Use configurable runners (API or `agy`) across one or more stages.
-3. Review and edit in a fast grid, with QC that catches broken tags, leftover Japanese, glossary misses and textbox overflow.
-4. Build a patch that loads in the real game without touching original files, then launch the game.
+2. Let an agent propose the project setup (glossary, character voices, style guide) for one-time approval.
+3. Run the whole pipeline unattended: draft, review, fluency, QC with auto-fix, escalation of hard lines, and auto-acceptance of clean lines. It uses configurable runners (API or `agy`) for each stage.
+4. Bring only exceptions to the user, each with the agent's explanation. Keep a fast grid for spot-checks and manual edits.
+5. Build a patch that loads in the real game without touching original files, then launch the game.
 
 ### 1.2 Non-goals (v1)
 
@@ -41,12 +49,15 @@ A local tool that translates Japanese visual novels into English and ships the r
 - A runner overwriting a line a human has reviewed or approved.
 - Translations lost when scripts are re-extracted.
 - A patch that loads but breaks the text: words split mid-word, text overflowing the textbox, voice cues lost.
+- A tool that still makes the user babysit it: stopping between stages, asking for per-line confirmation, or burying the few real problems among thousands of fine lines.
+- Auto-accepted lines that can't be audited: every accepted line must have its full agent history and must be reachable through spot-check sampling.
 
 ### 1.4 Success criteria
 
 - Untouched round trip: importing a game and exporting it with zero translations reproduces each `.ks` byte for byte, and the game runs. This holds because export changes encoding and speaker names only for translated lines (4.2).
 - A translated scene plays in-game with correct voice cues, word-wrapped English and no overflow.
 - A batch job interrupted mid-run resumes without losing or redoing completed chunks.
+- After one "Run pipeline" over a file, every line is either accepted or in Needs you with a note explaining why. Nothing is left in an unexplained in-between state.
 
 ---
 
@@ -158,14 +169,23 @@ Each project has its own SQLite database at `<workspace>/<slug>/project.db`, acc
 - `source_raw`: the message text after the speaker is split off, with its tags inline, exactly as in the file.
 - `source_hash`: SHA-1 of the whole raw region, speaker included. It doesn't depend on the tag table or the speaker settings, so changing either never orphans a line.
 - `translation`: the current translation in raw form, with tags inline as original tag text. It never contains reflow tags, because wrapping adds those on export. Nullable.
-- `status`: `untranslated`, `drafted`, `reviewed`, `approved` or `orphaned`.
+- `status`, one of:
+
+  | Status | Meaning |
+  | :--- | :--- |
+  | `untranslated` | no translation yet |
+  | `drafted` | agents have worked on it, and the pipeline hasn't finished or the line has open issues |
+  | `accepted` | the pipeline finished it cleanly; it ships, and agents may still redo it |
+  | `reviewed` | a human edited it; locked |
+  | `approved` | a human signed it off; locked |
+  | `orphaned` | its source line disappeared on re-import |
 - `qc_status`: `clean`, `warning` or `error`. `qc_issues`: JSON list of `{rule, message, severity}`. `qc_ignored`: JSON list of rule names the user has dismissed for this line.
 - `flags`: JSON list of `{stage, author, note, created_at}`, left by the review stage for a human to look at (5.2). Flags are kept apart from `qc_issues`, which QC recomputes on every change. A human edit or approval clears them.
 - `updated_at`.
 
 **Masking is a view, not stored data.** `tags.py` builds the masked form whenever it is needed: for prompts, for the grid editor, and for QC. In that form, keep-class tags become `[[T0]]`, `[[T1]]`…, reflow tags and Japanese line breaks are removed, and ruby is shown as `base《reading》`. Runner replies and grid edits are unmasked against the same source before they are saved. A placeholder that doesn't exist in the source stays as literal text, and `TAG_PRESERVATION` flags it. Because nothing masked is stored, changing the tag table needs no migration.
 
-**Lock invariant:** jobs never change `translation` on a `reviewed` or `approved` line unless the job was started with `overwrite_reviewed=true`. Single-line actions the user triggers directly (`Alt+R`, `Alt+Q`, the auto-fix button) work on any status and set it to `drafted`. The previous text stays in the line's revisions, so it can be restored.
+**Lock invariant:** jobs never change `translation` on a `reviewed` or `approved` line unless the job was started with `overwrite_reviewed=true`. `accepted` lines are agent-owned, not locked: a re-run with `include_drafted` (which covers `drafted` and `accepted`) may redo them, for example after a style guide change. Single-line actions the user triggers directly (`Alt+R`, `Alt+Q`, the auto-fix button) work on any status and set it to `drafted`. The previous text stays in the line's revisions, so it can be restored.
 
 ### Revision
 
@@ -185,7 +205,7 @@ This entity merges the old `CharacterProfile` with the glossary's character entr
 
 ### PromptTemplate
 
-- `id`, `stage` (`draft`, `review`, `fluency` or `autofix`), `name`, `system_prompt`, `user_prompt_template`, `is_active` (exactly one active template per stage). Defaults are seeded when a project is created. Several templates can be saved per stage, for example one tuned for a small local model and one for a cloud model.
+- `id`, `stage` (`prepare`, `draft`, `review`, `fluency`, `autofix` or `escalate`), `name`, `system_prompt`, `user_prompt_template`, `is_active` (exactly one active template per stage). Defaults are seeded when a project is created. Several templates can be saved per stage, for example one tuned for a small local model and one for a cloud model.
 - There is one template per LLM stage, and no orchestrator prompt: the order of work (selection, chunking, retries, resume, the lock) is plain code in `pipeline.py`.
 
 ### Job
@@ -340,7 +360,8 @@ A runner takes a chunk request and returns `{line_id: translation}`. Each stage 
 | `draft` | `untranslated`; also `drafted` with `include_drafted` (bulk re-draft after a glossary or prompt change) | source | translation set, status `drafted` |
 | `review` (optional) | `drafted` | source, current draft and `{{style_guide}}` | per line: keep, rewrite (with an optional note) or flag (with a note); status stays `drafted` |
 | `fluency` (optional) | `drafted` | English only: the current translation plus English context, with no Japanese | same as review, plus the cultural guard below |
-| `autofix` | `qc_status = error`; also `warning` with `include_warnings` | source, translation and issues | translation replaced, QC re-run |
+| `autofix` | `qc_status = error`; also `warning` with `include_warnings` (always on inside a pipeline run) | source, translation and issues | translation replaced, QC re-run |
+| `escalate` (optional) | `drafted` lines that still have flags or QC issues after the stages above | source, translation, flags and issues, and wide context (150 lines before, 50 after). An `agy` runner also gets the project's scripts as read-only text files it can search. | same as review; here **keep** means "this is fine as is" and clears the flags, with a note saying why |
 
 **Review** checks accuracy against the source (meaning, tone, character voice, glossary and style guide) and fixes awkward English. For each line it does one of three things:
 
@@ -352,7 +373,7 @@ Flags don't block export.
 
 **Fluency** is a read by a native English editor who sees no Japanese. Reading without the source catches stiff, literal phrasing ("translationese") that a bilingual reviewer tends to miss. It fixes flow, grammar and rhythm, and keeps each character's voice.
 
-Fluent must not mean Westernized. Honorifics, Japanese terms, food, places, customs and references stay exactly as the draft has them, unless the style guide says otherwise. The prompt says so (5.4). Because a reader without the source can't always tell what is cultural, code backs the prompt up with a **cultural guard**. A fluency rewrite is applied only if it keeps all of these from the draft:
+Fluent must not mean Westernized. Honorifics, Japanese terms, food, places, customs and references stay exactly as the draft has them, unless the style guide says otherwise. The prompt says so (5.5). Because a reader without the source can't always tell what is cultural, code backs the prompt up with a **cultural guard**. A fluency rewrite is applied only if it keeps all of these from the draft:
 
 1. every `[[Tn]]` placeholder;
 2. every glossary `target_term` present in the draft (case-insensitive);
@@ -365,9 +386,47 @@ Otherwise the rewrite is not applied, and becomes a flag. Its note names what wa
 - `overwrite_reviewed` adds `reviewed` and `approved` lines to the selection.
 - Every job processes each line at most once, using `AiResponse` (3). A line that still fails QC after one auto-fix stays flagged for a human, and is not retried by that job.
 
-Each job runs one stage over a scope. "Run pipeline" queues `draft`, then `review`, then `fluency`, skipping any stage the project has no runner for. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`. Each extra stage is another LLM pass over the same lines, so it adds roughly one draft's worth of tokens.
+Each job runs one stage over a scope. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`.
 
-### 5.3 Chunking and context
+**Run pipeline** is the main action. It runs these stages over a scope (the whole project, or chosen files) with no stops in between, skipping any LLM stage the project has no runner for:
+
+1. `draft`
+2. `review`
+3. `fluency`
+4. QC on every line touched
+5. `autofix` on errors and warnings, then QC again
+6. `escalate`
+7. **acceptance**
+
+Acceptance is plain code, not an LLM. Every line in the scope with status `drafted`, `qc_status = clean` and no flags becomes `accepted`. A standalone single-stage job never accepts lines; only Run pipeline does.
+
+Each LLM stage is another pass over the same lines, so it adds roughly one draft's worth of tokens. Escalation runs only on the few lines left with problems.
+
+**Needs you** is the user's queue after a run. It holds:
+
+- `drafted` lines that still have flags or QC issues, each showing the latest agent note (usually escalation's explanation of what it couldn't decide);
+- `orphaned` lines;
+- lines that failed in the latest pipeline run, taken from its job logs.
+
+Everything else is either accepted or locked by a human.
+
+### 5.3 Project setup by agent
+
+A `prepare` job runs once after the first import, and again on demand. It drafts the setup so the user only approves it.
+
+1. **Candidates (code).** Collect:
+   - speaker names with their line counts;
+   - recurring terms, meaning katakana runs of 3 or more characters and kanji compounds appearing 5 or more times, minus a small stoplist;
+   - up to 5 sample lines per candidate.
+2. **Proposals (LLM, `prepare` stage runner).** The runner gets the candidates, the samples and any VNDB data, and proposes:
+   - glossary entries (term, translation, category, note);
+   - for each speaker: an English name and a speaking style written from their sample lines;
+   - a style guide draft covering honorifics, name order, tone and spelling.
+3. **Setup review (user).** Proposals are stored as `Proposal` rows. On the Setup screen the user accepts, edits or rejects each one, or uses "Accept all". Accepted proposals become `GlossaryEntry` rows, `Character` fields and `Project.style_guide`. Run pipeline works without this step, but shows "Setup not reviewed yet".
+
+`Proposal` fields: `id`, `kind` (`glossary`, `character` or `style_guide`), `payload` (JSON), `status` (`pending`, `accepted` or `rejected`), `note` (the agent's reasoning), `created_at`.
+
+### 5.4 Chunking and context
 
 - **Chunk:** consecutive lines from one file. `chunk_size` defaults to 30.
 - **Context for each chunk:**
@@ -382,7 +441,7 @@ Each job runs one stage over a scope. "Run pipeline" queues `draft`, then `revie
 - **Progress:** each chunk is committed in its own transaction, then an SSE event is emitted. Pause and cancel are checked between chunks.
 - **Single-line re-translate:** a chunk of one line with the same context rules, using the active runner of the `draft` stage.
 
-### 5.4 Prompts
+### 5.5 Prompts
 
 Templates use plain `{{name}}` substitution. Saving a template with an unknown variable is rejected.
 
@@ -511,9 +570,14 @@ Built with React, Vite, Tailwind CSS and Lucide icons.
      - paste the game folder path (validated by the backend);
      - optionally give an extracted scripts folder.
    - Shows an engine detection badge, an encryption warning, and import progress.
-2. **Workspace**
-   - A virtualized grid (TanStack Virtual) with columns #, speaker, source, translation (editable), status and QC. The server returns windows of 200 rows, and it has to scroll smoothly at 100k lines.
-   - Filters: file, speaker, status (including orphaned), QC state, flagged, and a text search over source and translation.
+2. **Setup** (after import): the `prepare` proposals grouped as Glossary, Characters and Style guide. Each proposal has the agent's note and Accept, Edit and Reject actions, plus "Accept all".
+3. **Workspace**
+   - **The top bar** holds the main action, **Run pipeline**, with live progress showing the current stage, file and chunk.
+   - **It opens on Needs you** (5.2), not the full grid. Each item shows the line, the agent's note on why it needs a human, and its flags and issues. A run that leaves the queue empty says so plainly: "Nothing needs you. 1,204 lines accepted."
+   - **"All lines"** switches to the full grid. This is a virtualized grid (TanStack Virtual) with columns #, speaker, source, translation (editable), status and QC. The server returns windows of 200 rows, and it has to scroll smoothly at 100k lines.
+   - **Spot-check** shows a random sample of 50 accepted lines, with a "New sample" button. Approving a sampled line marks it `approved`.
+   - **Per-line actions** (Re-translate, Approve, the hotkeys) stay available but secondary: small inspector buttons, not the main path.
+   - Filters: file, speaker, status (including accepted and orphaned), QC state, flagged, and a text search over source and translation.
    - Flagged lines show a flag icon. Their notes appear in the inspector next to the QC issues.
    - A line whose latest AI response has a note shows a small speech icon in the State column; hovering shows the note.
    - The inspector's **History** tab is a timeline per line. Each entry shows the stage, the author, the time and the action (translated, kept, rewrote, flagged, fixed), the AI's note, and a diff against the previous text when the text changed. For example: "Review rewrote, 2 min ago. 'Ren is teasing here; "You ready?" fits his voice better than "Are you prepared?"'"
@@ -527,19 +591,19 @@ Built with React, Vite, Tailwind CSS and Lucide icons.
      | `Alt+↑` / `Alt+↓` | previous / next line |
      | `Alt+R` | re-translate the line |
      | `Alt+Q` | auto-fix the line |
-3. **Glossary & Characters**
+4. **Glossary & Characters**
    - CRUD tables.
    - VNDB character re-sync, which merges by `vndb_char_id` and never overwrites fields listed in `user_edited_fields`.
-4. **Prompt Studio** (5.4).
-5. **Jobs**
+5. **Prompt Studio** (5.5).
+6. **Jobs**
    - Queue with live progress over SSE.
    - Pause, resume and cancel.
    - Error log.
-6. **Patch**
-   - Readiness counts: translated, approved, errors, warnings, flagged.
+7. **Patch**
+   - Readiness counts: accepted, approved, needs you, errors, warnings, flagged.
    - Export & Build, Install, Uninstall, Launch.
-7. **Settings**
-   - Runners (name, type, base URL, model, key stored in keyring, concurrency, timeout).
+8. **Settings**
+   - Runners (name, type, base URL, model, key stored in keyring, concurrency, timeout), and the runner for each stage (`prepare`, `draft`, `review`, `fluency`, `autofix`, `escalate`).
    - Tool paths and the Locale Emulator path.
 
 The session endpoint reports whether the client is the host. LAN clients see host-only buttons (8) disabled, with a "host only" tooltip.
@@ -620,10 +684,10 @@ The results update the parser defaults and tag table in 4.2.
 
 | Milestone | Scope |
 | :--- | :--- |
-| M1, vertical slice | Create a project (no VNDB), import, view and edit in the grid, draft with ApiRunner, then export, build, install and launch. |
-| M2 | QC rules and auto-fix, glossary, characters, translation memory, revisions and diff. |
-| M3 | VNDB import, Prompt Studio and playground, review and fluency stages (keep, rewrite or flag; fluency with the cultural guard) with flags in the UI, Jobs view with pause and resume. |
-| M4 | AgyRunner. |
+| M1, vertical slice | Create a project (no VNDB), import, Run pipeline with the draft stage only plus QC and auto-acceptance, the Needs you view and the grid, then export, build, install and launch. |
+| M2 | All QC rules and auto-fix inside the pipeline, glossary, characters, the `prepare` job and Setup screen, translation memory, the History timeline and diff, spot-check. |
+| M3 | VNDB import, Prompt Studio and playground, review, fluency and escalate stages (fluency with the cultural guard) with flags in the UI, Jobs view with pause and resume. |
+| M4 | AgyRunner, with escalation searching the scripts. |
 
 ---
 
@@ -645,6 +709,14 @@ The results update the parser defaults and tag table in 4.2.
      - Errors: an unclosed tag reports the file and line number.
    - Job selection: `include_drafted`, `include_warnings` and `overwrite_reviewed`. A resumed job skips lines that have an `AiResponse` for it, including review "keep" results, and retries lines that failed.
    - Review replies: keep changes nothing but records an `AiResponse`; rewrite adds one revision plus an `AiResponse` that links to it, carrying the note; flag adds one `flags` entry plus an `AiResponse`; invalid entries are retried once. A human edit or approval clears flags.
+   - Run pipeline:
+     - stages run in order with no stops, and stages without a runner are skipped;
+     - acceptance marks exactly the lines that are `drafted`, QC-clean and unflagged;
+     - a standalone draft job accepts nothing;
+     - `reviewed` and `approved` lines are untouched;
+     - `include_drafted` re-processes `accepted` lines;
+     - Needs you returns flagged and issue lines, orphaned lines, and failed lines from the latest run.
+   - Prepare: candidates include speakers and recurring katakana and kanji terms with samples; accepting proposals writes glossary, character and style guide data; rejected proposals change nothing.
    - Draft replies: both the object form (text and note) and the bare string form are accepted. The note lands in `AiResponse`, linked to the revision.
    - Fluency:
      - the rendered prompt contains no Japanese characters from the source;
@@ -691,6 +763,7 @@ The results update the parser defaults and tag table in 4.2.
 - The reviewer can both rewrite and flag.
 - An English-only fluency stage that still preserves cultural elements.
 - Show the AI's reasoning: why it translated, kept, rewrote or flagged a line.
+- Agent-centric: agents do the work and the user handles exceptions; clean lines are auto-accepted and ship without human approval.
 - A project-wide style guide is injected into every stage.
 - "Go" on the review recommendations below.
 
@@ -731,6 +804,12 @@ The results update the parser defaults and tag table in 4.2.
 - An `AiResponse` table records every AI result per line (action and note). It serves both the "why" timeline and resume tracking, because review keep and flag results write no revision.
 - Notes are requested only for non-obvious choices, to limit token cost.
 - No orchestrator prompt: orchestration stays in code.
+- A new `accepted` status, which is agent-owned and not locked, set only by Run pipeline's acceptance step.
+- An `escalate` stage with a wide context window, and script search for `agy`, before anything reaches the user.
+- The Needs you definition: flagged or issue lines, orphaned lines, and failed lines from the latest run.
+- A `prepare` job: code finds candidates and an LLM proposes the glossary, characters and style guide, which the user approves once. The thresholds (katakana of 3 or more characters, kanji compounds appearing 5 or more times, 5 samples each) are starting values.
+- Spot-check sample size 50.
+- Escalation context: 150 lines before and 50 after.
 - The fluency cultural guard: a code check on placeholders, glossary terms and a fixed honorific list, which turns a violating rewrite into a flag rather than discarding it.
 - Milestone order.
 - The why and target user in section 1, which are assumptions.
