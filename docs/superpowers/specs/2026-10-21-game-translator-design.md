@@ -717,7 +717,7 @@ The results update the parser defaults and tag table in 4.2.
 | :--- | :--- |
 | M1, vertical slice | Create a project (no VNDB), import, and Run pipeline with the draft stage only plus QC and auto-acceptance. The Run screen has the live activity log (Decisions and Verbose, from `JobEvent`), Pause, Resume and Stop. Also the Needs you view and All lines grid, then export, build, install and launch. |
 | M2 | All QC rules and auto-fix inside the pipeline, glossary, characters, the `prepare` job and Setup screen, translation memory, the History timeline and diff, spot-check. |
-| M3 | VNDB import, Prompt Studio and playground, review, fluency and escalate stages (fluency with the cultural guard) with flags in the UI, Jobs view with pause and resume. |
+| M3 | VNDB import, Prompt Studio and playground, review, fluency and escalate stages (fluency with the cultural guard) with flags in the UI. |
 | M4 | AgyRunner, with escalation searching the scripts. |
 
 ---
