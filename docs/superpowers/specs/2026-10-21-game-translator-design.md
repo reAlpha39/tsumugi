@@ -212,6 +212,25 @@ This entity merges the old `CharacterProfile` with the glossary's character entr
 
 - `id`, `stage`, `runner` (a snapshot of the runner config, without the key), `scope` (file ids and/or a line filter), `status` (`queued`, `running`, `paused`, `done`, `done_with_errors`, `failed` or `cancelled`), `chunks_done`, `chunks_total`, `log` (JSON list of errors), timestamps.
 - `options`: `include_drafted`, `include_warnings`, `overwrite_reviewed` (see 5.2).
+- Pause and stop:
+  - **Pause** sets `paused`. Workers finish their current chunk, then wait. **Resume** sets `running` again.
+  - **Stop** sets `cancelled`. Workers finish their current chunk, then exit, and Run pipeline skips acceptance.
+  - In both cases finished lines keep their results, and a later run picks up the rest through `AiResponse`.
+
+### JobEvent
+
+The activity log behind the Run screen.
+
+- Fields:
+  - `id`, `job_id`, `created_at`, `stage`;
+  - `kind`: `chunk_sent`, `context`, `reply`, `kept`, `rewrote`, `flagged`, `settled`, `guard`, `qc`, `autofix_queued`, `fixed`, `retry`, `failed` or `info`;
+  - `decision`: boolean, true for the kinds the Decisions view shows: `rewrote`, `flagged`, `settled`, `guard`, `fixed`, `failed`;
+  - `line_ids` (JSON);
+  - `message`: one plain sentence, as shown in the log;
+  - `data` (JSON): for example the model, the chunk index and count, the file and line range, `tokens_in`, `tokens_out`, `latency_ms`, the retry attempt and wait, and the note and diff for decisions.
+- Events are written as they happen, in the same transaction as the work they describe, and streamed over SSE.
+- Token counts come from the API's `usage` field when the endpoint returns one; otherwise they are left out.
+- Retention: events from the latest 5 pipeline runs per project are kept, and older ones are deleted when a new run starts. `AiResponse` and `Revision` keep the permanent per-line history.
 - Resume uses `AiResponse` (below). Every job skips lines that already have an `AiResponse` with its `job_id`, so resuming never redoes completed work, whatever the stage or options.
 
 ### AiResponse
@@ -438,7 +457,7 @@ A `prepare` job runs once after the first import, and again on demand. It drafts
 - **Translation memory:** before a chunk is sent, any line whose `source_raw` exactly matches an approved line's source (and is at least 6 characters long) is prefilled from it. It gets status `drafted` and a revision with stage `tm`, and is sent to the runner as context only. Short lines are excluded because their meaning depends on the scene. *(Exact match only. Add fuzzy matching if reuse turns out low.)*
 - **Response validation:** the reply must be a JSON object whose keys are exactly the chunk's line ids and whose values are non-empty strings. Missing ids are retried once as a smaller chunk. If they still fail, those lines stay `untranslated` and the job logs an error. Extra ids are ignored. Placeholder problems are caught by QC.
 - **Retries:** on HTTP 429, a 5xx error or a timeout, back off exponentially for up to 5 attempts, honouring `Retry-After`. A chunk that exhausts its retries is logged, and the job continues and ends as `done_with_errors`.
-- **Progress:** each chunk is committed in its own transaction, then an SSE event is emitted. Pause and cancel are checked between chunks.
+- **Progress:** each chunk is committed in its own transaction, together with its `JobEvent` rows, and the events are pushed over SSE. Pause and stop are checked between chunks.
 - **Single-line re-translate:** a chunk of one line with the same context rules, using the active runner of the `draft` stage.
 
 ### 5.5 Prompts
@@ -561,29 +580,47 @@ Errors do not block the build. Lines with errors export as the original Japanese
 
 ## 7. User Interface
 
-Built with React, Vite, Tailwind CSS and Lucide icons.
+Built with React, Vite, Tailwind CSS and Lucide icons. The visual reference is the Stitch project "Game Translator — agent-centric", with the "Supervisor" design system.
+
+Inside a project, a left navigation rail holds: Run, Needs you (with its count), Spot-check, Setup, All lines, Patch, Settings. Projects is the start screen outside any project.
 
 1. **Projects**
-   - List of projects.
-   - Create a project:
-     - search VNDB by title or `v<id>`, which prefills title, developer, cover and characters;
-     - paste the game folder path (validated by the backend);
-     - optionally give an extracted scripts folder.
-   - Shows an engine detection badge, an encryption warning, and import progress.
-2. **Setup** (after import): the `prepare` proposals grouped as Glossary, Characters and Style guide. Each proposal has the agent's note and Accept, Edit and Reject actions, plus "Accept all".
-3. **Workspace**
-   - **The top bar** holds the main action, **Run pipeline**, with live progress showing the current stage, file and chunk.
-   - **It opens on Needs you** (5.2), not the full grid. Each item shows the line, the agent's note on why it needs a human, and its flags and issues. A run that leaves the queue empty says so plainly: "Nothing needs you. 1,204 lines accepted."
-   - **"All lines"** switches to the full grid. This is a virtualized grid (TanStack Virtual) with columns #, speaker, source, translation (editable), status and QC. The server returns windows of 200 rows, and it has to scroll smoothly at 100k lines.
-   - **Spot-check** shows a random sample of 50 accepted lines, with a "New sample" button. Approving a sampled line marks it `approved`.
-   - **Per-line actions** (Re-translate, Approve, the hotkeys) stay available but secondary: small inspector buttons, not the main path.
-   - Filters: file, speaker, status (including accepted and orphaned), QC state, flagged, and a text search over source and translation.
-   - Flagged lines show a flag icon. Their notes appear in the inspector next to the QC issues.
-   - A line whose latest AI response has a note shows a small speech icon in the State column; hovering shows the note.
-   - The inspector's **History** tab is a timeline per line. Each entry shows the stage, the author, the time and the action (translated, kept, rewrote, flagged, fixed), the AI's note, and a diff against the previous text when the text changed. For example: "Review rewrote, 2 min ago. 'Ren is teasing here; "You ready?" fits his voice better than "Are you prepared?"'"
-   - Inspector panel: surrounding context, character card, QC issues with auto-fix, and revision history with a diff.
+   - A list showing progress, the Needs you count and the last run.
+   - A **new-project flow** in three numbered steps:
+     1. point at the game: game folder and optional extracted scripts folder, with VNDB search by title or `v<id>` (M3);
+     2. import and prepare;
+     3. run the pipeline.
+   - It shows engine detection, an encryption warning and import progress.
+2. **Run** (the home screen of a project). The agents' activity is the main content.
+   - **Header:** run state ("Running, review stage", elapsed time). Buttons:
+     - **Run pipeline** while idle; **Pause** and **Stop** while running; **Resume** and **Stop** while paused.
+     - Pause finishes the current chunk, then waits. Stop finishes the current chunk, then ends the run: finished work is kept, and acceptance doesn't run.
+   - **Pipeline strip:** one line, one item per stage with its count, the current stage highlighted, and the accepted and needs-you totals.
+   - **Activity log ("What the agents are doing")**, fed live from `JobEvent` over SSE:
+     - **Decisions view** (the default): only events that matter to a human (rewrote, flagged, escalation settled, guard tripped, auto-fix repaired, failed). Each shows its note, plus a diff for rewrites.
+     - **Verbose view**: every event, chronologically. That covers chunks sent (file, line range, runner and model), the context used, replies (latency, line count, tokens in and out), keep counts, QC results, auto-fix queueing, retries with their wait, and errors.
+     - Stage filter chips (All, Draft, Review, Fluency, QC, Auto-fix, Escalate).
+     - "Follow live" keeps the newest event in view; scrolling up turns it off.
+   - **Side column:**
+     - "This run" totals, aggregated from events: lines processed, accepted so far, need you, retries, tokens in and out, average reply time;
+     - progress per file.
+3. **Needs you**
+   - A list of lines the agents left, each with a reason chip.
+   - The detail pane shows the scene context (2 lines before, 1 after) and the line in the in-game textbox preview.
+   - "Why it's here" shows the agent notes.
+   - Actions: **Approve as is**, **Edit**, **Re-translate**. J and K move through the queue.
+   - An empty queue says "Nothing needs you. N lines accepted."
+4. **Spot-check**: a random sample of 50 accepted lines in reading layout, with "Looks good" (approves the line) and "Send back" (back to `drafted` with a flag for the next run's escalation). The selected line shows the textbox preview and its agent history.
+5. **Setup**: the `prepare` proposals in tabs: Glossary, Characters, Style guide.
+   - Each proposal is a row showing the term and proposed translation, with the agent's reason on its own line, plus Accept and Reject.
+   - A detail pane shows sample lines and an edit field.
+   - "Accept all proposals" and "Reject remaining".
+6. **All lines**: the full grid for spot fixes. This is a virtualized grid (TanStack Virtual) with columns #, speaker, source, translation (editable), status and QC. The server returns windows of 200 rows, and it has to scroll smoothly at 100k lines.
+   - Filters: file, speaker, status (including accepted and orphaned), QC state, flagged, and a text search.
+   - Icons: a flag for flagged lines, and a speech icon for lines whose latest AI response has a note.
+   - The inspector shows context, the character card, QC issues, and a **History** timeline per line (stage, author, time, action, note, diff).
    - Edits save when the field loses focus.
-   - Hotkeys work only while the grid has focus and avoid combinations the browser reserves:
+   - Hotkeys work only while the grid has focus:
 
      | Key | Action |
      | :--- | :--- |
@@ -591,20 +628,14 @@ Built with React, Vite, Tailwind CSS and Lucide icons.
      | `Alt+↑` / `Alt+↓` | previous / next line |
      | `Alt+R` | re-translate the line |
      | `Alt+Q` | auto-fix the line |
-4. **Glossary & Characters**
-   - CRUD tables.
-   - VNDB character re-sync, which merges by `vndb_char_id` and never overwrites fields listed in `user_edited_fields`.
-5. **Prompt Studio** (5.5).
-6. **Jobs**
-   - Queue with live progress over SSE.
-   - Pause, resume and cancel.
-   - Error log.
 7. **Patch**
-   - Readiness counts: accepted, approved, needs you, errors, warnings, flagged.
-   - Export & Build, Install, Uninstall, Launch.
+   - "What ships": accepted by the pipeline, approved by you, still need you (these ship as the agent's current version), failed (these ship as the original Japanese), untranslated.
+   - Build, Install, Uninstall, Launch.
 8. **Settings**
-   - Runners (name, type, base URL, model, key stored in keyring, concurrency, timeout), and the runner for each stage (`prepare`, `draft`, `review`, `fluency`, `autofix`, `escalate`).
-   - Tool paths and the Locale Emulator path.
+   - Pipeline stages with the runner for each (`prepare`, `draft`, `review`, `fluency`, `autofix`, `escalate`).
+   - Runners: name, kind (API or `agy`), endpoint or path, model, parallel, key stored in keyring.
+   - Text box size, host and access.
+   - Glossary & Characters editing (M2) and Prompt Studio (M3, 5.5) live under Settings.
 
 The session endpoint reports whether the client is the host. LAN clients see host-only buttons (8) disabled, with a "host only" tooltip.
 
@@ -684,7 +715,7 @@ The results update the parser defaults and tag table in 4.2.
 
 | Milestone | Scope |
 | :--- | :--- |
-| M1, vertical slice | Create a project (no VNDB), import, Run pipeline with the draft stage only plus QC and auto-acceptance, the Needs you view and the grid, then export, build, install and launch. |
+| M1, vertical slice | Create a project (no VNDB), import, and Run pipeline with the draft stage only plus QC and auto-acceptance. The Run screen has the live activity log (Decisions and Verbose, from `JobEvent`), Pause, Resume and Stop. Also the Needs you view and All lines grid, then export, build, install and launch. |
 | M2 | All QC rules and auto-fix inside the pipeline, glossary, characters, the `prepare` job and Setup screen, translation memory, the History timeline and diff, spot-check. |
 | M3 | VNDB import, Prompt Studio and playground, review, fluency and escalate stages (fluency with the cultural guard) with flags in the UI, Jobs view with pause and resume. |
 | M4 | AgyRunner, with escalation searching the scripts. |
@@ -809,6 +840,11 @@ The results update the parser defaults and tag table in 4.2.
 - The Needs you definition: flagged or issue lines, orphaned lines, and failed lines from the latest run.
 - A `prepare` job: code finds candidates and an LLM proposes the glossary, characters and style guide, which the user approves once. The thresholds (katakana of 3 or more characters, kanji compounds appearing 5 or more times, 5 samples each) are starting values.
 - Spot-check sample size 50.
+- The Run screen centres on the agent activity log (Decisions and Verbose) with Pause, Resume and Stop. This is the owner's request; the details below are the assistant's calls:
+  - the `JobEvent` kinds;
+  - keeping events from the last 5 runs;
+  - Stop skips acceptance;
+  - "Send back" from Spot-check returns a line to `drafted` with a flag.
 - Escalation context: 150 lines before and 50 after.
 - The fluency cultural guard: a code check on placeholders, glossary terms and a fixed honorific list, which turns a violating rewrite into a flag rather than discarding it.
 - Milestone order.
