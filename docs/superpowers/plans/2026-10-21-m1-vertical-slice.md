@@ -20,7 +20,7 @@
 - **In this plan (M1):** project creation without VNDB, import and re-import, the grid, the draft stage, two QC rules (`TAG_PRESERVATION`, `EMPTY_TRANSLATION`), export, build, install, uninstall, launch, settings and security.
 - **Later plans:**
   - M2: the remaining QC rules, auto-fix, glossary, characters, translation memory, the revision diff UI.
-  - M3: VNDB, Prompt Studio, the polish stage, pause and resume, the Jobs view.
+  - M3: VNDB, Prompt Studio, the review stage (keep, rewrite or flag) with flags in the UI, pause and resume, the Jobs view.
   - M4: `AgyRunner`.
 - **Ordering change from the spec:** M0's checks become Task 26 here, because comparing our parser against VNTextPatch needs the parser to exist.
 
@@ -77,7 +77,7 @@
     - reflow tags and line breaks become a single space;
     - each literal `[` becomes `[[`;
     - repeated spaces collapse to one, and the ends are trimmed.
-13. **Per-stage runners:** `Project.stage_runners` (JSON, for example `{"draft": "<runner name>"}`) selects the runner for each stage. The spec says runners are chosen per stage but names no field for it.
+13. **M1 fields for later stages:** `Line.flags`, `Revision.note` and `JobLine` are created in M1 even though the review stage is M3. Resume already depends on `JobLine`, and human edits must already clear flags, so later plans need no schema migration.
 14. **Sessions** are kept in memory, so a server restart logs everyone out. The token URL printed by `start.bat` logs them back in.
 15. **Interrupted jobs:** when a project DB is opened, any job still `running` or `queued` is set to `failed` with the log entry `"server restarted"`. Re-running a draft job skips finished lines, because it only selects untranslated ones.
 16. **Origin check:** a missing `Origin` header is allowed, since non-browser clients carry no cookie. A present `Origin` whose `host:port` differs from `Host` gets `403`.
@@ -571,11 +571,13 @@ def test_bad_magic(tmp_path):
 - Consumes (Task 1): `Settings`.
 - Produces:
   - SQLAlchemy 2 declarative models, as in spec 3:
-    - **Project**: every spec field, plus `stage_runners: JSON` (default `{}`) and `installed_dll: bool`. `chars_per_line` defaults to 60, `lines_per_box` to 3 and `parser_config` to `{}`.
+    - **Project**: every spec field, plus `installed_dll: bool`. `chars_per_line` defaults to 60, `lines_per_box` to 3, `parser_config` and `stage_runners` to `{}`, and `style_guide` to `""`.
     - **ScriptFile**, as in the spec.
     - **Line**: as in the spec, with `UniqueConstraint(file_id, ordinal)`; `status` defaults to `"untranslated"`, `qc_status` to `"clean"`, and `qc_issues`/`qc_ignored` to `[]`.
-    - **Revision** and **PromptTemplate**, as in the spec.
+    - **Line** also gets `flags` (JSON, default `[]`).
+    - **Revision** (including the nullable `note`) and **PromptTemplate**, as in the spec.
     - **Job**: as in the spec, with `options` and `log` stored as JSON.
+    - **JobLine**: `job_id` and `line_id` as the composite primary key.
     - Character and GlossaryEntry wait until M2.
   - `db/session.py`: `open_db(db_path: Path) -> sessionmaker[Session]`. It is cached per path, uses `check_same_thread=False`, runs the pragmas `journal_mode=WAL` and `foreign_keys=ON`, calls `create_all`, and applies Decision 15.
   - `projects.py`:
@@ -821,7 +823,7 @@ def test_reflow_tags_not_checked():
   | `GET /api/projects` | any | `[ProjectOut]` |
   | `POST /api/projects {title, game_path, extracted_dir?, game_exe?}` | host | `201 ProjectOut`; `422` with a message on `ValueError`; `422 "no supported engine detected"` when `detect` returns None |
   | `GET /api/projects/{slug}` | any | `ProjectOut`; `404` if unknown |
-  | `PATCH /api/projects/{slug} {chars_per_line?, lines_per_box?, parser_config?, stage_runners?}` | any | `ProjectOut`. `parser_config` is validated through `ParserConfig.from_dict` (`422` on bad types) |
+  | `PATCH /api/projects/{slug} {chars_per_line?, lines_per_box?, parser_config?, stage_runners?, style_guide?}` | any | `ProjectOut`. `parser_config` is validated through `ParserConfig.from_dict` (`422` on bad types) |
   | `PATCH /api/projects/{slug}/game {game_path?, extracted_dir?, game_exe?}` | host | `ProjectOut` |
   | `POST /api/projects/{slug}/import {encrypted?: bool}` | any | see below |
 
@@ -876,7 +878,7 @@ Add these fixtures to `conftest.py`:
   - `LineOut`, with these fields:
     - `id`, `file_id`, `file_path`, `ordinal`, `line_type`, `speaker_raw`;
     - `source` (masked view), `translation` (`mask_translation` view, or null);
-    - `status`, `qc_status`, `qc_issues`.
+    - `status`, `qc_status`, `qc_issues`, `flags`.
   - `GET /api/projects/{slug}/lines?offset=0&limit=200&file_id=&status=&qc=&q=` returns `{"total": int, "items": [LineOut]}`:
     - ordered by `ScriptFile.relative_path` then `ordinal`;
     - `limit` capped at 500;
@@ -885,10 +887,10 @@ Add these fixtures to `conftest.py`:
   - `PATCH /api/projects/{slug}/lines/{id} {translation: str}`:
     1. unmask against the source;
     2. append a `Revision(stage="human", author="human")`;
-    3. set status `reviewed`;
+    3. set status `reviewed` and clear `flags`;
     4. run `apply_qc`;
     5. return `LineOut`.
-  - `POST /api/projects/{slug}/lines/{id}/approve` sets status `approved` and returns `LineOut`. It returns `409` if the line has no translation.
+  - `POST /api/projects/{slug}/lines/{id}/approve` sets status `approved`, clears `flags`, and returns `LineOut`. It returns `409` if the line has no translation.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -909,6 +911,13 @@ def test_edit_unmasks_records_revision_and_qc(client, project_slug, db_for):
         line = db.get(Line, first["id"])
         assert line.translation == '[voice storage="s01"]"Get back!"'
         assert [r.stage for r in db.query(Revision).filter_by(line_id=line.id)] == ["human"]
+
+def test_edit_and_approve_clear_flags(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        db.get(Line, first["id"]).flags = [{"stage": "review", "author": "api:m", "note": "ambiguous subject", "created_at": "2026-10-22T00:00:00Z"}]; db.commit()
+    assert client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]["flags"][0]["note"] == "ambiguous subject"
+    assert client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": '[[T0]]"Back!"'}).json()["flags"] == []
 
 def test_edit_dropping_tag_flags_error(client, project_slug):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
@@ -938,7 +947,7 @@ Add the fixture `db_for(slug)` to `conftest.py`: a context manager that yields a
 - Consumes: models, `mask`, `mask_translation`.
 - Produces:
   - `prompt.py`:
-    - `VARIABLES = {"source_lang","target_lang","characters","glossary","history","preview","lines"}`.
+    - `VARIABLES = {"source_lang","target_lang","style_guide","characters","glossary","history","preview","lines"}`.
     - `TemplateError(ValueError)`.
     - `validate(template: str) -> None`: raises `TemplateError(f"unknown variable: {name}")` for any other `{{name}}`.
     - `render(template: str, values: dict[str, str]) -> str`.
@@ -947,7 +956,7 @@ Add the fixture `db_for(slug)` to `conftest.py`: a context manager that yields a
   - `chunker.py`:
     - `ContextLine(id: int, speaker: str | None, source: str, translation: str | None)`, where `source` and `translation` are masked views.
     - `ChunkContext(history: list[ContextLine], lines: list[ContextLine], preview: list[ContextLine])`.
-    - `select_lines(db, job: Job) -> list[Line]`: applies the spec 5.2 draft row plus `overwrite_reviewed`, and the `job_id` rule, filtered by `job.scope.get("file_ids")`. M1 implements only the `draft` stage.
+    - `select_lines(db, job: Job) -> list[Line]`: applies the spec 5.2 draft row plus `overwrite_reviewed`, excludes lines with a `JobLine` for this job, and filters by `job.scope.get("file_ids")`. M1 implements only the `draft` stage.
     - `make_chunks(lines: list[Line], size: int = 30) -> list[list[Line]]`: grouped by file and ordered by ordinal.
     - `build_context(db, chunk, config) -> ChunkContext`: history is the 10 lines before, preview the 3 after, both from the same file, excluding orphaned lines.
     - `format_context(lines: list[ContextLine], with_translation: bool) -> str`: one `speaker: source` line each (just `source` without a speaker), followed by `→ translation` on the next line when `with_translation` and a translation exists.
@@ -972,7 +981,7 @@ def test_selection_respects_lock_and_job_id(db, imported_lines, make_job):
     assert imported_lines[0] not in select_lines(db, job) and imported_lines[1] not in select_lines(db, job)
     job2 = make_job(stage="draft", options={"include_drafted": True, "overwrite_reviewed": True})
     assert {imported_lines[0], imported_lines[1]} <= set(select_lines(db, job2))
-    db.add(Revision(line_id=imported_lines[2].id, stage="draft", author="x", job_id=job2.id, text="t")); db.flush()
+    db.add(JobLine(job_id=job2.id, line_id=imported_lines[2].id)); db.flush()
     assert imported_lines[2] not in select_lines(db, job2)
 
 def test_chunks_and_context(db, many_lines):  # 75 lines in one file
@@ -1079,8 +1088,8 @@ def test_error_never_contains_key():
 - Consumes (Tasks 11, 14, 15): `select_lines`, `make_chunks`, `build_context`, `render`, `lines_json`, `format_context`, `Runner`, `ChunkRequest`, `RunnerError`, `unmask`, `apply_qc`, `get_key`.
 - Produces:
   - `pipeline.py`:
-    - `build_request(db, project, chunk, config) -> ChunkRequest`: uses the active draft `PromptTemplate`; `characters` and `glossary` render as `""` in M1.
-    - `save_translation(db, line, view_text, *, stage, author, job_id, config) -> None`: `unmask`, append a Revision, set status `drafted`, run `apply_qc`.
+    - `build_request(db, project, chunk, config) -> ChunkRequest`: uses the active draft `PromptTemplate`. `style_guide` is `project.style_guide`; `characters` and `glossary` render as `""` in M1.
+    - `save_translation(db, line, view_text, *, stage, author, job_id, config) -> None`: `unmask`, append a Revision, set status `drafted`, run `apply_qc`, and add a `JobLine` when `job_id` is set.
     - `run_job(ctx: ProjectContext, job_id: int, runner: Runner, *, chunk_size: int = 30, max_workers: int = 2) -> None`:
       1. set `running` and compute `chunks_total`;
       2. process files in a `ThreadPoolExecutor(max_workers)`, with each file's chunks in sequence, one session per worker;
@@ -1136,14 +1145,24 @@ def test_resume_skips_lines_written_by_same_job(ctx_with_lines, make_job_ctx):
     run_job(ctx, job_id, second)
     assert second.requests == []
 
-def test_prompt_contains_masked_lines_json(ctx_with_lines, make_job_ctx):
+def test_resume_retries_lines_that_failed(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner(drop={lines[3].id})); second = FakeRunner()
+    with ctx.Session() as db: db.get(Job, job_id).status = "queued"; db.commit()
+    run_job(ctx, job_id, second)
+    assert second.requests[0].line_ids == (lines[3].id,)
+
+def test_prompt_contains_masked_lines_and_style_guide(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines; runner = FakeRunner()
+    with ctx.Session() as db: db.query(Project).one().style_guide = "Keep honorifics (-san, -kun)."; db.commit()
     run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), runner)
     assert '"text": "夜の聖《せい》杯戦争が始まる。もう戻れない。"' in runner.requests[0].user
+    assert "Keep honorifics (-san, -kun)." in runner.requests[0].user
 
 def test_jobs_api(client, project_slug, monkeypatch):
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
-    assert client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "polish", "scope": {}, "options": {}}).status_code == 422
+    assert client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "review", "scope": {}, "options": {}}).status_code == 422
     jid = client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "draft", "scope": {}, "options": {}}).json()["id"]
     events = [l for l in client.get(f"/api/projects/{project_slug}/jobs/{jid}/events").iter_lines() if l.startswith("data:")]
     assert json.loads(events[-1][5:])["status"] == "done"
@@ -1619,6 +1638,7 @@ Put the test helpers in the test file. `line(i)` builds a `LineOut`. `renderGrid
     - a per-runner key field (`type="password"`, always empty) with "Set key", which calls `putRunnerKey` and then shows "key set". When `has_key` is set, the field shows "••• set" and a Clear button.
   - **`ProjectSettings`** (shown when a project is selected):
     - a draft runner select (stored as `stage_runners.draft`), plus `chars_per_line` and `lines_per_box` number inputs;
+    - a **Style guide** `<textarea>` (saved to `style_guide`). Its placeholder suggests what to cover: honorifics, name order, profanity, spelling variant, sound effects;
     - a JSON `<textarea>` for `parser_config`, validated with `JSON.parse` before `updateProject`, showing `422` details;
     - a notice that region-shaping settings need a re-import.
   - The **host settings section** (bind host, port, workspace root, Locale Emulator path) shows for the host only, with the note "Takes effect after restart."

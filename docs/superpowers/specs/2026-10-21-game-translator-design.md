@@ -139,6 +139,8 @@ Each project has its own SQLite database at `<workspace>/<slug>/project.db`, acc
 - `source_lang` (`ja`), `target_lang` (`en`).
 - `chars_per_line`: integer, wrap width in half-width characters. `lines_per_box`: integer.
 - `parser_config`: JSON holding the per-game parser settings (4.2).
+- `style_guide`: text holding the project-wide translation rules (honorifics, name order, profanity, spelling variant and so on). It is injected into every stage's prompt as `{{style_guide}}`, so the rules live in one place.
+- `stage_runners`: JSON mapping each stage to a runner name, for example `{"draft": "local", "review": "cloud"}`.
 - `needs_unencrypted_dll`: boolean, set at import when the archives are encrypted.
 - `installed_patch_name`, `installed_patch_sha256`: track which file in the game folder belongs to us.
 - `created_at`, `updated_at`.
@@ -158,6 +160,7 @@ Each project has its own SQLite database at `<workspace>/<slug>/project.db`, acc
 - `translation`: the current translation in raw form, with tags inline as original tag text. It never contains reflow tags, because wrapping adds those on export. Nullable.
 - `status`: `untranslated`, `drafted`, `reviewed`, `approved` or `orphaned`.
 - `qc_status`: `clean`, `warning` or `error`. `qc_issues`: JSON list of `{rule, message, severity}`. `qc_ignored`: JSON list of rule names the user has dismissed for this line.
+- `flags`: JSON list of `{stage, author, note, created_at}`, left by the review stage for a human to look at (5.2). Flags are kept apart from `qc_issues`, which QC recomputes on every change. A human edit or approval clears them.
 - `updated_at`.
 
 **Masking is a view, not stored data.** `tags.py` builds the masked form whenever it is needed: for prompts, for the grid editor, and for QC. In that form, keep-class tags become `[[T0]]`, `[[T1]]`…, reflow tags and Japanese line breaks are removed, and ruby is shown as `base《reading》`. Runner replies and grid edits are unmasked against the same source before they are saved. A placeholder that doesn't exist in the source stays as literal text, and `TAG_PRESERVATION` flags it. Because nothing masked is stored, changing the tag table needs no migration.
@@ -166,7 +169,7 @@ Each project has its own SQLite database at `<workspace>/<slug>/project.db`, acc
 
 ### Revision
 
-- `id`, `line_id`, `stage` (`draft`, `polish`, `autofix`, `human` or `tm`), `author` (for example `api:<model>`, `agy`, `human`, `tm`), `job_id` (nullable), `text`, `created_at`.
+- `id`, `line_id`, `stage` (`draft`, `review`, `autofix`, `human` or `tm`), `author` (for example `api:<model>`, `agy`, `human`, `tm`), `job_id` (nullable), `text`, `note` (nullable; the reviewer's reason for a rewrite), `created_at`.
 - Every change to `Line.translation` appends exactly one row. The diff viewer compares any two revisions.
 
 ### Character
@@ -182,13 +185,18 @@ This entity merges the old `CharacterProfile` with the glossary's character entr
 
 ### PromptTemplate
 
-- `id`, `stage` (`draft`, `polish` or `autofix`), `name`, `system_prompt`, `user_prompt_template`, `is_active` (exactly one active template per stage). Defaults are seeded when a project is created.
+- `id`, `stage` (`draft`, `review` or `autofix`), `name`, `system_prompt`, `user_prompt_template`, `is_active` (exactly one active template per stage). Defaults are seeded when a project is created. Several templates can be saved per stage, for example one tuned for a small local model and one for a cloud model.
+- There is one template per LLM stage, and no orchestrator prompt: the order of work (selection, chunking, retries, resume, the lock) is plain code in `pipeline.py`.
 
 ### Job
 
 - `id`, `stage`, `runner` (a snapshot of the runner config, without the key), `scope` (file ids and/or a line filter), `status` (`queued`, `running`, `paused`, `done`, `done_with_errors`, `failed` or `cancelled`), `chunks_done`, `chunks_total`, `log` (JSON list of errors), timestamps.
 - `options`: `include_drafted`, `include_warnings`, `overwrite_reviewed` (see 5.2).
-- Resume needs no per-chunk table. Every job skips lines that already have a revision with its `job_id`, so resuming never redoes completed work, whatever the stage or options.
+- Resume uses `JobLine` (below). Every job skips lines it has already processed, so resuming never redoes completed work, whatever the stage or options.
+
+### JobLine
+
+- `job_id`, `line_id`: the composite primary key. One row is written in the same transaction as the line's result, for every line a job processes successfully. That includes review results that change nothing ("keep") or only flag, which write no revision. Lines that fail are not recorded, so a resume retries them.
 
 ---
 
@@ -322,15 +330,23 @@ A runner takes a chunk request and returns `{line_id: translation}`. Each stage 
 | Stage | Lines selected | Prompt receives | Result |
 | :--- | :--- | :--- | :--- |
 | `draft` | `untranslated`; also `drafted` with `include_drafted` (bulk re-draft after a glossary or prompt change) | source | translation set, status `drafted` |
-| `polish` (optional) | `drafted` | source and current draft | translation replaced, status stays `drafted` |
+| `review` (optional) | `drafted` | source, current draft and `{{style_guide}}` | per line: keep, rewrite (with an optional note) or flag (with a note); status stays `drafted` |
 | `autofix` | `qc_status = error`; also `warning` with `include_warnings` | source, translation and issues | translation replaced, QC re-run |
+
+**Review** checks accuracy against the source (meaning, tone, character voice, glossary and style guide) and fixes awkward English. For each line it does one of three things:
+
+- **keep:** nothing changes;
+- **rewrite:** writes a better translation, recorded as a revision with stage `review` and, optionally, a `note` saying why;
+- **flag:** leaves the text unchanged and adds a `flags` entry with a note, for doubts it can't settle alone (an ambiguous subject, a possible mistranslation, a wordplay choice).
+
+Flags don't block export.
 
 **Options that apply to every stage:**
 
 - `overwrite_reviewed` adds `reviewed` and `approved` lines to the selection.
-- Every job processes each line at most once, using the `job_id` rule (3). A line that still fails QC after one auto-fix stays flagged for a human, and is not retried by that job.
+- Every job processes each line at most once, using `JobLine` (3). A line that still fails QC after one auto-fix stays flagged for a human, and is not retried by that job.
 
-Each job runs one stage over a scope. "Run pipeline" queues a `draft` job and then a `polish` job. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`.
+Each job runs one stage over a scope. "Run pipeline" queues a `draft` job and then a `review` job. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`. Each extra stage is another LLM pass over the same lines, so it adds roughly one draft's worth of tokens.
 
 ### 5.3 Chunking and context
 
@@ -354,10 +370,13 @@ Templates use plain `{{name}}` substitution. Saving a template with an unknown v
 | Variable | Content |
 | :--- | :--- |
 | `{{source_lang}}`, `{{target_lang}}` | language names |
+| `{{style_guide}}` | the project's `style_guide` text |
 | `{{characters}}` | formatted profiles: name, gender, notes, speaking style |
 | `{{glossary}}` | `source → target (notes)`, one per line |
 | `{{history}}`, `{{preview}}` | `speaker: source` / `→ translation` lines |
-| `{{lines}}` | JSON array of `{id, speaker, text}`, plus `draft` for polish and `issues` for autofix |
+| `{{lines}}` | JSON array of `{id, speaker, text}`, plus `draft` for review and `issues` for autofix |
+
+**Reply formats.** `draft` and `autofix` reply with `{"<id>": "<translation>"}`. `review` replies with `{"<id>": {"action": "keep"}}`, `{"<id>": {"action": "rewrite", "text": "…", "note": "…"}}` (the note is optional) or `{"<id>": {"action": "flag", "note": "…"}}`. An entry with an unknown action, a rewrite without text, or a flag without a note counts as missing, so it is retried once and then logged.
 
 Default draft template:
 
@@ -365,11 +384,14 @@ Default draft template:
 [system]
 You are an expert visual novel translator localizing Japanese games into English.
 Keep each character's voice, the scene's tone, and natural English dialogue flow.
-Follow the glossary exactly.
+Follow the glossary and the style guide exactly.
 Tokens like [[T0]] are engine codes: keep every one, unchanged, in a sensible position.
 Text in 《》 is a ruby reading hint; never output it.
 
 [user]
+Style guide:
+{{style_guide}}
+
 Characters:
 {{characters}}
 
@@ -422,7 +444,8 @@ Built with React, Vite, Tailwind CSS and Lucide icons.
    - Shows an engine detection badge, an encryption warning, and import progress.
 2. **Workspace**
    - A virtualized grid (TanStack Virtual) with columns #, speaker, source, translation (editable), status and QC. The server returns windows of 200 rows, and it has to scroll smoothly at 100k lines.
-   - Filters: file, speaker, status (including orphaned), QC state, and a text search over source and translation.
+   - Filters: file, speaker, status (including orphaned), QC state, flagged, and a text search over source and translation.
+   - Flagged lines show a flag icon. Their notes appear in the inspector next to the QC issues.
    - Inspector panel: surrounding context, character card, QC issues with auto-fix, and revision history with a diff.
    - Edits save when the field loses focus.
    - Hotkeys work only while the grid has focus and avoid combinations the browser reserves:
@@ -442,7 +465,7 @@ Built with React, Vite, Tailwind CSS and Lucide icons.
    - Pause, resume and cancel.
    - Error log.
 6. **Patch**
-   - Readiness counts: translated, approved, errors, warnings.
+   - Readiness counts: translated, approved, errors, warnings, flagged.
    - Export & Build, Install, Uninstall, Launch.
 7. **Settings**
    - Runners (name, type, base URL, model, key stored in keyring, concurrency, timeout).
@@ -528,7 +551,7 @@ The results update the parser defaults and tag table in 4.2.
 | :--- | :--- |
 | M1, vertical slice | Create a project (no VNDB), import, view and edit in the grid, draft with ApiRunner, then export, build, install and launch. |
 | M2 | QC rules and auto-fix, glossary, characters, translation memory, revisions and diff. |
-| M3 | VNDB import, Prompt Studio and playground, polish stage, Jobs view with pause and resume. |
+| M3 | VNDB import, Prompt Studio and playground, review stage (keep, rewrite or flag) with flags in the UI, Jobs view with pause and resume. |
 | M4 | AgyRunner. |
 
 ---
@@ -549,7 +572,9 @@ The results update the parser defaults and tag table in 4.2.
      - Speaker: regex and tag forms, replaced on export.
      - Encoding: UTF-16, UTF-8 and CP932 input; CRLF preserved outside regions.
      - Errors: an unclosed tag reports the file and line number.
-   - Job selection: `include_drafted`, `include_warnings` and `overwrite_reviewed`. A resumed job skips lines that carry its `job_id`.
+   - Job selection: `include_drafted`, `include_warnings` and `overwrite_reviewed`. A resumed job skips lines it recorded in `JobLine`, including review "keep" results, and retries lines that failed.
+   - Review replies: keep changes nothing; rewrite adds one revision with its note; flag adds one `flags` entry; invalid entries are retried once. A human edit or approval clears flags.
+   - `{{style_guide}}` reaches every stage's rendered prompt.
    - Encryption check: it runs, and sets the flag, even when the user supplies an extracted folder.
    - Patch install in a temp folder: never overwrites an existing `patch*.xp3` or a foreign `version.dll`.
    - Security:
@@ -587,6 +612,8 @@ The results update the parser defaults and tag table in 4.2.
 - React, FastAPI and SQLite stack.
 - The server is reachable on the local network.
 - Our own Python `.ks` parser instead of VNTextPatch, which is kept only as an M0 cross-check.
+- The reviewer can both rewrite and flag.
+- A project-wide style guide is injected into every stage.
 - "Go" on the review recommendations below.
 
 **Review recommendations the owner accepted:**
@@ -622,5 +649,8 @@ The results update the parser defaults and tag table in 4.2.
 - v1 runs from source via `start.bat`, with the workspace in `%LOCALAPPDATA%`.
 - LAN access works with one shared token exchanged for a cookie, over plain HTTP on a trusted network.
 - Host-only actions: project setup, patch install, launch, executable paths.
+- `polish` renamed to `review`. Review flags are stored apart from QC issues and cleared by human action.
+- Resume tracking moved to a `JobLine` table, because review keep and flag results write no revision.
+- No orchestrator prompt: orchestration stays in code.
 - Milestone order.
 - The why and target user in section 1, which are assumptions.
