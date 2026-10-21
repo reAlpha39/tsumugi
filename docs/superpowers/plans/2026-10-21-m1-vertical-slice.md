@@ -20,7 +20,7 @@
 - **In this plan (M1):** project creation without VNDB, import and re-import, the grid, the draft stage, two QC rules (`TAG_PRESERVATION`, `EMPTY_TRANSLATION`), export, build, install, uninstall, launch, settings and security.
 - **Later plans:**
   - M2: the remaining QC rules, auto-fix, glossary, characters, translation memory, the revision diff UI.
-  - M3: VNDB, Prompt Studio, the review stage (keep, rewrite or flag) with flags in the UI, pause and resume, the Jobs view.
+  - M3: VNDB, Prompt Studio, the review and English-only fluency stages (keep, rewrite or flag; fluency with the cultural guard) with flags in the UI, pause and resume, the Jobs view.
   - M4: `AgyRunner`.
 - **Ordering change from the spec:** M0's checks become Task 26 here, because comparing our parser against VNTextPatch needs the parser to exist.
 

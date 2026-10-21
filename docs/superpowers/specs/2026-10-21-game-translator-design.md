@@ -169,7 +169,7 @@ Each project has its own SQLite database at `<workspace>/<slug>/project.db`, acc
 
 ### Revision
 
-- `id`, `line_id`, `stage` (`draft`, `review`, `autofix`, `human` or `tm`), `author` (for example `api:<model>`, `agy`, `human`, `tm`), `job_id` (nullable), `text`, `note` (nullable; the reviewer's reason for a rewrite), `created_at`.
+- `id`, `line_id`, `stage` (`draft`, `review`, `fluency`, `autofix`, `human` or `tm`), `author` (for example `api:<model>`, `agy`, `human`, `tm`), `job_id` (nullable), `text`, `note` (nullable; the reviewer's reason for a rewrite), `created_at`.
 - Every change to `Line.translation` appends exactly one row. The diff viewer compares any two revisions.
 
 ### Character
@@ -185,7 +185,7 @@ This entity merges the old `CharacterProfile` with the glossary's character entr
 
 ### PromptTemplate
 
-- `id`, `stage` (`draft`, `review` or `autofix`), `name`, `system_prompt`, `user_prompt_template`, `is_active` (exactly one active template per stage). Defaults are seeded when a project is created. Several templates can be saved per stage, for example one tuned for a small local model and one for a cloud model.
+- `id`, `stage` (`draft`, `review`, `fluency` or `autofix`), `name`, `system_prompt`, `user_prompt_template`, `is_active` (exactly one active template per stage). Defaults are seeded when a project is created. Several templates can be saved per stage, for example one tuned for a small local model and one for a cloud model.
 - There is one template per LLM stage, and no orchestrator prompt: the order of work (selection, chunking, retries, resume, the lock) is plain code in `pipeline.py`.
 
 ### Job
@@ -331,6 +331,7 @@ A runner takes a chunk request and returns `{line_id: translation}`. Each stage 
 | :--- | :--- | :--- | :--- |
 | `draft` | `untranslated`; also `drafted` with `include_drafted` (bulk re-draft after a glossary or prompt change) | source | translation set, status `drafted` |
 | `review` (optional) | `drafted` | source, current draft and `{{style_guide}}` | per line: keep, rewrite (with an optional note) or flag (with a note); status stays `drafted` |
+| `fluency` (optional) | `drafted` | English only: the current translation plus English context, with no Japanese | same as review, plus the cultural guard below |
 | `autofix` | `qc_status = error`; also `warning` with `include_warnings` | source, translation and issues | translation replaced, QC re-run |
 
 **Review** checks accuracy against the source (meaning, tone, character voice, glossary and style guide) and fixes awkward English. For each line it does one of three things:
@@ -341,12 +342,22 @@ A runner takes a chunk request and returns `{line_id: translation}`. Each stage 
 
 Flags don't block export.
 
+**Fluency** is a read by a native English editor who sees no Japanese. Reading without the source catches stiff, literal phrasing ("translationese") that a bilingual reviewer tends to miss. It fixes flow, grammar and rhythm, and keeps each character's voice.
+
+Fluent must not mean Westernized. Honorifics, Japanese terms, food, places, customs and references stay exactly as the draft has them, unless the style guide says otherwise. The prompt says so (5.4). Because a reader without the source can't always tell what is cultural, code backs the prompt up with a **cultural guard**. A fluency rewrite is applied only if it keeps all of these from the draft:
+
+1. every `[[Tn]]` placeholder;
+2. every glossary `target_term` present in the draft (case-insensitive);
+3. every honorific suffix present in the draft: `-san`, `-kun`, `-chan`, `-sama`, `-senpai`, `-sensei`, `-dono`, `-nee`, `-nii`, matched case-insensitively as suffixes on a word.
+
+Otherwise the rewrite is not applied, and becomes a flag. Its note names what was dropped and includes the proposed text, so a human can still take it. The guard only protects what the draft contains. If the style guide drops honorifics, the draft has none, and the guard has nothing to protect.
+
 **Options that apply to every stage:**
 
 - `overwrite_reviewed` adds `reviewed` and `approved` lines to the selection.
 - Every job processes each line at most once, using `JobLine` (3). A line that still fails QC after one auto-fix stays flagged for a human, and is not retried by that job.
 
-Each job runs one stage over a scope. "Run pipeline" queues a `draft` job and then a `review` job. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`. Each extra stage is another LLM pass over the same lines, so it adds roughly one draft's worth of tokens.
+Each job runs one stage over a scope. "Run pipeline" queues `draft`, then `review`, then `fluency`, skipping any stage the project has no runner for. A human edit sets the status to `reviewed`, and `Ctrl+Enter` sets it to `approved`. Each extra stage is another LLM pass over the same lines, so it adds roughly one draft's worth of tokens.
 
 ### 5.3 Chunking and context
 
@@ -376,7 +387,9 @@ Templates use plain `{{name}}` substitution. Saving a template with an unknown v
 | `{{history}}`, `{{preview}}` | `speaker: source` / `→ translation` lines |
 | `{{lines}}` | JSON array of `{id, speaker, text}`, plus `draft` for review and `issues` for autofix |
 
-**Reply formats.** `draft` and `autofix` reply with `{"<id>": "<translation>"}`. `review` replies with `{"<id>": {"action": "keep"}}`, `{"<id>": {"action": "rewrite", "text": "…", "note": "…"}}` (the note is optional) or `{"<id>": {"action": "flag", "note": "…"}}`. An entry with an unknown action, a rewrite without text, or a flag without a note counts as missing, so it is retried once and then logged.
+For `fluency`, `{{lines}}` holds `{id, speaker, text}` where `text` is the current English translation. `{{history}}` and `{{preview}}` hold English translations only, with untranslated lines left out. Speakers use `name_en`.
+
+**Reply formats.** `draft` and `autofix` reply with `{"<id>": "<translation>"}`. `review` and `fluency` reply with `{"<id>": {"action": "keep"}}`, `{"<id>": {"action": "rewrite", "text": "…", "note": "…"}}` (the note is optional) or `{"<id>": {"action": "flag", "note": "…"}}`. An entry with an unknown action, a rewrite without text, or a flag without a note counts as missing, so it is retried once and then logged.
 
 Default draft template:
 
@@ -408,6 +421,39 @@ Upcoming lines (context only, do not translate):
 {{preview}}
 
 Reply with only a JSON object mapping each line id to its English translation.
+```
+
+Default fluency template:
+
+```
+[system]
+You are a native English editor polishing a translated Japanese visual novel. You see only the English.
+Make each line read naturally: fix grammar, rhythm and stiff or overly literal phrasing, and keep each character's voice.
+Preserve the culture. Keep honorifics, Japanese terms, food, places, customs and references exactly as written, unless the style guide says otherwise. Natural English does not mean Western: never swap a Japanese element for a Western equivalent.
+Never change the meaning, add or remove information, or explain jokes.
+Tokens like [[T0]] are engine codes: keep every one, unchanged.
+If a line seems wrong but you can't fix it without the original, flag it instead of guessing.
+
+[user]
+Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary (keep these terms):
+{{glossary}}
+
+Previous lines (context only):
+{{history}}
+
+Lines to edit:
+{{lines}}
+
+Upcoming lines (context only):
+{{preview}}
+
+Reply with only a JSON object mapping each line id to {"action": "keep"}, {"action": "rewrite", "text": "...", "note": "..."} or {"action": "flag", "note": "..."}.
 ```
 
 **Prompt Studio** lets the user edit templates per stage. They can pick any line, see the full rendered prompt for its chunk, and run it against any runner as a dry run that never writes to the line.
@@ -551,7 +597,7 @@ The results update the parser defaults and tag table in 4.2.
 | :--- | :--- |
 | M1, vertical slice | Create a project (no VNDB), import, view and edit in the grid, draft with ApiRunner, then export, build, install and launch. |
 | M2 | QC rules and auto-fix, glossary, characters, translation memory, revisions and diff. |
-| M3 | VNDB import, Prompt Studio and playground, review stage (keep, rewrite or flag) with flags in the UI, Jobs view with pause and resume. |
+| M3 | VNDB import, Prompt Studio and playground, review and fluency stages (keep, rewrite or flag; fluency with the cultural guard) with flags in the UI, Jobs view with pause and resume. |
 | M4 | AgyRunner. |
 
 ---
@@ -574,6 +620,10 @@ The results update the parser defaults and tag table in 4.2.
      - Errors: an unclosed tag reports the file and line number.
    - Job selection: `include_drafted`, `include_warnings` and `overwrite_reviewed`. A resumed job skips lines it recorded in `JobLine`, including review "keep" results, and retries lines that failed.
    - Review replies: keep changes nothing; rewrite adds one revision with its note; flag adds one `flags` entry; invalid entries are retried once. A human edit or approval clears flags.
+   - Fluency:
+     - the rendered prompt contains no Japanese characters from the source;
+     - a rewrite that drops a placeholder, a glossary term (`onigiri`) or an honorific (`Shirou-kun` becomes `Shirou`) is turned into a flag carrying the proposed text;
+     - a rewrite that keeps all three is applied.
    - `{{style_guide}}` reaches every stage's rendered prompt.
    - Encryption check: it runs, and sets the flag, even when the user supplies an extracted folder.
    - Patch install in a temp folder: never overwrites an existing `patch*.xp3` or a foreign `version.dll`.
@@ -613,6 +663,7 @@ The results update the parser defaults and tag table in 4.2.
 - The server is reachable on the local network.
 - Our own Python `.ks` parser instead of VNTextPatch, which is kept only as an M0 cross-check.
 - The reviewer can both rewrite and flag.
+- An English-only fluency stage that still preserves cultural elements.
 - A project-wide style guide is injected into every stage.
 - "Go" on the review recommendations below.
 
@@ -652,5 +703,6 @@ The results update the parser defaults and tag table in 4.2.
 - `polish` renamed to `review`. Review flags are stored apart from QC issues and cleared by human action.
 - Resume tracking moved to a `JobLine` table, because review keep and flag results write no revision.
 - No orchestrator prompt: orchestration stays in code.
+- The fluency cultural guard: a code check on placeholders, glossary terms and a fixed honorific list, which turns a violating rewrite into a flag rather than discarding it.
 - Milestone order.
 - The why and target user in section 1, which are assumptions.
