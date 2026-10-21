@@ -17,17 +17,27 @@
 **Spec:** `docs/superpowers/specs/2026-10-21-game-translator-design.md`
 
 **Scope:**
-- **In this plan (M1):** project creation without VNDB, import and re-import, Run pipeline (the draft stage, then QC, then auto-acceptance), the Needs you view and the grid, two QC rules (`TAG_PRESERVATION`, `EMPTY_TRANSLATION`), export, build, install, uninstall, launch, settings and security.
+- **In this plan (M1):**
+  - project creation without VNDB, import and re-import;
+  - Run pipeline (the draft stage, then QC, then auto-acceptance) with its activity events, Pause, Resume and Stop;
+  - the Run screen's live agent log (Decisions and Verbose);
+  - the Needs you queue with the message window, and the All lines grid;
+  - two QC rules (`TAG_PRESERVATION`, `EMPTY_TRANSLATION`);
+  - export, build, install, uninstall, launch, settings and security.
 - **Later plans:**
   - M2: the remaining QC rules, auto-fix, glossary, characters, translation memory, the revision diff UI.
   - M3: VNDB, Prompt Studio, the review and English-only fluency stages (keep, rewrite or flag; fluency with the cultural guard) with flags in the UI, pause and resume, the Jobs view.
   - M4: `AgyRunner`.
-- **Ordering change from the spec:** M0's checks become Task 26 here, because comparing our parser against VNTextPatch needs the parser to exist.
+- **Ordering change from the spec:** M0's checks become Task 28 here, because comparing our parser against VNTextPatch needs the parser to exist.
 
 ## Global Constraints
 
 - **Target and tests:** the target is Windows 10/11. Backend tests must pass on any OS, so Windows-only tool calls are mocked in tests.
 - **Subprocesses:** always argument lists, never `shell=True`.
+- **UI:** it follows the spec's "Supervisor" design system (section 7, and the Stitch project "Game Translator — agent-centric"), using the tokens in Task 21:
+  - IBM Plex Sans everywhere, and IBM Plex Mono only in `[[Tn]]` chips and the message window;
+  - thin 1px rules instead of cards, and no shadows except popovers, no gradients, no emoji;
+  - no robot or sparkle icons, sentence case, and status shown as shape plus word.
 - **API keys:** stored only in keyring (service `GameTranslator`, username = runner name). Never in a DB, `settings.json`, a log or any API response.
 - **Game folder:** original game files are never modified. The game folder only ever receives our `patch*.xp3` and `version.dll`, and only through host-only endpoints.
 - **Lock invariant:** jobs never change `translation` on a `reviewed` or `approved` line unless `overwrite_reviewed=true`.
@@ -576,7 +586,8 @@ def test_bad_magic(tmp_path):
     - **Line**: as in the spec, with `UniqueConstraint(file_id, ordinal)`; `status` defaults to `"untranslated"`, `qc_status` to `"clean"`, and `qc_issues`/`qc_ignored` to `[]`.
     - **Line** also gets `flags` (JSON, default `[]`).
     - **Revision** and **PromptTemplate**, as in the spec.
-    - **Job**: as in the spec, with `options`, `log` and `summary` (default `{}`) stored as JSON.
+    - **Job**: as in the spec, with `options`, `log` and `summary` (default `{}`) stored as JSON. The status values include `paused`.
+    - **JobEvent**: as in the spec, with an index on `(job_id, id)`.
     - **AiResponse**: as in the spec, with an index on `(job_id, line_id)`.
     - Character and GlossaryEntry wait until M2.
   - `db/session.py`: `open_db(db_path: Path) -> sessionmaker[Session]`. It is cached per path, uses `check_same_thread=False`, runs the pragmas `journal_mode=WAL` and `foreign_keys=ON`, calls `create_all`, and applies Decision 15.
@@ -879,7 +890,21 @@ Add these fixtures to `conftest.py`:
     - `id`, `file_id`, `file_path`, `ordinal`, `line_type`, `speaker_raw`;
     - `source` (masked view), `translation` (`mask_translation` view, or null);
     - `status`, `qc_status`, `qc_issues`, `flags`;
-    - `note`: the note of the line's latest `AiResponse`, or null.
+    - `note`: the note of the line's latest `AiResponse`, or null;
+    - `preview`: `{"lines": [str], "fits": bool, "chars_per_line": int, "lines_per_box": int}`. `lines` is `wrap_lines(<translation with tags removed>, chars_per_line)` from Task 6, so the frontend never re-implements wrapping. It is `[]` when there is no translation, and `fits` means `len(lines) <= lines_per_box`.
+  - `GET /api/projects/{slug}/lines/{id}/detail` returns this, for the Needs you detail pane:
+    - `line`: `LineOut`;
+    - `before`: the 2 previous non-orphaned lines in the same file, as `{id, speaker_raw, source, translation}` (masked views);
+    - `after`: the 1 next line, in the same shape;
+    - `responses`: every `AiResponse` for the line, newest first, as `{stage, author, action, note, created_at}`;
+    - `reasons`: why the line needs you, as `[{kind, label, message}]`, with these kinds:
+
+      | Kind | Source | Label |
+      | :--- | :--- | :--- |
+      | `qc` | each `qc_issues` entry | the rule in plain words, for example "Missing voice tag" for `TAG_PRESERVATION` and "Empty translation" for `EMPTY_TRANSLATION` |
+      | `flag` | each flag | "Flag" |
+      | `failed` | the line is in the latest pipeline run's failed ids | "Failed twice" |
+      | `orphaned` | the line's status is orphaned | "Orphaned" |
   - `needs_you_filter(db) -> ColumnElement[bool]`, in `app/api/lines.py`, true for:
     - `drafted` lines whose `qc_status != "clean"` or whose `flags` are non-empty;
     - `orphaned` lines;
@@ -930,6 +955,25 @@ def test_edit_dropping_tag_flags_error(client, project_slug):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
     out = client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "Get back!"}).json()
     assert out["qc_status"] == "error"
+
+def test_preview_uses_wrap_and_box_size(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]  # project defaults: 60 x 3
+    out = client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "The Holy Grail War begins tonight. There is no turning back."}).json()
+    assert out["preview"] == {"lines": ["The Holy Grail War begins tonight. There is no turning back."], "fits": True, "chars_per_line": 60, "lines_per_box": 3}
+
+def test_detail_has_context_responses_and_reasons(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    target = items[2]
+    with db_for(project_slug) as db:
+        line = db.get(Line, target["id"])
+        line.status, line.translation, line.qc_status = "drafted", "x", "error"
+        line.qc_issues = [{"rule": "TAG_PRESERVATION", "message": "Missing [voice storage=\"s01\"]", "severity": "error"}]
+        db.add(AiResponse(line_id=line.id, stage="draft", author="api:m", action="translated", note="Kept 戦う as 'Fight'."))
+        db.commit()
+    d = client.get(f"/api/projects/{project_slug}/lines/{target['id']}/detail").json()
+    assert [b["id"] for b in d["before"]] == [items[0]["id"], items[1]["id"]] and [a["id"] for a in d["after"]] == [items[3]["id"]]
+    assert d["responses"][0]["note"] == "Kept 戦う as 'Fight'."
+    assert d["reasons"] == [{"kind": "qc", "label": "Missing voice tag", "message": "Missing [voice storage=\"s01\"]"}]
 
 def test_needs_you_filter(client, project_slug, db_for):
     items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
@@ -1036,7 +1080,9 @@ Add these fixtures to `conftest.py`:
   - `ChunkRequest`, a frozen dataclass: `system: str`, `user: str`, `line_ids: tuple[int, ...]`.
   - `RunnerError(Exception)`.
   - `Reply`, a frozen dataclass: `text: str`, `note: str | None`.
-  - `Runner(Protocol)`, with attribute `author: str` and method `translate(self, req: ChunkRequest) -> dict[int, Reply]`.
+  - `RunnerResult`, a frozen dataclass: `replies: dict[int, Reply]`, `tokens_in: int | None`, `tokens_out: int | None`, `latency_ms: int`, `model: str`.
+  - `RetryHook = Callable[[int, float, str], None]`, called as `(attempt, wait_seconds, reason)` before each retry wait.
+  - `Runner(Protocol)`, with attribute `author: str` and method `translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult`.
   - `parse_reply(content: str, line_ids) -> dict[int, Reply]`:
     - it strips ```` ``` ```` fences and decodes the first JSON object (`json.JSONDecoder().raw_decode` from the first `{`);
     - keys are id strings converted with `int()`, and non-numeric keys are dropped;
@@ -1046,7 +1092,8 @@ Add these fixtures to `conftest.py`:
   - `ApiRunner(config: RunnerConfig, api_key: str | None, transport: httpx.BaseTransport | None = None, sleep=time.sleep)`:
     - `author` is `f"api:{config.model}"`.
     - `translate` sends `POST {base_url}/chat/completions` with `{"model", "messages": [system, user]}`, adding `"response_format": {"type": "json_object"}` when `json_mode`. A Bearer header is sent only when a key exists.
-    - Timeout is `timeout_s`. Retries follow Global Constraints: on 429, 500, 502, 503, 504 and httpx timeout or transport errors, the delay is `Retry-After` (in seconds) when present, otherwise `2 ** attempt` (1, 2, 4, 8). Up to 5 attempts, then `RunnerError`.
+    - Timeout is `timeout_s`. Retries follow Global Constraints: on 429, 500, 502, 503, 504 and httpx timeout or transport errors, the delay is `Retry-After` (in seconds) when present, otherwise `2 ** attempt` (1, 2, 4, 8). Up to 5 attempts, then `RunnerError`. `on_retry` is called before each wait; the reason is, for example, `"429"`, `"503"` or `"timeout"`.
+    - `tokens_in` and `tokens_out` come from the response's `usage.prompt_tokens` and `usage.completion_tokens` when present, otherwise `None`. `latency_ms` covers the final successful request only.
     - Any other 4xx raises `RunnerError` immediately, including the response text cut to 300 characters. The key is never included.
 
 - [ ] **Step 1: Write the failing tests**
@@ -1066,9 +1113,12 @@ def test_translate_sends_json_mode_and_key():
     seen = {}
     def handler(req):
         seen["body"] = json.loads(req.content); seen["auth"] = req.headers.get("authorization")
-        return httpx.Response(200, json={"choices": [{"message": {"content": '{"7": "Hello"}'}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"7": "Hello"}'}}],
+                                         "usage": {"prompt_tokens": 120, "completion_tokens": 9}})
     r = ApiRunner(RunnerConfig(name="x", base_url="http://llm/v1", model="m"), "sk-1", httpx.MockTransport(handler))
-    assert r.translate(ChunkRequest("s", "u", (7,))) == {7: Reply("Hello", None)}
+    res = r.translate(ChunkRequest("s", "u", (7,)))
+    assert res.replies == {7: Reply("Hello", None)} and (res.tokens_in, res.tokens_out, res.model) == (120, 9, "m")
+    assert res.latency_ms >= 0
     assert seen["body"]["response_format"] == {"type": "json_object"} and seen["auth"] == "Bearer sk-1"
     assert r.author == "api:m"
 
@@ -1079,7 +1129,10 @@ def test_retries_429_with_retry_after_then_succeeds():
         if len(calls) < 3: return httpx.Response(429, headers={"retry-after": "3"})
         return httpx.Response(200, json={"choices": [{"message": {"content": '{"1": "A"}'}}]})
     r = ApiRunner(RunnerConfig(name="x", base_url="http://l/v1", model="m"), None, httpx.MockTransport(handler), sleeps.append)
-    assert r.translate(ChunkRequest("s", "u", (1,))) == {1: Reply("A", None)} and sleeps == [3, 3]
+    hooks = []
+    res = r.translate(ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append((a, w, why)))
+    assert res.replies == {1: Reply("A", None)} and res.tokens_in is None and sleeps == [3, 3]
+    assert hooks == [(1, 3, "429"), (2, 3, "429")]
 
 def test_gives_up_after_five_attempts():
     sleeps = []
@@ -1102,47 +1155,63 @@ def test_error_never_contains_key():
 - [ ] **Step 4: Run** `pytest tests/translation -v`. Expected: PASS.
 - [ ] **Step 5: Commit** with `git commit -m "feat: OpenAI-compatible runner with retries"`.
 
-### Task 16: Draft pipeline, jobs API and single-line re-translate
+### Task 16: Pipeline with activity events, pause and stop
 
 **Files:**
-- Create: `backend/app/translation/pipeline.py`, `backend/app/api/jobs.py`
-- Modify: `backend/app/api/lines.py` (add retranslate), `backend/app/main_app.py`
-- Test: `backend/tests/translation/test_pipeline.py`, `backend/tests/api/test_jobs_api.py`
+- Create: `backend/app/translation/pipeline.py`, `backend/app/translation/events.py`
+- Test: `backend/tests/translation/test_pipeline.py`
 
 **Interfaces:**
-- Consumes (Tasks 11, 14, 15): `select_lines`, `make_chunks`, `build_context`, `render`, `lines_json`, `format_context`, `Runner`, `Reply`, `ChunkRequest`, `RunnerError`, `unmask`, `apply_qc`, `get_key`.
+- Consumes (Tasks 11, 14, 15): `select_lines`, `make_chunks`, `build_context`, `render`, `lines_json`, `format_context`, `Runner`, `RunnerResult`, `Reply`, `ChunkRequest`, `RunnerError`, `unmask`, `apply_qc`, `get_key`.
 - Produces:
+  - `events.py`:
+    - `DECISION_KINDS = {"rewrote", "flagged", "settled", "guard", "fixed", "failed"}`.
+    - `record(db, job_id: int, stage: str, kind: str, message: str, *, line_ids: Sequence[int] = (), data: dict | None = None) -> JobEvent`: adds the row with `decision = kind in DECISION_KINDS`.
+    - `prune_old_runs(db, keep: int = 5) -> None`: deletes `JobEvent` rows of pipeline jobs (`options.pipeline`) older than the `keep` most recent ones.
   - `pipeline.py`:
     - `build_request(db, project, chunk, config) -> ChunkRequest`: uses the active draft `PromptTemplate`. `style_guide` is `project.style_guide`; `characters` and `glossary` render as `""` in M1.
     - `save_translation(db, line, reply: Reply, *, stage, author, job_id, config) -> None`: `unmask` `reply.text`, append a Revision, set status `drafted`, run `apply_qc`, and add an `AiResponse(action="translated", note=reply.note, revision_id=<new revision>, job_id=job_id)`. Single-line re-translate passes `job_id=None` and still records the response and its note.
-    - `run_job(ctx: ProjectContext, job_id: int, runner: Runner, *, chunk_size: int = 30, max_workers: int = 2) -> None`:
-      1. set `running` and compute `chunks_total`;
-      2. process files in a `ThreadPoolExecutor(max_workers)`, with each file's chunks in sequence, one session per worker;
-      3. check `job.status == "cancelled"` from the DB before each chunk;
-      4. retry ids missing from a reply once, as a sub-chunk of only those lines;
-      5. when lines still fail, or on a `RunnerError`, append to `job.log` (`{"line_ids": [int], "error": str}`) and keep going;
-      6. commit after each chunk and increment `chunks_done`;
-      7. finish as `done`, `done_with_errors` or `cancelled`.
+    - `run_job(ctx: ProjectContext, job_id: int, runner: Runner, *, chunk_size: int = 30, max_workers: int = 2, sleep=time.sleep) -> None`:
+      1. Set `running`. Compute `chunks_total`, and store `job.summary["files"] = {relative_path: selected_line_count}`.
+      2. Process files in a `ThreadPoolExecutor(max_workers)`, with each file's chunks in sequence and one session per worker.
+      3. **Before each chunk**, read `job.status`:
+         - `cancelled`: return;
+         - `paused`: record one `info` "Paused", then poll every 1 s with `sleep` until the status changes; on `running`, record `info` "Resumed".
+      4. **Per chunk**, record these events in order, committed with the chunk's results:
+         - `chunk_sent`: "Chunk {i} of {n} sent: {file}, lines {first} to {last}, {runner name} ({model})", with data `{chunk_index, chunks_total, file, first_ordinal, last_ordinal, model}`;
+         - `context`: "Context: {h} lines before, {p} after, style guide {on|off}";
+         - `reply`: "Reply in {s} s: {k} lines, {tin} tokens in, {tout} out" (the token part is omitted when unknown), with data `{latency_ms, tokens_in, tokens_out, lines}`;
+         - `info`: "Translated {k} lines";
+         - `qc`: "Checked {k} lines: {c} clean, {e} with errors (#ids)", with the error line ids in `line_ids`;
+         - a `retry` event for each `on_retry` call: "{runner} returned {reason}. Retry {a} of 5 in {w} s", with data `{attempt, wait, reason}`.
+      5. Retry ids missing from a reply once, as a sub-chunk of only those lines.
+      6. When lines still fail, or on a `RunnerError`, append to `job.log` (`{"line_ids": [int], "error": str}`), record a `failed` decision event naming the lines and the error, and keep going.
+      7. Commit after each chunk and increment `chunks_done`.
+      8. Finish as `done`, `done_with_errors` or `cancelled`.
     - `runner_for(settings, project, stage) -> ApiRunner`: raises `LookupError("no runner set for draft stage")` when `project.stage_runners` has no valid runner name.
     - `accept_clean(db, scope: dict) -> int`: sets `accepted` on every `drafted` line in scope with `qc_status == "clean"` and empty `flags`, and returns the count. It never touches any other status.
-    - `run_pipeline(ctx, job_id, runner) -> None`: `run_job`, then, unless the job was cancelled, `accept_clean` over the job's scope. The count goes into `job.summary = {"accepted": n}`. In M1 the pipeline is draft → QC (inside `save_translation`) → acceptance; M2 and M3 insert their stages before acceptance.
-  - `api/jobs.py`:
-    - `POST /api/projects/{slug}/pipeline {scope:{file_ids?}, options:{include_drafted?, overwrite_reviewed?}}` creates a draft Job with `options.pipeline = true`, starts `run_pipeline` in a daemon thread, and returns `201 {"id"}`. A missing runner gets `409`.
-    - `POST /api/projects/{slug}/jobs {stage:"draft", scope:{file_ids?}, options:{include_drafted?, overwrite_reviewed?}}` returns `201 {"id"}` and starts `run_job` in a daemon thread. Any stage other than `draft` gets `422`; a missing runner gets `409`.
-    - `GET /api/projects/{slug}/jobs/{id}` returns `JobOut`: `id`, `stage`, `status`, `chunks_done`, `chunks_total`, `log`, `summary`.
-    - `POST .../jobs/{id}/cancel` sets `cancelled` if the job is queued or running.
-    - `GET .../jobs/{id}/events` returns `text/event-stream`: a sync generator that polls the row every 1 s, emits `data: <JobOut json>\n\n` on each change, and stops after a terminal status.
-  - `POST /api/projects/{slug}/lines/{id}/retranslate` runs a chunk of one line synchronously with the draft runner (lock bypass, `job_id=None`, `stage="draft"`), and returns `LineOut`.
+    - `run_pipeline(ctx, job_id, runner, *, sleep=time.sleep) -> None`:
+      1. Call `prune_old_runs`, then record `info` "Run started".
+      2. Call `run_job`.
+      3. If the job was stopped (`cancelled`), record `info` "Stopped. Finished lines are kept; nothing was accepted." and skip acceptance.
+      4. Otherwise run `accept_clean` over the job's scope, store `job.summary["accepted"] = n`, and record `info` "Accepted {n} lines".
+      5. In M1 the pipeline is draft → QC (inside `save_translation`) → acceptance. M2 and M3 insert their stages before acceptance.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
 class FakeRunner:
     author = "api:fake"
-    def __init__(self, drop=()): self.drop, self.requests = set(drop), []
-    def translate(self, req):
+    def __init__(self, drop=(), retries=0): self.drop, self.retries, self.requests = set(drop), retries, []
+    def translate(self, req, on_retry=None):
         self.requests.append(req)
-        return {i: Reply(f"EN{i}", f"note {i}") for i in req.line_ids if i not in self.drop}
+        for a in range(1, self.retries + 1):
+            if on_retry: on_retry(a, 1, "429")
+        replies = {i: Reply(f"EN{i}", f"note {i}") for i in req.line_ids if i not in self.drop}
+        return RunnerResult(replies, 100, 20, 5, "fake-model")
+
+def kinds(db, job_id):
+    return [e.kind for e in db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id)]
 
 def test_run_job_drafts_untranslated_and_skips_locked(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines  # 7 sample lines; line 0 approved with translation "X"
@@ -1157,8 +1226,18 @@ def test_run_job_drafts_untranslated_and_skips_locked(ctx_with_lines, make_job_c
         resp = db.query(AiResponse).filter_by(line_id=drafted[0].id, job_id=job_id).one()
         assert resp.action == "translated" and resp.note == f"note {drafted[0].id}"
         assert resp.revision_id == db.query(Revision).filter_by(line_id=drafted[0].id).one().id
+        assert job.summary["files"] == {"scenario/first.ks": 6}
 
-def test_missing_ids_retried_once_then_logged(ctx_with_lines, make_job_ctx):
+def test_chunk_events_in_order_with_tokens(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner(retries=1))
+    with ctx.Session() as db:
+        assert kinds(db, job_id) == ["chunk_sent", "context", "retry", "reply", "info", "qc"]
+        reply = db.query(JobEvent).filter_by(job_id=job_id, kind="reply").one()
+        assert reply.data["tokens_in"] == 100 and "100 tokens in" in reply.message and not reply.decision
+
+def test_missing_ids_retried_once_then_failed_event(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     runner = FakeRunner(drop={lines[3].id})
     job_id = make_job_ctx(ctx, stage="draft", options={})
@@ -1166,6 +1245,8 @@ def test_missing_ids_retried_once_then_logged(ctx_with_lines, make_job_ctx):
     with ctx.Session() as db:
         assert db.get(Job, job_id).status == "done_with_errors"
         assert db.get(Line, lines[3].id).status == "untranslated"
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.decision and failed.line_ids == [lines[3].id]
     assert runner.requests[1].line_ids == (lines[3].id,)
 
 def test_resume_skips_lines_written_by_same_job(ctx_with_lines, make_job_ctx):
@@ -1184,6 +1265,17 @@ def test_resume_retries_lines_that_failed(ctx_with_lines, make_job_ctx):
     run_job(ctx, job_id, second)
     assert second.requests[0].line_ids == (lines[3].id,)
 
+def test_pause_waits_then_resumes(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={}, status="paused")
+    def fake_sleep(_):
+        with ctx.Session() as db: db.get(Job, job_id).status = "running"; db.commit()
+    run_job(ctx, job_id, FakeRunner(), sleep=fake_sleep)
+    with ctx.Session() as db:
+        ks = kinds(db, job_id)
+        assert ks[:2] == ["info", "info"] and db.get(Job, job_id).status == "done"
+        assert [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")][:2] == ["Paused", "Resumed"]
+
 def test_prompt_contains_masked_lines_and_style_guide(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines; runner = FakeRunner()
     with ctx.Session() as db: db.query(Project).one().style_guide = "Keep honorifics (-san, -kun)."; db.commit()
@@ -1194,15 +1286,21 @@ def test_prompt_contains_masked_lines_and_style_guide(ctx_with_lines, make_job_c
 def test_pipeline_auto_accepts_clean_lines_only(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines  # line 0 (the voice-tag line) is approved "X"
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
-    run_pipeline(ctx, job_id, FakeRunner())  # FakeRunner drops [[T0]], so tag lines fail TAG_PRESERVATION
+    run_pipeline(ctx, job_id, FakeRunner())
     with ctx.Session() as db:
-        statuses = {l.id: l.status for l in db.query(Line)}
-        assert statuses[lines[0].id] == "approved"  # locked line untouched
-        tag_lines = [l for l in db.query(Line) if "[voice" in l.source_raw and l.id != lines[0].id]
-        assert all(statuses[l.id] == "drafted" for l in tag_lines)
+        assert db.get(Line, lines[0].id).status == "approved"  # locked line untouched
         clean = [l for l in db.query(Line) if l.status == "accepted"]
         assert clean and all(l.qc_status == "clean" and not l.flags for l in clean)
-        assert db.get(Job, job_id).summary == {"accepted": len(clean)}
+        assert db.get(Job, job_id).summary["accepted"] == len(clean)
+        assert db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first().message == f"Accepted {len(clean)} lines"
+
+def test_stopped_pipeline_accepts_nothing(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="cancelled")
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        assert db.query(Line).filter_by(status="accepted").count() == 0
+        assert "nothing was accepted" in db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first().message
 
 def test_standalone_draft_job_accepts_nothing(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
@@ -1210,20 +1308,94 @@ def test_standalone_draft_job_accepts_nothing(ctx_with_lines, make_job_ctx):
     with ctx.Session() as db:
         assert db.query(Line).filter_by(status="accepted").count() == 0
 
+def test_prune_keeps_last_five_runs(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = [make_job_ctx(ctx, stage="draft", options={"pipeline": True}) for _ in range(7)]
+    with ctx.Session() as db:
+        for j in ids: record(db, j, "draft", "info", "x")
+        db.commit(); prune_old_runs(db, keep=5); db.commit()
+        assert {e.job_id for e in db.query(JobEvent)} == set(ids[2:])
+```
+
+Update the `make_job_ctx(ctx, **kw) -> int` fixture in `conftest.py` to accept an optional `status` (default `"queued"`). The `ctx_with_lines` fixture stays as before.
+
+- [ ] **Step 2: Run** `pytest tests/translation/test_pipeline.py -v`. Expected: FAIL.
+- [ ] **Step 3: Implement** `events.py` and `pipeline.py`.
+- [ ] **Step 4: Run** `pytest -v`. Expected: PASS.
+- [ ] **Step 5: Commit** with `git commit -m "feat: pipeline with activity events, pause and stop, auto-accept"`.
+
+### Task 16B: Jobs API, live stream, run stats and single-line re-translate
+
+**Files:**
+- Create: `backend/app/api/jobs.py`
+- Modify: `backend/app/api/lines.py` (add retranslate), `backend/app/main_app.py`
+- Test: `backend/tests/api/test_jobs_api.py`
+
+**Interfaces:**
+- Consumes (Task 16): `run_pipeline`, `run_job`, `runner_for`, `save_translation`, `JobEvent`.
+- Produces (`api/jobs.py`):
+  - **Start a run:** `POST /api/projects/{slug}/pipeline {scope:{file_ids?}, options:{include_drafted?, overwrite_reviewed?}}` creates a draft Job with `options.pipeline = true`, starts `run_pipeline` in a daemon thread, and returns `201 {"id"}`.
+    - A missing runner gets `409`.
+    - So does a pipeline job already `queued`, `running` or `paused`: `409 {"detail":"a run is already active"}`.
+  - **Start a single-stage job:** `POST /api/projects/{slug}/jobs {stage:"draft", ...}` is kept for single-stage jobs. Any stage other than `draft` gets `422`.
+  - **Read a job:** `GET /api/projects/{slug}/jobs/latest` returns the latest pipeline job's `JobOut`, or `404`. `GET /api/projects/{slug}/jobs/{id}` returns `JobOut`, which has these fields:
+    - `id`, `stage`, `status`, `chunks_done`, `chunks_total`, `created_at`, `log`, `summary`;
+    - `stats`: `{lines_processed, accepted, retries, tokens_in, tokens_out, avg_latency_ms}`, where lines processed is the count of `AiResponse` rows for this job, retries is the count of `retry` events, and tokens and latency are summed or averaged from `reply` events (null when no event has them);
+    - `files`: `[{path, total, processed}]`, from `summary.files` and the `AiResponse` counts per file.
+  - **Controls:** each returns `JobOut`, or `409` for an invalid transition.
+    - `POST .../jobs/{id}/pause`: from `running` to `paused`;
+    - `POST .../jobs/{id}/resume`: from `paused` to `running`;
+    - `POST .../jobs/{id}/stop`: from `queued`, `running` or `paused` to `cancelled`.
+  - **History:** `GET .../jobs/{id}/log?after=0&limit=200&decisions=false` returns `[EventOut]` in id order. `EventOut` has `id`, `created_at`, `stage`, `kind`, `decision`, `message`, `line_ids`, `data`.
+  - **Live stream:** `GET .../jobs/{id}/stream?after=0` returns `text/event-stream`.
+    - A sync generator polls every 0.5 s.
+    - It emits `event: log` with an `EventOut` JSON for each new event, and `event: job` with a `JobOut` JSON whenever the job row changes.
+    - It ends after a terminal status, once all events are flushed.
+  - **Re-translate one line:** `POST /api/projects/{slug}/lines/{id}/retranslate` runs a chunk of one line synchronously with the draft runner (lock bypass, `job_id=None`, `stage="draft"`), and returns `LineOut`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def stream(client, slug, jid):
+    return [l for l in client.get(f"/api/projects/{slug}/jobs/{jid}/stream").iter_lines() if l.startswith(("event:", "data:"))]
+
+def test_pipeline_stream_and_stats(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    lines = stream(client, project_slug, jid)
+    assert "event: log" in lines and "event: job" in lines
+    job = client.get(f"/api/projects/{project_slug}/jobs/latest").json()
+    assert job["id"] == jid and job["status"] in ("done", "done_with_errors")
+    assert job["stats"]["lines_processed"] == 7 and job["stats"]["tokens_in"] == 100
+    assert job["files"] == [{"path": "scenario/first.ks", "total": 7, "processed": 7}]
+    log = client.get(f"/api/projects/{project_slug}/jobs/{jid}/log", params={"decisions": "true"}).json()
+    assert all(e["decision"] for e in log)
+
+def test_controls_and_invalid_transitions(client, project_slug, ctx_for, make_job_ctx):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="running")
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/resume").status_code == 409
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/pause").json()["status"] == "paused"
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/resume").json()["status"] == "running"
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/stop").json()["status"] == "cancelled"
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/pause").status_code == 409
+
+def test_second_run_rejected_while_active(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="paused")
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r.status_code == 409 and r.json()["detail"] == "a run is already active"
+
 def test_failed_lines_reach_needs_you(client, project_slug, monkeypatch):
     first_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][2]["id"]
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner(drop={first_id}))
     jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
-    list(client.get(f"/api/projects/{project_slug}/jobs/{jid}/events").iter_lines())
+    stream(client, project_slug, jid)
     needs = {i["id"] for i in client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()["items"]}
     assert first_id in needs
 
-def test_jobs_api(client, project_slug, monkeypatch):
+def test_single_stage_job_only_draft(client, project_slug, monkeypatch):
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
     assert client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "review", "scope": {}, "options": {}}).status_code == 422
-    jid = client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "draft", "scope": {}, "options": {}}).json()["id"]
-    events = [l for l in client.get(f"/api/projects/{project_slug}/jobs/{jid}/events").iter_lines() if l.startswith("data:")]
-    assert json.loads(events[-1][5:])["status"] == "done"
 
 def test_retranslate_bypasses_lock(client, project_slug, monkeypatch):
     monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
@@ -1233,14 +1405,12 @@ def test_retranslate_bypasses_lock(client, project_slug, monkeypatch):
     assert out["status"] == "drafted" and out["translation"] == f"EN{line['id']}" and out["note"] == f"note {line['id']}"
 ```
 
-Add these fixtures to `conftest.py`:
-- `ctx_with_lines`: a `ProjectContext` with the imported sample, where line 0 is approved with translation `"X"`; it returns `(ctx, lines)`.
-- `make_job_ctx(ctx, **kw) -> int`.
+`FakeRunner` comes from `tests/translation/test_pipeline.py`; move it to `tests/fakes.py` so both tests import it. Add the `ctx_for(slug) -> ProjectContext` fixture to `conftest.py`.
 
-- [ ] **Step 2: Run** `pytest tests/translation/test_pipeline.py tests/api/test_jobs_api.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement** `pipeline.py`, `api/jobs.py` and the retranslate route.
+- [ ] **Step 2: Run** `pytest tests/api/test_jobs_api.py -v`. Expected: FAIL.
+- [ ] **Step 3: Implement** `api/jobs.py` and the retranslate route.
 - [ ] **Step 4: Run** `pytest -v`. Expected: PASS.
-- [ ] **Step 5: Commit** with `git commit -m "feat: draft job pipeline, SSE progress, line retranslate"`.
+- [ ] **Step 5: Commit** with `git commit -m "feat: jobs API with live stream, run stats, pause/resume/stop"`.
 
 ### Task 17: Export, patch build and install in the adapter
 
@@ -1495,32 +1665,56 @@ def test_access_log_redacts_token():
 - [ ] **Step 4: Run** `pytest -v`. Expected: PASS.
 - [ ] **Step 5: Commit** with `git add backend/main.py start.bat tools && git commit -m "feat: entry point, start.bat, bundled KirikiriTools"`.
 
-### Task 21: Frontend scaffold, API client and session bootstrap
+### Task 21: Frontend scaffold, design tokens, shell, API client and session
 
 **Files:**
 - Create:
-  - `frontend/` (Vite React TS template): `frontend/vite.config.ts` (dev proxy from `/api` to `http://127.0.0.1:8765`), Tailwind setup
+  - `frontend/` (Vite React TS template): `frontend/vite.config.ts` (dev proxy from `/api` to `http://127.0.0.1:8765`), `frontend/index.html` (Google Fonts link for IBM Plex Sans, IBM Plex Sans JP and IBM Plex Mono)
+  - `frontend/src/styles/tokens.css`
   - `frontend/src/main.tsx`, `frontend/src/App.tsx`
   - `frontend/src/services/api.ts`, `frontend/src/services/session.ts`, `frontend/src/types.ts`
-  - `frontend/src/components/layout/Shell.tsx`
-- Test: `frontend/src/services/session.test.ts`, `frontend/src/services/api.test.ts`
+  - `frontend/src/components/layout/ProjectShell.tsx`, `frontend/src/components/layout/NavRail.tsx`
+- Test: `frontend/src/services/session.test.ts`, `frontend/src/services/api.test.ts`, `frontend/src/components/layout/NavRail.test.tsx`
 
 **Interfaces:**
-- Consumes the backend routes from Tasks 2, 12, 13, 16, 18 and 19.
+- Consumes the backend routes from Tasks 2, 12, 13, 16B, 18 and 19.
 - Produces:
-  - `types.ts`: `ProjectOut`, `LineOut`, `LinesPage {total, items}`, `JobOut`, `Readiness`, `RunnerConfig & {has_key}`, `HostSettings`, `ImportSummary`, matching the backend field names exactly.
+  - `tokens.css` defines CSS variables, and the Tailwind theme maps names to them. The values come from the spec's design system ("Supervisor"):
+
+    | Group | Values |
+    | :--- | :--- |
+    | Colours | `--paper #EEF1F4`, `--surface #FFFFFF`, `--ink #1D2433`, `--muted #5E6878`, `--rule #D6DCE4`, `--indigo #2F4A86`, `--indigo-tint #E6EBF5`, `--moss #4F7A43`, `--ochre #B7862B`, `--crimson #B23A3A`, `--textbox #1F2638`, `--textbox-ink #F2F4F8` |
+    | Fonts | `--font-sans: "IBM Plex Sans", "IBM Plex Sans JP", sans-serif`; `--font-mono: "IBM Plex Mono", monospace` |
+    | Type scale | body 13/20, Japanese 15/24, meta 12/16, pane title 14/20 semibold, page title 20/28 semibold |
+    | Radius | 4px on controls; 6px on the message window only |
+
+    - `body` uses the paper background, ink colour, sans font and `font-variant-numeric: tabular-nums`.
+    - Rules for every component: no shadows except popovers, no gradients, sentence case, and monospace only in `[[Tn]]` chips and the message window.
+  - `types.ts`: `ProjectOut`, `LineOut` (including `preview`), `LineDetail`, `LinesPage {total, items}`, `JobOut` (including `stats` and `files`), `EventOut`, `Readiness`, `RunnerConfig & {has_key}`, `HostSettings`, `ImportSummary`, matching the backend field names exactly.
   - `api.ts`:
     - `class ApiError extends Error { status: number; body: unknown }`.
     - `request<T>(method, path, body?) -> Promise<T>`: sends JSON with `credentials: "same-origin"`, and throws `ApiError` on any non-2xx status.
-    - Typed wrappers: `listProjects`, `createProject`, `getProject`, `updateProject`, `importProject(slug, encrypted?)`, `getLines(slug, params)` (params include `needs_you`), `editLine`, `approveLine`, `retranslateLine`, `runPipeline(slug, scope?)`, `startJob`, `cancelJob`, `jobEvents(slug, id, onEvent) -> () => void` (wraps `EventSource`), `getReadiness`, `buildPatch`, `installPatch`, `uninstallPatch`, `launchGame`, `getSettings`, `putRunners`, `putRunnerKey`, `deleteRunnerKey`, `putHostSettings`.
+    - Typed wrappers:
+      - projects and import: `listProjects`, `createProject`, `getProject`, `updateProject`, `importProject(slug, encrypted?)`;
+      - lines: `getLines(slug, params)` (params include `needs_you`), `getLineDetail`, `editLine`, `approveLine`, `retranslateLine`;
+      - runs: `runPipeline(slug, scope?)`, `getLatestJob`, `pauseJob`, `resumeJob`, `stopJob`, `getJobLog(slug, id, {after, decisions})`, `openJobStream(slug, id, after, {onLog, onJob}) -> () => void` (wraps `EventSource` with `addEventListener("log" | "job")`);
+      - patch: `getReadiness`, `buildPatch`, `installPatch`, `uninstallPatch`, `launchGame`;
+      - settings: `getSettings`, `putRunners`, `putRunnerKey`, `deleteRunnerKey`, `putHostSettings`.
   - `session.ts`: `bootstrapSession(): Promise<{ok: true; isHost: boolean} | {ok: false}>`:
     1. if `location.search` has `token`, call `POST /api/session`, then `history.replaceState` to remove it;
     2. then call `GET /api/session`;
     3. a `401` returns `{ok: false}`.
-  - `App.tsx`:
-    - while the session is unauthenticated, it shows "Open the link printed by start.bat (it includes the access token)."
-    - otherwise it renders `Shell`, whose nav goes to Projects, Workspace, Patch and Settings, and provides an `IsHostContext`.
-    - Routes (`react-router`): `/`, `/p/:slug`, `/p/:slug/patch`, `/settings`.
+  - **Routes** (`react-router`):
+    - `/` shows the Projects page;
+    - `/p/:slug/run`, `/p/:slug/needs-you`, `/p/:slug/lines`, `/p/:slug/patch` and `/p/:slug/settings` each render inside `ProjectShell`;
+    - `/p/:slug` redirects to `/p/:slug/run`.
+  - `NavRail({slug, project})`:
+    - a white rail 208px wide with a right rule, showing the project title and a muted "Kirikiri, {total} lines";
+    - items with lucide icons: Run (`Play`), Needs you (`Flag`, with `progress.needs_you` as an ochre count when above 0), All lines (`List`), Patch (`Package`), Settings (`Settings`);
+    - the active item has a 3px indigo left bar and the indigo tint;
+    - "All projects" (`FolderOpen`) sits at the bottom;
+    - Spot-check and Setup are not shown in M1.
+  - `App.tsx`: while the session is unauthenticated, it shows "Open the link printed by start.bat (it includes the access token)." It provides `IsHostContext`.
 
 - [ ] **Step 1: Write the failing tests** (Vitest with jsdom; `fetch` mocked with `vi.fn`)
 
@@ -1532,7 +1726,6 @@ test("exchanges token from URL and strips it", async () => {
     .mockResolvedValueOnce(Response.json({ is_host: true }));
   vi.stubGlobal("fetch", fetchMock);
   expect(await bootstrapSession()).toEqual({ ok: true, isHost: true });
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/session");
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token: "abc" });
   expect(location.search).toBe("");
 });
@@ -1547,26 +1740,40 @@ test("request throws ApiError with status and body", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ detail: "host only" }, { status: 403 })));
   await expect(request("POST", "/api/x")).rejects.toMatchObject({ status: 403, body: { detail: "host only" } });
 });
+
+test("nav rail shows needs-you count and marks active item", () => {
+  render(<MemoryRouter initialEntries={["/p/s/needs-you"]}><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>);
+  expect(screen.getByRole("link", { name: /needs you/i })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByText("29")).toBeInTheDocument();
+  expect(screen.queryByText(/spot-check/i)).toBeNull();
+});
 ```
 
-- [ ] **Step 2: Run** `cd frontend && npx vitest run`. Expected: FAIL.
-- [ ] **Step 3: Implement** the scaffold, `api.ts`, `session.ts`, `App.tsx` and `Shell.tsx`, using Tailwind and lucide icons for the nav.
-- [ ] **Step 4: Run** `npx vitest run && npm run build`. Expected: PASS, and the build succeeds.
-- [ ] **Step 5: Commit** with `git commit -m "feat: frontend scaffold, API client, session bootstrap"`.
+Put a `project(progress)` test helper in `src/test/factories.ts`; it returns a `ProjectOut` with those progress values.
 
-### Task 22: Projects page
+- [ ] **Step 2: Run** `cd frontend && npx vitest run`. Expected: FAIL.
+- [ ] **Step 3: Implement** the scaffold, tokens, `api.ts`, `session.ts`, `App.tsx`, `ProjectShell` and `NavRail`.
+- [ ] **Step 4: Run** `npx vitest run && npm run build`. Expected: PASS, and the build succeeds.
+- [ ] **Step 5: Commit** with `git commit -m "feat: frontend scaffold, design tokens, nav rail, API client"`.
+
+### Task 22: Projects page and import
 
 **Files:**
-- Create: `frontend/src/pages/ProjectsPage.tsx`, `frontend/src/components/projects/CreateProjectForm.tsx`, `frontend/src/components/projects/ImportPanel.tsx`
-- Test: `frontend/src/components/projects/ImportPanel.test.tsx`, `frontend/src/components/projects/CreateProjectForm.test.tsx`
+- Create: `frontend/src/pages/ProjectsPage.tsx`, `frontend/src/components/projects/NewProjectFlow.tsx`, `frontend/src/components/projects/ImportPanel.tsx`
+- Test: `frontend/src/components/projects/ImportPanel.test.tsx`, `frontend/src/components/projects/NewProjectFlow.test.tsx`
 
 **Interfaces:**
 - Consumes (Task 21): `listProjects`, `createProject`, `importProject`, `ApiError`, `IsHostContext`.
 - Produces:
-  - **Projects list:** cards showing title and a progress bar (`translated/total`) that link to `/p/:slug`.
-  - **`CreateProjectForm`:** fields title, game folder path, extracted folder path (optional) and game exe (optional, relative). It is shown only when `isHost`; LAN clients see "Create projects at the PC running Game Translator." A `422` shows `detail`.
-  - **`ImportPanel({slug})`:** an Import button. A summary shows "kept X · moved X · new X · orphaned X", plus a notice when `needs_unencrypted_dll` is set: "Encrypted game: version.dll will be installed with the patch."
-    - `409 needs_encryption_answer` opens an inline question with a checkbox, "This game uses encrypted archives", and a Continue button that re-posts with `encrypted`.
+  - **`ProjectsPage`:** a plain table (title, progress bar with "{done} of {total} done", an ochre Needs you count, last run). Each row links to `/p/:slug/run`.
+  - **`NewProjectFlow`:** three numbered steps. The numbering is genuine, because this is a sequence.
+    1. "Point at the game", with the fields title, game folder (helper "The folder with the game's .exe and .xp3 files"), extracted scripts folder (optional; helper "Only for encrypted games. Extract with GARbro or KrkrExtract first.") and game exe (optional).
+    2. "Import and prepare", explanatory text.
+    3. "Run the pipeline", explanatory text.
+
+    The button "Create project and import" creates the project, runs `ImportPanel`'s import, then navigates to `/p/:slug/run`. LAN clients see "Creating projects works only on the PC running Game Translator." and no button. A `422` shows `detail`.
+  - **`ImportPanel({slug, autoStart?})`:** a summary line ("Kept X, moved X, new X, orphaned X") and a notice when `needs_unencrypted_dll` is set: "Encrypted game: version.dll will be installed with the patch."
+    - `409 needs_encryption_answer` shows a checkbox, "This game uses encrypted archives", with Continue, which re-posts with `encrypted`.
     - `409 encrypted` shows `message`.
     - `422 parse_error` shows "file:line reason".
 
@@ -1582,7 +1789,7 @@ test("asks encryption question then re-posts", async () => {
   await userEvent.click(await screen.findByLabelText(/uses encrypted archives/i));
   await userEvent.click(screen.getByRole("button", { name: /continue/i }));
   expect(imp).toHaveBeenLastCalledWith("s", true);
-  expect(await screen.findByText(/new 7/)).toBeInTheDocument();
+  expect(await screen.findByText(/new 7/i)).toBeInTheDocument();
   expect(screen.getByText(/version\.dll will be installed/)).toBeInTheDocument();
 });
 
@@ -1593,54 +1800,224 @@ test("parse error shows file and line", async () => {
   expect(await screen.findByText("a.ks:2 unclosed tag")).toBeInTheDocument();
 });
 
-test("LAN client sees no create form", () => {
-  render(<IsHostContext.Provider value={false}><CreateProjectForm onCreated={() => {}} /></IsHostContext.Provider>);
-  expect(screen.getByText(/at the PC running Game Translator/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /create/i })).toBeNull();
+test("LAN client sees no create button", () => {
+  render(<IsHostContext.Provider value={false}><MemoryRouter><NewProjectFlow /></MemoryRouter></IsHostContext.Provider>);
+  expect(screen.getByText(/only on the PC running Game Translator/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /create project/i })).toBeNull();
 });
 ```
 
 - [ ] **Step 2: Run** `npx vitest run src/components/projects`. Expected: FAIL.
 - [ ] **Step 3: Implement** the page and the two components.
 - [ ] **Step 4: Run** `npx vitest run`. Expected: PASS.
-- [ ] **Step 5: Commit** with `git commit -m "feat: projects page with import flow"`.
+- [ ] **Step 5: Commit** with `git commit -m "feat: projects page with new-project flow and import"`.
 
-### Task 23: Workspace grid, hotkeys and draft job
+### Task 23: Run screen with live agent activity
 
 **Files:**
 - Create:
-  - `frontend/src/pages/WorkspacePage.tsx`
-  - `frontend/src/components/dialogue/LineGrid.tsx`, `frontend/src/components/dialogue/useLinePages.ts`
-  - `frontend/src/components/dialogue/FilterBar.tsx`, `frontend/src/components/dialogue/JobBar.tsx`
-- Test: `frontend/src/components/dialogue/LineGrid.test.tsx`, `frontend/src/components/dialogue/useLinePages.test.ts`
+  - `frontend/src/pages/RunPage.tsx`
+  - `frontend/src/components/run/useRunStream.ts`, `frontend/src/components/run/RunHeader.tsx`, `frontend/src/components/run/PipelineStrip.tsx`
+  - `frontend/src/components/run/ActivityLog.tsx`, `frontend/src/components/run/RunSidebar.tsx`
+- Test: `frontend/src/components/run/RunHeader.test.tsx`, `frontend/src/components/run/ActivityLog.test.tsx`, `frontend/src/components/run/useRunStream.test.ts`
 
 **Interfaces:**
-- Consumes (Task 21): `getLines`, `editLine`, `approveLine`, `retranslateLine`, `startJob`, `cancelJob`, `jobEvents`.
+- Consumes (Task 21): `runPipeline`, `getLatestJob`, `pauseJob`, `resumeJob`, `stopJob`, `getJobLog`, `openJobStream`, `JobOut`, `EventOut`.
+- Produces:
+  - **`useRunStream(slug)`** returns `{job: JobOut | null, events: EventOut[], start(), pause(), resume(), stop()}`.
+    - On mount, `getLatestJob` (a `404` means `job = null`), then `getJobLog(after=0)`.
+    - If the job isn't terminal, `openJobStream(after=lastEventId)`: `onLog` appends, `onJob` replaces `job`.
+    - `start()` calls `runPipeline` and then opens the stream.
+    - The stream closes when the component unmounts.
+  - **`RunHeader({job, onStart, onPause, onResume, onStop})`**:
+    - **The title row:** "Run" plus a state dot and text ("Running, draft stage", "Paused", "Stopped", "Finished", or "Not run yet"), then muted "{elapsed}, started {HH:mm}".
+    - **Buttons:**
+
+      | Job state | Buttons |
+      | :--- | :--- |
+      | none or terminal | primary "Run pipeline" |
+      | `running` / `queued` | secondary "Pause" (lucide `Pause`) and outlined crimson "Stop" (`Square`) |
+      | `paused` | primary "Resume" (`Play`) and "Stop" |
+
+    - Muted 12px under the title: "Pause finishes the current chunk and waits. Stop ends the run; finished work is kept."
+    - A `409` from Run pipeline shows "Choose a draft runner in Settings first." or "A run is already active.", based on `detail`.
+  - **`PipelineStrip({job, progress})`** is one line: "Draft {processed} of {total}" (indigo while running, a moss check when done) › "QC {checked}" › on the right "{accepted} accepted" (moss) and "{needs_you} need you" (ochre). M2 and M3 add their stages to this component.
+  - **`ActivityLog({events, view, onViewChange})`**:
+    - **Header row:** the title "What the agents are doing", a "Decisions" | "Verbose" segmented control (Decisions is the default), and a "Follow live" switch.
+    - **Filter row:** stage chips; "All" plus each stage that appears in `events`.
+    - **Rows:** a muted time (`HH:mm:ss`), the stage in its stage colour, and the message. Rows of kind `retry` or `failed` use ochre or crimson message text.
+    - **Decision rows** with `data.note` show it below, indented, with a 2px left bar in the stage colour and no background. A `data.diff = {before, after}` renders as a crimson strikethrough line and a moss line.
+    - The Decisions view shows only `decision` events. An empty Decisions view in M1 says "No decisions yet. Switch to Verbose to see every step."
+    - "Follow live" scrolls to the newest row whenever events change. Scrolling up by more than 40px turns it off.
+    - While the job is running, the last row is "Waiting for reply" with a pulsing indigo dot.
+  - **`RunSidebar({job})`**:
+    - "This run": label/value rows from `job.stats` (lines processed, accepted so far, need you from the project, retries, "{tin} in, {tout} out" tokens with k/M formatting, average reply in seconds), with a dash when null;
+    - "Files": each `job.files` entry with a 2px progress line (moss when complete, indigo while in progress) and a word ("done", "{pct}%", "waiting").
+  - **`RunPage`:** the header, then the strip, then a two-column body: `ActivityLog`, which grows, and `RunSidebar` at 320px with a left rule.
+
+- [ ] **Step 1: Write the failing tests**
+
+```tsx
+test("header buttons follow job state", async () => {
+  const handlers = { onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() };
+  const { rerender } = render(<RunHeader job={null} {...handlers} />);
+  await userEvent.click(screen.getByRole("button", { name: "Run pipeline" }));
+  expect(handlers.onStart).toHaveBeenCalled();
+  rerender(<RunHeader job={job({ status: "running" })} {...handlers} />);
+  await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+  expect(handlers.onPause).toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  rerender(<RunHeader job={job({ status: "paused" })} {...handlers} />);
+  expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Run pipeline" })).toBeNull();
+});
+
+test("decisions view hides verbose events and shows notes", async () => {
+  const events = [
+    ev({ id: 1, kind: "chunk_sent", message: "Chunk 1 of 1 sent: first.ks, lines 0 to 6, local (qwen)" }),
+    ev({ id: 2, kind: "failed", decision: true, message: "Lines #3 failed: reply missing id", data: { note: "Model skipped the line twice." } }),
+  ];
+  const { rerender } = render(<ActivityLog events={events} view="decisions" onViewChange={() => {}} />);
+  expect(screen.queryByText(/Chunk 1 of 1 sent/)).toBeNull();
+  expect(screen.getByText("Model skipped the line twice.")).toBeInTheDocument();
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />);
+  expect(screen.getByText(/Chunk 1 of 1 sent/)).toBeInTheDocument();
+});
+
+test("stage chip filters rows", async () => {
+  const events = [ev({ id: 1, stage: "draft", message: "a" }), ev({ id: 2, stage: "qc", message: "b" })];
+  render(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />);
+  await userEvent.click(screen.getByRole("button", { name: "QC" }));
+  expect(screen.queryByText("a")).toBeNull();
+  expect(screen.getByText("b")).toBeInTheDocument();
+});
+```
+
+```ts
+test("useRunStream loads history then streams new events", async () => {
+  vi.spyOn(api, "getLatestJob").mockResolvedValue(job({ id: 9, status: "running" }));
+  vi.spyOn(api, "getJobLog").mockResolvedValue([ev({ id: 1 }), ev({ id: 2 })]);
+  let handlers: any;
+  vi.spyOn(api, "openJobStream").mockImplementation((_s, _id, after, h) => { handlers = { after, ...h }; return () => {}; });
+  const { result } = renderHook(() => useRunStream("s"));
+  await waitFor(() => expect(handlers.after).toBe(2));
+  act(() => handlers.onLog(ev({ id: 3 })));
+  act(() => handlers.onJob(job({ id: 9, status: "done" })));
+  expect(result.current.events.map(e => e.id)).toEqual([1, 2, 3]);
+  expect(result.current.job?.status).toBe("done");
+});
+```
+
+Add `job(overrides)` and `ev(overrides)` factories to `src/test/factories.ts`.
+
+- [ ] **Step 2: Run** `npx vitest run src/components/run`. Expected: FAIL.
+- [ ] **Step 3: Implement** the hook, components and page.
+- [ ] **Step 4: Run** `npx vitest run`. Expected: PASS.
+- [ ] **Step 5: Commit** with `git commit -m "feat: run screen with live agent log, pause, resume, stop"`.
+
+### Task 24: Needs you screen and message window
+
+**Files:**
+- Create: `frontend/src/pages/NeedsYouPage.tsx`, `frontend/src/components/lines/MessageWindow.tsx`, `frontend/src/components/needs/NeedsList.tsx`, `frontend/src/components/needs/NeedsDetail.tsx`
+- Test: `frontend/src/components/lines/MessageWindow.test.tsx`, `frontend/src/components/needs/NeedsYou.test.tsx`
+
+**Interfaces:**
+- Consumes (Tasks 13, 21): `getLines(slug, {needs_you: true})`, `getLineDetail`, `approveLine`, `editLine`, `retranslateLine`.
+- Produces:
+  - **`MessageWindow({speaker, preview})`**:
+    - the dark textbox, `--textbox` background, 6px radius;
+    - a name-plate tab (indigo) when `speaker` is set;
+    - each entry of `preview.lines` is a separate line, in `--font-mono`;
+    - the text area is exactly `${preview.chars_per_line}ch` wide;
+    - under it, muted "Fits in {n} of {lines_per_box} lines", or, when `!fits`, crimson "Overflows: {n} of {lines_per_box} lines";
+    - with no translation: muted "Not translated yet".
+  - **`NeedsList`:** the title "Needs you" and muted "{total} lines the agents left for you". Each row shows the file and number, the truncated Japanese, and the first reason chip (`qc` and `failed` in crimson, `flag` in ochre, `orphaned` muted). The selected row has the indigo bar and tint.
+  - **`NeedsDetail({slug, lineId, onDone})`**:
+    - a muted header "{file}, line {n}, {line_type}" and the hint "J / K next, previous";
+    - the context: `before`, then the current line in bold Japanese, then `after`, with English under each in muted text;
+    - `MessageWindow` for the current translation;
+    - "Why it's here": each `reasons` entry (`label`: `message`), then each `responses` note with a 2px bar and a meta line "{Stage}, {author}, {relative time}";
+    - actions: primary "Approve as is" (`approveLine`), "Edit" (reveals a textarea, Save calls `editLine`), "Re-translate" (`retranslateLine`, then reload the detail).
+    - After Approve or Save, the line leaves the queue and the next one is selected (`onDone`).
+  - **`NeedsYouPage`:** the list (360px) and the detail, side by side. `J` and `K` move the selection, unless focus is in a textarea or input. An empty queue shows "Nothing needs you. {accepted} lines accepted." with a link to Run.
+
+- [ ] **Step 1: Write the failing tests**
+
+```tsx
+test("message window renders wrapped lines at the game's width", () => {
+  render(<MessageWindow speaker="Ren" preview={{ lines: ["The cultural festival's tomorrow, right?", "You ready?"], fits: true, chars_per_line: 60, lines_per_box: 3 }} />);
+  expect(screen.getByText("Ren")).toBeInTheDocument();
+  expect(screen.getByTestId("message-text")).toHaveStyle({ width: "60ch" });
+  expect(screen.getByText("Fits in 2 of 3 lines")).toBeInTheDocument();
+});
+
+test("overflow is called out", () => {
+  render(<MessageWindow speaker={null} preview={{ lines: ["a", "b", "c", "d"], fits: false, chars_per_line: 60, lines_per_box: 3 }} />);
+  expect(screen.getByText("Overflows: 4 of 3 lines")).toBeInTheDocument();
+});
+
+test("approve as is removes the line and selects the next", async () => {
+  vi.spyOn(api, "getLines").mockResolvedValue({ total: 2, items: [line(1), line(2)] });
+  vi.spyOn(api, "getLineDetail").mockImplementation(async (_s, id) => detail(id, { reasons: [{ kind: "qc", label: "Missing voice tag", message: "Missing [voice]" }] }));
+  const approve = vi.spyOn(api, "approveLine").mockResolvedValue({ ...line(1), status: "approved" });
+  render(<MemoryRouter><NeedsYouPage slug="s" /></MemoryRouter>);
+  expect(await screen.findByText(/Missing voice tag/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Approve as is" }));
+  expect(approve).toHaveBeenCalledWith("s", 1);
+  await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith("s", 2));
+});
+
+test("J and K move selection", async () => {
+  vi.spyOn(api, "getLines").mockResolvedValue({ total: 2, items: [line(1), line(2)] });
+  vi.spyOn(api, "getLineDetail").mockImplementation(async (_s, id) => detail(id));
+  render(<MemoryRouter><NeedsYouPage slug="s" /></MemoryRouter>);
+  await screen.findAllByRole("listitem");
+  await userEvent.keyboard("j");
+  await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith("s", 2));
+  await userEvent.keyboard("k");
+  await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith("s", 1));
+});
+
+test("empty queue shows the plain message", async () => {
+  vi.spyOn(api, "getLines").mockResolvedValue({ total: 0, items: [] });
+  vi.spyOn(api, "getProject").mockResolvedValue(project({ accepted: 6, needs_you: 0 }));
+  render(<MemoryRouter><NeedsYouPage slug="s" /></MemoryRouter>);
+  expect(await screen.findByText("Nothing needs you. 6 lines accepted.")).toBeInTheDocument();
+});
+```
+
+Add `line(id, overrides?)` and `detail(id, overrides?)` factories to `src/test/factories.ts`.
+
+- [ ] **Step 2: Run** `npx vitest run src/components/lines src/components/needs`. Expected: FAIL.
+- [ ] **Step 3: Implement** the components and page.
+- [ ] **Step 4: Run** `npx vitest run`. Expected: PASS.
+- [ ] **Step 5: Commit** with `git commit -m "feat: needs-you queue with message window and agent notes"`.
+
+### Task 25: All lines grid
+
+**Files:**
+- Create: `frontend/src/pages/AllLinesPage.tsx`, `frontend/src/components/lines/LineGrid.tsx`, `frontend/src/components/lines/useLinePages.ts`, `frontend/src/components/lines/FilterBar.tsx`
+- Test: `frontend/src/components/lines/LineGrid.test.tsx`, `frontend/src/components/lines/useLinePages.test.ts`
+
+**Interfaces:**
+- Consumes (Task 21): `getLines`, `editLine`, `approveLine`, `retranslateLine`.
 - Produces:
   - `useLinePages(slug, filters)`:
     - it returns `{total, rowAt(i): LineOut | undefined, ensure(start, end), replace(line)}`;
     - it fetches 200-row pages on demand (`offset = page*200`) and caches them in a `Map`;
     - the cache resets when `filters` change.
   - `LineGrid`:
-    - a `@tanstack/react-virtual` list (estimated row height 64), with columns #, speaker, source (read-only, whitespace preserved), translation (`<textarea>`), a status badge, a QC icon whose tooltip lists the issues, and a speech icon (lucide `MessageSquareText`) when `note` is set, whose tooltip shows the AI's note;
+    - a `@tanstack/react-virtual` list (estimated row height 64), with columns #, speaker, Japanese (read-only, whitespace preserved), English (`<textarea>`), and state: a status shape and word, a QC icon, a flag icon, and a speech icon (`MessageSquareText`) when `note` is set, with tooltips;
     - saving happens when the textarea loses focus and its value changed (`editLine`, then `replace`).
-  - Hotkeys on the grid container (`onKeyDown`), each calling `preventDefault`:
+  - Hotkeys on the grid container, each calling `preventDefault`:
 
     | Key | Action |
     | :--- | :--- |
     | `Ctrl+Enter` | save if changed, `approveLine`, focus the next row |
-    | `Alt+ArrowDown` / `Alt+ArrowUp` | focus the next / previous row |
+    | `Alt+ArrowDown` / `Alt+ArrowUp` | move focus |
     | `Alt+R` | `retranslateLine`, then replace the row |
 
-  - **View switch** at the top of the Workspace: "Needs you" (the default; `needs_you=true`) and "All lines".
-    - When Needs you is empty after loading: "Nothing needs you. {accepted} lines accepted." plus a text button "Show all lines".
-    - When the project has untranslated lines and no pipeline has run: "Run the pipeline to translate {n} lines."
-  - `FilterBar` (All lines only): file select, status select (`untranslated`, `drafted`, `accepted`, `reviewed`, `approved`, `orphaned`), a QC select, and a debounced (300 ms) search box.
-  - `JobBar`:
-    - the primary button "Run pipeline" calls `runPipeline(slug)`;
-    - a progress bar from `jobEvents` shows `chunks_done/chunks_total`, with a Cancel button;
-    - at the end it shows "{summary.accepted} lines accepted", lists the log errors on `done_with_errors`, and refreshes the Needs you view;
-    - a `409` shows "Choose a draft runner in Settings first."
+  - `FilterBar`: file select, status select (`untranslated`, `drafted`, `accepted`, `reviewed`, `approved`, `orphaned`), a QC select, and a debounced (300 ms) search box.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1651,7 +2028,7 @@ test("useLinePages fetches page of 200 and caches", async () => {
   await act(() => result.current.ensure(250, 260));
   expect(get).toHaveBeenCalledWith("s", expect.objectContaining({ offset: 200, limit: 200 }));
   await act(() => result.current.ensure(210, 220));
-  expect(get).toHaveBeenCalledTimes(2); // page 0 on mount + page 1
+  expect(get).toHaveBeenCalledTimes(2);
 });
 ```
 
@@ -1668,61 +2045,59 @@ test("Ctrl+Enter saves, approves and moves focus", async () => {
   expect(second).toHaveFocus();
 });
 
-test("workspace opens on Needs you and shows the empty state", async () => {
-  const get = vi.spyOn(api, "getLines").mockResolvedValue({ total: 0, items: [] });
-  vi.spyOn(api, "getProject").mockResolvedValue({ ...project(), progress: { total: 7, translated: 6, accepted: 6, approved: 0, needs_you: 0, errors: 0, warnings: 0 } });
-  render(<WorkspacePage slug="s" />);
-  expect(await screen.findByText("Nothing needs you. 6 lines accepted.")).toBeInTheDocument();
-  expect(get).toHaveBeenCalledWith("s", expect.objectContaining({ needs_you: true }));
-});
-
 test("Alt+R retranslates current row", async () => {
-  const rt = vi.spyOn(api, "retranslateLine").mockResolvedValue({ ...line(0), translation: "EN0", status: "drafted" });
+  vi.spyOn(api, "retranslateLine").mockResolvedValue({ ...line(0), translation: "EN0", status: "drafted" });
   renderGrid([line(0)]);
   screen.getAllByRole("textbox")[0].focus();
   await userEvent.keyboard("{Alt>}r{/Alt}");
-  expect(rt).toHaveBeenCalledWith("s", 0);
   expect(await screen.findByDisplayValue("EN0")).toBeInTheDocument();
 });
 ```
 
-Put the test helpers in the test file. `line(i)` builds a `LineOut`. `renderGrid(lines)` mocks `getLines` to return those lines and renders `LineGrid` inside a fixed-height container. In jsdom, give the virtualizer an initial rect: set `initialRect` to `{width: 1000, height: 800}` on the virtualizer.
+Put the `renderGrid(lines)` helper in the test file: it mocks `getLines` and renders `LineGrid` in an 800px-high container, with `initialRect: {width: 1000, height: 800}` on the virtualizer.
 
-- [ ] **Step 2: Run** `npx vitest run src/components/dialogue`. Expected: FAIL.
+- [ ] **Step 2: Run** `npx vitest run src/components/lines`. Expected: FAIL.
 - [ ] **Step 3: Implement** the page, the hook and the components.
 - [ ] **Step 4: Run** `npx vitest run`. Expected: PASS.
-- [ ] **Step 5: Commit** with `git commit -m "feat: virtualized workspace grid with hotkeys and draft job"`.
+- [ ] **Step 5: Commit** with `git commit -m "feat: all-lines virtualized grid with hotkeys"`.
 
-### Task 24: Patch and Settings pages
+### Task 26: Patch and Settings screens
 
 **Files:**
-- Create: `frontend/src/pages/PatchPage.tsx`, `frontend/src/pages/SettingsPage.tsx`, `frontend/src/components/settings/RunnerEditor.tsx`, `frontend/src/components/settings/ProjectSettings.tsx`
+- Create: `frontend/src/pages/PatchPage.tsx`, `frontend/src/pages/SettingsPage.tsx`, `frontend/src/components/settings/PipelineStages.tsx`, `frontend/src/components/settings/RunnerEditor.tsx`
 - Test: `frontend/src/pages/PatchPage.test.tsx`, `frontend/src/components/settings/RunnerEditor.test.tsx`
 
 **Interfaces:**
 - Consumes (Task 21): the readiness, build, install, uninstall and launch calls, settings calls, `updateProject`, `IsHostContext`.
 - Produces:
-  - **`PatchPage`:**
-    - a readiness checklist: "{accepted} accepted by the pipeline", "{approved} approved by you", "{needs_you} need you", "{errors} errors (export as Japanese)", "{warnings} warnings";
-    - a Build button (any client), which shows the patch path, or the `stale` message "Settings changed since import: re-import first.", or the `424` tool message;
-    - Install, Uninstall and Launch buttons, disabled for LAN clients with the title "host only".
-  - **`RunnerEditor`:**
-    - a table of runners (name, base URL, model, JSON mode, concurrency, timeout) with add and remove; Save calls `putRunners`;
-    - a per-runner key field (`type="password"`, always empty) with "Set key", which calls `putRunnerKey` and then shows "key set". When `has_key` is set, the field shows "••• set" and a Clear button.
-  - **`ProjectSettings`** (shown when a project is selected):
-    - a draft runner select (stored as `stage_runners.draft`), plus `chars_per_line` and `lines_per_box` number inputs;
-    - a **Style guide** `<textarea>` (saved to `style_guide`). Its placeholder suggests what to cover: honorifics, name order, profanity, spelling variant, sound effects;
-    - a JSON `<textarea>` for `parser_config`, validated with `JSON.parse` before `updateProject`, showing `422` details;
-    - a notice that region-shaping settings need a re-import.
-  - The **host settings section** (bind host, port, workspace root, Locale Emulator path) shows for the host only, with the note "Takes effect after restart."
+  - **`PatchPage`**:
+    - **"What ships"**: a plain list with status shapes:
+      - "{accepted} accepted by the pipeline";
+      - "{approved} approved by you";
+      - "{needs_you} still need you. They ship as the agent's current version.", with a link to Needs you;
+      - "{errors} errors. They ship as the original Japanese.";
+      - "{total − translated} untranslated".
+    - A stacked bar of those shares.
+    - **Build** (any client) shows the patch path, or the `stale` message "Settings changed since import: import again first.", or the `424` tool message.
+    - **Install, Uninstall, Launch** are disabled for LAN clients with the title "host only".
+  - **`SettingsPage`** sections, in order:
+    1. **"Pipeline"** (`PipelineStages`): a table of Stage, What it does, Runner (select). M1 shows the Draft row ("Translates every line from the Japanese"), with a select labelled "Draft runner", saved as `stage_runners.draft`. A muted line underneath reads "Lines that come through clean are accepted automatically. Every stage explains non-obvious choices in a short note."
+    2. **"Runners"** (`RunnerEditor`):
+       - a table of name, endpoint, model, JSON mode, parallel, timeout, with add and remove; Save calls `putRunners`;
+       - a write-only key field per runner (`type="password"`, always empty, labelled "API key for {name}"); "Set key" calls `putRunnerKey` and shows "Key set"; when `has_key` is set, the row shows "Key set" and a Clear button.
+    3. **"Text box"**: `chars_per_line` and `lines_per_box`.
+    4. **"Style guide"**: a textarea.
+    5. **"Parser"**: a JSON textarea, validated with `JSON.parse` before saving, plus the note "Changing boundaries or choice tags needs a new import."
+    6. **"Host and access"**, host only: bind host, port, workspace root, Locale Emulator, and "Takes effect after restart."
 
 - [ ] **Step 1: Write the failing tests**
 
 ```tsx
 test("LAN client cannot install or launch but can build", async () => {
-  vi.spyOn(api, "getReadiness").mockResolvedValue({ total: 7, translated: 3, accepted: 2, approved: 1, needs_you: 1, errors: 1, warnings: 0 });
-  render(<IsHostContext.Provider value={false}><PatchPage slug="s" /></IsHostContext.Provider>);
-  expect(await screen.findByText(/1 errors \(export as Japanese\)/)).toBeInTheDocument();
+  vi.spyOn(api, "getReadiness").mockResolvedValue({ total: 7, translated: 6, accepted: 5, approved: 1, needs_you: 1, errors: 1, warnings: 0 });
+  render(<IsHostContext.Provider value={false}><MemoryRouter><PatchPage slug="s" /></MemoryRouter></IsHostContext.Provider>);
+  expect(await screen.findByText(/5 accepted by the pipeline/)).toBeInTheDocument();
+  expect(screen.getByText(/1 still need you/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /install/i })).toBeDisabled();
   expect(screen.getByRole("button", { name: /launch/i })).toBeDisabled();
   expect(screen.getByRole("button", { name: /build/i })).toBeEnabled();
@@ -1743,9 +2118,9 @@ test("key field is write-only", async () => {
 - [ ] **Step 2: Run** `npx vitest run src/pages src/components/settings`. Expected: FAIL.
 - [ ] **Step 3: Implement** the pages and components.
 - [ ] **Step 4: Run** `npx vitest run && npm run build`. Expected: PASS.
-- [ ] **Step 5: Commit** with `git commit -m "feat: patch and settings pages"`.
+- [ ] **Step 5: Commit** with `git commit -m "feat: patch and settings screens"`.
 
-### Task 25: End-to-end smoke test
+### Task 27: End-to-end smoke test
 
 **Files:**
 - Create: `frontend/playwright.config.ts`, `frontend/e2e/smoke.spec.ts`, `frontend/e2e/fake_openai.py`, `frontend/e2e/make_fixture_game.py`
@@ -1754,35 +2129,37 @@ test("key field is write-only", async () => {
 **Interfaces:**
 - Consumes: the whole app.
 - Produces:
-  - `fake_openai.py`: a FastAPI app on `127.0.0.1:8799` whose `/v1/chat/completions` parses `{{lines}}` JSON out of the user message (the text after `Translate these lines:\n`) and replies `{"<id>": {"text": "EN <id>", "note": "fake note <id>"}}`.
-  - `make_fixture_game.py <dir>`: writes `game.exe` and a `data.xp3` with `SAMPLE_KS` in CP932, using `backend/tests/helpers/xp3.py`. Importing that is allowed here because this is test tooling.
+  - `fake_openai.py`: a FastAPI app on `127.0.0.1:8799` whose `/v1/chat/completions` parses `{{lines}}` JSON out of the user message (the text after `Translate these lines:\n`) and replies `{"<id>": {"text": "EN <id>", "note": "fake note <id>"}}`, with `usage: {prompt_tokens: 100, completion_tokens: 20}`.
+  - `make_fixture_game.py <dir>`: writes `game.exe` and a `data.xp3` holding `SAMPLE_KS` in CP932, using `backend/tests/helpers/xp3.py`.
   - `playwright.config.ts`:
-    - `webServer` entries for the fake server and for `python backend/main.py --no-browser`, run with env `GT_CONFIG_DIR` and `GT_WORKSPACE` pointing at a temp folder;
-    - `globalSetup` writes the fixture game, then seeds `settings.json` with a known `access_token` (`e2e-token`) and the runner `{"name":"fake","base_url":"http://127.0.0.1:8799/v1","model":"fake"}`.
+    - `webServer` entries for the fake server and for `python backend/main.py --no-browser`, with env `GT_CONFIG_DIR` and `GT_WORKSPACE` pointing at a temp folder;
+    - `globalSetup` writes the fixture game and seeds `settings.json` with `access_token` `e2e-token` and the runner `{"name":"fake","base_url":"http://127.0.0.1:8799/v1","model":"fake"}`.
 
 - [ ] **Step 1: Write the smoke test**
 
 ```ts
-test("create, import, run pipeline, clear needs-you, build", async ({ page }) => {
+test("create, import, run with live log, clear needs-you, build", async ({ page }) => {
   await page.goto("http://127.0.0.1:8765/?token=e2e-token");
   await page.getByLabel(/title/i).fill("Smoke");
   await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!);
-  await page.getByRole("button", { name: /create/i }).click();
-  await page.getByRole("button", { name: /import/i }).click();
-  await expect(page.getByText(/new 7/)).toBeVisible();
-  await page.getByRole("link", { name: /smoke/i }).click();
-  await page.goto(page.url().replace(/\/p\/([^/]+).*/, "/settings"));
+  await page.getByRole("button", { name: /create project and import/i }).click();
+  await expect(page).toHaveURL(/\/p\/smoke\/run$/);
+  await page.getByRole("link", { name: "Settings" }).click();
   await page.getByLabel(/draft runner/i).selectOption("fake");
-  await page.goBack();
-  await page.getByRole("button", { name: /run pipeline/i }).click();
-  await expect(page.getByText(/6 lines accepted/)).toBeVisible();   // fake runner drops [[T0]], so the voice line needs you
-  const fix = page.getByRole("textbox").first();                      // Needs you shows only that line
-  await fix.fill("[[T0]]EN fixed");
-  await page.keyboard.press("Control+Enter");
+  await page.getByRole("link", { name: "Run" }).click();
+  await page.getByRole("button", { name: "Run pipeline" }).click();
+  await page.getByRole("button", { name: "Verbose" }).click();
+  await expect(page.getByText(/Chunk 1 of 1 sent/)).toBeVisible();
+  await expect(page.getByText(/100 tokens in/)).toBeVisible();
+  await expect(page.getByText("Accepted 6 lines")).toBeVisible();   // the voice-tag line fails QC (fake drops [[T0]])
+  await page.getByRole("link", { name: /needs you/i }).click();
+  await expect(page.getByText(/Missing voice tag/)).toBeVisible();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("textbox").fill("[[T0]]EN fixed");
+  await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText(/Nothing needs you/)).toBeVisible();
-  await page.getByRole("link", { name: /patch/i }).click();
+  await page.getByRole("link", { name: "Patch" }).click();
   await expect(page.getByText(/6 accepted by the pipeline/)).toBeVisible();
-  await expect(page.getByText(/1 approved by you/)).toBeVisible();
   if (process.platform === "win32") {
     await page.getByRole("button", { name: /build/i }).click();
     await expect(page.getByText(/patch\.xp3/)).toBeVisible();
@@ -1793,9 +2170,9 @@ test("create, import, run pipeline, clear needs-you, build", async ({ page }) =>
 - [ ] **Step 2: Run** `cd frontend && npm run build && npx playwright test`. Expected: it fails until the fixture scripts and config exist.
 - [ ] **Step 3: Implement** `fake_openai.py`, `make_fixture_game.py` and `playwright.config.ts`.
 - [ ] **Step 4: Run** `npx playwright test`. Expected: PASS. The Build step runs only on Windows, where `tools/` holds Xp3Pack.
-- [ ] **Step 5: Commit** with `git commit -m "test: end-to-end smoke with fake LLM"`.
+- [ ] **Step 5: Commit** with `git commit -m "test: end-to-end smoke with fake LLM and live run log"`.
 
-### Task 26: M0 field check on a real game (manual, on Windows)
+### Task 28: M0 field check on a real game (manual, on Windows)
 
 **Files:**
 - Create: `docs/superpowers/notes/m0-field-check.md`
