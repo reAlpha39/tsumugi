@@ -15,7 +15,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.lines import MAX_LIMIT
-from app.api.projects import _import_lock, _project, project_ctx
+from app.api.projects import BUSY, _import_lock, _project, project_ctx
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
@@ -128,7 +128,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
     # Held while checking and inserting, so neither an import nor a second start lands in between.
     lock = _import_lock(ctx.dir)
     if not lock.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail="an import is running for this project")
+        raise HTTPException(status_code=409, detail=BUSY)
     try:
         with ctx.Session() as db:
             project = _project(db, ctx)

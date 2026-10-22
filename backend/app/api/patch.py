@@ -1,14 +1,15 @@
 """Patch routes: readiness, build, install, uninstall and launch.
 The session requirement is added where main_app includes the router."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app import patching
-from app.api.projects import project_ctx
+from app.api.projects import BUSY, _import_lock, project_ctx
 from app.core.config import Settings
 from app.core.security import require_host
 from app.core.tools import ToolMissing
@@ -16,6 +17,19 @@ from app.engines.base import InstallConflict, StaleExport
 from app.projects import ProjectContext
 
 router = APIRouter(prefix="/api/projects/{slug}")
+
+
+@contextmanager
+def _project_lock(ctx: ProjectContext) -> Iterator[None]:
+    """Only one of import, run start, build, install or uninstall at a time: two installs would both pick
+    a free name and leave one copy of our patch untracked, and a build must not read source/ mid-import."""
+    lock = _import_lock(ctx.dir)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail=BUSY)
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 @router.get("/patch/readiness")
@@ -27,7 +41,8 @@ def get_readiness(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 @router.post("/patch/build")
 def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
     try:
-        patch = patching.build(ctx, request.app.state.settings)
+        with _project_lock(ctx):
+            patch = patching.build(ctx, request.app.state.settings)
     except StaleExport as e:
         return JSONResponse({"detail": "stale", "file": e.relative_path}, status_code=409)
     except ValueError:  # nothing translated yet, and Xp3Pack refused the empty folder
@@ -55,12 +70,14 @@ def _host_action(action: Callable[[ProjectContext, Settings], Any], ctx: Project
 
 @router.post("/patch/install", dependencies=[Depends(require_host)])
 def install(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    return {"name": _host_action(patching.install, ctx, request).name}
+    with _project_lock(ctx):
+        return {"name": _host_action(patching.install, ctx, request).name}
 
 
 @router.post("/patch/uninstall", status_code=204, dependencies=[Depends(require_host)])
 def uninstall(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> None:
-    _host_action(patching.uninstall, ctx, request)
+    with _project_lock(ctx):
+        _host_action(patching.uninstall, ctx, request)
 
 
 @router.post("/launch", status_code=204, dependencies=[Depends(require_host)])

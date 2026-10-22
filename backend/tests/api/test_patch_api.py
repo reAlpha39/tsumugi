@@ -1,6 +1,7 @@
 import subprocess
 from pathlib import Path
 
+import app.api.projects as projects_api
 from app.core.config import load_settings
 from app.db.models import Line
 from app.engines.kirikiri.ks_parser import decode_script
@@ -93,6 +94,25 @@ def test_missing_tools_are_424(app, client, project_slug, sample_game, tmp_path)
 def test_install_before_build_is_422(client, project_slug, fake_tools):
     r = client.post(f"/api/projects/{project_slug}/patch/install")
     assert (r.status_code, r.json()) == (422, {"detail": "build the patch first"})
+
+
+def test_build_install_uninstall_refused_while_the_project_is_busy(client, project_slug, sample_game, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    url = f"/api/projects/{project_slug}/patch"
+    build_dir = load_settings().workspace_root / project_slug / "build"
+    busy = projects_api._import_lock(build_dir.parent)  # held by an import, a run start, a build or an install
+    with busy:
+        r = client.post(f"{url}/build")
+        assert (r.status_code, r.json()) == (409, {"detail": projects_api.BUSY}) and not build_dir.exists()
+    assert client.post(f"{url}/build").status_code == 200
+    with busy:
+        assert client.post(f"{url}/install").status_code == 409
+        assert not (sample_game / "patch.xp3").exists()
+    assert client.post(f"{url}/install").status_code == 200
+    with busy:
+        assert client.post(f"{url}/uninstall").status_code == 409
+        assert (sample_game / "patch.xp3").exists()
+    assert client.post(f"{url}/uninstall").status_code == 204  # each route released the lock
 
 
 def test_readiness(client, project_slug):

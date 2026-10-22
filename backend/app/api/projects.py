@@ -38,7 +38,9 @@ ENCRYPTED_MESSAGE = (
 )
 _HIDDEN_COLUMNS = {"installed_patch_sha256"}
 
+# One lock per project, held by import, run start, patch build, install and uninstall.
 # ponytail: in-process locks, enough for the single-worker server.
+BUSY = "the project is busy with an import, a run start or a patch build or install; try again shortly"
 _import_locks: dict[Path, threading.Lock] = {}
 _import_locks_guard = threading.Lock()
 
@@ -170,7 +172,7 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
 def import_scripts(body: ImportIn, request: Request, ctx: ProjectContext = Depends(project_ctx)):
     lock = _import_lock(ctx.dir)
     if not lock.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail="an import is already running for this project")
+        raise HTTPException(status_code=409, detail=BUSY)
     try:
         return _import(ctx, request.app.state.settings, body.encrypted)
     except NeedsEncryptionAnswer:
