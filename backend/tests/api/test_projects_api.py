@@ -103,6 +103,15 @@ def test_create_rejects_bad_input(client, tmp_path, sample_game):
     assert create(game_path=str(sample_game), game_exe="../evil.exe").status_code == 422
 
 
+def test_pasted_quotes_and_spaces_are_dropped(client, sample_game):  # Windows "Copy as path" quotes the path
+    r = client.post("/api/projects", json={"title": "x", "game_path": f' "{sample_game}" ', "game_exe": '"game.exe"'})
+    assert r.status_code == 201
+    assert (r.json()["game_path"], r.json()["game_exe"]) == (str(sample_game), "game.exe")
+    r = client.patch(f"/api/projects/{r.json()['id']}/game", json={"game_exe": f'"{sample_game / "game.exe"}"'})
+    assert r.status_code == 200 and r.json()["game_exe"] == str(sample_game / "game.exe")
+    assert client.post("/api/projects", json={"title": "x", "game_path": ' "" '}).status_code == 422
+
+
 def test_patch_project_settings(client, project_slug):
     changes = {"chars_per_line": 48, "style_guide": "Keep honorifics.", "stage_runners": {"draft": "local"}}
     r = client.patch(f"/api/projects/{project_slug}", json=changes)

@@ -4,10 +4,11 @@ import shutil
 import threading
 from dataclasses import asdict
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -45,11 +46,19 @@ _import_locks: dict[Path, threading.Lock] = {}
 _import_locks_guard = threading.Lock()
 
 
+def _unquoted(value: object) -> object:
+    """Drops the quotes Windows "Copy as path" puts around a path, and stray spaces."""
+    return value.strip().strip('"').strip() if isinstance(value, str) else value
+
+
+PathText = Annotated[str, BeforeValidator(_unquoted)]
+
+
 class ProjectIn(BaseModel):
     title: str = Field(min_length=1)
-    game_path: str = Field(min_length=1)
-    extracted_dir: str | None = None
-    game_exe: str | None = None
+    game_path: PathText = Field(min_length=1)
+    extracted_dir: PathText | None = None
+    game_exe: PathText | None = None
 
 
 class ProjectPatch(BaseModel):
@@ -61,9 +70,9 @@ class ProjectPatch(BaseModel):
 
 
 class GamePatch(BaseModel):
-    game_path: str | None = None
-    extracted_dir: str | None = None  # null or "" clears it
-    game_exe: str | None = None  # null or "" clears it
+    game_path: PathText | None = None
+    extracted_dir: PathText | None = None  # null or "" clears it
+    game_exe: PathText | None = None  # null or "" clears it
 
 
 class ImportIn(BaseModel):
