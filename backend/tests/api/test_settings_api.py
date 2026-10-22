@@ -85,6 +85,39 @@ def test_changed_base_url_drops_key(lan_client):  # a LAN client must not redire
     assert keyring.get_password(SERVICE, "local") is None  # deleted, not just unreadable
 
 
+AGY = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini"}
+
+
+def test_put_agy_runner_round_trips(client):
+    assert client.put("/api/settings/runners", json=[AGY]).status_code == 200
+    (r,) = client.get("/api/settings").json()["runners"]
+    assert (r["type"], r["base_url"], r["has_key"]) == ("agy", None, False)
+    assert load_settings().runners[0].type == "agy"
+
+
+def test_set_key_on_an_agy_runner_is_422(client):
+    client.put("/api/settings/runners", json=[AGY])
+    r = client.put("/api/settings/runners/agy/key", json={"key": "k"})
+    assert (r.status_code, r.json()) == (422, {"detail": "an agy runner has no key"})
+
+
+def test_delete_key_on_an_agy_runner_is_a_no_op(client, monkeypatch):
+    client.put("/api/settings/runners", json=[AGY])
+    deleted = []
+    monkeypatch.setattr("app.api.settings.delete_key", deleted.append)
+    assert client.delete("/api/settings/runners/agy/key").status_code == 204
+    assert deleted == []
+
+
+def test_changing_a_runner_to_agy_deletes_its_stored_key(client, monkeypatch):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "k"})
+    deleted = []
+    monkeypatch.setattr("app.api.settings.delete_key", deleted.append)
+    client.put("/api/settings/runners", json=[{**AGY, "name": "local"}])
+    assert deleted == ["local"]
+
+
 def test_key_is_bound_to_its_base_url(client):
     set_key("local", "http://a/v1", "k")
     assert get_key("local", "http://a/v1") == "k"

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 SETTINGS_FILE = "settings.json"
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -29,8 +29,8 @@ def default_workspace() -> Path:
 
 class RunnerConfig(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z0-9 ._-]{1,64}$")  # keyring username; no exotic characters
-    type: Literal["api"] = "api"
-    base_url: str
+    type: Literal["api", "agy"] = "api"  # agy runs the agent CLI: no endpoint, no key
+    base_url: str | None = None
     model: str
     json_mode: bool = True
     max_concurrency: int = Field(default=2, ge=1, le=8)
@@ -38,11 +38,19 @@ class RunnerConfig(BaseModel):
 
     @field_validator("base_url")
     @classmethod
-    def _http_url(cls, v: str) -> str:
+    def _http_url(cls, v: str | None) -> str | None:
+        if not v:  # None and "" both mean unset; an api runner is refused for that below
+            return None
         parts = urlsplit(v)
         if parts.scheme not in {"http", "https"} or not parts.hostname:
             raise ValueError("base_url must be an http(s) URL")
         return v
+
+    @model_validator(mode="after")
+    def _api_needs_base_url(self) -> "RunnerConfig":
+        if self.type == "api" and not self.base_url:
+            raise ValueError("base_url is required for an api runner")
+        return self
 
 
 class Settings(BaseModel):

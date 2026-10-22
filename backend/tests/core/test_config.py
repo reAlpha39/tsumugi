@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from app.core.config import (
     RunnerConfig,
     config_dir,
@@ -28,6 +31,22 @@ def test_keys_never_written_to_settings():
     assert "sk-secret" not in (config_dir() / "settings.json").read_text(encoding="utf-8")
     delete_key("local")
     assert get_key("local", "http://x/v1") is None
+
+
+def test_runner_config_without_type_is_an_api_runner():  # settings.json files from before runner kinds
+    r = RunnerConfig.model_validate({"name": "local", "base_url": "http://x/v1", "model": "m"})
+    assert (r.type, r.base_url) == ("api", "http://x/v1")
+
+
+@pytest.mark.parametrize("extra", [{}, {"base_url": None}, {"base_url": ""}])
+def test_api_runner_requires_base_url(extra):
+    with pytest.raises(ValidationError, match="base_url is required for an api runner"):
+        RunnerConfig(name="a", model="m", **extra)
+
+
+def test_agy_runner_needs_no_base_url():
+    assert RunnerConfig(name="a", type="agy", model="m").base_url is None
+    assert RunnerConfig.model_validate({"name": "a", "type": "agy", "model": "m", "base_url": None}).base_url is None
 
 
 def test_partial_settings_file_takes_defaults():

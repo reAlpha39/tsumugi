@@ -5,8 +5,9 @@ Keys live only in the keyring and are never returned: responses carry `has_key`.
 Runner routes are open to any session (the Settings screen is usable from the LAN), so the protection is in
 the data: a stored key is bound to the base_url it was entered for (see core.secrets), runner names are
 unique case-insensitively and restricted to safe characters, and a runner whose name is new or whose
-base_url changed has its stored key deleted. Host settings (paths the host later executes) are host-only,
-and are only saved to settings.json: the running server keeps its own until it restarts."""
+base_url or type changed has its stored key deleted. An agy runner has no base_url and no key.
+Host settings (paths the host later executes) are host-only, and are only saved to settings.json: the
+running server keeps its own until it restarts."""
 
 from pathlib import Path
 
@@ -37,7 +38,10 @@ _CLEARABLE = {"locale_emulator_path", "agy_path", "user_tools_dir"}
 
 
 def _runners_view(settings: Settings) -> list[dict]:
-    return [{**r.model_dump(), "has_key": get_key(r.name, r.base_url) is not None} for r in settings.runners]
+    return [
+        {**r.model_dump(), "has_key": r.type == "api" and get_key(r.name, r.base_url) is not None}
+        for r in settings.runners
+    ]
 
 
 def _host_view(settings: Settings) -> dict:
@@ -70,8 +74,8 @@ def put_runners(runners: list[RunnerConfig], request: Request) -> list[dict]:
         # next to an old key.
         for name in old.keys() - set(names):  # removed runners
             delete_key(name)
-        for r in runners:  # new runners, or ones sent to a different server
-            if r.name not in old or old[r.name].base_url != r.base_url:
+        for r in runners:  # new runners, or ones sent to a different server or turned into another kind
+            if r.name not in old or (old[r.name].type, old[r.name].base_url) != (r.type, r.base_url):
                 delete_key(r.name)
         save_changes(runners=runners)
         settings = app.state.settings.model_copy(update={"runners": runners})
@@ -89,13 +93,16 @@ def put_key(name: str, body: KeyBody, request: Request) -> None:
         runner = _runner(request, name)
         if runner is None:
             raise HTTPException(status_code=404, detail="unknown runner")
+        if runner.type == "agy":
+            raise HTTPException(status_code=422, detail="an agy runner has no key")
         set_key(runner.name, runner.base_url, body.key)
 
 
 @router.delete("/runners/{name}/key", status_code=204)
 def remove_key(name: str, request: Request) -> None:
     with request.app.state.settings_lock:
-        if _runner(request, name) is not None:  # never delete by an unvetted name: the keyring may match loosely
+        runner = _runner(request, name)  # never delete by an unvetted name: the keyring may match loosely
+        if runner is not None and runner.type == "api":
             delete_key(name)
 
 
