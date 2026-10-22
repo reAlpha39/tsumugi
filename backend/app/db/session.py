@@ -3,9 +3,10 @@ from functools import cache
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.schema import CreateColumn
+from sqlalchemy.schema import CreateColumn, Table
 
 from app.db.models import Base, Job
 
@@ -36,14 +37,24 @@ def _add_missing_columns(engine: Engine) -> None:
     with engine.begin() as conn:
         for table in Base.metadata.sorted_tables:
             name = prep.format_table(table)
-            have = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({name})")}
+            have = _table_columns(conn, table)
             for col in table.columns:
                 if col.name in have:
                     continue
                 if not col.nullable and col.server_default is None:
                     raise RuntimeError(f"cannot add NOT NULL column {table.name}.{col.name} to an existing database")
                 ddl = CreateColumn(col).compile(dialect=engine.dialect)
-                conn.exec_driver_sql(f"ALTER TABLE {name} ADD COLUMN {ddl}")
+                try:
+                    conn.exec_driver_sql(f"ALTER TABLE {name} ADD COLUMN {ddl}")
+                except OperationalError as exc:
+                    # Another thread opening the same database added it between our read and this ALTER.
+                    if "duplicate column name" not in str(exc.orig):
+                        raise
+
+
+def _table_columns(conn: Connection, table: Table) -> set[str]:
+    name = conn.dialect.identifier_preparer.format_table(table)
+    return {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({name})")}
 
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:

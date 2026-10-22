@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from app.core.config import load_settings
+from app.db import session
 from app.db.models import Job, Line, Project, PromptTemplate, ScriptFile
 from app.db.session import open_db
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -153,3 +154,10 @@ def test_open_db_refuses_missing_required_column(tmp_path):
     _create_old_table(path, ScriptFile.__table__, without="source_sha256")
     with pytest.raises(RuntimeError, match="script_file.source_sha256"):
         open_db(path)
+
+
+def test_open_db_tolerates_a_concurrent_column_add(tmp_path, monkeypatch):
+    # Two threads can both read dump_state as missing; the one whose ADD COLUMN loses must not fail the open.
+    monkeypatch.setattr(session, "_table_columns", lambda conn, table: {c.name for c in table.columns} - {"dump_state"})
+    with open_db(tmp_path / "new.sqlite")() as db:
+        assert db.query(Project).count() == 0
