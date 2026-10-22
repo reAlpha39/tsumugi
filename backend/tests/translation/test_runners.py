@@ -124,6 +124,27 @@ def test_bad_retry_after_falls_back_to_backoff():
     assert sleeps == [1]
 
 
+@pytest.mark.parametrize("header,expected", [("inf", 1), ("nan", 1), ("-5", 1), ("3600", 60)])
+def test_retry_after_is_finite_and_capped(header, expected):
+    calls, sleeps = [], []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(429, headers={"retry-after": header}) if len(calls) == 1 else _ok("{}")
+    _runner(handler, sleep=sleeps.append).translate(ChunkRequest("s", "u", (1,)))
+    assert sleeps == [expected]
+
+
+def test_error_never_contains_key_prefix_when_echoed_across_truncation_boundary():
+    key = "sk-SECRET-0123456789"
+    body = "x" * 290 + key  # the key straddles character 300: a 10-char prefix sits before the cut
+    r = _runner(lambda req: httpx.Response(401, text=body), key)
+    with pytest.raises(RunnerError) as e:
+        r.translate(ChunkRequest("s", "u", (1,)))
+    msg = str(e.value)
+    assert not any(key[:n] in msg for n in range(8, len(key) + 1))
+
+
 def test_other_4xx_fails_immediately():
     sleeps = []
     r = _runner(lambda req: httpx.Response(400, text="bad request"), sleep=sleeps.append)

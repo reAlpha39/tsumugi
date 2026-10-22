@@ -1,6 +1,7 @@
 """Runners send one rendered chunk prompt to a model and return per-line translations."""
 
 import json
+import math
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ import httpx
 from app.core.config import RunnerConfig
 
 MAX_ATTEMPTS = 5
+MAX_RETRY_AFTER_S = 60
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,9 @@ def _retry_after(response: httpx.Response) -> float | None:
         wait = float(response.headers["retry-after"])
     except (KeyError, ValueError):  # absent, or an HTTP date: fall back to backoff
         return None
-    return wait if wait >= 0 else None
+    if not math.isfinite(wait) or wait < 0:  # inf/nan/negative would crash or hang time.sleep
+        return None
+    return min(wait, MAX_RETRY_AFTER_S)  # a long wait would keep a worker from seeing pause/stop
 
 
 class ApiRunner:
@@ -131,8 +135,10 @@ class ApiRunner:
         return body
 
     def _error_text(self, response: httpx.Response) -> str:
-        text = response.text[:300]
-        return text.replace(self._api_key, "***") if self._api_key else text
+        text = response.text
+        if self._api_key:  # redact before truncating, so a key cut at the boundary leaves no prefix
+            text = text.replace(self._api_key, "***")
+        return text[:300]
 
     def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None) -> tuple[httpx.Response, float, float]:
         """POST with retries; returns the successful response and the clock before/after it."""
