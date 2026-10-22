@@ -35,7 +35,8 @@ from app.queries import latest_pipeline_job, progress
 router = APIRouter(prefix="/api/projects")
 
 ENCRYPTED_MESSAGE = (
-    "The game's scripts are encrypted. To import them, extract with GARbro or KrkrExtract and set the extracted folder."
+    "The game's scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
+    "or extract them with GARbro or KrkrExtract and set the extracted folder."
 )
 _HIDDEN_COLUMNS = {"installed_patch_sha256", "dump_state"}
 
@@ -188,7 +189,7 @@ def import_scripts(body: ImportIn, request: Request, ctx: ProjectContext = Depen
         return JSONResponse({"detail": "needs_encryption_answer"}, status_code=409)
     except EncryptedArchive:
         return JSONResponse({"detail": "encrypted", "message": ENCRYPTED_MESSAGE}, status_code=409)
-    except ImportFailed as e:  # line_no 0 means no line: a duplicate script name, .scn only, no scripts
+    except ImportFailed as e:  # line_no 0 means no line: a duplicate script name, no scripts, a failed VNTextPatch run
         error = {"detail": "parse_error", "file": e.relative_path, "line": e.line_no or None, "reason": e.reason}
         return JSONResponse(error, status_code=422)
     except ToolMissing as e:

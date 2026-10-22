@@ -1,9 +1,13 @@
 import hashlib
 import itertools
+import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
+from collections.abc import Callable
+from operator import itemgetter
 from pathlib import Path
 
 from app.core.config import Settings
@@ -21,6 +25,7 @@ from app.engines.base import (
     NeedsEncryptionAnswer,
     StaleExport,
 )
+from app.engines.kirikiri import scn
 from app.engines.kirikiri.ks_parser import (
     Edit,
     NotText,
@@ -99,25 +104,26 @@ class KirikiriAdapter(EngineAdapter):
 
         # Encryption check always runs on the archives, even when a folder was given. A scrambled
         # file is not evidence of encryption; it is descrambled (and tested) only if it gets used.
+        # A .scn is binary by nature and says nothing about encryption.
         # ponytail: with a folder, scrambled archive files are not descrambled just for this check.
         encrypted_found = index_failed or any(
-            not d.startswith(_SCRAMBLED) and not _is_text(d) for _, d in archive_scripts
+            not d.startswith(_SCRAMBLED) and not _is_text(d) for rel, d in archive_scripts if not _is_scn(rel)
         )
         if extracted_dir is None and index_failed:
             raise EncryptedArchive("the archive index is encrypted; extract the scripts and pick the folder")
 
         scripts = _folder_scripts(extracted_dir) if extracted_dir is not None else archive_scripts
         if not scripts:
-            scn = [e.name for p in archives for e in _read_index_or_empty(p) if e.name.lower().endswith(".scn")]
-            if extracted_dir is not None:
-                scn += [p.name for p in extracted_dir.rglob("*") if p.suffix.lower() == ".scn"]
-            raise ImportFailed(scn[0] if scn else "", 0, ".scn not supported in v1" if scn else "no .ks scripts found")
+            raise ImportFailed("", 0, "no .ks or .scn scripts found")
 
-        files = [self._stage_and_parse(stage, rel, data, config, extracted_dir is None) for rel, data in scripts]
+        if any(_is_scn(rel) for rel, _ in scripts):  # all of them are: _prefer_scn dropped the .ks files
+            files = self._stage_scn_files(stage, scripts)
+        else:
+            files = [self._stage_and_parse(stage, rel, data, config, extracted_dir is None) for rel, data in scripts]
         return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found)
 
     def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
-        """Winning .ks entry per basename, later archives overriding earlier ones (Decision 9)."""
+        """Winning .ks or .scn entry per basename, later archives overriding earlier ones (Decision 9)."""
         chosen: dict[str, tuple[Path, Xp3Entry, str]] = {}
         index_failed = False
         for archive in archives:
@@ -135,7 +141,7 @@ class KirikiriAdapter(EngineAdapter):
                 continue
             seen: set[str] = set()
             for entry in entries:
-                if not entry.name.lower().endswith(".ks"):
+                if not entry.name.lower().endswith((".ks", ".scn")):
                     continue
                 rel = _safe_relative(entry.name)
                 key = rel.rsplit("/", 1)[-1].lower()
@@ -144,7 +150,7 @@ class KirikiriAdapter(EngineAdapter):
                 seen.add(key)
                 chosen[key] = (archive, entry, rel)
         scripts = []
-        for archive, entry, rel in chosen.values():
+        for archive, entry, rel in _prefer_scn(list(chosen.values()), itemgetter(2)):
             try:
                 scripts.append((rel, read_entry(archive, entry)))
             except Xp3FormatError as e:
@@ -154,11 +160,7 @@ class KirikiriAdapter(EngineAdapter):
     def _stage_and_parse(
         self, stage: Path, rel: str, data: bytes, config: ParserConfig, from_archive: bool
     ) -> ExtractedFile:
-        target = (stage / rel).resolve()
-        if not target.is_relative_to(stage.resolve()):
-            raise ImportFailed(rel, 0, "unsafe entry name")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        target = _stage_bytes(stage, rel, data)
         if data.startswith(_SCRAMBLED):
             try:
                 run_tool(self.settings, DESCRAMBLER, [str(target)])
@@ -177,6 +179,28 @@ class KirikiriAdapter(EngineAdapter):
             raise ImportFailed(rel, e.line_no, e.reason) from e
         messages = [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash) for r in regions]
         return ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages)
+
+    def _stage_scn_files(self, stage: Path, scripts: list[tuple[str, bytes]]) -> list[ExtractedFile]:
+        """Spec 2.3: stage each .scn as is, extract them all in one VNTextPatch run (it takes a flat folder of
+        .scn files) and keep its JSON next to each as `<name>.scn.json`, for the export to start from."""
+        targets = {rel: _stage_bytes(stage, rel, data) for rel, data in scripts}
+        with tempfile.TemporaryDirectory(dir=stage) as tmp:
+            scn_dir, json_dir = Path(tmp, "scn"), Path(tmp, "json")
+            scn_dir.mkdir()
+            for rel, data in scripts:  # basenames are unique (Decision 8)
+                (scn_dir / rel.rsplit("/", 1)[-1]).write_bytes(data)
+            try:
+                scn.extract(self.settings, scn_dir, json_dir)
+            except subprocess.CalledProcessError as e:
+                raise ImportFailed("", 0, f"VNTextPatch failed: {e.stderr or e.stdout}") from e
+            files = []
+            for rel, data in scripts:
+                path = json_dir / f"{Path(rel).stem}.json"
+                if path.is_file():  # no JSON means a script without strings: nothing to import
+                    raw = path.read_bytes()
+                    targets[rel].with_name(targets[rel].name + ".json").write_bytes(raw)
+                    files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _scn_messages(raw)))
+        return files
 
     def export_scripts(self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path) -> list[Path]:
         parser_config = ParserConfig.from_dict(config)
@@ -261,17 +285,39 @@ def _hides_names(entries: list[Xp3Entry]) -> bool:
     return sum("." not in e.name.rsplit("/", 1)[-1] for e in entries) * 2 > len(entries)
 
 
-def _read_index_or_empty(archive: Path) -> list[Xp3Entry]:
-    try:
-        return read_index(archive)
-    except Xp3FormatError:
-        return []
+def _is_scn(rel: str) -> bool:
+    return rel.lower().endswith(".scn")
+
+
+def _prefer_scn(items: list, rel: Callable = itemgetter(0)) -> list:
+    """Spec 2.3: with any .scn in the set, the .ks files are system scripts and are not imported."""
+    scn_only = [i for i in items if _is_scn(rel(i))]
+    return scn_only or items
+
+
+def _stage_bytes(stage: Path, rel: str, data: bytes) -> Path:
+    target = (stage / rel).resolve()
+    if not target.is_relative_to(stage.resolve()):
+        raise ImportFailed(rel, 0, "unsafe entry name")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return target
+
+
+def _scn_messages(raw: bytes) -> list[ExtractedMessage]:
+    """One message per entry of VNTextPatch's JSON, `ordinal` being the entry's index."""
+    messages = []
+    for i, entry in enumerate(json.loads(raw.decode("utf-8-sig"))):
+        name, message = entry.get("name"), entry["message"]
+        line_type = "dialogue" if name else "narration"
+        messages.append(ExtractedMessage(i, line_type, name, scn.to_kag(message), scn.entry_hash(name, message)))
+    return messages
 
 
 def _folder_scripts(folder: Path) -> list[tuple[str, bytes]]:
     scripts, seen = [], set()
     for path in sorted(folder.rglob("*")):
-        if path.suffix.lower() != ".ks" or not path.is_file():
+        if path.suffix.lower() not in (".ks", ".scn") or not path.is_file():
             continue
         rel = path.relative_to(folder).as_posix()
         key = path.name.lower()
@@ -279,4 +325,4 @@ def _folder_scripts(folder: Path) -> list[tuple[str, bytes]]:
             raise ImportFailed(rel, 0, f"duplicate script name: {key}")
         seen.add(key)
         scripts.append((rel, path.read_bytes()))
-    return scripts
+    return _prefer_scn(scripts)

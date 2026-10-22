@@ -1,3 +1,6 @@
+import hashlib
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -7,6 +10,8 @@ from app.core.tools import ToolMissing, tool_path
 from app.engines import detect
 from app.engines.base import EncryptedArchive, ImportFailed, NeedsEncryptionAnswer, promote_source
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.scn import entry_hash, to_kag
+from tests.fakes import fake_scn, fake_vntextpatch
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -116,10 +121,109 @@ def test_parse_error_reports_file_and_line(tmp_path):
     assert e.value.relative_path == "first.ks" and e.value.line_no == 2
 
 
-def test_scn_only_not_supported(tmp_path):
-    g = game(tmp_path, {"scenario/first.scn": b"PSB\x00", "bg.png": b"x"})
-    with pytest.raises(ImportFailed, match=r"\.scn not supported in v1"):
+def test_no_scripts_message(tmp_path):
+    g = game(tmp_path, {"bg.png": b"x"})
+    with pytest.raises(ImportFailed) as e:
         KirikiriAdapter(load_settings()).import_scripts(g, None, tmp_path / "w", {}, frozenset(), None)
+    assert e.value.reason == "no .ks or .scn scripts found"
+
+
+SCN_ENTRIES = [{"message": "　花[はな]が\r\n舞う"}, {"name": "少女", "message": "「え？」"}]
+SCN_MESSAGES = [
+    (0, "narration", None, to_kag("　花[はな]が\r\n舞う"), entry_hash(None, "　花[はな]が\r\n舞う")),
+    (1, "dialogue", "少女", "「え？」", entry_hash("少女", "「え？」")),
+]
+
+
+@pytest.fixture
+def vntextpatch(monkeypatch):
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake_vntextpatch)
+
+
+def messages(f):
+    return [(m.ordinal, m.line_type, m.speaker_raw, m.source_raw, m.source_hash) for m in f.messages]
+
+
+def import_with(tmp_path, g, ext=None, encrypted=None):
+    return KirikiriAdapter(load_settings()).import_scripts(g, ext, tmp_path / "w", {}, frozenset(), encrypted)
+
+
+def scn_folder(tmp_path, files):
+    ext = tmp_path / "ext"
+    for rel, data in files.items():
+        (ext / rel).parent.mkdir(parents=True, exist_ok=True); (ext / rel).write_bytes(data)
+    return ext
+
+
+def test_import_scn_from_folder(tmp_path, vntextpatch):
+    g = game(tmp_path, {"bg.png": b"x"})
+    ext = scn_folder(tmp_path, {"a.ks.scn": fake_scn(SCN_ENTRIES), "first.ks": ks_bytes("あ[p]", "utf-16")})
+    res = import_with(tmp_path, g, ext)
+    (f,) = res.files  # first.ks is a system script: not imported
+    assert f.relative_path == "a.ks.scn" and messages(f) == SCN_MESSAGES
+    assert f.source_sha256 == hashlib.sha256(fake_scn(SCN_ENTRIES)).hexdigest()
+    stage = tmp_path / "w/source.new"
+    assert json.loads((stage / "a.ks.scn.json").read_text("utf-8")) == SCN_ENTRIES  # the sidecar Task 4 reads
+    assert sorted(p.name for p in stage.rglob("*")) == ["a.ks.scn", "a.ks.scn.json"]  # no temp folders left behind
+    assert (stage / "a.ks.scn").read_bytes() == fake_scn(SCN_ENTRIES)
+
+
+def test_import_scn_from_plain_archive(tmp_path, vntextpatch):
+    g = game(tmp_path, {"scenario/a.ks.scn": fake_scn(SCN_ENTRIES), "system.ks": bytes(range(256)) * 4, "bg.png": b"x"})
+    res = import_with(tmp_path, g)
+    (f,) = res.files
+    assert f.relative_path == "scenario/a.ks.scn" and messages(f) == SCN_MESSAGES
+    assert not res.needs_unencrypted_dll  # neither the .scn nor the .ks system script is checked for text
+    assert (tmp_path / "w/source.new/scenario/a.ks.scn.json").is_file()
+
+
+def test_hidden_names_with_dump_folder_imports_scn(tmp_path, vntextpatch):
+    g = game(tmp_path, {chr(0x5000 + i): bytes(range(256)) * 4 for i in range(3)})
+    ext = scn_folder(tmp_path, {"scenario/a.ks.scn": fake_scn(SCN_ENTRIES)})
+    res = import_with(tmp_path, g, ext)
+    assert res.needs_unencrypted_dll and [f.relative_path for f in res.files] == ["scenario/a.ks.scn"]
+
+
+def test_scn_files_in_several_folders_are_extracted_together(tmp_path, vntextpatch):
+    g = game(tmp_path, {"bg.png": b"x"})
+    ext = scn_folder(tmp_path, {"x/b.ks.scn": fake_scn([{"message": "B"}]), "y/a.ks.scn": fake_scn(SCN_ENTRIES)})
+    res = import_with(tmp_path, g, ext)
+    assert [f.relative_path for f in res.files] == ["x/b.ks.scn", "y/a.ks.scn"]
+    assert [len(f.messages) for f in res.files] == [1, 2]
+    assert (tmp_path / "w/source.new/x/b.ks.scn.json").is_file() and (tmp_path / "w/source.new/y/a.ks.scn.json").is_file()
+
+
+def test_scn_without_strings_is_skipped(tmp_path, vntextpatch):  # VNTextPatch writes no JSON for it
+    g = game(tmp_path, {"bg.png": b"x"})
+    ext = scn_folder(tmp_path, {"a.ks.scn": fake_scn(SCN_ENTRIES), "empty.ks.scn": fake_scn([])})
+    res = import_with(tmp_path, g, ext)
+    assert [f.relative_path for f in res.files] == ["a.ks.scn"]
+    assert not (tmp_path / "w/source.new/empty.ks.scn.json").exists()
+    only_empty = scn_folder(tmp_path / "e", {"empty.ks.scn": fake_scn([])})
+    assert import_with(tmp_path, g, only_empty).files == []  # a script set exists, so not the "no scripts" error
+
+
+def test_later_archive_wins_for_scn(tmp_path, vntextpatch):
+    g = game(tmp_path, {"a.ks.scn": fake_scn([{"message": "data"}])})
+    write_xp3(g / "patch.xp3", {"a.ks.scn": fake_scn([{"message": "patch"}])})
+    res = import_with(tmp_path, g)
+    assert [m.source_raw for m in res.files[0].messages] == ["patch"]
+
+
+def test_scn_duplicate_basename_fails(tmp_path, vntextpatch):
+    g = game(tmp_path, {"a/x.ks.scn": fake_scn(SCN_ENTRIES), "b/x.ks.scn": fake_scn(SCN_ENTRIES)})
+    with pytest.raises(ImportFailed, match="duplicate script name"):
+        import_with(tmp_path, g)
+
+
+def test_vntextpatch_failure_is_an_import_failure(tmp_path, monkeypatch):
+    def failing(settings, name, args, cwd=None):
+        raise subprocess.CalledProcessError(1, [name], "", "not a PSB file")
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", failing)
+    g = game(tmp_path, {"a.ks.scn": fake_scn(SCN_ENTRIES)})
+    with pytest.raises(ImportFailed, match="VNTextPatch failed: not a PSB file"):
+        import_with(tmp_path, g)
+    assert not (tmp_path / "w/source.new").exists()
 
 
 @pytest.mark.parametrize("name", ["../evil.ks", "a/../../evil.ks", "/evil.ks", "C:/evil.ks", "a//b.ks", "./x.ks", "a/./b.ks"])

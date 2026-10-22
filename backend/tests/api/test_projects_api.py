@@ -260,7 +260,10 @@ def test_encryption_errors(client, tmp_path):
     assert (r.status_code, r.json()) == (409, {"detail": "needs_encryption_answer"})
     r = client.post(f"/api/projects/{slug}/import", json={"encrypted": True})
     assert r.status_code == 409 and r.json()["detail"] == "encrypted"
-    assert "extract with GARbro or KrkrExtract and set the extracted folder" in r.json()["message"]
+    assert r.json()["message"] == (
+        "The game's scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
+        "or extract them with GARbro or KrkrExtract and set the extracted folder."
+    )
 
 
 def test_duplicate_script_name_has_null_line(client, tmp_path):
