@@ -15,7 +15,11 @@ export default defineConfig({
     {
       command: `${PY} e2e/seed.py "${E2E_DIR}" && ${PY} ../backend/main.py --no-browser`,
       url: 'http://127.0.0.1:8765/api/session', // a 401 counts as ready
-      env: { GT_CONFIG_DIR: path.join(E2E_DIR, 'config'), GT_WORKSPACE: path.join(E2E_DIR, 'workspace') },
+      env: {
+        GT_CONFIG_DIR: path.join(E2E_DIR, 'config'),
+        GT_WORKSPACE: path.join(E2E_DIR, 'workspace'),
+        PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring', // never the real OS keyring; no key means no auth header
+      },
       reuseExistingServer: false,
     },
   ],
