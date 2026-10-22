@@ -1,0 +1,146 @@
+import json
+
+import httpx
+import pytest
+
+from app.core.config import RunnerConfig
+from app.translation.runners import ApiRunner, ChunkRequest, InvalidReply, Reply, RunnerError, parse_reply
+
+
+def _runner(handler, key=None, **kw):
+    cfg = RunnerConfig(name="x", base_url="http://l/v1", model="m")
+    return ApiRunner(cfg, key, httpx.MockTransport(handler), **kw)
+
+
+def _ok(content):
+    return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+
+def test_parse_reply_tolerates_fences_and_prose():  # Review Focus 1
+    assert parse_reply('```json\n{"1": "A", "2": "B"}\n```', (1, 2)) == {1: Reply("A", None), 2: Reply("B", None)}
+    assert parse_reply('Sure! {"1": "A", "9": "x", "2": "", "id": "y"}', (1, 2)) == {1: Reply("A", None)}
+    with pytest.raises(RunnerError):
+        parse_reply("no json here", (1,))
+    with pytest.raises(InvalidReply):
+        parse_reply("{broken", (1,))
+
+
+def test_parse_reply_object_form_with_note():
+    content = '{"1": {"text": "Ren-senpai!", "note": "Kept -senpai per style guide."}, "2": {"text": "Yes.", "note": " "}, "3": {"note": "no text"}}'
+    assert parse_reply(content, (1, 2, 3)) == {1: Reply("Ren-senpai!", "Kept -senpai per style guide."), 2: Reply("Yes.", None)}
+
+
+def test_parse_reply_keeps_newlines_and_reflow_tags_for_downstream_unmask():
+    assert parse_reply('{"1": "a\\nb[r]c"}', (1,)) == {1: Reply("a\nb[r]c", None)}
+
+
+def test_translate_sends_json_mode_and_key():
+    seen = {}
+
+    def handler(req):
+        seen["body"] = json.loads(req.content)
+        seen["auth"] = req.headers.get("authorization")
+        seen["url"] = str(req.url)
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"7": "Hello"}'}}],
+                                         "usage": {"prompt_tokens": 120, "completion_tokens": 9}})
+    r = _runner(handler, "sk-1", clock=iter([10.0, 10.25]).__next__)
+    res = r.translate(ChunkRequest("s", "u", (7,)))
+    assert res.replies == {7: Reply("Hello", None)} and (res.tokens_in, res.tokens_out, res.model) == (120, 9, "m")
+    assert res.latency_ms == 250
+    assert seen["body"]["response_format"] == {"type": "json_object"} and seen["auth"] == "Bearer sk-1"
+    assert seen["body"]["messages"] == [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    assert seen["url"] == "http://l/v1/chat/completions"
+    assert (r.author, r.name, r.model, r.max_concurrency) == ("api:m", "x", "m", 2)
+
+
+def test_no_key_no_auth_header_and_no_json_mode():
+    seen = {}
+
+    def handler(req):
+        seen["body"] = json.loads(req.content)
+        seen["auth"] = req.headers.get("authorization")
+        return _ok('{"1": "A"}')
+    cfg = RunnerConfig(name="x", base_url="http://l/v1/", model="m", json_mode=False)
+    ApiRunner(cfg, None, httpx.MockTransport(handler)).translate(ChunkRequest("s", "u", (1,)))
+    assert "response_format" not in seen["body"] and seen["auth"] is None
+
+
+def test_unparseable_reply_returns_no_replies():
+    assert _runner(lambda req: _ok("Sorry, I can't.")).translate(ChunkRequest("s", "u", (1, 2))).replies == {}
+
+
+def test_malformed_envelope_returns_no_replies():
+    r = _runner(lambda req: httpx.Response(200, json={"error": "weird"}))
+    assert r.translate(ChunkRequest("s", "u", (1,))).replies == {}
+
+
+def test_retries_429_with_retry_after_then_succeeds():
+    calls, sleeps = [], []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) < 3:
+            return httpx.Response(429, headers={"retry-after": "3"})
+        return _ok('{"1": "A"}')
+    r = _runner(handler, sleep=sleeps.append)
+    hooks = []
+    res = r.translate(ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append((a, w, why)))
+    assert res.replies == {1: Reply("A", None)} and res.tokens_in is None and sleeps == [3, 3]
+    assert hooks == [(1, 3, "429"), (2, 3, "429")]
+
+
+@pytest.mark.parametrize("status", [503, 520])  # spec 5.4: any 5xx is retried
+def test_gives_up_after_five_attempts(status):
+    sleeps, hooks = [], []
+    r = _runner(lambda req: httpx.Response(status), sleep=sleeps.append)
+    with pytest.raises(RunnerError, match="gave up after 5 attempts"):
+        r.translate(ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append((a, w, why)))
+    assert sleeps == [1, 2, 4, 8] and [h[0] for h in hooks] == [1, 2, 3, 4] and hooks[0][2] == str(status)
+
+
+@pytest.mark.parametrize("exc,reason", [(httpx.ReadTimeout("t"), "timeout"), (httpx.ConnectError("c"), "network")])
+def test_retries_timeouts_and_network_errors(exc, reason):
+    calls, sleeps, hooks = [], [], []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) == 1:
+            raise exc
+        return _ok('{"1": "A"}')
+    r = _runner(handler, sleep=sleeps.append)
+    res = r.translate(ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append((a, w, why)))
+    assert res.replies == {1: Reply("A", None)} and sleeps == [1] and hooks == [(1, 1, reason)]
+
+
+def test_bad_retry_after_falls_back_to_backoff():
+    calls, sleeps = [], []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"})
+        return _ok("{}")
+    _runner(handler, sleep=sleeps.append).translate(ChunkRequest("s", "u", (1,)))
+    assert sleeps == [1]
+
+
+def test_other_4xx_fails_immediately():
+    sleeps = []
+    r = _runner(lambda req: httpx.Response(400, text="bad request"), sleep=sleeps.append)
+    with pytest.raises(RunnerError, match="HTTP 400: bad request"):
+        r.translate(ChunkRequest("s", "u", (1,)))
+    assert sleeps == []
+
+
+def test_error_never_contains_key():
+    r = _runner(lambda req: httpx.Response(401, text="bad key"), "sk-SECRET")
+    with pytest.raises(RunnerError) as e:
+        r.translate(ChunkRequest("s", "u", (1,)))
+    assert "sk-SECRET" not in str(e.value)
+
+
+def test_error_redacts_key_echoed_by_server():
+    r = _runner(lambda req: httpx.Response(401, text="invalid key sk-SECRET"), "sk-SECRET")
+    with pytest.raises(RunnerError) as e:
+        r.translate(ChunkRequest("s", "u", (1,)))
+    assert "sk-SECRET" not in str(e.value) and "HTTP 401" in str(e.value)

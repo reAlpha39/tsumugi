@@ -1,0 +1,192 @@
+"""Runners send one rendered chunk prompt to a model and return per-line translations."""
+
+import json
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import Protocol
+
+import httpx
+
+from app.core.config import RunnerConfig
+
+MAX_ATTEMPTS = 5
+
+
+@dataclass(frozen=True)
+class ChunkRequest:
+    system: str
+    user: str
+    line_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    note: str | None
+
+
+@dataclass(frozen=True)
+class RunnerResult:
+    replies: dict[int, Reply]
+    tokens_in: int | None
+    tokens_out: int | None
+    latency_ms: int
+    model: str
+
+
+class RunnerError(Exception):
+    pass
+
+
+class InvalidReply(RunnerError):
+    pass
+
+
+RetryHook = Callable[[int, float, str], None]  # (attempt, wait_seconds, reason)
+
+
+class Runner(Protocol):
+    author: str
+    name: str
+    model: str
+    max_concurrency: int
+
+    def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult: ...
+
+
+def _first_object(content: str) -> dict:
+    """The first JSON object in the reply; fences and prose around it are ignored."""
+    decoder = json.JSONDecoder()
+    start = content.find("{")
+    while start != -1:
+        try:
+            obj, _ = decoder.raw_decode(content, start)
+        except ValueError:
+            obj = None
+        if isinstance(obj, dict):
+            return obj
+        start = content.find("{", start + 1)
+    raise InvalidReply("reply is not JSON")
+
+
+def _reply(value: object) -> Reply | None:
+    note = None
+    if isinstance(value, dict):
+        raw_note = value.get("note")
+        note = raw_note.strip() or None if isinstance(raw_note, str) else None
+        value = value.get("text")
+    if isinstance(value, str) and value.strip():
+        return Reply(value, note)
+    return None
+
+
+def parse_reply(content: str, line_ids: Iterable[int]) -> dict[int, Reply]:
+    wanted = set(line_ids)
+    replies: dict[int, Reply] = {}
+    for key, value in _first_object(content).items():
+        try:
+            line_id = int(key)
+        except ValueError:
+            continue
+        if line_id in wanted and (reply := _reply(value)) is not None:
+            replies[line_id] = reply
+    return replies
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    try:
+        wait = float(response.headers["retry-after"])
+    except (KeyError, ValueError):  # absent, or an HTTP date: fall back to backoff
+        return None
+    return wait if wait >= 0 else None
+
+
+class ApiRunner:
+    def __init__(
+        self,
+        config: RunnerConfig,
+        api_key: str | None,
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self._config = config
+        self._api_key = api_key
+        self._transport = transport
+        self._sleep = sleep
+        self._clock = clock
+        self.author = f"api:{config.model}"
+        self.name = config.name
+        self.model = config.model
+        self.max_concurrency = config.max_concurrency
+
+    def _payload(self, req: ChunkRequest) -> dict:
+        body: dict = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.user}],
+        }
+        if self._config.json_mode:
+            body["response_format"] = {"type": "json_object"}
+        return body
+
+    def _error_text(self, response: httpx.Response) -> str:
+        text = response.text[:300]
+        return text.replace(self._api_key, "***") if self._api_key else text
+
+    def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None) -> tuple[httpx.Response, float, float]:
+        """POST with retries; returns the successful response and the clock before/after it."""
+        reason = ""
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            wait = float(2 ** (attempt - 1))
+            started = self._clock()
+            try:
+                response = client.post("/chat/completions", json=body)
+            except httpx.TimeoutException:
+                reason = "timeout"
+            except httpx.TransportError:
+                reason = "network"
+            else:
+                finished = self._clock()
+                status = response.status_code
+                if 200 <= status < 300:
+                    return response, started, finished
+                if status != 429 and not 500 <= status <= 599:
+                    raise RunnerError(f"HTTP {status}: {self._error_text(response)}")
+                reason = str(status)
+                if (header_wait := _retry_after(response)) is not None:
+                    wait = header_wait
+            if attempt == MAX_ATTEMPTS:
+                break
+            if on_retry:
+                on_retry(attempt, wait, reason)
+            self._sleep(wait)
+        raise RunnerError(f"gave up after {MAX_ATTEMPTS} attempts: {reason}")
+
+    def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        with httpx.Client(
+            base_url=self._config.base_url.rstrip("/"),
+            headers=headers,
+            timeout=self._config.timeout_s,
+            transport=self._transport,
+        ) as client:
+            response, started, finished = self._post(client, self._payload(req), on_retry)
+        try:
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            data, content = {}, ""
+        try:
+            replies = parse_reply(content if isinstance(content, str) else "", req.line_ids)
+        except InvalidReply:  # the pipeline treats every id as missing and retries once
+            replies = {}
+        usage = data.get("usage") if isinstance(data, dict) else None
+        usage = usage if isinstance(usage, dict) else {}
+        return RunnerResult(
+            replies=replies,
+            tokens_in=usage.get("prompt_tokens"),
+            tokens_out=usage.get("completion_tokens"),
+            latency_ms=round((finished - started) * 1000),
+            model=self.model,
+        )
