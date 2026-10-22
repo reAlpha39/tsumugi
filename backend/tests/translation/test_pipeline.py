@@ -1,4 +1,5 @@
 import threading
+import time
 
 import pytest
 
@@ -257,10 +258,76 @@ def test_unexpected_error_fails_the_job_and_stops_the_run(ctx_with_lines, make_j
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         assert job.status == "failed" and job.finished_at is not None
-        assert job.log == [{"line_ids": [], "error": "Internal error: boom"}]
+        assert job.log == [{"line_ids": [], "error": "Internal error: ValueError: boom"}]
         last = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first()
-        assert (last.kind, last.decision, last.data) == ("failed", True, {"note": "Internal error: boom"})
+        assert (last.kind, last.decision, last.data) == ("failed", True, {"note": "Internal error: ValueError: boom"})
     assert len(runner.requests) == 1  # the second file was never sent
+
+
+@pytest.mark.parametrize("entry", [run_job, run_pipeline])
+def test_crash_after_a_stop_keeps_the_job_cancelled(ctx_with_lines, make_job_ctx, entry):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    class StoppedThenBroken(FakeRunner):  # the person pressed Stop, then the worker hit a bug
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db: db.get(Job, job_id).status = "cancelled"; db.commit()
+            raise KeyError("x")
+    with pytest.raises(KeyError):
+        entry(ctx, job_id, StoppedThenBroken())
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "cancelled" and job.finished_at is not None
+        assert job.log == [{"line_ids": [], "error": "Internal error: KeyError: 'x'"}]
+        last = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first()
+        assert (last.kind, last.message) == ("failed", "Run failed: Internal error: KeyError: 'x'")
+
+
+def test_a_crash_ends_a_worker_waiting_out_a_pause(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    add_second_file(ctx)
+    waiting = threading.Event()
+    class PausesThenCrashes(FakeRunner):  # first file: Pause lands; second file: a bug once the first one waits
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            if len(req.line_ids) == 1:  # the second file's only line
+                assert waiting.wait(5)
+                raise ValueError("boom")
+            with ctx.Session() as db: db.get(Job, job_id).status = "paused"; db.commit()
+            return RunnerResult({i: Reply(f"EN{i}", None) for i in req.line_ids}, None, None, 5, "m")
+    sleeps = []
+    def sleep(_):  # the paused worker; it gives up after a while so a regression fails instead of hanging
+        waiting.set(); sleeps.append(1); time.sleep(0.01)
+        if len(sleeps) == 500:
+            with ctx.Session() as db: db.get(Job, job_id).status = "running"; db.commit()
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    runner = PausesThenCrashes()
+    with pytest.raises(ValueError, match="boom"):
+        run_job(ctx, job_id, runner, chunk_size=3, sleep=sleep)
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).status == "failed"
+    assert len(runner.requests) == 2 and len(sleeps) < 500  # the first file's second chunk was never sent
+
+
+def test_lines_that_no_longer_parse_are_reported_as_skipped(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:  # a skip block that never closes makes the ruby line unparsable
+        db.query(Project).one().parser_config = {**SAMPLE_CONFIG.to_dict(), "skip_blocks": [["ruby", "endruby"]]}
+        db.commit()
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.summary["skipped"] == 1 and job.summary["files"] == {"scenario/first.ks": 5}
+        message = "Skipped 1 line whose source no longer parses with the parser settings — re-import needed"
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="info", message=message).count() == 1
+    with ctx.Session() as db:
+        db.query(Project).one().parser_config = SAMPLE_CONFIG.to_dict()
+        db.commit()
+    again = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, again, FakeRunner())
+    with ctx.Session() as db:  # nothing skipped, nothing said
+        assert "skipped" not in db.get(Job, again).summary
+        assert db.query(JobEvent).filter(JobEvent.job_id == again, JobEvent.message.startswith("Skipped")).count() == 0
 
 
 def test_stop_after_the_last_chunk_still_skips_acceptance(ctx_with_lines, make_job_ctx, monkeypatch):

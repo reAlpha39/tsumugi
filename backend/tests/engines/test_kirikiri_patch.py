@@ -69,17 +69,41 @@ def test_install_conflicting_dll(tmp_path, fake_tools):
 def test_uninstall_removes_only_ours(tmp_path, fake_tools):
     game = tmp_path / "g"; game.mkdir(); patch = tmp_path / "p.xp3"; patch.write_bytes(b"ours")
     a = KirikiriAdapter(load_settings()); r = a.install_patch(patch, game, True, None, None)
+    assert r.dll_installed
     (game / "patch.xp3").write_bytes(b"changed by user")
-    a.uninstall_patch(game, r.name, r.sha256)
+    a.uninstall_patch(game, r.name, r.sha256, r.dll_installed)
     assert (game / "patch.xp3").exists() and not (game / "version.dll").exists()
+
+
+def test_a_dll_that_was_already_there_is_never_ours(tmp_path, fake_tools):
+    game = tmp_path / "g"; game.mkdir(); (game / "version.dll").write_bytes(b"bundled dll")  # identical to ours
+    patch = tmp_path / "p.xp3"; patch.write_bytes(b"ours")
+    a = KirikiriAdapter(load_settings()); r = a.install_patch(patch, game, True, None, None)
+    assert not r.dll_installed
+    a.uninstall_patch(game, r.name, r.sha256, r.dll_installed)
+    assert not (game / "patch.xp3").exists() and (game / "version.dll").read_bytes() == b"bundled dll"
+
+
+@pytest.mark.parametrize("failing", ["patch.xp3", "version.dll"])
+def test_a_failed_copy_leaves_nothing_in_the_game_folder(tmp_path, fake_tools, monkeypatch, failing):
+    game = tmp_path / "g"; game.mkdir(); (game / "data.xp3").write_bytes(b"game")
+    patch = tmp_path / "p.xp3"; patch.write_bytes(b"ours")
+    def copy(src, dst):  # e.g. a full disk: part of the file is written, then the copy fails
+        dst.write_bytes(b"part")
+        if dst.name == failing:
+            raise OSError("no space left")
+    monkeypatch.setattr("app.engines.kirikiri.adapter.shutil.copyfile", copy)
+    with pytest.raises(OSError):
+        KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None)
+    assert [p.name for p in game.iterdir()] == ["data.xp3"]
 
 
 def test_uninstall_with_nothing_on_disk_is_a_no_op(tmp_path, fake_tools):
     game = tmp_path / "g"; game.mkdir()
     a = KirikiriAdapter(load_settings())
-    a.uninstall_patch(game, None, None)
-    a.uninstall_patch(game, "patch.xp3", None)  # a name without a hash never matches a missing file
-    a.uninstall_patch(game, "patch.xp3", "ab" * 32)
+    a.uninstall_patch(game, None, None, False)
+    a.uninstall_patch(game, "patch.xp3", None, True)  # a name without a hash never matches a missing file
+    a.uninstall_patch(game, "patch.xp3", "ab" * 32, True)
     assert list(game.iterdir()) == []
 
 
@@ -91,6 +115,18 @@ def test_build_patch_calls_xp3pack(tmp_path, monkeypatch, fake_tools):
     out = KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build")
     assert out == tmp_path / "build/patch.xp3" and out.read_bytes() == b"XP3"
     assert not scripts.with_suffix(".xp3").exists()
+
+
+def test_a_hung_tool_fails_like_a_failed_one(tmp_path, monkeypatch, fake_tools):
+    scripts = tmp_path / "build/scripts"; scripts.mkdir(parents=True)
+    timeouts = []
+    def hangs(cmd, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+    monkeypatch.setattr("app.core.tools.subprocess.run", hangs)
+    with pytest.raises(RuntimeError, match="Xp3Pack.exe timed out after 600 s"):
+        KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build")
+    assert timeouts == [600]
 
 
 def test_build_patch_without_output_reports_tool_output(tmp_path, monkeypatch, fake_tools):

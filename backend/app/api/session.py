@@ -3,7 +3,7 @@ from secrets import compare_digest, token_urlsafe
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from app.core.config import save_settings
+from app.core.config import save_changes
 from app.core.security import SESSION_COOKIE, is_host, require_host, require_session
 
 router = APIRouter(prefix="/api")
@@ -34,9 +34,9 @@ def whoami(request: Request) -> dict[str, bool]:
 )
 def regenerate_token(request: Request) -> dict[str, str]:
     app = request.app
+    token = token_urlsafe(32)
     with app.state.settings_lock:
-        settings = app.state.settings.model_copy(update={"access_token": token_urlsafe(32)})
-        save_settings(settings)
-        app.state.settings = settings
+        save_changes(access_token=token)
+        app.state.settings = app.state.settings.model_copy(update={"access_token": token})
         app.state.sessions.clear()
-    return {"token": settings.access_token}
+    return {"token": token}

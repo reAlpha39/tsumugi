@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, update
 from sqlalchemy.orm import Session
 
 from app.api.projects import _project, project_ctx
@@ -125,6 +125,16 @@ def _line(db: Session, line_id: int) -> Line:
     return line
 
 
+def _locked_line(db: Session, line_id: int) -> Line:
+    """The line, read in a transaction that a no-op write opened: it holds SQLite's write lock until the commit,
+    so an import cannot orphan the line between the checks on this read and the write."""
+    no_op = update(Line).where(Line.id == line_id).values(status=Line.status)
+    db.execute(no_op, execution_options={"synchronize_session": False})
+    if (line := db.get(Line, line_id, populate_existing=True)) is None:
+        raise HTTPException(status_code=404, detail="line not found")
+    return line
+
+
 @router.get("/files")
 def files(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
     with ctx.Session() as db:
@@ -205,7 +215,7 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
     with ctx.Session() as db:
         project = _project(db, ctx)
         config = parser_config(project)
-        line = _line(db, line_id)
+        line = _locked_line(db, line_id)
         if line.status == ORPHANED:  # only a discard, and no parse: orphans often predate the parser settings
             if clean(body.translation, tuple(config.tag_classes.get("reflow", ()))):
                 # a translation would bring it back to life at its parked ordinal
@@ -228,7 +238,7 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
 def approve(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         project = _project(db, ctx)
-        line = _line(db, line_id)
+        line = _locked_line(db, line_id)
         if line.status == ORPHANED:
             raise HTTPException(status_code=409, detail="orphaned lines cannot be approved")
         if line.translation is None:
@@ -266,7 +276,7 @@ def retranslate(line_id: int, request: Request, ctx: ProjectContext = Depends(pr
             raise HTTPException(status_code=502, detail=f"Runner error: {e}") from None
         if (reply := result.replies.get(line.id)) is None:
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
-        db.refresh(line)  # an import may have orphaned it while the runner worked
+        line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
         _editable(line, config)
         save_translation(db, line, reply, stage="draft", author=runner.author, job_id=None, config=config)
         db.commit()

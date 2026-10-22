@@ -61,6 +61,14 @@ def save_settings(s: Settings) -> None:
     path.write_text(s.model_dump_json(indent=2), encoding="utf-8")
 
 
+def save_changes(**changes) -> Settings:
+    """Writes the changes on top of what settings.json holds, not on top of the running settings, so host
+    settings saved for the next start survive any other save. Returns the settings as saved."""
+    saved = load_settings().model_copy(update=changes)
+    save_settings(saved)
+    return saved
+
+
 def load_settings() -> Settings:
     path = config_dir() / SETTINGS_FILE
     if path.exists():

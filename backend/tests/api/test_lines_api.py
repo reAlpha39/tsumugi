@@ -1,5 +1,10 @@
+import threading
+
+import pytest
+
 from app.db.models import AiResponse, Job, Line, Revision
 from app.qc.rules import reimport_message
+from tests.fakes import FakeRunner
 
 
 def test_window_and_filters(client, project_slug, monkeypatch):
@@ -165,3 +170,41 @@ def test_source_that_no_longer_parses_shows_raw_and_refuses_edit(client, project
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
     assert first["source"].startswith("@voice")
     assert client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "x"}).status_code == 409
+
+
+def orphan_soon(db_for, slug, line_id) -> threading.Timer:
+    """An import orphaning the line: it holds SQLite's write lock now and commits a moment later."""
+    db = db_for(slug)
+    line = db.get(Line, line_id)
+    line.status, line.ordinal = "orphaned", -line.id
+    db.flush()
+    timer = threading.Timer(0.3, lambda: (db.commit(), db.close()))
+    timer.start()
+    return timer
+
+@pytest.mark.parametrize("action", ["edit", "approve", "retranslate"])
+def test_an_import_that_orphans_the_line_mid_request_wins(client, project_slug, db_for, monkeypatch, action):
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id); line.status, line.translation = "drafted", "Night"; db.commit()
+    url = f"/api/projects/{project_slug}/lines/{line_id}"
+    timers = []
+    class ImportMeanwhile(FakeRunner):  # the import starts while the runner works on the line
+        def translate(self, req, on_retry=None):
+            timers.append(orphan_soon(db_for, project_slug, line_id))
+            return super().translate(req, on_retry)
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: ImportMeanwhile())
+    if action == "edit":
+        timers.append(orphan_soon(db_for, project_slug, line_id))
+        r = client.patch(url, json={"translation": "Night falls."})
+    elif action == "approve":
+        timers.append(orphan_soon(db_for, project_slug, line_id))
+        r = client.post(f"{url}/approve")
+    else:
+        r = client.post(f"{url}/retranslate")
+    timers[0].join()
+    assert r.status_code == 409
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert (line.status, line.ordinal, line.translation) == ("orphaned", -line_id, "Night")
+        assert db.query(Revision).filter_by(line_id=line_id).count() == 0

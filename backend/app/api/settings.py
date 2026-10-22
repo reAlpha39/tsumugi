@@ -5,14 +5,15 @@ Keys live only in the keyring and are never returned: responses carry `has_key`.
 Runner routes are open to any session (the Settings screen is usable from the LAN), so the protection is in
 the data: a stored key is bound to the base_url it was entered for (see core.secrets), runner names are
 unique case-insensitively and restricted to safe characters, and a runner whose name is new or whose
-base_url changed has its stored key deleted. Host settings (paths the host later executes) are host-only."""
+base_url changed has its stored key deleted. Host settings (paths the host later executes) are host-only,
+and are only saved to settings.json: the running server keeps its own until it restarts."""
 
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.core.config import RunnerConfig, Settings, save_settings
+from app.core.config import RunnerConfig, Settings, load_settings, save_changes
 from app.core.secrets import delete_key, get_key, set_key
 from app.core.security import require_host
 
@@ -43,19 +44,11 @@ def _host_view(settings: Settings) -> dict:
     }
 
 
-def _replace(request: Request, **update) -> Settings:
-    app = request.app
-    with app.state.settings_lock:
-        settings = app.state.settings.model_copy(update=update)
-        save_settings(settings)
-        app.state.settings = settings
-    return settings
-
-
 @router.get("")
 def get_settings(request: Request) -> dict:
-    settings = request.app.state.settings
-    return {"runners": _runners_view(settings), "host": _host_view(settings)}
+    with request.app.state.settings_lock:
+        saved = load_settings()  # the host settings as saved, which the next start uses
+    return {"runners": _runners_view(request.app.state.settings), "host": _host_view(saved)}
 
 
 @router.put("/runners")
@@ -73,8 +66,8 @@ def put_runners(runners: list[RunnerConfig], request: Request) -> list[dict]:
         for r in runners:  # new runners, or ones sent to a different server
             if r.name not in old or old[r.name].base_url != r.base_url:
                 delete_key(r.name)
+        save_changes(runners=runners)
         settings = app.state.settings.model_copy(update={"runners": runners})
-        save_settings(settings)
         app.state.settings = settings
     return _runners_view(settings)
 
@@ -103,4 +96,5 @@ def remove_key(name: str, request: Request) -> None:
 def put_host(body: HostBody, request: Request) -> dict:
     sent = body.model_dump(exclude_unset=True)
     update = {k: v for k, v in sent.items() if v is not None or k == "locale_emulator_path"}
-    return _host_view(_replace(request, **update))
+    with request.app.state.settings_lock:  # app.state.settings is left alone: these take effect after a restart
+        return _host_view(save_changes(**update))

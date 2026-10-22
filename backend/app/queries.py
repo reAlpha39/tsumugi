@@ -35,6 +35,7 @@ def progress(db: Session) -> dict[str, int]:
         "total": live,
         "translated": and_(live, Line.translation.is_not(None)),
         "accepted": Line.status == "accepted",
+        "reviewed": Line.status == "reviewed",
         "approved": Line.status == "approved",
         "needs_you": needs_you_filter(db),
         "errors": and_(live, Line.qc_status == "error"),

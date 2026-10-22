@@ -219,16 +219,26 @@ class KirikiriAdapter(EngineAdapter):
         else:  # never overwrite a patch that is not ours (an official patch.xp3, say)
             candidates = ("patch.xp3" if i == 1 else f"patch{i}.xp3" for i in itertools.count(1))
             name = next(c for c in candidates if not (game_path / c).exists())
-        shutil.copyfile(patch, game_path / name)
-        if bundled_dll is not None:
-            shutil.copyfile(bundled_dll, game_dll)
-        return InstallResult(name, _sha256(game_path / name), needs_dll)
+        target = game_path / name
+        new_dll = bundled_dll is not None and not game_dll.exists()  # an identical DLL already there is not ours
+        try:
+            shutil.copyfile(patch, target)
+            if new_dll:
+                shutil.copyfile(bundled_dll, game_dll)
+        except BaseException:  # no partial copy stays in the game folder
+            target.unlink(missing_ok=True)
+            if new_dll:
+                game_dll.unlink(missing_ok=True)
+            raise
+        return InstallResult(name, _sha256(target), new_dll)
 
-    def uninstall_patch(self, game_path: Path, installed_name: str | None, installed_sha: str | None) -> None:
+    def uninstall_patch(
+        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+    ) -> None:
         if installed_name and _is_ours(game_path / installed_name, installed_sha):
             (game_path / installed_name).unlink()
         game_dll = game_path / DLL
-        if game_dll.is_file() and _is_ours(game_dll, _sha256(tool_path(self.settings, DLL))):
+        if installed_dll and game_dll.is_file() and _is_ours(game_dll, _sha256(tool_path(self.settings, DLL))):
             game_dll.unlink()
 
 

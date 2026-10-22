@@ -48,14 +48,17 @@ def test_failed_reimport_leaves_source_untouched(client, project_slug, sample_ga
 
 def test_progress_counts_and_needs_you(client, project_slug):
     with open_project(load_settings(), project_slug).Session() as db:
-        a, b, c = db.query(Line).order_by(Line.ordinal).limit(3)
+        a, b, c, d = db.query(Line).order_by(Line.ordinal).limit(4)
         a.status, a.translation, a.qc_status = "drafted", "x", "error"
         b.status, b.translation, b.flags = "drafted", "y", [{"stage": "review", "author": "m", "note": "n", "created_at": "t"}]
         c.status, c.translation = "accepted", "z"
+        d.status, d.translation = "reviewed", "w"  # a human edit
         db.add(Job(stage="draft", status="done", runner={}, scope={}, options={"pipeline": True}, log=[{"line_ids": [99999], "error": "x"}]))
         db.commit()
     p = client.get(f"/api/projects/{project_slug}").json()
-    assert p["progress"] == {"total": 7, "translated": 3, "accepted": 1, "approved": 0, "needs_you": 2, "errors": 1, "warnings": 0}
+    assert p["progress"] == {
+        "total": 7, "translated": 4, "accepted": 1, "reviewed": 1, "approved": 0, "needs_you": 2, "errors": 1, "warnings": 0
+    }
     assert p["last_run"]["status"] == "done"
 
 

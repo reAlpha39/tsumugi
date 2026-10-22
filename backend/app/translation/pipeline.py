@@ -130,13 +130,13 @@ def _proceed(db: Session, job: Job, run: _Run) -> bool:
     if run.crashed.is_set():
         return False
     db.refresh(job)  # sessions don't expire on commit, so this is how a worker sees Pause and Stop
-    while job.status == "paused":
+    while job.status == "paused" and not run.crashed.is_set():  # a crash ends the run even while it is paused
         run.pauses.mark(db, True)
         run.sleep(1)
         db.refresh(job)
     if job.status == "running":
         run.pauses.mark(db, False)
-    return job.status == "running"
+    return job.status == "running" and not run.crashed.is_set()
 
 
 def _announce(db: Session, run: _Run, project: Project, index: int, chunk: list[Line], context: ChunkContext) -> None:
@@ -280,11 +280,16 @@ def _start(
         db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
         db.commit()
         job = db.get(Job, job_id)
-        lines = select_lines(db, job)
+        lines, skipped = select_lines(db, job)
         chunks = make_chunks(lines, chunk_size)
         paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).all())
         job.chunks_total = len(chunks)
         job.summary = {**job.summary, "files": dict(Counter(paths[line.file_id] for line in lines))}
+        if skipped:
+            job.summary = {**job.summary, "skipped": skipped}
+            lines_word = "line" if skipped == 1 else "lines"
+            reason = "whose source no longer parses with the parser settings — re-import needed"
+            record(db, job_id, job.stage, "info", f"Skipped {skipped} {lines_word} {reason}")
         job.started_at = job.started_at or datetime.now(UTC)
         db.commit()
         run = _Run(job_id, job.stage, runner, len(chunks), paths, _PauseLog(job_id, job.stage), sleep)
@@ -311,16 +316,17 @@ def _finish(db: Session, job: Job, status: str) -> None:
 
 @contextmanager
 def _fails_job_on_error(ctx: ProjectContext, job_id: int) -> Iterator[None]:
-    """An unexpected error still ends the job, so its live stream ends and a new run can start."""
+    """An unexpected error still ends the job, so its live stream ends and a new run can start.
+    A job already stopped stays cancelled: the error is logged, the Stop is kept."""
     try:
         yield
     except Exception as e:
-        error = f"Internal error: {e}"
+        error = f"Internal error: {type(e).__name__}: {e}"
         with ctx.Session() as db:  # fresh: the failing session may be mid-transaction
-            job = db.get(Job, job_id)
+            job = _locked_job(db, job_id)  # a Stop cannot land between this read and the final status
             job.log = [*job.log, {"line_ids": [], "error": error}]
             record(db, job_id, job.stage, "failed", f"Run failed: {error}", data={"note": error})
-            _finish(db, job, "failed")
+            _finish(db, job, "cancelled" if job.status == "cancelled" else "failed")
         raise
 
 

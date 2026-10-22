@@ -1,6 +1,9 @@
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
 import app.api.projects as projects_api
 from app.api.jobs import _events
-from app.db.models import Line
+from app.db.models import Job, Line
 from tests.fakes import FakeRunner
 
 
@@ -32,10 +35,23 @@ def test_idle_stream_pings_each_quiet_poll(project_slug, ctx_for, make_job_ctx, 
     # A disconnect is noticed only at a yield, so a paused job's stream must not go silent.
     monkeypatch.setattr("app.api.jobs.POLL_S", 0)
     ctx = ctx_for(project_slug)
-    events = _events(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="paused"), 0)
+    events = _events(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="paused"), 0, lambda: True)
     assert next(events).startswith("event: job\n")
     assert next(events) == next(events) == ": ping\n\n"
     events.close()
+
+def test_stream_ends_when_its_session_ends(app, client, project_slug, ctx_for, make_job_ctx, monkeypatch):
+    ctx = ctx_for(project_slug)
+    jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="paused")
+    polls = []
+    def sleep(_):  # the host regenerates the token while the stream waits on a paused job
+        polls.append(1)
+        app.state.sessions.clear()
+        if len(polls) == 5:  # without the check the stream would go on; end the job so a regression fails, not hangs
+            with ctx.Session() as db: db.get(Job, jid).finished_at = datetime.now(UTC); db.commit()
+    monkeypatch.setattr("app.api.jobs.time", SimpleNamespace(sleep=sleep))
+    lines = stream(client, project_slug, jid)
+    assert len(polls) == 1 and [l for l in lines if l.startswith("event:")] == ["event: job"]
 
 def test_controls_and_invalid_transitions(client, project_slug, ctx_for, make_job_ctx):
     jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="running")

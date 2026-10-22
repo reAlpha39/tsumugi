@@ -178,7 +178,7 @@ def test_host_settings_host_only(client, lan_client):
     assert load_settings().bind_host == "127.0.0.1"
 
 
-def test_host_settings_partial_update_and_clear(client, app, tmp_path):
+def test_host_settings_partial_update_and_clear(client, tmp_path):
     r = client.put(
         "/api/settings/host",
         json={"port": 9000, "workspace_root": str(tmp_path / "w2"), "locale_emulator_path": "C:/LE/LEProc.exe"},
@@ -186,9 +186,24 @@ def test_host_settings_partial_update_and_clear(client, app, tmp_path):
     assert r.status_code == 200
     saved = load_settings()
     assert (saved.port, saved.bind_host, saved.locale_emulator_path) == (9000, "0.0.0.0", "C:/LE/LEProc.exe")
-    assert app.state.settings == saved
+    assert client.get("/api/settings").json()["host"]["port"] == 9000  # the form shows what was saved
     assert client.put("/api/settings/host", json={"locale_emulator_path": None}).status_code == 200
     assert load_settings().locale_emulator_path is None and load_settings().port == 9000
+
+
+def test_host_settings_wait_for_a_restart(client, app, project_slug, tmp_path):
+    running = app.state.settings
+    body = {"port": 9000, "workspace_root": str(tmp_path / "w2"), "bind_host": "127.0.0.1", "locale_emulator_path": "C:/x.exe"}
+    assert client.put("/api/settings/host", json=body).status_code == 200
+    assert app.state.settings == running  # the UI says "Takes effect after restart"
+    assert [p["id"] for p in client.get("/api/projects").json()] == [project_slug]  # still the running workspace
+    client.put("/api/settings/runners", json=[RUNNER])  # later saves keep the pending host settings
+    client.post("/api/settings/token/regenerate")
+    saved = load_settings()
+    assert (saved.port, saved.workspace_root, saved.bind_host) == (9000, tmp_path / "w2", "127.0.0.1")
+    assert saved.locale_emulator_path == "C:/x.exe" and saved.runners[0].name == "local"
+    assert saved.access_token == app.state.settings.access_token != running.access_token
+    assert (app.state.settings.port, app.state.settings.workspace_root) == (running.port, running.workspace_root)
 
 
 @pytest.mark.parametrize("port", [0, 70000])

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import app.api.projects as projects_api
 from app.core.config import load_settings
-from app.db.models import Line
+from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import decode_script
 from app.patching import collect_exports
 from tests.fixtures import SAMPLE_KS, ks_bytes
@@ -30,6 +30,23 @@ def test_build_install_uninstall_and_lan_restrictions(client, lan_client, projec
     assert (sample_game / "patch.xp3").read_bytes() == b"XP3"  # Review Focus 4: path with a space and Japanese
     assert client.post(f"/api/projects/{project_slug}/patch/uninstall").status_code == 204
     assert not (sample_game / "patch.xp3").exists()
+
+
+def test_uninstall_removes_only_a_dll_our_install_created(client, project_slug, sample_game, db_for, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).needs_unencrypted_dll = True; db.commit()
+    url = f"/api/projects/{project_slug}"
+    assert client.post(f"{url}/patch/build").status_code == 200
+    (sample_game / "version.dll").write_bytes(b"bundled dll")  # the same bytes as ours, put there by someone else
+    assert client.post(f"{url}/patch/install").status_code == 200
+    assert client.get(url).json()["installed_dll"] is False
+    assert client.post(f"{url}/patch/uninstall").status_code == 204
+    assert (sample_game / "version.dll").exists() and not (sample_game / "patch.xp3").exists()
+    (sample_game / "version.dll").unlink()
+    assert client.post(f"{url}/patch/install").status_code == 200 and client.get(url).json()["installed_dll"] is True
+    assert client.post(f"{url}/patch/uninstall").status_code == 204
+    assert not (sample_game / "version.dll").exists()
 
 
 def test_launch_uses_locale_emulator(client, project_slug, monkeypatch, settings_with_le):
@@ -81,10 +98,12 @@ def test_empty_build_refused_by_xp3pack_is_nothing_to_export(client, project_slu
     assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
 
 
-def test_missing_tools_are_424(app, client, project_slug, sample_game, tmp_path):
+def test_missing_tools_are_424(app, client, project_slug, sample_game, tmp_path, db_for):
     app.state.settings = app.state.settings.model_copy(update={"tool_dir": tmp_path / "no-tools"})
     r = client.post(f"/api/projects/{project_slug}/patch/build")
     assert r.status_code == 424 and "Xp3Pack.exe not found" in r.json()["detail"]
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).installed_dll = True; db.commit()
     (sample_game / "version.dll").write_bytes(b"a dll")  # telling ours apart needs the bundled copy
     r = client.post(f"/api/projects/{project_slug}/patch/uninstall")
     assert r.status_code == 424 and "version.dll not found" in r.json()["detail"]
@@ -117,4 +136,6 @@ def test_build_install_uninstall_refused_while_the_project_is_busy(client, proje
 
 def test_readiness(client, project_slug):
     r = client.get(f"/api/projects/{project_slug}/patch/readiness")
-    assert r.json() == {"total": 7, "translated": 0, "accepted": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0}
+    assert r.json() == {
+        "total": 7, "translated": 0, "accepted": 0, "reviewed": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0
+    }

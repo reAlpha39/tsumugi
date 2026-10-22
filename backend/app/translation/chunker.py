@@ -40,9 +40,10 @@ def _parses(line: Line, config: ParserConfig) -> bool:
     return True
 
 
-def select_lines(db: Session, job: Job) -> list[Line]:
-    """The lines a draft job still has to do (the only stage in M1), in file and ordinal order.
-    A line whose source no longer parses with the project's config is left out rather than failing the job."""
+def select_lines(db: Session, job: Job) -> tuple[list[Line], int]:
+    """The lines a draft job still has to do (the only stage in M1), in file and ordinal order, and how many
+    were skipped: a line whose source no longer parses with the project's config is left out rather than
+    failing the job."""
     if job.stage != "draft":
         raise ValueError(f"unsupported stage: {job.stage}")
     statuses = ["untranslated"]
@@ -55,7 +56,9 @@ def select_lines(db: Session, job: Job) -> list[Line]:
     if (file_ids := job.scope.get("file_ids")) is not None:
         query = query.filter(Line.file_id.in_(file_ids))
     config = parser_config(db.query(Project).one())
-    return [line for line in query.order_by(Line.file_id, Line.ordinal) if _parses(line, config)]
+    candidates = query.order_by(Line.file_id, Line.ordinal).all()
+    lines = [line for line in candidates if _parses(line, config)]
+    return lines, len(candidates) - len(lines)
 
 
 def make_chunks(lines: list[Line], size: int = CHUNK_SIZE) -> list[list[Line]]:

@@ -4,7 +4,7 @@ The session requirement is added where main_app includes the router."""
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.api.lines import MAX_LIMIT
 from app.api.projects import BUSY, _import_lock, _project, project_ctx
+from app.core.security import SESSION_COOKIE
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
@@ -227,9 +228,11 @@ def _json(value: dict) -> str:
     return json.dumps(jsonable_encoder(value))
 
 
-def _events(ctx: ProjectContext, job_id: int, after: int) -> Iterator[str]:
+def _events(ctx: ProjectContext, job_id: int, after: int, signed_in: Callable[[], bool]) -> Iterator[str]:
     sent = None
     while True:
+        if not signed_in():  # the session ended (a regenerated token) after the stream opened
+            return
         with ctx.Session() as db:  # a fresh session per poll sees other sessions' commits
             # The job is read before the events: finished_at is the worker's last write, so once it is set
             # every event of the run is already committed and this poll flushes them all.
@@ -254,6 +257,7 @@ def _events(ctx: ProjectContext, job_id: int, after: int) -> Iterator[str]:
 @router.get("/jobs/{job_id}/stream")
 def stream(
     job_id: int,
+    request: Request,
     after: int = Query(0, ge=0),
     last_event_id: int | None = Header(None),  # a reconnecting EventSource sends it
     ctx: ProjectContext = Depends(project_ctx),
@@ -261,4 +265,6 @@ def stream(
     with ctx.Session() as db:
         _job(db, job_id)  # a 404 before the stream starts
     start = after if last_event_id is None else last_event_id
-    return StreamingResponse(_events(ctx, job_id, start), media_type="text/event-stream")
+    sid = request.cookies.get(SESSION_COOKIE)
+    events = _events(ctx, job_id, start, lambda: sid in request.app.state.sessions)
+    return StreamingResponse(events, media_type="text/event-stream")

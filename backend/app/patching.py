@@ -101,7 +101,9 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
         project = db.get_one(Project, ctx.slug)
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        _adapter(settings).uninstall_patch(game_path, project.installed_patch_name, project.installed_patch_sha256)
+        _adapter(settings).uninstall_patch(
+            game_path, project.installed_patch_name, project.installed_patch_sha256, project.installed_dll
+        )
         project.installed_patch_name = project.installed_patch_sha256 = None
         project.installed_dll = False
         db.commit()

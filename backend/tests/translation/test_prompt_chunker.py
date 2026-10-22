@@ -27,13 +27,13 @@ def test_selection_respects_lock_and_job_id(db, imported_lines, make_job):
     l = imported_lines
     l[0].status, l[1].status, l[3].status = "approved", "drafted", "accepted"
     job = make_job(stage="draft", options={})
-    assert not {l[0], l[1], l[3]} & set(select_lines(db, job))
+    assert not {l[0], l[1], l[3]} & set(select_lines(db, job)[0])
     job2 = make_job(stage="draft", options={"include_drafted": True, "overwrite_reviewed": True})
-    assert {l[0], l[1], l[3]} <= set(select_lines(db, job2))
+    assert {l[0], l[1], l[3]} <= set(select_lines(db, job2)[0])
     job3 = make_job(stage="draft", options={"include_drafted": True})  # spec 11: include_drafted re-processes accepted lines
-    assert l[3] in select_lines(db, job3) and l[0] not in select_lines(db, job3)
+    assert l[3] in select_lines(db, job3)[0] and l[0] not in select_lines(db, job3)[0]
     db.add(AiResponse(job_id=job2.id, line_id=l[2].id, stage="draft", author="x", action="translated")); db.flush()
-    assert l[2] not in select_lines(db, job2)
+    assert l[2] not in select_lines(db, job2)[0]
 
 
 def test_selection_never_takes_orphaned_and_filters_by_file(db, imported_lines, make_job):
@@ -44,16 +44,17 @@ def test_selection_never_takes_orphaned_and_filters_by_file(db, imported_lines, 
     db.add(Line(file_id=other.id, ordinal=0, line_type="narration", source_raw="外", source_hash="h"))
     db.flush()
     everything = make_job(stage="draft", options={"include_drafted": True, "overwrite_reviewed": True})
-    assert imported_lines[0] not in select_lines(db, everything)
+    assert imported_lines[0] not in select_lines(db, everything)[0]
     scoped = make_job(stage="draft", options={})
     scoped.scope = {"file_ids": [other.id]}
-    assert [x.source_raw for x in select_lines(db, scoped)] == ["外"]
+    assert [x.source_raw for x in select_lines(db, scoped)[0]] == ["外"]
 
 
 def test_selection_skips_a_source_that_no_longer_parses(db, many_lines, make_job):
     many_lines[0].source_raw = "[unclosed"
-    ids = {x.id for x in select_lines(db, make_job(stage="draft", options={}))}
-    assert many_lines[0].id not in ids and many_lines[1].id in ids
+    lines, skipped = select_lines(db, make_job(stage="draft", options={}))
+    ids = {x.id for x in lines}
+    assert many_lines[0].id not in ids and many_lines[1].id in ids and skipped == 1
 
 
 def test_chunks_and_context(db, many_lines):  # 75 lines in one file

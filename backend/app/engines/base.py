@@ -100,7 +100,9 @@ class EngineAdapter(ABC):
     ) -> InstallResult: ...
 
     @abstractmethod
-    def uninstall_patch(self, game_path: Path, installed_name: str | None, installed_sha: str | None) -> None: ...
+    def uninstall_patch(
+        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+    ) -> None: ...
 
 
 def promote_source(workdir: Path) -> None:
