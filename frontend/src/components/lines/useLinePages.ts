@@ -22,17 +22,30 @@ export function useLinePages(slug: string, filters: LineFilters) {
   const [cache, setCache] = useState<Cache | null>(null)
   const [failed, setFailed] = useState(false)
   const requested = useRef(new Set<number>()) // pages asked for under the current key; replaced when the key changes
+  const cached = useRef<Cache | null>(null) // the latest cache, for the offset of a page fetched later
+  useEffect(() => {
+    cached.current = cache
+  }, [cache])
 
   const fetchPage = useCallback(
     async (page: number) => {
       const issued = requested.current
       try {
-        const params = { ...(JSON.parse(filtersKey) as LineFilters), offset: page * PAGE_SIZE, limit: PAGE_SIZE }
-        const { total, items } = await getLines(slug, params)
+        const parsed = JSON.parse(filtersKey) as LineFilters
+        // ponytail: rows an agent changes during a live run, and `q` matches on translation text an edit removes,
+        // can still shift the window; the proper fix is keyset paging or a server-side id snapshot.
+        const departed = [...(cached.current?.key === cacheKey ? cached.current.pages : [])]
+          .filter(([earlier]) => earlier < page)
+          .flatMap(([, rows]) => rows)
+          .filter((row) => (parsed.status && row.status !== parsed.status) || (parsed.qc && row.qc_status !== parsed.qc)).length
+        const offset = Math.max(0, page * PAGE_SIZE - departed) // rows the person moved out of the filter no longer count
+        const { total, items } = await getLines(slug, { ...parsed, offset, limit: PAGE_SIZE })
         if (requested.current !== issued) return // the filters changed meanwhile; this answer is for the old ones
         setCache((prev) => {
           const pages = prev?.key === cacheKey ? prev.pages : new Map<number, LineOut[]>()
-          return { key: cacheKey, total, pages: new Map(pages).set(page, items) }
+          // The list keeps its length: a later page's smaller total only reflects rows the person has since moved out.
+          const kept = page > 0 && prev?.key === cacheKey ? prev.total : total
+          return { key: cacheKey, total: kept, pages: new Map(pages).set(page, items) }
         })
         setFailed(false)
       } catch {

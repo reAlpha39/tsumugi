@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../../services/api'
@@ -16,7 +16,7 @@ async function renderGrid(lines: LineOut[], refresh: () => void = () => {}) {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64)
-  render(
+  const view = render(
     <MemoryRouter>
       <Routes>
         <Route element={<Outlet context={{ refresh }} />}>
@@ -33,6 +33,7 @@ async function renderGrid(lines: LineOut[], refresh: () => void = () => {}) {
     </MemoryRouter>,
   )
   await screen.findAllByText(/原文|\[\[T/)
+  return view
 }
 
 const boxes = () => screen.queryAllByRole('textbox')
@@ -114,4 +115,20 @@ test('a failed save shows the backend detail', async () => {
   await userEvent.type(boxes()[0], 'x')
   await userEvent.tab()
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the translation. re-import needed')
+})
+
+test('text typed into a row that is then unmounted is saved once', async () => {
+  const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => ({ ...line(id), translation: t }))
+  const { unmount } = await renderGrid([line(0), line(1)])
+  await userEvent.type(boxes()[1], 'Typed')
+  unmount() // a row scrolled out of the window goes the same way, with no blur
+  await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+  expect(edit).toHaveBeenCalledWith('s', 1, 'Typed')
+})
+
+test('an untouched row that unmounts saves nothing', async () => {
+  const edit = vi.spyOn(api, 'editLine')
+  const { unmount } = await renderGrid([line(0, { translation: 'Same' })])
+  unmount()
+  expect(edit).not.toHaveBeenCalled()
 })

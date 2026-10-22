@@ -71,6 +71,18 @@ function RowCells({ line, onSave, onApprove, onDiscard }: RowCellsProps) {
     setDraft(value)
   }
   const orphaned = line.status === 'orphaned'
+  // A row scrolled out of the window unmounts without a blur, so the unsaved text is saved on the way out.
+  const latest = useRef({ line, draft, onSave })
+  useEffect(() => {
+    latest.current = { line, draft, onSave }
+  })
+  useEffect(
+    () => () => {
+      const { line: last, draft: text, onSave: save } = latest.current
+      if (last.status !== 'orphaned' && text !== (last.translation ?? '')) save(last, text)
+    },
+    [],
+  )
   return (
     <>
       <div className="min-w-0">
@@ -100,7 +112,10 @@ function RowCells({ line, onSave, onApprove, onDiscard }: RowCellsProps) {
         <textarea
           aria-label={`English, line ${line.ordinal}`}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            latest.current.draft = e.target.value
+            setDraft(e.target.value)
+          }}
           onBlur={(e) => onSave(line, e.currentTarget.value)}
           rows={2}
           className="field-sizing-content min-h-[52px] w-full resize-none rounded-control border border-rule bg-surface p-2 text-body"

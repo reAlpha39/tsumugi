@@ -37,3 +37,19 @@ test('replace swaps one cached row and leaves the others', async () => {
   expect(result.current.rowAt(1)?.translation).toBe('EN1')
   expect(result.current.rowAt(0)?.translation).toBeNull()
 })
+
+test('a later page skips the rows the person moved out of the filter, and the list keeps its length', async () => {
+  const get = vi.spyOn(api, 'getLines').mockImplementation(async (_s, params) => ({
+    total: params?.offset ? 445 : 450, // the server no longer counts the five approved rows
+    items: Array.from({ length: 200 }, (_, i) => line((params?.offset ?? 0) + i)),
+  }))
+  const { result } = renderHook(() => useLinePages('s', { status: 'drafted' }))
+  await waitFor(() => expect(result.current.total).toBe(450))
+  act(() => {
+    for (let id = 0; id < 5; id++) result.current.replace(line(id, { status: 'approved' }))
+  })
+  await act(() => result.current.ensure(250, 260))
+  expect(get).toHaveBeenLastCalledWith('s', { status: 'drafted', offset: 195, limit: 200 })
+  expect(result.current.total).toBe(450)
+  expect(result.current.rowAt(250)?.id).toBe(195 + 50)
+})
