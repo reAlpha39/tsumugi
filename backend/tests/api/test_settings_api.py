@@ -114,7 +114,7 @@ def test_changing_a_runner_to_agy_deletes_its_stored_key(client, monkeypatch):
     client.put("/api/settings/runners/local/key", json={"key": "k"})
     deleted = []
     monkeypatch.setattr("app.api.settings.delete_key", deleted.append)
-    client.put("/api/settings/runners", json=[{**AGY, "name": "local"}])
+    client.put("/api/settings/runners", json=[{**RUNNER, "type": "agy"}])  # same base_url: only the type differs
     assert deleted == ["local"]
 
 
