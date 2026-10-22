@@ -113,6 +113,6 @@
 Not code. Record each result in this plan under the step. The owner pulls and restarts the server from the desktop; the implementer drives the API with the owner's token (host-only buttons are the owner's).
 
 - [ ] **Step 1: Add the runner.** In Settings add a runner: name `agy-gemini`, kind agy, model `gemini-3.8-flash-medium`, parallel 2, timeout 600. Set the project's draft stage runner to it. Also fix the host `agy_path` if it still lacks `.exe` handling (it should now resolve).
-- [ ] **Step 2: Run draft on one short untranslated scene** (for example `dc5_pro19601020b.ks.scn`). Expected: lines reach `drafted`, placeholders and ruby handling intact. Record the time per chunk, the tokens, the notes, and any chunk that failed and why.
-- [ ] **Step 3: Stop during a chunk.** Start a larger scene, press Stop while agy runs. Expected: the agy process tree is gone within seconds (Task Manager), the job is `cancelled`.
+- [ ] **Step 2: Run draft on one short untranslated scene** (for example `dc5_pro19601020b.ks.scn`). Expected: lines reach `drafted`, placeholders and ruby handling intact. Record the time per chunk, the tokens, the notes, the length of each chunk's prompt (`len(system + "\n\n" + user)`, a real data point for the 30,000-character cap), and any chunk that failed and why.
+- [ ] **Step 3: Stop during a chunk.** Start a larger scene, press Stop while agy runs. Expected: the in-flight chunk finishes (typically well under a minute), its lines are saved, the job ends `cancelled`, and no agy remains once it has.
 - [ ] **Step 4: A prompt with quotes and `%` codes.** Run a scene whose lines contain `%`-codes or quotes. Expected: no argument-parsing error from agy.
