@@ -16,8 +16,9 @@ class RedactTokenFilter(logging.Filter):
     """The access log would record the token from `/?token=...` requests; it must never reach a log."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = _TOKEN_IN_LOG.sub("token=***", record.getMessage())
-        record.args = None
+        # keep msg and the args tuple shape: uvicorn's AccessFormatter unpacks record.args
+        if isinstance(record.args, tuple):
+            record.args = tuple(_TOKEN_IN_LOG.sub("token=***", a) if isinstance(a, str) else a for a in record.args)
         return True
 
 
@@ -48,7 +49,8 @@ def main(argv: list[str] | None = None) -> None:
     if not args.no_browser:
         webbrowser.open(local)
     logging.getLogger("uvicorn.access").addFilter(RedactTokenFilter())
-    uvicorn.run(create_app(s), host=s.bind_host, port=s.port)
+    # pinned: the FORWARDED_ALLOW_IPS env var must not make X-Forwarded-For (and so the host-only checks) spoofable
+    uvicorn.run(create_app(s), host=s.bind_host, port=s.port, forwarded_allow_ips="127.0.0.1")
 
 
 if __name__ == "__main__":
