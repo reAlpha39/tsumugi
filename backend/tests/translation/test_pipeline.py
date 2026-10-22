@@ -1,0 +1,251 @@
+import threading
+
+import pytest
+
+from app.core.config import RunnerConfig, Settings
+from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision, ScriptFile
+from app.translation.events import prune_old_runs, record
+from app.translation.pipeline import run_job, run_pipeline, runner_for
+from app.translation.runners import Reply, RunnerError, RunnerResult
+from tests.fakes import FakeRunner
+from tests.fixtures import SAMPLE_CONFIG
+
+
+def kinds(db, job_id):
+    return [e.kind for e in db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id)]
+
+
+def test_run_job_drafts_untranslated_and_skips_locked(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines  # 7 sample lines; line 0 approved with translation "X"
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done" and job.finished_at is not None and job.chunks_done == job.chunks_total == 1
+        assert db.get(Line, lines[0].id).translation == "X"
+        drafted = db.query(Line).filter_by(status="drafted").all()
+        assert len(drafted) == 6 and all(db.query(Revision).filter_by(line_id=l.id, job_id=job_id).count() == 1 for l in drafted)
+        resp = db.query(AiResponse).filter_by(line_id=drafted[0].id, job_id=job_id).one()
+        assert resp.action == "translated" and resp.note == f"note {drafted[0].id}"
+        assert resp.revision_id == db.query(Revision).filter_by(line_id=drafted[0].id).one().id
+        assert job.summary["files"] == {"scenario/first.ks": 6}
+
+
+def test_chunk_events_in_order_with_tokens(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner(retries=1))
+    with ctx.Session() as db:
+        assert kinds(db, job_id) == ["chunk_sent", "context", "retry", "reply", "info", "qc"]
+        by_kind = {e.kind: e for e in db.query(JobEvent).filter_by(job_id=job_id)}
+        assert by_kind["chunk_sent"].message == "Chunk 1 of 1 sent: scenario/first.ks, lines 1 to 6, fake (fake-model)"
+        assert by_kind["retry"].message == "fake returned 429. Retry 1 of 4 in 1 s"
+        reply = by_kind["reply"]
+        assert reply.data["tokens_in"] == 100 and "100 tokens in" in reply.message and not reply.decision
+
+
+def test_chunk_sent_visible_while_waiting(ctx_with_lines, make_job_ctx):  # spec 3: events are written as they happen
+    ctx, _ = ctx_with_lines; seen = []
+    class Peek(FakeRunner):
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db: seen.extend(e.kind for e in db.query(JobEvent).order_by(JobEvent.id))
+            return super().translate(req, on_retry)
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), Peek())
+    assert seen == ["chunk_sent", "context"]
+
+
+def test_missing_ids_retried_once_then_failed_event(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    runner = FakeRunner(drop={lines[3].id})
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, runner)
+    error = "Invalid reply: no valid entry after one retry"
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done_with_errors" and job.log == [{"line_ids": [lines[3].id], "error": error}]
+        assert db.get(Line, lines[3].id).status == "untranslated"
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.decision and failed.line_ids == [lines[3].id] and failed.data["note"] == error
+    assert runner.requests[1].line_ids == (lines[3].id,)
+
+
+def test_resume_skips_lines_written_by_same_job(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"include_drafted": True})
+    run_job(ctx, job_id, FakeRunner()); second = FakeRunner()
+    with ctx.Session() as db: db.get(Job, job_id).status = "queued"; db.commit()
+    run_job(ctx, job_id, second)
+    assert second.requests == []
+
+
+def test_resume_retries_lines_that_failed(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner(drop={lines[3].id})); second = FakeRunner()
+    with ctx.Session() as db: db.get(Job, job_id).status = "queued"; db.commit()
+    run_job(ctx, job_id, second)
+    assert second.requests[0].line_ids == (lines[3].id,)
+
+
+def test_pause_waits_then_resumes(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={}, status="paused")
+    def fake_sleep(_):
+        with ctx.Session() as db: db.get(Job, job_id).status = "running"; db.commit()
+    run_job(ctx, job_id, FakeRunner(), sleep=fake_sleep)
+    with ctx.Session() as db:
+        ks = kinds(db, job_id)
+        assert ks[:2] == ["info", "info"] and db.get(Job, job_id).status == "done"
+        assert [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")][:2] == ["Paused", "Resumed"]
+
+
+def test_prompt_contains_masked_lines_and_style_guide(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines; runner = FakeRunner()
+    with ctx.Session() as db: db.query(Project).one().style_guide = "Keep honorifics (-san, -kun)."; db.commit()
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), runner)
+    assert '"text": "夜の聖《せい》杯戦争が始まる。もう戻れない。"' in runner.requests[0].user
+    assert "Keep honorifics (-san, -kun)." in runner.requests[0].user
+
+
+def test_pipeline_auto_accepts_clean_lines_only(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines  # line 0 (the voice-tag line) is approved "X"
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        assert db.get(Line, lines[0].id).status == "approved"  # locked line untouched
+        clean = [l for l in db.query(Line) if l.status == "accepted"]
+        assert len(clean) == 6 and all(l.qc_status == "clean" and not l.flags for l in clean)
+        job = db.get(Job, job_id)
+        assert job.summary["accepted"] == 6 and job.status == "done" and job.finished_at is not None
+        assert db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first().message == "Accepted 6 lines"
+
+
+def test_stopped_pipeline_accepts_nothing(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="cancelled")
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        assert db.query(Line).filter_by(status="accepted").count() == 0
+        job = db.get(Job, job_id)
+        assert job.status == "cancelled" and job.finished_at is not None
+        assert "nothing was accepted" in db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first().message
+
+
+def test_standalone_draft_job_accepts_nothing(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), FakeRunner())
+    with ctx.Session() as db:
+        assert db.query(Line).filter_by(status="accepted").count() == 0
+
+
+def test_prune_keeps_last_five_runs(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    ids = [make_job_ctx(ctx, stage="draft", options={"pipeline": True}) for _ in range(7)]
+    with ctx.Session() as db:
+        for j in ids: record(db, j, "draft", "info", "x")
+        db.commit(); prune_old_runs(db, keep=5); db.commit()
+        assert {e.job_id for e in db.query(JobEvent)} == set(ids[2:])
+
+
+# Rulings from earlier tasks (lock invariant, failures, unmask, parser changes, concurrency) and runner_for.
+
+
+def test_line_locked_while_its_chunk_is_out_is_not_overwritten(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    class HumanEdits(FakeRunner):  # a person edits a selected line while the runner works on it
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db:
+                line = db.get(Line, lines[2].id)
+                line.status, line.translation = "reviewed", "Mine"
+                db.commit()
+            return super().translate(req, on_retry)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, HumanEdits())
+    with ctx.Session() as db:
+        assert db.get(Line, lines[2].id).translation == "Mine"
+        assert db.query(Revision).filter_by(line_id=lines[2].id).count() == 0
+        assert db.query(AiResponse).filter_by(line_id=lines[2].id).count() == 0
+        assert db.query(Line).filter_by(status="drafted").count() == 5
+
+
+def test_runner_error_fails_its_chunk_and_the_job_goes_on(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    class FailsFirst(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if not self.requests:
+                self.requests.append(req)
+                raise RunnerError("HTTP 401: bad key")
+            return super().translate(req, on_retry)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, FailsFirst(), chunk_size=3) == "done_with_errors"
+    error = "Runner error: HTTP 401: bad key"
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.log == [{"line_ids": [l.id for l in lines[1:4]], "error": error}] and job.chunks_done == 2
+        assert kinds(db, job_id)[:3] == ["chunk_sent", "context", "failed"]
+        assert db.query(AiResponse).filter(AiResponse.line_id.in_([l.id for l in lines[1:4]])).count() == 0
+        assert {l.id for l in db.query(Line).filter_by(status="drafted")} == {l.id for l in lines[4:]}
+
+
+def test_reply_text_is_cleaned_and_unmasked_before_saving(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    class Messy(FakeRunner):
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            return RunnerResult({i: Reply("Night [r]  falls [x", None) for i in req.line_ids}, None, None, 5, "m")
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, Messy())
+    with ctx.Session() as db:
+        assert db.get(Line, lines[1].id).translation == "Night falls [[x"
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="reply").one().message == "Reply in 0.0 s: 6 lines"
+
+
+def test_parser_change_mid_run_fails_the_chunk_instead_of_the_job(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={}, status="paused")
+    def change_settings(_):  # after selection, a skip block that never closes makes the ruby line unparsable
+        with ctx.Session() as db:
+            db.query(Project).one().parser_config = {**SAMPLE_CONFIG.to_dict(), "skip_blocks": [["ruby", "endruby"]]}
+            db.get(Job, job_id).status = "running"
+            db.commit()
+    runner = FakeRunner()
+    assert run_job(ctx, job_id, runner, sleep=change_settings) == "done_with_errors"
+    with ctx.Session() as db:
+        (entry,) = db.get(Job, job_id).log
+        assert entry["line_ids"] == [l.id for l in lines[1:]] and entry["error"].startswith("Re-import needed:")
+    assert runner.requests == []
+
+
+def test_files_run_in_parallel_without_losing_progress_or_errors(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        second = ScriptFile(relative_path="scenario/second.ks", source_sha256="x")
+        db.add(second); db.flush()
+        other = Line(file_id=second.id, ordinal=0, line_type="narration", source_raw="二つ目", source_hash="h")
+        db.add(other); db.commit()
+    barrier = threading.Barrier(2, timeout=5)
+    class Together(FakeRunner):  # both files' chunks are with the runner at the same time
+        def translate(self, req, on_retry=None):
+            barrier.wait()
+            return super().translate(req, on_retry)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, Together(drop={lines[3].id, other.id}))
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.chunks_done == job.chunks_total == 2
+        assert sorted(e["line_ids"] for e in job.log) == sorted([[lines[3].id], [other.id]])
+
+
+def test_runner_for_needs_a_configured_runner(ctx_with_lines):
+    ctx, _ = ctx_with_lines
+    settings = Settings(runners=[RunnerConfig(name="local", base_url="http://x/v1", model="m", max_concurrency=3)])
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        with pytest.raises(LookupError, match="no runner set for draft stage"):
+            runner_for(settings, project, "draft")
+        project.stage_runners = {"draft": "gone"}
+        with pytest.raises(LookupError):
+            runner_for(settings, project, "draft")
+        project.stage_runners = {"draft": "local"}
+        runner = runner_for(settings, project, "draft")
+    assert (runner.name, runner.model, runner.max_concurrency) == ("local", "m", 3)

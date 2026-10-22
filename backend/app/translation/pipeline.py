@@ -1,0 +1,354 @@
+"""The agent loop. A job selects lines, sends them chunk by chunk to a runner, and saves the replies with QC.
+Run pipeline then accepts the clean ones. Pause and Stop are checked between chunks.
+In M1 the pipeline is draft, then QC (inside save_translation), then acceptance; M2 and M3 add stages before acceptance.
+"""
+
+import threading
+import time
+from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from itertools import groupby
+from typing import Literal
+
+from sqlalchemy import func, update
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.secrets import get_key
+from app.db.models import AiResponse, Job, Line, Project, PromptTemplate, Revision, ScriptFile
+from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
+from app.engines.kirikiri.tags import mask, unmask
+from app.importer import ORPHANED
+from app.projects import ProjectContext, parser_config
+from app.qc.rules import apply_qc
+from app.translation.chunker import (
+    CHUNK_SIZE,
+    ChunkContext,
+    build_context,
+    format_context,
+    lines_json,
+    make_chunks,
+    select_lines,
+)
+from app.translation.events import prune_old_runs, record
+from app.translation.prompt import LANG_NAMES, render
+from app.translation.runners import MAX_ATTEMPTS, ApiRunner, ChunkRequest, Reply, Runner, RunnerError, RunnerResult
+
+Outcome = Literal["done", "done_with_errors", "cancelled"]
+Failure = tuple[list[int], str]  # a Job.log entry: line ids and error
+FileChunks = list[tuple[int, list[Line]]]  # one file's chunks with their 1-based index in the job
+
+LOCKED = ("reviewed", "approved")
+MISSING_ERROR = "Invalid reply: no valid entry after one retry"
+
+
+def _request(db: Session, project: Project, chunk: list[Line], context: ChunkContext) -> ChunkRequest:
+    template = db.query(PromptTemplate).filter_by(stage="draft", is_active=True).one()
+    values = {
+        "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
+        "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
+        "style_guide": project.style_guide,
+        "characters": "",  # M2
+        "glossary": "",  # M2
+        "history": format_context(context.history, with_translation=True),
+        "preview": format_context(context.preview, with_translation=False),
+        "lines": lines_json(context.lines),
+    }
+    return ChunkRequest(
+        system=render(template.system_prompt, values),
+        user=render(template.user_prompt_template, values),
+        line_ids=tuple(line.id for line in chunk),
+    )
+
+
+def build_request(db: Session, project: Project, chunk: list[Line], config: ParserConfig) -> ChunkRequest:
+    return _request(db, project, chunk, build_context(db, chunk, config))
+
+
+def save_translation(
+    db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
+) -> None:
+    text = unmask(reply.text, mask(line.source_raw, config))  # the reply is raw LLM output
+    revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
+    db.add(revision)
+    db.flush()  # for revision.id
+    line.translation = text
+    line.status = "drafted"
+    apply_qc(line, config)
+    db.add(
+        AiResponse(
+            line_id=line.id,
+            job_id=job_id,
+            stage=stage,
+            author=author,
+            action="translated",
+            note=reply.note,
+            revision_id=revision.id,
+        )
+    )
+
+
+def _ids(ids: list[int]) -> str:
+    return ", ".join(f"#{i}" for i in ids)
+
+
+class _PauseLog:
+    """Records "Paused" and "Resumed" once per pause, whichever worker sees the change first."""
+
+    def __init__(self, job_id: int, stage: str):
+        self._job_id, self._stage = job_id, stage
+        self._lock = threading.Lock()
+        self._paused = False
+
+    def mark(self, db: Session, paused: bool) -> None:
+        with self._lock:
+            if self._paused == paused:
+                return
+            self._paused = paused
+            record(db, self._job_id, self._stage, "info", "Paused" if paused else "Resumed")
+            db.commit()  # at once, so a waiting worker holds no SQLite write lock
+
+
+@dataclass(frozen=True)
+class _Run:
+    job_id: int
+    stage: str
+    runner: Runner
+    chunks_total: int
+    paths: dict[int, str]  # file id -> relative path
+    pauses: _PauseLog
+    sleep: Callable[[float], None]
+
+
+def _proceed(db: Session, job: Job, run: _Run) -> bool:
+    """Waits out a pause; False once the job is stopped."""
+    db.refresh(job)  # sessions don't expire on commit, so this is how a worker sees Pause and Stop
+    while job.status == "paused":
+        run.pauses.mark(db, True)
+        run.sleep(1)
+        db.refresh(job)
+    if job.status == "running":
+        run.pauses.mark(db, False)
+    return job.status == "running"
+
+
+def _announce(db: Session, run: _Run, project: Project, index: int, chunk: list[Line], context: ChunkContext) -> None:
+    first, last, runner = chunk[0], chunk[-1], run.runner
+    path = run.paths[first.file_id]
+    record(
+        db,
+        run.job_id,
+        run.stage,
+        "chunk_sent",
+        f"Chunk {index} of {run.chunks_total} sent: {path}, lines {first.ordinal} to {last.ordinal}, "
+        f"{runner.name} ({runner.model})",
+        data={
+            "chunk_index": index,
+            "chunks_total": run.chunks_total,
+            "file": path,
+            "first_ordinal": first.ordinal,
+            "last_ordinal": last.ordinal,
+            "model": runner.model,
+        },
+    )
+    style_guide = "on" if project.style_guide.strip() else "off"
+    message = f"Context: {len(context.history)} lines before, {len(context.preview)} after, style guide {style_guide}"
+    record(db, run.job_id, run.stage, "context", message)
+    db.commit()  # visible while the runner works
+
+
+def _translate(
+    db: Session, run: _Run, project: Project, chunk: list[Line], context: ChunkContext, config: ParserConfig
+) -> tuple[list[RunnerResult], list[Failure]]:
+    """The chunk, then one retry of the ids missing from its reply as a sub-chunk of only those lines."""
+
+    def on_retry(attempt: int, wait: float, reason: str) -> None:
+        message = f"{run.runner.name} returned {reason}. Retry {attempt} of {MAX_ATTEMPTS - 1} in {wait:g} s"
+        record(db, run.job_id, run.stage, "retry", message, data={"attempt": attempt, "wait": wait, "reason": reason})
+        db.commit()
+
+    results: list[RunnerResult] = []
+    sent = chunk
+    try:
+        results.append(run.runner.translate(_request(db, project, chunk, context), on_retry))
+        sent = [line for line in chunk if line.id not in results[0].replies]
+        if sent:  # an unparseable reply has no replies, so every id is missing
+            retry = _request(db, project, sent, build_context(db, sent, config))
+            results.append(run.runner.translate(retry, on_retry))
+    except RunnerError as e:  # retries are exhausted
+        return results, [([line.id for line in sent], f"Runner error: {e}")]
+    replied = {line_id for result in results for line_id in result.replies}
+    missing = [line.id for line in chunk if line.id not in replied]
+    return results, [(missing, MISSING_ERROR)] if missing else []
+
+
+def _writable(line: Line, job: Job) -> bool:
+    """A person may edit or approve a selected line while the job runs, so this is checked again at save time."""
+    if line.status == ORPHANED:
+        return False
+    return line.status not in LOCKED or bool(job.options.get("overwrite_reviewed"))
+
+
+def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
+    count = len(result.replies)
+    tokens = ""
+    if result.tokens_in is not None and result.tokens_out is not None:
+        tokens = f", {result.tokens_in} tokens in, {result.tokens_out} out"
+    data = {"latency_ms": result.latency_ms, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
+    message = f"Reply in {result.latency_ms / 1000:.1f} s: {count} lines{tokens}"
+    record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count})
+
+
+def _save(
+    db: Session,
+    run: _Run,
+    job: Job,
+    chunk: list[Line],
+    config: ParserConfig,
+    results: list[RunnerResult],
+    failures: list[Failure],
+) -> None:
+    """One transaction: the chunk's translations, its events, its failures and its progress."""
+    # The increment goes first: it takes SQLite's write lock, so no edit lands between the checks below and the commit.
+    db.execute(update(Job).where(Job.id == run.job_id).values(chunks_done=Job.chunks_done + 1))
+    db.refresh(job)  # the log as of the lock, since other workers append to it too
+    replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
+    ids = [line.id for line in chunk if line.id in replies]
+    fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
+    saved = [line for line in fresh if _writable(line, job)]
+    for line in saved:
+        save_translation(
+            db, line, replies[line.id], stage=run.stage, author=run.runner.author, job_id=run.job_id, config=config
+        )
+    for result in results:
+        _record_reply(db, run, result)
+    if saved:
+        record(db, run.job_id, run.stage, "info", f"Translated {len(saved)} lines")
+        errors = [line.id for line in saved if line.qc_status == "error"]
+        clean = sum(line.qc_status == "clean" for line in saved)
+        message = f"Checked {len(saved)} lines: {clean} clean, {len(errors)} with errors"
+        record(db, run.job_id, "qc", "qc", message + (f" ({_ids(errors)})" if errors else ""), line_ids=errors)
+    for line_ids, error in failures:
+        job.log = [*job.log, {"line_ids": line_ids, "error": error}]
+        message = f"Lines {_ids(line_ids)} failed: {error}"
+        record(db, run.job_id, run.stage, "failed", message, line_ids=line_ids, data={"note": error})
+    db.commit()
+
+
+def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk: list[Line]) -> None:
+    config = parser_config(project)  # the current settings: they may have changed since selection
+    try:
+        context = build_context(db, chunk, config)
+    except ParseError as e:  # a line of this chunk no longer parses
+        error = f"Re-import needed: the source no longer parses with the parser settings ({e.reason})"
+        _save(db, run, job, chunk, config, [], [([line.id for line in chunk], error)])
+        return
+    _announce(db, run, project, index, chunk, context)
+    results, failures = _translate(db, run, project, chunk, context, config)
+    _save(db, run, job, chunk, config, results, failures)
+
+
+def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
+    """One file's chunks, in order, so history always holds fresh translations."""
+    with ctx.Session() as db:
+        job = db.get(Job, run.job_id)
+        project = db.get(Project, ctx.slug)
+        for index, chunk in chunks:
+            if not _proceed(db, job, run):
+                return
+            db.expire_all()  # fresh neighbour lines, parser settings and style guide
+            _chunk(db, run, job, project, index, chunk)
+
+
+def _start(
+    ctx: ProjectContext, job_id: int, runner: Runner, chunk_size: int, sleep: Callable[[float], None]
+) -> tuple[_Run, list[FileChunks], int]:
+    """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
+    with ctx.Session() as db:
+        # Conditional, so a Pause or Stop sent before the worker started is kept.
+        db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
+        db.commit()
+        job = db.get(Job, job_id)
+        lines = select_lines(db, job)
+        chunks = make_chunks(lines, chunk_size)
+        paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).all())
+        job.chunks_total = len(chunks)
+        job.summary = {**job.summary, "files": dict(Counter(paths[line.file_id] for line in lines))}
+        job.started_at = job.started_at or datetime.now(UTC)
+        db.commit()
+        run = _Run(job_id, job.stage, runner, len(chunks), paths, _PauseLog(job_id, job.stage), sleep)
+        logged = len(job.log)
+    numbered = list(enumerate(chunks, start=1))
+    by_file = [list(group) for _, group in groupby(numbered, key=lambda item: item[1][0].file_id)]
+    return run, by_file, logged
+
+
+def _finish(db: Session, job: Job, status: Outcome) -> None:
+    """The last write of a run: the live stream ends once finished_at is set."""
+    job.status = status
+    job.finished_at = datetime.now(UTC)
+    db.commit()
+
+
+def run_job(
+    ctx: ProjectContext,
+    job_id: int,
+    runner: Runner,
+    *,
+    chunk_size: int = CHUNK_SIZE,
+    sleep: Callable[[float], None] = time.sleep,
+    finish: bool = True,
+) -> Outcome:
+    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep)
+    with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
+        list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        if job.status == "cancelled":
+            outcome: Outcome = "cancelled"
+        else:
+            outcome = "done_with_errors" if len(job.log) > logged else "done"
+        if finish:
+            _finish(db, job, outcome)
+    return outcome
+
+
+def runner_for(settings: Settings, project: Project, stage: str) -> ApiRunner:
+    name = project.stage_runners.get(stage)
+    config = next((runner for runner in settings.runners if runner.name == name), None)
+    if config is None:
+        raise LookupError(f"no runner set for {stage} stage")
+    return ApiRunner(config, get_key(config.name))
+
+
+def accept_clean(db: Session, scope: dict) -> int:
+    """Accepts drafted lines with clean QC and no flags; never touches any other status."""
+    query = update(Line).where(
+        Line.status == "drafted", Line.qc_status == "clean", func.json_array_length(Line.flags) == 0
+    )
+    if (file_ids := scope.get("file_ids")) is not None:
+        query = query.where(Line.file_id.in_(file_ids))
+    result = db.execute(query.values(status="accepted"), execution_options={"synchronize_session": False})
+    return result.rowcount
+
+
+def run_pipeline(
+    ctx: ProjectContext, job_id: int, runner: Runner, *, sleep: Callable[[float], None] = time.sleep
+) -> None:
+    with ctx.Session() as db:
+        prune_old_runs(db)
+        record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
+        db.commit()
+    outcome = run_job(ctx, job_id, runner, sleep=sleep, finish=False)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        if outcome == "cancelled":
+            record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+        else:  # M2 and M3 run their stages here, before acceptance
+            accepted = accept_clean(db, job.scope)
+            job.summary = {**job.summary, "accepted": accepted}
+            record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
+        _finish(db, job, outcome)

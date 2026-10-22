@@ -126,6 +126,31 @@ def make_job(db):
 
 
 @pytest.fixture
+def ctx_with_lines(sample_game):
+    """A project with the 7 sample lines, ordered by ordinal; line 0 (the voice-tag line) is approved "X"."""
+    settings = load_settings()
+    ctx = create_project(settings, title="Pipeline", game_path=sample_game, extracted_dir=None, game_exe="game.exe")
+    import_sample(ctx, sample_game)
+    with ctx.Session() as session:
+        lines = session.query(Line).order_by(Line.ordinal).all()
+        lines[0].status, lines[0].translation = "approved", "X"
+        session.commit()
+    return ctx, lines
+
+
+@pytest.fixture
+def make_job_ctx():
+    def make(ctx, *, stage, options, status="queued") -> int:
+        with ctx.Session() as session:
+            job = Job(stage=stage, status=status, runner={}, scope={}, options=options, log=[])
+            session.add(job)
+            session.commit()
+            return job.id
+
+    return make
+
+
+@pytest.fixture
 def many_lines(db):  # 75 lines in one file
     script = ScriptFile(relative_path="many.ks", source_sha256="x")
     db.add(script)
