@@ -216,13 +216,18 @@ def test_parser_change_mid_run_fails_the_chunk_instead_of_the_job(ctx_with_lines
     assert runner.requests == []
 
 
-def test_files_run_in_parallel_without_losing_progress_or_errors(ctx_with_lines, make_job_ctx):
-    ctx, lines = ctx_with_lines
+def add_second_file(ctx) -> Line:
     with ctx.Session() as db:
         second = ScriptFile(relative_path="scenario/second.ks", source_sha256="x")
         db.add(second); db.flush()
-        other = Line(file_id=second.id, ordinal=0, line_type="narration", source_raw="二つ目", source_hash="h")
-        db.add(other); db.commit()
+        line = Line(file_id=second.id, ordinal=0, line_type="narration", source_raw="二つ目", source_hash="h")
+        db.add(line); db.commit()
+    return line
+
+
+def test_files_run_in_parallel_without_losing_progress_or_errors(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    other = add_second_file(ctx)
     barrier = threading.Barrier(2, timeout=5)
     class Together(FakeRunner):  # both files' chunks are with the runner at the same time
         def translate(self, req, on_retry=None):
@@ -234,6 +239,44 @@ def test_files_run_in_parallel_without_losing_progress_or_errors(ctx_with_lines,
         job = db.get(Job, job_id)
         assert job.chunks_done == job.chunks_total == 2
         assert sorted(e["line_ids"] for e in job.log) == sorted([[lines[3].id], [other.id]])
+
+
+@pytest.mark.parametrize("entry", [run_job, run_pipeline])
+def test_unexpected_error_fails_the_job_and_stops_the_run(ctx_with_lines, make_job_ctx, entry):
+    ctx, _ = ctx_with_lines
+    add_second_file(ctx)  # the only worker reaches it after the first file crashed
+    class Broken(FakeRunner):
+        max_concurrency = 1
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            raise ValueError("boom")
+    runner = Broken()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    with pytest.raises(ValueError, match="boom"):
+        entry(ctx, job_id, runner)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed" and job.finished_at is not None
+        assert job.log == [{"line_ids": [], "error": "Internal error: boom"}]
+        last = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first()
+        assert (last.kind, last.decision, last.data) == ("failed", True, {"note": "Internal error: boom"})
+    assert len(runner.requests) == 1  # the second file was never sent
+
+
+def test_stop_after_the_last_chunk_still_skips_acceptance(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    def run_then_stop(*args, **kwargs):  # Stop lands after run_job returned, before acceptance
+        outcome = run_job(*args, **kwargs)
+        with ctx.Session() as db: db.get(Job, job_id).status = "cancelled"; db.commit()
+        return outcome
+    monkeypatch.setattr("app.translation.pipeline.run_job", run_then_stop)
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "cancelled" and job.finished_at is not None and "accepted" not in job.summary
+        assert db.query(Line).filter_by(status="accepted").count() == 0
+        assert "nothing was accepted" in db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first().message
 
 
 def test_runner_for_needs_a_configured_runner(ctx_with_lines):

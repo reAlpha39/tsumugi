@@ -11,6 +11,12 @@ Severity = Literal["error", "warning"]
 
 TAG_PRESERVATION = "TAG_PRESERVATION"
 EMPTY_TRANSLATION = "EMPTY_TRANSLATION"
+REIMPORT_NEEDED = "Re-import needed"
+
+
+def reimport_message(reason: str) -> str:
+    """QC issue and pipeline failure for a source that no longer parses (parser_config changed since the import)."""
+    return f"{REIMPORT_NEEDED}: the source no longer parses with the parser settings ({reason})"
 
 
 @dataclass(frozen=True)
@@ -27,7 +33,7 @@ def _tag_issues(source_raw: str, translation: str, config: ParserConfig) -> list
     try:
         want = keep_tags(source_raw, config)
     except ParseError as e:  # e.g. a skip block added to parser_config since the import
-        return [error(f"Re-import needed: the source no longer parses with the parser settings ({e.reason})")]
+        return [error(reimport_message(e.reason))]
     try:
         got = keep_tags(translation, config, at_line_start=False)
     except ParseError as e:  # e.g. an unclosed `[` the translator typed

@@ -6,9 +6,10 @@ In M1 the pipeline is draft, then QC (inside save_translation), then acceptance;
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import groupby
 from typing import Literal
@@ -23,7 +24,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import mask, unmask
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.qc.rules import apply_qc
+from app.qc.rules import apply_qc, reimport_message
 from app.translation.chunker import (
     CHUNK_SIZE,
     ChunkContext,
@@ -121,10 +122,13 @@ class _Run:
     paths: dict[int, str]  # file id -> relative path
     pauses: _PauseLog
     sleep: Callable[[float], None]
+    crashed: threading.Event = field(default_factory=threading.Event)  # set by a worker that raised
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
-    """Waits out a pause; False once the job is stopped."""
+    """Waits out a pause; False once the job is stopped or another worker crashed."""
+    if run.crashed.is_set():
+        return False
     db.refresh(job)  # sessions don't expire on commit, so this is how a worker sees Pause and Stop
     while job.status == "paused":
         run.pauses.mark(db, True)
@@ -243,7 +247,7 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
     try:
         context = build_context(db, chunk, config)
     except ParseError as e:  # a line of this chunk no longer parses
-        error = f"Re-import needed: the source no longer parses with the parser settings ({e.reason})"
+        error = reimport_message(e.reason)
         _save(db, run, job, chunk, config, [], [([line.id for line in chunk], error)])
         return
     _announce(db, run, project, index, chunk, context)
@@ -253,14 +257,18 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
 
 def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
     """One file's chunks, in order, so history always holds fresh translations."""
-    with ctx.Session() as db:
-        job = db.get(Job, run.job_id)
-        project = db.get(Project, ctx.slug)
-        for index, chunk in chunks:
-            if not _proceed(db, job, run):
-                return
-            db.expire_all()  # fresh neighbour lines, parser settings and style guide
-            _chunk(db, run, job, project, index, chunk)
+    try:
+        with ctx.Session() as db:
+            job = db.get(Job, run.job_id)
+            project = db.get(Project, ctx.slug)
+            for index, chunk in chunks:
+                if not _proceed(db, job, run):
+                    return
+                db.expire_all()  # fresh neighbour lines, parser settings and style guide
+                _chunk(db, run, job, project, index, chunk)
+    except Exception:
+        run.crashed.set()  # the job fails, so the other workers stop sending chunks
+        raise
 
 
 def _start(
@@ -286,11 +294,45 @@ def _start(
     return run, by_file, logged
 
 
-def _finish(db: Session, job: Job, status: Outcome) -> None:
+def _locked_job(db: Session, job_id: int) -> Job:
+    """The job, read in a transaction that a no-op write opened: it holds SQLite's write lock until the commit,
+    so a Stop cannot land between this read and the final status."""
+    no_op = update(Job).where(Job.id == job_id).values(status=Job.status)
+    db.execute(no_op, execution_options={"synchronize_session": False})
+    return db.get(Job, job_id, populate_existing=True)
+
+
+def _finish(db: Session, job: Job, status: str) -> None:
     """The last write of a run: the live stream ends once finished_at is set."""
     job.status = status
     job.finished_at = datetime.now(UTC)
     db.commit()
+
+
+@contextmanager
+def _fails_job_on_error(ctx: ProjectContext, job_id: int) -> Iterator[None]:
+    """An unexpected error still ends the job, so its live stream ends and a new run can start."""
+    try:
+        yield
+    except Exception as e:
+        error = f"Internal error: {e}"
+        with ctx.Session() as db:  # fresh: the failing session may be mid-transaction
+            job = db.get(Job, job_id)
+            job.log = [*job.log, {"line_ids": [], "error": error}]
+            record(db, job_id, job.stage, "failed", f"Run failed: {error}", data={"note": error})
+            _finish(db, job, "failed")
+        raise
+
+
+def _run(ctx: ProjectContext, job_id: int, runner: Runner, chunk_size: int, sleep: Callable[[float], None]) -> Outcome:
+    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep)
+    with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
+        list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        if job.status == "cancelled":
+            return "cancelled"
+        return "done_with_errors" if len(job.log) > logged else "done"
 
 
 def run_job(
@@ -302,16 +344,13 @@ def run_job(
     sleep: Callable[[float], None] = time.sleep,
     finish: bool = True,
 ) -> Outcome:
-    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep)
-    with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
-        list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
-    with ctx.Session() as db:
-        job = db.get(Job, job_id)
-        if job.status == "cancelled":
-            outcome: Outcome = "cancelled"
-        else:
-            outcome = "done_with_errors" if len(job.log) > logged else "done"
-        if finish:
+    if not finish:  # run_pipeline finishes the job, and fails it on an error
+        return _run(ctx, job_id, runner, chunk_size, sleep)
+    with _fails_job_on_error(ctx, job_id):
+        outcome = _run(ctx, job_id, runner, chunk_size, sleep)
+        with ctx.Session() as db:
+            job = _locked_job(db, job_id)
+            outcome = "cancelled" if job.status == "cancelled" else outcome  # never overwrite a Stop
             _finish(db, job, outcome)
     return outcome
 
@@ -338,17 +377,19 @@ def accept_clean(db: Session, scope: dict) -> int:
 def run_pipeline(
     ctx: ProjectContext, job_id: int, runner: Runner, *, sleep: Callable[[float], None] = time.sleep
 ) -> None:
-    with ctx.Session() as db:
-        prune_old_runs(db)
-        record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
-        db.commit()
-    outcome = run_job(ctx, job_id, runner, sleep=sleep, finish=False)
-    with ctx.Session() as db:
-        job = db.get(Job, job_id)
-        if outcome == "cancelled":
-            record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
-        else:  # M2 and M3 run their stages here, before acceptance
-            accepted = accept_clean(db, job.scope)
-            job.summary = {**job.summary, "accepted": accepted}
-            record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
-        _finish(db, job, outcome)
+    with _fails_job_on_error(ctx, job_id):
+        with ctx.Session() as db:
+            prune_old_runs(db)
+            record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
+            db.commit()
+        outcome = run_job(ctx, job_id, runner, sleep=sleep, finish=False)
+        with ctx.Session() as db:
+            job = _locked_job(db, job_id)  # a Stop sent after the last chunk still skips acceptance
+            if outcome == "cancelled" or job.status == "cancelled":
+                outcome = "cancelled"
+                record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+            else:  # M2 and M3 run their stages here, before acceptance
+                accepted = accept_clean(db, job.scope)
+                job.summary = {**job.summary, "accepted": accepted}
+                record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
+            _finish(db, job, outcome)

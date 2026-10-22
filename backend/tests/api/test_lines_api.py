@@ -1,4 +1,5 @@
 from app.db.models import AiResponse, Job, Line, Revision
+from app.qc.rules import reimport_message
 
 
 def test_window_and_filters(client, project_slug, monkeypatch):
@@ -145,6 +146,18 @@ def test_editing_a_failed_line_clears_it_from_needs_you(client, project_slug, db
     assert client.patch(f"{url}/{first['id']}", json={"translation": "Night [falls]."}).json()["status"] == "reviewed"
     assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
     assert client.get(f"/api/projects/{project_slug}").json()["progress"]["needs_you"] == 0
+
+def test_parse_failure_is_labelled_reimport_needed(client, project_slug, db_for):  # parser settings changed mid-run
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]
+    error = reimport_message("unclosed ruby block")
+    with db_for(project_slug) as db:
+        db.add(Job(stage="draft", status="done_with_errors", runner={}, scope={}, options={"pipeline": True},
+                   log=[{"line_ids": [first["id"]], "error": error}]))
+        db.commit()
+    url = f"/api/projects/{project_slug}/lines"
+    assert [i["reasons"] for i in client.get(url, params={"needs_you": "true"}).json()["items"]] == [["Re-import needed"]]
+    detail = client.get(f"{url}/{first['id']}/detail").json()
+    assert detail["reasons"] == [{"kind": "failed", "label": "Re-import needed", "message": error}]
 
 def test_source_that_no_longer_parses_shows_raw_and_refuses_edit(client, project_slug):  # parser_config changed
     config = client.get(f"/api/projects/{project_slug}").json()["parser_config"]

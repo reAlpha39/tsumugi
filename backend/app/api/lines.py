@@ -15,7 +15,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.qc.rules import EMPTY_TRANSLATION, apply_qc
+from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc
 from app.queries import latest_pipeline_job, needs_you_filter
 from app.wrap import wrap_lines
 
@@ -24,7 +24,8 @@ router = APIRouter(prefix="/api/projects/{slug}")
 MAX_LIMIT = 500
 ORPHANED_MESSAGE = "Its source line disappeared on re-import."
 _TAG_ISSUE = re.compile(r"(Missing|Extra) tag \[([^\s\]]+)")
-_PREFIX_LABELS = ("Unknown placeholder", "Malformed tag", "Re-import needed")
+_PREFIX_LABELS = ("Unknown placeholder", "Malformed tag", REIMPORT_NEEDED)
+_FAILURE_LABELS = ("Runner error", REIMPORT_NEEDED)  # Job.log error prefixes; anything else is an invalid reply
 _TAG = re.compile(r"(\[\[)|\[[^\]\r\n]*\]")  # app.wrap's atoms; an escaped `[[` is kept
 
 
@@ -77,7 +78,7 @@ def _reasons(line: Line, failures: dict[int, list[str]]) -> list[dict]:
     reasons = [{"kind": "qc", "label": _qc_label(i), "message": i["message"]} for i in line.qc_issues]
     reasons += [{"kind": "flag", "label": "Flag", "message": f["note"]} for f in line.flags]
     for error in failures.get(line.id, []):
-        label = "Runner error" if error.startswith("Runner error:") else "Invalid reply"
+        label = next((p for p in _FAILURE_LABELS if error.startswith(f"{p}:")), "Invalid reply")
         reasons.append({"kind": "failed", "label": label, "message": error})
     if line.status == ORPHANED:
         reasons.append({"kind": "orphaned", "label": "Orphaned", "message": ORPHANED_MESSAGE})
