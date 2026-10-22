@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.api.lines import MAX_LIMIT
 from app.api.projects import BUSY, _import_lock, _project, project_ctx
+from app.core.agy import AgyPathError
 from app.core.security import SESSION_COOKIE
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
@@ -137,6 +138,8 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 raise HTTPException(status_code=409, detail="a run is already active")
             try:
                 runner = runner_for(request.app.state.settings, project, "draft")
+            except AgyPathError as e:
+                raise HTTPException(status_code=409, detail=str(e)) from None
             except LookupError:
                 raise HTTPException(status_code=409, detail="no draft runner") from None
             options = body.options.model_dump() | ({"pipeline": True} if pipeline else {})

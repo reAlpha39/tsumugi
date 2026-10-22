@@ -379,3 +379,15 @@ def test_runner_for_returns_an_agy_runner_for_an_agy_config(ctx_with_lines, monk
     assert isinstance(runner, AgyRunner)
     assert (runner.author, runner.max_concurrency) == ("agy:gemini-3.8-flash-medium", 1)
     assert runner.command("p")[0] == "/resolved/agy"
+
+
+@pytest.mark.parametrize("agy_path", [None, "/no/such/agy"], ids=["unset", "does not resolve"])
+def test_runner_for_refuses_an_agy_config_whose_agy_path_does_not_resolve(ctx_with_lines, agy_path):
+    ctx, _ = ctx_with_lines
+    config = RunnerConfig(name="agy", type="agy", model="gemini-3.8-flash-medium")
+    settings = Settings(runners=[config], agy_path=agy_path)
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.stage_runners = {"draft": "agy"}
+        with pytest.raises(LookupError, match="^set the agy path in Settings$"):
+            runner_for(settings, project, "draft")

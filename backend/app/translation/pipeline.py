@@ -17,7 +17,7 @@ from typing import Literal
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
-from app.core.agy import resolve_agy
+from app.core.agy import NO_AGY, AgyPathError, resolve_agy
 from app.core.config import Settings
 from app.core.secrets import get_key
 from app.db.models import AiResponse, Job, Line, Project, PromptTemplate, Revision, ScriptFile
@@ -369,7 +369,9 @@ def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
     if config is None:
         raise LookupError(f"no runner set for {stage} stage")
     if config.type == "agy":  # no endpoint and no key
-        return AgyRunner(config, resolve_agy(settings.agy_path))
+        if (agy := resolve_agy(settings.agy_path)) is None:  # refused here, before a job fails every chunk the same way
+            raise AgyPathError(NO_AGY)
+        return AgyRunner(config, agy)
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 

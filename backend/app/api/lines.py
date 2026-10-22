@@ -10,6 +10,7 @@ from sqlalchemy import and_, func, or_, update
 from sqlalchemy.orm import Session
 
 from app.api.projects import _project, project_ctx
+from app.core.agy import AgyPathError
 from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unmask
@@ -268,6 +269,8 @@ def retranslate(line_id: int, request: Request, ctx: ProjectContext = Depends(pr
         _editable(line, config)
         try:
             runner = runner_for(request.app.state.settings, project, "draft")
+        except AgyPathError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
         except LookupError:
             raise HTTPException(status_code=409, detail="no draft runner") from None
         try:

@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pytest
+
 import app.api.projects as projects_api
 from app.api.jobs import _events
 from app.db.models import Job, Line
@@ -96,6 +98,18 @@ def test_no_draft_runner_is_409(client, project_slug):  # the project has no sta
     for url in (f"/api/projects/{project_slug}/pipeline", f"/api/projects/{project_slug}/lines/{line_id}/retranslate"):
         r = client.post(url, json={"scope": {}, "options": {}})
         assert (r.status_code, r.json()["detail"]) == (409, "no draft runner")
+
+@pytest.mark.parametrize("agy_path", [None, "/no/such/agy"], ids=["unset", "does not resolve"])
+def test_an_agy_runner_without_a_usable_agy_path_is_409_before_any_job(client, app, project_slug, agy_path):
+    agy = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini-3.8-flash-medium"}
+    assert client.put("/api/settings/runners", json=[agy]).status_code == 200
+    app.state.settings = app.state.settings.model_copy(update={"agy_path": agy_path})
+    assert client.patch(f"/api/projects/{project_slug}", json={"stage_runners": {"draft": "agy"}}).status_code == 200
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]["id"]
+    for url in (f"/api/projects/{project_slug}/pipeline", f"/api/projects/{project_slug}/lines/{line_id}/retranslate"):
+        r = client.post(url, json={"scope": {}, "options": {}})
+        assert (r.status_code, r.json()["detail"]) == (409, "set the agy path in Settings")
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404  # no job was created
 
 def test_run_refused_while_import_runs(client, project_slug, ctx_for, monkeypatch):
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
