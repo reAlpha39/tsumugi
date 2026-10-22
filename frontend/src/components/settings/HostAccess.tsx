@@ -22,12 +22,15 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** Bind address, port, workspace and Locale Emulator path, plus the access token. Shown to the host only. */
+/** Bind address, port, workspace, Locale Emulator and agy paths and the extra tools folder, plus the access token.
+ * Shown to the host only. */
 export function HostAccess({ host }: { host: HostSettings }) {
   const [bindHost, setBindHost] = useState(host.bind_host)
   const [port, setPort] = useState(String(host.port))
   const [workspace, setWorkspace] = useState(host.workspace_root)
   const [emulator, setEmulator] = useState(host.locale_emulator_path ?? '')
+  const [agy, setAgy] = useState(host.agy_path ?? '')
+  const [toolsDir, setToolsDir] = useState(host.user_tools_dir ?? '')
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
@@ -49,11 +52,15 @@ export function HostAccess({ host }: { host: HostSettings }) {
         port: portNumber,
         workspace_root: workspace,
         locale_emulator_path: emulator.trim() || null,
+        agy_path: agy.trim() || null,
+        user_tools_dir: toolsDir.trim() || null,
       })
       setBindHost(result.bind_host)
       setPort(String(result.port))
       setWorkspace(result.workspace_root)
       setEmulator(result.locale_emulator_path ?? '')
+      setAgy(result.agy_path ?? '')
+      setToolsDir(result.user_tools_dir ?? '')
       setSaved(true)
     } catch (err) {
       setSaveError(detailMessage(err, 'Could not save the host settings.'))
@@ -91,6 +98,16 @@ export function HostAccess({ host }: { host: HostSettings }) {
         <div className="col-span-2">
           <Field label="Locale Emulator">
             <input className={`${input} w-full`} value={emulator} onChange={(e) => setEmulator(e.target.value)} />
+          </Field>
+        </div>
+        <div className="col-span-2">
+          <Field label="agy path">
+            <input className={`${input} w-full`} value={agy} onChange={(e) => setAgy(e.target.value)} />
+          </Field>
+        </div>
+        <div className="col-span-2">
+          <Field label="Extra tools folder">
+            <input className={`${input} w-full`} value={toolsDir} onChange={(e) => setToolsDir(e.target.value)} />
           </Field>
         </div>
       </div>

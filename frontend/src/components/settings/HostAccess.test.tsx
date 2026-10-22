@@ -3,12 +3,12 @@ import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { HostAccess } from './HostAccess'
 
-const host = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null }
+const host = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null }
 
 test('regenerate token shows the new link, on the address the server runs at now', async () => {
   vi.spyOn(api, 'regenerateToken').mockResolvedValue({ token: 'new-tok' })
   // The saved port waits for a restart; this page was opened at jsdom's http://localhost:3000.
-  render(<HostAccess host={{ bind_host: '0.0.0.0', port: 9000, workspace_root: 'C:/ws', locale_emulator_path: null }} />)
+  render(<HostAccess host={{ ...host, port: 9000 }} />)
   await userEvent.click(screen.getByRole('button', { name: 'Regenerate token' }))
   const link = await screen.findByRole('link', { name: `http://${location.hostname}:${location.port}/?token=new-tok` })
   expect(link).toHaveAttribute('href', 'http://localhost:3000/?token=new-tok')
@@ -30,15 +30,37 @@ test('a failed regeneration shows the error and no link', async () => {
   expect(screen.queryByText(/token=/)).not.toBeInTheDocument()
 })
 
-test('saving sends every field, and an empty Locale Emulator path clears it', async () => {
+test('saving sends every field, and an empty Locale Emulator, agy path and tools folder clear', async () => {
   const put = vi.spyOn(api, 'putHostSettings').mockResolvedValue(host)
   render(<HostAccess host={{ ...host, locale_emulator_path: 'C:/LE' }} />)
   await userEvent.clear(screen.getByLabelText('Locale Emulator'))
   await userEvent.clear(screen.getByLabelText('Port'))
   await userEvent.type(screen.getByLabelText('Port'), '9000')
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
-  expect(put).toHaveBeenCalledWith({ bind_host: '0.0.0.0', port: 9000, workspace_root: 'C:/ws', locale_emulator_path: null })
+  expect(put).toHaveBeenCalledWith({ ...host, port: 9000 })
   expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
+})
+
+test('the agy path and the extra tools folder are saved with the rest, and shown as the server saved them', async () => {
+  const put = vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...host, agy_path: 'C:/agy/agy.exe', user_tools_dir: 'D:/tools' })
+  render(<HostAccess host={host} />)
+  await userEvent.type(screen.getByLabelText('agy path'), ' C:/agy/agy.exe ')
+  await userEvent.type(screen.getByLabelText('Extra tools folder'), 'D:/tools')
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(put).toHaveBeenCalledWith({ ...host, agy_path: 'C:/agy/agy.exe', user_tools_dir: 'D:/tools' })
+  expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
+  expect(screen.getByLabelText('agy path')).toHaveValue('C:/agy/agy.exe')
+  expect(screen.getByLabelText('Extra tools folder')).toHaveValue('D:/tools')
+})
+
+test('a saved agy path and tools folder are cleared by emptying them', async () => {
+  const put = vi.spyOn(api, 'putHostSettings').mockResolvedValue(host)
+  render(<HostAccess host={{ ...host, agy_path: 'C:/agy/agy.exe', user_tools_dir: 'D:/tools' }} />)
+  expect(screen.getByLabelText('agy path')).toHaveValue('C:/agy/agy.exe')
+  await userEvent.clear(screen.getByLabelText('agy path'))
+  await userEvent.clear(screen.getByLabelText('Extra tools folder'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(put).toHaveBeenCalledWith(host)
 })
 
 test('a port outside 1 to 65535 is not sent', async () => {

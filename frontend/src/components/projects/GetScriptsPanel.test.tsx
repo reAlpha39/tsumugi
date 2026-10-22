@@ -1,7 +1,9 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
+import { ev, job } from '../../test/factories'
+import type { EventOut, JobOut } from '../../types'
 import { GetScriptsPanel } from './GetScriptsPanel'
 
 const idle = { running: false, started_at: null, scripts_seen: 0 }
@@ -83,4 +85,153 @@ test('a refused start shows the reason', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Dump by playing' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('uninstall the patch first')
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+})
+
+interface Stream {
+  onLog: (event: EventOut) => void
+  onJob: (job: JobOut) => void
+  onError: (err: unknown) => void
+}
+
+/** An idle panel whose extract job 7 streams what the test sends. */
+async function startAgent(onImported = vi.fn()) {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'startExtract').mockResolvedValue({ job_id: 7 })
+  const close = vi.fn()
+  let stream: Stream | undefined
+  const open = vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+    stream = handlers
+    return close
+  })
+  const view = render(<GetScriptsPanel slug="s" onImported={onImported} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Let an agent extract' }))
+  await screen.findByRole('button', { name: 'Stop' })
+  return { ...view, open, close, onImported, stream: stream! }
+}
+
+const notes = 'Tried KrkrDump, then the dll. Only the first route came out.'
+const extracted = ev({ id: 3, stage: 'extract', kind: 'extracted', decision: true, message: "The agent's notes (extract-notes.md)", data: { note: notes } })
+const finish = (status: JobOut['status']) => job({ id: 7, stage: 'extract', status, finished_at: '2026-10-22T15:00:00Z' })
+
+test('letting an agent extract shows its live log, Verbose, and leaves only Stop to press', async () => {
+  const { open, stream } = await startAgent()
+  expect(api.startExtract).toHaveBeenCalledWith('s')
+  expect(open).toHaveBeenCalledWith('s', 7, 0, expect.any(Object))
+  act(() => stream.onLog(ev({ id: 1, stage: 'extract', kind: 'output', message: '{"type":"assistant","text":"Looking at the archives"}' })))
+  expect(screen.getByRole('button', { name: 'Verbose' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByText(/Looking at the archives/)).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('The agent is working.')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
+})
+
+test('a second click while the agent is starting does not start another', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  const start = vi.spyOn(api, 'startExtract').mockReturnValue(new Promise(() => {}))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await userEvent.dblClick(await screen.findByRole('button', { name: 'Let an agent extract' }))
+  expect(start).toHaveBeenCalledTimes(1)
+})
+
+test('Stop ends the job and cannot be pressed twice', async () => {
+  const { stream } = await startAgent()
+  const stop = vi.spyOn(api, 'stopJob').mockResolvedValue(job({ id: 7, status: 'cancelled' }))
+  await userEvent.dblClick(screen.getByRole('button', { name: 'Stop' }))
+  expect(stop).toHaveBeenCalledTimes(1)
+  expect(stop).toHaveBeenCalledWith('s', 7)
+  act(() => stream.onJob(finish('cancelled')))
+  expect(screen.getByRole('status')).toHaveTextContent('Stopped. Nothing was imported.')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+})
+
+test('a Stop that is refused shows why and can be tried again', async () => {
+  await startAgent()
+  vi.spyOn(api, 'stopJob').mockRejectedValue(new ApiError(409, { detail: 'the job already ended' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('the job already ended')
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
+})
+
+test('a job that ends done shows the agent notes and the import, and reports it', async () => {
+  const { stream, close, onImported, rerender } = await startAgent()
+  act(() => {
+    stream.onLog(ev({ id: 1, stage: 'extract', kind: 'output', message: 'working' }))
+    stream.onLog(extracted)
+    stream.onLog(ev({ id: 4, stage: 'extract', kind: 'info', message: 'Downloaded: tool.zip (SHA-256 abc)', data: { downloads: { 'tool.zip': 'abc' } } }))
+    stream.onLog(ev({ id: 5, stage: 'extract', kind: 'info', message: 'Imported: 5 new, 1 kept, 0 moved, 0 orphaned lines', data: summary }))
+    stream.onJob(finish('done'))
+  })
+  expect(within(screen.getByRole('region', { name: "The agent's notes" })).getByText(notes)).toBeInTheDocument()
+  expect(screen.getByText('Kept 1, moved 0, new 5, orphaned 0')).toBeInTheDocument()
+  expect(onImported).toHaveBeenCalledTimes(1)
+  expect(onImported).toHaveBeenCalledWith(summary)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(close).not.toHaveBeenCalled() // openJobStream closes itself once the job has finished
+  const again = vi.fn()
+  rerender(<GetScriptsPanel slug="s" onImported={again} />) // the page re-renders with a new callback
+  expect(again).not.toHaveBeenCalled()
+  expect(onImported).toHaveBeenCalledTimes(1)
+})
+
+test('a job that ends with errors says why, keeps the notes, and keeps both ways open', async () => {
+  const { stream, onImported } = await startAgent()
+  act(() => {
+    stream.onLog(extracted)
+    stream.onLog(ev({ id: 4, stage: 'extract', kind: 'failed', decision: true, message: 'The agent found no scripts. Try Dump by playing.' }))
+    stream.onJob(finish('done_with_errors'))
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent('The agent found no scripts. Try Dump by playing.')
+  expect(within(screen.getByRole('region', { name: "The agent's notes" })).getByText(notes)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(onImported).not.toHaveBeenCalled()
+})
+
+test('a failed job shows its last failure and offers both ways again', async () => {
+  const { stream, onImported } = await startAgent()
+  act(() => {
+    stream.onLog(ev({ id: 1, stage: 'extract', kind: 'failed', decision: true, message: 'The agent timed out after 30 minutes and was stopped.' }))
+    stream.onJob(finish('failed'))
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent('The agent timed out after 30 minutes and was stopped.')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(onImported).not.toHaveBeenCalled()
+})
+
+test('a start refused for the missing agy path shows that message and opens no stream', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'startExtract').mockRejectedValue(new ApiError(422, { detail: 'set the agy path in Settings' }))
+  const open = vi.spyOn(api, 'openJobStream')
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Let an agent extract' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('set the agy path in Settings')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(open).not.toHaveBeenCalled()
+})
+
+test('a stream that cannot be read shows an error, and leaving closes the stream', async () => {
+  const { stream, close, unmount } = await startAgent()
+  act(() => stream.onError(new ApiError(500, null)))
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not follow the agent.')
+  unmount()
+  expect(close).toHaveBeenCalledTimes(1)
+})
+
+test('another run after one ended starts with an empty log', async () => {
+  const { stream } = await startAgent()
+  act(() => {
+    stream.onLog(ev({ id: 1, stage: 'extract', kind: 'output', message: 'first run line' }))
+    stream.onJob(finish('cancelled'))
+  })
+  vi.spyOn(api, 'startExtract').mockResolvedValue({ job_id: 8 })
+  await userEvent.click(screen.getByRole('button', { name: 'Let an agent extract' }))
+  await screen.findByRole('button', { name: 'Stop' })
+  expect(api.openJobStream).toHaveBeenLastCalledWith('s', 8, 0, expect.any(Object))
+  expect(screen.queryByText('first run line')).not.toBeInTheDocument()
 })

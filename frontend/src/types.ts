@@ -246,6 +246,8 @@ export interface HostSettings {
   port: number
   workspace_root: string
   locale_emulator_path: string | null
+  agy_path: string | null
+  user_tools_dir: string | null
 }
 
 export interface SettingsOut {
