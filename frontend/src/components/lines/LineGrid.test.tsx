@@ -1,0 +1,117 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
+import * as api from '../../services/api'
+import { line } from '../../test/factories'
+import type { LineOut } from '../../types'
+import { LineGrid } from './LineGrid'
+
+const FILTERS = {}
+const RECT = { x: 0, y: 0, top: 0, left: 0, width: 1000, height: 800, right: 1000, bottom: 800, toJSON: () => ({}) } as DOMRect
+
+async function renderGrid(lines: LineOut[], refresh: () => void = () => {}) {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: lines.length, items: lines })
+  // jsdom has no layout; the virtualizer reads the viewport from client sizes and a row's size from offsetHeight
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(RECT)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64)
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<Outlet context={{ refresh }} />}>
+          <Route
+            index
+            element={
+              <div style={{ height: 800 }}>
+                <LineGrid slug="s" filters={FILTERS} initialRect={{ width: 1000, height: 800 }} />
+              </div>
+            }
+          />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  )
+  await screen.findAllByText(/原文|\[\[T/)
+}
+
+const boxes = () => screen.queryAllByRole('textbox')
+
+test('Ctrl+Enter saves, approves and moves focus', async () => {
+  const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => ({ ...line(id), translation: t, status: 'reviewed' }))
+  const approve = vi.spyOn(api, 'approveLine').mockImplementation(async (_s, id) => ({ ...line(id), status: 'approved' }))
+  const refresh = vi.fn()
+  await renderGrid([line(0), line(1)], refresh)
+  const [first, second] = boxes()
+  await userEvent.type(first, 'Hello')
+  await userEvent.keyboard('{Control>}{Enter}{/Control}')
+  expect(edit).toHaveBeenCalledTimes(1)
+  expect(edit).toHaveBeenCalledWith('s', 0, 'Hello')
+  expect(approve).toHaveBeenCalledWith('s', 0)
+  expect(second).toHaveFocus()
+  expect(edit).toHaveBeenCalledTimes(1) // the blur that followed did not save again
+  expect(refresh).toHaveBeenCalled()
+})
+
+test('leaving a changed box saves it, leaving an unchanged one does not', async () => {
+  const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => ({ ...line(id), translation: t }))
+  await renderGrid([line(0, { translation: 'Same' }), line(1)])
+  const [first, second] = boxes()
+  await userEvent.click(first)
+  await userEvent.click(second)
+  expect(edit).not.toHaveBeenCalled()
+  await userEvent.type(second, 'New')
+  await userEvent.click(first)
+  expect(edit).toHaveBeenCalledWith('s', 1, 'New')
+})
+
+test('Alt+R retranslates current row', async () => {
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue({ ...line(0), translation: 'EN0', status: 'drafted' })
+  await renderGrid([line(0)])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}')
+  expect(await screen.findByDisplayValue('EN0')).toBeInTheDocument()
+})
+
+test('Alt+ArrowDown and Alt+ArrowUp move focus between rows', async () => {
+  await renderGrid([line(0), line(1)])
+  const [first, second] = boxes()
+  first.focus()
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+  expect(second).toHaveFocus()
+  await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+  expect(first).toHaveFocus()
+})
+
+test('Approve is offered only for a translated line, and approves it', async () => {
+  const approve = vi.spyOn(api, 'approveLine').mockImplementation(async (_s, id) => ({ ...line(id), translation: 'Hi', status: 'approved' }))
+  await renderGrid([line(0), line(1, { translation: 'Hi' })])
+  expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+  expect(approve).toHaveBeenCalledWith('s', 1)
+  expect(await screen.findByText('Approved')).toBeInTheDocument()
+})
+
+test('an orphaned line can only have its translation discarded', async () => {
+  const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, id) => ({ ...line(id), status: 'orphaned', translation: null }))
+  await renderGrid([line(0, { status: 'orphaned', translation: 'Old [[T1]]' })])
+  expect(boxes()).toHaveLength(0)
+  expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Discard translation' }))
+  expect(edit).toHaveBeenCalledWith('s', 0, '')
+  expect(screen.queryByRole('button', { name: 'Discard translation' })).not.toBeInTheDocument()
+})
+
+test('masked source renders as chips while the edit box stays plain', async () => {
+  await renderGrid([line(0, { source: 'こんにちは[[T1]]', translation: 'Hi [[T1]]' })])
+  expect(screen.getByText('[[T1]]')).toHaveClass('font-mono')
+  expect(boxes()[0]).toHaveValue('Hi [[T1]]')
+})
+
+test('a failed save shows the backend detail', async () => {
+  vi.spyOn(api, 'editLine').mockRejectedValue(new api.ApiError(409, { detail: 're-import needed' }))
+  await renderGrid([line(0)])
+  await userEvent.type(boxes()[0], 'x')
+  await userEvent.tab()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the translation. re-import needed')
+})

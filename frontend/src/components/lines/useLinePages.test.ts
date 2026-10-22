@@ -1,0 +1,39 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import * as api from '../../services/api'
+import { line } from '../../test/factories'
+import { useLinePages } from './useLinePages'
+
+test('useLinePages fetches page 0 on mount, then pages of 200 on demand, cached', async () => {
+  const get = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 450, items: Array.from({ length: 200 }, (_, i) => line(i)) })
+  const filters = {}
+  const { result } = renderHook(() => useLinePages('s', filters))
+  await waitFor(() => expect(result.current.total).toBe(450))
+  expect(get).toHaveBeenNthCalledWith(1, 's', expect.objectContaining({ offset: 0, limit: 200 }))
+  await act(() => result.current.ensure(250, 260))
+  expect(get).toHaveBeenNthCalledWith(2, 's', expect.objectContaining({ offset: 200, limit: 200 }))
+  await act(() => result.current.ensure(210, 220))
+  expect(get).toHaveBeenCalledTimes(2)
+})
+
+test('a changed filter clears the cache and starts again at page 0', async () => {
+  const get = vi.spyOn(api, 'getLines').mockImplementation(async (_s, params) => ({
+    total: params?.status ? 1 : 3,
+    items: params?.status ? [line(9)] : [line(0), line(1), line(2)],
+  }))
+  const { result, rerender } = renderHook(({ filters }) => useLinePages('s', filters), { initialProps: { filters: {} } })
+  await waitFor(() => expect(result.current.rowAt(2)).toBeDefined())
+  rerender({ filters: { status: 'approved' } })
+  expect(result.current.rowAt(0)).toBeUndefined() // the old filter's rows are gone at once
+  await waitFor(() => expect(result.current.total).toBe(1))
+  expect(get).toHaveBeenLastCalledWith('s', { status: 'approved', offset: 0, limit: 200 })
+  expect(result.current.rowAt(0)?.id).toBe(9)
+})
+
+test('replace swaps one cached row and leaves the others', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(0), line(1)] })
+  const { result } = renderHook(() => useLinePages('s', {}))
+  await waitFor(() => expect(result.current.total).toBe(2))
+  act(() => result.current.replace(line(1, { translation: 'EN1' })))
+  expect(result.current.rowAt(1)?.translation).toBe('EN1')
+  expect(result.current.rowAt(0)?.translation).toBeNull()
+})

@@ -1,0 +1,267 @@
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { Circle, CircleCheck, Diamond, Flag, Hexagon, MessageSquareText, OctagonAlert, Square, Triangle, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
+import { useShellRefresh } from '../../context'
+import { ApiError, approveLine, editLine, retranslateLine } from '../../services/api'
+import type { LineOut, LineStatus } from '../../types'
+import { primaryButton, secondaryButton } from '../common/buttons'
+import { MaskedText } from '../common/MaskedText'
+import { useLinePages, type LineFilters } from './useLinePages'
+
+const ROW_HEIGHT = 64
+const COLUMNS = 'grid grid-cols-[120px_120px_minmax(0,1fr)_minmax(0,1fr)_170px] gap-x-4 px-4'
+
+const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; color: string }> = {
+  untranslated: { label: 'Untranslated', Icon: Circle, color: 'text-muted' },
+  drafted: { label: 'Drafted', Icon: Triangle, color: 'text-indigo' },
+  accepted: { label: 'Accepted', Icon: Square, color: 'text-indigo' },
+  reviewed: { label: 'Reviewed', Icon: Diamond, color: 'text-indigo' },
+  approved: { label: 'Approved', Icon: CircleCheck, color: 'text-moss' },
+  orphaned: { label: 'Orphaned', Icon: Hexagon, color: 'text-muted' },
+}
+
+function Mark({ Icon, label, color }: { Icon: LucideIcon; label: string; color: string }) {
+  return (
+    <span role="img" aria-label={label} title={label} className={color}>
+      <Icon aria-hidden="true" className="size-4" />
+    </span>
+  )
+}
+
+function StateCell({ line, onApprove }: { line: LineOut; onApprove: () => void }) {
+  const { label, Icon, color } = STATUS[line.status]
+  const issues = line.qc_issues.map((issue) => issue.message).join('\n')
+  const flags = line.flags.map((flag) => flag.note).join('\n')
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div className="flex items-center gap-2">
+        <span className={`flex items-center gap-1.5 text-meta font-medium ${color}`}>
+          <Icon aria-hidden="true" className="size-3.5" />
+          {label}
+        </span>
+        {line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${issues}`} color="text-ochre" />}
+        {line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${issues}`} color="text-crimson" />}
+        {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre" />}
+        {line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}
+      </div>
+      {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && (
+        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta`} onClick={onApprove}>
+          Approve
+        </button>
+      )}
+    </div>
+  )
+}
+
+interface RowCellsProps {
+  line: LineOut
+  onSave: (line: LineOut, text: string) => void
+  onApprove: (line: LineOut, text: string) => void
+  onDiscard: (line: LineOut) => void
+}
+
+function RowCells({ line, onSave, onApprove, onDiscard }: RowCellsProps) {
+  const value = line.translation ?? ''
+  const [draft, setDraft] = useState(value)
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    // a save, an agent or Alt+R changed the stored translation; show it
+    setSeen(value)
+    setDraft(value)
+  }
+  const orphaned = line.status === 'orphaned'
+  return (
+    <>
+      <div className="min-w-0">
+        <p className="text-body">{orphaned ? 'Orphaned' : line.ordinal}</p>
+        <p title={line.file_path} className="truncate text-meta text-muted">
+          {line.file_path}
+        </p>
+      </div>
+      <p className="truncate text-body">{line.speaker_raw}</p>
+      <p lang="ja" className="whitespace-pre-wrap text-jp">
+        <MaskedText text={line.source} />
+      </p>
+      {orphaned ? (
+        <div className="flex flex-col items-start gap-1">
+          {line.translation !== null && (
+            <>
+              <p className="whitespace-pre-wrap text-body text-muted">
+                <MaskedText text={line.translation} />
+              </p>
+              <button type="button" className={primaryButton} onClick={() => onDiscard(line)}>
+                Discard translation
+              </button>
+            </>
+          )}
+        </div>
+      ) : (
+        <textarea
+          aria-label={`English, line ${line.ordinal}`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={(e) => onSave(line, e.currentTarget.value)}
+          rows={2}
+          className="field-sizing-content min-h-[52px] w-full resize-none rounded-control border border-rule bg-surface p-2 text-body"
+        />
+      )}
+      <StateCell line={line} onApprove={() => onApprove(line, draft)} />
+    </>
+  )
+}
+
+function failureMessage(failure: string, err: unknown): string {
+  const detail = err instanceof ApiError ? err.detail : undefined
+  return detail ? `${failure} ${detail}` : failure
+}
+
+interface LineGridProps {
+  slug: string
+  filters: LineFilters
+  /** Test hook: jsdom has no layout, so the viewport size is given here. */
+  initialRect?: { width: number; height: number }
+}
+
+/** Every line of the project in a virtualised grid, with inline edit and approve. */
+export function LineGrid({ slug, filters, initialRect }: LineGridProps) {
+  const refreshRail = useShellRefresh()
+  const { total, loaded, failed, rowAt, ensure, replace } = useLinePages(slug, filters)
+  const [error, setError] = useState<string | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  // The edit in flight per line: a blur that follows Ctrl+Enter or an Approve click waits for it instead of saving twice.
+  const saving = useRef(new Map<number, { text: string; done: Promise<LineOut> }>())
+
+  // oxlint-disable-next-line react/incompatible-library -- nothing memoized here depends on the virtualizer's functions
+  const virtualizer = useVirtualizer({
+    count: total,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 8,
+    initialRect,
+  })
+  const items = virtualizer.getVirtualItems()
+  const first = items[0]?.index ?? 0
+  const last = items.length ? items[items.length - 1].index : -1
+  useEffect(() => {
+    if (last >= first) void ensure(first, last)
+  }, [ensure, first, last])
+
+  /** Save the text if it differs from the stored translation; resolves to the line as it now stands. */
+  function commit(line: LineOut, text: string): Promise<LineOut> {
+    const flight = saving.current.get(line.id)
+    if (flight?.text === text) return flight.done
+    if (!flight && text === (line.translation ?? '')) return Promise.resolve(line)
+    const done: Promise<LineOut> = (flight ? flight.done.catch(() => undefined) : Promise.resolve())
+      .then(() => editLine(slug, line.id, text))
+      .then((updated) => {
+        flushSync(() => replace(updated)) // the row must show the saved text before the blur that may follow compares against it
+        refreshRail()
+        return updated
+      })
+      .finally(() => {
+        if (saving.current.get(line.id)?.done === done) saving.current.delete(line.id)
+      })
+    saving.current.set(line.id, { text, done })
+    return done
+  }
+
+  async function run(failure: string, action: () => Promise<boolean | void>): Promise<boolean> {
+    setError(null)
+    try {
+      return (await action()) !== false
+    } catch (err) {
+      setError(failureMessage(failure, err))
+      return false
+    }
+  }
+
+  const save = (line: LineOut, text: string) => run('Could not save the translation.', async () => void (await commit(line, text)))
+
+  const saveAndApprove = (line: LineOut, text: string) =>
+    run('Could not approve the line.', async () => {
+      const current = await commit(line, text)
+      if (current.translation === null) return false // nothing to approve
+      if (current.status !== 'approved') {
+        replace(await approveLine(slug, line.id))
+        refreshRail()
+      }
+    })
+
+  const discard = (line: LineOut) =>
+    run('Could not discard the translation.', async () => {
+      replace(await editLine(slug, line.id, ''))
+      refreshRail()
+    })
+
+  const retranslate = (line: LineOut) =>
+    run('Could not re-translate the line.', async () => {
+      replace(await retranslateLine(slug, line.id))
+      refreshRail()
+    })
+
+  function focusRow(index: number) {
+    if (index < 0 || index >= total) return
+    virtualizer.scrollToIndex(index)
+    const find = () => scroller.current?.querySelector<HTMLTextAreaElement>(`[data-index="${index}"] textarea`)
+    const box = find()
+    if (box) box.focus()
+    else requestAnimationFrame(() => find()?.focus()) // the row is scrolled into view first
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-index]')
+    if (!row) return
+    const index = Number(row.dataset.index)
+    const line = rowAt(index)
+    if (!line) return
+    const text = row.querySelector('textarea')?.value ?? line.translation ?? ''
+    if (e.code === 'Enter' && e.ctrlKey && line.status !== 'orphaned') {
+      e.preventDefault()
+      void saveAndApprove(line, text).then((ok) => ok && focusRow(index + 1))
+    } else if (e.altKey && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) {
+      e.preventDefault()
+      focusRow(index + (e.code === 'ArrowDown' ? 1 : -1))
+    } else if (e.altKey && e.code === 'KeyR' && line.status !== 'orphaned') {
+      e.preventDefault()
+      void retranslate(line)
+    }
+  }
+
+  if (failed && !loaded) return <p className="p-6 text-body text-crimson">Could not load the lines.</p>
+  if (loaded && total === 0) return <p className="p-6 text-body text-muted">No lines match these filters.</p>
+  return (
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
+      <div className={`${COLUMNS} border-b border-rule py-2 text-meta font-medium text-muted`}>
+        <span>Line</span>
+        <span>Speaker</span>
+        <span>Japanese</span>
+        <span>English</span>
+        <span>State</span>
+      </div>
+      {error && (
+        <p role="alert" className="border-b border-rule px-4 py-2 text-body text-crimson">
+          {error}
+        </p>
+      )}
+      <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+          {items.map((item) => {
+            const line = rowAt(item.index)
+            return (
+              <div
+                key={item.key}
+                data-index={item.index}
+                ref={virtualizer.measureElement}
+                className={`${COLUMNS} absolute left-0 top-0 w-full items-start border-b border-rule py-2`}
+                style={{ transform: `translateY(${item.start}px)`, minHeight: ROW_HEIGHT }}
+              >
+                {line && <RowCells key={line.id} line={line} onSave={save} onApprove={saveAndApprove} onDiscard={discard} />}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

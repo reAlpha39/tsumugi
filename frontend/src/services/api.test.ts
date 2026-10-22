@@ -1,5 +1,12 @@
 import { job } from '../test/factories'
-import { openJobStream, request } from './api'
+import { getLines, openJobStream, request } from './api'
+
+test('getLines leaves out empty and undefined params', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))
+  vi.stubGlobal('fetch', fetchMock)
+  await getLines('s', { offset: 0, status: 'approved', speaker: '', qc: undefined, q: '' })
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/lines?offset=0&status=approved')
+})
 
 test('request throws ApiError with status and body', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ detail: 'host only' }, { status: 403 })))

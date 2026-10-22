@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router'
 import { ProjectShell } from './components/layout/ProjectShell'
 import { IsHostContext } from './context'
+import { AllLinesPage } from './pages/AllLinesPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
 import { NeedsYouPage } from './pages/NeedsYouPage'
@@ -34,6 +35,7 @@ export default function App() {
           <Route index element={<Navigate to="run" replace />} />
           <Route path="run" element={<WithSlug page={RunPage} />} />
           <Route path="needs-you" element={<WithSlug page={NeedsYouPage} />} />
+          <Route path="lines" element={<WithSlug page={AllLinesPage} />} />
         </Route>
       </Routes>
     </IsHostContext.Provider>

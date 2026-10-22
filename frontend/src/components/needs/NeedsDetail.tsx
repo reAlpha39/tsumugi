@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
 import type { AiResponseOut, LineContext, LineDetail } from '../../types'
+import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
 import { MessageWindow } from '../lines/MessageWindow'
 import { stageOf } from '../run/stages'
@@ -46,9 +47,8 @@ function Note({ response }: { response: AiResponseOut }) {
   )
 }
 
-const buttonClass = 'h-8 rounded-control border px-3 text-body disabled:opacity-50'
-const secondary = `${buttonClass} border-rule bg-surface text-ink hover:bg-paper`
-const primary = `${buttonClass} border-indigo bg-indigo text-white`
+const primary = primaryButton
+const secondary = secondaryButton
 
 function Heading({ children }: { children: ReactNode }) {
   return <h3 className="mb-2 text-pane font-semibold">{children}</h3>
