@@ -39,8 +39,10 @@ def start_dump(ctx: ProjectContext, settings: Settings) -> dict:
         bundled = dll_to_place(settings, game_path)
         folder, was_ours = game_path / OVERRIDE_DIR, project.installed_dll
         # Committed before anything is written, so a Finish after any failure below still removes the trigger.
+        # Finish works on game_path as recorded here: `preexisting` describes this folder and no other.
         project.dump_state = {
             "started_at": datetime.now(UTC).isoformat(),
+            "game_path": str(game_path),
             "preexisting": _files(folder),
             "folder_existed": folder.is_dir(),
         }
@@ -67,7 +69,7 @@ def dump_status(ctx: ProjectContext) -> dict:
     if (state := project.dump_state) is None:
         return {"running": False, "started_at": None, "scripts_seen": 0}
     preexisting = set(state["preexisting"])
-    files = _files(Path(project.game_path) / OVERRIDE_DIR)
+    files = _files(Path(state["game_path"]) / OVERRIDE_DIR)
     return {
         "running": True,
         "started_at": state["started_at"],
@@ -76,13 +78,14 @@ def dump_status(ctx: ProjectContext) -> dict:
 
 
 def finish_dump(ctx: ProjectContext, settings: Settings) -> dict:
-    """Repeatable: dump_state stays set until every file step is done, so a retry after any failure is safe."""
+    """Repeatable: dump_state stays set until every file step is done, so a retry after any failure is safe.
+    A game folder that is gone (deleted, an unplugged drive) holds no trigger and no dumped files: every file
+    step finds nothing, and the dump ends instead of failing on every retry."""
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         if (state := project.dump_state) is None:
             raise DumpRefused("no dump is running")
-        game_path = Path(project.game_path)
-        check_inputs(game_path, None, None)
+        game_path = Path(state["game_path"])
         try:
             (game_path / DUMP_TRIGGER).unlink(missing_ok=True)
             counts = _collect(game_path / OVERRIDE_DIR, state, dump_dir(ctx))

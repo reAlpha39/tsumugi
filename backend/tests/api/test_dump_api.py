@@ -29,6 +29,25 @@ def test_finish_after_restart(client, project_slug, sample_game, fake_tools):
     assert r.json()["import"]["kept"] == 7 and fresh.get(url).json()["running"] is False
 
 
+def test_game_folder_change_refused_while_dumping(client, project_slug, sample_game, tmp_path, fake_tools):
+    url = f"/api/projects/{project_slug}"
+    other = tmp_path / "other copy"  # another copy of the game, with the user's own loose files
+    other.mkdir()
+    for name in ("game.exe", "data.xp3"):
+        (other / name).write_bytes((sample_game / name).read_bytes())
+    (other / "unencrypted").mkdir()
+    (other / "unencrypted/fan.ks").write_bytes(b"fan")
+    assert client.post(f"{url}/dump/start").status_code == 200
+    r = client.patch(f"{url}/game", json={"game_path": str(other)})
+    assert (r.status_code, r.json()) == (409, {"detail": "finish the dump before changing the game folder"})
+    assert client.patch(f"{url}/game", json={"game_path": str(sample_game), "game_exe": "game.exe"}).status_code == 200
+    (sample_game / "unencrypted/scenario").mkdir(parents=True)
+    (sample_game / "unencrypted/scenario/first.ks").write_bytes(ks_bytes(SAMPLE_KS, "cp932"))
+    assert client.post(f"{url}/dump/finish").status_code == 200
+    assert (other / "unencrypted/fan.ks").read_bytes() == b"fan"
+    assert client.patch(f"{url}/game", json={"game_path": str(other)}).status_code == 200  # no dump running now
+
+
 def _dump(client, url, game, files: dict[str, bytes]) -> dict:
     assert client.post(f"{url}/start").status_code == 200
     (game / "unencrypted").mkdir(exist_ok=True)

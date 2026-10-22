@@ -172,6 +172,8 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         fields |= {key: value or None for key, value in body.model_dump(exclude_unset=True).items()}
         if fields["game_path"] is None:
             raise HTTPException(status_code=422, detail="game_path cannot be empty")
+        if project.dump_state is not None and Path(fields["game_path"]) != Path(project.game_path):
+            raise HTTPException(status_code=409, detail="finish the dump before changing the game folder")
         extracted_dir = Path(fields["extracted_dir"]) if fields["extracted_dir"] else None
         _checked_adapter(request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"])
         for key, value in fields.items():

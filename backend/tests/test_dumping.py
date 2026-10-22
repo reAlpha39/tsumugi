@@ -45,6 +45,7 @@ def test_start_dump(ctx, sample_game, launched):
     assert (sample_game / "version.dll").read_bytes() == b"bundled dll" and project.installed_dll is True
     assert (sample_game / DUMP_TRIGGER).is_file() and len(launched) == 1
     assert project.dump_state["preexisting"] == ["old.ks.scn"] and project.dump_state["folder_existed"] is True
+    assert project.dump_state["game_path"] == str(sample_game)
     assert status == {"running": True, "started_at": project.dump_state["started_at"], "scripts_seen": 0}
     _write(sample_game / "unencrypted", {"a.ks.scn": b"a", "sub/B.KS": b"b", "bg.tlg": b"bg"})
     assert dump_status(ctx)["scripts_seen"] == 2  # suffixes match in any case; old.ks.scn was there before
@@ -130,6 +131,31 @@ def test_finish_moves_across_devices(ctx, sample_game, launched, monkeypatch):  
     monkeypatch.setattr("os.replace", cross_device)
     assert finish_dump(ctx, load_settings())["moved"] == 2
     assert _tree(dump_dir(ctx)) == ["a.ks.scn", "b.ks"] and not (sample_game / "unencrypted").exists()
+
+
+def test_finish_works_on_the_folder_the_dump_started_in(ctx, sample_game, launched, tmp_path):
+    start_dump(ctx, load_settings())
+    other = tmp_path / "other copy"  # the project row drifted to another copy of the game
+    _write(other / "unencrypted", {"fan.ks.scn": b"fan", "fan2.ks": b"fan2", "fan.png": b"fan"})
+    (other / DUMP_TRIGGER).write_bytes(b"")
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).game_path = str(other)
+        db.commit()
+    _write(sample_game / "unencrypted", {"a.ks.scn": b"a"})
+    assert dump_status(ctx)["scripts_seen"] == 1
+    assert finish_dump(ctx, load_settings()) == {"moved": 1, "copied": 0, "deleted": 0}
+    assert not (sample_game / DUMP_TRIGGER).exists() and _tree(dump_dir(ctx)) == ["a.ks.scn"]
+    assert _tree(other / "unencrypted") == ["fan.ks.scn", "fan.png", "fan2.ks"] and (other / DUMP_TRIGGER).exists()
+
+
+def test_finish_when_the_game_folder_is_gone(ctx, sample_game, launched):  # deleted, or on an unplugged drive
+    start_dump(ctx, load_settings())
+    sample_game.rename(sample_game.with_name("unplugged"))
+    assert finish_dump(ctx, load_settings()) == {"moved": 0, "copied": 0, "deleted": 0}
+    project = _project(ctx)
+    assert project.dump_state is None and project.extracted_dir == str(dump_dir(ctx)) and dump_dir(ctx).is_dir()
+    with pytest.raises(DumpRefused):  # done, not stuck: a new dump can start once the folder is back
+        finish_dump(ctx, load_settings())
 
 
 def test_finish_with_locked_file_can_be_retried(ctx, sample_game, launched, monkeypatch):
