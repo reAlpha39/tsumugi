@@ -1,0 +1,43 @@
+"""The one home of the Needs you rule and the line counts (Tasks 13 and 18 import these)."""
+
+from sqlalchemy import ColumnElement, Integer, and_, bindparam, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.db.models import Job, Line
+from app.importer import ORPHANED
+
+
+def latest_pipeline_job(db: Session) -> Job | None:
+    query = select(Job).where(Job.options["pipeline"].as_boolean()).order_by(Job.id.desc()).limit(1)
+    return db.scalars(query).first()
+
+
+def failed_line_ids(db: Session) -> set[int]:
+    job = latest_pipeline_job(db)
+    return {line_id for entry in job.log for line_id in entry["line_ids"]} if job else set()
+
+
+def needs_you_filter(db: Session) -> ColumnElement[bool]:
+    # Rendered as literals: a run that failed every line would pass SQLite's bound-variable limit.
+    ids = sorted(failed_line_ids(db))
+    failed = bindparam("failed_line_ids", ids, type_=Integer, expanding=True, literal_execute=True)
+    return or_(
+        and_(Line.status == "drafted", or_(Line.qc_status != "clean", func.json_array_length(Line.flags) > 0)),
+        Line.status == ORPHANED,
+        Line.id.in_(failed),
+    )
+
+
+def progress(db: Session) -> dict[str, int]:
+    live = Line.status != ORPHANED
+    conditions = {
+        "total": live,
+        "translated": and_(live, Line.translation.is_not(None)),
+        "accepted": Line.status == "accepted",
+        "approved": Line.status == "approved",
+        "needs_you": needs_you_filter(db),
+        "errors": and_(live, Line.qc_status == "error"),
+        "warnings": and_(live, Line.qc_status == "warning"),
+    }
+    counts = db.execute(select(*(func.count().filter(c) for c in conditions.values())).select_from(Line)).one()
+    return dict(zip(conditions, counts))

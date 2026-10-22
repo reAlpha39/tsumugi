@@ -27,7 +27,7 @@ def slugify(title: str) -> str:
     return slug or "project"
 
 
-def _check_inputs(game_path: Path, extracted_dir: Path | None, game_exe: str | None) -> None:
+def check_inputs(game_path: Path, extracted_dir: Path | None, game_exe: str | None) -> None:
     if not game_path.is_dir():
         raise ValueError(f"game folder does not exist: {game_path}")
     if extracted_dir is not None and not extracted_dir.is_dir():
@@ -46,7 +46,7 @@ def create_project(
     extracted_dir: Path | None,
     game_exe: str | None,
 ) -> ProjectContext:
-    _check_inputs(game_path, extracted_dir, game_exe)
+    check_inputs(game_path, extracted_dir, game_exe)
     root = settings.workspace_root
     root.mkdir(parents=True, exist_ok=True)
     base = slugify(title)

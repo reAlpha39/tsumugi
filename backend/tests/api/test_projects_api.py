@@ -1,0 +1,208 @@
+import pytest
+
+import app.api.projects as projects_api
+from app.core.config import load_settings
+from app.db.models import Job, Line, Project
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.importer import apply_import as real_apply_import
+from app.projects import open_project
+from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
+from tests.helpers.xp3 import write_xp3
+
+
+def session_for(slug):
+    return open_project(load_settings(), slug).Session()
+
+
+def test_lan_cannot_create(lan_client, sample_game):
+    assert lan_client.post("/api/projects", json={"title": "x", "game_path": str(sample_game)}).status_code == 403
+
+
+def test_create_import_and_reimport(client, sample_game):
+    slug = client.post("/api/projects", json={"title": "Sample", "game_path": str(sample_game)}).json()["id"]
+    client.patch(f"/api/projects/{slug}", json={"parser_config": SAMPLE_CONFIG.to_dict()})
+    assert client.post(f"/api/projects/{slug}/import", json={}).json()["new"] == 7
+    assert client.post(f"/api/projects/{slug}/import", json={}).json()["kept"] == 7
+    assert client.get(f"/api/projects/{slug}").json()["progress"]["total"] == 7
+
+
+def test_bad_parser_config_rejected(client, project_slug):
+    assert client.patch(f"/api/projects/{project_slug}", json={"parser_config": {"boundary_tags": 5}}).status_code == 422
+
+
+def test_import_parse_error_shape(client, broken_game):
+    slug = client.post("/api/projects", json={"title": "B", "game_path": str(broken_game)}).json()["id"]
+    body = client.post(f"/api/projects/{slug}/import", json={}).json()
+    assert body["detail"] == "parse_error" and body["line"] == 2
+
+
+def test_failed_reimport_leaves_source_untouched(client, project_slug, sample_game):  # spec 4.2: nothing is written
+    src = load_settings().workspace_root / project_slug / "source/scenario/first.ks"
+    before = src.read_bytes()
+    write_xp3(sample_game / "data.xp3", {"scenario/first.ks": ks_bytes("あ\r\nい[voice\r\n", "cp932")})
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).status_code == 422
+    assert src.read_bytes() == before and not (src.parents[2] / "source.new").exists()
+
+
+def test_progress_counts_and_needs_you(client, project_slug):
+    with open_project(load_settings(), project_slug).Session() as db:
+        a, b, c = db.query(Line).order_by(Line.ordinal).limit(3)
+        a.status, a.translation, a.qc_status = "drafted", "x", "error"
+        b.status, b.translation, b.flags = "drafted", "y", [{"stage": "review", "author": "m", "note": "n", "created_at": "t"}]
+        c.status, c.translation = "accepted", "z"
+        db.add(Job(stage="draft", status="done", runner={}, scope={}, options={"pipeline": True}, log=[{"line_ids": [99999], "error": "x"}]))
+        db.commit()
+    p = client.get(f"/api/projects/{project_slug}").json()
+    assert p["progress"] == {"total": 7, "translated": 3, "accepted": 1, "approved": 0, "needs_you": 2, "errors": 1, "warnings": 0}
+    assert p["last_run"]["status"] == "done"
+
+
+def test_needs_you_counts_latest_run_failures_and_orphans(client, project_slug):
+    with session_for(project_slug) as db:
+        a, b, c = db.query(Line).order_by(Line.ordinal).limit(3)
+        c.status = "orphaned"
+        def job(status, options, failed_ids):
+            log = [{"line_ids": failed_ids, "error": "Runner error: x"}] if failed_ids else []
+            return Job(stage="draft", status=status, runner={}, scope={}, options=options, log=log)
+
+        db.add_all([
+            job("failed", {"pipeline": True}, [b.id]),
+            job("done_with_errors", {"pipeline": True}, [a.id]),
+            job("done", {}, []),  # newest, but not a pipeline run
+        ])
+        db.commit()
+    p = client.get(f"/api/projects/{project_slug}").json()
+    assert (p["progress"]["needs_you"], p["progress"]["total"]) == (2, 6)  # a (latest run failed it) and the orphan
+    assert p["last_run"]["status"] == "done_with_errors" and p["last_run"]["finished_at"] is None
+
+
+def test_project_out_and_list(client, project_slug):
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).installed_patch_sha256 = "secret-hash"
+        db.commit()
+    (listed,) = client.get("/api/projects").json()
+    assert listed == client.get(f"/api/projects/{project_slug}").json()
+    assert listed["id"] == "sample" and listed["game_exe"] == "game.exe" and listed["last_run"] is None
+    assert "installed_patch_sha256" not in listed and listed["installed_patch_name"] is None
+    assert client.get("/api/projects/nope").status_code == 404
+
+
+def test_create_rejects_bad_input(client, tmp_path, sample_game):
+    def create(**body):
+        return client.post("/api/projects", json={"title": "x", **body})
+
+    r = create(game_path=str(tmp_path / "missing"))
+    assert r.status_code == 422 and "does not exist" in r.json()["detail"]
+    (tmp_path / "plain").mkdir()
+    assert create(game_path=str(tmp_path / "plain")).json() == {"detail": "no supported engine detected"}
+    assert create(game_path=str(sample_game), game_exe="../evil.exe").status_code == 422
+
+
+def test_patch_project_settings(client, project_slug):
+    changes = {"chars_per_line": 48, "style_guide": "Keep honorifics.", "stage_runners": {"draft": "local"}}
+    r = client.patch(f"/api/projects/{project_slug}", json=changes)
+    assert r.status_code == 200
+    out = r.json()
+    assert (out["chars_per_line"], out["lines_per_box"], out["style_guide"], out["stage_runners"]) == \
+        (48, 3, "Keep honorifics.", {"draft": "local"})
+    assert client.patch(f"/api/projects/{project_slug}", json={"chars_per_line": 0}).status_code == 422
+
+
+def test_game_settings_host_only_and_validated(client, lan_client, project_slug, tmp_path):
+    url = f"/api/projects/{project_slug}/game"
+    assert lan_client.patch(url, json={"game_exe": "game.exe"}).status_code == 403
+    assert client.patch(url, json={"game_exe": "../evil.exe"}).status_code == 422
+    assert client.patch(url, json={"extracted_dir": str(tmp_path / "missing")}).status_code == 422
+    ext = tmp_path / "ext"
+    ext.mkdir()
+    r = client.patch(url, json={"extracted_dir": str(ext)})
+    assert r.status_code == 200 and r.json()["extracted_dir"] == str(ext) and r.json()["game_exe"] == "game.exe"
+    assert client.patch(url, json={"extracted_dir": None}).json()["extracted_dir"] is None
+
+
+def test_reimport_skips_our_installed_patch(client, project_slug, sample_game):  # Review Focus 3
+    write_xp3(sample_game / "patch2.xp3", {"first.ks": ks_bytes("Ours[p]\r\n", "cp932")})
+    with session_for(project_slug) as db:
+        db.get(Project, project_slug).installed_patch_name = "patch2.xp3"
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).json() == \
+        {"kept": 7, "moved": 0, "new": 0, "orphaned": 0, "needs_unencrypted_dll": False}
+
+
+def test_reimport_rechecks_translations_whose_source_changed(client, project_slug):
+    with session_for(project_slug) as db:
+        first = db.query(Line).order_by(Line.ordinal).first()  # its source holds a [voice] tag
+        first.source_raw, first.translation, first.status = "old text", '"Get back!"', "drafted"
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).json()["kept"] == 7
+    with session_for(project_slug) as db:
+        line = db.get(Line, first.id)
+        assert line.source_raw != "old text" and line.qc_status == "error"
+        assert line.qc_issues[0]["rule"] == "TAG_PRESERVATION"
+
+
+def test_failure_after_staging_rolls_back(client, project_slug, sample_game, monkeypatch):  # spec 4.2 step 4
+    src = load_settings().workspace_root / project_slug / "source/scenario/first.ks"
+    before = src.read_bytes()
+    write_xp3(sample_game / "data.xp3", {"scenario/first.ks": ks_bytes(SAMPLE_KS + "新しい行[p]\r\n", "cp932")})
+
+    def apply_then_fail(db, result):
+        real_apply_import(db, result)  # flushes the new line, then fails before the commit
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(projects_api, "apply_import", apply_then_fail)
+    with pytest.raises(RuntimeError, match="boom"):
+        client.post(f"/api/projects/{project_slug}/import", json={})
+    with session_for(project_slug) as db:
+        assert db.query(Line).count() == 7
+    assert src.read_bytes() == before and not (src.parents[2] / "source.new").exists()
+
+
+def test_concurrent_import_rejected(client, project_slug):
+    lock = projects_api._import_lock(load_settings().workspace_root / project_slug)
+    with lock:
+        r = client.post(f"/api/projects/{project_slug}/import", json={})
+    assert r.status_code == 409
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).status_code == 200
+
+
+def _game_with(client, tmp_path, data_xp3: bytes | dict):
+    game = tmp_path / "g2"
+    game.mkdir()
+    (game / "game.exe").write_bytes(b"MZ")
+    if isinstance(data_xp3, bytes):
+        (game / "data.xp3").write_bytes(data_xp3)
+    else:
+        write_xp3(game / "data.xp3", data_xp3)
+    return client.post("/api/projects", json={"title": "G", "game_path": str(game)}).json()["id"]
+
+
+def test_encryption_errors(client, tmp_path):
+    slug = _game_with(client, tmp_path, b"junk" * 20)  # unreadable index
+    r = client.post(f"/api/projects/{slug}/import", json={})
+    assert (r.status_code, r.json()) == (409, {"detail": "needs_encryption_answer"})
+    r = client.post(f"/api/projects/{slug}/import", json={"encrypted": True})
+    assert r.status_code == 409 and r.json()["detail"] == "encrypted"
+    assert "extract with GARbro or KrkrExtract and set the extracted folder" in r.json()["message"]
+
+
+def test_duplicate_script_name_has_null_line(client, tmp_path):
+    slug = _game_with(client, tmp_path, {"a/x.ks": ks_bytes("あ[p]", "cp932"), "b/x.ks": ks_bytes("い[p]", "cp932")})
+    body = client.post(f"/api/projects/{slug}/import", json={}).json()
+    assert body["detail"] == "parse_error" and body["line"] is None and "duplicate script name" in body["reason"]
+
+
+def test_missing_descrambler_is_424(app, client, tmp_path):  # always the case off Windows for scrambled scripts
+    app.state.settings = app.state.settings.model_copy(update={"tool_dir": tmp_path / "no-tools"})
+    slug = _game_with(client, tmp_path, {"first.ks": b"\xfe\xfe\x01" + b"\x00" * 10})
+    r = client.post(f"/api/projects/{slug}/import", json={})
+    assert r.status_code == 424 and "KirikiriDescrambler.exe not found" in r.json()["detail"]
+
+
+def test_file_errors_are_reported_not_500(client, project_slug, monkeypatch):
+    def denied(*args, **kwargs):
+        raise PermissionError(13, "Permission denied", "data.xp3")
+
+    monkeypatch.setattr(KirikiriAdapter, "import_scripts", denied)
+    r = client.post(f"/api/projects/{project_slug}/import", json={})
+    assert r.status_code == 422 and "Permission denied" in r.json()["detail"]

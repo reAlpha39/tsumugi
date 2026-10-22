@@ -1,4 +1,7 @@
+import re
+
 import pytest
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 import app.main_app as main_app
@@ -11,6 +14,21 @@ def fresh(app):  # not logged in, sends a matching Origin
 
 def test_api_requires_session(app):
     assert fresh(app).get("/api/session").status_code == 401
+
+
+def test_every_api_route_requires_session(app):  # guards every router added later, too
+    c = fresh(app)
+    checked = set()
+    for route in iter_route_contexts(app.routes):  # app.routes alone hides the routes of included routers
+        if not isinstance(route.original_route, APIRoute) or not route.path.startswith("/api/"):
+            continue
+        for method in route.methods:
+            if (method, route.path) == ("POST", "/api/session"):
+                continue
+            r = c.request(method, re.sub(r"\{[^}]+\}", "1", route.path))
+            assert r.status_code == 401, f"{method} {route.path} answered {r.status_code} without a session"
+            checked.add(f"{method} {route.path}")
+    assert {"GET /api/session", "GET /api/projects", "POST /api/projects/{slug}/import"} <= checked
 
 
 def test_wrong_token_rejected(app):

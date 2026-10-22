@@ -1,12 +1,12 @@
 import threading
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from app.api import session
+from app.api import projects, session
 from app.core.config import Settings
-from app.core.security import host_origin_middleware
+from app.core.security import host_origin_middleware, require_session
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -18,6 +18,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.settings_lock = threading.Lock()
     app.middleware("http")(host_origin_middleware)
     app.include_router(session.router)
+    app.include_router(projects.router, dependencies=[Depends(require_session)])
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:  # registered last: only unmatched GETs land here

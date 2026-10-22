@@ -7,6 +7,8 @@ from keyring.errors import PasswordDeleteError
 from app.core.config import load_settings
 from app.main_app import create_app
 from app.projects import create_project
+from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
+from tests.helpers.xp3 import write_xp3
 
 BASE = "http://127.0.0.1:8765"
 
@@ -70,3 +72,30 @@ def client(app):
 @pytest.fixture
 def lan_client(app):
     return _logged_in(app, ("192.168.1.20", 50000))
+
+
+def _kirikiri_game(folder, ks_text):
+    folder.mkdir()
+    (folder / "game.exe").write_bytes(b"MZ")
+    write_xp3(folder / "data.xp3", {"scenario/first.ks": ks_bytes(ks_text, "cp932")})
+    return folder
+
+
+@pytest.fixture
+def sample_game(tmp_path):  # a space and Japanese in the path (Review Focus 4)
+    return _kirikiri_game(tmp_path / "ゲーム フォルダ", SAMPLE_KS)
+
+
+@pytest.fixture
+def broken_game(tmp_path):
+    return _kirikiri_game(tmp_path / "broken", "あ\r\nい[voice\r\n")
+
+
+@pytest.fixture
+def project_slug(client, sample_game):
+    r = client.post("/api/projects", json={"title": "Sample", "game_path": str(sample_game), "game_exe": "game.exe"})
+    assert r.status_code == 201
+    slug = r.json()["id"]
+    assert client.patch(f"/api/projects/{slug}", json={"parser_config": SAMPLE_CONFIG.to_dict()}).status_code == 200
+    assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
+    return slug
