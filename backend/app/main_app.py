@@ -1,0 +1,35 @@
+import threading
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+
+from app.api import session
+from app.core.config import Settings
+from app.core.security import host_origin_middleware
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
+def create_app(settings: Settings) -> FastAPI:
+    app = FastAPI(title="Game Translator")
+    app.state.settings = settings
+    app.state.sessions = set()
+    app.state.settings_lock = threading.Lock()
+    app.middleware("http")(host_origin_middleware)
+    app.include_router(session.router)
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str) -> FileResponse:  # registered last: only unmatched GETs land here
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404)
+        root = FRONTEND_DIST.resolve()
+        target = (root / path).resolve()
+        if target.is_file() and target.is_relative_to(root):
+            return FileResponse(target)
+        index = root / "index.html"
+        if not index.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(index)
+
+    return app
