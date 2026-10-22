@@ -1,0 +1,235 @@
+"""Lines routes: the All lines window, the Needs you queue and detail, human edit and approve.
+The session requirement is added where main_app includes the router."""
+
+import re
+from collections import defaultdict
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import Session
+
+from app.api.projects import _project, project_ctx
+from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
+from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
+from app.engines.kirikiri.tags import Masked, mask, mask_translation, unmask
+from app.importer import ORPHANED
+from app.projects import ProjectContext, parser_config
+from app.qc.rules import EMPTY_TRANSLATION, apply_qc
+from app.queries import latest_pipeline_job, needs_you_filter
+from app.wrap import wrap_lines
+
+router = APIRouter(prefix="/api/projects/{slug}")
+
+MAX_LIMIT = 500
+ORPHANED_MESSAGE = "Its source line disappeared on re-import."
+_TAG_ISSUE = re.compile(r"(Missing|Extra) tag \[([^\s\]]+)")
+_PREFIX_LABELS = ("Unknown placeholder", "Malformed tag", "Re-import needed")
+_TAG = re.compile(r"(\[\[)|\[[^\]\r\n]*\]")  # app.wrap's atoms; an escaped `[[` is kept
+
+
+class LineEdit(BaseModel):
+    translation: str
+
+
+def _masked(line: Line, config: ParserConfig) -> Masked | None:
+    try:
+        return mask(line.source_raw, config)
+    except ParseError:  # parser_config changed since the import; QC reports "Re-import needed"
+        return None
+
+
+def _views(line: Line, config: ParserConfig) -> tuple[str, str | None]:
+    """Masked source and translation views; the raw text when the source no longer parses."""
+    masked = _masked(line, config)
+    if masked is None:
+        return line.source_raw, line.translation
+    translation = None if line.translation is None else mask_translation(line.translation, masked)
+    return masked.view, translation
+
+
+def _preview(translation: str | None, project: Project) -> dict:
+    text = _TAG.sub(r"\1", translation or "")
+    lines = [line.replace("[[", "[") for line in wrap_lines(text, project.chars_per_line)]
+    cpl, lpb = project.chars_per_line, project.lines_per_box
+    return {"lines": lines, "fits": len(lines) <= lpb, "chars_per_line": cpl, "lines_per_box": lpb}
+
+
+def _qc_label(issue: dict) -> str:
+    if issue["rule"] == EMPTY_TRANSLATION:
+        return "Empty translation"
+    if m := _TAG_ISSUE.match(issue["message"]):
+        return f"{m[1]} {m[2]} tag"
+    return next((p for p in _PREFIX_LABELS if issue["message"].startswith(p)), issue["message"])
+
+
+def _failures(db: Session) -> dict[int, list[str]]:
+    """Errors of the latest pipeline run, per line id."""
+    job = latest_pipeline_job(db)
+    out: dict[int, list[str]] = defaultdict(list)
+    for entry in job.log if job else []:
+        for line_id in entry["line_ids"]:
+            out[line_id].append(entry["error"])
+    return out
+
+
+def _reasons(line: Line, failures: dict[int, list[str]]) -> list[dict]:
+    reasons = [{"kind": "qc", "label": _qc_label(i), "message": i["message"]} for i in line.qc_issues]
+    reasons += [{"kind": "flag", "label": "Flag", "message": f["note"]} for f in line.flags]
+    for error in failures.get(line.id, []):
+        label = "Runner error" if error.startswith("Runner error:") else "Invalid reply"
+        reasons.append({"kind": "failed", "label": label, "message": error})
+    if line.status == ORPHANED:
+        reasons.append({"kind": "orphaned", "label": "Orphaned", "message": ORPHANED_MESSAGE})
+    return reasons
+
+
+def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bool = False) -> list[dict]:
+    config = parser_config(project)
+    file_ids = {line.file_id for line in lines}
+    paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(file_ids)))
+    line_ids = [line.id for line in lines]
+    responses = db.query(AiResponse.line_id, AiResponse.note).filter(AiResponse.line_id.in_(line_ids))
+    notes = dict(responses.order_by(AiResponse.id))  # dict() keeps the last, so the latest response's note
+    failures = _failures(db) if with_reasons else {}
+    out = []
+    for line in lines:
+        source, translation = _views(line, config)
+        out.append({
+            "id": line.id,
+            "file_id": line.file_id,
+            "file_path": paths[line.file_id],
+            "ordinal": line.ordinal,
+            "line_type": line.line_type,
+            "speaker_raw": line.speaker_raw,
+            "source": source,
+            "translation": translation,
+            "status": line.status,
+            "qc_status": line.qc_status,
+            "qc_issues": line.qc_issues,
+            "flags": line.flags,
+            "note": notes.get(line.id),
+            "reasons": [r["label"] for r in _reasons(line, failures)] if with_reasons else [],
+            "preview": _preview(line.translation, project),
+        })
+    return out
+
+
+def _line(db: Session, line_id: int) -> Line:
+    if (line := db.get(Line, line_id)) is None:
+        raise HTTPException(status_code=404, detail="line not found")
+    return line
+
+
+def _editable(db: Session, line_id: int) -> Line:
+    line = _line(db, line_id)
+    if line.status == ORPHANED:  # it would come back to life at its parked ordinal
+        raise HTTPException(status_code=409, detail="orphaned lines cannot be edited")
+    return line
+
+
+@router.get("/files")
+def files(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
+    with ctx.Session() as db:
+        live = and_(Line.file_id == ScriptFile.id, Line.status != ORPHANED)
+        rows = (
+            db.query(ScriptFile.id, ScriptFile.relative_path, func.count(Line.id))
+            .outerjoin(Line, live)
+            .group_by(ScriptFile.id)
+            .order_by(ScriptFile.relative_path)
+        )
+        return [{"id": i, "relative_path": path, "lines": n} for i, path, n in rows]
+
+
+@router.get("/lines")
+def window(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1),
+    file_id: int | None = None,
+    speaker: str | None = None,
+    status: str | None = None,
+    qc: str | None = None,
+    q: str | None = None,
+    needs_you: bool = False,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        query = db.query(Line).join(ScriptFile, Line.file_id == ScriptFile.id)
+        if needs_you:
+            query = query.filter(needs_you_filter(db))
+        elif status != ORPHANED:  # orphans are part of Needs you
+            query = query.filter(Line.status != ORPHANED)
+        if file_id is not None:
+            query = query.filter(Line.file_id == file_id)
+        if speaker:
+            query = query.filter(Line.speaker_raw == speaker)
+        if status:
+            query = query.filter(Line.status == status)
+        if qc:
+            query = query.filter(Line.qc_status == qc)
+        if q:
+            query = query.filter(
+                or_(Line.source_raw.icontains(q, autoescape=True), Line.translation.icontains(q, autoescape=True))
+            )
+        page = query.order_by(ScriptFile.relative_path, Line.ordinal).offset(offset).limit(min(limit, MAX_LIMIT))
+        return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
+
+
+@router.get("/lines/{line_id}/detail")
+def detail(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        config = parser_config(project)
+        line = _line(db, line_id)
+        live = db.query(Line).filter(Line.file_id == line.file_id, Line.status != ORPHANED)
+        before = live.filter(Line.ordinal < line.ordinal).order_by(Line.ordinal.desc()).limit(2).all()[::-1]
+        after = live.filter(Line.ordinal > line.ordinal).order_by(Line.ordinal).limit(1).all()
+        responses = db.query(AiResponse).filter_by(line_id=line.id).order_by(AiResponse.id.desc())
+
+        def context(other: Line) -> dict:
+            source, translation = _views(other, config)
+            return {"id": other.id, "speaker_raw": other.speaker_raw, "source": source, "translation": translation}
+
+        return {
+            "line": line_outs(db, project, [line])[0],
+            "before": [context(other) for other in before],
+            "after": [context(other) for other in after],
+            "responses": [
+                {"stage": r.stage, "author": r.author, "action": r.action, "note": r.note, "created_at": r.created_at}
+                for r in responses
+            ],
+            "reasons": _reasons(line, _failures(db)),
+        }
+
+
+@router.patch("/lines/{line_id}")
+def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        config = parser_config(project)
+        line = _editable(db, line_id)
+        if (masked := _masked(line, config)) is None:
+            detail = "re-import needed: the source no longer parses with the parser settings"
+            raise HTTPException(status_code=409, detail=detail)
+        text = unmask(body.translation, masked)
+        line.translation = text or None  # an empty edit puts the line back to untranslated
+        line.status = "reviewed" if text else "untranslated"
+        line.flags = []
+        db.add(Revision(line_id=line.id, stage="human", author="human", text=text))
+        apply_qc(line, config)
+        db.commit()
+        return line_outs(db, project, [line])[0]
+
+
+@router.post("/lines/{line_id}/approve")
+def approve(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        line = _editable(db, line_id)
+        if line.translation is None:
+            raise HTTPException(status_code=409, detail="line has no translation")
+        line.status = "approved"
+        line.flags = []
+        db.commit()
+        return line_outs(db, project, [line])[0]

@@ -6,7 +6,7 @@ from keyring.errors import PasswordDeleteError
 
 from app.core.config import load_settings
 from app.main_app import create_app
-from app.projects import create_project
+from app.projects import create_project, open_project
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -62,6 +62,11 @@ def db(project_ctx):
     session = project_ctx.Session()
     yield session
     session.close()
+
+
+@pytest.fixture
+def db_for():  # `with db_for(slug) as db:` closes the session on exit
+    return lambda slug: open_project(load_settings(), slug).Session()
 
 
 @pytest.fixture
