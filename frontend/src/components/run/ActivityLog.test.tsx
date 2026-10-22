@@ -1,0 +1,47 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ev } from '../../test/factories'
+import { ActivityLog } from './ActivityLog'
+
+test('decisions view hides verbose events and shows notes', async () => {
+  const note = 'Invalid reply: no valid entry after one retry'
+  const events = [
+    ev({ id: 1, kind: 'chunk_sent', message: 'Chunk 1 of 1 sent: scenario/first.ks, lines 0 to 6, local (qwen)' }),
+    ev({ id: 2, kind: 'failed', decision: true, message: `Lines #3 failed: ${note}`, data: { note } }),
+  ]
+  const { rerender } = render(<ActivityLog events={events} view="decisions" onViewChange={() => {}} />)
+  expect(screen.queryByText(/Chunk 1 of 1 sent/)).toBeNull()
+  expect(screen.getByText(note)).toBeInTheDocument()
+  rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />)
+  expect(screen.getByText(/Chunk 1 of 1 sent/)).toBeInTheDocument()
+})
+
+test('stage chip filters rows', async () => {
+  const events = [ev({ id: 1, stage: 'draft', message: 'a' }), ev({ id: 2, stage: 'qc', message: 'b' })]
+  render(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'QC' }))
+  expect(screen.queryByText('a')).toBeNull()
+  expect(screen.getByText('b')).toBeInTheDocument()
+})
+
+test('empty decisions view points to Verbose', () => {
+  render(<ActivityLog events={[ev({ id: 1 })]} view="decisions" onViewChange={() => {}} />)
+  expect(screen.getByText('No decisions yet. Switch to Verbose to see every step.')).toBeInTheDocument()
+})
+
+test('follow live scrolls to the newest row until switched off', async () => {
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  const { rerender } = render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
+  expect(scroll).toHaveBeenLastCalledWith({ block: 'end' })
+  await userEvent.click(screen.getByRole('switch', { name: 'Follow live' }))
+  scroll.mockClear()
+  rerender(<ActivityLog events={[ev({ id: 1 }), ev({ id: 2 })]} view="verbose" onViewChange={() => {}} />)
+  expect(scroll).not.toHaveBeenCalled()
+  delete (Element.prototype as Partial<Element>).scrollIntoView
+})
+
+test('a running job ends the log with Waiting for reply', () => {
+  render(<ActivityLog events={[]} view="verbose" onViewChange={() => {}} running />)
+  expect(screen.getByText('Waiting for reply')).toBeInTheDocument()
+})

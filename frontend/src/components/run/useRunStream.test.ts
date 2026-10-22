@@ -1,0 +1,83 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import * as api from '../../services/api'
+import { ApiError } from '../../services/api'
+import { ev, job } from '../../test/factories'
+import type { EventOut, JobOut } from '../../types'
+import { useRunStream } from './useRunStream'
+
+interface Handlers {
+  after: number
+  onLog: (event: EventOut) => void
+  onJob: (job: JobOut) => void
+}
+
+test('useRunStream loads history then streams new events', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([ev({ id: 1 }), ev({ id: 2 })])
+  let handlers: Handlers | undefined
+  vi.spyOn(api, 'openJobStream').mockImplementation((_s, _id, after, h) => {
+    handlers = { after, ...h }
+    return () => {}
+  })
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(handlers?.after).toBe(2))
+  act(() => handlers!.onLog(ev({ id: 3 })))
+  act(() => handlers!.onJob(job({ id: 9, status: 'done' })))
+  expect(result.current.events.map((e) => e.id)).toEqual([1, 2, 3])
+  expect(result.current.job?.status).toBe('done')
+})
+
+test('useRunStream opens no stream for a finished job', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(
+    job({ id: 9, status: 'done', finished_at: '2026-10-22T00:01:00Z' }),
+  )
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([ev({ id: 1 })])
+  const open = vi.spyOn(api, 'openJobStream')
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(result.current.events).toHaveLength(1))
+  expect(open).not.toHaveBeenCalled()
+})
+
+test('useRunStream: no run yet, then start opens the new run and closes on unmount', async () => {
+  vi.spyOn(api, 'getLatestJob')
+    .mockRejectedValueOnce(new ApiError(404, { detail: 'no run yet' }))
+    .mockResolvedValueOnce(job({ id: 4, status: 'queued' }))
+  const log = vi.spyOn(api, 'getJobLog')
+  const run = vi.spyOn(api, 'runPipeline').mockResolvedValue({ id: 4 })
+  const close = vi.fn()
+  const open = vi.spyOn(api, 'openJobStream').mockReturnValue(close)
+  const { result, unmount } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  expect(result.current.job).toBeNull()
+  expect(log).not.toHaveBeenCalled()
+  await act(() => result.current.start())
+  expect(run).toHaveBeenCalledWith('s')
+  expect(result.current.job?.id).toBe(4)
+  expect(open).toHaveBeenCalledWith('s', 4, 0, expect.anything())
+  unmount()
+  expect(close).toHaveBeenCalled()
+})
+
+test('useRunStream: a pause reply never undoes a finished job from the stream', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([])
+  let handlers: Handlers | undefined
+  vi.spyOn(api, 'openJobStream').mockImplementation((_s, _id, after, h) => {
+    handlers = { after, ...h }
+    return () => {}
+  })
+  let reply: (job: JobOut) => void = () => {}
+  vi.spyOn(api, 'stopJob').mockReturnValue(new Promise((resolve) => (reply = resolve)))
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(handlers).toBeDefined())
+  let stopped: Promise<void> = Promise.resolve()
+  act(() => {
+    stopped = result.current.stop()
+  })
+  act(() => handlers!.onJob(job({ id: 9, status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' })))
+  await act(async () => {
+    reply(job({ id: 9, status: 'cancelled', finished_at: null }))
+    await stopped
+  })
+  expect(result.current.job?.finished_at).toBe('2026-10-22T00:01:00Z')
+})

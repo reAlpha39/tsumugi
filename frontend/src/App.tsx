@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router'
 import { ProjectShell } from './components/layout/ProjectShell'
 import { IsHostContext } from './context'
 import { ProjectsPage } from './pages/ProjectsPage'
+import { RunPage } from './pages/RunPage'
 import { bootstrapSession, type Session } from './services/session'
 
 /** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/p/:slug" element={<ProjectShell />}>
           <Route index element={<Navigate to="run" replace />} />
+          <Route path="run" element={<WithSlug page={RunPage} />} />
         </Route>
       </Routes>
     </IsHostContext.Provider>

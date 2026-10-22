@@ -36,6 +36,7 @@ export function job(overrides: Partial<JobOut> = {}): JobOut {
     chunks_done: 0,
     chunks_total: 1,
     created_at: '2026-10-22T00:00:00Z',
+    started_at: null,
     finished_at: null,
     log: [],
     summary: {},

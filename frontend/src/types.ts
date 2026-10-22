@@ -180,7 +180,7 @@ export interface JobOut {
   chunks_done: number
   chunks_total: number
   created_at: string
-  started_at?: string | null
+  started_at: string | null
   finished_at: string | null
   log: JobLogEntry[]
   summary: Record<string, unknown>

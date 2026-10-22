@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ApiError,
+  getJobLog,
+  getLatestJob,
+  openJobStream,
+  pauseJob,
+  resumeJob,
+  runPipeline,
+  stopJob,
+} from '../../services/api'
+import type { EventOut, JobOut } from '../../types'
+
+const LOG_PAGE = 200 // the log route's default limit: a full page means there may be more
+
+async function fullLog(slug: string, id: number): Promise<EventOut[]> {
+  let events: EventOut[] = []
+  for (;;) {
+    const page = await getJobLog(slug, id, { after: events.at(-1)?.id ?? 0 })
+    events = [...events, ...page]
+    if (page.length < LOG_PAGE) return events
+  }
+}
+
+export interface RunStream {
+  job: JobOut | null
+  events: EventOut[]
+  loaded: boolean
+  failed: boolean
+  start: () => Promise<void>
+  pause: () => Promise<void>
+  resume: () => Promise<void>
+  stop: () => Promise<void>
+}
+
+/** The latest pipeline run: its history, then live updates until the worker sets finished_at. */
+export function useRunStream(slug: string): RunStream {
+  const [job, setJob] = useState<JobOut | null>(null)
+  const [events, setEvents] = useState<EventOut[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const close = useRef<() => void>(() => {})
+
+  const follow = useCallback(
+    (id: number, after: number) => {
+      close.current()
+      close.current = openJobStream(slug, id, after, {
+        onLog: (event) => setEvents((previous) => [...previous, event]),
+        onJob: setJob,
+      })
+    },
+    [slug],
+  )
+
+  useEffect(() => {
+    let current = true
+    const load = async () => {
+      let latest: JobOut
+      try {
+        latest = await getLatestJob(slug)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return // no run yet
+        throw err
+      }
+      const history = await fullLog(slug, latest.id)
+      if (!current) return
+      setJob(latest)
+      setEvents(history)
+      if (latest.finished_at === null) follow(latest.id, history.at(-1)?.id ?? 0)
+    }
+    load().then(
+      () => current && setLoaded(true),
+      () => current && setFailed(true),
+    )
+    return () => {
+      current = false
+      close.current()
+    }
+  }, [slug, follow])
+
+  const start = useCallback(async () => {
+    const { id } = await runPipeline(slug)
+    setEvents([])
+    follow(id, 0)
+    // Shows the new run at once instead of after its first stream update; if this read fails, that update still comes.
+    const latest = await getLatestJob(slug).catch(() => null)
+    if (latest?.id === id) setJob((previous) => (previous?.id === id ? previous : latest))
+  }, [slug, follow])
+
+  const control = useCallback(
+    async (action: typeof pauseJob) => {
+      if (!job) return
+      const updated = await action(slug, job.id)
+      // The stream may already have delivered the finished job; an older reply must not undo it.
+      setJob((previous) => (previous?.finished_at ? previous : updated))
+    },
+    [slug, job],
+  )
+
+  return {
+    job,
+    events,
+    loaded,
+    failed,
+    start,
+    pause: () => control(pauseJob),
+    resume: () => control(resumeJob),
+    stop: () => control(stopJob),
+  }
+}

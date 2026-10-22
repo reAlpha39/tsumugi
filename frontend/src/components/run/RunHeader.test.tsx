@@ -1,0 +1,56 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ApiError } from '../../services/api'
+import { job } from '../../test/factories'
+import { RunHeader } from './RunHeader'
+
+test('header buttons follow job state', async () => {
+  const handlers = { onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
+  const { rerender } = render(<RunHeader job={null} {...handlers} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(handlers.onStart).toHaveBeenCalled()
+  rerender(<RunHeader job={job({ status: 'running' })} {...handlers} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
+  expect(handlers.onPause).toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+  rerender(<RunHeader job={job({ status: 'paused' })} {...handlers} />)
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Run pipeline' })).toBeNull()
+  rerender(<RunHeader job={job({ status: 'cancelled', finished_at: null })} {...handlers} />)
+  expect(screen.getByText('Stopping after the current chunk')).toBeInTheDocument()
+  expect(screen.queryByRole('button')).toBeNull()
+  rerender(<RunHeader job={job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' })} {...handlers} />)
+  expect(screen.getByRole('button', { name: 'Run pipeline' })).toBeInTheDocument()
+})
+
+test('a 409 from Run pipeline explains what to do', async () => {
+  const onStart = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(409, { detail: 'no draft runner' }))
+    .mockRejectedValueOnce(new ApiError(409, { detail: 'a run is already active' }))
+  render(<RunHeader job={null} onStart={onStart} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(await screen.findByText('Choose a draft runner in Settings first.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(await screen.findByText('A run is already active.')).toBeInTheDocument()
+})
+
+test('a refused pause shows the backend detail', async () => {
+  const onPause = vi.fn().mockRejectedValue(new ApiError(409, { detail: 'cannot pause a job that is done' }))
+  render(
+    <RunHeader job={job({ status: 'running' })} onStart={vi.fn()} onPause={onPause} onResume={vi.fn()} onStop={vi.fn()} />,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
+  expect(await screen.findByText('cannot pause a job that is done')).toBeInTheDocument()
+})
+
+test('title shows elapsed time from start to finish', () => {
+  const finished = job({
+    status: 'done',
+    started_at: '2026-10-22T00:00:00Z',
+    finished_at: '2026-10-22T00:04:12Z',
+  })
+  render(<RunHeader job={finished} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  expect(screen.getByText('Finished')).toBeInTheDocument()
+  expect(screen.getByText(/^4 min 12 s, started \d\d:\d\d$/)).toBeInTheDocument()
+})
