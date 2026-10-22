@@ -56,7 +56,7 @@ Make a protected Kirikiri Z game like D.C.5 translatable end to end in the app: 
 ### 2.1 Tooling
 
 - **Bundle VNTextPatch v0.0.41** under `tools/VNTextPatch/` (the release zip's `VNTextPatch` folder, unmodified except the config below), next to the KirikiriTools binaries. Record the zip's SHA-256 (`37FC44F2C2FB73190B783DF44BB58B60CE44E70131942F262EE3BF17DFA12439`) and the MIT license in `tools/README.md`, the same way as KirikiriTools. It needs .NET Framework 4.8, which Windows 10/11 has.
-- **Turn off VNTextPatch's wrapping:** set `MonospaceCharactersPerLine` to `100000` in `VNTextPatch.exe.config`. Our `wrap.py` owns wrapping.
+- **Turn off VNTextPatch's wrapping:** `.scn` messages go through its proportional wrapper, so set `ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000` in `VNTextPatch.exe.config` (`MonospaceCharactersPerLine` doesn't affect `.scn`). Our `wrap.py` owns wrapping. With this config an unchanged extract-and-insert round trip returns identical text (checked on D.C.5).
 - **Call it through `run_tool`** with argument lists, like Xp3Pack: `extractlocal <scn folder> <json folder>` and `insertlocal <scn folder> <json folder> <out folder>`. A missing tool is a 424, as for the descrambler.
 - **Off Windows, tests use a fake** VNTextPatch that honours the same folder and JSON contract. Real-tool checks run only on Windows and are skipped elsewhere.
 
@@ -91,14 +91,19 @@ Lives in Settings next to Re-import, only on the host (it launches the game, lik
   - `source_hash` = SHA-1 over the speaker and message together, so a speaker change counts as a change, as with `.ks` regions,
   - `relative_path` = the `.scn` path, `source_sha256` = the hash of the `.scn` bytes.
 - Re-import matching, orphans and progress work unchanged.
-- **Tags:** `.scn` messages use VNTextPatch's markup, not KAG tags. Ruby (seen as `[とう]滔`) is shown to the translator as `滔《とう》` and dropped on export. `\r\n` inside a message is a reflow break, removed before translation. Neither may become a `[[Tn]]` placeholder.
+- **Tags:** `.scn` messages use the PSB control codes VNTextPatch passes through (its `KirikiriScnScript.ControlCodeRegex`), not KAG tags:
+  - ruby: `[reading]` before the base character (seen as `[とう]滔`). Shown to the translator as `滔《とう》` and dropped on export.
+  - `\r\n` (a `\n` in the PSB): a reflow break, removed before translation.
+  - keep, as `[[Tn]]` placeholders: escapes `\x`, `%f…;`, `%b.` `%i.` `%s.` `%e.`, `%<n>;`, `%B`, `%S`, `#…;`, `%r`, `%C`, `%R`, `%L`, `%p…;`, `%d…;`, `%w…;`, `%D…;`, `$…;`, `&…;`.
+  - Ruby and breaks must never become placeholders.
+- **Choices:** VNTextPatch lists a scene's choices (`selects`) after its texts as nameless messages, so the JSON can't tell them from narration. They import as `narration`.
 
 ### 2.4 `.scn` export
 
 - For each `.scn` file with at least one exported translation, write a JSON with every entry: the translation (wrapped) for translated lines, the original `message` for the rest, and the same order and count as the import. Speakers export the way `.ks` export does today: the original `name` unchanged until M2 adds `Character.name_en`, then the English name. Then run `insertlocal` from `source/` into `build/scripts/`.
 - `.scn` files with no translations are not exported (the originals stay in the game's archives).
 - Hash check before export: the entry count and each untranslated entry must still match the source. Otherwise stop with `StaleExport`, as for `.ks`.
-- **Known VNTextPatch quirks, accepted:** straight quotes become curly quotes; an untranslated Japanese line that already contains `\r\n` gets one extra break. Both are cosmetic and only the second affects partly translated files.
+- **Known VNTextPatch quirk, accepted:** straight quotes in messages become curly quotes. Cosmetic.
 
 ### 2.5 Install for games that need the DLL
 
@@ -146,8 +151,6 @@ Verify these on D.C.5 (the owner's machine is reachable over SSH; the game itsel
 
 - Whether `unencrypted.xp3` loads in D.C.5 (2.5), and the loose-file fallback if not.
 - Whether the engine wraps `.scn` text on its own. If it does, skip `wrap.py` for `.scn`; if not, wrap at `chars_per_line` and join with `\r\n`.
-- VNTextPatch's exact in-message markup for `.scn` (ruby, breaks, anything else), from its source or by extracting more dumped scenes, and how each maps to the tag classes.
-- How `.scn` choices appear in VNTextPatch's JSON, and whether they need `line_type = choice`.
 - The fake VNTextPatch for tests, and the shape of the new DB fields (dump state, files seen at Start).
 - Layout of the Dump block in Settings.
 - The `agy` command line, the wording of the agent's instruction file, and how its output is split into log events.
@@ -187,4 +190,5 @@ Verify these on D.C.5 (the owner's machine is reachable over SSH; the game itsel
 - In a game with `.scn` files, `.ks` files are system scripts and are skipped.
 - `.scn` files without translations are left out of the patch.
 - `unencrypted.xp3` as the install name for DLL games, pending the in-game check, with loose files as the fallback.
-- VNTextPatch's curly quotes and extra break accepted as cosmetic.
+- VNTextPatch's curly quotes accepted as cosmetic.
+- `.scn` choices import as `narration`, since VNTextPatch's JSON doesn't mark them.
