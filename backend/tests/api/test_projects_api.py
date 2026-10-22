@@ -169,6 +169,13 @@ def test_import_refused_while_a_job_is_active(client, project_slug, sample_game,
         assert db.query(Line).count() == 7
 
 
+def test_run_import_ignores_the_calling_job(project_slug, ctx_for):  # an extract job imports what it extracted
+    _active_job(project_slug, "running")
+    with session_for(project_slug) as db:
+        job_id = db.query(Job.id).scalar()
+    assert projects_api.run_import(ctx_for(project_slug), load_settings(), None, except_job_id=job_id)["kept"] == 7
+
+
 def test_import_refused_when_a_job_starts_during_staging(client, project_slug, sample_game, monkeypatch):
     _add_new_line_to_game(sample_game)
     real_import_scripts = KirikiriAdapter.import_scripts

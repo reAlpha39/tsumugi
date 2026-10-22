@@ -262,9 +262,7 @@ class KirikiriAdapter(EngineAdapter):
         self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
     ) -> InstallResult:
         game_dll = game_path / DLL
-        bundled_dll = tool_path(self.settings, DLL) if needs_dll else None
-        if bundled_dll is not None and _sha256(game_dll) not in (None, _sha256(bundled_dll)):
-            raise InstallConflict(f"the game folder already has a {DLL} that is not ours")
+        new_dll = dll_to_place(self.settings, game_path) if needs_dll else None
         if needs_dll:
             _refuse_loose_scripts(game_path / OVERRIDE_DIR)
         if installed_name and _is_ours(game_path / installed_name, installed_sha):
@@ -277,17 +275,16 @@ class KirikiriAdapter(EngineAdapter):
             candidates = ("patch.xp3" if i == 1 else f"patch{i}.xp3" for i in itertools.count(1))
             name = next(c for c in candidates if not (game_path / c).exists())
         target = game_path / name
-        new_dll = bundled_dll is not None and not game_dll.exists()  # an identical DLL already there is not ours
         try:
             shutil.copyfile(patch, target)
             if new_dll:
-                shutil.copyfile(bundled_dll, game_dll)
+                shutil.copyfile(new_dll, game_dll)
         except BaseException:  # no partial copy stays in the game folder
             target.unlink(missing_ok=True)
             if new_dll:
                 game_dll.unlink(missing_ok=True)
             raise
-        return InstallResult(name, _sha256(target), new_dll)
+        return InstallResult(name, _sha256(target), new_dll is not None)
 
     def uninstall_patch(
         self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
@@ -308,6 +305,15 @@ def _sha256(path: Path) -> str | None:
 
 def _is_ours(path: Path, sha256: str | None) -> bool:
     return sha256 is not None and _sha256(path) == sha256
+
+
+def dll_to_place(settings: Settings, game_path: Path) -> Path | None:
+    """The bundled DLL to copy into the game folder, or None when an identical one is already there: that one is not
+    ours, so the caller leaves its ownership flag as it was. A different DLL there is a conflict."""
+    bundled, game_dll = tool_path(settings, DLL), game_path / DLL
+    if _sha256(game_dll) not in (None, _sha256(bundled)):
+        raise InstallConflict(f"the game folder already has a {DLL} that is not ours")
+    return None if game_dll.exists() else bundled
 
 
 def _refuse_loose_scripts(folder: Path) -> None:

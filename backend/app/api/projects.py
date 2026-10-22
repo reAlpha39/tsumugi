@@ -2,6 +2,8 @@
 
 import shutil
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
@@ -40,7 +42,7 @@ ENCRYPTED_MESSAGE = (
 )
 _HIDDEN_COLUMNS = {"installed_patch_sha256", "dump_state"}
 
-# One lock per project, held by import, run start, patch build, install and uninstall.
+# One lock per project, held by import, run start, patch build, install, uninstall and dump start and finish.
 # ponytail: in-process locks, enough for the single-worker server.
 BUSY = "the project is busy with an import, a run start or a patch build or install; try again shortly"
 _import_locks: dict[Path, threading.Lock] = {}
@@ -180,24 +182,38 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
 
 @router.post("/{slug}/import")
 def import_scripts(body: ImportIn, request: Request, ctx: ProjectContext = Depends(project_ctx)):
-    lock = _import_lock(ctx.dir)
-    if not lock.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail=BUSY)
     try:
-        return _import(ctx, request.app.state.settings, body.encrypted)
-    except NeedsEncryptionAnswer:
-        return JSONResponse({"detail": "needs_encryption_answer"}, status_code=409)
-    except EncryptedArchive:
-        return JSONResponse({"detail": "encrypted", "message": ENCRYPTED_MESSAGE}, status_code=409)
-    except ImportFailed as e:  # line_no 0 means no line: a duplicate script name, no scripts, a failed VNTextPatch run
-        error = {"detail": "parse_error", "file": e.relative_path, "line": e.line_no or None, "reason": e.reason}
-        return JSONResponse(error, status_code=422)
-    except ToolMissing as e:
-        raise HTTPException(status_code=424, detail=str(e)) from None
-    except OSError as e:  # unreadable game files, a full disk, a tool that cannot run on this OS
-        raise HTTPException(status_code=422, detail=f"import could not read or write files: {e}") from None
-    finally:
-        lock.release()
+        return run_import(ctx, request.app.state.settings, body.encrypted)
+    except Exception as e:
+        if (error := import_error_body(e)) is None:
+            raise
+        return JSONResponse(error[1], status_code=error[0])
+
+
+def run_import(
+    ctx: ProjectContext, settings: Settings, encrypted: bool | None, *, except_job_id: int | None = None
+) -> dict:
+    """The import under the project lock (409 BUSY while it is held). `except_job_id` is a job that runs the import
+    itself, so it does not count as one the import must wait for."""
+    with _project_lock(ctx):
+        return _import(ctx, settings, encrypted, except_job_id)
+
+
+def import_error_body(e: Exception) -> tuple[int, dict] | None:
+    """The status and body the import route answers an import's own failure with; None for any other exception."""
+    match e:
+        case NeedsEncryptionAnswer():
+            return 409, {"detail": "needs_encryption_answer"}
+        case EncryptedArchive():
+            return 409, {"detail": "encrypted", "message": ENCRYPTED_MESSAGE}
+        case ImportFailed():  # line_no 0 means no line: a duplicate script name, no scripts, a failed VNTextPatch run
+            line = e.line_no or None
+            return 422, {"detail": "parse_error", "file": e.relative_path, "line": line, "reason": e.reason}
+        case ToolMissing():
+            return 424, {"detail": str(e)}
+        case OSError():  # unreadable game files, a full disk, a tool that cannot run on this OS
+            return 422, {"detail": f"import could not read or write files: {e}"}
+    return None
 
 
 def _import_lock(folder: Path) -> threading.Lock:
@@ -205,12 +221,25 @@ def _import_lock(folder: Path) -> threading.Lock:
         return _import_locks.setdefault(folder, threading.Lock())
 
 
-def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None) -> dict:
+@contextmanager
+def _project_lock(ctx: ProjectContext) -> Iterator[None]:
+    """Only one of import, run start, build, install, uninstall or a dump step at a time: two installs would both
+    pick a free name and leave one copy of our patch untracked, and a build must not read source/ mid-import."""
+    lock = _import_lock(ctx.dir)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail=BUSY)
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, except_job_id: int | None) -> dict:
     """Spec 4.2 step 4: the adapter stages into source.new/; the DB changes commit in one transaction;
     only then does source.new/ replace source/. Any failure before that leaves the DB and source/ as they were."""
     with ctx.Session() as db:
         project = _project(db, ctx)
-        _refuse_if_job_active(db)
+        _refuse_if_job_active(db, except_job_id)
         game_path = Path(project.game_path)
         extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
@@ -220,7 +249,7 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None) -> 
         excluded = frozenset([name]) if ours else frozenset()
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted)
         try:
-            _refuse_if_job_active(db)  # a job may have been queued while the scripts were staged
+            _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
             summary = _apply(db, project, result)
             db.commit()
         except BaseException:
@@ -231,9 +260,10 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None) -> 
     return {**asdict(summary), "needs_unencrypted_dll": result.needs_unencrypted_dll}
 
 
-def _refuse_if_job_active(db: Session) -> None:
-    """A running job could write translations into lines this import moves or orphans."""
-    if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None:
+    """A running job could write translations into lines this import moves or orphans.
+    With no except_job_id, `Job.id != None` is IS NOT NULL, so every job counts."""
+    if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES), Job.id != except_job_id).first():
         raise HTTPException(
             status_code=409, detail="a job is queued, running or paused; stop it or let it finish before importing"
         )

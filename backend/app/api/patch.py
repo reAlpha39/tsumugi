@@ -1,15 +1,14 @@
 """Patch routes: readiness, build, install, uninstall and launch.
 The session requirement is added where main_app includes the router."""
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app import patching
-from app.api.projects import BUSY, _import_lock, project_ctx
+from app.api.projects import _project_lock, project_ctx
 from app.core.config import Settings
 from app.core.security import require_host
 from app.core.tools import ToolMissing
@@ -17,19 +16,6 @@ from app.engines.base import InstallConflict, StaleExport
 from app.projects import ProjectContext
 
 router = APIRouter(prefix="/api/projects/{slug}")
-
-
-@contextmanager
-def _project_lock(ctx: ProjectContext) -> Iterator[None]:
-    """Only one of import, run start, build, install or uninstall at a time: two installs would both pick
-    a free name and leave one copy of our patch untracked, and a build must not read source/ mid-import."""
-    lock = _import_lock(ctx.dir)
-    if not lock.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail=BUSY)
-    try:
-        yield
-    finally:
-        lock.release()
 
 
 @router.get("/patch/readiness")
