@@ -75,6 +75,12 @@ def from_kag(text: str) -> str:
     return _KAG.sub(lambda m: unquote(m[1]) if m[1] is not None else _RESTORED.get(m[0], ""), text)
 
 
+def to_psb(message: str) -> str:
+    """A message as `insertlocal` must get it: it writes the text raw, and the PSB's own break is the two characters
+    backslash and `n` (as in the game's scenes). `extractlocal` shows that as CR LF, which the game draws as a box."""
+    return message.replace("\r\n", "\\n")
+
+
 def entry_hash(name: str | None, message: str) -> str:
     return hashlib.sha1(json.dumps([name, message], ensure_ascii=False).encode("utf-8")).hexdigest()
 

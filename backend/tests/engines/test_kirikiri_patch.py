@@ -1,13 +1,17 @@
 import json
+import os
+import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-from app.core.config import load_settings
+from app.core.config import Settings, load_settings
 from app.engines.base import ExportMessage, InstallConflict, StaleExport, promote_source
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
-from app.engines.kirikiri.scn import entry_hash
+from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash, extract
 from tests.fakes import FAKE_SCN_MAGIC, fake_scn
 from tests.fixtures import SAMPLE_CONFIG, ks_bytes
 
@@ -79,8 +83,18 @@ def test_export_scn_replaces_only_translated_messages(tmp_path, scn_workdir):
     msg = ExportMessage(1, entry_hash("少女", "「え？」"), None, "“Huh?”[r]Who")
     assert export_scn(scn_workdir, out, {"a.ks.scn": [msg]}) == [out / "a.ks.scn"]
     assert scn_entries(out / "a.ks.scn") == [
-        {"message": "　花[はな]が\r\n舞う"}, {"name": "少女", "message": "“Huh?”\r\nWho"}
+        {"message": "　花[はな]が\\n舞う"}, {"name": "少女", "message": "“Huh?”\\nWho"}
     ]
+
+
+def test_export_scn_writes_the_psb_escape_for_an_untranslated_break_and_keeps_the_sidecar(tmp_path, scn_workdir):
+    sidecar = scn_workdir / "source/a.ks.scn.json"
+    before = sidecar.read_bytes()  # VNTextPatch's raw extract: its CR LF is what the import hash covers
+    msg = ExportMessage(1, entry_hash("少女", "「え？」"), None, "Hi")  # entry 0, with its break, is left alone
+    out = tmp_path / "patch"
+    export_scn(scn_workdir, out, {"a.ks.scn": [msg]})
+    assert scn_entries(out / "a.ks.scn")[0] == {"message": "　花[はな]が\\n舞う"}
+    assert sidecar.read_bytes() == before and json.loads(before)[0] == SCN_ENTRIES[0]  # still CR LF
 
 
 def test_export_scn_writes_only_the_scripts_with_translations_flat(tmp_path, scn_workdir):
@@ -116,6 +130,34 @@ def test_export_scn_without_vntextpatch_output_is_a_runtime_error(tmp_path, scn_
     msg = ExportMessage(0, entry_hash(None, SCN_ENTRIES[0]["message"]), None, "x")
     with pytest.raises(RuntimeError, match=r"VNTextPatch wrote no a\.ks\.scn"):  # a patch without the translation
         export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [msg]})
+
+
+GT_REAL_SCN = os.environ.get("GT_REAL_SCN")  # a dumped scene on the owner's machine; never copied into the repo
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" or not GT_REAL_SCN or not (Settings().tool_dir / VNTEXTPATCH).is_file(),
+    reason="needs Windows, tools/VNTextPatch/VNTextPatch.exe and GT_REAL_SCN pointing at a dumped .scn",
+)
+def test_real_vntextpatch_writes_the_break_as_the_psbs_backslash_n(tmp_path):
+    """The game draws a CR LF as an empty box: the break in the written .scn must be bytes 5C 6E, not 0D 0A."""
+    name, scn_dir, json_dir = Path(GT_REAL_SCN).name, tmp_path / "scn", tmp_path / "json"
+    source = tmp_path / "w/source"
+    scn_dir.mkdir()
+    source.mkdir(parents=True)
+    shutil.copyfile(GT_REAL_SCN, scn_dir / name)
+    extract(load_settings(), scn_dir, json_dir)
+    shutil.copyfile(scn_dir / name, source / name)
+    shutil.copyfile(json_dir / f"{Path(name).stem}.json", source / f"{name}.json")
+    entries = json.loads((source / f"{name}.json").read_bytes().decode("utf-8-sig"))
+    i = next((i for i, e in enumerate(entries) if "\r\n" in e["message"]), None)
+    if i is None:
+        pytest.skip("this scene has no line break")
+    msg = ExportMessage(i, entry_hash(entries[i].get("name"), entries[i]["message"]), None, "ZZQone[r]ZZQtwo")
+    out = tmp_path / "patch"
+    export_scn(tmp_path / "w", out, {name: [msg]})
+    written = (out / name).read_bytes()
+    assert b"ZZQone\\nZZQtwo" in written and b"ZZQone\r\nZZQtwo" not in written
 
 
 def test_install_never_overwrites_official_patch(tmp_path, fake_tools):

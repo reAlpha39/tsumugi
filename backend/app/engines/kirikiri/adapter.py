@@ -378,8 +378,9 @@ def _scn_messages(raw: bytes) -> list[ExtractedMessage]:
 
 
 def _scn_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
-    """The sidecar's entries with the exported messages replaced; the speakers stay as they were (M2). An ordinal
-    outside the entries or a hash that no longer matches means the source changed since the import."""
+    """The sidecar's entries with the exported messages replaced; the speakers stay as they were (M2). Every message
+    leaves in the PSB's break form, translated or not. An ordinal outside the entries or a hash that no longer
+    matches means the source changed since the import."""
     entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
     replaced = {}
     for m in msgs:
@@ -387,7 +388,8 @@ def _scn_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dic
         if entry is None or scn.entry_hash(entry.get("name"), entry["message"]) != m.source_hash:
             raise StaleExport(rel)
         replaced[m.ordinal] = {**entry, "message": scn.from_kag(m.body)}
-    return [replaced.get(i, entry) for i, entry in enumerate(entries)]
+    final = [replaced.get(i, entry) for i, entry in enumerate(entries)]
+    return [{**entry, "message": scn.to_psb(entry["message"])} for entry in final]
 
 
 def _folder_scripts(folder: Path) -> list[tuple[str, bytes]]:

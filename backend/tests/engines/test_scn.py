@@ -4,7 +4,7 @@ import pytest
 
 from app.core.config import load_settings
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash, extract, from_kag, insert, to_kag
+from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash, extract, from_kag, insert, to_kag, to_psb
 from app.engines.kirikiri.tags import mask, unmask
 from tests.fakes import fake_scn, fake_vntextpatch
 
@@ -42,6 +42,15 @@ def test_from_kag_round_trip(s):
 
 def test_from_kag_drops_ruby_and_restores_breaks():
     assert from_kag('A[ruby text="とう"]B[r]C') == "AB\r\nC"
+
+
+def test_to_psb_writes_a_break_as_the_psbs_own_backslash_n():
+    assert to_psb("a\r\nb\r\nc") == "a\\nb\\nc"
+
+
+@pytest.mark.parametrize("s", ["ab", "", "a\nb", "a\rb", "a\\nb"])  # a lone one, or an escape already there, stays
+def test_to_psb_leaves_everything_but_cr_lf_alone(s):
+    assert to_psb(s) == s
 
 
 @pytest.mark.parametrize("s", ["*注", ";x", "@y", "\t字", "\t*z", "a[b", "「%f明朝;」"])

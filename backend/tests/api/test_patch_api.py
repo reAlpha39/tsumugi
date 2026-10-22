@@ -153,7 +153,7 @@ def test_build_route_with_scn_project(client, tmp_path, db_for, monkeypatch, fak
     r = client.post(f"/api/projects/{slug}/patch/build")
     assert r.status_code == 200 and r.json()["readiness"]["translated"] == 1
     script = (Path(r.json()["patch"]).parent / "scripts/a.ks.scn").read_bytes()
-    assert json.loads(script.removeprefix(FAKE_SCN_MAGIC)) == [SCN_ENTRIES[0], {"name": "少女", "message": "Huh?\r\nWho"}]
+    assert json.loads(script.removeprefix(FAKE_SCN_MAGIC)) == [SCN_ENTRIES[0], {"name": "少女", "message": "Huh?\\nWho"}]
 
 
 def test_build_without_vntextpatch_output_is_424(client, tmp_path, db_for, monkeypatch, fake_tools, vntextpatch):
