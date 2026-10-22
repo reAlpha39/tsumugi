@@ -118,6 +118,22 @@ def test_discarding_an_orphans_translation_clears_it_from_needs_you(client, proj
     with db_for(project_slug) as db:
         assert [r.text for r in db.query(Revision).filter_by(line_id=first["id"])] == [""]
 
+def test_discarding_works_when_the_orphans_source_no_longer_parses(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]  # its source starts with @voice
+    with db_for(project_slug) as db:
+        line = db.get(Line, first["id"])
+        line.status, line.ordinal, line.translation = "orphaned", -line.id, "Old"
+        db.commit()
+    config = client.get(f"/api/projects/{project_slug}").json()["parser_config"]
+    client.patch(f"/api/projects/{project_slug}", json={"parser_config": {**config, "skip_blocks": [["voice", "endvoice"]]}})
+    url = f"/api/projects/{project_slug}/lines"
+    assert client.patch(f"{url}/{first['id']}", json={"translation": "x"}).status_code == 409
+    r = client.patch(f"{url}/{first['id']}", json={"translation": "\n[r] "})
+    assert r.status_code == 200 and (r.json()["status"], r.json()["translation"]) == ("orphaned", None)
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+    with db_for(project_slug) as db:
+        assert [r.text for r in db.query(Revision).filter_by(line_id=first["id"])] == [""]
+
 def test_editing_a_failed_line_clears_it_from_needs_you(client, project_slug, db_for):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]
     with db_for(project_slug) as db:

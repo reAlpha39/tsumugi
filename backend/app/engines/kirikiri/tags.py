@@ -64,13 +64,18 @@ def mask(raw: str, config: ParserConfig) -> Masked:
     return Masked("".join(parts), tuple(tags), tuple(config.tag_classes.get("reflow", ())))
 
 
+def clean(view: str, reflow: tuple[str, ...]) -> str:
+    """Decision 12: reflow tags and line breaks become one space, repeated spaces collapse, the ends are trimmed."""
+    names = "|".join(re.escape(n) for n in reflow)
+    text = _LINE_BREAKS.sub(" ", view)
+    if names:
+        text = re.sub(rf"\[(?:{names})\]", " ", text)
+    return _SPACES.sub(" ", text).strip()
+
+
 def unmask(view: str, masked: Masked) -> str:
     """Decision 12 cleanup, then known placeholders become tags and every other `[` is escaped."""
-    reflow = "|".join(re.escape(n) for n in masked.reflow)
-    text = _LINE_BREAKS.sub(" ", view)
-    if reflow:
-        text = re.sub(rf"\[(?:{reflow})\]", " ", text)
-    text = _SPACES.sub(" ", text).strip()
+    text = clean(view, masked.reflow)
 
     def restore(m: re.Match[str]) -> str:
         literal = m.group(0)

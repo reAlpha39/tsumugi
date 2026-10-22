@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.projects import _project, project_ctx
 from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
-from app.engines.kirikiri.tags import Masked, mask, mask_translation, unmask
+from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, apply_qc
@@ -202,16 +202,18 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
         project = _project(db, ctx)
         config = parser_config(project)
         line = _line(db, line_id)
-        if (masked := _masked(line, config)) is None:
-            detail = "re-import needed: the source no longer parses with the parser settings"
-            raise HTTPException(status_code=409, detail=detail)
-        text = unmask(body.translation, masked)
-        orphan = line.status == ORPHANED
-        if orphan and text:  # it would come back to life at its parked ordinal
-            raise HTTPException(status_code=409, detail="an orphaned line can only have its translation discarded")
-        line.translation = text or None  # empty: an orphan's is discarded, any other line goes back to untranslated
-        if not orphan:
+        if line.status == ORPHANED:  # only a discard, and no parse: orphans often predate the parser settings
+            if clean(body.translation, tuple(config.tag_classes.get("reflow", ()))):
+                # a translation would bring it back to life at its parked ordinal
+                raise HTTPException(status_code=409, detail="an orphaned line can only have its translation discarded")
+            text = ""
+        else:
+            if (masked := _masked(line, config)) is None:
+                detail = "re-import needed: the source no longer parses with the parser settings"
+                raise HTTPException(status_code=409, detail=detail)
+            text = unmask(body.translation, masked)
             line.status = "reviewed" if text else "untranslated"
+        line.translation = text or None
         line.flags = []
         db.add(Revision(line_id=line.id, stage="human", author="human", text=text))
         apply_qc(line, config)
