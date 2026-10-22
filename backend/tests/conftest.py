@@ -6,6 +6,7 @@ from keyring.errors import PasswordDeleteError
 
 from app.core.config import load_settings
 from app.main_app import create_app
+from app.projects import create_project
 
 BASE = "http://127.0.0.1:8765"
 
@@ -45,6 +46,20 @@ def _logged_in(app, client_addr):
     r = c.post("/api/session", json={"token": app.state.settings.access_token})
     assert r.status_code == 204
     return c
+
+
+@pytest.fixture
+def project_ctx(tmp_path):
+    game = tmp_path / "g"
+    game.mkdir()
+    return create_project(load_settings(), title="t", game_path=game, extracted_dir=None, game_exe=None)
+
+
+@pytest.fixture
+def db(project_ctx):
+    session = project_ctx.Session()
+    yield session
+    session.close()
 
 
 @pytest.fixture
