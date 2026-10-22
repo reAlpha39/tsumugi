@@ -1,0 +1,147 @@
+from datetime import UTC, datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.ext.mutable import MutableDict, MutableList
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# In-place changes (job.log.append(...), project.stage_runners["draft"] = ...) are tracked and saved.
+JsonObject = MutableDict.as_mutable(JSON)
+JsonList = MutableList.as_mutable(JSON)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Project(Base):
+    __tablename__ = "project"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # slug
+    title: Mapped[str] = mapped_column(String)
+    developer: Mapped[str | None] = mapped_column(String, default=None)
+    vndb_id: Mapped[str | None] = mapped_column(String, default=None)
+    cover_path: Mapped[str | None] = mapped_column(String, default=None)
+    engine: Mapped[str] = mapped_column(String, default="kirikiri")
+    game_path: Mapped[str] = mapped_column(String)
+    game_exe: Mapped[str | None] = mapped_column(String, default=None)
+    extracted_dir: Mapped[str | None] = mapped_column(String, default=None)
+    source_lang: Mapped[str] = mapped_column(String, default="ja")
+    target_lang: Mapped[str] = mapped_column(String, default="en")
+    chars_per_line: Mapped[int] = mapped_column(Integer, default=60)
+    lines_per_box: Mapped[int] = mapped_column(Integer, default=3)
+    parser_config: Mapped[dict] = mapped_column(JsonObject, default=dict)
+    style_guide: Mapped[str] = mapped_column(Text, default="")
+    stage_runners: Mapped[dict] = mapped_column(JsonObject, default=dict)
+    needs_unencrypted_dll: Mapped[bool] = mapped_column(Boolean, default=False)
+    installed_dll: Mapped[bool] = mapped_column(Boolean, default=False)
+    installed_patch_name: Mapped[str | None] = mapped_column(String, default=None)
+    installed_patch_sha256: Mapped[str | None] = mapped_column(String, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class ScriptFile(Base):
+    __tablename__ = "script_file"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    relative_path: Mapped[str] = mapped_column(String, unique=True)
+    source_sha256: Mapped[str] = mapped_column(String)
+
+
+class Line(Base):
+    __tablename__ = "line"
+    __table_args__ = (UniqueConstraint("file_id", "ordinal"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("script_file.id"))
+    ordinal: Mapped[int] = mapped_column(Integer)
+    line_type: Mapped[str] = mapped_column(String)  # dialogue | narration | choice
+    speaker_raw: Mapped[str | None] = mapped_column(String, default=None)
+    # No FK until the Character table arrives in M2.
+    character_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    source_raw: Mapped[str] = mapped_column(Text)
+    source_hash: Mapped[str] = mapped_column(String)
+    translation: Mapped[str | None] = mapped_column(Text, default=None)
+    status: Mapped[str] = mapped_column(String, default="untranslated")
+    qc_status: Mapped[str] = mapped_column(String, default="clean")
+    qc_issues: Mapped[list] = mapped_column(JsonList, default=list)
+    qc_ignored: Mapped[list] = mapped_column(JsonList, default=list)
+    flags: Mapped[list] = mapped_column(JsonList, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class Job(Base):
+    __tablename__ = "job"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    stage: Mapped[str] = mapped_column(String)
+    runner: Mapped[dict] = mapped_column(JsonObject, default=dict)
+    scope: Mapped[dict] = mapped_column(JsonObject, default=dict)
+    # queued | running | paused | done | done_with_errors | failed | cancelled
+    status: Mapped[str] = mapped_column(String, default="queued")
+    chunks_done: Mapped[int] = mapped_column(Integer, default=0)
+    chunks_total: Mapped[int] = mapped_column(Integer, default=0)
+    options: Mapped[dict] = mapped_column(JsonObject, default=dict)
+    summary: Mapped[dict] = mapped_column(JsonObject, default=dict)
+    # Entries are always {"line_ids": [int], "error": str}.
+    log: Mapped[list] = mapped_column(JsonList, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)  # written last by the worker
+
+
+class Revision(Base):
+    __tablename__ = "revision"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("line.id"), index=True)
+    stage: Mapped[str] = mapped_column(String)  # draft | review | fluency | autofix | human | tm
+    author: Mapped[str] = mapped_column(String)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class PromptTemplate(Base):
+    __tablename__ = "prompt_template"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    stage: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    system_prompt: Mapped[str] = mapped_column(Text)
+    user_prompt_template: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class JobEvent(Base):
+    __tablename__ = "job_event"
+    __table_args__ = (Index("ix_job_event_job_id_id", "job_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    stage: Mapped[str] = mapped_column(String)
+    kind: Mapped[str] = mapped_column(String)
+    decision: Mapped[bool] = mapped_column(Boolean, default=False)
+    line_ids: Mapped[list] = mapped_column(JsonList, default=list)
+    message: Mapped[str] = mapped_column(Text)
+    data: Mapped[dict] = mapped_column(JsonObject, default=dict)
+
+
+class AiResponse(Base):
+    __tablename__ = "ai_response"
+    __table_args__ = (Index("ix_ai_response_job_id_line_id", "job_id", "line_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("line.id"))
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
+    stage: Mapped[str] = mapped_column(String)
+    author: Mapped[str] = mapped_column(String)
+    action: Mapped[str] = mapped_column(String)  # translated | kept | rewrote | flagged | fixed
+    note: Mapped[str | None] = mapped_column(Text, default=None)
+    revision_id: Mapped[int | None] = mapped_column(ForeignKey("revision.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
