@@ -11,7 +11,7 @@ from app.engines import detect
 from app.engines.base import EncryptedArchive, ImportFailed, NeedsEncryptionAnswer, promote_source
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.scn import entry_hash, to_kag
-from tests.fakes import fake_scn, fake_vntextpatch
+from tests.fakes import fake_scn
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -133,11 +133,6 @@ SCN_MESSAGES = [
     (0, "narration", None, to_kag("　花[はな]が\r\n舞う"), entry_hash(None, "　花[はな]が\r\n舞う")),
     (1, "dialogue", "少女", "「え？」", entry_hash("少女", "「え？」")),
 ]
-
-
-@pytest.fixture
-def vntextpatch(monkeypatch):
-    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake_vntextpatch)
 
 
 def messages(f):

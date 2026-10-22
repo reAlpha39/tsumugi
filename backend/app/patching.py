@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.db.models import Line, Project, ScriptFile
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
-from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.adapter import KirikiriAdapter, is_scn
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.queries import progress
@@ -39,9 +39,12 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     for line, rel in rows:
-        if rel not in kinds:
-            kinds[rel] = _region_kinds(workdir, rel, config)
-        kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
+        if is_scn(rel):  # an entry has no regions to parse; the export checks it against the sidecar
+            kind = "message"
+        else:
+            if rel not in kinds:
+                kinds[rel] = _region_kinds(workdir, rel, config)
+            kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
         if kind == "message":
             body = wrap_for_export(line.translation, project.chars_per_line)
         elif kind == "attr":

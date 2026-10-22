@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -6,7 +7,9 @@ from app.core.config import load_settings
 from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import decode_script
 from app.patching import collect_exports
+from tests.fakes import FAKE_SCN_MAGIC, fake_scn
 from tests.fixtures import SAMPLE_KS, ks_bytes
+from tests.helpers.xp3 import write_xp3
 
 
 def fake_xp3pack(s, n, a, cwd=None):
@@ -76,6 +79,26 @@ def test_build_exports_each_body_form(client, project_slug, db_for, monkeypatch,
     assert "One two[r]three four[l][p]" in script  # wrapped message body
     assert "[link target=*a][[Fight][endlink]" in script  # raw script text, `[` stays escaped
     assert '[select text="[Yes]" target=*c]' in script  # attribute values are literal
+
+
+def test_build_route_with_scn_project(client, tmp_path, db_for, monkeypatch, fake_tools, vntextpatch):
+    game = tmp_path / "scn game"
+    game.mkdir()
+    (game / "game.exe").write_bytes(b"MZ")
+    entries = [{"message": "あ"}, {"name": "少女", "message": "「え？」"}]
+    write_xp3(game / "data.xp3", {"a.ks.scn": fake_scn(entries)})
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    slug = client.post("/api/projects", json={"title": "Scn", "game_path": str(game)}).json()["id"]
+    assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
+    client.patch(f"/api/projects/{slug}", json={"chars_per_line": 5})
+    with db_for(slug) as db:
+        line = db.query(Line).filter(Line.ordinal == 1).one()
+        line.translation, line.status = "Huh? Who", "accepted"
+        db.commit()
+    r = client.post(f"/api/projects/{slug}/patch/build")
+    assert r.status_code == 200 and r.json()["readiness"]["translated"] == 1
+    script = (Path(r.json()["patch"]).parent / "scripts/a.ks.scn").read_bytes()
+    assert json.loads(script.removeprefix(FAKE_SCN_MAGIC)) == [entries[0], {"name": "少女", "message": "Huh?\r\nWho"}]
 
 
 def test_build_stale_source_is_409(client, project_slug, db_for):

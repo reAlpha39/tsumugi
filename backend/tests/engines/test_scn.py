@@ -91,3 +91,4 @@ def test_fake_vntextpatch_extracts_and_inserts(tmp_path):
 
     fake_vntextpatch(settings, VNTEXTPATCH, ["insertlocal", str(scn), str(js), str(out)])
     assert (out / "a.ks.scn").read_bytes() == fake_scn(entries)
+    assert (out / "empty.scn").read_bytes() == fake_scn([])  # an input script with no JSON is copied unchanged

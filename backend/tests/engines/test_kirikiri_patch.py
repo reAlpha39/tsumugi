@@ -1,11 +1,14 @@
+import json
 import subprocess
 
 import pytest
 
 from app.core.config import load_settings
-from app.engines.base import ExportMessage, InstallConflict, StaleExport
+from app.engines.base import ExportMessage, InstallConflict, StaleExport, promote_source
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
+from app.engines.kirikiri.scn import entry_hash
+from tests.fakes import FAKE_SCN_MAGIC, fake_scn
 from tests.fixtures import SAMPLE_CONFIG, ks_bytes
 
 
@@ -44,6 +47,68 @@ def test_export_stale_when_ruby_class_changed_after_import(tmp_path):
         KirikiriAdapter(load_settings()).export_scripts(workdir, changed,
             {"a.ks": [ExportMessage(0, region.source_hash, None, "Grail")]}, tmp_path / "p")
     assert e.value.relative_path == "a.ks"
+
+
+SCN_ENTRIES = [{"message": "　花[はな]が\r\n舞う"}, {"name": "少女", "message": "「え？」"}]
+
+
+@pytest.fixture
+def scn_workdir(tmp_path, vntextpatch):
+    """A project folder holding a two-entry `a.ks.scn` and a one-entry `scenario/b.ks.scn`, imported."""
+    game, ext = tmp_path / "g", tmp_path / "ext"
+    game.mkdir()
+    (ext / "scenario").mkdir(parents=True)
+    (ext / "a.ks.scn").write_bytes(fake_scn(SCN_ENTRIES))
+    (ext / "scenario/b.ks.scn").write_bytes(fake_scn([{"message": "B"}]))
+    workdir = tmp_path / "w"
+    KirikiriAdapter(load_settings()).import_scripts(game, ext, workdir, {}, frozenset(), None)
+    promote_source(workdir)
+    return workdir
+
+
+def export_scn(workdir, out, messages):
+    return KirikiriAdapter(load_settings()).export_scripts(workdir, {}, messages, out)
+
+
+def scn_entries(path):
+    return json.loads(path.read_bytes().removeprefix(FAKE_SCN_MAGIC))
+
+
+def test_export_scn_replaces_only_translated_messages(tmp_path, scn_workdir):
+    out = tmp_path / "patch"
+    msg = ExportMessage(1, entry_hash("少女", "「え？」"), None, "“Huh?”[r]Who")
+    assert export_scn(scn_workdir, out, {"a.ks.scn": [msg]}) == [out / "a.ks.scn"]
+    assert scn_entries(out / "a.ks.scn") == [
+        {"message": "　花[はな]が\r\n舞う"}, {"name": "少女", "message": "“Huh?”\r\nWho"}
+    ]
+
+
+def test_export_scn_writes_only_the_scripts_with_translations_flat(tmp_path, scn_workdir):
+    out = tmp_path / "patch"  # a.ks.scn has none: it must not leak into the patch as an untouched copy
+    files = export_scn(scn_workdir, out, {"scenario/b.ks.scn": [ExportMessage(0, entry_hash(None, "B"), None, "b")]})
+    assert files == [out / "b.ks.scn"] and [p.name for p in out.iterdir()] == ["b.ks.scn"]
+    assert scn_entries(out / "b.ks.scn") == [{"message": "b"}]
+    assert export_scn(scn_workdir, out, {"a.ks.scn": []}) == [] and list(out.iterdir()) == []
+
+
+@pytest.mark.parametrize("ordinal, source_hash", [
+    (1, "0" * 40),  # the entry changed
+    (2, entry_hash("少女", "「え？」")),  # the entry is gone: there are only two
+    (-1, entry_hash("少女", "「え？」")),  # not an index, though the last entry matches it
+])
+def test_export_scn_stale_source(tmp_path, scn_workdir, ordinal, source_hash):
+    with pytest.raises(StaleExport) as e:
+        export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [ExportMessage(ordinal, source_hash, None, "Hi")]})
+    assert e.value.relative_path == "a.ks.scn"
+
+
+def test_export_scn_vntextpatch_failure_is_a_runtime_error(tmp_path, scn_workdir, monkeypatch):
+    def failing(settings, name, args, cwd=None):
+        raise subprocess.CalledProcessError(1, [name], "", "bad json")
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", failing)
+    msg = ExportMessage(0, entry_hash(None, SCN_ENTRIES[0]["message"]), None, "x")
+    with pytest.raises(RuntimeError, match="VNTextPatch failed: bad json"):
+        export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [msg]})
 
 
 def test_install_never_overwrites_official_patch(tmp_path, fake_tools):

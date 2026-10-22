@@ -1,6 +1,7 @@
 """Test doubles shared by the pipeline, jobs API and `.scn` tests."""
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -33,7 +34,8 @@ def fake_scn(entries: list[dict]) -> bytes:
 def fake_vntextpatch(settings, name, args, cwd=None):
     """A stand-in for `run_tool` that honours VNTextPatch's folder and JSON contract for `extractlocal`
     and `insertlocal`. Like the real tool it fails on a missing folder (output ones too), on a file that
-    isn't a `.scn`, and writes no JSON for a script without strings."""
+    isn't a `.scn`, writes no JSON for a script without strings, and copies an input script with no JSON
+    to `insertlocal`'s output unchanged."""
     assert name == VNTEXTPATCH
 
     def fail(reason):
@@ -56,5 +58,8 @@ def fake_vntextpatch(settings, name, args, cwd=None):
         for path in sorted(json_dir.glob("*.json")):
             entries = json.loads(path.read_text(encoding="utf-8"))
             (out[0] / f"{path.stem}.scn").write_bytes(fake_scn(entries))
+        for scn in sorted(scn_dir.glob("*.scn")):  # an input script with no JSON is copied unchanged
+            if not (json_dir / f"{scn.stem}.json").is_file():
+                shutil.copyfile(scn, out[0] / scn.name)
     else:
         raise fail(f"unknown command {command}")

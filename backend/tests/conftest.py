@@ -14,6 +14,7 @@ from app.engines.kirikiri.ks_parser import parse
 from app.importer import apply_import
 from app.main_app import create_app
 from app.projects import ProjectContext, create_project, open_project
+from tests.fakes import fake_vntextpatch
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -183,6 +184,11 @@ def fake_tools(tmp_path, request):
     if "app" in request.fixturenames:  # that app was built with the settings from before
         request.getfixturevalue("app").state.settings = settings
     return tools
+
+
+@pytest.fixture
+def vntextpatch(monkeypatch):
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake_vntextpatch)
 
 
 @pytest.fixture

@@ -107,7 +107,7 @@ class KirikiriAdapter(EngineAdapter):
         # A .scn is binary by nature and says nothing about encryption.
         # ponytail: with a folder, scrambled archive files are not descrambled just for this check.
         encrypted_found = index_failed or any(
-            not d.startswith(_SCRAMBLED) and not _is_text(d) for rel, d in archive_scripts if not _is_scn(rel)
+            not d.startswith(_SCRAMBLED) and not _is_text(d) for rel, d in archive_scripts if not is_scn(rel)
         )
         if extracted_dir is None and index_failed:
             raise EncryptedArchive("the archive index is encrypted; extract the scripts and pick the folder")
@@ -116,7 +116,7 @@ class KirikiriAdapter(EngineAdapter):
         if not scripts:
             raise ImportFailed("", 0, "no .ks or .scn scripts found")
 
-        if any(_is_scn(rel) for rel, _ in scripts):  # all of them are: _prefer_scn dropped the .ks files
+        if any(is_scn(rel) for rel, _ in scripts):  # all of them are: _prefer_scn dropped the .ks files
             files = self._stage_scn_files(stage, scripts)
         else:
             files = [self._stage_and_parse(stage, rel, data, config, extracted_dir is None) for rel, data in scripts]
@@ -209,7 +209,7 @@ class KirikiriAdapter(EngineAdapter):
         out_dir.mkdir(parents=True)
         written = []
         for rel, msgs in messages.items():
-            if not msgs:
+            if not msgs or is_scn(rel):
                 continue
             edits = {m.ordinal: Edit(m.source_hash, m.speaker, m.body) for m in msgs}
             try:
@@ -219,7 +219,28 @@ class KirikiriAdapter(EngineAdapter):
             target = out_dir / rel.rsplit("/", 1)[-1]  # Decision 8: flat, by basename
             target.write_bytes(data)
             written.append(target)
-        return written
+        scn_messages = {rel: msgs for rel, msgs in messages.items() if msgs and is_scn(rel)}
+        return written + self._export_scn(workdir, scn_messages, out_dir)
+
+    def _export_scn(self, workdir: Path, messages: dict[str, list[ExportMessage]], out_dir: Path) -> list[Path]:
+        """Spec 2.4: each sidecar gets its translated messages, then VNTextPatch inserts them into the staged .scn.
+        It copies every input script it has no JSON for, so its input folder holds only the scripts exported here."""
+        if not messages:
+            return []
+        with tempfile.TemporaryDirectory() as tmp:
+            scn_dir, json_dir = Path(tmp, "scn"), Path(tmp, "json")
+            scn_dir.mkdir()
+            json_dir.mkdir()
+            for rel, msgs in messages.items():  # basenames are unique (Decision 8)
+                entries = _scn_entries(workdir / "source" / f"{rel}.json", rel, msgs)
+                shutil.copyfile(workdir / "source" / rel, scn_dir / rel.rsplit("/", 1)[-1])
+                text = json.dumps(entries, ensure_ascii=False)
+                (json_dir / f"{Path(rel).stem}.json").write_text(text, encoding="utf-8")
+            try:
+                scn.insert(self.settings, scn_dir, json_dir, out_dir)
+            except subprocess.CalledProcessError as e:
+                raise RuntimeError(f"VNTextPatch failed: {e.stderr or e.stdout}") from e
+        return [out_dir / rel.rsplit("/", 1)[-1] for rel in messages]
 
     def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
         packed = scripts_dir.with_suffix(".xp3")
@@ -285,13 +306,13 @@ def _hides_names(entries: list[Xp3Entry]) -> bool:
     return sum("." not in e.name.rsplit("/", 1)[-1] for e in entries) * 2 > len(entries)
 
 
-def _is_scn(rel: str) -> bool:
+def is_scn(rel: str) -> bool:
     return rel.lower().endswith(".scn")
 
 
 def _prefer_scn(items: list, rel: Callable = itemgetter(0)) -> list:
     """Spec 2.3: with any .scn in the set, the .ks files are system scripts and are not imported."""
-    scn_only = [i for i in items if _is_scn(rel(i))]
+    scn_only = [i for i in items if is_scn(rel(i))]
     return scn_only or items
 
 
@@ -312,6 +333,19 @@ def _scn_messages(raw: bytes) -> list[ExtractedMessage]:
         line_type = "dialogue" if name else "narration"
         messages.append(ExtractedMessage(i, line_type, name, scn.to_kag(message), scn.entry_hash(name, message)))
     return messages
+
+
+def _scn_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
+    """The sidecar's entries with the exported messages replaced; the speakers stay as they were (M2). An ordinal
+    outside the entries or a hash that no longer matches means the source changed since the import."""
+    entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
+    replaced = {}
+    for m in msgs:
+        entry = entries[m.ordinal] if 0 <= m.ordinal < len(entries) else None
+        if entry is None or scn.entry_hash(entry.get("name"), entry["message"]) != m.source_hash:
+            raise StaleExport(rel)
+        replaced[m.ordinal] = {**entry, "message": scn.from_kag(m.body)}
+    return [replaced.get(i, entry) for i, entry in enumerate(entries)]
 
 
 def _folder_scripts(folder: Path) -> list[tuple[str, bytes]]:
