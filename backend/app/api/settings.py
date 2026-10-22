@@ -28,7 +28,12 @@ class HostBody(BaseModel):
     bind_host: str | None = Field(default=None, min_length=1)
     port: int | None = Field(default=None, ge=1, le=65535)
     workspace_root: Path | None = None
-    locale_emulator_path: str | None = None  # an explicit null clears it
+    locale_emulator_path: str | None = None  # an explicit null clears it, as for the two below
+    agy_path: str | None = None
+    user_tools_dir: str | None = None
+
+
+_CLEARABLE = {"locale_emulator_path", "agy_path", "user_tools_dir"}
 
 
 def _runners_view(settings: Settings) -> list[dict]:
@@ -41,6 +46,8 @@ def _host_view(settings: Settings) -> dict:
         "port": settings.port,
         "workspace_root": str(settings.workspace_root),
         "locale_emulator_path": settings.locale_emulator_path,
+        "agy_path": settings.agy_path,
+        "user_tools_dir": settings.user_tools_dir,
     }
 
 
@@ -95,6 +102,6 @@ def remove_key(name: str, request: Request) -> None:
 @router.put("/host", dependencies=[Depends(require_host)])
 def put_host(body: HostBody, request: Request) -> dict:
     sent = body.model_dump(exclude_unset=True)
-    update = {k: v for k, v in sent.items() if v is not None or k == "locale_emulator_path"}
+    update = {k: v for k, v in sent.items() if v is not None or k in _CLEARABLE}
     with request.app.state.settings_lock:  # app.state.settings is left alone: these take effect after a restart
         return _host_view(save_changes(**update))

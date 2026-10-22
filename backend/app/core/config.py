@@ -53,6 +53,8 @@ class Settings(BaseModel):
     runners: list[RunnerConfig] = Field(default_factory=list)
     locale_emulator_path: str | None = None
     tool_dir: Path = _REPO_ROOT / "tools"
+    agy_path: str | None = None  # the agent CLI that Let an agent extract runs
+    user_tools_dir: str | None = None  # extra extraction tools the user offers that agent
 
 
 def save_settings(s: Settings) -> None:

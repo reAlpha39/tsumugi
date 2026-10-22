@@ -27,7 +27,9 @@ def test_get_settings_shape(client):
     assert body["runners"] == [
         {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120, "has_key": False}
     ]
-    assert set(body["host"]) == {"bind_host", "port", "workspace_root", "locale_emulator_path"}
+    assert set(body["host"]) == {
+        "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir"
+    }
 
 
 def test_duplicate_runner_names_rejected(client):
@@ -204,6 +206,17 @@ def test_host_settings_wait_for_a_restart(client, app, project_slug, tmp_path):
     assert saved.locale_emulator_path == "C:/x.exe" and saved.runners[0].name == "local"
     assert saved.access_token == app.state.settings.access_token != running.access_token
     assert (app.state.settings.port, app.state.settings.workspace_root) == (running.port, running.workspace_root)
+
+
+def test_host_settings_agy_fields(client):
+    body = {"agy_path": "C:/agy/agy.exe", "user_tools_dir": "D:/my tools"}
+    assert client.put("/api/settings/host", json=body).status_code == 200
+    saved = load_settings()
+    assert (saved.agy_path, saved.user_tools_dir) == ("C:/agy/agy.exe", "D:/my tools")
+    host = client.get("/api/settings").json()["host"]
+    assert (host["agy_path"], host["user_tools_dir"]) == ("C:/agy/agy.exe", "D:/my tools")
+    assert client.put("/api/settings/host", json={"agy_path": None, "user_tools_dir": None}).status_code == 200
+    assert (load_settings().agy_path, load_settings().user_tools_dir) == (None, None)
 
 
 @pytest.mark.parametrize("port", [0, 70000])

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Job, JobEvent
 
 # The kinds the Decisions view shows.
-DECISION_KINDS = {"rewrote", "flagged", "settled", "guard", "fixed", "failed"}
+DECISION_KINDS = {"rewrote", "flagged", "settled", "guard", "fixed", "failed", "extracted"}
 
 
 def record(

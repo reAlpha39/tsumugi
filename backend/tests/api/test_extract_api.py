@@ -1,0 +1,51 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from app.extracting import run_extract
+
+
+@pytest.fixture(autouse=True)
+def threads(monkeypatch):
+    """The run is never started on its own and never starts a real agy; tests run run_extract by hand."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a real program was started")
+
+    started = []
+    monkeypatch.setattr("app.extracting.threading.Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    monkeypatch.setattr("app.extracting.subprocess.Popen", refuse)
+    return started
+
+
+def _set_agy(app, path) -> None:
+    app.state.settings = app.state.settings.model_copy(update={"agy_path": str(path)})
+
+
+def test_extract_route(app, client, lan_client, project_slug, tmp_path, threads):
+    url = f"/api/projects/{project_slug}/extract"
+    r = client.post(url)
+    assert (r.status_code, r.json()) == (422, {"detail": "set the agy path in Settings"})
+    _set_agy(app, tmp_path / "missing.exe")
+    assert client.post(url).status_code == 422
+    (tmp_path / "agy.exe").write_bytes(b"MZ")
+    _set_agy(app, tmp_path / "agy.exe")
+    assert lan_client.post(url).status_code == 403
+    r = client.post(url)
+    assert r.status_code == 201 and r.json() == {"job_id": threads[0]["args"][2]}
+    assert client.post(url).status_code == 409  # the first one is still queued
+    assert len(threads) == 1
+
+
+def test_stopped_extract_job_ends_without_starting_agy(app, client, project_slug, tmp_path, threads):
+    (tmp_path / "agy.exe").write_bytes(b"MZ")
+    _set_agy(app, tmp_path / "agy.exe")
+    url = f"/api/projects/{project_slug}"
+    job_id = client.post(f"{url}/extract").json()["job_id"]
+    assert client.post(f"{url}/jobs/{job_id}/stop").json()["status"] == "cancelled"
+    run_extract(*threads[0]["args"])  # Popen refuses: a Stop before the run starts means agy never starts
+    data = [line for line in client.get(f"{url}/jobs/{job_id}/stream").iter_lines() if line.startswith("data:")]
+    job = json.loads(data[-1].removeprefix("data: "))
+    assert (job["stage"], job["status"]) == ("extract", "cancelled") and job["finished_at"] is not None
+    assert client.get(f"{url}/jobs/latest").status_code == 404  # not a pipeline run

@@ -1,0 +1,287 @@
+import hashlib
+import signal
+import subprocess
+import sys
+import threading
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app.core.config import load_settings
+from app.db.models import Job, JobEvent, Project
+from app.dumping import dump_dir
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.extracting import (
+    KNOWN_TOOLS,
+    agy_command,
+    diff_snapshots,
+    kill_tree,
+    run_extract,
+    snapshot,
+    start_extract,
+    write_instructions,
+)
+from app.projects import create_project
+from app.queries import latest_pipeline_job
+from tests.fakes import fake_scn
+from tests.helpers.xp3 import write_xp3
+
+NEW_GROUP = (
+    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
+)
+
+
+class FakeAgy:
+    """Stands in for subprocess.Popen: prints `lines`, does the agent's work (`act`) when started and, with `hang`,
+    runs until it is killed."""
+
+    pid = 4242
+
+    def __init__(self, lines=(), act=None, hang=False):
+        self.lines, self.act, self.hang = lines, act, hang
+        self.killed = threading.Event()
+        self.args = self.kwargs = None
+
+    def __call__(self, args, **kwargs):
+        self.args, self.kwargs = args, kwargs
+        if self.act:
+            self.act()
+        self.stdout = self._output()
+        return self
+
+    def _output(self):
+        for line in self.lines:
+            yield line + "\n"
+        if self.hang:
+            self.killed.wait(5)
+
+    def kill(self):
+        self.killed.set()
+
+    def poll(self):
+        return None if self.hang and not self.killed.is_set() else self.wait()
+
+    def wait(self, timeout=None):
+        return -9 if self.killed.is_set() else 0
+
+
+@pytest.fixture(autouse=True)
+def kills(monkeypatch):
+    """No test starts a real program or kills a real process; kill_tree calls are recorded."""
+    calls = []
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a real program was started")
+
+    def kill(proc):
+        calls.append(proc)
+        proc.kill()
+
+    monkeypatch.setattr("app.extracting.subprocess.Popen", refuse)
+    monkeypatch.setattr("app.extracting.kill_tree", kill)
+    monkeypatch.setattr("app.extracting.POLL_S", 0.01)
+    return calls
+
+
+@pytest.fixture
+def agy(monkeypatch):
+    def install(**script) -> FakeAgy:
+        fake = FakeAgy(**script)
+        monkeypatch.setattr("app.extracting.subprocess.Popen", fake)
+        return fake
+
+    return install
+
+
+@pytest.fixture
+def settings(tmp_path):
+    agy_path = tmp_path / "agy.exe"
+    agy_path.write_bytes(b"MZ")
+    return load_settings().model_copy(update={"agy_path": str(agy_path)})
+
+
+@pytest.fixture
+def ctx(sample_game):
+    return create_project(load_settings(), title="Extract", game_path=sample_game, extracted_dir=None, game_exe="game.exe")
+
+
+@pytest.fixture
+def start(monkeypatch):
+    """start_extract without its thread: the test runs run_extract itself."""
+
+    def start(ctx, settings) -> int:
+        with monkeypatch.context() as m:
+            m.setattr("app.extracting.threading.Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+            return start_extract(ctx, settings)
+
+    return start
+
+
+def _job(ctx, job_id) -> tuple[Job, list[JobEvent]]:
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter(JobEvent.job_id == job_id).order_by(JobEvent.id).all()
+        return db.get_one(Job, job_id), events
+
+
+def _extracted_dir(ctx) -> str | None:
+    with ctx.Session() as db:
+        return db.get_one(Project, ctx.slug).extracted_dir
+
+
+def test_agy_command(ctx, settings, sample_game):
+    expected = [
+        settings.agy_path,
+        "-p",
+        "Follow INSTRUCTIONS.md in the current folder.",
+        "--output-format",
+        "stream-json",
+        "--dangerously-skip-permissions",
+        "--add-dir",
+        str(sample_game),
+        "--add-dir",
+        str(settings.tool_dir),
+        "--add-dir",
+        str(dump_dir(ctx)),
+    ]
+    assert agy_command(settings, ctx, sample_game) == expected
+    assert "ゲーム フォルダ" in expected[7]  # the space and the Japanese stay inside one argument
+    with_tools = settings.model_copy(update={"user_tools_dir": "C:/my tools"})
+    assert agy_command(with_tools, ctx, sample_game) == [*expected, "--add-dir", "C:/my tools"]
+
+
+def test_instructions_content(ctx, settings, sample_game):
+    write_xp3(sample_game / "hidden.xp3", {chr(0x5000 + i): b"x" for i in range(3)})  # D.C.5's counter names
+    (sample_game / "broken.xp3").write_bytes(b"not an archive")
+    lines = KirikiriAdapter(settings).describe_archives(sample_game)
+    assert lines == ["data.xp3: 1 entry", "broken.xp3: index unreadable", "hidden.xp3: 3 entries, names hidden"]
+    with ctx.Session() as db:
+        path = write_instructions(ctx, settings, db.get_one(Project, ctx.slug))
+    assert path == ctx.dir / "agent-extract" / "INSTRUCTIONS.md"
+    text = path.read_text(encoding="utf-8")
+    rules = ["The game folder is read-only.", "Record every download in extract-notes.md: URL, file name, SHA-256 and why."]
+    for expected in [str(dump_dir(ctx)), str(sample_game), *lines, *rules, KNOWN_TOOLS]:
+        assert expected in text
+    assert (ctx.dir / "agent-extract" / "downloads").is_dir() and dump_dir(ctx).is_dir()
+
+
+def test_snapshot_diff(sample_game):
+    (sample_game / "unencrypted").mkdir()
+    before = snapshot(sample_game)
+    (sample_game / "unencrypted" / "x.scn").write_bytes(b"x")
+    with (sample_game / "data.xp3").open("ab") as f:
+        f.write(b"more")
+    assert diff_snapshots(before, snapshot(sample_game)) == ["added unencrypted/x.scn", "changed data.xp3"]
+    (sample_game / "game.exe").unlink()
+    (sample_game / "out").mkdir()  # a new folder is listed, not what it holds
+    (sample_game / "out" / "a.ks").write_bytes(b"a")
+    assert diff_snapshots(before, snapshot(sample_game)) == [
+        "added out/",
+        "added unencrypted/x.scn",
+        "changed data.xp3",
+        "removed game.exe",
+    ]
+
+
+def test_run_extract_success(ctx, settings, sample_game, agy, start, vntextpatch):
+    def work():
+        scn = fake_scn([{"message": "あ"}, {"name": "少女", "message": "「え？」"}])
+        (dump_dir(ctx) / "a.ks.scn").write_bytes(scn)
+        (ctx.dir / "agent-extract" / "extract-notes.md").write_text("Used KrkrExtractForCxdecV2.", encoding="utf-8")
+
+    fake = agy(lines=['{"type": "init"}', "x" * 3000], act=work)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    assert fake.args == agy_command(settings, ctx, sample_game)
+    common = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "encoding": "utf-8"}
+    assert fake.kwargs == {"cwd": ctx.dir / "agent-extract", **common, "errors": "replace", **NEW_GROUP}
+    job, events = _job(ctx, job_id)
+    assert job.status == "done" and job.started_at is not None and job.finished_at is not None
+    assert [e.message for e in events if e.kind == "output"] == ['{"type": "init"}', "x" * 2000]
+    [notes] = [e for e in events if e.kind == "extracted"]
+    assert notes.decision and notes.data["note"] == "Used KrkrExtractForCxdecV2."
+    assert [e.data["new"] for e in events if e.kind == "info" and "new" in e.data] == [2]
+    assert _extracted_dir(ctx) == str(dump_dir(ctx))
+    assert not any(e.kind in ("guard", "failed") for e in events)
+
+
+def test_run_extract_no_scripts(ctx, settings, agy, start):
+    agy(lines=["nothing here"])
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == "done_with_errors"
+    assert "The agent found no scripts. Try Dump by playing." in [e.message for e in events]
+    assert _extracted_dir(ctx) is None
+
+
+def test_run_extract_reports_game_folder_changes_and_downloads(ctx, settings, sample_game, agy, start):
+    def work():
+        (sample_game / "foo.txt").write_text("x", encoding="utf-8")
+        (ctx.dir / "agent-extract" / "downloads" / "t.exe").write_bytes(b"tool")
+
+    agy(act=work)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    _, events = _job(ctx, job_id)
+    [guard] = [e for e in events if e.kind == "guard"]
+    assert guard.decision and "added foo.txt" in guard.message
+    sha = hashlib.sha256(b"tool").hexdigest()
+    assert any("t.exe" in e.message and sha in e.message for e in events)
+
+
+@pytest.mark.parametrize("case", ["timeout", "stop"])
+def test_run_extract_timeout_and_stop(case, ctx, settings, agy, start, kills, monkeypatch):
+    job_id = start(ctx, settings)
+
+    def work():
+        (dump_dir(ctx) / "a.ks").write_bytes(b"half")  # a killed agent's leftovers are not imported
+        if case == "stop":  # what the stop route writes while the run is going
+            with ctx.Session() as db:
+                db.get_one(Job, job_id).status = "cancelled"
+                db.commit()
+
+    if case == "timeout":
+        monkeypatch.setattr("app.extracting.EXTRACT_TIMEOUT_S", 0)
+    fake = agy(lines=["working"], act=work, hang=True)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert kills == [fake] and job.finished_at is not None and _extracted_dir(ctx) is None
+    assert [e.message for e in events if e.kind == "output"] == ["working"]
+    if case == "timeout":
+        assert job.status == "failed"
+        assert any("timed out after 30 minutes" in e.message for e in events if e.kind == "failed")
+    else:
+        assert job.status == "cancelled"
+
+
+def test_kill_tree(monkeypatch):
+    calls = []
+    if sys.platform != "win32":  # process groups
+        monkeypatch.setattr("os.killpg", lambda pid, sig: calls.append((pid, sig)))
+        kill_tree(SimpleNamespace(pid=42))
+        assert calls == [(42, signal.SIGKILL)]
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setattr("subprocess.run", lambda args, **kwargs: calls.append(args))
+    kill_tree(SimpleNamespace(pid=42))
+    assert calls[-1] == ["taskkill", "/T", "/F", "/PID", "42"]
+
+
+def test_start_extract_refuses_while_a_job_is_active(ctx, settings, make_job_ctx):
+    make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="paused")
+    with pytest.raises(HTTPException) as e:
+        start_extract(ctx, settings)
+    assert e.value.status_code == 409
+    with ctx.Session() as db:
+        assert db.query(Job).count() == 1
+
+
+def test_start_extract_creates_the_job_and_its_thread(ctx, settings, monkeypatch):
+    started = []
+    monkeypatch.setattr("app.extracting.threading.Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    job_id = start_extract(ctx, settings)
+    assert started == [{"target": run_extract, "args": (ctx, settings, job_id), "daemon": True}]
+    with ctx.Session() as db:
+        job = db.get_one(Job, job_id)
+        assert (job.stage, job.status, job.runner, job.options) == ("extract", "queued", {"name": "agy"}, {"extract": True})
+        assert latest_pipeline_job(db) is None  # not a pipeline run: the project's last run stays as it was

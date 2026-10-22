@@ -81,6 +81,19 @@ class KirikiriAdapter(EngineAdapter):
     def identify(self, game_path: Path) -> bool:
         return any(game_path.glob("*.xp3")) and any(p.suffix.lower() == ".exe" for p in game_path.iterdir())
 
+    def describe_archives(self, game_path: Path) -> list[str]:
+        """One line per archive, in load order, for the agent's instructions (spec 2.6)."""
+        lines = []
+        for archive in sorted(game_path.glob("*.xp3"), key=_archive_order):
+            try:
+                entries = read_index(archive)
+            except Xp3FormatError:
+                lines.append(f"{archive.name}: index unreadable")
+                continue
+            count = f"{len(entries)} {'entry' if len(entries) == 1 else 'entries'}"
+            lines.append(f"{archive.name}: {count}{', names hidden' if _hides_names(entries) else ''}")
+        return lines
+
     def import_scripts(
         self,
         game_path: Path,
