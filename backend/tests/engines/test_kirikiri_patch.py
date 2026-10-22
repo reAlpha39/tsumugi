@@ -111,6 +111,13 @@ def test_export_scn_vntextpatch_failure_is_a_runtime_error(tmp_path, scn_workdir
         export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [msg]})
 
 
+def test_export_scn_without_vntextpatch_output_is_a_runtime_error(tmp_path, scn_workdir, monkeypatch):
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args, cwd=None: None)
+    msg = ExportMessage(0, entry_hash(None, SCN_ENTRIES[0]["message"]), None, "x")
+    with pytest.raises(RuntimeError, match=r"VNTextPatch wrote no a\.ks\.scn"):  # a patch without the translation
+        export_scn(scn_workdir, tmp_path / "p", {"a.ks.scn": [msg]})
+
+
 def test_install_never_overwrites_official_patch(tmp_path, fake_tools):
     game = tmp_path / "ゲーム フォルダ"; game.mkdir()  # Review Focus 4
     (game / "patch.xp3").write_bytes(b"official")

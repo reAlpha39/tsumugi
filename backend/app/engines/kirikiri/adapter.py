@@ -256,7 +256,10 @@ class KirikiriAdapter(EngineAdapter):
                 scn.insert(self.settings, scn_dir, json_dir, out_dir)
             except subprocess.CalledProcessError as e:
                 raise RuntimeError(f"VNTextPatch failed: {e.stderr or e.stdout}") from e
-        return [out_dir / rel.rsplit("/", 1)[-1] for rel in messages]
+        written = [out_dir / rel.rsplit("/", 1)[-1] for rel in messages]
+        if missing := [p.name for p in written if not p.is_file()]:  # the patch would quietly lack the translation
+            raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
+        return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
         packed = scripts_dir.with_suffix(".xp3")

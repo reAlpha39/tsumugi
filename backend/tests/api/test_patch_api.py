@@ -128,12 +128,15 @@ def test_build_exports_each_body_form(client, project_slug, db_for, monkeypatch,
     assert '[select text="[Yes]" target=*c]' in script  # attribute values are literal
 
 
-def test_build_route_with_scn_project(client, tmp_path, db_for, monkeypatch, fake_tools, vntextpatch):
+SCN_ENTRIES = [{"message": "あ"}, {"name": "少女", "message": "「え？」"}]
+
+
+def _translated_scn_project(client, tmp_path, db_for, monkeypatch) -> str:
+    """A game with one `a.ks.scn`, imported, its second entry translated "Huh? Who" at 5 characters per line."""
     game = tmp_path / "scn game"
     game.mkdir()
     (game / "game.exe").write_bytes(b"MZ")
-    entries = [{"message": "あ"}, {"name": "少女", "message": "「え？」"}]
-    write_xp3(game / "data.xp3", {"a.ks.scn": fake_scn(entries)})
+    write_xp3(game / "data.xp3", {"a.ks.scn": fake_scn(SCN_ENTRIES)})
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
     slug = client.post("/api/projects", json={"title": "Scn", "game_path": str(game)}).json()["id"]
     assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
@@ -142,10 +145,22 @@ def test_build_route_with_scn_project(client, tmp_path, db_for, monkeypatch, fak
         line = db.query(Line).filter(Line.ordinal == 1).one()
         line.translation, line.status = "Huh? Who", "accepted"
         db.commit()
+    return slug
+
+
+def test_build_route_with_scn_project(client, tmp_path, db_for, monkeypatch, fake_tools, vntextpatch):
+    slug = _translated_scn_project(client, tmp_path, db_for, monkeypatch)
     r = client.post(f"/api/projects/{slug}/patch/build")
     assert r.status_code == 200 and r.json()["readiness"]["translated"] == 1
     script = (Path(r.json()["patch"]).parent / "scripts/a.ks.scn").read_bytes()
-    assert json.loads(script.removeprefix(FAKE_SCN_MAGIC)) == [entries[0], {"name": "少女", "message": "Huh?\r\nWho"}]
+    assert json.loads(script.removeprefix(FAKE_SCN_MAGIC)) == [SCN_ENTRIES[0], {"name": "少女", "message": "Huh?\r\nWho"}]
+
+
+def test_build_without_vntextpatch_output_is_424(client, tmp_path, db_for, monkeypatch, fake_tools, vntextpatch):
+    slug = _translated_scn_project(client, tmp_path, db_for, monkeypatch)
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args, cwd=None: None)
+    r = client.post(f"/api/projects/{slug}/patch/build")
+    assert (r.status_code, r.json()) == (424, {"detail": "VNTextPatch wrote no a.ks.scn"})
 
 
 def test_build_stale_source_is_409(client, project_slug, db_for):
