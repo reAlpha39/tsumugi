@@ -27,6 +27,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await expect(page.getByText(/Nothing needs you/)).toBeVisible()
   await page.getByRole('link', { name: 'Patch' }).click()
   await expect(page.getByText(/5 accepted by the pipeline/)).toBeVisible()
+  await expect(page.getByText('1 edited by you')).toBeVisible() // the line fixed in Needs you
   // Building needs Xp3Pack.exe from tools/, which only runs on Windows.
   if (process.platform === 'win32') {
     await page.getByRole('button', { name: 'Build' }).click()
