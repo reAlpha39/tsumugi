@@ -88,6 +88,8 @@ def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
         raise ValueError("build the patch first")
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        if project.dump_state is not None:  # the dump's loose scripts would block it, or the game would dump ours
+            raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         result = _adapter(settings).install_patch(
@@ -102,6 +104,8 @@ def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
 def uninstall(ctx: ProjectContext, settings: Settings) -> None:
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        if project.dump_state is not None:  # it would remove the DLL the dump runs on
+            raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         _adapter(settings).uninstall_patch(

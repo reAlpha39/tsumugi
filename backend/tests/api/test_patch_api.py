@@ -81,6 +81,24 @@ def test_install_refused_by_loose_scripts_is_409(client, project_slug, sample_ga
     assert client.get(url).json()["installed_dll"] is False
 
 
+def test_install_and_uninstall_refused_while_dumping(client, project_slug, sample_game, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    monkeypatch.setattr("app.patching.subprocess.Popen", lambda args, cwd: None)  # the dump's game launch
+    url = f"/api/projects/{project_slug}"
+    assert client.post(f"{url}/patch/build").status_code == 200
+    assert client.post(f"{url}/dump/start").status_code == 200
+    (sample_game / "unencrypted/scenario").mkdir(parents=True)
+    (sample_game / "unencrypted/scenario/first.ks").write_bytes(ks_bytes(SAMPLE_KS, "cp932"))
+    before = sorted(p.name for p in sample_game.iterdir())
+    for action in ("install", "uninstall"):
+        r = client.post(f"{url}/patch/{action}")
+        assert (r.status_code, r.json()) == (422, {"detail": "finish the dump first"})
+    assert sorted(p.name for p in sample_game.iterdir()) == before  # the dump's DLL and trigger stay, no patch
+    assert client.post(f"{url}/dump/finish").status_code == 200
+    assert client.post(f"{url}/patch/install").json()["name"] == "patch.xp3"
+    assert client.post(f"{url}/patch/uninstall").status_code == 204
+
+
 def test_launch_uses_locale_emulator(client, project_slug, monkeypatch, settings_with_le):
     calls = []
     monkeypatch.setattr("app.patching.subprocess.Popen", lambda args, cwd: calls.append((args, cwd)))
