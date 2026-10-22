@@ -76,6 +76,11 @@ def db_for():  # `with db_for(slug) as db:` closes the session on exit
 
 
 @pytest.fixture
+def ctx_for():
+    return lambda slug: open_project(load_settings(), slug)
+
+
+@pytest.fixture
 def client(app):
     return _logged_in(app, ("127.0.0.1", 50000))
 

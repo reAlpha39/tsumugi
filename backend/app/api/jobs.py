@@ -1,0 +1,261 @@
+"""Jobs routes: start a run, pause, resume and stop it, its stats, its activity log and the live stream.
+The session requirement is added where main_app includes the router."""
+
+import json
+import threading
+import time
+from collections.abc import Iterator
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.api.lines import MAX_LIMIT
+from app.api.projects import _import_lock, _project, project_ctx
+from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
+from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
+from app.projects import ProjectContext
+from app.queries import latest_pipeline_job
+from app.translation.pipeline import run_job, run_pipeline, runner_for
+
+router = APIRouter(prefix="/api/projects/{slug}")
+
+POLL_S = 0.5
+# action -> (the statuses it applies to, the new status)
+_TRANSITIONS = {
+    "pause": (("running",), "paused"),
+    "resume": (("paused",), "running"),
+    "stop": (INTERRUPTED_STATUSES, "cancelled"),
+}
+
+
+class Scope(BaseModel):
+    file_ids: list[int] | None = None
+
+
+class Options(BaseModel):
+    include_drafted: bool = False
+    overwrite_reviewed: bool = False
+
+
+class RunIn(BaseModel):
+    scope: Scope = Scope()
+    options: Options = Options()
+
+
+class JobIn(RunIn):
+    stage: Literal["draft"]  # the only stage in M1
+
+
+def _job(db: Session, job_id: int) -> Job:
+    if (job := db.get(Job, job_id)) is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
+
+
+def _stats(db: Session, job_id: int) -> dict:
+    processed = db.query(func.count(AiResponse.id)).filter(AiResponse.job_id == job_id).scalar()
+    responded = select(AiResponse.line_id).where(AiResponse.job_id == job_id)
+    accepted = db.query(func.count(Line.id)).filter(Line.status == "accepted", Line.id.in_(responded)).scalar()
+    reply = JobEvent.kind == "reply"
+    retries, tokens_in, tokens_out, latency = (
+        db.query(
+            func.count().filter(JobEvent.kind == "retry"),
+            func.sum(JobEvent.data["tokens_in"].as_integer()).filter(reply),  # SUM and AVG skip nulls
+            func.sum(JobEvent.data["tokens_out"].as_integer()).filter(reply),
+            func.avg(JobEvent.data["latency_ms"].as_integer()).filter(reply),
+        )
+        .filter(JobEvent.job_id == job_id)
+        .one()
+    )
+    return {
+        "lines_processed": processed,
+        "accepted": accepted,
+        "retries": retries,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "avg_latency_ms": None if latency is None else round(latency),
+    }
+
+
+def _files(db: Session, job: Job) -> list[dict]:
+    processed = dict(
+        db.query(ScriptFile.relative_path, func.count(AiResponse.id))
+        .join(Line, Line.file_id == ScriptFile.id)
+        .join(AiResponse, AiResponse.line_id == Line.id)
+        .filter(AiResponse.job_id == job.id)
+        .group_by(ScriptFile.relative_path)
+    )
+    totals = job.summary.get("files", {})
+    return [{"path": path, "total": total, "processed": processed.get(path, 0)} for path, total in totals.items()]
+
+
+def job_out(db: Session, job: Job) -> dict:
+    return {
+        "id": job.id,
+        "stage": job.stage,
+        "status": job.status,
+        "chunks_done": job.chunks_done,
+        "chunks_total": job.chunks_total,
+        "created_at": job.created_at,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+        "log": job.log,
+        "summary": job.summary,
+        "stats": _stats(db, job.id),
+        "files": _files(db, job),
+    }
+
+
+def event_out(event: JobEvent) -> dict:
+    return {
+        "id": event.id,
+        "created_at": event.created_at,
+        "stage": event.stage,
+        "kind": event.kind,
+        "decision": event.decision,
+        "message": event.message,
+        "line_ids": event.line_ids,
+        "data": event.data,
+    }
+
+
+def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool) -> dict:
+    # Held while checking and inserting, so neither an import nor a second start lands in between.
+    lock = _import_lock(ctx.dir)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="an import is running for this project")
+    try:
+        with ctx.Session() as db:
+            project = _project(db, ctx)
+            if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+                raise HTTPException(status_code=409, detail="a run is already active")
+            try:
+                runner = runner_for(request.app.state.settings, project, "draft")
+            except LookupError:
+                raise HTTPException(status_code=409, detail="no draft runner") from None
+            options = body.options.model_dump() | ({"pipeline": True} if pipeline else {})
+            job = Job(
+                stage="draft",
+                runner={"name": runner.name, "model": runner.model},
+                scope=body.scope.model_dump(exclude_none=True),
+                options=options,
+                log=[],
+            )
+            db.add(job)
+            db.commit()
+    finally:
+        lock.release()
+    target = run_pipeline if pipeline else run_job
+    threading.Thread(target=target, args=(ctx, job.id, runner), daemon=True).start()
+    return {"id": job.id}
+
+
+@router.post("/pipeline", status_code=201)
+def start_pipeline(body: RunIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return _start(request, ctx, body, pipeline=True)
+
+
+@router.post("/jobs", status_code=201)
+def start_job(body: JobIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return _start(request, ctx, body, pipeline=False)
+
+
+@router.get("/jobs/latest")  # before /jobs/{job_id}, which would reject "latest" as an id
+def latest(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        if (job := latest_pipeline_job(db)) is None:
+            raise HTTPException(status_code=404, detail="no run yet")
+        return job_out(db, job)
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        return job_out(db, _job(db, job_id))
+
+
+def _transition(ctx: ProjectContext, job_id: int, action: str) -> dict:
+    """Writes only the status, and only from a status the action applies to. A read-check-write would wait
+    on the worker's final transaction, then overwrite the finished job."""
+    sources, target = _TRANSITIONS[action]
+    with ctx.Session() as db:
+        changed = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(sources)).values(status=target))
+        db.commit()
+        job = _job(db, job_id)
+        if not changed.rowcount:
+            raise HTTPException(status_code=409, detail=f"cannot {action} a job that is {job.status}")
+        return job_out(db, job)
+
+
+@router.post("/jobs/{job_id}/pause")
+def pause(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return _transition(ctx, job_id, "pause")
+
+
+@router.post("/jobs/{job_id}/resume")
+def resume(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return _transition(ctx, job_id, "resume")
+
+
+@router.post("/jobs/{job_id}/stop")
+def stop(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return _transition(ctx, job_id, "stop")
+
+
+@router.get("/jobs/{job_id}/log")
+def log(
+    job_id: int,
+    after: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1),
+    decisions: bool = False,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> list[dict]:
+    with ctx.Session() as db:
+        _job(db, job_id)
+        query = db.query(JobEvent).filter(JobEvent.job_id == job_id, JobEvent.id > after)
+        if decisions:
+            query = query.filter(JobEvent.decision)
+        return [event_out(event) for event in query.order_by(JobEvent.id).limit(min(limit, MAX_LIMIT))]
+
+
+def _json(value: dict) -> str:
+    return json.dumps(jsonable_encoder(value))
+
+
+def _events(ctx: ProjectContext, job_id: int, after: int) -> Iterator[str]:
+    sent = None
+    while True:
+        with ctx.Session() as db:  # a fresh session per poll sees other sessions' commits
+            # The job is read before the events: finished_at is the worker's last write, so once it is set
+            # every event of the run is already committed and this poll flushes them all.
+            job = db.get(Job, job_id)
+            events = db.query(JobEvent).filter(JobEvent.job_id == job_id, JobEvent.id > after).order_by(JobEvent.id)
+            events = events.all()
+            state = _json(job_out(db, job))
+        for event in events:
+            yield f"id: {event.id}\nevent: log\ndata: {_json(event_out(event))}\n\n"
+            after = event.id
+        if state != sent:  # no id: a job update must not move the client's Last-Event-ID
+            yield f"event: job\ndata: {state}\n\n"
+            sent = state
+        if job.finished_at is not None:  # not on status alone: a Stop lands while the worker finishes a chunk
+            return
+        time.sleep(POLL_S)
+
+
+@router.get("/jobs/{job_id}/stream")
+def stream(
+    job_id: int,
+    after: int = Query(0, ge=0),
+    last_event_id: int | None = Header(None),  # a reconnecting EventSource sends it
+    ctx: ProjectContext = Depends(project_ctx),
+) -> StreamingResponse:
+    with ctx.Session() as db:
+        _job(db, job_id)  # a 404 before the stream starts
+    start = after if last_event_id is None else last_event_id
+    return StreamingResponse(_events(ctx, job_id, start), media_type="text/event-stream")

@@ -1,0 +1,98 @@
+import app.api.projects as projects_api
+from app.db.models import Line
+from tests.fakes import FakeRunner
+
+
+def stream(client, slug, jid, headers=None):
+    return [l for l in client.get(f"/api/projects/{slug}/jobs/{jid}/stream", headers=headers or {}).iter_lines()
+            if l.startswith(("id:", "event:", "data:"))]
+
+def test_pipeline_stream_and_stats(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    lines = stream(client, project_slug, jid)
+    assert "event: log" in lines and "event: job" in lines
+    job = client.get(f"/api/projects/{project_slug}/jobs/latest").json()
+    assert job["id"] == jid and job["status"] == "done" and job["finished_at"] is not None
+    assert job["stats"]["lines_processed"] == 7 and job["stats"]["tokens_in"] == 100
+    assert job["stats"]["accepted"] == 6  # the voice-tag line fails QC: FakeRunner drops [[T0]]
+    assert job["files"] == [{"path": "scenario/first.ks", "total": 7, "processed": 7}]
+    log = client.get(f"/api/projects/{project_slug}/jobs/{jid}/log", params={"limit": 500}).json()
+    assert log[-1]["message"] == "Accepted 6 lines"  # streamed before the stream ended
+
+def test_stream_resumes_after_last_event_id(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    ids = [int(l[3:]) for l in stream(client, project_slug, jid) if l.startswith("id:")]
+    again = stream(client, project_slug, jid, headers={"Last-Event-ID": str(ids[-2])})
+    assert [int(l[3:]) for l in again if l.startswith("id:")] == ids[-1:]
+
+def test_controls_and_invalid_transitions(client, project_slug, ctx_for, make_job_ctx):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="running")
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/resume").status_code == 409
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/pause").json()["status"] == "paused"
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/resume").json()["status"] == "running"
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/stop").json()["status"] == "cancelled"
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/pause").status_code == 409
+
+def test_second_run_rejected_while_active(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="paused")
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r.status_code == 409 and r.json()["detail"] == "a run is already active"
+
+def test_failed_lines_reach_needs_you(client, project_slug, monkeypatch):
+    first_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][2]["id"]
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner(drop={first_id}))
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    stream(client, project_slug, jid)
+    needs = {i["id"]: i["reasons"] for i in client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()["items"]}
+    assert needs[first_id] == ["Invalid reply"]
+    decisions = client.get(f"/api/projects/{project_slug}/jobs/{jid}/log", params={"decisions": "true"}).json()
+    assert [(e["kind"], e["decision"], e["line_ids"]) for e in decisions] == [("failed", True, [first_id])]
+
+def test_single_stage_job_only_draft(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    assert client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "review", "scope": {}, "options": {}}).status_code == 422
+
+def test_retranslate_bypasses_lock(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
+    line = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]
+    client.patch(f"/api/projects/{project_slug}/lines/{line['id']}", json={"translation": "Mine"})
+    out = client.post(f"/api/projects/{project_slug}/lines/{line['id']}/retranslate").json()
+    assert out["status"] == "drafted" and out["translation"] == f"EN{line['id']}" and out["note"] == f"note {line['id']}"
+
+
+# Rulings for Task 16B: no draft runner, the import lock, orphans.
+
+def test_no_draft_runner_is_409(client, project_slug):  # the project has no stage_runners
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]["id"]
+    for url in (f"/api/projects/{project_slug}/pipeline", f"/api/projects/{project_slug}/lines/{line_id}/retranslate"):
+        r = client.post(url, json={"scope": {}, "options": {}})
+        assert (r.status_code, r.json()["detail"]) == (409, "no draft runner")
+
+def test_run_refused_while_import_runs(client, project_slug, ctx_for, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    with projects_api._import_lock(ctx_for(project_slug).dir):
+        r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r.status_code == 409 and client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
+
+def test_single_stage_job_runs_without_acceptance(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner(retries=2))
+    r = client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "draft", "scope": {}, "options": {}})
+    stream(client, project_slug, r.json()["id"])
+    job = client.get(f"/api/projects/{project_slug}/jobs/{r.json()['id']}").json()
+    assert r.status_code == 201 and job["status"] == "done" and job["stats"] == {
+        "lines_processed": 7, "accepted": 0, "retries": 2, "tokens_in": 100, "tokens_out": 20, "avg_latency_ms": 5}
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404  # latest is pipeline runs only
+
+def test_retranslate_refuses_orphans(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status, line.ordinal, line.translation = "orphaned", -line.id, "Old"
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/lines/{line_id}/retranslate").status_code == 409
+    with db_for(project_slug) as db:
+        assert (db.get(Line, line_id).status, db.get(Line, line_id).translation) == ("orphaned", "Old")

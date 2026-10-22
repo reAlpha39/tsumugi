@@ -4,7 +4,7 @@ The session requirement is added where main_app includes the router."""
 import re
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
@@ -17,12 +17,15 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc
 from app.queries import latest_pipeline_job, needs_you_filter
+from app.translation.pipeline import build_request, runner_for, save_translation
+from app.translation.runners import RunnerError
 from app.wrap import wrap_lines
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
 MAX_LIMIT = 500
 ORPHANED_MESSAGE = "Its source line disappeared on re-import."
+REIMPORT_DETAIL = "re-import needed: the source no longer parses with the parser settings"
 _TAG_ISSUE = re.compile(r"(Missing|Extra) tag \[([^\s\]]+)")
 _PREFIX_LABELS = ("Unknown placeholder", "Malformed tag", REIMPORT_NEEDED)
 _FAILURE_LABELS = ("Runner error", REIMPORT_NEEDED)  # Job.log error prefixes; anything else is an invalid reply
@@ -210,8 +213,7 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
             text = ""
         else:
             if (masked := _masked(line, config)) is None:
-                detail = "re-import needed: the source no longer parses with the parser settings"
-                raise HTTPException(status_code=409, detail=detail)
+                raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
             text = unmask(body.translation, masked)
             line.status = "reviewed" if text else "untranslated"
         line.translation = text or None
@@ -233,5 +235,39 @@ def approve(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
             raise HTTPException(status_code=409, detail="line has no translation")
         line.status = "approved"
         line.flags = []
+        db.commit()
+        return line_outs(db, project, [line])[0]
+
+
+def _editable(line: Line, config: ParserConfig) -> None:
+    """A translation can be written to the line: it is live and its source still parses."""
+    if line.status == ORPHANED:  # a translation would bring it back to life at its parked ordinal
+        raise HTTPException(status_code=409, detail="an orphaned line cannot be re-translated")
+    if _masked(line, config) is None:
+        raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
+
+
+@router.post("/lines/{line_id}/retranslate")
+def retranslate(line_id: int, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """One line through the draft runner, now. A person asked for it, so it replaces a reviewed or approved
+    translation too (the Lock invariant binds jobs); it is no job, so job_id is None."""
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        config = parser_config(project)
+        line = _line(db, line_id)
+        _editable(line, config)
+        try:
+            runner = runner_for(request.app.state.settings, project, "draft")
+        except LookupError:
+            raise HTTPException(status_code=409, detail="no draft runner") from None
+        try:
+            result = runner.translate(build_request(db, project, [line], config))
+        except RunnerError as e:  # retries are exhausted
+            raise HTTPException(status_code=502, detail=f"Runner error: {e}") from None
+        if (reply := result.replies.get(line.id)) is None:
+            raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
+        db.refresh(line)  # an import may have orphaned it while the runner worked
+        _editable(line, config)
+        save_translation(db, line, reply, stage="draft", author=runner.author, job_id=None, config=config)
         db.commit()
         return line_outs(db, project, [line])[0]
