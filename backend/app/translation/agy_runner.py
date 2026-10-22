@@ -15,6 +15,10 @@ from app.core.config import RunnerConfig
 from app.translation.runners import ChunkRequest, InvalidReply, RetryHook, RunnerError, RunnerResult, parse_reply
 
 MAX_PROMPT_CHARS = 30_000  # the prompt is one command-line argument; Windows allows about 32K in all
+# CreateProcess takes 32,767 UTF-16 units for the whole command line, counted after quotes and backslashes are
+# escaped, and a character outside the BMP is two units; so the command line is measured too, not only the prompt.
+MAX_COMMAND_UNITS = 32_766
+TOO_LONG = "chunk too long for the command line; lower the chunk size"
 KILL_GRACE_S = 15  # the hard timeout is this much past agy's own --print-timeout, so agy normally ends first
 REAP_WAIT_S = 5  # how long a killed process is waited for; it never blocks longer
 ERROR_TEXT_MAX = 300
@@ -25,6 +29,11 @@ def _error(what: str, text: str, prompt: str) -> RunnerError:
     """A RunnerError carrying agy's own text: cut, and with the prompt (the chunk's source lines) hidden."""
     text = text.replace(prompt, "<prompt>").strip()[:ERROR_TEXT_MAX]
     return RunnerError(f"{what}: {text}" if text else what)
+
+
+def _command_units(argv: list[str]) -> int:
+    """The length of the command line Windows gets for argv, in UTF-16 units; the same on every platform."""
+    return len(subprocess.list2cmdline(argv).encode("utf-16-le", "surrogatepass")) // 2
 
 
 def _stop(p: subprocess.Popen) -> None:
@@ -55,13 +64,13 @@ class AgyRunner:
             "--print-timeout", f"{math.ceil(self._config.timeout_s)}s",
         ]
 
-    def _run(self, prompt: str) -> tuple[str, str, int]:
+    def _run(self, argv: list[str]) -> tuple[str, str, int]:
         """Runs agy in an empty folder and returns its stdout, stderr and exit code; the process is in the live set
         until it has ended, so the server kills it at exit, and a timeout or any error kills its whole tree."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # on Windows a dying child may hold it
             try:
                 p = subprocess.Popen(
-                    self.command(prompt), cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    argv, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     text=True, encoding="utf-8", errors="replace", **proc.NEW_GROUP,
                 )
             except OSError as e:
@@ -81,11 +90,14 @@ class AgyRunner:
         # agy has no retries of its own; a failed call fails the chunk, and the pipeline retries missing ids once
         prompt = f"{req.system}\n\n{req.user}"
         if len(prompt) > MAX_PROMPT_CHARS:
-            raise RunnerError("chunk too long for the command line; lower the chunk size")
+            raise RunnerError(TOO_LONG)
         if self._agy_path is None:
             raise RunnerError(NO_AGY)
+        argv = self.command(prompt)
+        if _command_units(argv) > MAX_COMMAND_UNITS:  # escaping grows a quote-heavy prompt past what len() shows
+            raise RunnerError(TOO_LONG)
         started = self._clock()
-        stdout, stderr, code = self._run(prompt)
+        stdout, stderr, code = self._run(argv)
         finished = self._clock()
         if code != 0:
             raise _error(f"agy exited with code {code}", stderr or stdout, prompt)

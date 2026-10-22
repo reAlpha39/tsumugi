@@ -214,6 +214,26 @@ def test_a_prompt_of_exactly_the_limit_runs(agy):
     assert len(agy.launched) == 1 and len(agy.launched[0][0][2]) == MAX_PROMPT_CHARS
 
 
+@pytest.mark.parametrize(
+    "system",
+    ['"' * 20_000, "\U0001F600" * 17_000],
+    ids=["quotes grow when escaped", "non-BMP characters take two UTF-16 units"],
+)
+def test_a_prompt_whose_command_line_is_too_long_fails_before_starting(agy, system):
+    req = ChunkRequest(system=system, user="y", line_ids=(1,))
+    assert len(f"{req.system}\n\n{req.user}") <= MAX_PROMPT_CHARS  # it passes the character check
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(req)
+    assert str(raised.value) == "chunk too long for the command line; lower the chunk size"
+    assert agy.launched == []
+
+
+@pytest.mark.parametrize("system", ['"' * 10_000, "\U0001F600" * 15_000], ids=["quotes", "non-BMP"])
+def test_a_quote_heavy_or_non_bmp_prompt_that_fits_still_runs(agy, system):
+    runner().translate(ChunkRequest(system=system, user="y", line_ids=(1,)))
+    assert len(agy.launched) == 1
+
+
 def test_missing_agy_path_is_an_error(agy):
     with pytest.raises(RunnerError) as raised:
         runner(path=None).translate(REQ)
