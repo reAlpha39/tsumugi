@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { NeedsYouPage } from '../../pages/NeedsYouPage'
@@ -147,4 +147,48 @@ test('an action that fails says why', async () => {
   page()
   await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Runner error: timeout')
+})
+
+test('actions that finish out of order leave neither line in the queue', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 3, items: [line(1), line(2), line(3)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  const finish = new Map<number, () => void>()
+  vi.spyOn(api, 'approveLine').mockImplementation(
+    (_s, id) => new Promise((resolve) => finish.set(id, () => resolve(line(id)))),
+  )
+  page()
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve as is' })) // line 1, still in flight
+  await userEvent.keyboard('j')
+  await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve as is' })) // line 2
+  await act(async () => finish.get(2)?.())
+  await act(async () => finish.get(1)?.()) // the older request answers last
+  const rows = screen.getAllByRole('listitem')
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toHaveTextContent('原文3')
+  expect(screen.getByText('1 line the agents left for you')).toBeInTheDocument()
+})
+
+test('loads more when the window empties but lines remain', async () => {
+  const getLines = vi
+    .spyOn(api, 'getLines')
+    .mockResolvedValueOnce({ total: 2, items: [line(1)] })
+    .mockResolvedValue({ total: 1, items: [line(2)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'approveLine').mockResolvedValue(line(1))
+  page()
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve as is' }))
+  await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
+  expect(getLines).toHaveBeenCalledTimes(2)
+})
+
+test('placeholders in the source show as chips', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1, { source: 'a[[T0]]b' })] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
+    detail(id, { line: line(id, { source: 'a[[T0]]b' }) }),
+  )
+  page()
+  const pane = await screen.findByRole('region', { name: 'Line detail' })
+  expect(within(pane).getByText('[[T0]]')).toHaveClass('font-mono')
+  expect(within(screen.getAllByRole('listitem')[0]).getByText('[[T0]]')).toHaveClass('font-mono')
 })

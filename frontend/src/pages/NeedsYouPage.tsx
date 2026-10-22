@@ -6,9 +6,12 @@ import { useShellRefresh } from '../context'
 import { getLines, getProject } from '../services/api'
 import type { LineOut } from '../types'
 
+// The list and the selection live in one value, so every update (a load, a key, a finished action) is one
+// functional step on the latest state and overlapping actions cannot overwrite each other.
 interface Queue {
   items: LineOut[]
   total: number
+  selected: number | null
 }
 
 /** J and K are plain letters inside a text box. */
@@ -16,23 +19,43 @@ function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ['TEXTAREA', 'INPUT', 'SELECT'].includes(target.tagName))
 }
 
+function loaded(prev: Queue | null, items: LineOut[], total: number): Queue {
+  const previous = prev?.selected ?? null
+  const kept = items.some((item) => item.id === previous)
+  return { items, total, selected: kept ? previous : (items[0]?.id ?? null) }
+}
+
+function moved(queue: Queue | null, step: number): Queue | null {
+  if (!queue) return queue
+  const next = queue.items[queue.items.findIndex((item) => item.id === queue.selected) + step]
+  return next ? { ...queue, selected: next.id } : queue
+}
+
+function without(queue: Queue | null, lineId: number): Queue | null {
+  const at = queue?.items.findIndex((item) => item.id === lineId) ?? -1
+  if (!queue || at < 0) return queue
+  const items = queue.items.filter((item) => item.id !== lineId)
+  // The next line takes the place, or the previous one at the end; a selection the person moved is kept.
+  const selected = queue.selected === lineId ? (items[Math.min(at, items.length - 1)]?.id ?? null) : queue.selected
+  return { items, total: Math.max(0, queue.total - 1), selected }
+}
+
 /** The queue of lines the agents left for the person, and the one selected, side by side. */
 export function NeedsYouPage({ slug }: { slug: string }) {
   const refreshRail = useShellRefresh()
   const [queue, setQueue] = useState<Queue | null>(null)
-  const [selected, setSelected] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
   const [reads, setReads] = useState(0)
   const [accepted, setAccepted] = useState<number | null>(null)
   const empty = queue?.total === 0
+  const needsMore = queue !== null && queue.items.length === 0 && queue.total > 0 // the queue held more than one window
 
   useEffect(() => {
     let current = true
     getLines(slug, { needs_you: true }).then(
       (page) => {
         if (!current) return
-        setQueue({ items: page.items, total: page.total })
-        setSelected((prev) => (page.items.some((item) => item.id === prev) ? prev : (page.items[0]?.id ?? null)))
+        setQueue((prev) => loaded(prev, page.items, page.total))
         setFailed(false)
       },
       () => current && setFailed(true),
@@ -41,6 +64,11 @@ export function NeedsYouPage({ slug }: { slug: string }) {
       current = false
     }
   }, [slug, reads])
+
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- reads the next window when the loaded one is used up
+    if (needsMore) setReads((n) => n + 1)
+  }, [needsMore])
 
   // The accepted total is only shown once the queue is empty.
   useEffect(() => {
@@ -55,37 +83,26 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     }
   }, [slug, empty])
 
-  const items = queue?.items
+  const listening = queue !== null
   useEffect(() => {
-    if (!items) return
+    if (!listening) return
     const onKey = (e: KeyboardEvent) => {
       const step = e.key === 'j' || e.key === 'J' ? 1 : e.key === 'k' || e.key === 'K' ? -1 : 0
       if (!step || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
-      setSelected((prev) => {
-        const next = items.findIndex((item) => item.id === prev) + step
-        return items[next]?.id ?? prev
-      })
+      setQueue((prev) => moved(prev, step))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [items])
-
-  const reload = () => setReads((n) => n + 1)
+  }, [listening])
 
   const leaveQueue = (lineId: number) => {
     refreshRail()
-    if (!queue) return
-    const rest = queue.items.filter((item) => item.id !== lineId)
-    const at = queue.items.findIndex((item) => item.id === lineId)
-    setQueue({ items: rest, total: Math.max(0, queue.total - 1) })
-    // The next line takes the place, or the previous one at the end; a selection the person moved is kept.
-    setSelected((prev) => (prev === lineId ? (rest[Math.min(at, rest.length - 1)]?.id ?? null) : prev))
-    if (rest.length === 0) reload() // the queue may hold more than one window of lines
+    setQueue((prev) => without(prev, lineId))
   }
 
   const retranslated = () => {
     refreshRail()
-    reload()
+    setReads((n) => n + 1)
   }
 
   if (failed && !queue) return <p className="p-6 text-body text-crimson">Could not load the queue.</p>
@@ -105,12 +122,19 @@ export function NeedsYouPage({ slug }: { slug: string }) {
       </div>
     )
   }
+  const select = (id: number) => setQueue((prev) => prev && { ...prev, selected: id })
   return (
     <div className="flex h-full bg-surface">
-      <NeedsList items={queue.items} total={queue.total} selectedId={selected} onSelect={setSelected} />
+      <NeedsList items={queue.items} total={queue.total} selectedId={queue.selected} onSelect={select} />
       <div className="min-w-0 flex-1 overflow-auto">
-        {selected !== null && (
-          <NeedsDetail key={selected} slug={slug} lineId={selected} onDone={leaveQueue} onRetranslated={retranslated} />
+        {queue.selected !== null && (
+          <NeedsDetail
+            key={queue.selected}
+            slug={slug}
+            lineId={queue.selected}
+            onDone={leaveQueue}
+            onRetranslated={retranslated}
+          />
         )}
       </div>
     </div>

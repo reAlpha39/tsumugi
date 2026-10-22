@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
 import type { AiResponseOut, LineContext, LineDetail } from '../../types'
+import { MaskedText } from '../common/MaskedText'
 import { MessageWindow } from '../lines/MessageWindow'
 import { stageOf } from '../run/stages'
 
@@ -24,9 +25,13 @@ function ContextLine({ line, current = false }: { line: LineContext; current?: b
     <div className="py-1">
       <p lang="ja" className={`text-jp ${current ? 'font-semibold' : ''}`}>
         {line.speaker_raw && <span className="mr-2 text-meta font-normal text-muted">{line.speaker_raw}</span>}
-        {line.source}
+        <MaskedText text={line.source} />
       </p>
-      {line.translation && <p className="text-body text-muted">{line.translation}</p>}
+      {line.translation && (
+        <p className="text-body text-muted">
+          <MaskedText text={line.translation} />
+        </p>
+      )}
     </div>
   )
 }
@@ -145,7 +150,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
         <ul className="flex flex-col gap-1">
           {reasons.map((reason, i) => (
             <li key={i}>
-              {reason.label}: {reason.message}
+              {reason.label}: <MaskedText text={reason.message} />
             </li>
           ))}
         </ul>

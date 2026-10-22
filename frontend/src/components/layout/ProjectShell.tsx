@@ -14,7 +14,8 @@ export function ProjectShell() {
   const { slug = '' } = useParams()
   const { pathname } = useLocation()
   const [project, setProject] = useState<ProjectOut | null>(null)
-  const [error, setError] = useState<Error | null>(null)
+  const [failure, setFailure] = useState<{ slug: string; error: Error } | null>(null)
+  const error = failure?.slug === slug ? failure.error : null // another project's error is not this one's
   const [reads, setReads] = useState(0)
   const refresh = useCallback(() => setReads((n) => n + 1), [])
 
@@ -24,19 +25,20 @@ export function ProjectShell() {
       .then((loaded) => {
         if (!current) return
         setProject(loaded)
-        setError(null)
+        setFailure(null)
       })
       .catch((err: unknown) => {
-        if (current) setError(err instanceof Error ? err : new Error('Could not load the project.'))
+        if (current) setFailure({ slug, error: err instanceof Error ? err : new Error('Could not load the project.') })
       })
     return () => {
       current = false
     }
   }, [slug, pathname, reads])
 
-  // A failed read keeps the project already on screen; the error is shown only when there is none.
+  // A 401 always wins: the session is gone (the server restarted), so what is on screen is no longer usable.
+  if (error instanceof ApiError && error.status === 401) return <p className="p-6 text-body">{OPEN_LINK_MESSAGE}</p>
+  // Any other failed read keeps the project already on screen; its error is shown only when there is none.
   if (!project || project.id !== slug) {
-    if (error instanceof ApiError && error.status === 401) return <p className="p-6 text-body">{OPEN_LINK_MESSAGE}</p>
     if (!error) return null
     const missing = error instanceof ApiError && error.status === 404
     return <p className="p-6 text-body text-crimson">{missing ? 'Project not found.' : 'Could not load the project.'}</p>

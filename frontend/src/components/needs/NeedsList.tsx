@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { LineOut } from '../../types'
+import { MaskedText } from '../common/MaskedText'
 
 function chipColor(reason: string): string {
   if (reason === 'Flag') return 'text-ochre'
@@ -26,7 +27,7 @@ function Row({ line, selected, onSelect }: { line: LineOut; selected: boolean; o
       >
         <span className="truncate text-meta text-muted">{where}</span>
         <span lang="ja" className="truncate text-jp">
-          {line.source}
+          <MaskedText text={line.source} />
         </span>
         {reason && (
           <span className={`flex items-center gap-1.5 text-meta font-medium ${chipColor(reason)}`}>
