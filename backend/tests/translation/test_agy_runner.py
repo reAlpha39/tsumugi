@@ -1,0 +1,257 @@
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.core import proc
+from app.core.config import RunnerConfig
+from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
+from app.translation.runners import ChunkRequest, Reply, RunnerError
+
+AGY = "C:/agy/agy.exe"
+MODEL = "gemini-3.8-flash-medium"
+REQ = ChunkRequest(system="sys-secret", user="user-secret", line_ids=(1, 2))
+PROMPT = "sys-secret\n\nuser-secret"
+
+
+class FakeProc:
+    """A scripted agy process: each communicate call returns the next outcome, or raises it when it is an exception."""
+
+    pid = 4242
+
+    def __init__(self, *outcomes, returncode=0, during=None):
+        self.outcomes = list(outcomes)
+        self.returncode = returncode
+        self.during = during  # runs inside communicate, where the process is running
+        self.timeouts = []
+
+    def communicate(self, timeout=None):
+        self.timeouts.append(timeout)
+        if self.during:
+            self.during()
+        outcome = self.outcomes.pop(0) if self.outcomes else ("", "")
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    def poll(self):
+        return self.returncode
+
+
+def envelope(response='{"1": "Hello", "2": "Bye"}', status="SUCCESS", **extra):
+    data = {
+        "conversation_id": "c1",
+        "status": status,
+        "response": response,
+        "duration_seconds": 8.4,
+        "num_turns": 1,
+        "usage": {"input_tokens": 24426, "output_tokens": 762, "thinking_tokens": 10, "total_tokens": 25198},
+    }
+    return json.dumps({**data, **extra})
+
+
+@pytest.fixture
+def agy(monkeypatch):
+    """Replaces Popen and kill_tree: no program starts. `fake` is the process Popen hands out."""
+    state = SimpleNamespace(fake=FakeProc((envelope(), "")), launched=[], killed=[], start_error=None)
+
+    def popen(argv, **kwargs):
+        state.launched.append((argv, kwargs))
+        if state.start_error:
+            raise state.start_error
+        return state.fake
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(proc, "kill_tree", state.killed.append)
+    return state
+
+
+def runner(timeout_s=600, path=AGY, **kw):
+    config = RunnerConfig(name="agy", type="agy", model=MODEL, timeout_s=timeout_s, max_concurrency=3)
+    return AgyRunner(config, path, **kw)
+
+
+def test_it_is_a_runner_named_after_its_config():
+    r = runner()
+    assert (r.author, r.name, r.model, r.max_concurrency) == (f"agy:{MODEL}", "agy", MODEL, 3)
+
+
+def test_command_is_one_argument_per_value():
+    prompt = '「こんにちは」 "quotes" %f;\nsecond line'
+    assert runner().command(prompt) == [
+        AGY, "-p", prompt, "--model", MODEL, "--output-format", "json", "--print-timeout", "600s",
+    ]
+
+
+def test_the_print_timeout_rounds_up_to_whole_seconds():
+    assert runner(timeout_s=90.2).command("p")[-1] == "91s"
+
+
+def test_no_dangerous_flags():
+    command = runner().command("p")
+    assert not {"--dangerously-skip-permissions", "--add-dir", "--effort"} & set(command)
+
+
+def test_translate_parses_a_fenced_reply_and_usage(agy):
+    reply = '```json\n{"1": {"text": "Hello", "note": "a greeting"}, "2": "Bye"}\n```'
+    agy.fake = FakeProc((envelope(reply), ""))
+    result = runner(clock=iter([10.0, 10.5]).__next__).translate(REQ)
+    assert result.replies == {1: Reply("Hello", "a greeting"), 2: Reply("Bye", None)}
+    assert (result.tokens_in, result.tokens_out) == (24426, 762)
+    assert (result.model, result.latency_ms) == (MODEL, 500)
+
+
+def test_translate_starts_the_joined_prompt_in_its_own_group_and_reads_with_a_hard_timeout(agy):
+    runner().translate(REQ)
+    (argv, kwargs), = agy.launched
+    assert argv == runner().command(PROMPT)
+    assert kwargs["stdout"] == kwargs["stderr"] == subprocess.PIPE
+    assert (kwargs["text"], kwargs["encoding"], kwargs["errors"]) == (True, "utf-8", "replace")
+    assert not kwargs.get("shell")
+    assert all(kwargs[key] == value for key, value in proc.NEW_GROUP.items())
+    assert agy.fake.timeouts == [615]  # past agy's own --print-timeout, so agy ends first
+
+
+def test_an_unparseable_reply_has_no_replies_but_keeps_the_usage(agy):
+    agy.fake = FakeProc((envelope("I cannot help with that."), ""))
+    result = runner().translate(REQ)
+    assert result.replies == {} and result.tokens_in == 24426
+
+
+def test_missing_usage_leaves_the_tokens_unknown(agy):
+    agy.fake = FakeProc((json.dumps({"status": "SUCCESS", "response": '{"1": "Hello"}'}), ""))
+    result = runner().translate(REQ)
+    assert result.replies == {1: Reply("Hello", None)}
+    assert (result.tokens_in, result.tokens_out) == (None, None)
+
+
+@pytest.mark.parametrize("response", ["", "  \n"])
+def test_empty_response_is_an_error(agy, response):
+    agy.fake = FakeProc((envelope(response), ""))
+    with pytest.raises(RunnerError, match="empty response"):
+        runner().translate(REQ)
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        FakeProc(("", f"fatal: cannot parse {PROMPT}"), returncode=2),
+        FakeProc((envelope(f"failed on {PROMPT}", status="ERROR"), "")),
+        FakeProc((f"Traceback while sending {PROMPT}", "")),
+        FakeProc((json.dumps(["not", "an", "envelope"]), "")),
+    ],
+    ids=["exit code with stderr", "status ERROR", "not JSON", "JSON list"],
+)
+def test_failures_are_runner_errors(agy, fake):
+    agy.fake = fake
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert PROMPT not in str(raised.value) and "sys-secret" not in str(raised.value)
+
+
+def test_error_text_from_agy_hides_the_prompt_and_is_cut(agy):
+    agy.fake = FakeProc(("", f"{PROMPT} {'x' * 1000}"), returncode=1)
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    message = str(raised.value)
+    assert message.startswith("agy exited with code 1: <prompt> xxx") and len(message) < 350
+
+
+def test_a_nonzero_exit_is_an_error_even_with_a_good_envelope(agy):
+    agy.fake = FakeProc((envelope(), ""), returncode=1)
+    with pytest.raises(RunnerError, match="exited with code 1"):
+        runner().translate(REQ)
+
+
+@pytest.mark.parametrize("second", [("", ""), subprocess.TimeoutExpired("agy", 5)], ids=["reaped", "will not die"])
+def test_timeout_kills_the_tree_and_raises(agy, second):
+    agy.fake = FakeProc(subprocess.TimeoutExpired("agy", 615), second)
+    with pytest.raises(RunnerError, match="timed out after 600 seconds"):
+        runner().translate(REQ)
+    assert agy.killed == [agy.fake]
+    assert len(agy.fake.timeouts) == 2 and agy.fake.timeouts[1] < 60  # reaped, with a wait that cannot hang
+
+
+def test_any_other_error_kills_the_tree_before_it_propagates(agy):
+    agy.fake = FakeProc(KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        runner().translate(REQ)
+    assert agy.killed == [agy.fake]
+
+
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired("agy", 615), RuntimeError("the original")])
+def test_a_failing_kill_never_replaces_the_error(agy, monkeypatch, caplog, error):
+    def cannot_kill(p):
+        raise OSError("taskkill failed")
+
+    monkeypatch.setattr(proc, "kill_tree", cannot_kill)
+    agy.fake = FakeProc(error)
+    expected = RunnerError if isinstance(error, subprocess.TimeoutExpired) else RuntimeError
+    with pytest.raises(expected):
+        runner().translate(REQ)
+    assert "could not stop agy" in caplog.text and agy.fake not in proc._live
+
+
+def test_a_program_that_cannot_start_is_a_runner_error(agy):
+    agy.start_error = FileNotFoundError(2, "No such file or directory", AGY)
+    with pytest.raises(RunnerError, match="could not start agy"):
+        runner().translate(REQ)
+    assert agy.killed == []
+
+
+def test_prompt_too_long_fails_before_starting(agy):
+    req = ChunkRequest(system="x" * (MAX_PROMPT_CHARS - 2), user="y", line_ids=(1,))  # one past the limit
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(req)
+    assert str(raised.value) == "chunk too long for the command line; lower the chunk size"
+    assert agy.launched == []
+
+
+def test_a_prompt_of_exactly_the_limit_runs(agy):
+    runner().translate(ChunkRequest(system="x" * (MAX_PROMPT_CHARS - 3), user="y", line_ids=(1,)))
+    assert len(agy.launched) == 1 and len(agy.launched[0][0][2]) == MAX_PROMPT_CHARS
+
+
+def test_missing_agy_path_is_an_error(agy):
+    with pytest.raises(RunnerError) as raised:
+        runner(path=None).translate(REQ)
+    assert str(raised.value) == "set the agy path in Settings"
+    assert agy.launched == []
+
+
+def test_runs_in_an_empty_temp_folder_that_is_removed(agy):
+    seen = []
+
+    def look():
+        cwd = Path(agy.launched[0][1]["cwd"])
+        seen.append((cwd, cwd.is_dir() and not any(cwd.iterdir())))
+
+    agy.fake = FakeProc((envelope(), ""), during=look)
+    runner().translate(REQ)
+    (cwd, was_empty), = seen
+    assert was_empty and not cwd.exists()
+
+
+def test_the_temp_folder_is_removed_after_an_error_too(agy):
+    agy.fake = FakeProc(subprocess.TimeoutExpired("agy", 615))
+    with pytest.raises(RunnerError):
+        runner().translate(REQ)
+    assert not Path(agy.launched[0][1]["cwd"]).exists()
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [(envelope(), ""), subprocess.TimeoutExpired("agy", 615), KeyboardInterrupt()],
+    ids=["returns", "times out", "interrupted"],
+)
+def test_process_is_tracked_while_running_and_released(agy, outcome):
+    tracked = []
+    agy.fake = FakeProc(outcome, during=lambda: tracked.append(agy.fake in proc._live))
+    try:
+        runner().translate(REQ)
+    except (RunnerError, KeyboardInterrupt):
+        pass
+    assert tracked[0] is True
+    assert agy.fake not in proc._live

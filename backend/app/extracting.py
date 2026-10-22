@@ -18,7 +18,7 @@ from sqlalchemy import update
 
 from app.api.projects import _project_lock, import_error_body, run_import
 from app.core import proc as procs  # not `proc`: that is what this module calls its subprocess
-from app.core.agy import resolve_agy
+from app.core.agy import NO_AGY, resolve_agy
 from app.core.config import Settings
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
@@ -39,7 +39,6 @@ AGENT_DIR = "agent-extract"
 DOWNLOADS = "downloads"
 NOTES = "extract-notes.md"
 PROMPT = "Follow INSTRUCTIONS.md in the current folder."
-NO_AGY = "set the agy path in Settings"
 
 # Spec 2.6, verbatim: the agent starts from tools known to fit instead of searching the web.
 KNOWN_TOOLS = """\

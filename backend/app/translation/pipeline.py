@@ -17,6 +17,7 @@ from typing import Literal
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
+from app.core.agy import resolve_agy
 from app.core.config import Settings
 from app.core.secrets import get_key
 from app.db.models import AiResponse, Job, Line, Project, PromptTemplate, Revision, ScriptFile
@@ -25,6 +26,7 @@ from app.engines.kirikiri.tags import mask, unmask
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
+from app.translation.agy_runner import AgyRunner
 from app.translation.chunker import (
     CHUNK_SIZE,
     ChunkContext,
@@ -361,11 +363,13 @@ def run_job(
     return outcome
 
 
-def runner_for(settings: Settings, project: Project, stage: str) -> ApiRunner:
+def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
     name = project.stage_runners.get(stage)
     config = next((runner for runner in settings.runners if runner.name == name), None)
     if config is None:
         raise LookupError(f"no runner set for {stage} stage")
+    if config.type == "agy":  # no endpoint and no key
+        return AgyRunner(config, resolve_agy(settings.agy_path))
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 

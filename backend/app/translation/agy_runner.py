@@ -1,0 +1,115 @@
+"""The agy runner: a chunk goes through the Antigravity CLI instead of an HTTP API, and the pipeline sees the same
+Runner. The agent gets no tools and no folder: an empty temporary one is its working directory."""
+
+import json
+import logging
+import math
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable
+
+from app.core import proc
+from app.core.agy import NO_AGY
+from app.core.config import RunnerConfig
+from app.translation.runners import ChunkRequest, InvalidReply, RetryHook, RunnerError, RunnerResult, parse_reply
+
+MAX_PROMPT_CHARS = 30_000  # the prompt is one command-line argument; Windows allows about 32K in all
+KILL_GRACE_S = 15  # the hard timeout is this much past agy's own --print-timeout, so agy normally ends first
+REAP_WAIT_S = 5  # how long a killed process is waited for; it never blocks longer
+ERROR_TEXT_MAX = 300
+logger = logging.getLogger(__name__)
+
+
+def _error(what: str, text: str, prompt: str) -> RunnerError:
+    """A RunnerError carrying agy's own text: cut, and with the prompt (the chunk's source lines) hidden."""
+    text = text.replace(prompt, "<prompt>").strip()[:ERROR_TEXT_MAX]
+    return RunnerError(f"{what}: {text}" if text else what)
+
+
+def _stop(p: subprocess.Popen) -> None:
+    """Kills agy's tree and reaps it. A failure here is logged and never takes the place of the error being raised."""
+    try:
+        proc.kill_tree(p)
+        p.communicate(timeout=REAP_WAIT_S)
+    except subprocess.TimeoutExpired:  # it still holds its pipes; not worth waiting longer
+        pass
+    except Exception:
+        logger.exception("could not stop agy (pid %s)", p.pid)
+
+
+class AgyRunner:
+    def __init__(self, config: RunnerConfig, agy_path: str | None, clock: Callable[[], float] = time.monotonic):
+        self._config = config
+        self._agy_path = agy_path
+        self._clock = clock
+        self.author = f"agy:{config.model}"
+        self.name = config.name
+        self.model = config.model
+        self.max_concurrency = config.max_concurrency
+
+    def command(self, prompt: str) -> list[str]:
+        """One argument per value and no shell, so quotes, %, newlines and Japanese reach agy as they are."""
+        return [
+            self._agy_path, "-p", prompt, "--model", self.model, "--output-format", "json",
+            "--print-timeout", f"{math.ceil(self._config.timeout_s)}s",
+        ]
+
+    def _run(self, prompt: str) -> tuple[str, str, int]:
+        """Runs agy in an empty folder and returns its stdout, stderr and exit code; the process is in the live set
+        until it has ended, so the server kills it at exit, and a timeout or any error kills its whole tree."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # on Windows a dying child may hold it
+            try:
+                p = subprocess.Popen(
+                    self.command(prompt), cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, encoding="utf-8", errors="replace", **proc.NEW_GROUP,
+                )
+            except OSError as e:
+                raise RunnerError(f"could not start agy: {e}") from e
+            with proc.tracked(p):
+                try:
+                    stdout, stderr = p.communicate(timeout=self._config.timeout_s + KILL_GRACE_S)
+                except subprocess.TimeoutExpired:
+                    _stop(p)
+                    raise RunnerError(f"agy timed out after {math.ceil(self._config.timeout_s)} seconds") from None
+                except BaseException:
+                    _stop(p)
+                    raise
+        return stdout, stderr, p.returncode
+
+    def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
+        # agy has no retries of its own; a failed call fails the chunk, and the pipeline retries missing ids once
+        prompt = f"{req.system}\n\n{req.user}"
+        if len(prompt) > MAX_PROMPT_CHARS:
+            raise RunnerError("chunk too long for the command line; lower the chunk size")
+        if self._agy_path is None:
+            raise RunnerError(NO_AGY)
+        started = self._clock()
+        stdout, stderr, code = self._run(prompt)
+        finished = self._clock()
+        if code != 0:
+            raise _error(f"agy exited with code {code}", stderr or stdout, prompt)
+        try:
+            data = json.loads(stdout)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise _error("agy printed no JSON envelope", stdout, prompt)
+        if data.get("status") != "SUCCESS":
+            raise _error("agy did not succeed", f"status {data.get('status')!r}: {data.get('response') or ''}", prompt)
+        response = data.get("response")
+        if not isinstance(response, str) or not response.strip():  # a stalled agy answers SUCCESS with nothing
+            raise RunnerError("agy returned an empty response")
+        try:
+            replies = parse_reply(response, req.line_ids)
+        except InvalidReply:  # the pipeline treats every id as missing and retries once
+            replies = {}
+        usage = data.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
+        return RunnerResult(
+            replies=replies,
+            tokens_in=usage.get("input_tokens"),
+            tokens_out=usage.get("output_tokens"),
+            latency_ms=round((finished - started) * 1000),
+            model=self.model,
+        )

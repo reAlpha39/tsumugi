@@ -5,6 +5,7 @@ import pytest
 
 from app.core.config import RunnerConfig, Settings
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision, ScriptFile
+from app.translation.agy_runner import AgyRunner
 from app.translation.events import prune_old_runs, record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 from app.translation.runners import Reply, RunnerError, RunnerResult
@@ -359,3 +360,22 @@ def test_runner_for_needs_a_configured_runner(ctx_with_lines):
         project.stage_runners = {"draft": "local"}
         runner = runner_for(settings, project, "draft")
     assert (runner.name, runner.model, runner.max_concurrency) == ("local", "m", 3)
+
+
+def test_runner_for_returns_an_agy_runner_for_an_agy_config(ctx_with_lines, monkeypatch):
+    ctx, _ = ctx_with_lines
+    config = RunnerConfig(name="agy", type="agy", model="gemini-3.8-flash-medium", max_concurrency=1)
+    settings = Settings(runners=[config], agy_path="agy")
+
+    def no_key(*args):
+        raise AssertionError("an agy runner has no key")
+
+    monkeypatch.setattr("app.translation.pipeline.get_key", no_key)
+    monkeypatch.setattr("app.translation.pipeline.resolve_agy", lambda path: f"/resolved/{path}")
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.stage_runners = {"draft": "agy"}
+        runner = runner_for(settings, project, "draft")
+    assert isinstance(runner, AgyRunner)
+    assert (runner.author, runner.max_concurrency) == ("agy:gemini-3.8-flash-medium", 1)
+    assert runner.command("p")[0] == "/resolved/agy"
