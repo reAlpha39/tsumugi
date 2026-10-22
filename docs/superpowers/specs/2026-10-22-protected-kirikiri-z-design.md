@@ -30,6 +30,7 @@ Make a protected Kirikiri Z game like D.C.5 translatable end to end in the app: 
 1. **Dump by playing.** One action starts the game in dump mode; another collects what was dumped and imports it. Repeatable: later sessions add the routes that were missed.
 2. **Import and export `.scn` scenarios** through VNTextPatch, so `.scn` lines go through the same pipeline, QC, Needs you and re-import matching as `.ks` lines.
 3. **Install a patch the protected game loads,** using the `version.dll` override (`unencrypted`), and uninstall it cleanly.
+4. **Or let an agent extract.** As an alternative to playing, hand the extraction to an agent (`agy`) that works out how to get this particular game's scripts out (2.6).
 
 ### 1.2 Non-goals
 
@@ -107,6 +108,24 @@ Lives in Settings next to Re-import, only on the host (it launches the game, lik
 - **This needs one in-game check before it is relied on** (3). If `unencrypted.xp3` doesn't load, install as loose files in `<game>\unencrypted\` instead (proven in the field check). That needs a per-file ownership manifest (name to SHA-256) in place of the single name and hash, and never overwrites a file in that folder that isn't ours.
 - Games that don't need the DLL keep `patchN.xp3`.
 
+### 2.6 Agent extraction (the "Agent" option)
+
+Getting the scripts out has two options wherever the app offers it: **Dump by playing** (2.2, the user skips through the game) and **Let an agent extract** (this section). Both are offered right after a project's import reports the game as encrypted, and in Settings next to Re-import. Host only.
+
+- **What the agent does:** it works out how to get this game's story scripts out, and does it. It doesn't play the game.
+- **Which agent:** the `agy` CLI, at the path configured in Settings (v1 spec 8). This is a one-off task launch, not the M4 `AgyRunner`, so it doesn't wait for M4.
+- **What it is given,** as an instruction file in its working folder:
+  - the goal: the story scripts (`.ks` or `.scn`), decrypted and under their real file names, in `<workspace>\<slug>\dump\`, plus `extract-notes.md` saying what it tried, what worked and why, and anything left undone (for example "only Dump by playing can get the rest");
+  - the game folder path, the bundled tools folder, and what the app already found (engine, hidden entry names, `Hxv4`, encrypted contents);
+  - the rules below.
+- **Rules:**
+  - Working folder `<workspace>\<slug>\agent-extract\`. The game folder is read-only for the agent.
+  - It may use the bundled tools, tools the user has put in a folder named in Settings, and tools it downloads itself (for example GARbro or KrkrDump). Downloads go into `agent-extract\downloads\`.
+  - **Every download is recorded in `extract-notes.md`:** the URL, the file name, its SHA-256 and why the agent needed it. The app also lists `downloads\` with each file's SHA-256 in the run log, so the record doesn't rest on the agent's word alone.
+- **Guard:** before and after the run, the app lists the game folder (top level and `unencrypted\`: names, sizes, modified times) and reports any difference in the run log as a warning. The app can't stop an agent from writing there; it makes any change visible.
+- **Runs as a job** (`extract`), so it reuses the live log, Stop and the process-tree kill on timeout (default 30 minutes). The agent's output streams into the Verbose view; its `extract-notes.md` is shown as the job's decision.
+- **Afterwards:** if `dump\` has `.ks` or `.scn` files, set it as the extracted folder and run Import, as Finish does. If not, show the notes and offer Dump by playing.
+
 ---
 
 ## 3. Left to the Builder
@@ -119,6 +138,7 @@ Verify these on D.C.5 (the owner's machine is reachable over SSH; the game itsel
 - How `.scn` choices appear in VNTextPatch's JSON, and whether they need `line_type = choice`.
 - The fake VNTextPatch for tests, and the shape of the new DB fields (dump state, files seen at Start).
 - Layout of the Dump block in Settings.
+- The `agy` command line, the wording of the agent's instruction file, and how its output is split into log events.
 
 ---
 
@@ -130,6 +150,16 @@ Verify these on D.C.5 (the owner's machine is reachable over SSH; the game itsel
 - For the owner's own use.
 - Try VNTextPatch's latest release for `.scn`; after the in-game test worked, write this design.
 - The GitHub repo is public for now and will be made private later. Until then this work is committed locally and not pushed.
+- Two ways to get scripts out: dump by playing, and an agent (for example `agy`) that works out how to extract the game, offered after the game is chosen.
+- The agent may download tools, and every download goes in its notes.
+
+**Assistant's calls on the agent option (check these):**
+
+- `agy` launched as a one-off task, not through the M4 runner.
+- Downloads land in `agent-extract\downloads\`, and the app logs each one's SHA-256 independently of the agent's notes.
+- The game folder is read-only by instruction, with a before/after listing reported as a warning.
+- Runs as an `extract` job with the live log, Stop and a 30-minute timeout; success imports automatically.
+- UI labels: "Dump by playing" and "Let an agent extract".
 
 **Assistant's calls (check these):**
 
