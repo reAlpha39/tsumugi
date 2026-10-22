@@ -329,7 +329,8 @@ def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
 
     def close(seg: list[Token], in_choice: bool) -> None:
         """Emit the region for the tokens between two boundaries (Decision 2)."""
-        texts = [i for i, t in enumerate(seg) if t.kind == "text"]
+        # Whitespace-only text stays outside, like tags.
+        texts = [i for i, t in enumerate(seg) if t.kind == "text" and t.value.strip()]
         if not texts:
             return
         first = texts[0]
@@ -392,6 +393,9 @@ def parse(text: str, config: ParserConfig) -> list[Region]:
 
 @dataclass(frozen=True)
 class Edit:
+    """body/speaker are raw script text for message and choice_pair regions (the caller escapes `[`),
+    but literal values for attr regions and tag-form speakers."""
+
     source_hash: str
     speaker: str | None
     body: str
@@ -403,11 +407,33 @@ class StaleRegion(Exception):
         self.ordinal = ordinal
 
 
+_FULL_WIDTH = {"*": "＊", ";": "；", "@": "＠", "&": "＆"}
+_LINE_MARK = re.compile(r"\t*[*;@]")
+
+
+def _at_line_start(text: str, pos: int) -> bool:
+    while pos > 0 and text[pos - 1] == "\t":
+        pos -= 1
+    return pos == 0 or text[pos - 1] in "\r\n"
+
+
+def _guard_line_start(text: str, pos: int, new: str) -> str:
+    """At a line start a leading `*`, `;` or `@` would re-parse as a label, comment or command."""
+    m = _LINE_MARK.match(new)
+    if m is None or not _at_line_start(text, pos):
+        return new
+    i = m.end() - 1
+    return new[:i] + _FULL_WIDTH[new[i]] + new[i + 1 :]
+
+
 def _quote_attr(value: str, quote: str | None) -> str:
     """Decision 6: the replacement for a whole attribute value span, quotes included."""
+    if value.startswith("&"):  # would re-parse as a TJS expression (Decision 5)
+        value = _FULL_WIDTH["&"] + value[1:]
     if quote is None:
-        # An unquoted value ends at whitespace or `]`, and one starting with a quote reads as quoted.
-        if not re.search(r"[\s\]]|^[\"']", value):
+        # An unquoted value ends at whitespace or `]`, one starting with a quote reads as quoted,
+        # and an empty one would run into the next attribute.
+        if value and not re.search(r"[\s\]]|^[\"']", value):
             return value
         quote = '"'
     if quote in value:
@@ -430,13 +456,17 @@ def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> 
         if region.kind == "attr":
             splices.append((region.start, region.end, _quote_attr(edit.body, region.quote)))
         else:
-            splices.append((region.body_start, region.end, edit.body))
+            body = edit.body
+            if body != region.body_raw:  # an unchanged body stays verbatim (it may start with `@cmd`)
+                body = _guard_line_start(text, region.body_start, body)
+            splices.append((region.body_start, region.end, body))
         if edit.speaker is not None and region.speaker_span is not None:
             if speaker_attr is not None:  # tag form: requote like an attribute choice
                 quoted = _quote_attr(edit.speaker, speaker_attr.quote)
                 splices.append((speaker_attr.start, speaker_attr.end, quoted))
             else:
-                splices.append((*region.speaker_span, edit.speaker))
+                s, e = region.speaker_span
+                splices.append((s, e, _guard_line_start(text, s, edit.speaker)))
     # Every offset indexes the original text, so one ordered pass is the same as splicing back to front.
     pieces, pos = [], 0
     for start, end, new in sorted(splices):

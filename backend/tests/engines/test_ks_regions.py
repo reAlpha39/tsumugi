@@ -8,6 +8,7 @@ from app.engines.kirikiri.ks_parser import (
     encode_utf16,
     parse,
     render_script,
+    tokenize,
 )
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 
@@ -123,3 +124,45 @@ def test_unknown_ordinal_is_stale():
     with pytest.raises(StaleRegion) as e:
         render_script(ks_bytes(SAMPLE_KS, "utf-16"), SAMPLE_CONFIG, {7: Edit("0" * 40, None, "x")})
     assert e.value.ordinal == 7
+
+
+def test_whitespace_only_text_stays_outside_regions():
+    r = parse("「a」[p] \r\n【B】\r\n「c」[l] [p]\r\n", ParserConfig())
+    assert [(x.raw, x.speaker_raw) for x in r] == [("「a」", None), ("【B】\r\n「c」", "B")]
+    assert parse("[cm]\t\r\n*x\r\n", ParserConfig()) == []
+
+
+@pytest.mark.parametrize("mark, full", [("*", "＊"), (";", "；"), ("@", "＠")])
+def test_changed_body_at_line_start_never_reads_as_label_comment_or_command(mark, full):
+    r = regions()  # r[0] body and r[1] start a line; r[2] sits after [link ...] mid-line
+    edits = {i: Edit(r[i].source_hash, None, f"{mark}sigh") for i in (0, 1, 2)}
+    out, _ = decode_script(render_script(ks_bytes(SAMPLE_KS, "utf-16"), SAMPLE_CONFIG, edits))
+    got = parse(out, SAMPLE_CONFIG)
+    assert [x.body_raw for x in got[:3]] == [f"{full}sigh", f"{full}sigh", f"{mark}sigh"]
+    assert got[0].speaker_raw == "セイバー"
+
+
+def test_changed_prefix_speaker_at_line_start_never_reads_as_label():
+    cfg = ParserConfig.from_dict({"speaker_pattern": "^(.+?)「"})
+    src = "セイバー「はい」[p]"
+    (r,) = parse(src, cfg)
+    edits = {0: Edit(r.source_hash, "*S", "Yes」")}
+    out, _ = decode_script(render_script(encode_utf16(src), cfg, edits))
+    assert out == "＊S「Yes」[p]" and parse(out, cfg)[0].speaker_raw == "＊S"
+
+
+def test_leading_ampersand_in_attr_or_tag_speaker_is_not_tjs():  # Decision 5
+    r = regions()
+    edits = {4: Edit(r[4].source_hash, "&Co", "Wait"), 5: Edit(r[5].source_hash, None, "&more")}
+    out, _ = decode_script(render_script(ks_bytes(SAMPLE_KS, "utf-16"), SAMPLE_CONFIG, edits))
+    got = parse(out, SAMPLE_CONFIG)
+    assert (got[4].speaker_raw, got[5].body_raw) == ("＆Co", "＆more")
+
+
+def test_empty_attr_value_is_quoted():
+    cfg = ParserConfig.from_dict({"text_attrs": ["select.text"]})
+    src = "[select text=はい target=*c]"
+    (r,) = parse(src, cfg)
+    out, _ = decode_script(render_script(encode_utf16(src), cfg, {0: Edit(r.source_hash, None, "")}))
+    assert out == '[select text="" target=*c]'
+    assert [(a.name, a.value) for a in tokenize(out, cfg)[0].attrs] == [("text", ""), ("target", "*c")]
