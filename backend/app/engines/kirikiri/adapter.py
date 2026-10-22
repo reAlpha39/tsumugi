@@ -1,11 +1,13 @@
 import hashlib
+import itertools
+import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
 from app.core.config import Settings
-from app.core.tools import run_tool
+from app.core.tools import run_tool, tool_path
 from app.engines.base import (
     EncryptedArchive,
     EngineAdapter,
@@ -14,13 +16,26 @@ from app.engines.base import (
     ExtractedMessage,
     ImportFailed,
     ImportResult,
+    InstallConflict,
     InstallResult,
     NeedsEncryptionAnswer,
+    StaleExport,
 )
-from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, parse
+from app.engines.kirikiri.ks_parser import (
+    Edit,
+    NotText,
+    ParseError,
+    ParserConfig,
+    StaleRegion,
+    decode_script,
+    parse,
+    render_script,
+)
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
 
 DESCRAMBLER = "KirikiriDescrambler.exe"
+XP3PACK = "Xp3Pack.exe"
+DLL = "version.dll"
 _SCRAMBLED = b"\xfe\xfe"
 _PATCH_NAME = re.compile(r"patch(\d*)\.xp3")
 
@@ -161,18 +176,71 @@ class KirikiriAdapter(EngineAdapter):
         return ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages)
 
     def export_scripts(self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path) -> list[Path]:
-        raise NotImplementedError("Task 17")
+        parser_config = ParserConfig.from_dict(config)
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(parents=True)
+        written = []
+        for rel, msgs in messages.items():
+            if not msgs:
+                continue
+            edits = {m.ordinal: Edit(m.source_hash, m.speaker, m.body) for m in msgs}
+            try:
+                data = render_script((workdir / "source" / rel).read_bytes(), parser_config, edits)
+            except StaleRegion as e:
+                raise StaleExport(rel) from e
+            target = out_dir / rel.rsplit("/", 1)[-1]  # Decision 8: flat, by basename
+            target.write_bytes(data)
+            written.append(target)
+        return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
-        raise NotImplementedError("Task 17")
+        packed = scripts_dir.with_suffix(".xp3")
+        packed.unlink(missing_ok=True)  # only this run's output counts
+        try:
+            result = run_tool(self.settings, XP3PACK, [str(scripts_dir)])
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"{XP3PACK} failed: {e.stdout} {e.stderr}") from e
+        if not packed.is_file():
+            raise RuntimeError(f"{XP3PACK} wrote no {packed.name}: {result.stdout} {result.stderr}")
+        target = out_dir / "patch.xp3"
+        os.replace(packed, target)
+        return target
 
     def install_patch(
         self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
     ) -> InstallResult:
-        raise NotImplementedError("Task 17")
+        game_dll = game_path / DLL
+        bundled_dll = tool_path(self.settings, DLL) if needs_dll else None
+        if bundled_dll is not None and _sha256(game_dll) not in (None, _sha256(bundled_dll)):
+            raise InstallConflict(f"the game folder already has a {DLL} that is not ours")
+        if installed_name and _is_ours(game_path / installed_name, installed_sha):
+            name = installed_name
+        else:  # never overwrite a patch that is not ours (an official patch.xp3, say)
+            candidates = ("patch.xp3" if i == 1 else f"patch{i}.xp3" for i in itertools.count(1))
+            name = next(c for c in candidates if not (game_path / c).exists())
+        shutil.copyfile(patch, game_path / name)
+        if bundled_dll is not None:
+            shutil.copyfile(bundled_dll, game_dll)
+        return InstallResult(name, _sha256(game_path / name), needs_dll)
 
     def uninstall_patch(self, game_path: Path, installed_name: str | None, installed_sha: str | None) -> None:
-        raise NotImplementedError("Task 17")
+        if installed_name and _is_ours(game_path / installed_name, installed_sha):
+            (game_path / installed_name).unlink()
+        game_dll = game_path / DLL
+        if game_dll.is_file() and _is_ours(game_dll, _sha256(tool_path(self.settings, DLL))):
+            game_dll.unlink()
+
+
+def _sha256(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _is_ours(path: Path, sha256: str | None) -> bool:
+    return sha256 is not None and _sha256(path) == sha256
 
 
 def _read_index_or_empty(archive: Path) -> list[Xp3Entry]:

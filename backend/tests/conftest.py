@@ -6,10 +6,11 @@ from fastapi.testclient import TestClient
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
-from app.core.config import load_settings
+from app.core.config import load_settings, save_settings
 from app.db.models import Job, Line, Project, ScriptFile
 from app.engines.base import promote_source
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.ks_parser import parse
 from app.importer import apply_import
 from app.main_app import create_app
 from app.projects import ProjectContext, create_project, open_project
@@ -167,6 +168,29 @@ def many_lines(db):  # 75 lines in one file
     db.add_all(lines)
     db.flush()
     return lines
+
+
+@pytest.fixture
+def fake_tools(tmp_path, request):
+    """Dummy bundled tools, with tool_dir saved to settings.json (the adapter calls load_settings())."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "Xp3Pack.exe").write_bytes(b"MZ")
+    (tools / "KirikiriDescrambler.exe").write_bytes(b"MZ")
+    (tools / "version.dll").write_bytes(b"bundled dll")
+    settings = load_settings().model_copy(update={"tool_dir": tools})
+    save_settings(settings)
+    if "app" in request.fixturenames:  # that app was built with the settings from before
+        request.getfixturevalue("app").state.settings = settings
+    return tools
+
+
+@pytest.fixture
+def imported_workdir(tmp_path):
+    source = tmp_path / "w/source/scenario/first.ks"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(ks_bytes(SAMPLE_KS, "cp932"))
+    return tmp_path / "w", parse(SAMPLE_KS, SAMPLE_CONFIG)
 
 
 @pytest.fixture
