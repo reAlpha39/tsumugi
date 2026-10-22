@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type UIEvent } from 'react'
+import { memo, useEffect, useRef, useState, type UIEvent } from 'react'
 import type { EventOut } from '../../types'
 
 export type LogView = 'decisions' | 'verbose'
@@ -14,7 +14,8 @@ const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre', failed: 'tex
 
 const UNFOLLOW_PX = 40 // scrolling up this far from the bottom turns Follow live off
 
-const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour12: false })
+// One shared formatter: building one per row (toLocaleTimeString) costs ~10x on long logs.
+const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 
 const toggleClass = (on: boolean) =>
   `h-7 px-3 text-body ${on ? 'bg-indigo-tint font-medium text-indigo' : 'bg-surface text-ink hover:bg-paper'}`
@@ -36,19 +37,20 @@ function Note({ event }: { event: EventOut }) {
   )
 }
 
-function Row({ event }: { event: EventOut }) {
+// Memoized: events keep their identity across appends, so a stream update renders only the new rows.
+const Row = memo(function Row({ event }: { event: EventOut }) {
   const stage = stageOf(event.stage)
   return (
     <li className="py-1">
       <div className="flex gap-3">
-        <span className="w-16 shrink-0 text-muted">{formatTime(event.created_at)}</span>
+        <span className="w-16 shrink-0 text-muted">{TIME.format(new Date(event.created_at))}</span>
         <span className={`w-14 shrink-0 font-medium ${stage.text}`}>{stage.label}</span>
         <span className={`min-w-0 ${MESSAGE_TEXT[event.kind] ?? ''}`}>{event.message}</span>
       </div>
       {event.decision && <Note event={event} />}
     </li>
   )
-}
+})
 
 interface ActivityLogProps {
   events: EventOut[]
@@ -127,7 +129,7 @@ export function ActivityLog({ events, view, onViewChange, running = false }: Act
       </div>
       {/* ponytail: renders every event; virtualize (@tanstack/react-virtual) if long runs get slow */}
       <div className="min-h-0 flex-1 overflow-auto px-6 py-2" onScroll={onScroll}>
-        {shown.length === 0 && !running && (
+        {shown.length === 0 && (
           <p className="text-muted">
             {view === 'decisions' ? 'No decisions yet. Switch to Verbose to see every step.' : 'No activity yet.'}
           </p>

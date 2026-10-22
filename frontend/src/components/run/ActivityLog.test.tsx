@@ -41,6 +41,23 @@ test('follow live scrolls to the newest row until switched off', async () => {
   delete (Element.prototype as Partial<Element>).scrollIntoView
 })
 
+test('a live run with no decisions still points to Verbose', () => {
+  render(<ActivityLog events={[ev({ id: 1 })]} view="decisions" onViewChange={() => {}} running />)
+  expect(screen.getByText('No decisions yet. Switch to Verbose to see every step.')).toBeInTheDocument()
+  expect(screen.getByText('Waiting for reply')).toBeInTheDocument()
+})
+
+test('appending an event renders only the new row, times as HH:mm:ss', () => {
+  const format = vi.spyOn(Intl.DateTimeFormat.prototype, 'format', 'get') // read once per row render
+  const first = [ev({ id: 1 }), ev({ id: 2 })]
+  const { rerender } = render(<ActivityLog events={first} view="verbose" onViewChange={() => {}} />)
+  format.mockClear()
+  rerender(<ActivityLog events={[...first, ev({ id: 3 })]} view="verbose" onViewChange={() => {}} />)
+  expect(format).toHaveBeenCalledTimes(1)
+  const time = new Date('2026-10-22T00:00:00Z').toLocaleTimeString('en-GB', { hour12: false })
+  expect(screen.getAllByText(time)).toHaveLength(3)
+})
+
 test('a running job ends the log with Waiting for reply', () => {
   render(<ActivityLog events={[]} view="verbose" onViewChange={() => {}} running />)
   expect(screen.getByText('Waiting for reply')).toBeInTheDocument()
