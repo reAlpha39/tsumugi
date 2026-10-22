@@ -1,4 +1,5 @@
 from app.db.models import Line
+from app.engines.kirikiri.ks_parser import ParserConfig
 from app.qc.rules import Issue, apply_qc, qc_status, run_qc
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -50,6 +51,13 @@ def test_unparseable_translation_is_a_tag_issue_not_a_crash():
     (i,) = run_qc("「あ」", "hi [wait time=5", SAMPLE_CONFIG, [])
     assert (i.rule, i.severity) == ("TAG_PRESERVATION", "error")
     assert i.message == "Malformed tag: unclosed tag"
+
+
+def test_source_that_no_longer_parses_is_an_error_not_a_crash():  # parser_config changed since the import
+    config = ParserConfig.from_dict({"skip_blocks": [["voice", "endvoice"]]})
+    (i,) = run_qc(SRC, '"Shirou"', config, [])
+    assert (i.rule, i.severity) == ("TAG_PRESERVATION", "error")
+    assert i.message == "Re-import needed: the source no longer parses with the parser settings (unclosed voice block)"
 
 
 def test_qc_status():

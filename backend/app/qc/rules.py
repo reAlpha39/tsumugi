@@ -25,10 +25,13 @@ def _tag_issues(source_raw: str, translation: str, config: ParserConfig) -> list
         return Issue(TAG_PRESERVATION, message, "error")
 
     try:
+        want = keep_tags(source_raw, config)
+    except ParseError as e:  # e.g. a skip block added to parser_config since the import
+        return [error(f"Re-import needed: the source no longer parses with the parser settings ({e.reason})")]
+    try:
         got = keep_tags(translation, config, at_line_start=False)
     except ParseError as e:  # e.g. an unclosed `[` the translator typed
         return [error(f"Malformed tag: {e.reason}")]
-    want = keep_tags(source_raw, config)
     return [
         *(error(f"Missing tag {tag}") for tag in (want - got).elements()),
         *(error(f"Extra tag {tag}") for tag in (got - want).elements()),

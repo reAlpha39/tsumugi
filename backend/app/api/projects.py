@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.security import require_host
 from app.core.tools import ToolMissing
-from app.db.models import Line, Project
+from app.db.models import Job, Line, Project
+from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.engines import detect
 from app.engines.base import (
     EncryptedArchive,
@@ -142,6 +143,8 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
         project = _project(db, ctx)
         for key, value in changes.items():
             setattr(project, key, value)
+        if "parser_config" in changes:  # QC depends on the tag classes, and changing them needs no re-import
+            _recheck_qc(_translated_lines(db), project)
         db.commit()
         return project_out(db, project)
 
@@ -194,12 +197,14 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None) -> 
     only then does source.new/ replace source/. Any failure before that leaves the DB and source/ as they were."""
     with ctx.Session() as db:
         project = _project(db, ctx)
+        _refuse_if_job_active(db)
         game_path = Path(project.game_path)
         extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
         excluded = frozenset([project.installed_patch_name]) if project.installed_patch_name else frozenset()
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted)
         try:
+            _refuse_if_job_active(db)  # a job may have been queued while the scripts were staged
             summary = _apply(db, project, result)
             db.commit()
         except BaseException:
@@ -210,14 +215,30 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None) -> 
     return {**asdict(summary), "needs_unencrypted_dll": result.needs_unencrypted_dll}
 
 
+def _refuse_if_job_active(db: Session) -> None:
+    """A running job could write translations into lines this import moves or orphans."""
+    if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+        raise HTTPException(
+            status_code=409, detail="a job is queued, running or paused; stop it or let it finish before importing"
+        )
+
+
 def _apply(db: Session, project: Project, result: ImportResult) -> ImportSummary:
     """Flushes, never commits. Translated lines whose source text changed get QC re-run, so qc_status stays current."""
-    translated = db.query(Line).filter(Line.translation.is_not(None), Line.status != ORPHANED).all()
+    translated = _translated_lines(db)
     old_source = {line.id: line.source_raw for line in translated}
     summary = apply_import(db, result)  # updates these same session objects in place
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
-    config = parser_config(project)
-    for line in translated:
-        if line.status != ORPHANED and line.source_raw != old_source[line.id]:
-            apply_qc(line, config)
+    changed = [line for line in translated if line.status != ORPHANED and line.source_raw != old_source[line.id]]
+    _recheck_qc(changed, project)
     return summary
+
+
+def _translated_lines(db: Session) -> list[Line]:
+    return db.query(Line).filter(Line.translation.is_not(None), Line.status != ORPHANED).all()
+
+
+def _recheck_qc(lines: list[Line], project: Project) -> None:
+    config = parser_config(project)
+    for line in lines:
+        apply_qc(line, config)

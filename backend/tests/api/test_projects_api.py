@@ -120,6 +120,55 @@ def test_game_settings_host_only_and_validated(client, lan_client, project_slug,
     assert client.patch(url, json={"extracted_dir": None}).json()["extracted_dir"] is None
 
 
+def test_parser_config_change_rechecks_qc(client, project_slug):  # tag classes need no re-import (spec 4.2)
+    with session_for(project_slug) as db:
+        line = db.query(Line).filter(Line.source_raw.contains("聖杯")).one()  # its source holds a reflow [r]
+        line.translation, line.status = "The Holy Grail War begins tonight. No turning back.", "drafted"
+        db.commit()
+    keep = [*SAMPLE_CONFIG.tag_classes["keep"], "r"]
+    config = {**SAMPLE_CONFIG.to_dict(), "tag_classes": {"keep": keep, "reflow": []}}
+    assert client.patch(f"/api/projects/{project_slug}", json={"parser_config": config}).status_code == 200
+    with session_for(project_slug) as db:
+        line = db.get(Line, line.id)
+        assert line.qc_status == "error" and [i["message"] for i in line.qc_issues] == ["Missing tag [r]"]
+
+
+def _add_new_line_to_game(game):
+    write_xp3(game / "data.xp3", {"scenario/first.ks": ks_bytes(SAMPLE_KS + "新しい行[p]\r\n", "cp932")})
+
+
+def _active_job(slug, status):
+    with session_for(slug) as db:
+        db.add(Job(stage="draft", status=status, runner={}, scope={}, options={}, log=[]))
+        db.commit()
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "paused"])
+def test_import_refused_while_a_job_is_active(client, project_slug, sample_game, status):
+    _add_new_line_to_game(sample_game)
+    _active_job(project_slug, status)
+    r = client.post(f"/api/projects/{project_slug}/import", json={})
+    assert r.status_code == 409 and "job" in r.json()["detail"]
+    with session_for(project_slug) as db:
+        assert db.query(Line).count() == 7
+
+
+def test_import_refused_when_a_job_starts_during_staging(client, project_slug, sample_game, monkeypatch):
+    _add_new_line_to_game(sample_game)
+    real_import_scripts = KirikiriAdapter.import_scripts
+
+    def stage_then_job_starts(self, *args):
+        result = real_import_scripts(self, *args)
+        _active_job(project_slug, "queued")
+        return result
+
+    monkeypatch.setattr(KirikiriAdapter, "import_scripts", stage_then_job_starts)
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).status_code == 409
+    with session_for(project_slug) as db:
+        assert db.query(Line).count() == 7
+    assert not (load_settings().workspace_root / project_slug / "source.new").exists()
+
+
 def test_reimport_skips_our_installed_patch(client, project_slug, sample_game):  # Review Focus 3
     write_xp3(sample_game / "patch2.xp3", {"first.ks": ks_bytes("Ours[p]\r\n", "cp932")})
     with session_for(project_slug) as db:
