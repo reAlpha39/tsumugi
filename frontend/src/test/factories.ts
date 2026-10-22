@@ -1,4 +1,4 @@
-import type { EventOut, JobOut, Progress, ProjectOut } from '../types'
+import type { EventOut, JobOut, LineDetail, LineOut, Progress, ProjectOut } from '../types'
 
 export function project(progress: Partial<Progress> = {}): ProjectOut {
   return {
@@ -58,4 +58,29 @@ export function ev(overrides: Partial<EventOut> = {}): EventOut {
     data: {},
     ...overrides,
   }
+}
+
+export function line(id: number, overrides: Partial<LineOut> = {}): LineOut {
+  return {
+    id,
+    file_id: 1,
+    file_path: 'scenario/first.ks',
+    ordinal: id,
+    line_type: 'narration',
+    speaker_raw: null,
+    source: `原文${id}`,
+    translation: null,
+    status: 'drafted',
+    qc_status: 'clean',
+    qc_issues: [],
+    flags: [],
+    note: null,
+    reasons: [],
+    preview: { lines: [], fits: true, chars_per_line: 60, lines_per_box: 3 },
+    ...overrides,
+  }
+}
+
+export function detail(id: number, overrides: Partial<LineDetail> = {}): LineDetail {
+  return { line: line(id), before: [], after: [], responses: [], reasons: [], ...overrides }
 }

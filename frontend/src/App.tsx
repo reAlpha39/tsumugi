@@ -4,7 +4,8 @@ import { ProjectShell } from './components/layout/ProjectShell'
 import { IsHostContext } from './context'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
-import { bootstrapSession, type Session } from './services/session'
+import { NeedsYouPage } from './pages/NeedsYouPage'
+import { bootstrapSession, OPEN_LINK_MESSAGE, type Session } from './services/session'
 
 /** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
 export function WithSlug({ page: Page }: { page: ComponentType<{ slug: string }> }) {
@@ -23,7 +24,7 @@ export default function App() {
   if (failed) return <p className="p-6 text-body text-crimson">Could not reach the server.</p>
   if (!session) return null
   if (!session.ok) {
-    return <p className="p-6 text-body">Open the link printed by start.bat (it includes the access token).</p>
+    return <p className="p-6 text-body">{OPEN_LINK_MESSAGE}</p>
   }
   return (
     <IsHostContext.Provider value={session.isHost}>
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/p/:slug" element={<ProjectShell />}>
           <Route index element={<Navigate to="run" replace />} />
           <Route path="run" element={<WithSlug page={RunPage} />} />
+          <Route path="needs-you" element={<WithSlug page={NeedsYouPage} />} />
         </Route>
       </Routes>
     </IsHostContext.Provider>

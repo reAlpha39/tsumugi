@@ -1,14 +1,8 @@
 import { memo, useEffect, useRef, useState, type UIEvent } from 'react'
 import type { EventOut } from '../../types'
+import { stageOf } from './stages'
 
 export type LogView = 'decisions' | 'verbose'
-
-const STAGES: Record<string, { label: string; text: string; bar: string }> = {
-  draft: { label: 'Draft', text: 'text-indigo', bar: 'border-indigo' },
-  qc: { label: 'QC', text: 'text-moss', bar: 'border-moss' },
-}
-const stageOf = (stage: string) =>
-  STAGES[stage] ?? { label: stage.charAt(0).toUpperCase() + stage.slice(1), text: 'text-muted', bar: 'border-rule' }
 
 const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre', failed: 'text-crimson' }
 

@@ -1,5 +1,8 @@
 import { ApiError, request } from './api'
 
+/** Shown wherever the server answers 401. */
+export const OPEN_LINK_MESSAGE = 'Open the link printed by start.bat (it includes the access token).'
+
 export type Session = { ok: true; isHost: boolean } | { ok: false }
 
 /** Trades a `?token=` link for the session cookie, removes the token from the address bar, then asks who we are. */
