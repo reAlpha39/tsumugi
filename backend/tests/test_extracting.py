@@ -172,6 +172,13 @@ def test_instructions_content(ctx, settings, sample_game):
     ]
     for expected in [str(dump_dir(ctx)), str(sample_game), *lines, *rules, KNOWN_TOOLS]:
         assert expected in text
+    # Two rows of the verbatim table break the rules above; the app's own Dump by playing does their job.
+    runtime_dumps = (
+        "The `version.dll` dump mode and KrkrDump need files written into the game folder and the game played, which "
+        "the rules forbid. This app's Dump by playing does that, so do not use those two tools here; say in "
+        "extract-notes.md that they exist."
+    )
+    assert f"{KNOWN_TOOLS}\n\n{runtime_dumps}\n" in text
     assert (ctx.dir / "agent-extract" / "downloads").is_dir() and dump_dir(ctx).is_dir()
     # The app later runs what is in these folders, so the agent must not change them.
     write_only = f"Write only in {ctx.dir / 'agent-extract'} and {dump_dir(ctx)}."

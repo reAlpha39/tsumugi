@@ -91,6 +91,9 @@ archive in the list above.
 Start from these instead of searching the web. Nothing here is bundled except where noted.
 
 {known_tools}
+
+The `version.dll` dump mode and KrkrDump need files written into the game folder and the game played, which the \
+rules forbid. This app's Dump by playing does that, so do not use those two tools here; say in {notes} that they exist.
 """
 
 # Its own process group, so kill_tree reaches every tool agy started.
