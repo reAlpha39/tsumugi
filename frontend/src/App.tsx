@@ -3,9 +3,11 @@ import { Navigate, Route, Routes, useParams } from 'react-router'
 import { ProjectShell } from './components/layout/ProjectShell'
 import { IsHostContext } from './context'
 import { AllLinesPage } from './pages/AllLinesPage'
+import { PatchPage } from './pages/PatchPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
 import { NeedsYouPage } from './pages/NeedsYouPage'
+import { SettingsPage } from './pages/SettingsPage'
 import { bootstrapSession, OPEN_LINK_MESSAGE, type Session } from './services/session'
 
 /** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
@@ -36,6 +38,8 @@ export default function App() {
           <Route path="run" element={<WithSlug page={RunPage} />} />
           <Route path="needs-you" element={<WithSlug page={NeedsYouPage} />} />
           <Route path="lines" element={<WithSlug page={AllLinesPage} />} />
+          <Route path="patch" element={<WithSlug page={PatchPage} />} />
+          <Route path="settings" element={<WithSlug page={SettingsPage} />} />
         </Route>
       </Routes>
     </IsHostContext.Provider>

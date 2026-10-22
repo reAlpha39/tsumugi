@@ -1,0 +1,125 @@
+import { useState, type ReactNode } from 'react'
+import { putHostSettings, regenerateToken } from '../../services/api'
+import type { HostSettings } from '../../types'
+import { primaryButton, secondaryButton } from '../common/buttons'
+import { detailMessage } from '../common/errors'
+
+const input = 'h-8 rounded-control border border-rule bg-surface px-2 text-body'
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-meta text-muted">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+/** Bind address, port, workspace and Locale Emulator path, plus the access token. Shown to the host only. */
+export function HostAccess({ host }: { host: HostSettings }) {
+  const [bindHost, setBindHost] = useState(host.bind_host)
+  const [port, setPort] = useState(String(host.port))
+  const [workspace, setWorkspace] = useState(host.workspace_root)
+  const [emulator, setEmulator] = useState(host.locale_emulator_path ?? '')
+  const [saved, setSaved] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [token, setToken] = useState<string | null>(null)
+  const [tokenError, setTokenError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const save = async () => {
+    setSaved(false)
+    const portNumber = Number(port)
+    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+      setSaveError('Port must be a whole number from 1 to 65535.')
+      return
+    }
+    setSaveError(null)
+    setBusy(true)
+    try {
+      const result = await putHostSettings({
+        bind_host: bindHost,
+        port: portNumber,
+        workspace_root: workspace,
+        locale_emulator_path: emulator.trim() || null,
+      })
+      setBindHost(result.bind_host)
+      setPort(String(result.port))
+      setWorkspace(result.workspace_root)
+      setEmulator(result.locale_emulator_path ?? '')
+      setSaved(true)
+    } catch (err) {
+      setSaveError(detailMessage(err, 'Could not save the host settings.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const regenerate = async () => {
+    setTokenError(null)
+    setBusy(true)
+    try {
+      setToken((await regenerateToken()).token)
+    } catch (err) {
+      setTokenError(detailMessage(err, 'Could not regenerate the token.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid max-w-xl grid-cols-2 gap-3">
+        <Field label="Bind host">
+          <input className={input} value={bindHost} onChange={(e) => setBindHost(e.target.value)} />
+        </Field>
+        <Field label="Port">
+          <input className={input} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
+        </Field>
+        <div className="col-span-2">
+          <Field label="Workspace root">
+            <input className={`${input} w-full`} value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
+          </Field>
+        </div>
+        <div className="col-span-2">
+          <Field label="Locale Emulator">
+            <input className={`${input} w-full`} value={emulator} onChange={(e) => setEmulator(e.target.value)} />
+          </Field>
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <button type="button" className={primaryButton} disabled={busy} onClick={() => void save()}>
+          Save host settings
+        </button>
+        <span className="text-muted">{saved ? 'Saved. Takes effect after restart.' : 'Takes effect after restart.'}</span>
+      </div>
+      {saveError && (
+        <p role="alert" className="text-crimson">
+          {saveError}
+        </p>
+      )}
+      <div className="border-t border-rule pt-4">
+        <h4 className="text-body font-semibold">Access token</h4>
+        <p className="mt-1 text-muted">
+          Regenerating the token ends every session, including this one. You will need the new link to get back in.
+        </p>
+        <button type="button" className={`${secondaryButton} mt-2`} disabled={busy} onClick={() => void regenerate()}>
+          Regenerate token
+        </button>
+        {tokenError && (
+          <p role="alert" className="mt-2 text-crimson">
+            {tokenError}
+          </p>
+        )}
+        {token && (
+          <div className="mt-3">
+            <a href={`http://127.0.0.1:${host.port}/?token=${token}`} className="text-indigo underline">
+              {`http://127.0.0.1:${host.port}/?token=${token}`}
+            </a>
+            <p className="mt-1">Every session has ended, including this one. Open the new link.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

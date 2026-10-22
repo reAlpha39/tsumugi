@@ -1,0 +1,94 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { IsHostContext } from '../context'
+import * as api from '../services/api'
+import { PatchPage } from './PatchPage'
+
+const readiness = { total: 7, translated: 6, accepted: 5, approved: 1, needs_you: 1, errors: 1, warnings: 0 }
+
+function renderPatch(isHost: boolean) {
+  return render(
+    <IsHostContext.Provider value={isHost}>
+      <MemoryRouter>
+        <PatchPage slug="s" />
+      </MemoryRouter>
+    </IsHostContext.Provider>,
+  )
+}
+
+test('LAN client cannot install or launch but can build', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 5, approved: 1, needs_you: 1, errors: 1, warnings: 0 })
+  render(<IsHostContext.Provider value={false}><MemoryRouter><PatchPage slug="s" /></MemoryRouter></IsHostContext.Provider>)
+  expect(await screen.findByText(/5 accepted by the pipeline/)).toBeInTheDocument()
+  expect(screen.getByText(/1 still need you/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Install' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Uninstall' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Launch' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Build' })).toBeEnabled()
+})
+
+test('the shares list the untranslated lines and what ships for the others', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  renderPatch(false)
+  expect(await screen.findByText(/1 approved by you/)).toBeInTheDocument()
+  expect(screen.getByText(/1 errors\. They ship as the original Japanese/)).toBeInTheDocument()
+  expect(screen.getByText(/1 untranslated/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Needs you' })).toHaveAttribute('href', '/p/s/needs-you')
+})
+
+test('a built patch shows its path and the fresh counts', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  const build = vi
+    .spyOn(api, 'buildPatch')
+    .mockResolvedValue({ patch: 'C:/ws/s/build/patch.xp3', readiness: { ...readiness, accepted: 6, needs_you: 0 } })
+  renderPatch(false)
+  await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+  expect(build).toHaveBeenCalledWith('s')
+  expect(await screen.findByText('C:/ws/s/build/patch.xp3')).toBeInTheDocument()
+  expect(screen.getByText(/6 accepted by the pipeline/)).toBeInTheDocument()
+})
+
+test.each([
+  [409, { detail: 'stale', file: 'scenario/first.ks' }, /import again first.*scenario\/first\.ks/],
+  [409, { detail: 'nothing_to_export' }, /nothing is translated yet/i],
+  [409, { detail: 'the project is busy with an import' }, /the project is busy with an import/],
+  [424, { detail: 'Xp3Pack.exe not found' }, /Xp3Pack\.exe not found/],
+  [422, { detail: 'Permission denied' }, /Permission denied/],
+])('a failed build says why (%s %j)', async (status, body, message) => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'buildPatch').mockRejectedValue(new api.ApiError(status, body))
+  renderPatch(false)
+  await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+})
+
+test('the host installs, and an install conflict shows the backend text', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  const install = vi.spyOn(api, 'installPatch').mockResolvedValueOnce({ name: 'patch2.xp3' })
+  renderPatch(true)
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(install).toHaveBeenCalledWith('s')
+  expect(await screen.findByText(/patch2\.xp3/)).toBeInTheDocument()
+  install.mockRejectedValue(new api.ApiError(409, { detail: 'patch.xp3 in the game folder is not ours' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('patch.xp3 in the game folder is not ours')
+})
+
+test('the host uninstalls and launches', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  const uninstall = vi.spyOn(api, 'uninstallPatch').mockResolvedValue(undefined)
+  const launch = vi.spyOn(api, 'launchGame').mockResolvedValue(undefined)
+  renderPatch(true)
+  await userEvent.click(await screen.findByRole('button', { name: 'Uninstall' }))
+  expect(uninstall).toHaveBeenCalledWith('s')
+  await userEvent.click(screen.getByRole('button', { name: 'Launch' }))
+  expect(launch).toHaveBeenCalledWith('s')
+})
+
+test('a LAN client is told why the host actions are unavailable', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  renderPatch(false)
+  expect(await screen.findByText(/only on the machine that runs the server/i)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Install' })).toHaveAttribute('title', 'host only')
+})
