@@ -3,8 +3,9 @@ import secrets
 import sys
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 SETTINGS_FILE = "settings.json"
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -27,13 +28,21 @@ def default_workspace() -> Path:
 
 
 class RunnerConfig(BaseModel):
-    name: str
+    name: str = Field(min_length=1)
     type: Literal["api"] = "api"
     base_url: str
     model: str
     json_mode: bool = True
     max_concurrency: int = Field(default=2, ge=1, le=8)
     timeout_s: float = 120
+
+    @field_validator("base_url")
+    @classmethod
+    def _http_url(cls, v: str) -> str:
+        parts = urlsplit(v)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ValueError("base_url must be an http(s) URL")
+        return v
 
 
 class Settings(BaseModel):
