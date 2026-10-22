@@ -1,9 +1,10 @@
-"""Kirikiri KAG3 (.ks) script decoding and tokenizing.
+"""Kirikiri KAG3 (.ks) script decoding, tokenizing, message regions and splicing.
 
 Token offsets are exact indices into the decoded string, so callers can splice
 the original text by span.
 """
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -74,10 +75,9 @@ def _check_pattern(v: Any) -> bool:
     if not isinstance(v, str):
         return False
     try:
-        re.compile(v)
+        return re.compile(v).groups >= 1  # Decision 3: group 1 is the speaker
     except re.error:
         return False
-    return True
 
 
 def _check_tag_classes(v: Any) -> bool:
@@ -109,6 +109,8 @@ class ParserConfig:
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
+        if not isinstance(d, dict):
+            raise ValueError("parser_config must be an object")
         for key, value in d.items():
             check = _CHECKS.get(key)
             if check is None:
@@ -272,3 +274,173 @@ def tokenize(text: str, config: ParserConfig, at_line_start: bool = True) -> lis
             tok = Token("skip", tok.start, _skip_end(text, tok.end, tok, skip_ends[tok.name]), tok.name)
         tokens.append(tok)
         i = tok.end
+
+
+# --- regions ----------------------------------------------------------------
+
+RegionKind = Literal["message", "choice_pair", "attr"]
+LineType = Literal["dialogue", "narration", "choice"]
+
+
+@dataclass(frozen=True)
+class Region:
+    ordinal: int
+    kind: RegionKind
+    line_type: LineType
+    start: int  # attr regions: the value span including its quotes
+    end: int
+    raw: str  # text[start:end]
+    speaker_raw: str | None
+    speaker_span: tuple[int, int] | None  # the name only, never its quotes
+    body_start: int
+    body_raw: str  # attr regions: the unquoted value
+    quote: str | None = None  # attr regions only
+
+    @property
+    def source_hash(self) -> str:
+        return hashlib.sha1(self.raw.encode("utf-8")).hexdigest()
+
+
+_BODY_GAP = re.compile(r"[ \t\r\n]*")
+
+
+def _translatable(value: str) -> bool:
+    return bool(value) and not value.startswith("&")  # Decision 5: `&` values are TJS
+
+
+def _value_span(a: Attr) -> tuple[int, int]:
+    return (a.start + 1, a.end - 1) if a.quote else (a.start, a.end)
+
+
+def _tag_attr(item: str) -> tuple[str, str]:
+    tag, _, attr = item.partition(".")
+    return tag, attr
+
+
+def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
+    """Regions in file order, each with the speaker-tag attribute it took its speaker from."""
+    boundary_tags = set(config.boundary_tags)
+    closer_of = dict(config.choice_pairs)
+    text_attrs = {_tag_attr(x) for x in config.text_attrs}
+    speaker_tag = _tag_attr(config.speaker_tag) if config.speaker_tag else None
+    ruby_tags = set(config.tag_classes.get("ruby", ()))
+    speaker_re = re.compile(config.speaker_pattern)
+    out: list[tuple[Region, Attr | None]] = []
+
+    def close(seg: list[Token], in_choice: bool) -> None:
+        """Emit the region for the tokens between two boundaries (Decision 2)."""
+        texts = [i for i, t in enumerate(seg) if t.kind == "text"]
+        if not texts:
+            return
+        first = texts[0]
+        start, end = seg[first].start, seg[texts[-1]].end
+        prev = seg[first - 1] if first else None
+        if prev and prev.kind == "tag" and prev.name in ruby_tags and prev.end == start:
+            start = prev.start
+        raw = text[start:end]
+        if in_choice:
+            region = Region(len(out), "choice_pair", "choice", start, end, raw, None, None, start, raw)
+            out.append((region, None))
+            return
+        tag_attr = None
+        if speaker_tag:  # Decision 4: the last speaker tag before the text
+            for t in seg[:first]:
+                if t.kind in ("tag", "cmd") and t.name == speaker_tag[0]:
+                    values = [a for a in t.attrs if a.name == speaker_tag[1] and _translatable(a.value)]
+                    tag_attr = values[0] if values else None
+        m = speaker_re.match(raw)
+        if m and m.group(1):  # Decision 3
+            speaker = m.group(1)
+            span: tuple[int, int] | None = (start + m.start(1), start + m.end(1))
+            body_start, tag_attr = start + _BODY_GAP.match(raw, m.end()).end(), None
+        elif tag_attr is not None:
+            speaker, span, body_start = tag_attr.value, _value_span(tag_attr), start
+        else:
+            speaker, span, body_start = None, None, start
+        line_type: LineType = "dialogue" if speaker else "narration"
+        body = text[body_start:end]
+        region = Region(len(out), "message", line_type, start, end, raw, speaker, span, body_start, body)
+        out.append((region, tag_attr))
+
+    seg: list[Token] = []
+    closer: str | None = None
+    for tok in tokenize(text, config):
+        named = tok.kind in ("tag", "cmd")
+        attrs = [a for a in tok.attrs if (tok.name, a.name) in text_attrs]
+        if tok.kind in ("label", "skip") or named and (
+            tok.name in boundary_tags or tok.name in closer_of or tok.name == closer or attrs
+        ):
+            close(seg, closer is not None)
+            for a in attrs:  # Decision 5: each translatable value is its own choice line
+                if _translatable(a.value):
+                    region = Region(len(out), "attr", "choice", a.start, a.end, text[a.start : a.end],
+                                    None, None, _value_span(a)[0], a.value, a.quote)
+                    out.append((region, None))
+            seg, closer = [], closer_of.get(tok.name) if named else None
+        else:
+            seg.append(tok)
+    close(seg, closer is not None)
+    return out
+
+
+def parse(text: str, config: ParserConfig) -> list[Region]:
+    return [region for region, _ in _parse(text, config)]
+
+
+# --- splicing ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Edit:
+    source_hash: str
+    speaker: str | None
+    body: str
+
+
+class StaleRegion(Exception):
+    def __init__(self, ordinal: int):
+        super().__init__(f"region {ordinal} no longer matches the imported source")
+        self.ordinal = ordinal
+
+
+def _quote_attr(value: str, quote: str | None) -> str:
+    """Decision 6: the replacement for a whole attribute value span, quotes included."""
+    if quote is None:
+        # An unquoted value ends at whitespace or `]`, and one starting with a quote reads as quoted.
+        if not re.search(r"[\s\]]|^[\"']", value):
+            return value
+        quote = '"'
+    if quote in value:
+        quote = "'" if quote == '"' else '"'
+        if quote in value:
+            value, quote = value.replace('"', "”"), '"'
+    return quote + value + quote
+
+
+def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> bytes:
+    if not edits:
+        return data
+    text, _ = decode_script(data)
+    parsed = _parse(text, config)
+    splices: list[tuple[int, int, str]] = []
+    for ordinal, edit in edits.items():
+        if not 0 <= ordinal < len(parsed) or parsed[ordinal][0].source_hash != edit.source_hash:
+            raise StaleRegion(ordinal)
+        region, speaker_attr = parsed[ordinal]
+        if region.kind == "attr":
+            splices.append((region.start, region.end, _quote_attr(edit.body, region.quote)))
+        else:
+            splices.append((region.body_start, region.end, edit.body))
+        if edit.speaker is not None and region.speaker_span is not None:
+            if speaker_attr is not None:  # tag form: requote like an attribute choice
+                quoted = _quote_attr(edit.speaker, speaker_attr.quote)
+                splices.append((speaker_attr.start, speaker_attr.end, quoted))
+            else:
+                splices.append((*region.speaker_span, edit.speaker))
+    # Every offset indexes the original text, so one ordered pass is the same as splicing back to front.
+    pieces, pos = [], 0
+    for start, end, new in sorted(splices):
+        pieces += (text[pos:start], new)
+        pos = end
+    pieces.append(text[pos:])
+    return encode_utf16("".join(pieces))

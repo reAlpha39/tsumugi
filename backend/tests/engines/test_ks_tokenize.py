@@ -53,6 +53,18 @@ def test_from_dict_defaults_and_validation():
             ParserConfig.from_dict(bad)
 
 
+@pytest.mark.parametrize("bad", [["boundary_tags"], "speaker_tag", None])
+def test_from_dict_rejects_non_dict(bad):
+    with pytest.raises(ValueError):
+        ParserConfig.from_dict(bad)
+
+
+def test_from_dict_requires_speaker_capture_group():  # Decision 3 uses group 1
+    with pytest.raises(ValueError, match="speaker_pattern"):
+        ParserConfig.from_dict({"speaker_pattern": "^【.+?】"})
+    assert ParserConfig.from_dict({"speaker_pattern": "^【(.+?)】"}) == ParserConfig()
+
+
 def test_from_dict_error_names_key():
     with pytest.raises(ValueError, match="boundary_tags"):
         ParserConfig.from_dict({"boundary_tags": 5})

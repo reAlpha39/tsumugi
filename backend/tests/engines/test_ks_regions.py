@@ -1,0 +1,125 @@
+import pytest
+
+from app.engines.kirikiri.ks_parser import (
+    Edit,
+    ParserConfig,
+    StaleRegion,
+    decode_script,
+    encode_utf16,
+    parse,
+    render_script,
+)
+from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
+
+
+def regions():
+    return parse(SAMPLE_KS, SAMPLE_CONFIG)
+
+
+def test_sample_regions():
+    r = regions()
+    assert [(x.line_type, x.speaker_raw) for x in r] == [
+        ("dialogue", "セイバー"), ("narration", None), ("choice", None), ("choice", None),
+        ("dialogue", "リン"), ("choice", None), ("narration", None)]
+    assert r[0].raw == '【セイバー】\r\n@voice storage="s01"\r\n「シロウ、下がって！」'
+    assert r[0].body_raw == '@voice storage="s01"\r\n「シロウ、下がって！」'
+    assert r[1].raw == '夜の[ruby text="せい"]聖杯戦争が始まる。[r]\r\nもう戻れない。'
+    assert [r[2].body_raw, r[3].body_raw, r[5].body_raw] == ["戦う", "逃げる", "はい"]
+    assert r[4].raw == "「待ちなさい」"
+    assert r[6].raw == "「[[括弧]」"
+
+
+def test_default_config_ignores_name_tag_and_select():
+    r = parse(SAMPLE_KS, ParserConfig())
+    assert len(r) == 6 and r[4].speaker_raw is None
+
+
+def test_render_with_every_region_unchanged_reproduces_text():  # spec 11: splice identity
+    edits = {x.ordinal: Edit(x.source_hash, x.speaker_raw, x.body_raw) for x in regions()}
+    out, enc = decode_script(render_script(ks_bytes(SAMPLE_KS, "cp932"), SAMPLE_CONFIG, edits))
+    assert enc == "utf-16" and out == SAMPLE_KS
+
+
+def test_render_preserves_everything_outside_edited_regions():  # spec 11: CRLF preserved outside regions
+    r = regions()
+    out, _ = decode_script(render_script(ks_bytes(SAMPLE_KS, "cp932"), SAMPLE_CONFIG, {2: Edit(r[2].source_hash, None, "Fight")}))
+    assert out == SAMPLE_KS.replace("戦う", "Fight")
+
+
+def test_render_without_edits_returns_original_bytes():
+    data = ks_bytes(SAMPLE_KS, "cp932")
+    assert render_script(data, SAMPLE_CONFIG, {}) == data
+
+
+def test_render_replaces_speaker_and_body_only():
+    r = regions()
+    edits = {0: Edit(r[0].source_hash, "Saber", '[voice storage="s01"]"Shirou, get back!"'),
+             1: Edit(r[1].source_hash, None, "The war begins.[r]No turning back.")}
+    out, enc = decode_script(render_script(ks_bytes(SAMPLE_KS, "cp932"), SAMPLE_CONFIG, edits))
+    assert enc == "utf-16"
+    assert '【Saber】\r\n[voice storage="s01"]"Shirou, get back!"[p]' in out
+    assert "The war begins.[r]No turning back.[l][p]" in out
+    assert out.count("戦う") == 1  # untouched regions unchanged
+
+
+def test_stale_hash_raises():
+    with pytest.raises(StaleRegion):
+        render_script(ks_bytes(SAMPLE_KS, "utf-16"), SAMPLE_CONFIG, {0: Edit("0" * 40, None, "x")})
+
+
+@pytest.mark.parametrize("translation", ['Say "yes"', "It's \"fine\"", "Yes it is"])
+def test_attr_choice_requoting_reparses(translation):  # Review Focus 2
+    r = regions()
+    out, _ = decode_script(render_script(ks_bytes(SAMPLE_KS, "utf-16"), SAMPLE_CONFIG, {5: Edit(r[5].source_hash, None, translation)}))
+    got = parse(out, SAMPLE_CONFIG)[5].body_raw
+    assert got == translation or got == translation.replace('"', "”")
+
+
+# --- edge cases beyond the brief ------------------------------------------------
+
+
+def test_spans_and_hash():
+    r = regions()
+    for x in r:
+        assert SAMPLE_KS[x.start:x.end] == x.raw and len(x.source_hash) == 40
+    assert [x.ordinal for x in r] == list(range(7))
+    assert SAMPLE_KS[slice(*r[0].speaker_span)] == "セイバー"
+    assert SAMPLE_KS[slice(*r[4].speaker_span)] == "リン"  # tag form: the value without quotes
+    assert (r[5].kind, r[5].raw, r[5].quote) == ("attr", '"はい"', '"')
+    assert r[2].kind == "choice_pair" and r[0].kind == "message"
+
+
+def test_ruby_tag_directly_before_text_opens_region():  # Decision 2
+    (r,) = parse('[cm][ruby text="よ"]夜だ[p]', ParserConfig())
+    assert r.raw == '[ruby text="よ"]夜だ'
+
+
+def test_tjs_attr_value_is_not_a_region_but_still_a_boundary():  # Decision 5
+    cfg = ParserConfig.from_dict({"text_attrs": ["select.text"]})
+    r = parse("あ[select text=&f.x]い[p]", cfg)
+    assert [x.raw for x in r] == ["あ", "い"]
+
+
+def test_unquoted_attr_gets_quotes_when_needed():  # Decision 6
+    cfg = ParserConfig.from_dict({"text_attrs": ["select.text"]})
+    src = "[select text=はい target=*c]\r\n"
+    (r,) = parse(src, cfg)
+    edits = {0: Edit(r.source_hash, None, "Yes it is]")}
+    out, _ = decode_script(render_script(encode_utf16(src), cfg, edits))
+    assert out == '[select text="Yes it is]" target=*c]\r\n'
+    assert parse(out, cfg)[0].body_raw == "Yes it is]"
+
+
+def test_tag_speaker_with_space_is_requoted():
+    cfg = ParserConfig.from_dict({"speaker_tag": "name.text"})
+    src = "[name text=リン]「待ちなさい」[p]"
+    (r,) = parse(src, cfg)
+    edits = {0: Edit(r.source_hash, "Old Man", "Wait")}
+    out, _ = decode_script(render_script(encode_utf16(src), cfg, edits))
+    assert out == '[name text="Old Man"]Wait[p]'
+
+
+def test_unknown_ordinal_is_stale():
+    with pytest.raises(StaleRegion) as e:
+        render_script(ks_bytes(SAMPLE_KS, "utf-16"), SAMPLE_CONFIG, {7: Edit("0" * 40, None, "x")})
+    assert e.value.ordinal == 7
