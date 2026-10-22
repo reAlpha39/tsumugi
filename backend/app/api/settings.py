@@ -2,10 +2,10 @@
 The session requirement is added where main_app includes the router.
 
 Keys live only in the keyring and are never returned: responses carry `has_key`.
-Runner routes are open to any session (the Settings screen is usable from the LAN), so a runner whose
-name is new or whose base_url changed loses any stored key, otherwise a LAN client could point a
-runner that holds the host's key at its own server. Host settings (paths the host later executes)
-are host-only."""
+Runner routes are open to any session (the Settings screen is usable from the LAN), so the protection is in
+the data: a stored key is bound to the base_url it was entered for (see core.secrets), runner names are
+unique case-insensitively and restricted to safe characters, and a runner whose name is new or whose
+base_url changed has its stored key deleted. Host settings (paths the host later executes) are host-only."""
 
 from pathlib import Path
 
@@ -31,7 +31,7 @@ class HostBody(BaseModel):
 
 
 def _runners_view(settings: Settings) -> list[dict]:
-    return [{**r.model_dump(), "has_key": get_key(r.name) is not None} for r in settings.runners]
+    return [{**r.model_dump(), "has_key": get_key(r.name, r.base_url) is not None} for r in settings.runners]
 
 
 def _host_view(settings: Settings) -> dict:
@@ -61,32 +61,42 @@ def get_settings(request: Request) -> dict:
 @router.put("/runners")
 def put_runners(runners: list[RunnerConfig], request: Request) -> list[dict]:
     names = [r.name for r in runners]
-    if len(set(names)) != len(names):
+    if len({n.casefold() for n in names}) != len(names):  # Credential Manager matches names case-insensitively
         raise HTTPException(status_code=422, detail="runner names must be unique")
     app = request.app
     with app.state.settings_lock:
         old = {r.name: r for r in app.state.settings.runners}
-        settings = app.state.settings.model_copy(update={"runners": runners})
-        save_settings(settings)
-        app.state.settings = settings
+        # Stale keys go first: if a keyring call fails nothing was saved, and no reader ever sees a new URL
+        # next to an old key.
         for name in old.keys() - set(names):  # removed runners
             delete_key(name)
         for r in runners:  # new runners, or ones sent to a different server
             if r.name not in old or old[r.name].base_url != r.base_url:
                 delete_key(r.name)
+        settings = app.state.settings.model_copy(update={"runners": runners})
+        save_settings(settings)
+        app.state.settings = settings
     return _runners_view(settings)
+
+
+def _runner(request: Request, name: str) -> RunnerConfig | None:
+    return next((r for r in request.app.state.settings.runners if r.name == name), None)
 
 
 @router.put("/runners/{name}/key", status_code=204)
 def put_key(name: str, body: KeyBody, request: Request) -> None:
-    if not any(r.name == name for r in request.app.state.settings.runners):
-        raise HTTPException(status_code=404, detail="unknown runner")
-    set_key(name, body.key)
+    with request.app.state.settings_lock:  # the key is bound to the base_url current at this moment
+        runner = _runner(request, name)
+        if runner is None:
+            raise HTTPException(status_code=404, detail="unknown runner")
+        set_key(runner.name, runner.base_url, body.key)
 
 
 @router.delete("/runners/{name}/key", status_code=204)
-def remove_key(name: str) -> None:
-    delete_key(name)
+def remove_key(name: str, request: Request) -> None:
+    with request.app.state.settings_lock:
+        if _runner(request, name) is not None:  # never delete by an unvetted name: the keyring may match loosely
+            delete_key(name)
 
 
 @router.put("/host", dependencies=[Depends(require_host)])

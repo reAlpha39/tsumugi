@@ -360,7 +360,7 @@ def runner_for(settings: Settings, project: Project, stage: str) -> ApiRunner:
     config = next((runner for runner in settings.runners if runner.name == name), None)
     if config is None:
         raise LookupError(f"no runner set for {stage} stage")
-    return ApiRunner(config, get_key(config.name))
+    return ApiRunner(config, get_key(config.name, config.base_url))
 
 
 def accept_clean(db: Session, scope: dict) -> int:

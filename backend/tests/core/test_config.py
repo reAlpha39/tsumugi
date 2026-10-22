@@ -23,11 +23,11 @@ def test_workspace_env_override(tmp_path):
 def test_keys_never_written_to_settings():
     s = load_settings()
     save_settings(s.model_copy(update={"runners": [RunnerConfig(name="local", base_url="http://x/v1", model="m")]}))
-    set_key("local", "sk-secret")
-    assert get_key("local") == "sk-secret"
+    set_key("local", "http://x/v1", "sk-secret")
+    assert get_key("local", "http://x/v1") == "sk-secret"
     assert "sk-secret" not in (config_dir() / "settings.json").read_text(encoding="utf-8")
     delete_key("local")
-    assert get_key("local") is None
+    assert get_key("local", "http://x/v1") is None
 
 
 def test_partial_settings_file_takes_defaults():

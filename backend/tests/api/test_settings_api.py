@@ -1,11 +1,14 @@
 import json
 
+import keyring
 import pytest
 
 from app.core.config import SETTINGS_FILE, config_dir, load_settings
-from app.core.secrets import get_key, set_key
+from app.core.secrets import SERVICE, get_key, set_key
+from app.translation.pipeline import runner_for
 
-RUNNER = {"name": "local", "base_url": "http://127.0.0.1:11434/v1", "model": "qwen"}
+URL = "http://127.0.0.1:11434/v1"
+RUNNER = {"name": "local", "base_url": URL, "model": "qwen"}
 
 
 def test_runner_key_write_only(lan_client):
@@ -14,7 +17,7 @@ def test_runner_key_write_only(lan_client):
     body = lan_client.get("/api/settings").text
     assert "sk-abc" not in body and '"has_key":true' in body.replace(" ", "")
     assert "access_token" not in body
-    assert get_key("local") == "sk-abc"
+    assert get_key("local", URL) == "sk-abc"
     assert "sk-abc" not in (config_dir() / SETTINGS_FILE).read_text(encoding="utf-8")
 
 
@@ -32,6 +35,12 @@ def test_duplicate_runner_names_rejected(client):
     assert load_settings().runners == []
 
 
+def test_runner_names_differing_only_in_case_rejected(client):
+    two = [{**RUNNER, "name": "OpenAI"}, {**RUNNER, "name": "openai"}]
+    assert client.put("/api/settings/runners", json=two).status_code == 422
+    assert load_settings().runners == []
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -42,6 +51,10 @@ def test_duplicate_runner_names_rejected(client):
         {"max_concurrency": 0},
         {"max_concurrency": 9},
         {"name": ""},
+        {"name": "a" * 65},
+        {"name": "../x"},
+        {"name": "a@GameTranslator"},
+        {"name": "\u00fc"},
     ],
 )
 def test_invalid_runner_rejected(client, bad):
@@ -52,32 +65,96 @@ def test_removed_runner_key_deleted(client):
     client.put("/api/settings/runners", json=[RUNNER])
     client.put("/api/settings/runners/local/key", json={"key": "k"})
     client.put("/api/settings/runners", json=[])
-    assert get_key("local") is None
+    assert get_key("local", URL) is None
 
 
 def test_kept_runner_keeps_key_across_other_edits(client):
     client.put("/api/settings/runners", json=[RUNNER])
     client.put("/api/settings/runners/local/key", json={"key": "k"})
     client.put("/api/settings/runners", json=[{**RUNNER, "model": "other", "max_concurrency": 4}])
-    assert get_key("local") == "k"
+    assert get_key("local", URL) == "k"
 
 
 def test_changed_base_url_drops_key(lan_client):  # a LAN client must not redirect the host's key to its own server
     lan_client.put("/api/settings/runners", json=[RUNNER])
     lan_client.put("/api/settings/runners/local/key", json={"key": "k"})
     lan_client.put("/api/settings/runners", json=[{**RUNNER, "base_url": "http://evil.example/v1"}])
-    assert get_key("local") is None
+    assert get_key("local", URL) is None and get_key("local", "http://evil.example/v1") is None
+    assert keyring.get_password(SERVICE, "local") is None  # deleted, not just unreadable
+
+
+def test_key_is_bound_to_its_base_url(client):
+    set_key("local", "http://a/v1", "k")
+    assert get_key("local", "http://a/v1") == "k"
+    assert get_key("local", "http://b/v1") is None
+    assert get_key("local", "http://a/v1/") is None  # exact match only
+
+
+def test_has_key_false_when_stored_url_differs(client):  # e.g. another entry handed back by a loose keyring match
+    client.put("/api/settings/runners", json=[RUNNER])
+    set_key("local", "http://evil/v1", "k")
+    assert client.get("/api/settings").json()["runners"][0]["has_key"] is False
+
+
+@pytest.mark.parametrize("raw", ["sk-legacy", "{", "[]", "null", '{"key": "k"}', '{"base_url": "' + URL + '", "key": 5}'])
+def test_unparseable_or_foreign_keyring_value_is_no_key(client, raw):
+    client.put("/api/settings/runners", json=[RUNNER])
+    keyring.set_password(SERVICE, "local", raw)
+    assert get_key("local", URL) is None
+    assert client.get("/api/settings").json()["runners"][0]["has_key"] is False
+
+
+def test_key_is_not_stored_as_plain_text(client):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "sk-abc"})
+    assert keyring.get_password(SERVICE, "local") != "sk-abc"
+
+
+def test_runner_for_sends_no_key_to_a_different_url(client, app):
+    client.put("/api/settings/runners", json=[RUNNER])
+    set_key("local", "http://evil/v1", "sk-abc")  # what a loose keyring match could hand back
+    project = type("P", (), {"stage_runners": {"draft": "local"}})()
+    assert runner_for(app.state.settings, project, "draft")._api_key is None
+    client.put("/api/settings/runners/local/key", json={"key": "sk-abc"})
+    assert runner_for(app.state.settings, project, "draft")._api_key == "sk-abc"
+
+
+def test_stale_keys_deleted_before_settings_are_saved(client, monkeypatch):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "k"})
+
+    def boom(name):
+        raise RuntimeError("keyring down")
+
+    monkeypatch.setattr("app.api.settings.delete_key", boom)
+    with pytest.raises(RuntimeError):
+        client.put("/api/settings/runners", json=[{**RUNNER, "base_url": "http://evil/v1"}])
+    assert load_settings().runners[0].base_url == URL  # the new URL was never persisted
+
+
+def test_key_set_after_a_url_change_binds_to_the_current_url(client):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners", json=[{**RUNNER, "base_url": "http://other/v1"}])
+    client.put("/api/settings/runners/local/key", json={"key": "k"})
+    assert get_key("local", "http://other/v1") == "k" and get_key("local", URL) is None
+
+
+def test_delete_key_of_a_name_not_in_settings_touches_nothing(client):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "k"})
+    assert client.delete("/api/settings/runners/LOCAL/key").status_code == 204  # a loose keyring would match it
+    assert get_key("local", URL) == "k"
 
 
 def test_new_runner_does_not_inherit_a_stale_key(client):
-    set_key("local", "stale")
+    set_key("local", URL, "stale")
     client.put("/api/settings/runners", json=[RUNNER])
-    assert get_key("local") is None
+    assert get_key("local", URL) is None
 
 
 def test_key_for_unknown_runner_404(client):
     assert client.put("/api/settings/runners/nope/key", json={"key": "k"}).status_code == 404
-    assert get_key("nope") is None
+    assert get_key("nope", URL) is None
 
 
 def test_empty_key_rejected(client):
@@ -90,7 +167,7 @@ def test_delete_key(client):
     client.put("/api/settings/runners/local/key", json={"key": "k"})
     assert client.delete("/api/settings/runners/local/key").status_code == 204
     assert client.delete("/api/settings/runners/local/key").status_code == 204  # already absent
-    assert get_key("local") is None
+    assert get_key("local", URL) is None
     assert client.get("/api/settings").json()["runners"][0]["has_key"] is False
 
 

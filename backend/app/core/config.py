@@ -28,7 +28,7 @@ def default_workspace() -> Path:
 
 
 class RunnerConfig(BaseModel):
-    name: str = Field(min_length=1)
+    name: str = Field(pattern=r"^[A-Za-z0-9 ._-]{1,64}$")  # keyring username; no exotic characters
     type: Literal["api"] = "api"
     base_url: str
     model: str
