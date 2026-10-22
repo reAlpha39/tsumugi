@@ -1,14 +1,15 @@
 from app.db.models import AiResponse, Job, Line, Revision
 
 
-def test_window_and_filters(client, project_slug):
+def test_window_and_filters(client, project_slug, monkeypatch):
     body = client.get(f"/api/projects/{project_slug}/lines", params={"limit": 2}).json()
     assert body["total"] == 7 and len(body["items"]) == 2
     assert body["items"][0]["source"] == "[[T0]]「シロウ、下がって！」" and body["items"][0]["reasons"] == []
     assert client.get(f"/api/projects/{project_slug}/lines", params={"q": "聖杯"}).json()["total"] == 1
     assert client.get(f"/api/projects/{project_slug}/lines", params={"speaker": "リン"}).json()["total"] == 1
+    monkeypatch.setattr("app.api.lines.MAX_LIMIT", 1)  # the fixture has only 7 lines, so cap at 1 to see the clamp
     capped = client.get(f"/api/projects/{project_slug}/lines", params={"limit": 10000})
-    assert capped.status_code == 200 and len(capped.json()["items"]) <= 500
+    assert capped.status_code == 200 and len(capped.json()["items"]) == 1 and capped.json()["total"] == 7
     assert client.get(f"/api/projects/{project_slug}/files").json() == \
         [{"id": body["items"][0]["file_id"], "relative_path": "scenario/first.ks", "lines": 7}]
 
@@ -90,7 +91,7 @@ def test_orphans_only_in_needs_you_and_orphaned_filter(client, project_slug, db_
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
     with db_for(project_slug) as db:
         line = db.get(Line, first["id"])
-        line.status, line.ordinal = "orphaned", -line.id
+        line.status, line.ordinal, line.translation = "orphaned", -line.id, "Old"
         db.commit()
     url = f"/api/projects/{project_slug}/lines"
     assert client.get(url).json()["total"] == 6
@@ -100,6 +101,34 @@ def test_orphans_only_in_needs_you_and_orphaned_filter(client, project_slug, db_
     reasons = client.get(f"{url}/{first['id']}/detail").json()["reasons"]
     assert reasons == [{"kind": "orphaned", "label": "Orphaned", "message": "Its source line disappeared on re-import."}]
     assert client.patch(f"{url}/{first['id']}", json={"translation": "x"}).status_code == 409
+    assert client.post(f"{url}/{first['id']}/approve").status_code == 409
+
+def test_discarding_an_orphans_translation_clears_it_from_needs_you(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        line = db.get(Line, first["id"])
+        line.status, line.ordinal, line.translation = "orphaned", -line.id, "Old"
+        db.commit()
+    url = f"/api/projects/{project_slug}/lines"
+    assert client.get(f"/api/projects/{project_slug}").json()["progress"]["needs_you"] == 1
+    out = client.patch(f"{url}/{first['id']}", json={"translation": " "}).json()
+    assert (out["status"], out["translation"]) == ("orphaned", None)
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+    assert client.get(f"/api/projects/{project_slug}").json()["progress"]["needs_you"] == 0
+    with db_for(project_slug) as db:
+        assert [r.text for r in db.query(Revision).filter_by(line_id=first["id"])] == [""]
+
+def test_editing_a_failed_line_clears_it_from_needs_you(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]
+    with db_for(project_slug) as db:
+        db.add(Job(stage="draft", status="done_with_errors", runner={}, scope={}, options={"pipeline": True},
+                   log=[{"line_ids": [first["id"]], "error": "Invalid reply: no line 2"}]))
+        db.commit()
+    url = f"/api/projects/{project_slug}/lines"
+    assert [i["reasons"] for i in client.get(url, params={"needs_you": "true"}).json()["items"]] == [["Invalid reply"]]
+    assert client.patch(f"{url}/{first['id']}", json={"translation": "Night [falls]."}).json()["status"] == "reviewed"
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+    assert client.get(f"/api/projects/{project_slug}").json()["progress"]["needs_you"] == 0
 
 def test_source_that_no_longer_parses_shows_raw_and_refuses_edit(client, project_slug):  # parser_config changed
     config = client.get(f"/api/projects/{project_slug}").json()["parser_config"]

@@ -121,13 +121,6 @@ def _line(db: Session, line_id: int) -> Line:
     return line
 
 
-def _editable(db: Session, line_id: int) -> Line:
-    line = _line(db, line_id)
-    if line.status == ORPHANED:  # it would come back to life at its parked ordinal
-        raise HTTPException(status_code=409, detail="orphaned lines cannot be edited")
-    return line
-
-
 @router.get("/files")
 def files(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
     with ctx.Session() as db:
@@ -208,13 +201,17 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
     with ctx.Session() as db:
         project = _project(db, ctx)
         config = parser_config(project)
-        line = _editable(db, line_id)
+        line = _line(db, line_id)
         if (masked := _masked(line, config)) is None:
             detail = "re-import needed: the source no longer parses with the parser settings"
             raise HTTPException(status_code=409, detail=detail)
         text = unmask(body.translation, masked)
-        line.translation = text or None  # an empty edit puts the line back to untranslated
-        line.status = "reviewed" if text else "untranslated"
+        orphan = line.status == ORPHANED
+        if orphan and text:  # it would come back to life at its parked ordinal
+            raise HTTPException(status_code=409, detail="an orphaned line can only have its translation discarded")
+        line.translation = text or None  # empty: an orphan's is discarded, any other line goes back to untranslated
+        if not orphan:
+            line.status = "reviewed" if text else "untranslated"
         line.flags = []
         db.add(Revision(line_id=line.id, stage="human", author="human", text=text))
         apply_qc(line, config)
@@ -226,7 +223,9 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
 def approve(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         project = _project(db, ctx)
-        line = _editable(db, line_id)
+        line = _line(db, line_id)
+        if line.status == ORPHANED:
+            raise HTTPException(status_code=409, detail="orphaned lines cannot be approved")
         if line.translation is None:
             raise HTTPException(status_code=409, detail="line has no translation")
         line.status = "approved"

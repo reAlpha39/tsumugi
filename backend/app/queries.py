@@ -21,10 +21,11 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
     # Rendered as literals: a run that failed every line would pass SQLite's bound-variable limit.
     ids = sorted(failed_line_ids(db))
     failed = bindparam("failed_line_ids", ids, type_=Integer, expanding=True, literal_execute=True)
+    # An orphan leaves once its translation is discarded; a failure once the line gets a translation.
     return or_(
         and_(Line.status == "drafted", or_(Line.qc_status != "clean", func.json_array_length(Line.flags) > 0)),
-        Line.status == ORPHANED,
-        Line.id.in_(failed),
+        and_(Line.status == ORPHANED, Line.translation.is_not(None)),
+        and_(Line.id.in_(failed), Line.translation.is_(None)),
     )
 
 

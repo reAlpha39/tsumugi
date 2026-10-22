@@ -68,6 +68,10 @@ def test_mask_translation_does_not_match_a_tag_inside_an_escaped_bracket():
     assert mask_translation("[[sic] [sic]", m) == "[sic] [[T0]]"
 
 
+def test_mask_translation_unescapes_brackets_when_the_source_has_no_tags():
+    assert mask_translation("「[[括弧]」", Masked("「[括弧]」", ())) == "「[括弧]」"
+
+
 def test_mask_translation_duplicate_tags_keep_their_indices():
     m = Masked("[[T0]]a[[T1]]", ("[l]", "[l]"))
     assert mask_translation(unmask(m.view, m), m) == m.view

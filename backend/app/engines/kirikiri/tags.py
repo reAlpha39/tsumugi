@@ -89,12 +89,11 @@ def mask_translation(translation: str, masked: Masked) -> str:
         indices[tag].append(n)
     first = {tag: ns[0] for tag, ns in indices.items()}
     # `[[` comes first in the alternation, so a tag inside an escaped bracket (`[[sic]`) never matches.
-    tag_alts = "|".join(re.escape(t) for t in sorted(first, key=len, reverse=True))
-    pattern = re.compile(r"\[\[" + (f"|({tag_alts})" if tag_alts else ""))
+    pattern = re.compile("|".join([r"\[\[", *(re.escape(t) for t in sorted(first, key=len, reverse=True))]))
 
     def replace(m: re.Match[str]) -> str:
-        tag = m.group(1)
-        if tag is None:
+        tag = m.group(0)
+        if tag == "[[":  # tags start `[name`, so a `[[` match is always the escape
             return "["
         queue = indices[tag]  # each occurrence takes the next unused index, then falls back to the first
         return f"[[T{queue.popleft() if queue else first[tag]}]]"

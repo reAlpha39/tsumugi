@@ -60,7 +60,7 @@ def test_progress_counts_and_needs_you(client, project_slug):
 def test_needs_you_counts_latest_run_failures_and_orphans(client, project_slug):
     with session_for(project_slug) as db:
         a, b, c = db.query(Line).order_by(Line.ordinal).limit(3)
-        c.status = "orphaned"
+        c.status, c.translation = "orphaned", "kept"  # an orphan counts while it holds a translation
         def job(status, options, failed_ids):
             log = [{"line_ids": failed_ids, "error": "Runner error: x"}] if failed_ids else []
             return Job(stage="draft", status=status, runner={}, scope={}, options=options, log=log)
