@@ -37,8 +37,8 @@ def finish(request: Request, ctx: ProjectContext = Depends(project_ctx)):
         raise HTTPException(status_code=409, detail=str(e)) from None
     except DumpLocked:
         return JSONResponse({"detail": "close the game first"}, status_code=409)
-    try:
-        return {"dump": counts, "import": run_import(ctx, request.app.state.settings, None)}
+    try:  # scripts from a dump mean the game is protected: an unreadable archive index is expected, not a question
+        return {"dump": counts, "import": run_import(ctx, request.app.state.settings, True)}
     except Exception as e:
         if (error := import_error_body(e)) is None:
             raise

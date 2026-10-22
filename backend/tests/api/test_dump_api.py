@@ -54,8 +54,14 @@ def _dump(client, url, game, files: dict[str, bytes]) -> dict:
     for name, data in files.items():
         (game / "unencrypted" / name).write_bytes(data)
     r = client.post(f"{url}/finish")
-    assert r.status_code == 200
+    assert r.status_code == 200, r.json()
     return r.json()["import"]
+
+
+def test_finish_imports_a_game_whose_archive_index_is_unreadable(client, project_slug, sample_game, fake_tools, vntextpatch):
+    (sample_game / "broken.xp3").write_bytes(b"junk" * 20)  # scripts from a dump mean the game is protected
+    summary = _dump(client, f"/api/projects/{project_slug}/dump", sample_game, {"a.ks.scn": fake_scn([{"message": "あ"}])})
+    assert summary["new"] == 1 and summary["needs_unencrypted_dll"] is True
 
 
 def test_second_dump_keeps_translations(client, project_slug, sample_game, db_for, fake_tools, vntextpatch):

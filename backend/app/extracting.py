@@ -333,8 +333,8 @@ def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int) -> str:
     with ctx.Session() as db:
         db.get_one(Project, ctx.slug).extracted_dir = str(folder)
         db.commit()
-    try:
-        summary = run_import(ctx, settings, None, except_job_id=job_id)
+    try:  # as for a dump, scripts from an agent mean the game is protected
+        summary = run_import(ctx, settings, True, except_job_id=job_id)
     except Exception as e:
         if (reason := _import_failure(e)) is None:
             raise
@@ -352,9 +352,7 @@ def _import_failure(e: Exception) -> str | None:
     if (error := import_error_body(e)) is None:
         return None
     body = error[1]
-    if body["detail"] == "needs_encryption_answer":
-        return "an archive could not be read. Re-import in Settings and answer whether the game is encrypted."
-    reason = body.get("message") or body.get("reason") or body["detail"]
+    reason =body.get("message") or body.get("reason") or body["detail"]
     return f"{body['file']}: {reason}" if body.get("file") else reason
 
 

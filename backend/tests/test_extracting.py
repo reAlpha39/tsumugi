@@ -215,6 +215,17 @@ def test_run_extract_success(ctx, settings, sample_game, agy, start, vntextpatch
     assert not any(e.kind in ("guard", "failed") for e in events)
 
 
+def test_run_extract_imports_a_game_whose_archive_index_is_unreadable(ctx, settings, sample_game, agy, start, vntextpatch):
+    (sample_game / "broken.xp3").write_bytes(b"junk" * 20)  # scripts from an agent mean the game is protected
+    agy(act=lambda: (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}])))
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == "done", [e.message for e in events if e.kind == "failed"]
+    with ctx.Session() as db:
+        assert db.get_one(Project, ctx.slug).needs_unencrypted_dll is True
+
+
 def test_run_extract_no_scripts(ctx, settings, agy, start):
     agy(lines=["nothing here"])
     job_id = start(ctx, settings)
