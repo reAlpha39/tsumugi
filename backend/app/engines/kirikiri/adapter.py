@@ -41,6 +41,9 @@ from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry
 DESCRAMBLER = "KirikiriDescrambler.exe"
 XP3PACK = "Xp3Pack.exe"
 DLL = "version.dll"
+OVERRIDE_ARCHIVE = "unencrypted.xp3"  # the override archive the bundled DLL documents
+OVERRIDE_DIR = "unencrypted"  # loose files here override every archive
+DUMP_TRIGGER = "extract-unencrypted.txt"  # while it exists in the game folder, the DLL saves what the game reads
 _SCRAMBLED = b"\xfe\xfe"
 _PATCH_NAME = re.compile(r"patch(\d*)\.xp3")
 
@@ -262,8 +265,14 @@ class KirikiriAdapter(EngineAdapter):
         bundled_dll = tool_path(self.settings, DLL) if needs_dll else None
         if bundled_dll is not None and _sha256(game_dll) not in (None, _sha256(bundled_dll)):
             raise InstallConflict(f"the game folder already has a {DLL} that is not ours")
+        if needs_dll:
+            _refuse_loose_scripts(game_path / OVERRIDE_DIR)
         if installed_name and _is_ours(game_path / installed_name, installed_sha):
             name = installed_name
+        elif needs_dll:
+            if (game_path / OVERRIDE_ARCHIVE).exists():
+                raise InstallConflict(f"the game folder already has an {OVERRIDE_ARCHIVE} that is not ours")
+            name = OVERRIDE_ARCHIVE
         else:  # never overwrite a patch that is not ours (an official patch.xp3, say)
             candidates = ("patch.xp3" if i == 1 else f"patch{i}.xp3" for i in itertools.count(1))
             name = next(c for c in candidates if not (game_path / c).exists())
@@ -299,6 +308,16 @@ def _sha256(path: Path) -> str | None:
 
 def _is_ours(path: Path, sha256: str | None) -> bool:
     return sha256 is not None and _sha256(path) == sha256
+
+
+def _refuse_loose_scripts(folder: Path) -> None:
+    """Spec 2.5: the game reads loose scripts before any archive, so they would hide the patch."""
+    scripts = (p for p in folder.rglob("*") if p.suffix.lower() in (".ks", ".scn") and p.is_file())
+    names = sorted(p.relative_to(folder).as_posix() for p in scripts)
+    if names:
+        raise InstallConflict(
+            f"cannot install: loose scripts in {OVERRIDE_DIR}\\ would hide the patch: {', '.join(names)}; move them out first"
+        )
 
 
 def _hides_names(entries: list[Xp3Entry]) -> bool:

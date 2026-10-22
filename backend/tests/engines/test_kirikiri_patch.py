@@ -128,16 +128,68 @@ def test_install_conflicting_dll(tmp_path, fake_tools):
     patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
     with pytest.raises(InstallConflict):
         KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None)
+    assert not (game / "unencrypted.xp3").exists()
+
+
+def test_dll_game_installs_unencrypted_xp3(tmp_path, fake_tools):
+    game = tmp_path / "g"; game.mkdir()
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    a = KirikiriAdapter(load_settings())
+    r1 = a.install_patch(patch, game, True, None, None)
+    assert r1.name == "unencrypted.xp3" and (game / "unencrypted.xp3").read_bytes() == b"ours"
+    patch.write_bytes(b"ours v2")
+    r2 = a.install_patch(patch, game, True, r1.name, r1.sha256)
+    assert r2.name == "unencrypted.xp3" and (game / "unencrypted.xp3").read_bytes() == b"ours v2"
     assert not (game / "patch.xp3").exists()
+
+
+def test_foreign_unencrypted_xp3_conflicts(tmp_path, fake_tools):
+    game = tmp_path / "g"; game.mkdir(); (game / "unencrypted.xp3").write_bytes(b"someone else")
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    with pytest.raises(InstallConflict, match="unencrypted.xp3"):
+        KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None)
+    assert [p.name for p in game.iterdir()] == ["unencrypted.xp3"]  # neither replaced nor joined by the DLL
+    assert (game / "unencrypted.xp3").read_bytes() == b"someone else"
+
+
+def test_loose_scripts_block_install(tmp_path, fake_tools):
+    game = tmp_path / "g"; (game / "unencrypted/sub").mkdir(parents=True)
+    (game / "unencrypted/x.ks.scn").write_bytes(b"dumped")
+    (game / "unencrypted/sub/Y.KS").write_bytes(b"dumped")  # any depth, any case
+    (game / "unencrypted/bg.png").write_bytes(b"not a script")
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    with pytest.raises(InstallConflict) as e:
+        KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None)
+    assert "loose scripts in unencrypted\\ would hide the patch: sub/Y.KS, x.ks.scn; move them out first" in e.value.message
+    assert "bg.png" not in e.value.message
+    assert sorted(p.name for p in game.iterdir()) == ["unencrypted"]  # nothing copied, nothing removed
+    assert (game / "unencrypted/x.ks.scn").read_bytes() == b"dumped"
+
+
+def test_loose_files_that_are_not_scripts_do_not_block_install(tmp_path, fake_tools):
+    game = tmp_path / "g"; (game / "unencrypted").mkdir(parents=True)
+    (game / "unencrypted/bg.png").write_bytes(b"image")
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    r = KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None)
+    assert r.name == "unencrypted.xp3"
+
+
+def test_plain_game_still_uses_patch_xp3(tmp_path, fake_tools):
+    game = tmp_path / "g"; (game / "unencrypted").mkdir(parents=True)
+    (game / "unencrypted/x.ks.scn").write_bytes(b"left over")  # only a game with the DLL loads that folder
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    r = KirikiriAdapter(load_settings()).install_patch(patch, game, False, None, None)
+    assert r.name == "patch.xp3" and (game / "patch.xp3").read_bytes() == b"ours"
+    assert not (game / "unencrypted.xp3").exists() and not (game / "version.dll").exists()
 
 
 def test_uninstall_removes_only_ours(tmp_path, fake_tools):
     game = tmp_path / "g"; game.mkdir(); patch = tmp_path / "p.xp3"; patch.write_bytes(b"ours")
     a = KirikiriAdapter(load_settings()); r = a.install_patch(patch, game, True, None, None)
-    assert r.dll_installed
-    (game / "patch.xp3").write_bytes(b"changed by user")
+    assert r.dll_installed and r.name == "unencrypted.xp3"
+    (game / "unencrypted.xp3").write_bytes(b"changed by user")
     a.uninstall_patch(game, r.name, r.sha256, r.dll_installed)
-    assert (game / "patch.xp3").exists() and not (game / "version.dll").exists()
+    assert (game / "unencrypted.xp3").exists() and not (game / "version.dll").exists()
 
 
 def test_a_dll_that_was_already_there_is_never_ours(tmp_path, fake_tools):
@@ -146,10 +198,10 @@ def test_a_dll_that_was_already_there_is_never_ours(tmp_path, fake_tools):
     a = KirikiriAdapter(load_settings()); r = a.install_patch(patch, game, True, None, None)
     assert not r.dll_installed
     a.uninstall_patch(game, r.name, r.sha256, r.dll_installed)
-    assert not (game / "patch.xp3").exists() and (game / "version.dll").read_bytes() == b"bundled dll"
+    assert not (game / "unencrypted.xp3").exists() and (game / "version.dll").read_bytes() == b"bundled dll"
 
 
-@pytest.mark.parametrize("failing", ["patch.xp3", "version.dll"])
+@pytest.mark.parametrize("failing", ["unencrypted.xp3", "version.dll"])
 def test_a_failed_copy_leaves_nothing_in_the_game_folder(tmp_path, fake_tools, monkeypatch, failing):
     game = tmp_path / "g"; game.mkdir(); (game / "data.xp3").write_bytes(b"game")
     patch = tmp_path / "p.xp3"; patch.write_bytes(b"ours")

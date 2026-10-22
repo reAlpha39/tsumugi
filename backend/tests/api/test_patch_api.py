@@ -45,11 +45,40 @@ def test_uninstall_removes_only_a_dll_our_install_created(client, project_slug, 
     assert client.post(f"{url}/patch/install").status_code == 200
     assert client.get(url).json()["installed_dll"] is False
     assert client.post(f"{url}/patch/uninstall").status_code == 204
-    assert (sample_game / "version.dll").exists() and not (sample_game / "patch.xp3").exists()
+    assert (sample_game / "version.dll").exists() and not (sample_game / "unencrypted.xp3").exists()
     (sample_game / "version.dll").unlink()
     assert client.post(f"{url}/patch/install").status_code == 200 and client.get(url).json()["installed_dll"] is True
     assert client.post(f"{url}/patch/uninstall").status_code == 204
     assert not (sample_game / "version.dll").exists()
+
+
+def test_install_keeps_dll_ownership(client, project_slug, sample_game, db_for, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    with db_for(project_slug) as db:  # a dump placed the DLL
+        project = db.get(Project, project_slug)
+        project.needs_unencrypted_dll = project.installed_dll = True
+        db.commit()
+    (sample_game / "version.dll").write_bytes(b"bundled dll")
+    url = f"/api/projects/{project_slug}"
+    assert client.post(f"{url}/patch/build").status_code == 200
+    assert client.post(f"{url}/patch/install").json()["name"] == "unencrypted.xp3"
+    assert client.get(url).json()["installed_dll"] is True
+    assert client.post(f"{url}/patch/uninstall").status_code == 204
+    assert not (sample_game / "version.dll").exists() and not (sample_game / "unencrypted.xp3").exists()
+
+
+def test_install_refused_by_loose_scripts_is_409(client, project_slug, sample_game, db_for, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).needs_unencrypted_dll = True; db.commit()
+    (sample_game / "unencrypted").mkdir()
+    (sample_game / "unencrypted/x.ks.scn").write_bytes(b"dumped")
+    url = f"/api/projects/{project_slug}"
+    assert client.post(f"{url}/patch/build").status_code == 200
+    r = client.post(f"{url}/patch/install")
+    assert r.status_code == 409 and "x.ks.scn" in r.json()["detail"]
+    assert not (sample_game / "unencrypted.xp3").exists() and not (sample_game / "version.dll").exists()
+    assert client.get(url).json()["installed_dll"] is False
 
 
 def test_launch_uses_locale_emulator(client, project_slug, monkeypatch, settings_with_le):
