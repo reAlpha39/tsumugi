@@ -20,22 +20,30 @@ class ImportSummary:
 
 def apply_import(db: Session, result: ImportResult) -> ImportSummary:
     """Runs in the caller's transaction: it flushes but never commits. Line.translation is never touched,
-    so no Revision is written. A file missing from `result` orphans all of its lines."""
-    files = {f.relative_path: f for f in db.query(ScriptFile)}
-    incoming = {f.relative_path: f for f in result.files}
+    so no Revision is written. A file missing from `result` orphans all of its lines.
+
+    Files are identified by lowercased basename (Decision 8 makes it unique), so a script that moves
+    between archives or into an extracted folder keeps its lines; its relative_path is updated."""
+    files = {_file_key(f.relative_path): f for f in db.query(ScriptFile)}
+    incoming = {_file_key(f.relative_path): f for f in result.files}
     totals = [0, 0, 0, 0]
-    for path in sorted(files.keys() | incoming.keys()):
-        extracted = incoming.get(path)
-        script = files.get(path)
+    for key in sorted(files.keys() | incoming.keys()):
+        extracted = incoming.get(key)
+        script = files.get(key)
         if script is None:
-            script = ScriptFile(relative_path=path, source_sha256=extracted.source_sha256)
+            script = ScriptFile(relative_path=extracted.relative_path, source_sha256=extracted.source_sha256)
             db.add(script)
             db.flush()  # assigns script.id
         elif extracted is not None:
+            script.relative_path = extracted.relative_path
             script.source_sha256 = extracted.source_sha256
         counts = _match_file(db, script.id, extracted.messages if extracted else [])
         totals = [a + b for a, b in zip(totals, counts)]
     return ImportSummary(*totals)
+
+
+def _file_key(relative_path: str) -> str:
+    return relative_path.rsplit("/", 1)[-1].lower()
 
 
 def _match_file(db: Session, file_id: int, messages: list[ExtractedMessage]) -> tuple[int, int, int, int]:

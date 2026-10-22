@@ -1,6 +1,6 @@
 import hashlib
 
-from app.db.models import Line, Revision
+from app.db.models import Line, Revision, ScriptFile
 from app.engines.base import ExtractedFile, ExtractedMessage, ImportResult
 from app.engines.kirikiri.ks_parser import Edit, ParserConfig, decode_script, parse, render_script
 from app.importer import ImportSummary, apply_import
@@ -73,6 +73,17 @@ def test_duplicate_text_moves_to_the_nearest_old_ordinal(db):
     first, last = db.query(Line).filter_by(source_raw="あ").order_by(Line.ordinal)
     assert run(db, "x", "y", "あ") == ImportSummary(0, 3, 0, 1)
     assert (last.ordinal, first.status) == (2, "orphaned")
+
+
+def test_file_moved_to_another_folder_keeps_its_lines(db):  # e.g. patch2.xp3 ships first.ks at the root
+    apply_import(db, ImportResult([ExtractedFile("scenario/A.ks", "sha", [msg(0, "あ"), msg(1, "い")])], False))
+    for line in db.query(Line): line.translation, line.status = f"T{line.source_raw}", "approved"
+    before = {l.id: l.translation for l in db.query(Line)}
+    s = apply_import(db, ImportResult([ExtractedFile("a.ks", "sha2", [msg(0, "あ"), msg(1, "い")])], False))
+    assert s == ImportSummary(2, 0, 0, 0)
+    assert {l.id: l.translation for l in db.query(Line)} == before
+    (script,) = db.query(ScriptFile)
+    assert (script.relative_path, script.source_sha256) == ("a.ks", "sha2")
 
 
 def test_file_missing_from_reimport_orphans_its_lines(db):
