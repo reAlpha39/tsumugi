@@ -1,0 +1,64 @@
+import os
+import secrets
+import sys
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+SETTINGS_FILE = "settings.json"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def config_dir() -> Path:
+    if env := os.environ.get("GT_CONFIG_DIR"):
+        return Path(env)
+    if sys.platform == "win32":
+        return Path(os.environ["APPDATA"]) / "GameTranslator"
+    return Path.home() / ".config" / "GameTranslator"
+
+
+def default_workspace() -> Path:
+    if env := os.environ.get("GT_WORKSPACE"):
+        return Path(env)
+    if sys.platform == "win32":
+        return Path(os.environ["LOCALAPPDATA"]) / "GameTranslator" / "workspace"
+    return Path.home() / ".local" / "share" / "GameTranslator" / "workspace"
+
+
+class RunnerConfig(BaseModel):
+    name: str
+    type: Literal["api"] = "api"
+    base_url: str
+    model: str
+    json_mode: bool = True
+    max_concurrency: int = Field(default=2, ge=1, le=8)
+    timeout_s: float = 120
+
+
+class Settings(BaseModel):
+    workspace_root: Path = Field(default_factory=default_workspace)
+    bind_host: str = "0.0.0.0"
+    port: int = 8765
+    access_token: str = ""
+    runners: list[RunnerConfig] = Field(default_factory=list)
+    locale_emulator_path: str | None = None
+    tool_dir: Path = _REPO_ROOT / "tools"
+
+
+def save_settings(s: Settings) -> None:
+    path = config_dir() / SETTINGS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(s.model_dump_json(indent=2), encoding="utf-8")
+
+
+def load_settings() -> Settings:
+    path = config_dir() / SETTINGS_FILE
+    if path.exists():
+        s = Settings.model_validate_json(path.read_text(encoding="utf-8"))
+    else:
+        s = Settings()
+    if not s.access_token or not path.exists():
+        s = s.model_copy(update={"access_token": s.access_token or secrets.token_urlsafe(32)})
+        save_settings(s)
+    return s
