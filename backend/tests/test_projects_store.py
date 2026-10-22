@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from app.core.config import load_settings
 from app.db.models import Job, Line, Project, PromptTemplate, ScriptFile
@@ -97,6 +99,8 @@ def test_in_place_json_mutation_is_saved(tmp_path):
         job = db.query(Job).one()
         assert job.log == [{"line_ids": [1], "error": "boom"}]
         assert job.summary == {"lines": 3}
+        assert job.created_at.tzinfo is UTC  # reloaded rows are aware, so datetime math never mixes naive and aware
+        assert datetime.now(UTC) - job.created_at >= timedelta(0)
 
 
 def test_stale_running_job_marked_failed(tmp_path):

@@ -1,8 +1,22 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, TypeDecorator, UniqueConstraint
 from sqlalchemy.ext.mutable import MutableDict, MutableList
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class UTCDateTime(TypeDecorator):
+    """Stored as naive UTC (SQLite drops tzinfo); always read back as aware UTC."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else value.replace(tzinfo=UTC)
+
 
 # In-place changes (job.log.append(...), project.stage_runners["draft"] = ...) are tracked and saved.
 JsonObject = MutableDict.as_mutable(JSON)
@@ -40,8 +54,8 @@ class Project(Base):
     installed_dll: Mapped[bool] = mapped_column(Boolean, default=False)
     installed_patch_name: Mapped[str | None] = mapped_column(String, default=None)
     installed_patch_sha256: Mapped[str | None] = mapped_column(String, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
 
 
 class ScriptFile(Base):
@@ -71,7 +85,7 @@ class Line(Base):
     qc_issues: Mapped[list] = mapped_column(JsonList, default=list)
     qc_ignored: Mapped[list] = mapped_column(JsonList, default=list)
     flags: Mapped[list] = mapped_column(JsonList, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
 
 
 class Job(Base):
@@ -89,9 +103,9 @@ class Job(Base):
     summary: Mapped[dict] = mapped_column(JsonObject, default=dict)
     # Entries are always {"line_ids": [int], "error": str}.
     log: Mapped[list] = mapped_column(JsonList, default=list)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)  # written last by the worker
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)  # written last by the worker
 
 
 class Revision(Base):
@@ -103,7 +117,7 @@ class Revision(Base):
     author: Mapped[str] = mapped_column(String)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     text: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
 
 class PromptTemplate(Base):
@@ -123,7 +137,7 @@ class JobEvent(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     job_id: Mapped[int] = mapped_column(ForeignKey("job.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     stage: Mapped[str] = mapped_column(String)
     kind: Mapped[str] = mapped_column(String)
     decision: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -144,4 +158,4 @@ class AiResponse(Base):
     action: Mapped[str] = mapped_column(String)  # translated | kept | rewrote | flagged | fixed
     note: Mapped[str | None] = mapped_column(Text, default=None)
     revision_id: Mapped[int | None] = mapped_column(ForeignKey("revision.id"), default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
