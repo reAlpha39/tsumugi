@@ -1,0 +1,54 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { IsHostContext } from '../../context'
+import * as api from '../../services/api'
+import { ApiError } from '../../services/api'
+import { project } from '../../test/factories'
+import { NewProjectFlow } from './NewProjectFlow'
+
+function renderFlow(isHost = true) {
+  return render(
+    <IsHostContext.Provider value={isHost}>
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<NewProjectFlow />} />
+          <Route path="/p/:slug/run" element={<p>run page</p>} />
+        </Routes>
+      </MemoryRouter>
+    </IsHostContext.Provider>,
+  )
+}
+
+async function fillRequired() {
+  await userEvent.type(screen.getByLabelText(/^title/i), 'Sample')
+  await userEvent.type(screen.getByLabelText(/^game folder/i), 'C:/games/sample')
+}
+
+test('LAN client sees no create button', () => {
+  renderFlow(false)
+  expect(screen.getByText(/only on the PC running Game Translator/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /create project/i })).toBeNull()
+})
+
+test('creates the project, imports, then opens the run page', async () => {
+  const create = vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  const imp = vi
+    .spyOn(api, 'importProject')
+    .mockResolvedValue({ kept: 0, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false })
+  renderFlow()
+  await fillRequired()
+  await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
+  expect(await screen.findByText('run page')).toBeInTheDocument()
+  expect(create).toHaveBeenCalledWith({ title: 'Sample', game_path: 'C:/games/sample' })
+  expect(imp).toHaveBeenCalledWith('s', undefined)
+})
+
+test('a 422 on create shows the detail and stays on the form', async () => {
+  vi.spyOn(api, 'createProject').mockRejectedValue(new ApiError(422, { detail: 'no supported engine detected' }))
+  renderFlow()
+  await fillRequired()
+  await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
+  expect(await screen.findByText('no supported engine detected')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /create project and import/i })).toBeEnabled()
+})

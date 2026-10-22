@@ -1,0 +1,111 @@
+import { Check, Circle, Square, X, type LucideIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { NewProjectFlow } from '../components/projects/NewProjectFlow'
+import { listProjects } from '../services/api'
+import type { JobStatus, ProjectOut } from '../types'
+
+const LAST_RUN: Record<JobStatus, { word: string; icon: LucideIcon }> = {
+  done: { word: 'Finished', icon: Check },
+  done_with_errors: { word: 'Finished', icon: Check },
+  cancelled: { word: 'Stopped', icon: Square },
+  failed: { word: 'Failed', icon: X },
+  queued: { word: 'Queued', icon: Circle },
+  running: { word: 'Running', icon: Circle },
+  paused: { word: 'Paused', icon: Circle },
+}
+
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+function LastRun({ run }: { run: ProjectOut['last_run'] }) {
+  if (!run) return <span className="text-muted">Never</span>
+  const { word, icon: Icon } = LAST_RUN[run.status]
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Icon size={14} aria-hidden="true" />
+      {word}, {formatDate(run.finished_at ?? run.created_at)}
+    </span>
+  )
+}
+
+function Done({ project }: { project: ProjectOut }) {
+  const { accepted, approved, total } = project.progress
+  const done = accepted + approved
+  return (
+    <div className="flex items-center gap-3">
+      <div
+        role="progressbar"
+        aria-label={`${project.title} progress`}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={done}
+        className="h-2 w-40 border border-rule bg-surface"
+      >
+        <div className="h-full bg-indigo" style={{ width: total ? `${Math.min(100, (done / total) * 100)}%` : 0 }} />
+      </div>
+      <span>
+        {done} of {total} done
+      </span>
+    </div>
+  )
+}
+
+export function ProjectsPage() {
+  const [projects, setProjects] = useState<ProjectOut[] | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let current = true
+    listProjects().then(
+      (loaded) => current && setProjects(loaded),
+      () => current && setFailed(true),
+    )
+    return () => {
+      current = false
+    }
+  }, [])
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-8 p-6">
+      <section aria-labelledby="projects">
+        <h1 id="projects" className="text-page font-semibold">
+          Projects
+        </h1>
+        {failed && <p className="mt-3 text-crimson">Could not load the projects.</p>}
+        {projects?.length === 0 && <p className="mt-3 text-muted">No projects yet. Create the first one below.</p>}
+        {projects && projects.length > 0 && (
+          <table className="mt-3 w-full text-left">
+            <thead>
+              <tr className="border-b border-rule text-meta text-muted">
+                <th className="py-2 pr-4 font-medium">Title</th>
+                <th className="py-2 pr-4 font-medium">Progress</th>
+                <th className="py-2 pr-4 font-medium">Needs you</th>
+                <th className="py-2 font-medium">Last run</th>
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((project) => (
+                <tr key={project.id} className="border-b border-rule">
+                  <td className="py-2 pr-4">
+                    <Link to={`/p/${project.id}/run`} className="font-medium text-indigo hover:underline">
+                      {project.title}
+                    </Link>
+                  </td>
+                  <td className="py-2 pr-4">
+                    <Done project={project} />
+                  </td>
+                  <td className="py-2 pr-4 font-semibold text-ochre">{project.progress.needs_you}</td>
+                  <td className="py-2">
+                    <LastRun run={project.last_run} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <NewProjectFlow />
+    </div>
+  )
+}
