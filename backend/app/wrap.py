@@ -17,7 +17,9 @@ def wrap_lines(text: str, width: int) -> list[str]:
     lines: list[str] = []
     line = ""
     for word in _WORD.findall(text):
-        if line and visible_len(line) + 1 + visible_len(word) > width:
+        used, w = visible_len(line), visible_len(word)
+        # A zero-width word (a lone tag) never forces a break, and nothing breaks before visible text starts.
+        if used and w and used + 1 + w > width:
             lines.append(line)
             line = word
         else:

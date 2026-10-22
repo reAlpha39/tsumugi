@@ -22,3 +22,9 @@ def test_spaces_inside_a_tag_are_not_break_points():
     # visible text "ab cd ef" is 8 wide; the tag's own spaces and width must not matter
     assert wrap_lines("ab [wait time=100]cd ef", 8) == ["ab [wait time=100]cd ef"]
     assert wrap_lines("ab [wait time=100]cd ef", 7) == ["ab [wait time=100]cd", "ef"]
+
+
+def test_lone_tag_never_forces_a_break():
+    assert wrap_lines("aaaa [l] bbbb", 4) == ["aaaa [l]", "bbbb"]
+    assert wrap_lines("aaaa [l]", 4) == ["aaaa [l]"]
+    assert wrap_lines("[l] supercalifragilistic", 5) == ["[l] supercalifragilistic"]
