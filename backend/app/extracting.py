@@ -3,13 +3,9 @@
 app lists it before and after and reports any change. The app also logs the agent's downloads with their SHA-256,
 shows its notes as the job's decision, and imports what it left in dump/."""
 
-import atexit
 import logging
-import os
 import queue
-import signal
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Iterable
@@ -21,6 +17,8 @@ from fastapi import HTTPException
 from sqlalchemy import update
 
 from app.api.projects import _project_lock, import_error_body, run_import
+from app.core import proc as procs  # not `proc`: that is what this module calls its subprocess
+from app.core.agy import resolve_agy
 from app.core.config import Settings
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
@@ -41,6 +39,7 @@ AGENT_DIR = "agent-extract"
 DOWNLOADS = "downloads"
 NOTES = "extract-notes.md"
 PROMPT = "Follow INSTRUCTIONS.md in the current folder."
+NO_AGY = "set the agy path in Settings"
 
 # Spec 2.6, verbatim: the agent starts from tools known to fit instead of searching the web.
 KNOWN_TOOLS = """\
@@ -96,23 +95,19 @@ The `version.dll` dump mode and KrkrDump need files written into the game folder
 rules forbid. This app's Dump by playing does that, so do not use those two tools here; say in {notes} that they exist.
 """
 
-# Its own process group, so kill_tree reaches every tool agy started.
-_NEW_GROUP = (
-    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
-)
-# The agents running now. In its own group, agy never gets the server's Ctrl+C, so the server kills them as it exits.
-# ponytail: a server crash still leaves them running; storing the PID on the job and killing it at start would cover it.
-_live: set[subprocess.Popen] = set()
 logger = logging.getLogger(__name__)
 
 
 def agy_command(settings: Settings, ctx: ProjectContext, game_path: Path) -> list[str]:
+    agy = resolve_agy(settings.agy_path)
+    if not agy:  # start_extract checked it; it is gone since
+        raise ValueError(NO_AGY)
     folders = [str(game_path), str(settings.tool_dir), str(dump_dir(ctx))]
     if settings.user_tools_dir:
         folders.append(settings.user_tools_dir)
     # Unattended, as the approved design has it: nobody is there to approve each step.
     flags = ["-p", PROMPT, "--output-format", "stream-json", "--dangerously-skip-permissions"]
-    return [settings.agy_path, *flags, *(arg for folder in folders for arg in ("--add-dir", folder))]
+    return [agy, *flags, *(arg for folder in folders for arg in ("--add-dir", folder))]
 
 
 def write_instructions(ctx: ProjectContext, settings: Settings, project: Project) -> Path:
@@ -163,35 +158,11 @@ def diff_snapshots(before: dict[str, tuple[int, int]], after: dict[str, tuple[in
     return sorted(added + removed + changed)
 
 
-def kill_tree(proc: subprocess.Popen) -> None:
-    """Kills agy and every tool it started, which would otherwise outlive a Stop or the timeout."""
-    if sys.platform == "win32":
-        args = ["taskkill", "/T", "/F", "/PID", str(proc.pid)]
-        done = subprocess.run(args, capture_output=True, text=True, errors="replace")
-        if done.returncode and proc.poll() is None:  # a failure other than "it already exited"
-            raise OSError(f"taskkill failed: {(done.stderr or done.stdout).strip()}")
-    else:
-        with suppress(ProcessLookupError):  # the whole group already ended
-            os.killpg(proc.pid, signal.SIGKILL)  # start_new_session made agy its group's leader
-
-
-def _kill_live() -> None:
-    """Run at exit: kills every agent still running. Never raises, so one failure does not spare the others."""
-    for proc in list(_live):
-        try:
-            kill_tree(proc)
-        except Exception:
-            logger.exception("could not stop agy (pid %s) as the server exits", proc.pid)
-
-
-atexit.register(_kill_live)
-
-
 def start_extract(ctx: ProjectContext, settings: Settings) -> int:
     """Queues the job and starts its run in a daemon thread. Like a run start, it refuses (409) while any job is
     queued, running or paused, and holds the project lock, so no import or other start lands in between."""
-    if not settings.agy_path or not Path(settings.agy_path).is_file():
-        raise ValueError("set the agy path in Settings")
+    if not resolve_agy(settings.agy_path):
+        raise ValueError(NO_AGY)
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         check_inputs(Path(project.game_path), None, None)
@@ -240,7 +211,7 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
         text=True,
         encoding="utf-8",
         errors="replace",
-        **_NEW_GROUP,
+        **procs.NEW_GROUP,
     )
     outcome = _watch(ctx, job_id, proc)
     _report(ctx, job_id, game_path, before)
@@ -250,20 +221,18 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
 def _watch(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> str | None:
     """_follow, but agy never outlives an error here (a locked database, a kill that did not take): it would run on
     with no deadline, and the failed job would let a second one start beside it."""
-    _live.add(proc)
-    try:
-        return _follow(ctx, job_id, proc)
-    except BaseException:
-        _stop_after_error(ctx, job_id, proc)
-        raise
-    finally:
-        _live.discard(proc)
+    with procs.tracked(proc):
+        try:
+            return _follow(ctx, job_id, proc)
+        except BaseException:
+            _stop_after_error(ctx, job_id, proc)
+            raise
 
 
 def _stop_after_error(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> None:
     """Kills agy; a kill that fails is logged, and never takes the place of the error being raised."""
     try:
-        kill_tree(proc)
+        procs.kill_tree(proc)
     except Exception as e:
         logger.exception("could not stop agy (pid %s) after an error", proc.pid)
         with suppress(Exception):  # the database may be what failed
@@ -282,7 +251,7 @@ def _follow(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> str | N
         status = _flush(ctx, job_id, pending)
         if status == "cancelled" or time.monotonic() >= deadline:
             outcome = "cancelled" if status == "cancelled" else "failed"
-            kill_tree(proc)
+            procs.kill_tree(proc)
     proc.wait(KILL_WAIT_S)
     reader.join(KILL_WAIT_S)  # its last lines; a tool still holding the output open is not waited for
     status = _flush(ctx, job_id, pending)

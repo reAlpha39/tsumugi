@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,14 @@ def threads(monkeypatch):
     return started
 
 
+def _fake_agy(tmp_path) -> Path:
+    """An agy that resolve_agy finds: on POSIX, which() needs the exec bit."""
+    path = tmp_path / "agy.exe"
+    path.write_bytes(b"MZ")
+    path.chmod(0o755)
+    return path
+
+
 def _set_agy(app, path) -> None:
     app.state.settings = app.state.settings.model_copy(update={"agy_path": str(path)})
 
@@ -31,8 +40,7 @@ def test_extract_route(app, client, lan_client, project_slug, tmp_path, threads)
     assert (r.status_code, r.json()) == (422, {"detail": "set the agy path in Settings"})
     _set_agy(app, tmp_path / "missing.exe")
     assert client.post(url).status_code == 422
-    (tmp_path / "agy.exe").write_bytes(b"MZ")
-    _set_agy(app, tmp_path / "agy.exe")
+    _set_agy(app, _fake_agy(tmp_path))
     assert lan_client.post(url).status_code == 403
     r = client.post(url)
     assert r.status_code == 201 and r.json() == {"job_id": threads[0]["args"][2]}
@@ -49,8 +57,7 @@ def test_active_extract_job_route(app, client, lan_client, project_slug, tmp_pat
         assert client.get(url).json() == {"job_id": None}
         db.query(Job).update({"status": "done"})
         db.commit()
-    (tmp_path / "agy.exe").write_bytes(b"MZ")
-    _set_agy(app, tmp_path / "agy.exe")
+    _set_agy(app, _fake_agy(tmp_path))
     job_id = client.post(url).json()["job_id"]
     assert client.get(url).json() == {"job_id": job_id}
     assert lan_client.get(url).json() == {"job_id": job_id}  # only the start is host-only
@@ -61,8 +68,7 @@ def test_active_extract_job_route(app, client, lan_client, project_slug, tmp_pat
 def test_dump_and_agent_keep_apart(app, client, project_slug, sample_game, tmp_path, threads, fake_tools, monkeypatch):
     monkeypatch.setattr("app.patching.subprocess.Popen", lambda args, cwd: None)
     base = f"/api/projects/{project_slug}"
-    (tmp_path / "agy.exe").write_bytes(b"MZ")
-    _set_agy(app, tmp_path / "agy.exe")
+    _set_agy(app, _fake_agy(tmp_path))
     assert client.post(f"{base}/dump/start").status_code == 200
     r = client.post(f"{base}/extract")
     assert (r.status_code, r.json()) == (409, {"detail": "finish the dump before letting an agent extract"})
@@ -75,8 +81,7 @@ def test_dump_and_agent_keep_apart(app, client, project_slug, sample_game, tmp_p
 
 
 def test_stopped_extract_job_ends_without_starting_agy(app, client, project_slug, tmp_path, threads):
-    (tmp_path / "agy.exe").write_bytes(b"MZ")
-    _set_agy(app, tmp_path / "agy.exe")
+    _set_agy(app, _fake_agy(tmp_path))
     url = f"/api/projects/{project_slug}"
     job_id = client.post(f"{url}/extract").json()["job_id"]
     assert client.post(f"{url}/jobs/{job_id}/stop").json()["status"] == "cancelled"

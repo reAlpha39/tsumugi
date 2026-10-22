@@ -1,5 +1,4 @@
 import hashlib
-import signal
 import subprocess
 import sys
 import threading
@@ -9,8 +8,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.exc import OperationalError
 
-from app import extracting
 from app.api.projects import run_import
+from app.core import proc as procs
 from app.core.config import load_settings
 from app.db.models import Job, JobEvent, Project
 from app.dumping import dump_dir
@@ -19,7 +18,6 @@ from app.extracting import (
     KNOWN_TOOLS,
     agy_command,
     diff_snapshots,
-    kill_tree,
     run_extract,
     snapshot,
     start_extract,
@@ -83,7 +81,7 @@ def kills(monkeypatch):
         proc.kill()
 
     monkeypatch.setattr("app.extracting.subprocess.Popen", refuse)
-    monkeypatch.setattr("app.extracting.kill_tree", kill)
+    monkeypatch.setattr("app.core.proc.kill_tree", kill)
     monkeypatch.setattr("app.extracting.POLL_S", 0.01)
     return calls
 
@@ -102,6 +100,7 @@ def agy(monkeypatch):
 def settings(tmp_path):
     agy_path = tmp_path / "agy.exe"
     agy_path.write_bytes(b"MZ")
+    agy_path.chmod(0o755)  # resolve_agy is shutil.which, which needs the exec bit on POSIX
     return load_settings().model_copy(update={"agy_path": str(agy_path)})
 
 
@@ -152,6 +151,14 @@ def test_agy_command(ctx, settings, sample_game):
     assert "ゲーム フォルダ" in expected[7]  # the space and the Japanese stay inside one argument
     with_tools = settings.model_copy(update={"user_tools_dir": "C:/my tools"})
     assert agy_command(with_tools, ctx, sample_game) == [*expected, "--add-dir", "C:/my tools"]
+
+
+def test_a_missing_agy_is_refused(ctx, settings, sample_game):
+    gone = settings.model_copy(update={"agy_path": None})
+    with pytest.raises(ValueError, match="set the agy path in Settings"):
+        start_extract(ctx, gone)
+    with pytest.raises(ValueError, match="set the agy path in Settings"):  # it was there when the job was queued
+        agy_command(gone, ctx, sample_game)
 
 
 def test_instructions_content(ctx, settings, sample_game):
@@ -298,7 +305,7 @@ def test_run_extract_timeout_and_stop(case, ctx, settings, agy, start, kills, mo
     run_extract(ctx, settings, job_id)
     job, events = _job(ctx, job_id)
     assert kills == [fake] and job.finished_at is not None and _extracted_dir(ctx) is None
-    assert extracting._live == set()
+    assert procs._live == set()
     assert [e.message for e in events if e.kind == "output"] == ["working"]
     if case == "timeout":
         assert job.status == "failed"
@@ -324,55 +331,30 @@ def test_run_extract_error_stops_the_agent(kill_fails, ctx, settings, agy, start
 
     monkeypatch.setattr("app.extracting._flush", flush)
     if kill_fails:
-        monkeypatch.setattr("app.extracting.kill_tree", failing_kill)
+        monkeypatch.setattr("app.core.proc.kill_tree", failing_kill)
     with pytest.raises(OperationalError) as raised:
         run_extract(ctx, settings, job_id)
     fake.kill()  # ends the fake's output when the kill above failed
-    assert raised.value is locked and kills == [fake] and extracting._live == set()
+    assert raised.value is locked and kills == [fake] and procs._live == set()
     job, events = _job(ctx, job_id)
     assert job.status == "failed" and job.finished_at is not None
     not_stopped = [e.message for e in events if e.message.startswith("Could not stop the agent")]
     assert not_stopped == (["Could not stop the agent: OSError: Access is denied"] if kill_fails else [])
 
 
-def test_server_exit_kills_a_running_agent(ctx, settings, agy, start, kills, monkeypatch):
+def test_server_exit_kills_a_running_agent(ctx, settings, agy, start, kills):
     fake = agy(lines=["working"], hang=True)
     job_id = start(ctx, settings)
     run = threading.Thread(target=run_extract, args=(ctx, settings, job_id), daemon=True)
     run.start()
     try:
-        assert fake.running.wait(5) and extracting._live == {fake}
-        extracting._kill_live()  # what atexit runs when the server exits
+        assert fake.running.wait(5) and procs._live == {fake}
+        procs.kill_live()  # what atexit runs when the server exits
         run.join(5)
     finally:  # a failure above must not leave the run waiting out its 30 minutes
         fake.kill()
         run.join(5)
-    assert kills == [fake] and extracting._live == set()
-    extracting._kill_live()  # nothing running: nothing to do
-
-    def failing_kill(proc):
-        raise OSError("Access is denied")
-
-    monkeypatch.setattr("app.extracting.kill_tree", failing_kill)
-    monkeypatch.setattr("app.extracting._live", {FakeAgy(), FakeAgy()})
-    extracting._kill_live()  # never raises: the interpreter is exiting
-
-
-def test_kill_tree(monkeypatch):
-    calls = []
-    if sys.platform != "win32":  # process groups
-        monkeypatch.setattr("os.killpg", lambda pid, sig: calls.append((pid, sig)))
-        kill_tree(SimpleNamespace(pid=42))
-        assert calls == [(42, signal.SIGKILL)]
-    monkeypatch.setattr("sys.platform", "win32")
-    result = SimpleNamespace(returncode=0, stdout="SUCCESS", stderr="")
-    monkeypatch.setattr("subprocess.run", lambda args, **kwargs: calls.append(args) or result)
-    kill_tree(SimpleNamespace(pid=42))
-    assert calls[-1] == ["taskkill", "/T", "/F", "/PID", "42"]
-    result.returncode, result.stderr = 1, "ERROR: Access is denied.\n"
-    kill_tree(SimpleNamespace(pid=42, poll=lambda: 0))  # it had already exited: nothing to report
-    with pytest.raises(OSError, match="Access is denied"):  # still running: a failed kill is never silent
-        kill_tree(SimpleNamespace(pid=42, poll=lambda: None))
+    assert kills == [fake] and procs._live == set()
 
 
 def test_start_extract_refuses_while_a_job_is_active(ctx, settings, make_job_ctx):
