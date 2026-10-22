@@ -3,6 +3,8 @@
 app lists it before and after and reports any change. The app also logs the agent's downloads with their SHA-256,
 shows its notes as the job's decision, and imports what it left in dump/."""
 
+import atexit
+import logging
 import os
 import queue
 import signal
@@ -78,6 +80,7 @@ does not say which entries are the scripts):
 - The game folder is read-only. Do not create, change or delete anything in it. The app lists it before and after \
 your run and reports every difference.
 - You may use {tools}, and tools you download yourself. Put every download in {downloads}.
+- Do not change {tool_dirs}; copy what you need into your working folder. Write only in {agent_dir} and {dump}.
 - Record every download in {notes}: URL, file name, SHA-256 and why.
 - You have {minutes} minutes. Then the app stops you.
 
@@ -92,6 +95,10 @@ Start from these instead of searching the web. Nothing here is bundled except wh
 _NEW_GROUP = (
     {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
 )
+# The agents running now. In its own group, agy never gets the server's Ctrl+C, so the server kills them as it exits.
+# ponytail: a server crash still leaves them running; storing the PID on the job and killing it at start would cover it.
+_live: set[subprocess.Popen] = set()
+logger = logging.getLogger(__name__)
 
 
 def agy_command(settings: Settings, ctx: ProjectContext, game_path: Path) -> list[str]:
@@ -110,8 +117,10 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
     dump_dir(ctx).mkdir(parents=True, exist_ok=True)
     archives = KirikiriAdapter(settings).describe_archives(game_path) or ["none"]
     tools = [f"the bundled tools in {settings.tool_dir}"]
+    tool_dirs = [str(settings.tool_dir)]  # the app runs what is in them later, without asking
     if settings.user_tools_dir:
         tools.append(f"the tools the user put in {settings.user_tools_dir}")
+        tool_dirs.append(settings.user_tools_dir)
     text = _INSTRUCTIONS.format(
         dump=dump_dir(ctx),
         notes=NOTES,
@@ -121,6 +130,7 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
         archives="\n".join(f"  - {line}" for line in archives),
         agent_dir=agent_dir,
         tools=", ".join(tools),
+        tool_dirs=" or ".join(tool_dirs),
         downloads=agent_dir / DOWNLOADS,
         minutes=EXTRACT_TIMEOUT_S // 60,
         known_tools=KNOWN_TOOLS,
@@ -151,10 +161,25 @@ def diff_snapshots(before: dict[str, tuple[int, int]], after: dict[str, tuple[in
 def kill_tree(proc: subprocess.Popen) -> None:
     """Kills agy and every tool it started, which would otherwise outlive a Stop or the timeout."""
     if sys.platform == "win32":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        args = ["taskkill", "/T", "/F", "/PID", str(proc.pid)]
+        done = subprocess.run(args, capture_output=True, text=True, errors="replace")
+        if done.returncode and proc.poll() is None:  # a failure other than "it already exited"
+            raise OSError(f"taskkill failed: {(done.stderr or done.stdout).strip()}")
     else:
         with suppress(ProcessLookupError):  # the whole group already ended
             os.killpg(proc.pid, signal.SIGKILL)  # start_new_session made agy its group's leader
+
+
+def _kill_live() -> None:
+    """Run at exit: kills every agent still running. Never raises, so one failure does not spare the others."""
+    for proc in list(_live):
+        try:
+            kill_tree(proc)
+        except Exception:
+            logger.exception("could not stop agy (pid %s) as the server exits", proc.pid)
+
+
+atexit.register(_kill_live)
 
 
 def start_extract(ctx: ProjectContext, settings: Settings) -> int:
@@ -215,6 +240,29 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
 
 
 def _watch(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> str | None:
+    """_follow, but agy never outlives an error here (a locked database, a kill that did not take): it would run on
+    with no deadline, and the failed job would let a second one start beside it."""
+    _live.add(proc)
+    try:
+        return _follow(ctx, job_id, proc)
+    except BaseException:
+        _stop_after_error(ctx, job_id, proc)
+        raise
+    finally:
+        _live.discard(proc)
+
+
+def _stop_after_error(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> None:
+    """Kills agy; a kill that fails is logged, and never takes the place of the error being raised."""
+    try:
+        kill_tree(proc)
+    except Exception as e:
+        logger.exception("could not stop agy (pid %s) after an error", proc.pid)
+        with suppress(Exception):  # the database may be what failed
+            _log(ctx, job_id, "failed", f"Could not stop the agent: {type(e).__name__}: {e}")
+
+
+def _follow(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> str | None:
     """Commits agy's output as `output` events, one batch per poll, until agy exits; kills it on a Stop or the
     timeout. Returns "cancelled" or "failed" (timed out) when it was killed, None when it ended on its own."""
     pending: queue.SimpleQueue[str] = queue.SimpleQueue()

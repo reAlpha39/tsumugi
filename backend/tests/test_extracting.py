@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy.exc import OperationalError
 
+from app import extracting
 from app.core.config import load_settings
 from app.db.models import Job, JobEvent, Project
 from app.dumping import dump_dir
@@ -40,7 +42,7 @@ class FakeAgy:
 
     def __init__(self, lines=(), act=None, hang=False):
         self.lines, self.act, self.hang = lines, act, hang
-        self.killed = threading.Event()
+        self.killed, self.running = threading.Event(), threading.Event()  # running: its output is being read
         self.args = self.kwargs = None
 
     def __call__(self, args, **kwargs):
@@ -51,6 +53,7 @@ class FakeAgy:
         return self
 
     def _output(self):
+        self.running.set()
         for line in self.lines:
             yield line + "\n"
         if self.hang:
@@ -163,6 +166,13 @@ def test_instructions_content(ctx, settings, sample_game):
     for expected in [str(dump_dir(ctx)), str(sample_game), *lines, *rules, KNOWN_TOOLS]:
         assert expected in text
     assert (ctx.dir / "agent-extract" / "downloads").is_dir() and dump_dir(ctx).is_dir()
+    # The app later runs what is in these folders, so the agent must not change them.
+    write_only = f"Write only in {ctx.dir / 'agent-extract'} and {dump_dir(ctx)}."
+    assert f"- Do not change {settings.tool_dir}; copy what you need into your working folder. {write_only}" in text
+    with_tools = settings.model_copy(update={"user_tools_dir": "D:/my tools"})
+    with ctx.Session() as db:
+        text = write_instructions(ctx, with_tools, db.get_one(Project, ctx.slug)).read_text(encoding="utf-8")
+    assert f"- Do not change {settings.tool_dir} or D:/my tools; copy what you need into your working folder." in text
 
 
 def test_snapshot_diff(sample_game):
@@ -247,12 +257,64 @@ def test_run_extract_timeout_and_stop(case, ctx, settings, agy, start, kills, mo
     run_extract(ctx, settings, job_id)
     job, events = _job(ctx, job_id)
     assert kills == [fake] and job.finished_at is not None and _extracted_dir(ctx) is None
+    assert extracting._live == set()
     assert [e.message for e in events if e.kind == "output"] == ["working"]
     if case == "timeout":
         assert job.status == "failed"
         assert any("timed out after 30 minutes" in e.message for e in events if e.kind == "failed")
     else:
         assert job.status == "cancelled"
+
+
+@pytest.mark.parametrize("kill_fails", [False, True])
+def test_run_extract_error_stops_the_agent(kill_fails, ctx, settings, agy, start, kills, monkeypatch):
+    """An error mid-run (here a locked database) must not leave agy running with no deadline, and a kill that fails
+    is logged without hiding the error."""
+    fake = agy(lines=["working"], hang=True)
+    job_id = start(ctx, settings)
+    locked = OperationalError("INSERT INTO job_event", {}, Exception("database is locked"))
+
+    def flush(*args):
+        raise locked
+
+    def failing_kill(proc):
+        kills.append(proc)
+        raise OSError("Access is denied")
+
+    monkeypatch.setattr("app.extracting._flush", flush)
+    if kill_fails:
+        monkeypatch.setattr("app.extracting.kill_tree", failing_kill)
+    with pytest.raises(OperationalError) as raised:
+        run_extract(ctx, settings, job_id)
+    fake.kill()  # ends the fake's output when the kill above failed
+    assert raised.value is locked and kills == [fake] and extracting._live == set()
+    job, events = _job(ctx, job_id)
+    assert job.status == "failed" and job.finished_at is not None
+    not_stopped = [e.message for e in events if e.message.startswith("Could not stop the agent")]
+    assert not_stopped == (["Could not stop the agent: OSError: Access is denied"] if kill_fails else [])
+
+
+def test_server_exit_kills_a_running_agent(ctx, settings, agy, start, kills, monkeypatch):
+    fake = agy(lines=["working"], hang=True)
+    job_id = start(ctx, settings)
+    run = threading.Thread(target=run_extract, args=(ctx, settings, job_id), daemon=True)
+    run.start()
+    try:
+        assert fake.running.wait(5) and extracting._live == {fake}
+        extracting._kill_live()  # what atexit runs when the server exits
+        run.join(5)
+    finally:  # a failure above must not leave the run waiting out its 30 minutes
+        fake.kill()
+        run.join(5)
+    assert kills == [fake] and extracting._live == set()
+    extracting._kill_live()  # nothing running: nothing to do
+
+    def failing_kill(proc):
+        raise OSError("Access is denied")
+
+    monkeypatch.setattr("app.extracting.kill_tree", failing_kill)
+    monkeypatch.setattr("app.extracting._live", {FakeAgy(), FakeAgy()})
+    extracting._kill_live()  # never raises: the interpreter is exiting
 
 
 def test_kill_tree(monkeypatch):
@@ -262,9 +324,14 @@ def test_kill_tree(monkeypatch):
         kill_tree(SimpleNamespace(pid=42))
         assert calls == [(42, signal.SIGKILL)]
     monkeypatch.setattr("sys.platform", "win32")
-    monkeypatch.setattr("subprocess.run", lambda args, **kwargs: calls.append(args))
+    result = SimpleNamespace(returncode=0, stdout="SUCCESS", stderr="")
+    monkeypatch.setattr("subprocess.run", lambda args, **kwargs: calls.append(args) or result)
     kill_tree(SimpleNamespace(pid=42))
     assert calls[-1] == ["taskkill", "/T", "/F", "/PID", "42"]
+    result.returncode, result.stderr = 1, "ERROR: Access is denied.\n"
+    kill_tree(SimpleNamespace(pid=42, poll=lambda: 0))  # it had already exited: nothing to report
+    with pytest.raises(OSError, match="Access is denied"):  # still running: a failed kill is never silent
+        kill_tree(SimpleNamespace(pid=42, poll=lambda: None))
 
 
 def test_start_extract_refuses_while_a_job_is_active(ctx, settings, make_job_ctx):
