@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import keyring
 import pytest
 from fastapi.testclient import TestClient
@@ -5,8 +7,12 @@ from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
 from app.core.config import load_settings
+from app.db.models import Job, Line, Project, ScriptFile
+from app.engines.base import promote_source
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.importer import apply_import
 from app.main_app import create_app
-from app.projects import create_project, open_project
+from app.projects import ProjectContext, create_project, open_project
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -89,6 +95,48 @@ def _kirikiri_game(folder, ks_text):
 @pytest.fixture
 def sample_game(tmp_path):  # a space and Japanese in the path (Review Focus 4)
     return _kirikiri_game(tmp_path / "ゲーム フォルダ", SAMPLE_KS)
+
+
+def import_sample(ctx: ProjectContext, game: Path) -> None:
+    """Imports the sample game into ctx's own project DB (its 7 lines, all untranslated)."""
+    config = SAMPLE_CONFIG.to_dict()
+    result = KirikiriAdapter(load_settings()).import_scripts(game, None, ctx.dir, config, frozenset(), None)
+    with ctx.Session() as session:
+        session.get(Project, ctx.slug).parser_config = config
+        apply_import(session, result)
+        session.commit()
+    promote_source(ctx.dir)
+
+
+@pytest.fixture
+def imported_lines(db, project_ctx, sample_game):
+    import_sample(project_ctx, sample_game)
+    return db.query(Line).order_by(Line.ordinal).all()
+
+
+@pytest.fixture
+def make_job(db):
+    def make(*, stage, options, status="queued"):
+        job = Job(stage=stage, status=status, runner={}, scope={}, options=options, log=[])
+        db.add(job)
+        db.flush()
+        return job
+
+    return make
+
+
+@pytest.fixture
+def many_lines(db):  # 75 lines in one file
+    script = ScriptFile(relative_path="many.ks", source_sha256="x")
+    db.add(script)
+    db.flush()
+    lines = [
+        Line(file_id=script.id, ordinal=i, line_type="narration", source_raw=f"行{i}", source_hash=f"h{i}")
+        for i in range(75)
+    ]
+    db.add_all(lines)
+    db.flush()
+    return lines
 
 
 @pytest.fixture

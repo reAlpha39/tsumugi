@@ -1,2 +1,53 @@
-# stage -> (name, system_prompt, user_prompt_template); Task 14 fills in the text.
-DEFAULT_TEMPLATES = {"draft": ("Default draft", "", "")}
+"""Prompt templates: plain `{{name}}` substitution (spec 5.5)."""
+
+import re
+
+VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "history", "preview", "lines"}
+LANG_NAMES = {"ja": "Japanese", "en": "English"}
+
+_VARIABLE = re.compile(r"\{\{(\w+)\}\}")
+
+
+class TemplateError(ValueError):
+    pass
+
+
+def validate(template: str) -> None:
+    for name in _VARIABLE.findall(template):
+        if name not in VARIABLES:
+            raise TemplateError(f"unknown variable: {name}")
+
+
+def render(template: str, values: dict[str, str]) -> str:
+    """One pass, so a `{{name}}` inside a substituted value (a style guide, say) stays literal."""
+    return _VARIABLE.sub(lambda m: values[m.group(1)], template)
+
+
+DRAFT_SYSTEM = """You are an expert visual novel translator localizing Japanese games into English.
+Keep each character's voice, the scene's tone, and natural English dialogue flow.
+Follow the glossary and the style guide exactly.
+Tokens like [[T0]] are engine codes: keep every one, unchanged, in a sensible position.
+Text in 《》 is a ruby reading hint; never output it."""
+
+DRAFT_USER = """Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Previous lines (context only, do not translate):
+{{history}}
+
+Translate these lines:
+{{lines}}
+
+Upcoming lines (context only, do not translate):
+{{preview}}
+
+Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
+
+# stage -> (name, system_prompt, user_prompt_template)
+DEFAULT_TEMPLATES = {"draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER)}

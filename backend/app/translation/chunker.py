@@ -1,0 +1,102 @@
+"""Line selection for a job, chunking, and the history/preview context around a chunk."""
+
+import json
+from dataclasses import dataclass
+from itertools import groupby
+
+from sqlalchemy.orm import Session
+
+from app.db.models import AiResponse, Job, Line, Project
+from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
+from app.engines.kirikiri.tags import mask, mask_translation
+from app.importer import ORPHANED
+from app.projects import parser_config
+
+CHUNK_SIZE = 30
+HISTORY_LINES = 10
+PREVIEW_LINES = 3
+
+
+@dataclass(frozen=True)
+class ContextLine:
+    id: int
+    speaker: str | None
+    source: str  # masked view
+    translation: str | None  # masked view
+
+
+@dataclass(frozen=True)
+class ChunkContext:
+    history: list[ContextLine]
+    lines: list[ContextLine]
+    preview: list[ContextLine]
+
+
+def _parses(line: Line, config: ParserConfig) -> bool:
+    try:
+        mask(line.source_raw, config)
+    except ParseError:  # parser_config changed since the import; QC reports "Re-import needed"
+        return False
+    return True
+
+
+def select_lines(db: Session, job: Job) -> list[Line]:
+    """The lines a draft job still has to do (the only stage in M1), in file and ordinal order.
+    A line whose source no longer parses with the project's config is left out rather than failing the job."""
+    if job.stage != "draft":
+        raise ValueError(f"unsupported stage: {job.stage}")
+    statuses = ["untranslated"]
+    if job.options.get("include_drafted"):
+        statuses += ["drafted", "accepted"]
+    if job.options.get("overwrite_reviewed"):
+        statuses += ["reviewed", "approved"]
+    done = db.query(AiResponse.line_id).filter(AiResponse.job_id == job.id)
+    query = db.query(Line).filter(Line.status.in_(statuses), Line.id.not_in(done))
+    if (file_ids := job.scope.get("file_ids")) is not None:
+        query = query.filter(Line.file_id.in_(file_ids))
+    config = parser_config(db.query(Project).one())
+    return [line for line in query.order_by(Line.file_id, Line.ordinal) if _parses(line, config)]
+
+
+def make_chunks(lines: list[Line], size: int = CHUNK_SIZE) -> list[list[Line]]:
+    ordered = sorted(lines, key=lambda line: (line.file_id, line.ordinal))
+    chunks = []
+    for _, group in groupby(ordered, key=lambda line: line.file_id):
+        file_lines = list(group)
+        chunks += [file_lines[i : i + size] for i in range(0, len(file_lines), size)]
+    return chunks
+
+
+def _context_line(line: Line, config: ParserConfig) -> ContextLine:
+    masked = mask(line.source_raw, config)
+    translation = None if line.translation is None else mask_translation(line.translation, masked)
+    return ContextLine(line.id, line.speaker_raw, masked.view, translation)
+
+
+def build_context(db: Session, chunk: list[Line], config: ParserConfig) -> ChunkContext:
+    """History and preview come from the chunk's file, never orphaned. A neighbour whose source no longer
+    parses is left out; the chunk's own lines were checked by select_lines, so they must parse."""
+    first, last = chunk[0], chunk[-1]
+    neighbours = db.query(Line).filter(Line.file_id == first.file_id, Line.status != ORPHANED)
+    before = neighbours.filter(Line.ordinal < first.ordinal).order_by(Line.ordinal.desc()).limit(HISTORY_LINES)
+    after = neighbours.filter(Line.ordinal > last.ordinal).order_by(Line.ordinal).limit(PREVIEW_LINES)
+    return ChunkContext(
+        history=[_context_line(line, config) for line in reversed(before.all()) if _parses(line, config)],
+        lines=[_context_line(line, config) for line in chunk],
+        preview=[_context_line(line, config) for line in after if _parses(line, config)],
+    )
+
+
+def format_context(lines: list[ContextLine], with_translation: bool) -> str:
+    out = []
+    for line in lines:
+        out.append(f"{line.speaker}: {line.source}" if line.speaker else line.source)
+        if with_translation and line.translation:
+            out.append(f"→ {line.translation}")
+    return "\n".join(out)
+
+
+def lines_json(lines: list[ContextLine]) -> str:
+    return json.dumps(
+        [{"id": str(line.id), "speaker": line.speaker, "text": line.source} for line in lines], ensure_ascii=False
+    )
