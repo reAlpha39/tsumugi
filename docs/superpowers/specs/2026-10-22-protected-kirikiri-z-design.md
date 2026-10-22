@@ -122,6 +122,18 @@ Getting the scripts out has two options wherever the app offers it: **Dump by pl
   - Working folder `<workspace>\<slug>\agent-extract\`. The game folder is read-only for the agent.
   - It may use the bundled tools, tools the user has put in a folder named in Settings, and tools it downloads itself (for example GARbro or KrkrDump). Downloads go into `agent-extract\downloads\`.
   - **Every download is recorded in `extract-notes.md`:** the URL, the file name, its SHA-256 and why the agent needed it. The app also lists `downloads\` with each file's SHA-256 in the run log, so the record doesn't rest on the agent's word alone.
+- **Known tools.** The instruction file includes this list, so the agent starts from tools known to fit instead of searching the web. Nothing here is bundled except where noted. A tool that proves to be what a real game needed gets promoted into `tools/`, pinned with its SHA-256 like the others.
+
+  | Tool | What it's good for | Notes |
+  | :--- | :--- | :--- |
+  | `version.dll` dump mode (KirikiriTools, bundled) | Runtime dump with real names | Only files the game opens (2.2). Proven on D.C.5. |
+  | [KrkrExtractForCxdecV2](https://github.com/YeLikesss/KrkrExtractForCxdecV2) (AGPL-3.0) | Whole-archive unpack for Wamsoft KrkrZ CxdecV2 / `Hxv4` games (2021.11+), plus runtime filename-hash logs | D.C.5's scheme. Its README: names can be incomplete, one archive at a time, tested on Windows 7 only, and the game's encryption authentication must be removed first. Untested here. |
+  | [KrkrDump](https://github.com/crskycode/KrkrDump) (GPL-3.0) | Runtime dump through a loader and a JSON config | Only files the game opens. |
+  | [KrkrzExtract](https://github.com/xmoezzz/KrkrzExtract) | Next-generation KrkrExtract | On D.C.5 it dumped only startup files (`krkrz_dump\`, before this design). |
+  | [GARbro](https://github.com/morkt/GARbro) (MIT) | Static archive browser with per-game keys | Probably can't recover `Hxv4` names. |
+  | [FreeMote](https://github.com/UlyssesWu/FreeMote) | PSB / `.scn` decompile and inspection | For checking `.scn` files, not extraction. |
+  | VNTextPatch (bundled, 2.1) | `.scn` text extraction | Used by the importer itself. |
+
 - **Guard:** before and after the run, the app lists the game folder (top level and `unencrypted\`: names, sizes, modified times) and reports any difference in the run log as a warning. The app can't stop an agent from writing there; it makes any change visible.
 - **Runs as a job** (`extract`), so it reuses the live log, Stop and the process-tree kill on timeout (default 30 minutes). The agent's output streams into the Verbose view; its `extract-notes.md` is shown as the job's decision.
 - **Afterwards:** if `dump\` has `.ks` or `.scn` files, set it as the extracted folder and run Import, as Finish does. If not, show the notes and offer Dump by playing.
@@ -149,7 +161,8 @@ Verify these on D.C.5 (the owner's machine is reachable over SSH; the game itsel
 - Automate dumping with a tool the user runs locally (option 2), not our own decryptor.
 - For the owner's own use.
 - Try VNTextPatch's latest release for `.scn`; after the in-game test worked, write this design.
-- The GitHub repo is public for now and will be made private later. Until then this work is committed locally and not pushed.
+- The GitHub repo is private (made private on 2026-10-22, before this work was pushed).
+- Known extraction tools are listed in the agent's instructions, not bundled; a tool is bundled only once a real game proves it is needed.
 - Two ways to get scripts out: dump by playing, and an agent (for example `agy`) that works out how to extract the game, offered after the game is chosen.
 - The agent may download tools, and every download goes in its notes.
 
