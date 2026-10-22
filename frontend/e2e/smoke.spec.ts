@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test'
+
+test('create, import, run with live log, clear needs-you, build', async ({ page }) => {
+  await page.goto('http://127.0.0.1:8765/?token=e2e-token')
+  await page.getByLabel(/title/i).fill('Smoke')
+  await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
+  await page.getByRole('button', { name: /create project and import/i }).click()
+  await expect(page).toHaveURL(/\/p\/smoke\/run$/)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/projects/smoke') && r.request().method() === 'PATCH' && r.ok()),
+    page.getByLabel(/draft runner/i).selectOption('fake'),
+  ])
+  await page.getByRole('link', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Run pipeline' }).click()
+  await page.getByRole('button', { name: 'Verbose' }).click()
+  await expect(page.getByText(/Chunk 1 of 1 sent/)).toBeVisible()
+  await expect(page.getByText(/100 tokens in/)).toBeVisible()
+  // The UI-created project uses the default parser_config, which gives 6 lines (no name tag or select choice).
+  // The voice-tag line fails QC because the fake drops [[T0]], so 5 are accepted.
+  await expect(page.getByText('Accepted 5 lines')).toBeVisible()
+  await page.getByRole('link', { name: /needs you/i }).click()
+  await expect(page.getByRole('region', { name: 'Line detail' }).getByText(/Missing voice tag/)).toBeVisible()
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByRole('textbox').fill('[[T0]]EN fixed')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText(/Nothing needs you/)).toBeVisible()
+  await page.getByRole('link', { name: 'Patch' }).click()
+  await expect(page.getByText(/5 accepted by the pipeline/)).toBeVisible()
+  // Building needs Xp3Pack.exe from tools/, which only runs on Windows.
+  if (process.platform === 'win32') {
+    await page.getByRole('button', { name: 'Build' }).click()
+    await expect(page.getByText(/patch\.xp3/)).toBeVisible()
+  }
+})

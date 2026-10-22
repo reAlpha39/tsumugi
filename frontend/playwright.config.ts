@@ -1,0 +1,24 @@
+import os from 'node:os'
+import path from 'node:path'
+import { defineConfig, devices } from '@playwright/test'
+
+// Pure, so the runner and every worker compute the same values. Playwright starts webServer entries before
+// globalSetup, so the e2e world is seeded inside the backend's webServer command instead.
+const E2E_DIR = path.join(os.tmpdir(), 'gt-e2e')
+const PY = process.platform === 'win32' ? '..\\backend\\.venv\\Scripts\\python' : '../backend/.venv/bin/python'
+process.env.GT_FIXTURE_GAME = path.join(E2E_DIR, 'game')
+
+export default defineConfig({
+  testDir: 'e2e',
+  webServer: [
+    { command: `${PY} e2e/fake_openai.py`, url: 'http://127.0.0.1:8799/health' },
+    {
+      command: `${PY} e2e/seed.py "${E2E_DIR}" && ${PY} ../backend/main.py --no-browser`,
+      url: 'http://127.0.0.1:8765/api/session', // a 401 counts as ready
+      env: { GT_CONFIG_DIR: path.join(E2E_DIR, 'config'), GT_WORKSPACE: path.join(E2E_DIR, 'workspace') },
+      reuseExistingServer: false,
+    },
+  ],
+  use: { baseURL: 'http://127.0.0.1:8765' },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+})
