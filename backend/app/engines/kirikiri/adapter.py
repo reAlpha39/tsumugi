@@ -130,6 +130,9 @@ class KirikiriAdapter(EngineAdapter):
                     raise ImportFailed(archive.name, 0, f"cannot read archive: {e}") from e
                 index_failed = True
                 continue
+            if _hides_names(entries):  # the scripts are in there, but nothing says which entries they are
+                index_failed = True
+                continue
             seen: set[str] = set()
             for entry in entries:
                 if not entry.name.lower().endswith(".ks"):
@@ -251,6 +254,11 @@ def _sha256(path: Path) -> str | None:
 
 def _is_ours(path: Path, sha256: str | None) -> bool:
     return sha256 is not None and _sha256(path) == sha256
+
+
+def _hides_names(entries: list[Xp3Entry]) -> bool:
+    """Protected games may rename entries to counters (D.C.5: 倀, 倁, ... from U+5000), dropping the extensions."""
+    return sum("." not in e.name.rsplit("/", 1)[-1] for e in entries) * 2 > len(entries)
 
 
 def _read_index_or_empty(archive: Path) -> list[Xp3Entry]:

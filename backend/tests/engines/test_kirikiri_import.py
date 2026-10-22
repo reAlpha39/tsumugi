@@ -46,6 +46,16 @@ def test_encrypted_with_folder_sets_flag(tmp_path):
     assert res.needs_unencrypted_dll and len(res.files) == 1
 
 
+def test_hidden_entry_names_count_as_encrypted(tmp_path):  # D.C.5: entries named 倀, 倁, ... (U+5000 + n)
+    hidden = {chr(0x5000 + i): ks_bytes(SAMPLE_KS, "cp932") for i in range(3)}
+    g = game(tmp_path, {**hidden, "startup.tjs": b"x"})
+    with pytest.raises(EncryptedArchive):
+        KirikiriAdapter(load_settings()).import_scripts(g, None, tmp_path / "w", {}, frozenset(), None)
+    ext = tmp_path / "ext/scenario"; ext.mkdir(parents=True); (ext / "first.ks").write_bytes(ks_bytes(SAMPLE_KS, "utf-16"))
+    res = KirikiriAdapter(load_settings()).import_scripts(g, tmp_path / "ext", tmp_path / "w", {}, frozenset(), None)
+    assert res.needs_unencrypted_dll and len(res.files) == 1
+
+
 def test_unparseable_index_needs_answer(tmp_path):
     g = junk_game(tmp_path)
     with pytest.raises(NeedsEncryptionAnswer):
