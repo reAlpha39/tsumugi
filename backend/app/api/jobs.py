@@ -237,6 +237,7 @@ def _events(ctx: ProjectContext, job_id: int, after: int) -> Iterator[str]:
             events = db.query(JobEvent).filter(JobEvent.job_id == job_id, JobEvent.id > after).order_by(JobEvent.id)
             events = events.all()
             state = _json(job_out(db, job))
+        idle = not events and state == sent
         for event in events:
             yield f"id: {event.id}\nevent: log\ndata: {_json(event_out(event))}\n\n"
             after = event.id
@@ -245,6 +246,8 @@ def _events(ctx: ProjectContext, job_id: int, after: int) -> Iterator[str]:
             sent = state
         if job.finished_at is not None:  # not on status alone: a Stop lands while the worker finishes a chunk
             return
+        if idle:  # a client that left is noticed only at a yield, so a quiet (e.g. paused) job still yields
+            yield ": ping\n\n"
         time.sleep(POLL_S)
 
 

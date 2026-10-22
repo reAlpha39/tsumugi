@@ -1,4 +1,5 @@
 import app.api.projects as projects_api
+from app.api.jobs import _events
 from app.db.models import Line
 from tests.fakes import FakeRunner
 
@@ -26,6 +27,15 @@ def test_stream_resumes_after_last_event_id(client, project_slug, monkeypatch):
     ids = [int(l[3:]) for l in stream(client, project_slug, jid) if l.startswith("id:")]
     again = stream(client, project_slug, jid, headers={"Last-Event-ID": str(ids[-2])})
     assert [int(l[3:]) for l in again if l.startswith("id:")] == ids[-1:]
+
+def test_idle_stream_pings_each_quiet_poll(project_slug, ctx_for, make_job_ctx, monkeypatch):
+    # A disconnect is noticed only at a yield, so a paused job's stream must not go silent.
+    monkeypatch.setattr("app.api.jobs.POLL_S", 0)
+    ctx = ctx_for(project_slug)
+    events = _events(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="paused"), 0)
+    assert next(events).startswith("event: job\n")
+    assert next(events) == next(events) == ": ping\n\n"
+    events.close()
 
 def test_controls_and_invalid_transitions(client, project_slug, ctx_for, make_job_ctx):
     jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="running")
