@@ -81,6 +81,8 @@ does not say which entries are the scripts):
 your run and reports every difference.
 - You may use {tools}, and tools you download yourself. Put every download in {downloads}.
 - Do not change {tool_dirs}; copy what you need into your working folder. Write only in {agent_dir} and {dump}.
+- Put the scripts directly in {dump}, one file per name; when archives share a name, keep the one from the later \
+archive in the list above.
 - Record every download in {notes}: URL, file name, SHA-256 and why.
 - You have {minutes} minutes. Then the app stops you.
 

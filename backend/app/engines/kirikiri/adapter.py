@@ -139,8 +139,9 @@ class KirikiriAdapter(EngineAdapter):
         return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found)
 
     def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
-        """Winning .ks or .scn entry per basename, later archives overriding earlier ones (Decision 9)."""
-        chosen: dict[str, tuple[Path, Xp3Entry, str]] = {}
+        """Winning .ks or .scn entry per basename, later archives overriding earlier ones (Decision 9). System .ks
+        entries are dropped first, so only names that would be imported must be unique within an archive."""
+        listed: list[tuple[Path, Xp3Entry]] = []
         index_failed = False
         for archive in archives:
             try:
@@ -155,18 +156,18 @@ class KirikiriAdapter(EngineAdapter):
             if _hides_names(entries):  # the scripts are in there, but nothing says which entries they are
                 index_failed = True
                 continue
-            seen: set[str] = set()
-            for entry in entries:
-                if not entry.name.lower().endswith((".ks", ".scn")):
-                    continue
-                rel = _safe_relative(entry.name)
-                key = rel.rsplit("/", 1)[-1].lower()
-                if key in seen:
-                    raise ImportFailed(rel, 0, f"duplicate script name: {key}")
-                seen.add(key)
-                chosen[key] = (archive, entry, rel)
+            listed += [(archive, entry) for entry in entries if entry.name.lower().endswith((".ks", ".scn"))]
+        chosen: dict[str, tuple[Path, Xp3Entry, str]] = {}
+        seen: set[tuple[Path, str]] = set()  # a name twice in one archive is ambiguous; in a later archive, it wins
+        for archive, entry in _prefer_scn(listed, lambda item: item[1].name):
+            rel = _safe_relative(entry.name)
+            key = rel.rsplit("/", 1)[-1].lower()
+            if (archive, key) in seen:
+                raise ImportFailed(rel, 0, f"duplicate script name: {key}")
+            seen.add((archive, key))
+            chosen[key] = (archive, entry, rel)
         scripts = []
-        for archive, entry, rel in _prefer_scn(list(chosen.values()), itemgetter(2)):
+        for archive, entry, rel in chosen.values():
             try:
                 scripts.append((rel, read_entry(archive, entry)))
             except Xp3FormatError as e:
@@ -390,14 +391,14 @@ def _scn_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dic
 
 
 def _folder_scripts(folder: Path) -> list[tuple[str, bytes]]:
+    """Dropped system .ks files first, so only names that would be imported must be unique."""
+    paths = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in (".ks", ".scn") and p.is_file()]
     scripts, seen = [], set()
-    for path in sorted(folder.rglob("*")):
-        if path.suffix.lower() not in (".ks", ".scn") or not path.is_file():
-            continue
+    for path in _prefer_scn(paths, lambda p: p.name):
         rel = path.relative_to(folder).as_posix()
         key = path.name.lower()
         if key in seen:
             raise ImportFailed(rel, 0, f"duplicate script name: {key}")
         seen.add(key)
         scripts.append((rel, path.read_bytes()))
-    return _prefer_scn(scripts)
+    return scripts

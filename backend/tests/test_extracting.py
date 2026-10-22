@@ -162,7 +162,13 @@ def test_instructions_content(ctx, settings, sample_game):
         path = write_instructions(ctx, settings, db.get_one(Project, ctx.slug))
     assert path == ctx.dir / "agent-extract" / "INSTRUCTIONS.md"
     text = path.read_text(encoding="utf-8")
-    rules = ["The game folder is read-only.", "Record every download in extract-notes.md: URL, file name, SHA-256 and why."]
+    rules = [
+        "The game folder is read-only.",
+        "Record every download in extract-notes.md: URL, file name, SHA-256 and why.",
+        # the importer takes one script per name, as the game does: the later archive's
+        f"- Put the scripts directly in {dump_dir(ctx)}, one file per name; when archives share a name, keep the one "
+        "from the later archive in the list above.",
+    ]
     for expected in [str(dump_dir(ctx)), str(sample_game), *lines, *rules, KNOWN_TOOLS]:
         assert expected in text
     assert (ctx.dir / "agent-extract" / "downloads").is_dir() and dump_dir(ctx).is_dir()

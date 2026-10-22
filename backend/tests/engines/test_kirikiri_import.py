@@ -209,6 +209,24 @@ def test_scn_duplicate_basename_fails(tmp_path, vntextpatch):
     g = game(tmp_path, {"a/x.ks.scn": fake_scn(SCN_ENTRIES), "b/x.ks.scn": fake_scn(SCN_ENTRIES)})
     with pytest.raises(ImportFailed, match="duplicate script name"):
         import_with(tmp_path, g)
+    ext = scn_folder(tmp_path, {"a/s.ks.scn": fake_scn(SCN_ENTRIES), "b/s.ks.scn": fake_scn(SCN_ENTRIES)})
+    with pytest.raises(ImportFailed, match="duplicate script name: s.ks.scn"):
+        import_with(tmp_path, game(tmp_path, {"bg.png": b"x"}), ext)
+
+
+def test_duplicate_ks_basename_in_folder_fails(tmp_path):
+    ext = scn_folder(tmp_path, {"a/x.ks": ks_bytes("あ[p]", "utf-16"), "b/x.ks": ks_bytes("い[p]", "utf-16")})
+    with pytest.raises(ImportFailed, match="duplicate script name: x.ks"):
+        import_with(tmp_path, game(tmp_path, {"bg.png": b"x"}), ext)
+
+
+def test_duplicate_system_ks_names_are_dropped_before_the_check(tmp_path, vntextpatch):  # spec 2.3: .scn wins
+    ks = {"a/x.ks": ks_bytes("あ[p]", "utf-16"), "b/x.ks": ks_bytes("い[p]", "utf-16")}
+    ext = scn_folder(tmp_path, {**ks, "c/s.ks.scn": fake_scn(SCN_ENTRIES)})
+    assert [f.relative_path for f in import_with(tmp_path, game(tmp_path, {"bg.png": b"x"}), ext).files] == ["c/s.ks.scn"]
+    (tmp_path / "packed").mkdir()
+    g = game(tmp_path / "packed", {**ks, "c/s.ks.scn": fake_scn(SCN_ENTRIES)})
+    assert [f.relative_path for f in import_with(tmp_path, g).files] == ["c/s.ks.scn"]
 
 
 def test_vntextpatch_failure_is_an_import_failure(tmp_path, monkeypatch):
