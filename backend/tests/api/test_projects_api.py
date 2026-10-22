@@ -84,11 +84,13 @@ def test_needs_you_counts_latest_run_failures_and_orphans(client, project_slug):
 def test_project_out_and_list(client, project_slug):
     with session_for(project_slug) as db:
         db.get(Project, project_slug).installed_patch_sha256 = "secret-hash"
+        db.get(Project, project_slug).dump_state = {"started_at": "x", "preexisting": [], "folder_existed": True}
         db.commit()
     (listed,) = client.get("/api/projects").json()
     assert listed == client.get(f"/api/projects/{project_slug}").json()
     assert listed["id"] == "sample" and listed["game_exe"] == "game.exe" and listed["last_run"] is None
     assert "installed_patch_sha256" not in listed and listed["installed_patch_name"] is None
+    assert "dump_state" not in listed
     assert client.get("/api/projects/nope").status_code == 404
 
 

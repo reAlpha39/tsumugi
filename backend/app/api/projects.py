@@ -37,7 +37,7 @@ router = APIRouter(prefix="/api/projects")
 ENCRYPTED_MESSAGE = (
     "The game's scripts are encrypted. To import them, extract with GARbro or KrkrExtract and set the extracted folder."
 )
-_HIDDEN_COLUMNS = {"installed_patch_sha256"}
+_HIDDEN_COLUMNS = {"installed_patch_sha256", "dump_state"}
 
 # One lock per project, held by import, run start, patch build, install and uninstall.
 # ponytail: in-process locks, enough for the single-worker server.

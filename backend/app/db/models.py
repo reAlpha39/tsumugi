@@ -54,6 +54,8 @@ class Project(Base):
     installed_dll: Mapped[bool] = mapped_column(Boolean, default=False)
     installed_patch_name: Mapped[str | None] = mapped_column(String, default=None)
     installed_patch_sha256: Mapped[str | None] = mapped_column(String, default=None)
+    # {"started_at": str, "preexisting": [str], "folder_existed": bool}; set while a dump by playing is open.
+    dump_state: Mapped[dict | None] = mapped_column(JsonObject, default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
 

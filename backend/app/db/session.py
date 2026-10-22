@@ -3,7 +3,9 @@ from functools import cache
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.schema import CreateColumn
 
 from app.db.models import Base, Job
 
@@ -22,9 +24,26 @@ def open_db(db_path: Path) -> sessionmaker[Session]:
         cur.close()
 
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _fail_interrupted_jobs(maker)
     return maker
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """create_all never alters an existing table, so a database an older build made gains new columns here."""
+    prep = engine.dialect.identifier_preparer
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            name = prep.format_table(table)
+            have = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({name})")}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                if not col.nullable and col.server_default is None:
+                    raise RuntimeError(f"cannot add NOT NULL column {table.name}.{col.name} to an existing database")
+                ddl = CreateColumn(col).compile(dialect=engine.dialect)
+                conn.exec_driver_sql(f"ALTER TABLE {name} ADD COLUMN {ddl}")
 
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:

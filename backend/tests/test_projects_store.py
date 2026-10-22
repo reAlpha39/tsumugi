@@ -1,4 +1,6 @@
+import sqlite3
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from app.core.config import load_settings
@@ -6,6 +8,7 @@ from app.db.models import Job, Line, Project, PromptTemplate, ScriptFile
 from app.db.session import open_db
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import create_project, list_projects, open_project, parser_config, slugify
+from sqlalchemy.dialects import sqlite
 
 
 def test_create_and_list(tmp_path):
@@ -117,3 +120,36 @@ def test_stale_running_job_marked_failed(tmp_path):
         assert failed.status == "failed" and failed.finished_at is not None
         assert failed.log[-1] == {"line_ids": [], "error": "server restarted"}
         assert done.status == "done" and done.finished_at is None and done.log == []
+
+
+def _create_old_table(path: Path, table, *, without: str) -> None:
+    """An on-disk table as an older build left it: the model's columns minus one."""
+    cols = ", ".join(
+        f"{c.name} {c.type.compile(dialect=sqlite.dialect())}{' PRIMARY KEY' if c.primary_key else ''}"
+        for c in table.columns
+        if c.name != without
+    )
+    with sqlite3.connect(path) as conn:
+        conn.execute(f"CREATE TABLE {table.name} ({cols})")
+
+
+def test_open_db_adds_missing_columns(tmp_path):
+    path = tmp_path / "old.sqlite"
+    _create_old_table(path, Project.__table__, without="dump_state")
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO project (id, title, game_path) VALUES ('old', 'Old', '/g')")
+    state = {"started_at": "x", "preexisting": [], "folder_existed": False}
+    with open_db(path)() as db:
+        project = db.get(Project, "old")
+        assert project.dump_state is None
+        project.dump_state = state
+        db.commit()
+    with open_db(path)() as db:
+        assert db.get(Project, "old").dump_state == state
+
+
+def test_open_db_refuses_missing_required_column(tmp_path):
+    path = tmp_path / "old.sqlite"
+    _create_old_table(path, ScriptFile.__table__, without="source_sha256")
+    with pytest.raises(RuntimeError, match="script_file.source_sha256"):
+        open_db(path)
