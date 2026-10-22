@@ -23,7 +23,7 @@ export function project(progress: Partial<Progress> = {}): ProjectOut {
     installed_patch_name: null,
     created_at: '2026-10-22T00:00:00Z',
     updated_at: '2026-10-22T00:00:00Z',
-    progress: { total: 0, translated: 0, accepted: 0, approved: 0, needs_you: 0, errors: 0, warnings: 0, ...progress },
+    progress: { total: 0, translated: 0, accepted: 0, reviewed: 0, approved: 0, needs_you: 0, errors: 0, warnings: 0, ...progress },
     last_run: null,
   }
 }

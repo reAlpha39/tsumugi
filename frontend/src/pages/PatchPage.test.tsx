@@ -5,7 +5,7 @@ import { IsHostContext } from '../context'
 import * as api from '../services/api'
 import { PatchPage } from './PatchPage'
 
-const readiness = { total: 7, translated: 6, accepted: 5, approved: 1, needs_you: 1, errors: 1, warnings: 0 }
+const readiness = { total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 }
 
 function renderPatch(isHost: boolean) {
   return render(
@@ -18,9 +18,9 @@ function renderPatch(isHost: boolean) {
 }
 
 test('LAN client cannot install or launch but can build', async () => {
-  vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 5, approved: 1, needs_you: 1, errors: 1, warnings: 0 })
+  vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 })
   render(<IsHostContext.Provider value={false}><MemoryRouter><PatchPage slug="s" /></MemoryRouter></IsHostContext.Provider>)
-  expect(await screen.findByText(/5 accepted by the pipeline/)).toBeInTheDocument()
+  expect(await screen.findByText(/4 accepted by the pipeline/)).toBeInTheDocument()
   expect(screen.getByText(/1 still need you/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Install' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Uninstall' })).toBeDisabled()
@@ -32,6 +32,7 @@ test('the shares list the untranslated lines and what ships for the others', asy
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   renderPatch(false)
   expect(await screen.findByText(/1 approved by you/)).toBeInTheDocument()
+  expect(screen.getByText('1 edited by you')).toBeInTheDocument() // human edits are counted, so the shares add up
   expect(screen.getByText(/1 errors\. They ship as the original Japanese/)).toBeInTheDocument()
   expect(screen.getByText(/1 untranslated/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Needs you' })).toHaveAttribute('href', '/p/s/needs-you')
@@ -41,12 +42,12 @@ test('a built patch shows its path and the fresh counts', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   const build = vi
     .spyOn(api, 'buildPatch')
-    .mockResolvedValue({ patch: 'C:/ws/s/build/patch.xp3', readiness: { ...readiness, accepted: 6, needs_you: 0 } })
+    .mockResolvedValue({ patch: 'C:/ws/s/build/patch.xp3', readiness: { ...readiness, accepted: 5, needs_you: 0 } })
   renderPatch(false)
   await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
   expect(build).toHaveBeenCalledWith('s')
   expect(await screen.findByText('C:/ws/s/build/patch.xp3')).toBeInTheDocument()
-  expect(screen.getByText(/6 accepted by the pipeline/)).toBeInTheDocument()
+  expect(screen.getByText(/5 accepted by the pipeline/)).toBeInTheDocument()
 })
 
 test.each([
@@ -61,6 +62,23 @@ test.each([
   renderPatch(false)
   await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
+})
+
+test('a stale build links to the re-import in Settings', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'buildPatch').mockRejectedValue(new api.ApiError(409, { detail: 'stale', file: 'scenario/first.ks' }))
+  renderPatch(false)
+  await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+  expect(await screen.findByRole('link', { name: 'Import again' })).toHaveAttribute('href', '/p/s/settings#reimport')
+})
+
+test('a launch without a game exe links to the game settings', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'launchGame').mockRejectedValue(new api.ApiError(422, { detail: 'set the game executable first' }))
+  renderPatch(true)
+  await userEvent.click(await screen.findByRole('button', { name: 'Launch' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Set the game executable first.')
+  expect(screen.getByRole('link', { name: 'Game settings' })).toHaveAttribute('href', '/p/s/settings#game')
 })
 
 test('the host installs, and an install conflict shows the backend text', async () => {

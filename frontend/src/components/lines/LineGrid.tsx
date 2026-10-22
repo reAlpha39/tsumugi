@@ -45,7 +45,7 @@ function StateCell({ line, onApprove }: { line: LineOut; onApprove: () => void }
         {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre" />}
         {line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}
       </div>
-      {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && (
+      {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && line.qc_status !== 'error' && (
         <button type="button" className={`${secondaryButton} h-6 px-2 text-meta`} onClick={onApprove}>
           Approve
         </button>
@@ -197,6 +197,12 @@ export function LineGrid({ slug, filters, initialRect }: LineGridProps) {
     run('Could not approve the line.', async () => {
       const current = await commit(line, text)
       if (current.translation === null) return false // nothing to approve
+      if (current.qc_status === 'error') {
+        // An approved line with QC errors would ship as the original Japanese, so it is not approved.
+        const issues = current.qc_issues.map((issue) => issue.message).join('; ')
+        setError(`Line ${current.ordinal} has QC errors, so it was not approved: ${issues}`)
+        return false
+      }
       if (current.status !== 'approved') {
         replace(await approveLine(slug, line.id))
         refreshRail()

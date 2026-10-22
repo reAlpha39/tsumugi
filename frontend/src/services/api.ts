@@ -1,6 +1,7 @@
 import type {
   EventOut,
   FileOut,
+  GamePatch,
   HostSettings,
   ImportSummary,
   JobOut,
@@ -64,6 +65,7 @@ export const listProjects = () => request<ProjectOut[]>('GET', '/api/projects')
 export const createProject = (body: ProjectIn) => request<ProjectOut>('POST', '/api/projects', body)
 export const getProject = (slug: string) => request<ProjectOut>('GET', base(slug))
 export const updateProject = (slug: string, body: ProjectPatch) => request<ProjectOut>('PATCH', base(slug), body)
+export const updateGame = (slug: string, body: GamePatch) => request<ProjectOut>('PATCH', `${base(slug)}/game`, body)
 export const importProject = (slug: string, encrypted?: boolean) =>
   request<ImportSummary>('POST', `${base(slug)}/import`, { encrypted: encrypted ?? null })
 export const getFiles = (slug: string) => request<FileOut[]>('GET', `${base(slug)}/files`)
@@ -82,18 +84,23 @@ export const retranslateLine = (slug: string, id: number) =>
 export const runPipeline = (slug: string, scope: RunScope = {}) =>
   request<{ id: number }>('POST', `${base(slug)}/pipeline`, { scope })
 export const getLatestJob = (slug: string) => request<JobOut>('GET', `${base(slug)}/jobs/latest`)
+export const getJob = (slug: string, id: number) => request<JobOut>('GET', `${base(slug)}/jobs/${id}`)
 export const pauseJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/pause`)
 export const resumeJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/resume`)
 export const stopJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/stop`)
 export const getJobLog = (slug: string, id: number, params: { after?: number; decisions?: boolean } = {}) =>
   request<EventOut[]>('GET', `${base(slug)}/jobs/${id}/log${query({ ...params })}`)
 
-/** Live run updates. Closes itself once the job has finished; the returned function closes it early. */
+/**
+ * Live run updates. Closes itself once the job has finished; the returned function closes it early.
+ * When the browser gives up on the stream (the server refused a reconnect, e.g. a 401 after a restart),
+ * the job is read once more: its status reaches `onJob`, or the refusal reaches `onError`.
+ */
 export function openJobStream(
   slug: string,
   id: number,
   after: number,
-  handlers: { onLog: (event: EventOut) => void; onJob: (job: JobOut) => void },
+  handlers: { onLog: (event: EventOut) => void; onJob: (job: JobOut) => void; onError: (err: unknown) => void },
 ): () => void {
   const source = new EventSource(`${base(slug)}/jobs/${id}/stream?after=${after}`)
   source.addEventListener('log', (e) => handlers.onLog(JSON.parse((e as MessageEvent<string>).data) as EventOut))
@@ -101,6 +108,9 @@ export function openJobStream(
     const job = JSON.parse((e as MessageEvent<string>).data) as JobOut
     handlers.onJob(job)
     if (job.finished_at) source.close() // otherwise the browser reconnects when the server ends the stream
+  })
+  source.addEventListener('error', () => {
+    if (source.readyState === EventSource.CLOSED) getJob(slug, id).then(handlers.onJob, handlers.onError)
   })
   return () => source.close()
 }

@@ -1,5 +1,5 @@
 import { useContext, useState, type FormEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { IsHostContext } from '../../context'
 import { ApiError, createProject } from '../../services/api'
 import type { ProjectIn } from '../../types'
@@ -74,6 +74,7 @@ export function NewProjectFlow() {
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [slug, setSlug] = useState<string | null>(null)
+  const [importFailed, setImportFailed] = useState(false)
 
   if (!isHost) {
     return (
@@ -133,7 +134,23 @@ export function NewProjectFlow() {
             <p className="text-muted">
               The game's scripts are read and split into lines. Your game files are never changed.
             </p>
-            {slug && <ImportPanel slug={slug} autoStart onImported={() => navigate(`/p/${slug}/run`)} />}
+            {slug && (
+              <ImportPanel
+                slug={slug}
+                autoStart
+                onImported={() => navigate(`/p/${slug}/run`)}
+                onFailed={() => setImportFailed(true)}
+              />
+            )}
+            {slug && importFailed && (
+              <p>
+                {'The project was created, but its scripts were not imported. '}
+                <Link to={`/p/${slug}/settings#game`} className="text-indigo underline">
+                  Open its settings
+                </Link>
+                {' to change the game folders, then import again there.'}
+              </p>
+            )}
           </Step>
           <Step number={3} title="Run the pipeline">
             <p className="text-muted">

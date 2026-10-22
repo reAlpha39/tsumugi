@@ -5,11 +5,13 @@ import { HostAccess } from './HostAccess'
 
 const host = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null }
 
-test('regenerate token shows the new link', async () => {
+test('regenerate token shows the new link, on the address the server runs at now', async () => {
   vi.spyOn(api, 'regenerateToken').mockResolvedValue({ token: 'new-tok' })
-  render(<HostAccess host={{ bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null }} />)
+  // The saved port waits for a restart; this page was opened at jsdom's http://localhost:3000.
+  render(<HostAccess host={{ bind_host: '0.0.0.0', port: 9000, workspace_root: 'C:/ws', locale_emulator_path: null }} />)
   await userEvent.click(screen.getByRole('button', { name: 'Regenerate token' }))
-  expect(await screen.findByText('http://127.0.0.1:8765/?token=new-tok')).toBeInTheDocument()
+  const link = await screen.findByRole('link', { name: `http://${location.hostname}:${location.port}/?token=new-tok` })
+  expect(link).toHaveAttribute('href', 'http://localhost:3000/?token=new-tok')
 })
 
 test('regenerating warns first that every session ends, then says so after', async () => {

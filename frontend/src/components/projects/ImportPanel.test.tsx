@@ -18,13 +18,15 @@ test('asks encryption question then re-posts', async () => {
   expect(screen.getByText(/version\.dll will be installed/)).toBeInTheDocument()
 })
 
-test('parse error shows file and line', async () => {
+test('parse error shows file and line, and reports the failure', async () => {
   vi.spyOn(api, 'importProject').mockRejectedValue(
     new ApiError(422, { detail: 'parse_error', file: 'a.ks', line: 2, reason: 'unclosed tag' }),
   )
-  render(<ImportPanel slug="s" />)
+  const onFailed = vi.fn()
+  render(<ImportPanel slug="s" onFailed={onFailed} />)
   await userEvent.click(screen.getByRole('button', { name: /import/i }))
   expect(await screen.findByText('a.ks:2 unclosed tag')).toBeInTheDocument()
+  expect(onFailed).toHaveBeenCalledTimes(1)
 })
 
 test('encrypted archive error shows the backend message', async () => {

@@ -25,7 +25,7 @@ test('the host sees host and access, a LAN client sees why not', async () => {
   expect(await screen.findByRole('button', { name: 'Regenerate token' })).toBeInTheDocument()
   unmount()
   renderSettings(false)
-  expect(await screen.findByText(/only on the machine that runs the server/i)).toBeInTheDocument()
+  expect(await screen.findByText(/access token can be changed only on the machine that runs the server/i)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Regenerate token' })).not.toBeInTheDocument()
 })
 
@@ -33,7 +33,56 @@ test('the sections come in order', async () => {
   renderSettings(true)
   await screen.findByLabelText('Draft runner')
   const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-  expect(names).toEqual(['Pipeline', 'Runners', 'Text box', 'Style guide', 'Parser', 'Host and access'])
+  expect(names).toEqual(['Pipeline', 'Runners', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Host and access'])
+})
+
+test('the host changes the game folders; a refusal shows the backend detail', async () => {
+  renderSettings(true)
+  const upd = vi
+    .spyOn(api, 'updateGame')
+    .mockRejectedValueOnce(new api.ApiError(422, { detail: 'extracted folder not found: D:/x' }))
+    .mockResolvedValueOnce({ ...project(), extracted_dir: 'D:/scripts', game_exe: 'game.exe' })
+  await userEvent.type(await screen.findByLabelText('Extracted scripts folder'), 'D:/x')
+  await userEvent.click(screen.getByRole('button', { name: 'Save game' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('extracted folder not found: D:/x')
+  await userEvent.clear(screen.getByLabelText('Extracted scripts folder'))
+  await userEvent.type(screen.getByLabelText('Extracted scripts folder'), 'D:/scripts')
+  await userEvent.type(screen.getByLabelText('Game exe'), 'game.exe')
+  await userEvent.click(screen.getByRole('button', { name: 'Save game' }))
+  expect(upd).toHaveBeenLastCalledWith('s', { game_path: 'C:/games/sample', extracted_dir: 'D:/scripts', game_exe: 'game.exe' })
+  expect(await screen.findByRole('status')).toHaveTextContent('Saved. Import again below to read the scripts from the new folder.')
+})
+
+test('a LAN client sees why the game folders cannot be changed', async () => {
+  renderSettings(false)
+  expect(await screen.findByText('The game folders can be changed only on the machine that runs the server.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save game' })).not.toBeInTheDocument()
+})
+
+test('the re-import runs from Settings', async () => {
+  renderSettings(false)
+  const imp = vi.spyOn(api, 'importProject').mockResolvedValue({ kept: 6, moved: 0, new: 1, orphaned: 0, needs_unencrypted_dll: false })
+  await userEvent.click(await screen.findByRole('button', { name: 'Import scripts' }))
+  expect(imp).toHaveBeenCalledWith('s', undefined)
+  expect(await screen.findByText(/Kept 6, moved 0, new 1, orphaned 0/)).toBeInTheDocument()
+})
+
+test('saving a region-shaping parser change says a re-import is needed', async () => {
+  renderSettings(false)
+  const saved = { boundary_tags: ['p', 'cm'], skip_blocks: [['macro', 'endmacro']] }
+  vi.spyOn(api, 'updateProject')
+    .mockResolvedValueOnce({ ...project(), parser_config: saved })
+    .mockResolvedValueOnce({ ...project(), parser_config: saved })
+  const box = await screen.findByLabelText('Parser settings')
+  await userEvent.clear(box)
+  await userEvent.click(box)
+  await userEvent.paste(JSON.stringify(saved))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Saved. Import again below to apply the new boundary tags and skip blocks.',
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' })) // nothing changed this time
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Saved$/)
 })
 
 test('a failed load says so', async () => {

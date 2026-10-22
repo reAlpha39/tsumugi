@@ -1,4 +1,4 @@
-import { Pause, Play, Square, type LucideIcon } from 'lucide-react'
+import { Pause, Play, Square, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../../services/api'
 import type { JobOut } from '../../types'
@@ -17,8 +17,8 @@ function errorMessage(err: unknown): string {
   return (err.detail && MESSAGES[err.detail]) ?? err.detail ?? 'The request failed.'
 }
 
-/** The run state as a dot colour plus a word. */
-function runState(job: JobOut | null): { word: string; dot: string } {
+/** The run state as a shape plus a word: a coloured dot, or an icon when one says more. */
+function runState(job: JobOut | null): { word: string; dot: string; Icon?: LucideIcon } {
   if (!job) return { word: 'Not run yet', dot: 'border border-muted' }
   switch (job.status) {
     case 'queued':
@@ -30,6 +30,8 @@ function runState(job: JobOut | null): { word: string; dot: string } {
       return { word: job.finished_at ? 'Stopped' : 'Stopping', dot: 'bg-muted' }
     case 'failed':
       return { word: 'Failed', dot: 'bg-crimson' }
+    case 'done_with_errors':
+      return { word: 'Finished with errors', dot: 'text-ochre', Icon: TriangleAlert }
     default:
       return { word: 'Finished', dot: 'bg-moss' }
   }
@@ -68,7 +70,7 @@ export function RunHeader({ job, onStart, onPause, onResume, onStop }: RunHeader
   const [error, setError] = useState<string | null>(null)
   const live = job !== null && job.finished_at === null
   const now = useNow(live)
-  const { word, dot } = runState(job)
+  const { word, dot, Icon: StateIcon } = runState(job)
   const begun = job ? (job.started_at ?? job.created_at) : null
   const elapsed = begun ? (job?.finished_at ? Date.parse(job.finished_at) : now) - Date.parse(begun) : 0
 
@@ -119,7 +121,11 @@ export function RunHeader({ job, onStart, onPause, onResume, onStop }: RunHeader
         <div className="flex items-baseline gap-3">
           <h1 className="text-page font-semibold">Run</h1>
           <span className="inline-flex items-center gap-1.5 font-medium">
-            <span className={`inline-block size-2 rounded-full ${dot}`} aria-hidden="true" />
+            {StateIcon ? (
+              <StateIcon size={14} aria-hidden="true" className={dot} />
+            ) : (
+              <span className={`inline-block size-2 rounded-full ${dot}`} aria-hidden="true" />
+            )}
             {word}
           </span>
           {begun && (

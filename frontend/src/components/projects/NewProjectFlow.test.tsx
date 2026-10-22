@@ -44,6 +44,18 @@ test('creates the project, imports, then opens the run page', async () => {
   expect(imp).toHaveBeenCalledWith('s', undefined)
 })
 
+test('a failed import says the project exists and links to its game settings', async () => {
+  vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  const message = 'The game\'s scripts are encrypted. To import them, extract with GARbro or KrkrExtract and set the extracted folder.'
+  vi.spyOn(api, 'importProject').mockRejectedValue(new ApiError(409, { detail: 'encrypted', message }))
+  renderFlow()
+  await fillRequired()
+  await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  expect(screen.getByText(/The project was created, but its scripts were not imported/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Open its settings' })).toHaveAttribute('href', '/p/s/settings#game')
+})
+
 test('a 422 on create shows the detail and stays on the form', async () => {
   vi.spyOn(api, 'createProject').mockRejectedValue(new ApiError(422, { detail: 'no supported engine detected' }))
   renderFlow()

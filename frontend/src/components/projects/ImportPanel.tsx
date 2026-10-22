@@ -28,10 +28,12 @@ export function ImportPanel({
   slug,
   autoStart = false,
   onImported,
+  onFailed,
 }: {
   slug: string
   autoStart?: boolean
   onImported?: (summary: ImportSummary) => void
+  onFailed?: () => void
 }) {
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [encrypted, setEncrypted] = useState(false)
@@ -46,10 +48,13 @@ export function ImportPanel({
         onImported?.(summary)
       } catch (err) {
         if (err instanceof ApiError && err.detail === 'needs_encryption_answer') setState({ kind: 'question' })
-        else setState({ kind: 'error', message: errorMessage(err) })
+        else {
+          setState({ kind: 'error', message: errorMessage(err) })
+          onFailed?.()
+        }
       }
     },
-    [slug, onImported],
+    [slug, onImported, onFailed],
   )
 
   useEffect(() => {

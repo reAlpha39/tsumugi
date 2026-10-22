@@ -4,6 +4,7 @@ export interface Progress {
   total: number
   translated: number
   accepted: number
+  reviewed: number // edited by a person, not yet approved
   approved: number
   needs_you: number
   errors: number
@@ -58,6 +59,13 @@ export interface ProjectPatch {
   parser_config?: Record<string, unknown>
   stage_runners?: Record<string, string>
   style_guide?: string
+}
+
+/** PATCH /api/projects/{slug}/game (host only). Unsent fields keep their value; null or '' clears the two optional ones. */
+export interface GamePatch {
+  game_path?: string | null // null is refused: the game folder cannot be empty
+  extracted_dir?: string | null
+  game_exe?: string | null
 }
 
 export type LineStatus = 'untranslated' | 'drafted' | 'accepted' | 'reviewed' | 'approved' | 'orphaned'
@@ -201,11 +209,6 @@ export interface EventOut {
 
 export interface RunScope {
   file_ids?: number[]
-}
-
-export interface RunOptions {
-  include_drafted?: boolean
-  overwrite_reviewed?: boolean
 }
 
 export type Readiness = Progress

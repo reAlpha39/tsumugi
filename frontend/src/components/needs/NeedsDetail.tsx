@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
-import type { AiResponseOut, LineContext, LineDetail } from '../../types'
+import type { AiResponseOut, LineContext, LineDetail, LineOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
 import { MessageWindow } from '../lines/MessageWindow'
@@ -49,6 +49,8 @@ function Note({ response }: { response: AiResponseOut }) {
 
 const primary = primaryButton
 const secondary = secondaryButton
+
+const issues = (line: LineOut) => line.qc_issues.map((issue) => issue.message).join('; ')
 
 function Heading({ children }: { children: ReactNode }) {
   return <h3 className="mb-2 text-pane font-semibold">{children}</h3>
@@ -108,7 +110,13 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
     })
   const save = (text: string) =>
     act('save', 'Could not save the translation.', async () => {
-      await editLine(slug, lineId, text)
+      const saved = await editLine(slug, lineId, text)
+      if (saved.qc_status === 'error') {
+        // Leaving the queue now would ship the Japanese without a word, so the line stays with its issues.
+        setReads((n) => n + 1)
+        setError(`Saved, but QC still finds errors, so it ships as the original Japanese until fixed: ${issues(saved)}`)
+        return
+      }
       onDone(lineId)
     })
   const retranslate = () =>
@@ -191,7 +199,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
             </button>
           ) : (
             <>
-              {line.translation !== null && (
+              {line.translation !== null && line.qc_status !== 'error' && (
                 <button type="button" className={primary} disabled={busy !== null} onClick={approve}>
                   Approve as is
                 </button>
@@ -210,6 +218,9 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
               <button type="button" className={secondary} disabled={busy !== null} onClick={retranslate}>
                 Re-translate
               </button>
+              {line.qc_status === 'error' && (
+                <span className="text-meta text-muted">Fix the QC errors to approve: until then it ships as Japanese</span>
+              )}
             </>
           )}
           {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}

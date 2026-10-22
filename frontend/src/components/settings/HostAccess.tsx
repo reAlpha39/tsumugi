@@ -5,6 +5,13 @@ import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 
 const input = 'h-8 rounded-control border border-rule bg-surface px-2 text-body'
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
+
+/** The login link for this server as it runs now: the address this page came from, not the saved settings. */
+function tokenLink(token: string, savedPort: number): string {
+  const hostname = LOOPBACK.includes(location.hostname) ? location.hostname : '127.0.0.1'
+  return `http://${hostname}:${location.port || savedPort}/?token=${token}`
+}
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -113,8 +120,8 @@ export function HostAccess({ host }: { host: HostSettings }) {
         )}
         {token && (
           <div className="mt-3">
-            <a href={`http://127.0.0.1:${host.port}/?token=${token}`} className="text-indigo underline">
-              {`http://127.0.0.1:${host.port}/?token=${token}`}
+            <a href={tokenLink(token, host.port)} className="text-indigo underline">
+              {tokenLink(token, host.port)}
             </a>
             <p className="mt-1">Every session has ended, including this one. Open the new link.</p>
           </div>

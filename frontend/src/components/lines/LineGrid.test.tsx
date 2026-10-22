@@ -93,6 +93,26 @@ test('Approve is offered only for a translated line, and approves it', async () 
   expect(await screen.findByText('Approved')).toBeInTheDocument()
 })
 
+const qcError = { qc_status: 'error' as const, qc_issues: [{ rule: 'TAG_PRESERVATION', message: 'Missing tag [l]', severity: 'error' as const }] }
+
+test('a line with QC errors offers no Approve: it would ship as the original Japanese', async () => {
+  await renderGrid([line(0, { translation: 'Hi', ...qcError })])
+  expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+})
+
+test('Ctrl+Enter saves but does not approve a line that still has QC errors', async () => {
+  const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => ({ ...line(id), translation: t, status: 'reviewed', ...qcError }))
+  const approve = vi.spyOn(api, 'approveLine')
+  await renderGrid([line(0), line(1)])
+  const [first] = boxes()
+  await userEvent.type(first, 'Hello')
+  await userEvent.keyboard('{Control>}{Enter}{/Control}')
+  expect(edit).toHaveBeenCalledWith('s', 0, 'Hello')
+  expect(approve).not.toHaveBeenCalled()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Line 0 has QC errors, so it was not approved: Missing tag [l]')
+  expect(first).toHaveFocus()
+})
+
 test('an orphaned line can only have its translation discarded', async () => {
   const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, id) => ({ ...line(id), status: 'orphaned', translation: null }))
   await renderGrid([line(0, { status: 'orphaned', translation: 'Old [[T1]]' })])

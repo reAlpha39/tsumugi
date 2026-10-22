@@ -98,7 +98,7 @@ function KeyField({ runner, onHasKey }: { runner: RunnerView; onHasKey: (hasKey:
       <div className="flex items-center gap-2">
         <input
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           aria-label={`API key for ${runner.name}`}
           aria-describedby={describedBy}
           value={key}

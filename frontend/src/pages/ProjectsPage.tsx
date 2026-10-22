@@ -1,13 +1,13 @@
-import { Check, Circle, Square, X, type LucideIcon } from 'lucide-react'
+import { Check, Circle, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { NewProjectFlow } from '../components/projects/NewProjectFlow'
 import { listProjects } from '../services/api'
 import type { JobStatus, ProjectOut } from '../types'
 
-const LAST_RUN: Record<JobStatus, { word: string; icon: LucideIcon }> = {
+const LAST_RUN: Record<JobStatus, { word: string; icon: LucideIcon; color?: string }> = {
   done: { word: 'Finished', icon: Check },
-  done_with_errors: { word: 'Finished', icon: Check },
+  done_with_errors: { word: 'Finished with errors', icon: TriangleAlert, color: 'text-ochre' },
   cancelled: { word: 'Stopped', icon: Square },
   failed: { word: 'Failed', icon: X },
   queued: { word: 'Queued', icon: Circle },
@@ -20,18 +20,18 @@ const formatDate = (iso: string) =>
 
 function LastRun({ run }: { run: ProjectOut['last_run'] }) {
   if (!run) return <span className="text-muted">Never</span>
-  const { word, icon: Icon } = LAST_RUN[run.status]
+  const { word, icon: Icon, color } = LAST_RUN[run.status]
   return (
     <span className="inline-flex items-center gap-1">
-      <Icon size={14} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" className={color} />
       {word}, {formatDate(run.finished_at ?? run.created_at)}
     </span>
   )
 }
 
 function Done({ project }: { project: ProjectOut }) {
-  const { accepted, approved, total } = project.progress
-  const done = accepted + approved
+  const { accepted, reviewed, approved, total } = project.progress
+  const done = accepted + reviewed + approved
   return (
     <div className="flex items-center gap-3">
       <div

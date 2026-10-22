@@ -1,4 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../../services/api'
 import { ApiError } from '../../services/api'
 import { ev, job } from '../../test/factories'
@@ -9,7 +11,48 @@ interface Handlers {
   after: number
   onLog: (event: EventOut) => void
   onJob: (job: JobOut) => void
+  onError: (err: unknown) => void
 }
+
+/** A running job whose stream the test drives; `refresh` is the project shell's. */
+async function following(refresh: () => void) {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([])
+  let handlers: Handlers | undefined
+  vi.spyOn(api, 'openJobStream').mockImplementation((_s, _id, after, h) => {
+    handlers = { after, ...h }
+    return () => {}
+  })
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(
+        Routes,
+        null,
+        createElement(Route, { element: createElement(Outlet, { context: { refresh } }) }, createElement(Route, { index: true, element: children })),
+      ),
+    )
+  const hook = renderHook(() => useRunStream('s'), { wrapper })
+  await waitFor(() => expect(handlers).toBeDefined())
+  return { ...hook, handlers: handlers! }
+}
+
+test('useRunStream: a stream refused with 401 lets the shell show the start.bat link', async () => {
+  const refresh = vi.fn()
+  const { result, handlers } = await following(refresh)
+  act(() => handlers.onError(new ApiError(401, { detail: 'login required' })))
+  expect(refresh).toHaveBeenCalled()
+  expect(result.current.failed).toBe(false)
+})
+
+test('useRunStream: a stream that ends with the job unreadable says so', async () => {
+  const refresh = vi.fn()
+  const { result, handlers } = await following(refresh)
+  act(() => handlers.onError(new ApiError(500, null)))
+  expect(result.current.failed).toBe(true)
+  expect(refresh).not.toHaveBeenCalled()
+})
 
 test('useRunStream loads history then streams new events', async () => {
   vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))

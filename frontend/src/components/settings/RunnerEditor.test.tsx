@@ -11,6 +11,7 @@ test('key field is write-only', async () => {
   render(<RunnerEditor runners={[{ name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, has_key: false }]} onSaved={() => {}} />)
   const field = screen.getByLabelText(/api key for local/i)
   expect(field).toHaveAttribute('type', 'password')
+  expect(field).toHaveAttribute('autocomplete', 'new-password') // browsers ignore "off" on password fields
   await userEvent.type(field, 'sk-1')
   await userEvent.click(screen.getByRole('button', { name: /set key/i }))
   expect(put).toHaveBeenCalledWith('local', 'sk-1')

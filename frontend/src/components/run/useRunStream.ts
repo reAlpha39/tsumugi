@@ -9,6 +9,7 @@ import {
   runPipeline,
   stopJob,
 } from '../../services/api'
+import { useShellRefresh } from '../../context'
 import type { EventOut, JobOut } from '../../types'
 
 const LOG_PAGE = 200 // the log route's default limit: a full page means there may be more
@@ -40,6 +41,7 @@ export function useRunStream(slug: string): RunStream {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const close = useRef<() => void>(() => {})
+  const refreshShell = useShellRefresh()
 
   const follow = useCallback(
     (id: number, after: number) => {
@@ -47,9 +49,12 @@ export function useRunStream(slug: string): RunStream {
       close.current = openJobStream(slug, id, after, {
         onLog: (event) => setEvents((previous) => [...previous, event]),
         onJob: setJob,
+        // A 401 means the session is gone (the server restarted): the shell reads the project again and,
+        // getting the same 401, shows the start.bat link. Anything else leaves the run unreadable.
+        onError: (err) => (err instanceof ApiError && err.status === 401 ? refreshShell() : setFailed(true)),
       })
     },
-    [slug],
+    [slug, refreshShell],
   )
 
   useEffect(() => {

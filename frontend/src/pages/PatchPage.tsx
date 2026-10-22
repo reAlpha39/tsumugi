@@ -1,4 +1,4 @@
-import { Check, CheckCheck, CircleAlert, Flag, Minus, type LucideIcon } from 'lucide-react'
+import { Check, CheckCheck, CircleAlert, Diamond, Flag, Minus, type LucideIcon } from 'lucide-react'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
@@ -8,18 +8,39 @@ import { ApiError, buildPatch, getReadiness, installPatch, launchGame, uninstall
 import type { Readiness } from '../types'
 
 const HOST_ONLY = 'host only'
+const NO_EXE = 'set the game executable first'
+const link = 'text-indigo underline'
 
 /** What the backend's build answers mean, in words for the person. */
-function buildError(err: unknown): string {
+function buildError(err: unknown, slug: string): ReactNode {
   if (err instanceof ApiError && err.detail === 'stale') {
     const file = (err.body as { file?: unknown }).file
     const where = typeof file === 'string' ? ` Changed file: ${file}.` : ''
-    return `Settings changed since import: import again first.${where}`
+    return (
+      <>
+        {`Settings changed since import: import again first.${where} `}
+        <Link to={`/p/${slug}/settings#reimport`} className={link}>
+          Import again
+        </Link>
+      </>
+    )
   }
   if (err instanceof ApiError && err.detail === 'nothing_to_export') {
     return 'Nothing is translated yet, so there is nothing to build.'
   }
   return detailMessage(err, 'The build failed.')
+}
+
+function launchError(err: unknown, slug: string): ReactNode {
+  if (!(err instanceof ApiError && err.detail === NO_EXE)) return detailMessage(err, 'The game did not start.')
+  return (
+    <>
+      {'Set the game executable first. '}
+      <Link to={`/p/${slug}/settings#game`} className={link}>
+        Game settings
+      </Link>
+    </>
+  )
 }
 
 interface Share {
@@ -31,9 +52,10 @@ interface Share {
 }
 
 function shares(readiness: Readiness, slug: string): Share[] {
-  const { total, translated, accepted, approved, needs_you, errors } = readiness
+  const { total, translated, accepted, reviewed, approved, needs_you, errors } = readiness
   return [
     { key: 'accepted', count: accepted, icon: Check, bar: 'bg-moss', text: `${accepted} accepted by the pipeline` },
+    { key: 'reviewed', count: reviewed, icon: Diamond, bar: 'bg-indigo/60', text: `${reviewed} edited by you` },
     { key: 'approved', count: approved, icon: CheckCheck, bar: 'bg-indigo', text: `${approved} approved by you` },
     {
       key: 'needs',
@@ -79,7 +101,7 @@ function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) 
   )
 }
 
-type Outcome = { kind: 'ok'; message: string } | { kind: 'error'; message: string }
+type Outcome = { kind: 'ok'; message: string } | { kind: 'error'; message: ReactNode }
 
 /** Readiness, the build, and the host-only install, uninstall and launch actions for one project. */
 function PatchScreen({ slug }: { slug: string }) {
@@ -100,7 +122,7 @@ function PatchScreen({ slug }: { slug: string }) {
     }
   }, [slug])
 
-  const act = async (run: () => Promise<string>, fail: (err: unknown) => string) => {
+  const act = async (run: () => Promise<string>, fail: (err: unknown) => ReactNode) => {
     setBusy(true)
     setOutcome(null)
     try {
@@ -117,7 +139,7 @@ function PatchScreen({ slug }: { slug: string }) {
       const built = await buildPatch(slug)
       setReadiness(built.readiness)
       return built.patch
-    }, buildError)
+    }, (err) => buildError(err, slug))
   const hostAction = (run: () => Promise<string>, failure: string) => act(run, (err) => detailMessage(err, failure))
 
   if (loadFailed) return <p className="p-6 text-body text-crimson">Could not load the patch readiness.</p>
@@ -163,10 +185,10 @@ function PatchScreen({ slug }: { slug: string }) {
             className={secondaryButton}
             {...hostProps}
             onClick={() =>
-              void hostAction(async () => {
+              void act(async () => {
                 await launchGame(slug)
                 return 'Game launched.'
-              }, 'The game did not start.')
+              }, (err) => launchError(err, slug))
             }
           >
             Launch

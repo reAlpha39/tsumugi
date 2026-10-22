@@ -54,3 +54,11 @@ test('title shows elapsed time from start to finish', () => {
   expect(screen.getByText('Finished')).toBeInTheDocument()
   expect(screen.getByText(/^4 min 12 s, started \d\d:\d\d$/)).toBeInTheDocument()
 })
+
+test('a run that finished with errors says so, with the warning shape', () => {
+  const finished = job({ status: 'done_with_errors', finished_at: '2026-10-22T00:04:12Z' })
+  render(<RunHeader job={finished} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  const state = screen.getByText('Finished with errors')
+  expect(state.querySelector('svg')).toHaveClass('text-ochre')
+  expect(state.querySelector('.rounded-full')).toBeNull()
+})

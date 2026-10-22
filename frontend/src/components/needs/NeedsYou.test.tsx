@@ -79,6 +79,34 @@ test('edit saves the text, then moves on', async () => {
   await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
 })
 
+const qcError = { qc_status: 'error' as const, qc_issues: [{ rule: 'TAG_PRESERVATION', message: 'Missing tag [l]', severity: 'error' as const }] }
+
+test('there is no Approve for a line with QC errors: it would ship as the original Japanese', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1, { line: line(1, { translation: 'Hi', ...qcError }) }))
+  page()
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
+  expect(screen.getByText(/Fix the QC errors to approve/)).toBeInTheDocument()
+})
+
+test('a save that still has QC errors keeps the line and shows its issues', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id, { line: line(id, { translation: 'Hi', ...qcError }) }))
+  const edit = vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Hello', status: 'reviewed', ...qcError }))
+  page()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  const box = screen.getByRole('textbox', { name: 'Translation' })
+  await userEvent.clear(box)
+  await userEvent.type(box, 'Hello')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(edit).toHaveBeenCalledWith('s', 1, 'Hello')
+  expect(await screen.findByRole('alert')).toHaveTextContent('ships as the original Japanese until fixed: Missing tag [l]')
+  await waitFor(() => expect(api.getLineDetail).toHaveBeenCalledTimes(2)) // its issues read again
+  expect(api.getLineDetail).not.toHaveBeenCalledWith('s', 2)
+  expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hello')
+})
+
 test('there is no Approve for a line without a translation', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1, { reasons: ['Translation is empty'] })] })
   vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id))
