@@ -269,7 +269,7 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
           )
         })}
       </table>
-      <p className="mt-2 text-muted">Changing a runner's endpoint or removing it deletes its stored key.</p>
+      <p className="mt-2 text-muted">Changing a runner's endpoint or kind, or removing it, deletes its stored key.</p>
       <div className="mt-3 flex items-center gap-3">
         <button type="button" className={secondaryButton} onClick={add}>
           Add runner

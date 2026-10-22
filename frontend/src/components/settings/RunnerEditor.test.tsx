@@ -131,6 +131,31 @@ test('choosing agy keeps a timeout and parallel the person already changed', asy
   expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(3)
 })
 
+test('choosing agy on a runner still at the API timeout sets parallel 2 too, and saves the switched runner', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([{ ...agy, name: 'local', model: 'm' }])
+  render(<RunnerEditor runners={[{ ...local, max_concurrency: 4, timeout_s: 120 }]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(600)
+  expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(2)
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 600 }])
+})
+
+test('a changed timeout keeps its parallel too when the runner is switched to agy and saved', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([{ ...agy, name: 'local', model: 'm', timeout_s: 300, max_concurrency: 4 }])
+  render(<RunnerEditor runners={[{ ...local, max_concurrency: 4, timeout_s: 300 }]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(300)
+  expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(4)
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 4, timeout_s: 300 }])
+})
+
+test('the footnote says a changed endpoint or kind, or a removed runner, deletes its stored key', () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  expect(screen.getByText("Changing a runner's endpoint or kind, or removing it, deletes its stored key.")).toBeInTheDocument()
+})
+
 test('choosing API again brings the controls back and returns the agy timeout to 120', async () => {
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
