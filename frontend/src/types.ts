@@ -1,0 +1,240 @@
+// Mirrors the backend response bodies (backend/app/api/*.py). Datetimes are ISO strings with a UTC offset.
+
+export interface Progress {
+  total: number
+  translated: number
+  accepted: number
+  approved: number
+  needs_you: number
+  errors: number
+  warnings: number
+}
+
+export type JobStatus = 'queued' | 'running' | 'paused' | 'done' | 'done_with_errors' | 'failed' | 'cancelled'
+
+export interface LastRun {
+  id: number
+  status: JobStatus
+  created_at: string
+  finished_at: string | null
+}
+
+export interface ProjectOut {
+  id: string // the slug
+  title: string
+  developer: string | null
+  vndb_id: string | null
+  cover_path: string | null
+  engine: string
+  game_path: string
+  game_exe: string | null
+  extracted_dir: string | null
+  source_lang: string
+  target_lang: string
+  chars_per_line: number
+  lines_per_box: number
+  parser_config: Record<string, unknown>
+  style_guide: string
+  stage_runners: Record<string, string>
+  needs_unencrypted_dll: boolean
+  installed_dll: boolean
+  installed_patch_name: string | null
+  created_at: string
+  updated_at: string
+  progress: Progress
+  last_run: LastRun | null
+}
+
+export interface ProjectIn {
+  title: string
+  game_path: string
+  extracted_dir?: string | null
+  game_exe?: string | null
+}
+
+export interface ProjectPatch {
+  chars_per_line?: number
+  lines_per_box?: number
+  parser_config?: Record<string, unknown>
+  stage_runners?: Record<string, string>
+  style_guide?: string
+}
+
+export type LineStatus = 'untranslated' | 'drafted' | 'accepted' | 'reviewed' | 'approved' | 'orphaned'
+export type QcStatus = 'clean' | 'warning' | 'error'
+
+export interface QcIssue {
+  rule: string
+  message: string
+  severity: 'error' | 'warning'
+}
+
+export interface Preview {
+  lines: string[]
+  fits: boolean
+  chars_per_line: number
+  lines_per_box: number
+}
+
+export interface LineOut {
+  id: number
+  file_id: number
+  file_path: string
+  ordinal: number
+  line_type: string // dialogue | narration | choice
+  speaker_raw: string | null
+  source: string
+  translation: string | null
+  status: LineStatus
+  qc_status: QcStatus
+  qc_issues: QcIssue[]
+  flags: { note: string }[]
+  note: string | null
+  reasons: string[] // labels; filled only when the window is asked with needs_you
+  preview: Preview
+}
+
+export interface LineContext {
+  id: number
+  speaker_raw: string | null
+  source: string
+  translation: string | null
+}
+
+export interface Reason {
+  kind: 'qc' | 'flag' | 'failed' | 'orphaned'
+  label: string
+  message: string
+}
+
+export interface AiResponseOut {
+  stage: string
+  author: string
+  action: string
+  note: string | null
+  created_at: string
+}
+
+export interface LineDetail {
+  line: LineOut
+  before: LineContext[]
+  after: LineContext[]
+  responses: AiResponseOut[]
+  reasons: Reason[]
+}
+
+export interface LinesPage {
+  total: number
+  items: LineOut[]
+}
+
+export interface LinesParams {
+  offset?: number
+  limit?: number
+  file_id?: number
+  speaker?: string
+  status?: string
+  qc?: string
+  q?: string
+  needs_you?: boolean
+}
+
+export interface FileOut {
+  id: number
+  relative_path: string
+  lines: number
+}
+
+export interface ImportSummary {
+  kept: number
+  moved: number
+  new: number
+  orphaned: number
+  needs_unencrypted_dll: boolean
+}
+
+export interface JobStats {
+  lines_processed: number
+  accepted: number
+  retries: number
+  tokens_in: number | null
+  tokens_out: number | null
+  avg_latency_ms: number | null
+}
+
+export interface JobFile {
+  path: string
+  total: number
+  processed: number
+}
+
+export interface JobLogEntry {
+  line_ids: number[]
+  error: string
+}
+
+export interface JobOut {
+  id: number
+  stage: string
+  status: JobStatus
+  chunks_done: number
+  chunks_total: number
+  created_at: string
+  started_at?: string | null
+  finished_at: string | null
+  log: JobLogEntry[]
+  summary: Record<string, unknown>
+  stats: JobStats
+  files: JobFile[]
+}
+
+export interface EventOut {
+  id: number
+  created_at: string
+  stage: string
+  kind: string
+  decision: boolean
+  message: string
+  line_ids: number[]
+  data: Record<string, unknown>
+}
+
+export interface RunScope {
+  file_ids?: number[]
+}
+
+export interface RunOptions {
+  include_drafted?: boolean
+  overwrite_reviewed?: boolean
+}
+
+export type Readiness = Progress
+
+export interface PatchBuilt {
+  patch: string
+  readiness: Readiness
+}
+
+export interface RunnerConfig {
+  name: string
+  type: 'api'
+  base_url: string
+  model: string
+  json_mode: boolean
+  max_concurrency: number
+  timeout_s: number
+}
+
+export type RunnerView = RunnerConfig & { has_key: boolean }
+
+export interface HostSettings {
+  bind_host: string
+  port: number
+  workspace_root: string
+  locale_emulator_path: string | null
+}
+
+export interface SettingsOut {
+  runners: RunnerView[]
+  host: HostSettings
+}

@@ -1,0 +1,35 @@
+import { useEffect, useState, type ComponentType } from 'react'
+import { Navigate, Route, Routes, useParams } from 'react-router'
+import { ProjectShell } from './components/layout/ProjectShell'
+import { IsHostContext } from './context'
+import { bootstrapSession, type Session } from './services/session'
+
+/** Renders a page with the project slug from the URL. Every page component takes `{slug}`. */
+export function WithSlug({ page: Page }: { page: ComponentType<{ slug: string }> }) {
+  const { slug = '' } = useParams()
+  return <Page slug={slug} />
+}
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    bootstrapSession().then(setSession, () => setFailed(true))
+  }, [])
+
+  if (failed) return <p className="p-6 text-body text-crimson">Could not reach the server.</p>
+  if (!session) return null
+  if (!session.ok) {
+    return <p className="p-6 text-body">Open the link printed by start.bat (it includes the access token).</p>
+  }
+  return (
+    <IsHostContext.Provider value={session.isHost}>
+      <Routes>
+        <Route path="/p/:slug" element={<ProjectShell />}>
+          <Route index element={<Navigate to="run" replace />} />
+        </Route>
+      </Routes>
+    </IsHostContext.Provider>
+  )
+}

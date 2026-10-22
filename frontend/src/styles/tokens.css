@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+/* "Supervisor" design system. No shadows except popovers, no gradients, sentence case.
+   Monospace only in [[Tn]] chips and the message window. */
+:root {
+  --paper: #eef1f4;
+  --surface: #ffffff;
+  --ink: #1d2433;
+  --muted: #5e6878;
+  --rule: #d6dce4;
+  --indigo: #2f4a86;
+  --indigo-tint: #e6ebf5;
+  --moss: #4f7a43;
+  --ochre: #b7862b;
+  --crimson: #b23a3a;
+  --textbox: #1f2638;
+  --textbox-ink: #f2f4f8;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-indigo: var(--indigo);
+  --color-indigo-tint: var(--indigo-tint);
+  --color-moss: var(--moss);
+  --color-ochre: var(--ochre);
+  --color-crimson: var(--crimson);
+  --color-textbox: var(--textbox);
+  --color-textbox-ink: var(--textbox-ink);
+}
+
+@theme {
+  --font-sans: "IBM Plex Sans", "IBM Plex Sans JP", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+
+  /* body 13/20, Japanese 15/24, meta 12/16, pane title 14/20, page title 20/28 */
+  --text-body: 13px;
+  --text-body--line-height: 20px;
+  --text-jp: 15px;
+  --text-jp--line-height: 24px;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-pane: 14px;
+  --text-pane--line-height: 20px;
+  --text-page: 20px;
+  --text-page--line-height: 28px;
+
+  --radius-control: 4px;
+  --radius-window: 6px; /* the message window only */
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+}

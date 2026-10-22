@@ -1,0 +1,25 @@
+import { ApiError, request } from './api'
+
+export type Session = { ok: true; isHost: boolean } | { ok: false }
+
+/** Trades a `?token=` link for the session cookie, removes the token from the address bar, then asks who we are. */
+export async function bootstrapSession(): Promise<Session> {
+  try {
+    const params = new URLSearchParams(location.search)
+    const token = params.get('token')
+    if (token !== null) {
+      try {
+        await request<void>('POST', '/api/session', { token })
+      } finally {
+        params.delete('token')
+        const rest = params.toString()
+        history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash)
+      }
+    }
+    const { is_host } = await request<{ is_host: boolean }>('GET', '/api/session')
+    return { ok: true, isHost: is_host }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return { ok: false }
+    throw err
+  }
+}

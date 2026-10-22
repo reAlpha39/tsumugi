@@ -1,0 +1,123 @@
+import type {
+  EventOut,
+  FileOut,
+  HostSettings,
+  ImportSummary,
+  JobOut,
+  LineDetail,
+  LineOut,
+  LinesPage,
+  LinesParams,
+  PatchBuilt,
+  ProjectIn,
+  ProjectOut,
+  ProjectPatch,
+  Readiness,
+  RunnerConfig,
+  RunnerView,
+  RunScope,
+  SettingsOut,
+} from '../types'
+
+export class ApiError extends Error {
+  status: number
+  body: unknown
+
+  constructor(status: number, body: unknown) {
+    super(`HTTP ${status}`)
+    this.status = status
+    this.body = body
+  }
+
+  /** The backend's `{detail: "..."}`; components branch on it. */
+  get detail(): string | undefined {
+    const detail = (this.body as { detail?: unknown } | null)?.detail
+    return typeof detail === 'string' ? detail : undefined
+  }
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: 'same-origin',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (res.status === 204) return undefined as T
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
+  return (await res.json()) as T
+}
+
+function query(params: Record<string, string | number | boolean | undefined>): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) search.set(key, String(value))
+  }
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
+const base = (slug: string) => `/api/projects/${slug}`
+
+// Projects and import
+export const listProjects = () => request<ProjectOut[]>('GET', '/api/projects')
+export const createProject = (body: ProjectIn) => request<ProjectOut>('POST', '/api/projects', body)
+export const getProject = (slug: string) => request<ProjectOut>('GET', base(slug))
+export const updateProject = (slug: string, body: ProjectPatch) => request<ProjectOut>('PATCH', base(slug), body)
+export const importProject = (slug: string, encrypted?: boolean) =>
+  request<ImportSummary>('POST', `${base(slug)}/import`, { encrypted: encrypted ?? null })
+export const getFiles = (slug: string) => request<FileOut[]>('GET', `${base(slug)}/files`)
+
+// Lines
+export const getLines = (slug: string, params: LinesParams = {}) =>
+  request<LinesPage>('GET', `${base(slug)}/lines${query({ ...params })}`)
+export const getLineDetail = (slug: string, id: number) => request<LineDetail>('GET', `${base(slug)}/lines/${id}/detail`)
+export const editLine = (slug: string, id: number, translation: string) =>
+  request<LineOut>('PATCH', `${base(slug)}/lines/${id}`, { translation })
+export const approveLine = (slug: string, id: number) => request<LineOut>('POST', `${base(slug)}/lines/${id}/approve`)
+export const retranslateLine = (slug: string, id: number) =>
+  request<LineOut>('POST', `${base(slug)}/lines/${id}/retranslate`)
+
+// Runs
+export const runPipeline = (slug: string, scope: RunScope = {}) =>
+  request<{ id: number }>('POST', `${base(slug)}/pipeline`, { scope })
+export const getLatestJob = (slug: string) => request<JobOut>('GET', `${base(slug)}/jobs/latest`)
+export const pauseJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/pause`)
+export const resumeJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/resume`)
+export const stopJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/stop`)
+export const getJobLog = (slug: string, id: number, params: { after?: number; decisions?: boolean } = {}) =>
+  request<EventOut[]>('GET', `${base(slug)}/jobs/${id}/log${query({ ...params })}`)
+
+/** Live run updates. Closes itself once the job has finished; the returned function closes it early. */
+export function openJobStream(
+  slug: string,
+  id: number,
+  after: number,
+  handlers: { onLog: (event: EventOut) => void; onJob: (job: JobOut) => void },
+): () => void {
+  const source = new EventSource(`${base(slug)}/jobs/${id}/stream?after=${after}`)
+  source.addEventListener('log', (e) => handlers.onLog(JSON.parse((e as MessageEvent<string>).data) as EventOut))
+  source.addEventListener('job', (e) => {
+    const job = JSON.parse((e as MessageEvent<string>).data) as JobOut
+    handlers.onJob(job)
+    if (job.finished_at) source.close() // otherwise the browser reconnects when the server ends the stream
+  })
+  return () => source.close()
+}
+
+// Patch
+export const getReadiness = (slug: string) => request<Readiness>('GET', `${base(slug)}/patch/readiness`)
+export const buildPatch = (slug: string) => request<PatchBuilt>('POST', `${base(slug)}/patch/build`)
+export const installPatch = (slug: string) => request<{ name: string }>('POST', `${base(slug)}/patch/install`)
+export const uninstallPatch = (slug: string) => request<void>('POST', `${base(slug)}/patch/uninstall`)
+export const launchGame = (slug: string) => request<void>('POST', `${base(slug)}/launch`)
+
+// Settings
+export const getSettings = () => request<SettingsOut>('GET', '/api/settings')
+export const putRunners = (runners: RunnerConfig[]) => request<RunnerView[]>('PUT', '/api/settings/runners', runners)
+export const putRunnerKey = (name: string, key: string) =>
+  request<void>('PUT', `/api/settings/runners/${encodeURIComponent(name)}/key`, { key })
+export const deleteRunnerKey = (name: string) =>
+  request<void>('DELETE', `/api/settings/runners/${encodeURIComponent(name)}/key`)
+export const putHostSettings = (body: Partial<HostSettings>) => request<HostSettings>('PUT', '/api/settings/host', body)
+export const regenerateToken = () => request<{ token: string }>('POST', '/api/settings/token/regenerate')
