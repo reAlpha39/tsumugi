@@ -77,7 +77,8 @@ export const getDump = (slug: string) => request<DumpStatus>('GET', `${base(slug
 export const startDump = (slug: string) => request<DumpStatus>('POST', `${base(slug)}/dump/start`)
 export const finishDump = (slug: string) => request<DumpFinish>('POST', `${base(slug)}/dump/finish`)
 
-// Let an agent extract: starts the job. Its live log and Stop are the jobs routes'.
+// Let an agent extract: the running job, if any, and starting one. Its live log and Stop are the jobs routes'.
+export const getExtract = (slug: string) => request<{ job_id: number | null }>('GET', `${base(slug)}/extract`)
 export const startExtract = (slug: string) => request<{ job_id: number }>('POST', `${base(slug)}/extract`)
 
 // Lines

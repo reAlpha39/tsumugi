@@ -3,7 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.db.models import Job
 from app.extracting import run_extract
+from tests.fixtures import SAMPLE_KS, ks_bytes
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +38,40 @@ def test_extract_route(app, client, lan_client, project_slug, tmp_path, threads)
     assert r.status_code == 201 and r.json() == {"job_id": threads[0]["args"][2]}
     assert client.post(url).status_code == 409  # the first one is still queued
     assert len(threads) == 1
+
+
+def test_active_extract_job_route(app, client, lan_client, project_slug, tmp_path, threads, db_for):
+    url = f"/api/projects/{project_slug}/extract"
+    assert client.get(url).json() == {"job_id": None}
+    with db_for(project_slug) as db:  # a pipeline run is not an extract job
+        db.add(Job(stage="draft", status="running", runner={}, scope={}, options={"pipeline": True}, log=[]))
+        db.commit()
+        assert client.get(url).json() == {"job_id": None}
+        db.query(Job).update({"status": "done"})
+        db.commit()
+    (tmp_path / "agy.exe").write_bytes(b"MZ")
+    _set_agy(app, tmp_path / "agy.exe")
+    job_id = client.post(url).json()["job_id"]
+    assert client.get(url).json() == {"job_id": job_id}
+    assert lan_client.get(url).json() == {"job_id": job_id}  # only the start is host-only
+    assert client.post(f"/api/projects/{project_slug}/jobs/{job_id}/stop").status_code == 200
+    assert client.get(url).json() == {"job_id": None}
+
+
+def test_dump_and_agent_keep_apart(app, client, project_slug, sample_game, tmp_path, threads, fake_tools, monkeypatch):
+    monkeypatch.setattr("app.patching.subprocess.Popen", lambda args, cwd: None)
+    base = f"/api/projects/{project_slug}"
+    (tmp_path / "agy.exe").write_bytes(b"MZ")
+    _set_agy(app, tmp_path / "agy.exe")
+    assert client.post(f"{base}/dump/start").status_code == 200
+    r = client.post(f"{base}/extract")
+    assert (r.status_code, r.json()) == (409, {"detail": "finish the dump before letting an agent extract"})
+    (sample_game / "unencrypted/scenario").mkdir(parents=True)
+    (sample_game / "unencrypted/scenario/first.ks").write_bytes(ks_bytes(SAMPLE_KS, "cp932"))
+    assert client.post(f"{base}/dump/finish").status_code == 200
+    assert client.post(f"{base}/extract").status_code == 201
+    r = client.post(f"{base}/dump/start")
+    assert (r.status_code, r.json()) == (409, {"detail": "an agent is extracting; stop it or let it finish first"})
 
 
 def test_stopped_extract_job_ends_without_starting_agy(app, client, project_slug, tmp_path, threads):

@@ -25,7 +25,7 @@ from app.extracting import (
     write_instructions,
 )
 from app.projects import create_project
-from app.queries import latest_pipeline_job
+from app.queries import active_extract_job_id, latest_pipeline_job
 from tests.fakes import fake_scn
 from tests.helpers.xp3 import write_xp3
 
@@ -341,6 +341,29 @@ def test_start_extract_refuses_while_a_job_is_active(ctx, settings, make_job_ctx
     assert e.value.status_code == 409
     with ctx.Session() as db:
         assert db.query(Job).count() == 1
+
+
+def test_start_extract_refuses_while_a_dump_is_running(ctx, settings):
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).dump_state = {"started_at": "2026-10-22T00:00:00+00:00", "preexisting": []}
+        db.commit()
+    with pytest.raises(HTTPException) as e:
+        start_extract(ctx, settings)
+    assert (e.value.status_code, e.value.detail) == (409, "finish the dump before letting an agent extract")
+    with ctx.Session() as db:
+        assert db.query(Job).count() == 0
+
+
+def test_active_extract_job_id(ctx, make_job_ctx):
+    with ctx.Session() as db:
+        assert active_extract_job_id(db) is None
+    make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="running")  # not an extract job
+    make_job_ctx(ctx, stage="extract", options={"extract": True}, status="done")
+    with ctx.Session() as db:
+        assert active_extract_job_id(db) is None
+    ids = [make_job_ctx(ctx, stage="extract", options={"extract": True}, status=s) for s in ("paused", "running")]
+    with ctx.Session() as db:
+        assert active_extract_job_id(db) == ids[-1]
 
 
 def test_start_extract_creates_the_job_and_its_thread(ctx, settings, monkeypatch):

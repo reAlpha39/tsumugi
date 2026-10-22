@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import load_settings
-from app.db.models import Project
+from app.db.models import Job, Project
 from app.dumping import DumpLocked, DumpRefused, dump_dir, dump_status, finish_dump, start_dump
 from app.engines.base import InstallConflict
 from app.engines.kirikiri.adapter import DUMP_TRIGGER
@@ -75,6 +75,18 @@ def test_start_refuses_when_running(ctx, sample_game, launched):
         start_dump(ctx, load_settings())
     _nothing_written(ctx, sample_game, launched)
     assert _project(ctx).dump_state == state
+
+
+def test_start_refuses_while_an_agent_extracts(ctx, sample_game, launched, make_job_ctx):
+    job_id = make_job_ctx(ctx, stage="extract", options={"extract": True}, status="running")
+    with pytest.raises(DumpRefused, match="an agent is extracting; stop it or let it finish first"):
+        start_dump(ctx, load_settings())
+    _nothing_written(ctx, sample_game, launched)
+    assert _project(ctx).dump_state is None
+    with ctx.Session() as db:  # once the agent has ended, a dump may start
+        db.get_one(Job, job_id).status = "done"
+        db.commit()
+    assert start_dump(ctx, load_settings())["running"] is True
 
 
 def test_start_with_foreign_dll(ctx, sample_game, launched):

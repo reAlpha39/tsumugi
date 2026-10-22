@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
@@ -11,6 +11,9 @@ const running = (scripts_seen: number) => ({ running: true, started_at: '2026-10
 const summary = { kept: 1, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false }
 const finished = { dump: { moved: 0, copied: 5, deleted: 5 }, import: summary }
 
+beforeEach(() => {
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null }) // no agent is working, unless a test says so
+})
 afterEach(() => vi.useRealTimers())
 
 test('starting a dump says what to do next and offers to finish it', async () => {
@@ -234,4 +237,55 @@ test('another run after one ended starts with an empty log', async () => {
   await screen.findByRole('button', { name: 'Stop' })
   expect(api.openJobStream).toHaveBeenLastCalledWith('s', 8, 0, expect.any(Object))
   expect(screen.queryByText('first run line')).not.toBeInTheDocument()
+})
+
+test('opening the panel while an agent works follows that job, and only Stop can be pressed', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7 })
+  let stream: Stream | undefined
+  const open = vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+    stream = handlers
+    return () => {}
+  })
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled()
+  expect(open).toHaveBeenCalledWith('s', 7, 0, expect.any(Object)) // the whole log again, from its first event
+  expect(screen.getByRole('status')).toHaveTextContent('The agent is working.')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
+  expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeDisabled()
+  act(() => stream!.onLog(ev({ id: 1, stage: 'extract', kind: 'output', message: 'still reading the archives' })))
+  expect(screen.getByText('still reading the archives')).toBeInTheDocument()
+  const stop = vi.spyOn(api, 'stopJob').mockResolvedValue(job({ id: 7, status: 'cancelled' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(stop).toHaveBeenCalledWith('s', 7)
+})
+
+test('no agent working leaves the panel idle, and opens no stream', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  const open = vi.spyOn(api, 'openJobStream')
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+  expect(open).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('a failed check for a running agent says so, and the panel still works', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'getExtract').mockRejectedValue(new ApiError(500, null))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not check whether an agent is working.')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+})
+
+test('a dump in progress keeps the agent from starting until the dump is finished', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(running(2))
+  vi.spyOn(api, 'finishDump').mockResolvedValue(finished)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  const finish = await screen.findByRole('button', { name: 'Finish dump' }) // the dump status is in
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled())
+  await userEvent.click(finish)
+  expect(await screen.findByText('Kept 1, moved 0, new 5, orphaned 0')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled())
 })

@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IsHostContext } from '../../context'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
+import { ev, job } from '../../test/factories'
+import type { JobOut, EventOut } from '../../types'
 import { ImportPanel } from './ImportPanel'
 
 test('asks encryption question then re-posts', async () => {
@@ -63,6 +65,7 @@ describe('an encrypted game', () => {
   function renderPanel(isHost: boolean, onImported = vi.fn()) {
     vi.spyOn(api, 'importProject').mockRejectedValue(encrypted)
     vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
+    vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null })
     render(
       <IsHostContext.Provider value={isHost}>
         <ImportPanel slug="s" onImported={onImported} />
@@ -83,6 +86,40 @@ describe('an encrypted game', () => {
     expect(await screen.findByText('Kept 0, moved 0, new 5, orphaned 0')).toBeInTheDocument()
     expect(onImported).toHaveBeenCalledWith(summary)
     expect(screen.queryByRole('button', { name: 'Finish dump' })).not.toBeInTheDocument()
+  })
+
+  test('keeps the agent notes and its import on screen once the agent is done, with the counts once', async () => {
+    const summary = { kept: 0, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false }
+    const notes = 'Only the first route came out.'
+    const onImported = vi.fn()
+    await renderPanel(true, onImported)
+    vi.spyOn(api, 'startExtract').mockResolvedValue({ job_id: 7 })
+    let stream: { onLog: (e: EventOut) => void; onJob: (j: JobOut) => void } | undefined
+    vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+      stream = handlers
+      return () => {}
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Let an agent extract' }))
+    await screen.findByRole('button', { name: 'Stop' })
+    act(() => {
+      stream!.onLog(ev({ id: 1, stage: 'extract', kind: 'extracted', decision: true, message: "The agent's notes (extract-notes.md)", data: { note: notes } }))
+      stream!.onLog(ev({ id: 2, stage: 'extract', kind: 'info', message: 'Imported: 5 new, 0 kept, 0 moved, 0 orphaned lines', data: summary }))
+      stream!.onJob(job({ id: 7, stage: 'extract', status: 'done', finished_at: '2026-10-22T15:00:00Z' }))
+    })
+    expect(onImported).toHaveBeenCalledWith(summary)
+    expect(within(screen.getByRole('region', { name: "The agent's notes" })).getByText(notes)).toBeInTheDocument()
+    expect(screen.getByText('Kept 0, moved 0, new 5, orphaned 0')).toBeInTheDocument() // one result, not two
+    expect(screen.queryByText('The scripts are encrypted.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  })
+
+  test('importing again after the panel was shown takes the panel away', async () => {
+    await renderPanel(true)
+    expect(await screen.findByRole('button', { name: 'Let an agent extract' })).toBeInTheDocument()
+    vi.spyOn(api, 'importProject').mockResolvedValue({ kept: 1, moved: 0, new: 0, orphaned: 0, needs_unencrypted_dll: false })
+    await userEvent.click(screen.getByRole('button', { name: 'Import scripts' }))
+    expect(await screen.findByText('Kept 1, moved 0, new 0, orphaned 0')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
   })
 
   test('offers a LAN viewer nothing, since getting the scripts works only on the host', async () => {

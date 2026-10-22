@@ -13,7 +13,7 @@ type State =
   | { kind: 'idle' }
   | { kind: 'busy' }
   | { kind: 'question' }
-  | { kind: 'done'; summary: ImportSummary }
+  | { kind: 'done'; summary: ImportSummary; viaScripts: boolean } // viaScripts: GetScriptsPanel made it and shows it
   | { kind: 'error'; message: string; encrypted: boolean }
 
 /** Runs the script import. `encrypted` is sent only after the backend asked for it. */
@@ -34,8 +34,8 @@ export function ImportPanel({
   const started = useRef(false)
 
   const imported = useCallback(
-    (summary: ImportSummary) => {
-      setState({ kind: 'done', summary })
+    (summary: ImportSummary, viaScripts = false) => {
+      setState({ kind: 'done', summary, viaScripts })
       onImported?.(summary)
     },
     [onImported],
@@ -86,14 +86,15 @@ export function ImportPanel({
           </button>
         </div>
       )}
-      {state.kind === 'done' && <ImportResult summary={state.summary} />}
+      {state.kind === 'done' && !state.viaScripts && <ImportResult summary={state.summary} />}
       {state.kind === 'error' && (
-        <>
-          <p role="alert" className="text-crimson">
-            {state.message}
-          </p>
-          {state.encrypted && isHost && <GetScriptsPanel slug={slug} onImported={imported} />}
-        </>
+        <p role="alert" className="text-crimson">
+          {state.message}
+        </p>
+      )}
+      {/* Stays after it reports an import, for the agent's notes and its result; a new import takes it away. */}
+      {isHost && (state.kind === 'error' ? state.encrypted : state.kind === 'done' && state.viaScripts) && (
+        <GetScriptsPanel slug={slug} onImported={(summary) => imported(summary, true)} />
       )}
     </div>
   )

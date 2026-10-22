@@ -15,6 +15,7 @@ const running = { running: true, started_at: '2026-10-22T14:05:00+00:00', script
 
 function renderSettings(isHost: boolean, dump = idle) {
   vi.spyOn(api, 'getDump').mockResolvedValue(dump)
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null })
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
   vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
   return render(

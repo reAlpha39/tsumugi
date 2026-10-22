@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, finishDump, getDump, openJobStream, startDump, startExtract, stopJob } from '../../services/api'
+import {
+  ApiError,
+  finishDump,
+  getDump,
+  getExtract,
+  openJobStream,
+  startDump,
+  startExtract,
+  stopJob,
+} from '../../services/api'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage, importErrorMessage } from '../common/errors'
@@ -19,21 +28,25 @@ function runningText({ started_at, scripts_seen }: DumpStatus): string {
 }
 
 /** Starts the game with the dump switched on; Finish collects what it read and imports it. `locked` is for as long
- * as an agent works on the same folder. */
+ * as an agent works on the same folder; `onRunningChange` tells the panel while a dump is going. */
 function DumpByPlaying({
   slug,
   onImported,
   locked,
+  onRunningChange,
 }: {
   slug: string
   onImported: (summary: ImportSummary) => void
   locked: boolean
+  onRunningChange: (running: boolean) => void
 }) {
   const [status, setStatus] = useState<DumpStatus | null>(null)
   const [result, setResult] = useState<ImportSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const running = status?.running ?? false
+
+  useEffect(() => onRunningChange(running), [onRunningChange, running])
 
   useEffect(() => {
     let live = true
@@ -154,15 +167,18 @@ function Outcome({ status, events, summary }: { status: JobOut['status']; events
 }
 
 /** Runs an agent as a job that gets the scripts out of the archives and imports them; follows its log until it
- * ends. `onBusyChange` tells the panel when the other way has to wait. */
+ * ends, and picks it up again when the panel is opened while it works. `onBusyChange` tells the panel when the other
+ * way has to wait; `disabled` is for as long as the other way is going. */
 function AgentExtract({
   slug,
   onImported,
   onBusyChange,
+  disabled,
 }: {
   slug: string
   onImported: (summary: ImportSummary) => void
   onBusyChange: (busy: boolean) => void
+  disabled: boolean
 }) {
   const [jobId, setJobId] = useState<number | null>(null)
   const [job, setJob] = useState<JobOut | null>(null)
@@ -177,6 +193,18 @@ function AgentExtract({
   const summary = job?.status === 'done' ? importedBy(events) : null
 
   useEffect(() => onBusyChange(busy || running), [onBusyChange, busy, running])
+
+  // An agent that was started before this panel opened: follow it, as the stream replays its log from the start.
+  useEffect(() => {
+    let live = true
+    getExtract(slug).then(
+      ({ job_id }) => live && setJobId((current) => current ?? job_id), // not over a start made meanwhile
+      (err) => live && setError(detailMessage(err, 'Could not check whether an agent is working.')),
+    )
+    return () => {
+      live = false
+    }
+  }, [slug])
 
   // openJobStream closes itself once the job has finished; this closes it for a new run and on leaving.
   useEffect(() => {
@@ -230,7 +258,12 @@ function AgentExtract({
         and everything it downloads is logged.
       </p>
       <div className="flex gap-2">
-        <button type="button" className={primaryButton} disabled={busy || running} onClick={() => void start()}>
+        <button
+          type="button"
+          className={primaryButton}
+          disabled={busy || running || disabled}
+          onClick={() => void start()}
+        >
           Let an agent extract
         </button>
         {running && (
@@ -258,10 +291,11 @@ function AgentExtract({
 /** The ways to get the scripts of an encrypted game. `onImported` gets the import the chosen way ended with. */
 export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
   const [agentBusy, setAgentBusy] = useState(false)
+  const [dumping, setDumping] = useState(false)
   return (
     <div className="flex flex-col gap-4">
-      <DumpByPlaying slug={slug} onImported={onImported} locked={agentBusy} />
-      <AgentExtract slug={slug} onImported={onImported} onBusyChange={setAgentBusy} />
+      <DumpByPlaying slug={slug} onImported={onImported} locked={agentBusy} onRunningChange={setDumping} />
+      <AgentExtract slug={slug} onImported={onImported} onBusyChange={setAgentBusy} disabled={dumping} />
     </div>
   )
 }

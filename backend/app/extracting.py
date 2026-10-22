@@ -188,7 +188,10 @@ def start_extract(ctx: ProjectContext, settings: Settings) -> int:
     if not settings.agy_path or not Path(settings.agy_path).is_file():
         raise ValueError("set the agy path in Settings")
     with _project_lock(ctx), ctx.Session() as db:
-        check_inputs(Path(db.get_one(Project, ctx.slug).game_path), None, None)
+        project = db.get_one(Project, ctx.slug)
+        check_inputs(Path(project.game_path), None, None)
+        if project.dump_state is not None:  # the dump's files in the game folder would read as the agent's changes
+            raise HTTPException(status_code=409, detail="finish the dump before letting an agent extract")
         if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
             raise HTTPException(status_code=409, detail="a run is already active")
         job = Job(stage=STAGE, runner={"name": "agy"}, scope={}, options={"extract": True}, log=[])

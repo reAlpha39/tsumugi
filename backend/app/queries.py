@@ -4,12 +4,19 @@ from sqlalchemy import ColumnElement, Integer, and_, bindparam, func, or_, selec
 from sqlalchemy.orm import Session
 
 from app.db.models import Job, Line
+from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.importer import ORPHANED
 
 
 def latest_pipeline_job(db: Session) -> Job | None:
     query = select(Job).where(Job.options["pipeline"].as_boolean()).order_by(Job.id.desc()).limit(1)
     return db.scalars(query).first()
+
+
+def active_extract_job_id(db: Session) -> int | None:
+    """The agent's job while it is queued, running or paused. A dump and an agent never run together."""
+    live = Job.options["extract"].as_boolean() & Job.status.in_(INTERRUPTED_STATUSES)
+    return db.scalars(select(Job.id).where(live).order_by(Job.id.desc()).limit(1)).first()
 
 
 def failed_line_ids(db: Session) -> set[int]:
