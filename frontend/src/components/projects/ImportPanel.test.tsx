@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { IsHostContext } from '../../context'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
 import { ImportPanel } from './ImportPanel'
@@ -54,4 +55,40 @@ test('autoStart imports once on mount and reports the summary', async () => {
   expect(imp).toHaveBeenCalledTimes(1)
   expect(imp).toHaveBeenCalledWith('s', undefined)
   expect(onImported).toHaveBeenCalledWith(summary)
+})
+
+describe('an encrypted game', () => {
+  const encrypted = new ApiError(409, { detail: 'encrypted', message: 'The scripts are encrypted.' })
+
+  function renderPanel(isHost: boolean, onImported = vi.fn()) {
+    vi.spyOn(api, 'importProject').mockRejectedValue(encrypted)
+    vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
+    render(
+      <IsHostContext.Provider value={isHost}>
+        <ImportPanel slug="s" onImported={onImported} />
+      </IsHostContext.Provider>,
+    )
+    return userEvent.click(screen.getByRole('button', { name: /import/i }))
+  }
+
+  test('offers the host a way to get the scripts, and takes the import it made', async () => {
+    const summary = { kept: 0, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false }
+    const onImported = vi.fn()
+    await renderPanel(true, onImported)
+    expect(await screen.findByText('The scripts are encrypted.')).toBeInTheDocument()
+    vi.spyOn(api, 'startDump').mockResolvedValue({ running: true, started_at: '2026-10-22T14:05:00+00:00', scripts_seen: 0 })
+    vi.spyOn(api, 'finishDump').mockResolvedValue({ dump: { moved: 0, copied: 5, deleted: 5 }, import: summary })
+    await userEvent.click(await screen.findByRole('button', { name: 'Dump by playing' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Finish dump' }))
+    expect(await screen.findByText('Kept 0, moved 0, new 5, orphaned 0')).toBeInTheDocument()
+    expect(onImported).toHaveBeenCalledWith(summary)
+    expect(screen.queryByRole('button', { name: 'Finish dump' })).not.toBeInTheDocument()
+  })
+
+  test('offers a LAN viewer nothing, since getting the scripts works only on the host', async () => {
+    await renderPanel(false)
+    expect(await screen.findByText('The scripts are encrypted.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
+    expect(api.getDump).not.toHaveBeenCalled()
+  })
 })

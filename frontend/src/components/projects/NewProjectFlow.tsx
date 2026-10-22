@@ -123,7 +123,7 @@ export function NewProjectFlow() {
             <Field
               id="extracted-dir"
               label="Extracted scripts folder (optional)"
-              help="Only for encrypted games. Extract with GARbro or KrkrExtract first."
+              help="Only for encrypted games. Get the scripts first: dump by playing, or extract with GARbro or KrkrExtract."
               value={extractedDir}
               disabled={creating}
               onChange={setExtractedDir}

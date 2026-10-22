@@ -161,6 +161,17 @@ export interface ImportSummary {
   needs_unencrypted_dll: boolean
 }
 
+export interface DumpStatus {
+  running: boolean
+  started_at: string | null
+  scripts_seen: number
+}
+
+export interface DumpFinish {
+  dump: { moved: number; copied: number; deleted: number }
+  import: ImportSummary
+}
+
 export interface JobStats {
   lines_processed: number
   accepted: number

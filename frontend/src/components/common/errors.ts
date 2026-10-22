@@ -24,3 +24,15 @@ export function detailMessage(err: unknown, fallback: string): string {
   const detail = (err.body as { detail?: unknown } | null)?.detail
   return (Array.isArray(detail) ? validationMessage(detail) : null) ?? fallback
 }
+
+/** What the user reads for a failed import, whether it ran from the import button or at the end of a dump. */
+export function importErrorMessage(err: unknown): string {
+  if (!(err instanceof ApiError)) return 'Could not reach the server.'
+  const body = (err.body ?? {}) as { message?: unknown; file?: unknown; line?: unknown; reason?: unknown }
+  if (err.detail === 'encrypted' && typeof body.message === 'string') return body.message
+  if (err.detail === 'parse_error') {
+    const where = `${String(body.file ?? '')}${body.line ? `:${String(body.line)}` : ''}`
+    return `${where} ${String(body.reason ?? '')}`.trim()
+  }
+  return err.detail ?? 'The import failed.'
+}

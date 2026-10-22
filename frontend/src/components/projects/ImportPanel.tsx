@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { IsHostContext } from '../../context'
 import { ApiError, importProject } from '../../services/api'
 import type { ImportSummary } from '../../types'
+import { importErrorMessage } from '../common/errors'
+import { GetScriptsPanel } from './GetScriptsPanel'
+import { ImportResult } from './ImportResult'
 
 export const buttonClass =
   'h-8 rounded-control border border-indigo bg-indigo px-4 text-body font-medium text-surface disabled:opacity-50'
@@ -10,18 +14,7 @@ type State =
   | { kind: 'busy' }
   | { kind: 'question' }
   | { kind: 'done'; summary: ImportSummary }
-  | { kind: 'error'; message: string }
-
-function errorMessage(err: unknown): string {
-  if (!(err instanceof ApiError)) return 'Could not reach the server.'
-  const body = (err.body ?? {}) as { message?: unknown; file?: unknown; line?: unknown; reason?: unknown }
-  if (err.detail === 'encrypted' && typeof body.message === 'string') return body.message
-  if (err.detail === 'parse_error') {
-    const where = `${String(body.file ?? '')}${body.line ? `:${String(body.line)}` : ''}`
-    return `${where} ${String(body.reason ?? '')}`.trim()
-  }
-  return err.detail ?? 'The import failed.'
-}
+  | { kind: 'error'; message: string; encrypted: boolean }
 
 /** Runs the script import. `encrypted` is sent only after the backend asked for it. */
 export function ImportPanel({
@@ -35,26 +28,34 @@ export function ImportPanel({
   onImported?: (summary: ImportSummary) => void
   onFailed?: () => void
 }) {
+  const isHost = useContext(IsHostContext)
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [encrypted, setEncrypted] = useState(false)
   const started = useRef(false)
+
+  const imported = useCallback(
+    (summary: ImportSummary) => {
+      setState({ kind: 'done', summary })
+      onImported?.(summary)
+    },
+    [onImported],
+  )
 
   const run = useCallback(
     async (answer?: boolean) => {
       setState({ kind: 'busy' })
       try {
-        const summary = await importProject(slug, answer)
-        setState({ kind: 'done', summary })
-        onImported?.(summary)
+        imported(await importProject(slug, answer))
       } catch (err) {
         if (err instanceof ApiError && err.detail === 'needs_encryption_answer') setState({ kind: 'question' })
         else {
-          setState({ kind: 'error', message: errorMessage(err) })
+          const encrypted = err instanceof ApiError && err.detail === 'encrypted'
+          setState({ kind: 'error', message: importErrorMessage(err), encrypted })
           onFailed?.()
         }
       }
     },
-    [slug, onImported, onFailed],
+    [slug, imported, onFailed],
   )
 
   useEffect(() => {
@@ -85,21 +86,14 @@ export function ImportPanel({
           </button>
         </div>
       )}
-      {state.kind === 'done' && (
-        <>
-          <p>
-            Kept {state.summary.kept}, moved {state.summary.moved}, new {state.summary.new}, orphaned{' '}
-            {state.summary.orphaned}
-          </p>
-          {state.summary.needs_unencrypted_dll && (
-            <p className="text-muted">Encrypted game: version.dll will be installed with the patch.</p>
-          )}
-        </>
-      )}
+      {state.kind === 'done' && <ImportResult summary={state.summary} />}
       {state.kind === 'error' && (
-        <p role="alert" className="text-crimson">
-          {state.message}
-        </p>
+        <>
+          <p role="alert" className="text-crimson">
+            {state.message}
+          </p>
+          {state.encrypted && isHost && <GetScriptsPanel slug={slug} onImported={imported} />}
+        </>
       )}
     </div>
   )

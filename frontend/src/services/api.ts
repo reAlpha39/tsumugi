@@ -1,4 +1,6 @@
 import type {
+  DumpFinish,
+  DumpStatus,
   EventOut,
   FileOut,
   GamePatch,
@@ -69,6 +71,11 @@ export const updateGame = (slug: string, body: GamePatch) => request<ProjectOut>
 export const importProject = (slug: string, encrypted?: boolean) =>
   request<ImportSummary>('POST', `${base(slug)}/import`, { encrypted: encrypted ?? null })
 export const getFiles = (slug: string) => request<FileOut[]>('GET', `${base(slug)}/files`)
+
+// Dump by playing
+export const getDump = (slug: string) => request<DumpStatus>('GET', `${base(slug)}/dump`)
+export const startDump = (slug: string) => request<DumpStatus>('POST', `${base(slug)}/dump/start`)
+export const finishDump = (slug: string) => request<DumpFinish>('POST', `${base(slug)}/dump/finish`)
 
 // Lines
 export const getLines = (slug: string, params: LinesParams = {}) =>

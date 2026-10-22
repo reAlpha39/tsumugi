@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { primaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
+import { GetScriptsPanel } from '../components/projects/GetScriptsPanel'
 import { ImportPanel } from '../components/projects/ImportPanel'
 import { HostAccess } from '../components/settings/HostAccess'
 import { PipelineStages } from '../components/settings/PipelineStages'
@@ -179,7 +180,7 @@ function GameSection({ project }: { project: ProjectOut }) {
             <Path
               id="extracted-dir"
               label="Extracted scripts folder"
-              help="Only for encrypted games. Extract with GARbro or KrkrExtract first."
+              help="Only for encrypted games. Get the scripts first: dump by playing, or extract with GARbro or KrkrExtract."
               value={extracted}
               onChange={setExtracted}
             />
@@ -245,12 +246,28 @@ function ParserSection({ project }: { project: ProjectOut }) {
 }
 
 /** The script import again, after the game folders or the parser settings changed. */
-function ReimportSection({ slug }: { slug: string }) {
-  const refreshShell = useShellRefresh() // the nav rail's counts follow the import
+function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   return (
     <Section id="reimport" title="Re-import">
       <p className="mb-3 text-muted">Reads the game&apos;s scripts again with the folders and parser settings above.</p>
-      <ImportPanel slug={slug} onImported={refreshShell} />
+      <ImportPanel slug={slug} onImported={onImported} />
+    </Section>
+  )
+}
+
+/** Gets the scripts of an encrypted game out of its archives, then imports them. Host only: it starts the game. */
+function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+  const isHost = useContext(IsHostContext)
+  return (
+    <Section id="get-scripts" title="Get the scripts">
+      {isHost ? (
+        <>
+          <p className="mb-3 text-muted">For encrypted games. The scripts are imported as soon as you have them.</p>
+          <GetScriptsPanel slug={slug} onImported={onImported} />
+        </>
+      ) : (
+        <p className="text-muted">Getting the scripts works only on the machine that runs the server.</p>
+      )}
     </Section>
   )
 }
@@ -264,6 +281,7 @@ function SettingsScreen({ slug }: { slug: string }) {
   const isHost = useContext(IsHostContext)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState(false)
+  const refreshShell = useShellRefresh() // the nav rail's counts follow an import
 
   useEffect(() => {
     let current = true
@@ -278,6 +296,16 @@ function SettingsScreen({ slug }: { slug: string }) {
 
   const runnersSaved = (runners: RunnerView[]) =>
     setLoaded((prev) => prev && { ...prev, settings: { ...prev.settings, runners } })
+
+  // An import, and a dump above all, can change the project's extracted folder. Read it again so the Game section
+  // does not keep, and on its next save clear, the old one.
+  const imported = () => {
+    refreshShell()
+    getProject(slug).then(
+      (project) => setLoaded((prev) => prev && { ...prev, project }),
+      () => {}, // the Game section then keeps showing the old folder until the page is opened again
+    )
+  }
 
   // A link such as settings#reimport lands on its section once the page has loaded.
   const ready = loaded !== null
@@ -301,9 +329,10 @@ function SettingsScreen({ slug }: { slug: string }) {
       </Section>
       <TextBoxSection project={project} />
       <StyleGuideSection project={project} />
-      <GameSection project={project} />
+      <GameSection key={project.extracted_dir ?? ''} project={project} />
       <ParserSection project={project} />
-      <ReimportSection slug={slug} />
+      <ReimportSection slug={slug} onImported={imported} />
+      <GetScriptsSection slug={slug} onImported={imported} />
       <Section title="Host and access">
         {isHost ? (
           <HostAccess host={settings.host} />

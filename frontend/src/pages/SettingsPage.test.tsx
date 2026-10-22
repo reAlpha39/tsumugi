@@ -10,7 +10,11 @@ const settings = {
   host: { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null },
 }
 
-function renderSettings(isHost: boolean) {
+const idle = { running: false, started_at: null, scripts_seen: 0 }
+const running = { running: true, started_at: '2026-10-22T14:05:00+00:00', scripts_seen: 3 }
+
+function renderSettings(isHost: boolean, dump = idle) {
+  vi.spyOn(api, 'getDump').mockResolvedValue(dump)
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
   vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
   return render(
@@ -33,7 +37,7 @@ test('the sections come in order', async () => {
   renderSettings(true)
   await screen.findByLabelText('Draft runner')
   const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-  expect(names).toEqual(['Pipeline', 'Runners', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Host and access'])
+  expect(names).toEqual(['Pipeline', 'Runners', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Get the scripts', 'Host and access'])
 })
 
 test('the host changes the game folders; a refusal shows the backend detail', async () => {
@@ -57,6 +61,29 @@ test('a LAN client sees why the game folders cannot be changed', async () => {
   renderSettings(false)
   expect(await screen.findByText('The game folders can be changed only on the machine that runs the server.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save game' })).not.toBeInTheDocument()
+})
+
+test('the host can start a dump; a LAN client sees why not and has no buttons', async () => {
+  const { unmount } = renderSettings(true)
+  expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeInTheDocument()
+  unmount()
+  renderSettings(false)
+  expect(await screen.findByText('Getting the scripts works only on the machine that runs the server.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Finish dump' })).not.toBeInTheDocument()
+  expect(api.getDump).toHaveBeenCalledTimes(1) // the host's only
+})
+
+test('a finished dump fills in the extracted folder, so saving the game does not clear it', async () => {
+  renderSettings(true, running)
+  await screen.findByLabelText('Extracted scripts folder')
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), extracted_dir: 'D:/ws/s/dump' })
+  vi.spyOn(api, 'finishDump').mockResolvedValue({
+    dump: { moved: 0, copied: 5, deleted: 5 },
+    import: { kept: 0, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: true },
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Finish dump' }))
+  expect(await screen.findByDisplayValue('D:/ws/s/dump')).toHaveAccessibleName('Extracted scripts folder')
 })
 
 test('the re-import runs from Settings', async () => {
