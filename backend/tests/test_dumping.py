@@ -5,7 +5,7 @@ import pytest
 
 from app.core.config import load_settings
 from app.db.models import Job, Project
-from app.dumping import DumpLocked, DumpRefused, dump_dir, dump_status, finish_dump, start_dump
+from app.dumping import DumpLocked, DumpRefused, dump_dir, dump_status, finish_dump, seed_dump_from, start_dump
 from app.engines.base import InstallConflict
 from app.engines.kirikiri.adapter import DUMP_TRIGGER
 from app.projects import create_project
@@ -188,3 +188,33 @@ def test_finish_with_locked_file_can_be_retried(ctx, sample_game, launched, monk
     finish_dump(ctx, load_settings())
     assert _tree(dump_dir(ctx)) == ["a.ks.scn", "c.ks.scn"] and not (sample_game / "unencrypted").exists()
     assert _project(ctx).dump_state is None
+
+
+def test_seed_dump_copies_only_the_script_names_it_lacks(tmp_path):
+    previous, target = tmp_path / "garbro", tmp_path / "dump"
+    _write(previous, {"a/x.ks.scn": b"old x", "b/Y.KS": b"y", "c/z.ks.scn": b"old z", "bg.png": b"bg"})
+    _write(target, {"X.ks.scn": b"dumped x", "sub/z.ks.scn": b"dumped z"})  # what the dump or agent made is newer
+    assert seed_dump_from(previous, target) == 1
+    assert _tree(target) == ["X.ks.scn", "Y.KS", "sub", "sub/z.ks.scn"]  # flattened to the basename, as a dump is
+    assert (target / "X.ks.scn").read_bytes() == b"dumped x" and (target / "Y.KS").read_bytes() == b"y"
+    assert _tree(previous) == ["a", "a/x.ks.scn", "b", "b/Y.KS", "bg.png", "c", "c/z.ks.scn"]  # read only
+
+
+def test_seed_dump_skips_without_another_folder(tmp_path):
+    target = tmp_path / "dump"
+    _write(target, {"a.ks.scn": b"a"})
+    _write(tmp_path, {"file.ks": b"f"})
+    for previous in (None, tmp_path / "missing", tmp_path / "file.ks", target, tmp_path / "dump" / ".." / "dump"):
+        assert seed_dump_from(previous, target) == 0
+    assert _tree(target) == ["a.ks.scn"]
+
+
+def test_finish_seeds_the_dump_from_the_previous_extracted_folder(ctx, sample_game, launched, tmp_path):
+    _write(tmp_path / "garbro", {"scenario/b.ks.scn": b"b"})  # a partial extraction the user had set
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).extracted_dir = str(tmp_path / "garbro")
+        db.commit()
+    start_dump(ctx, load_settings())
+    _write(sample_game / "unencrypted", {"a.ks.scn": b"a"})
+    assert finish_dump(ctx, load_settings()) == {"moved": 1, "copied": 0, "deleted": 0}
+    assert _tree(dump_dir(ctx)) == ["a.ks.scn", "b.ks.scn"] and _project(ctx).extracted_dir == str(dump_dir(ctx))

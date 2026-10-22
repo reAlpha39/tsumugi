@@ -24,7 +24,7 @@ from app.api.projects import _project_lock, import_error_body, run_import
 from app.core.config import Settings
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
-from app.dumping import SCRIPT_SUFFIXES, dump_dir
+from app.dumping import SCRIPT_SUFFIXES, dump_dir, seed_dump_from
 from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
 from app.projects import ProjectContext, check_inputs
 from app.translation.events import record
@@ -333,7 +333,9 @@ def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int) -> str:
         _log(ctx, job_id, "failed", "The agent found no scripts. Try Dump by playing.")
         return "done_with_errors"
     with ctx.Session() as db:
-        db.get_one(Project, ctx.slug).extracted_dir = str(folder)
+        project = db.get_one(Project, ctx.slug)
+        seed_dump_from(Path(project.extracted_dir) if project.extracted_dir else None, folder)
+        project.extracted_dir = str(folder)
         db.commit()
     try:  # as for a dump, scripts from an agent mean the game is protected
         summary = run_import(ctx, settings, True, except_job_id=job_id)

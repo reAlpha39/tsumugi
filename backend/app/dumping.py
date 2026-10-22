@@ -94,6 +94,7 @@ def finish_dump(ctx: ProjectContext, settings: Settings) -> dict:
             counts = _collect(game_path / OVERRIDE_DIR, state, dump_dir(ctx))
         except PermissionError as e:  # Windows: the game still has the file open
             raise DumpLocked(f"close the game first: {e}") from e
+        seed_dump_from(Path(project.extracted_dir) if project.extracted_dir else None, dump_dir(ctx))
         project.dump_state, project.extracted_dir = None, str(dump_dir(ctx))
         db.commit()
     return counts
@@ -119,6 +120,26 @@ def _collect(folder: Path, state: dict, target: Path) -> dict:
         folder.rmdir()
     moved = sum(map(_is_script, new))
     return {"moved": moved, "copied": len(kept_scripts), "deleted": len(new) - moved}
+
+
+def seed_dump_from(previous: Path | None, target: Path) -> int:
+    """Before the project's extracted folder becomes target (dump/), copies in the scripts of the folder it was (a
+    partial extraction, say) whose names target lacks, flattened to their basenames as a dump is, so the next import
+    does not orphan their lines. What target holds is newer and wins. Reads previous only; returns the count."""
+    if previous is None or not previous.is_dir() or previous.resolve() == target.resolve():
+        return 0
+    present = {p.name.lower() for p in _scripts(target)}
+    copied = 0
+    for path in _scripts(previous):
+        if path.name.lower() not in present:
+            shutil.copy2(path, target / path.name)
+            present.add(path.name.lower())
+            copied += 1
+    return copied
+
+
+def _scripts(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.rglob("*") if _is_script(p.name) and p.is_file())
 
 
 def _files(folder: Path) -> list[str]:

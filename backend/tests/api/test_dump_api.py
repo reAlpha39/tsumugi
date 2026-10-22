@@ -78,6 +78,24 @@ def test_second_dump_keeps_translations(client, project_slug, sample_game, db_fo
         assert db.get(Line, line.id).translation == "Ah"
 
 
+def test_dump_keeps_the_scripts_only_in_the_previous_extracted_folder(
+    client, project_slug, sample_game, tmp_path, db_for, fake_tools, vntextpatch
+):
+    url = f"/api/projects/{project_slug}"
+    (tmp_path / "garbro/scenario").mkdir(parents=True)  # a partial extraction the user set before dumping
+    (tmp_path / "garbro/scenario/b.ks.scn").write_bytes(fake_scn([{"message": "い"}]))
+    assert client.patch(f"{url}/game", json={"extracted_dir": str(tmp_path / "garbro")}).status_code == 200
+    assert client.post(f"{url}/import", json={}).json()["new"] == 1
+    with db_for(project_slug) as db:
+        line = db.query(Line).join(ScriptFile).filter(ScriptFile.relative_path == "scenario/b.ks.scn").one()
+        line.translation, line.status = "I", "accepted"
+        db.commit()
+    summary = _dump(client, f"{url}/dump", sample_game, {"a.ks.scn": fake_scn([{"message": "あ"}])})
+    assert (summary["new"], summary["kept"], summary["orphaned"]) == (1, 1, 0)
+    with db_for(project_slug) as db:
+        assert (db.get(Line, line.id).status, db.get(Line, line.id).translation) == ("accepted", "I")
+
+
 def test_dump_routes_host_only(lan_client, project_slug):
     url = f"/api/projects/{project_slug}/dump"
     assert lan_client.post(f"{url}/start").status_code == 403

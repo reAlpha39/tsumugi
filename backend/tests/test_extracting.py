@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import OperationalError
 
 from app import extracting
+from app.api.projects import run_import
 from app.core.config import load_settings
 from app.db.models import Job, JobEvent, Project
 from app.dumping import dump_dir
@@ -230,6 +231,22 @@ def test_run_extract_imports_a_game_whose_archive_index_is_unreadable(ctx, setti
     assert job.status == "done", [e.message for e in events if e.kind == "failed"]
     with ctx.Session() as db:
         assert db.get_one(Project, ctx.slug).needs_unencrypted_dll is True
+
+
+def test_run_extract_keeps_the_scripts_only_in_the_previous_extracted_folder(ctx, settings, tmp_path, agy, start, vntextpatch):
+    (tmp_path / "garbro").mkdir()  # a partial extraction the user set before letting the agent extract
+    (tmp_path / "garbro/b.ks.scn").write_bytes(fake_scn([{"message": "い"}]))
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).extracted_dir = str(tmp_path / "garbro")
+        db.commit()
+    assert run_import(ctx, settings, None)["new"] == 1
+    agy(act=lambda: (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}])))
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    _, events = _job(ctx, job_id)
+    [summary] = [e.data for e in events if e.kind == "info" and "new" in e.data]
+    assert (summary["new"], summary["kept"], summary["orphaned"]) == (1, 1, 0)
+    assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ["a.ks.scn", "b.ks.scn"]
 
 
 def test_run_extract_no_scripts(ctx, settings, agy, start):
