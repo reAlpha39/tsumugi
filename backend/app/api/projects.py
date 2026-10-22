@@ -24,6 +24,7 @@ from app.engines.base import (
     NeedsEncryptionAnswer,
     promote_source,
 )
+from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
@@ -201,7 +202,10 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None) -> 
         game_path = Path(project.game_path)
         extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
-        excluded = frozenset([project.installed_patch_name]) if project.installed_patch_name else frozenset()
+        # Only while the file is still ours: an updater may have replaced it with an official patch of that name.
+        name = project.installed_patch_name
+        ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
+        excluded = frozenset([name]) if ours else frozenset()
         result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted)
         try:
             _refuse_if_job_active(db)  # a job may have been queued while the scripts were staged

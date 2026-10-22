@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from app.api import jobs, lines, projects, session
+from app.api import jobs, lines, patch, projects, session
 from app.core.config import Settings
 from app.core.security import host_origin_middleware, require_session
 
@@ -21,6 +21,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(projects.router, dependencies=[Depends(require_session)])
     app.include_router(lines.router, dependencies=[Depends(require_session)])
     app.include_router(jobs.router, dependencies=[Depends(require_session)])
+    app.include_router(patch.router, dependencies=[Depends(require_session)])
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:  # registered last: only unmatched GETs land here

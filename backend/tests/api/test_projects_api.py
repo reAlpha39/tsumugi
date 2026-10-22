@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 import app.api.projects as projects_api
@@ -170,12 +172,24 @@ def test_import_refused_when_a_job_starts_during_staging(client, project_slug, s
 
 
 def test_reimport_skips_our_installed_patch(client, project_slug, sample_game):  # Review Focus 3
-    write_xp3(sample_game / "patch2.xp3", {"first.ks": ks_bytes("Ours[p]\r\n", "cp932")})
+    patch = sample_game / "patch2.xp3"
+    write_xp3(patch, {"first.ks": ks_bytes("Ours[p]\r\n", "cp932")})
     with session_for(project_slug) as db:
-        db.get(Project, project_slug).installed_patch_name = "patch2.xp3"
+        project = db.get(Project, project_slug)
+        project.installed_patch_name = "patch2.xp3"
+        project.installed_patch_sha256 = hashlib.sha256(patch.read_bytes()).hexdigest()
         db.commit()
     assert client.post(f"/api/projects/{project_slug}/import", json={}).json() == \
         {"kept": 7, "moved": 0, "new": 0, "orphaned": 0, "needs_unencrypted_dll": False}
+
+
+def test_reimport_reads_an_official_patch_that_replaced_ours(client, project_slug, sample_game):
+    write_xp3(sample_game / "patch2.xp3", {"first.ks": ks_bytes("Official[p]\r\n", "cp932")})  # an updater's
+    with session_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.installed_patch_name, project.installed_patch_sha256 = "patch2.xp3", "0" * 64  # recorded for our file
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).json()["new"] == 1
 
 
 def test_reimport_rechecks_translations_whose_source_changed(client, project_slug):

@@ -1,0 +1,100 @@
+import subprocess
+from pathlib import Path
+
+from app.core.config import load_settings
+from app.db.models import Line
+from app.engines.kirikiri.ks_parser import decode_script
+from app.patching import collect_exports
+from tests.fixtures import SAMPLE_KS, ks_bytes
+
+
+def fake_xp3pack(s, n, a, cwd=None):
+    Path(a[0]).with_suffix(".xp3").write_bytes(b"XP3")
+
+
+def test_error_lines_not_exported(db, imported_lines, project):
+    imported_lines[1].translation, imported_lines[1].status, imported_lines[1].qc_status = "Bad", "drafted", "error"
+    imported_lines[2].translation, imported_lines[2].status = "Fight", "approved"
+    ex = collect_exports(db, project)
+    assert [m.ordinal for m in ex["scenario/first.ks"]] == [2]
+
+
+def test_build_install_uninstall_and_lan_restrictions(client, lan_client, project_slug, sample_game, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool",
+                        lambda s, n, a, cwd=None: Path(a[0]).with_suffix(".xp3").write_bytes(b"XP3"))
+    assert lan_client.post(f"/api/projects/{project_slug}/patch/build").status_code == 200
+    assert lan_client.post(f"/api/projects/{project_slug}/patch/install").status_code == 403
+    assert lan_client.post(f"/api/projects/{project_slug}/launch").status_code == 403
+    assert client.post(f"/api/projects/{project_slug}/patch/install").json()["name"] == "patch.xp3"
+    assert (sample_game / "patch.xp3").read_bytes() == b"XP3"  # Review Focus 4: path with a space and Japanese
+    assert client.post(f"/api/projects/{project_slug}/patch/uninstall").status_code == 204
+    assert not (sample_game / "patch.xp3").exists()
+
+
+def test_launch_uses_locale_emulator(client, project_slug, monkeypatch, settings_with_le):
+    calls = []
+    monkeypatch.setattr("app.patching.subprocess.Popen", lambda args, cwd: calls.append((args, cwd)))
+    assert client.post(f"/api/projects/{project_slug}/launch").status_code == 204
+    (args, cwd), = calls
+    assert args[1:] == ["-run", str(Path(cwd) / "game.exe")] and isinstance(args, list)
+
+
+def test_launch_without_exe_is_422(client, project_without_exe):
+    assert client.post(f"/api/projects/{project_without_exe}/launch").status_code == 422
+
+
+def test_build_exports_each_body_form(client, project_slug, db_for, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    client.patch(f"/api/projects/{project_slug}", json={"chars_per_line": 10})
+    with db_for(project_slug) as db:
+        lines = db.query(Line).order_by(Line.ordinal).all()
+        for i, text in [(1, "One two three four"), (2, "[[Fight]"), (5, "[[Yes]")]:  # narration, link pair, select.text
+            lines[i].translation, lines[i].status = text, "accepted"
+        db.commit()
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert r.status_code == 200 and r.json()["readiness"]["translated"] == 3
+    assert Path(r.json()["patch"]).read_bytes() == b"XP3"
+    script = decode_script((Path(r.json()["patch"]).parent / "scripts/first.ks").read_bytes())[0]
+    assert "One two[r]three four[l][p]" in script  # wrapped message body
+    assert "[link target=*a][[Fight][endlink]" in script  # raw script text, `[` stays escaped
+    assert '[select text="[Yes]" target=*c]' in script  # attribute values are literal
+
+
+def test_build_stale_source_is_409(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.ordinal == 1).one()
+        line.translation, line.status = "Changed", "accepted"
+        db.commit()
+    source = load_settings().workspace_root / project_slug / "source/scenario/first.ks"
+    source.write_bytes(ks_bytes(SAMPLE_KS.replace("夜の", "朝の"), "cp932"))
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert (r.status_code, r.json()) == (409, {"detail": "stale", "file": "scenario/first.ks"})
+
+
+def test_empty_build_refused_by_xp3pack_is_nothing_to_export(client, project_slug, monkeypatch, fake_tools):
+    def refuses(s, n, a, cwd=None):
+        raise subprocess.CalledProcessError(1, n, "", "no files")
+
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
+
+
+def test_missing_tools_are_424(app, client, project_slug, sample_game, tmp_path):
+    app.state.settings = app.state.settings.model_copy(update={"tool_dir": tmp_path / "no-tools"})
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert r.status_code == 424 and "Xp3Pack.exe not found" in r.json()["detail"]
+    (sample_game / "version.dll").write_bytes(b"a dll")  # telling ours apart needs the bundled copy
+    r = client.post(f"/api/projects/{project_slug}/patch/uninstall")
+    assert r.status_code == 424 and "version.dll not found" in r.json()["detail"]
+    assert (sample_game / "version.dll").exists()
+
+
+def test_install_before_build_is_422(client, project_slug, fake_tools):
+    r = client.post(f"/api/projects/{project_slug}/patch/install")
+    assert (r.status_code, r.json()) == (422, {"detail": "build the patch first"})
+
+
+def test_readiness(client, project_slug):
+    r = client.get(f"/api/projects/{project_slug}/patch/readiness")
+    assert r.json() == {"total": 7, "translated": 0, "accepted": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0}

@@ -199,6 +199,24 @@ def broken_game(tmp_path):
 
 
 @pytest.fixture
+def project(db):  # the Project row of db's own project, the one imported_lines fills
+    return db.query(Project).one()
+
+
+@pytest.fixture
+def settings_with_le(app):
+    app.state.settings = app.state.settings.model_copy(update={"locale_emulator_path": "C:/LE/LEProc.exe"})
+    save_settings(app.state.settings)
+
+
+@pytest.fixture
+def project_without_exe(client, sample_game):
+    r = client.post("/api/projects", json={"title": "No exe", "game_path": str(sample_game)})
+    assert r.status_code == 201
+    return r.json()["id"]
+
+
+@pytest.fixture
 def project_slug(client, sample_game):
     r = client.post("/api/projects", json={"title": "Sample", "game_path": str(sample_game), "game_exe": "game.exe"})
     assert r.status_code == 201

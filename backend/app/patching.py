@@ -1,0 +1,123 @@
+"""Export, build, install, uninstall and launch: what the patch routes run."""
+
+import subprocess
+from collections import defaultdict
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.db.models import Line, Project, ScriptFile
+from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
+from app.projects import ProjectContext, check_inputs, parser_config
+from app.queries import progress
+from app.wrap import wrap_for_export
+
+EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
+
+
+def _adapter(settings: Settings) -> EngineAdapter:
+    # ponytail: Kirikiri is the only engine in v1; pick by Project.engine when a second one lands.
+    return KirikiriAdapter(settings)
+
+
+def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessage]]:
+    """Spec 4.2 step 1: the lines that export their translation; every other line exports as extracted.
+    Translations are raw script text already (unmask escapes `[`), so only attribute choices change:
+    their values are literal, so `[[` goes back to `[`."""
+    rows = db.execute(
+        select(Line, ScriptFile.relative_path)
+        .join(ScriptFile, Line.file_id == ScriptFile.id)
+        .where(Line.status.in_(EXPORTED_STATUSES), Line.qc_status != "error", Line.translation.is_not(None))
+        .order_by(ScriptFile.relative_path, Line.ordinal)
+    ).all()
+    workdir = Path(db.get_bind().url.database).parent  # project.db sits in the project folder (app.projects)
+    config = parser_config(project)
+    kinds: dict[str, dict[int, str]] = {}
+    out: dict[str, list[ExportMessage]] = defaultdict(list)
+    for line, rel in rows:
+        if rel not in kinds:
+            kinds[rel] = _region_kinds(workdir, rel, config)
+        kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
+        if kind == "message":
+            body = wrap_for_export(line.translation, project.chars_per_line)
+        elif kind == "attr":
+            body = line.translation.replace("[[", "[")
+        else:  # a choice pair's text: raw script text, never wrapped
+            body = line.translation
+        out[rel].append(ExportMessage(line.ordinal, line.source_hash, None, body))  # speaker: M2
+    return dict(out)
+
+
+def _region_kinds(workdir: Path, rel: str, config: ParserConfig) -> dict[int, str]:
+    try:
+        text, _ = decode_script((workdir / "source" / rel).read_bytes())
+        return {region.ordinal: region.kind for region in parse(text, config)}
+    except ParseError as e:  # the parser settings changed since the import
+        raise StaleExport(rel) from e
+
+
+def readiness(db: Session) -> dict:
+    return progress(db)
+
+
+def build(ctx: ProjectContext, settings: Settings) -> Path:
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        messages = collect_exports(db, project)
+    adapter = _adapter(settings)
+    scripts = ctx.dir / "build" / "scripts"
+    written = adapter.export_scripts(ctx.dir, dict(project.parser_config), messages, scripts)
+    try:
+        return adapter.build_patch(scripts, ctx.dir / "build")
+    except RuntimeError as e:
+        if not written:  # Xp3Pack may refuse an empty folder (M0 checks)
+            raise ValueError("nothing to export") from e
+        raise
+
+
+def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
+    patch = ctx.dir / "build" / "patch.xp3"
+    if not patch.is_file():
+        raise ValueError("build the patch first")
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        game_path = Path(project.game_path)
+        check_inputs(game_path, None, None)
+        result = _adapter(settings).install_patch(
+            patch, game_path, project.needs_unencrypted_dll, project.installed_patch_name, project.installed_patch_sha256
+        )
+        project.installed_patch_name, project.installed_patch_sha256 = result.name, result.sha256
+        project.installed_dll = project.installed_dll or result.dll_installed  # a DLL stays until uninstall
+        db.commit()
+    return result
+
+
+def uninstall(ctx: ProjectContext, settings: Settings) -> None:
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        game_path = Path(project.game_path)
+        check_inputs(game_path, None, None)
+        _adapter(settings).uninstall_patch(game_path, project.installed_patch_name, project.installed_patch_sha256)
+        project.installed_patch_name = project.installed_patch_sha256 = None
+        project.installed_dll = False
+        db.commit()
+
+
+def launch(ctx: ProjectContext, settings: Settings) -> None:
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+    if not project.game_exe:
+        raise ValueError("set the game executable first")
+    game_path = Path(project.game_path)
+    check_inputs(game_path, None, project.game_exe)  # the exe must stay inside the game folder
+    exe = game_path / project.game_exe
+    if not exe.is_file():
+        raise ValueError(f"game executable not found: {exe}")
+    args = [str(exe)]
+    if settings.locale_emulator_path:
+        args = [settings.locale_emulator_path, "-run", str(exe)]
+    subprocess.Popen(args, cwd=game_path)
