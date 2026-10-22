@@ -32,3 +32,9 @@ test('a stage runner that left the settings is flagged, not replaced by the firs
   expect(screen.getByLabelText('Draft runner')).toHaveValue('gone')
   expect(screen.getByText('Missing runner')).toBeInTheDocument()
 })
+
+test('an agy runner is listed by name in the stage runner choices', () => {
+  const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, has_key: false }
+  render(<PipelineStages slug="s" stageRunners={{}} runners={[local, agy]} />)
+  expect(screen.getByRole('option', { name: 'gemini' })).toBeInTheDocument()
+})

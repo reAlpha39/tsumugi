@@ -7,10 +7,15 @@ import { detailMessage } from '../common/errors'
 
 const input = 'h-8 w-full rounded-control border border-rule bg-surface px-2 text-body'
 
+const API_TIMEOUT = '120'
+const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
+const PARALLEL = '2'
+
 /** A row as typed: the numbers stay text while editing, and `saved` is the runner as the server holds it. */
 interface Row {
   id: number
   name: string
+  type: RunnerConfig['type']
   base_url: string
   model: string
   json_mode: boolean
@@ -23,7 +28,8 @@ function toRow(id: number, runner: RunnerView): Row {
   return {
     id,
     name: runner.name,
-    base_url: runner.base_url,
+    type: runner.type,
+    base_url: runner.base_url ?? '',
     model: runner.model,
     json_mode: runner.json_mode,
     max_concurrency: String(runner.max_concurrency),
@@ -40,17 +46,22 @@ function toConfigs(rows: Row[]): RunnerConfig[] | string {
     const timeout = Number(row.timeout_s)
     if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) return `Runner ${i + 1}: parallel must be a whole number from 1 to 8.`
     if (!Number.isFinite(timeout) || timeout <= 0 || row.timeout_s.trim() === '') return `Runner ${i + 1}: timeout must be more than 0 seconds.`
-    configs.push({
-      name: row.name,
-      type: 'api',
-      base_url: row.base_url,
-      model: row.model,
-      json_mode: row.json_mode,
-      max_concurrency: parallel,
-      timeout_s: timeout,
-    })
+    const common = { name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout }
+    // An agy runner has no endpoint; its json_mode is a placeholder the backend ignores.
+    configs.push(
+      row.type === 'agy'
+        ? { ...common, type: 'agy', base_url: null, json_mode: true }
+        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode },
+    )
   }
   return configs
+}
+
+/** The row with another kind. The timeout default follows only while it still holds the other kind's default, so a typed value stays. */
+function withKind(row: Row, type: Row['type']): Row {
+  if (type === 'agy' && row.timeout_s === API_TIMEOUT) return { ...row, type, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL }
+  if (type === 'api' && row.timeout_s === AGY_TIMEOUT) return { ...row, type, timeout_s: API_TIMEOUT }
+  return { ...row, type }
 }
 
 function KeyStatus({ hasKey }: { hasKey: boolean }) {
@@ -148,11 +159,15 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
     setSaved(false)
     setRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
   }
+  const setKind = (id: number, type: Row['type']) => {
+    setSaved(false)
+    setRows((prev) => prev.map((row) => (row.id === id ? withKind(row, type) : row)))
+  }
   const add = () => {
     setSaved(false)
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', base_url: '', model: '', json_mode: true, max_concurrency: '2', timeout_s: '120', saved: null },
+      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, saved: null },
     ])
   }
   const remove = (id: number) => {
@@ -187,6 +202,7 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
         <thead className="text-meta text-muted">
           <tr>
             <th className="py-1 pr-2 font-medium">Name</th>
+            <th className="py-1 pr-2 font-medium">Kind</th>
             <th className="py-1 pr-2 font-medium">Endpoint</th>
             <th className="py-1 pr-2 font-medium">Model</th>
             <th className="py-1 pr-2 font-medium">JSON mode</th>
@@ -197,6 +213,8 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
         </thead>
         {rows.map((row, i) => {
           const n = i + 1
+          const isApi = row.type === 'api'
+          const modelHint = `runner-${row.id}-model-hint`
           const keyable = row.saved && row.saved.name === row.name && row.saved.base_url === row.base_url ? row.saved : null
           return (
             <tbody key={row.id} className="border-t border-rule">
@@ -205,13 +223,24 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
                   <input aria-label={`Runner ${n} name`} className={input} value={row.name} onChange={(e) => edit(row.id, { name: e.target.value })} />
                 </td>
                 <td className="py-2 pr-2">
-                  <input aria-label={`Runner ${n} endpoint`} className={input} value={row.base_url} onChange={(e) => edit(row.id, { base_url: e.target.value })} />
+                  <select aria-label={`Runner ${n} kind`} className={input} value={row.type} onChange={(e) => setKind(row.id, e.target.value as Row['type'])}>
+                    <option value="api">API</option>
+                    <option value="agy">agy</option>
+                  </select>
                 </td>
                 <td className="py-2 pr-2">
-                  <input aria-label={`Runner ${n} model`} className={input} value={row.model} onChange={(e) => edit(row.id, { model: e.target.value })} />
+                  {isApi && <input aria-label={`Runner ${n} endpoint`} className={input} value={row.base_url} onChange={(e) => edit(row.id, { base_url: e.target.value })} />}
                 </td>
                 <td className="py-2 pr-2">
-                  <input type="checkbox" aria-label={`Runner ${n} JSON mode`} checked={row.json_mode} onChange={(e) => edit(row.id, { json_mode: e.target.checked })} />
+                  <input aria-label={`Runner ${n} model`} aria-describedby={isApi ? undefined : modelHint} className={input} value={row.model} onChange={(e) => edit(row.id, { model: e.target.value })} />
+                  {!isApi && (
+                    <p id={modelHint} className="mt-1 text-meta text-muted">
+                      Copy the model id from the output of agy models.
+                    </p>
+                  )}
+                </td>
+                <td className="py-2 pr-2">
+                  {isApi && <input type="checkbox" aria-label={`Runner ${n} JSON mode`} checked={row.json_mode} onChange={(e) => edit(row.id, { json_mode: e.target.checked })} />}
                 </td>
                 <td className="w-20 py-2 pr-2">
                   <input type="number" aria-label={`Runner ${n} parallel`} className={input} value={row.max_concurrency} onChange={(e) => edit(row.id, { max_concurrency: e.target.value })} />
@@ -225,15 +254,17 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
                   </button>
                 </td>
               </tr>
-              <tr>
-                <td colSpan={7} className="pb-3">
-                  {keyable ? (
-                    <KeyField runner={keyable} onHasKey={(hasKey) => edit(row.id, { saved: { ...keyable, has_key: hasKey } })} />
-                  ) : (
-                    <p className="text-meta text-muted">Save the runners first, then enter a key for this one.</p>
-                  )}
-                </td>
-              </tr>
+              {isApi && (
+                <tr>
+                  <td colSpan={8} className="pb-3">
+                    {keyable ? (
+                      <KeyField runner={keyable} onHasKey={(hasKey) => edit(row.id, { saved: { ...keyable, has_key: hasKey } })} />
+                    ) : (
+                      <p className="text-meta text-muted">Save the runners first, then enter a key for this one.</p>
+                    )}
+                  </td>
+                </tr>
+              )}
             </tbody>
           )
         })}

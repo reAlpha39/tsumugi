@@ -5,6 +5,7 @@ import type { RunnerView } from '../../types'
 import { RunnerEditor } from './RunnerEditor'
 
 const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, has_key: false }
+const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, has_key: false }
 
 test('key field is write-only', async () => {
   const put = vi.spyOn(api, 'putRunnerKey').mockResolvedValue(undefined)
@@ -97,4 +98,87 @@ test('rows can be added and removed', async () => {
   expect(screen.getByLabelText('Runner 2 name')).toHaveValue('')
   await userEvent.click(screen.getByRole('button', { name: 'Remove runner 1' }))
   expect(screen.queryByDisplayValue('local')).not.toBeInTheDocument()
+})
+
+test('a new row defaults to API with timeout 120', async () => {
+  render(<RunnerEditor runners={[]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  expect(screen.getByLabelText('Runner 1 kind')).toHaveValue('api')
+  expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(120)
+  expect(screen.getByLabelText('Runner 1 endpoint')).toBeInTheDocument()
+})
+
+test('the kind select offers API and agy', () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  const options = screen.getAllByRole('option').map((option) => option.textContent)
+  expect(options).toEqual(['API', 'agy'])
+})
+
+test('choosing agy hides the endpoint, JSON mode and key controls and sets timeout 600 and parallel 2', async () => {
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.queryByLabelText('Runner 1 endpoint')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Runner 1 JSON mode')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(/api key for local/i)).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(600)
+  expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(2)
+})
+
+test('choosing agy keeps a timeout and parallel the person already changed', async () => {
+  render(<RunnerEditor runners={[{ ...local, timeout_s: 90, max_concurrency: 3 }]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(90)
+  expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(3)
+})
+
+test('choosing API again brings the controls back and returns the agy timeout to 120', async () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'api')
+  expect(screen.getByLabelText('Runner 1 endpoint')).toHaveValue('http://x/v1')
+  expect(screen.getByLabelText('Runner 1 JSON mode')).toBeInTheDocument()
+  expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(120)
+})
+
+test('the model field of an agy row says to copy the id from agy models', async () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  expect(screen.getByLabelText('Runner 1 model')).not.toHaveAccessibleDescription(/agy models/)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.getByLabelText('Runner 1 model')).toHaveAccessibleDescription('Copy the model id from the output of agy models.')
+})
+
+test('saving an agy row sends type agy, base_url null and the typed model', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([agy])
+  render(<RunnerEditor runners={[]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  await userEvent.type(screen.getByLabelText('Runner 1 name'), 'gemini')
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'gemini-3.8-flash-medium')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put).toHaveBeenCalledWith([
+    { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600 },
+  ])
+  expect(await screen.findByText('Saved')).toBeInTheDocument()
+})
+
+test('a saved agy runner renders as agy without an endpoint or key and saves unchanged', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([agy])
+  render(<RunnerEditor runners={[agy]} onSaved={() => {}} />)
+  expect(screen.getByLabelText('Runner 1 kind')).toHaveValue('agy')
+  expect(screen.queryByLabelText('Runner 1 endpoint')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(/api key for/i)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  const { has_key: _hasKey, ...config } = agy
+  expect(put).toHaveBeenCalledWith([config])
+})
+
+test('a saved API runner renders and saves unchanged', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([local])
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  expect(screen.getByLabelText('Runner 1 kind')).toHaveValue('api')
+  expect(screen.getByLabelText('Runner 1 endpoint')).toHaveValue('http://x/v1')
+  expect(screen.getByLabelText('Runner 1 JSON mode')).toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  const { has_key: _hasKey, ...config } = local
+  expect(put).toHaveBeenCalledWith([config])
 })

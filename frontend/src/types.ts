@@ -231,8 +231,8 @@ export interface PatchBuilt {
 
 export interface RunnerConfig {
   name: string
-  type: 'api'
-  base_url: string
+  type: 'api' | 'agy'
+  base_url: string | null // null for an agy runner
   model: string
   json_mode: boolean
   max_concurrency: number
