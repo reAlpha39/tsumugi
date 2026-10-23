@@ -587,7 +587,7 @@ Inside a project, a left navigation rail holds: Run, Needs you (with its count),
 1. **Projects**
    - A list showing progress, the Needs you count and the last run.
    - A **new-project flow** in three numbered steps:
-     1. point at the game: game folder and optional extracted scripts folder, with VNDB search by title or `v<id>` (M3);
+     1. point at the game: game folder and optional extracted scripts folder, with VNDB search by title or `v<id>` (M2b);
      2. import and prepare;
      3. run the pipeline.
    - It shows engine detection, an encryption warning and import progress.
@@ -635,7 +635,7 @@ Inside a project, a left navigation rail holds: Run, Needs you (with its count),
    - Pipeline stages with the runner for each (`prepare`, `draft`, `review`, `fluency`, `autofix`, `escalate`).
    - Runners: name, kind (API or `agy`), endpoint or path, model, parallel, key stored in keyring.
    - Text box size, host and access.
-   - Glossary & Characters editing (M2) and Prompt Studio (M3, 5.5) live under Settings.
+   - Glossary & Characters editing (M2a) and Prompt Studio (M3d, 5.5) live under Settings.
 
 The session endpoint reports whether the client is the host. LAN clients see host-only buttons (8) disabled, with a "host only" tooltip.
 
@@ -711,14 +711,27 @@ LAN clients can do everything else: import, translate, review, QC, glossary, pro
 
 The results update the parser defaults and tag table in 4.2.
 
-**Later milestones:**
+**Later milestones.** Re-cut on 2026-10-23 from M1 to M4 into the smaller parts below. Their order, dependencies, done-when results and status live in `docs/superpowers/plans/2026-10-23-master-plan.md`.
 
 | Milestone | Scope |
 | :--- | :--- |
 | M1, vertical slice | Create a project (no VNDB), import, and Run pipeline with the draft stage only plus QC and auto-acceptance. The Run screen has the live activity log (Decisions and Verbose, from `JobEvent`), Pause, Resume and Stop. Also the Needs you view and All lines grid, then export, build, install and launch. |
-| M2 | All QC rules and auto-fix inside the pipeline, glossary, characters, the `prepare` job and Setup screen, translation memory, the History timeline and diff, spot-check. |
-| M3 | VNDB import, Prompt Studio and playground, review, fluency and escalate stages (fluency with the cultural guard) with flags in the UI. |
-| M4 | AgyRunner, with escalation searching the scripts. |
+| PK, protected Kirikiri Z | Dump by playing, `.scn` import and export, override install, for games whose archives and scenarios v1 cannot read. Specified in `2026-10-22-protected-kirikiri-z-design.md`. |
+| M2a | Glossary and characters: the tables, their editors under Settings, `{{characters}}` and `{{glossary}}` in the prompt, `name_en` as the exported speaker. |
+| M2b | VNDB import: search by title or `v<id>`, import characters, keep user edits across re-syncs. |
+| M2c | The History timeline and diff per line. |
+| M2d | Spot-check. |
+| M2e | The `prepare` job and the Setup screen. |
+| M2f | The remaining QC rules (`RESIDUAL_JAPANESE`, `JP_PUNCTUATION`, `BOX_OVERFLOW`, `GLOSSARY_CONSISTENCY`) and `qc_ignored`. |
+| M2g | Auto-fix inside the pipeline. |
+| M2h | Translation memory. |
+| M3a | The review stage, with flags in the UI. |
+| M3b | The fluency stage with the cultural guard. |
+| M3c | The escalate stage. |
+| M3d | Prompt Studio and playground. |
+| M4a | The `agy` runner for the draft stage. Specified in `2026-10-23-agy-runner-design.md`. |
+| M4b | The `agy` runner for the other stages, with escalation searching the scripts. |
+| H1 | Hardening of the `agy` runner found by its field check. |
 
 ---
 
@@ -847,5 +860,5 @@ The results update the parser defaults and tag table in 4.2.
   - "Send back" from Spot-check returns a line to `drafted` with a flag.
 - Escalation context: 150 lines before and 50 after.
 - The fluency cultural guard: a code check on placeholders, glossary terms and a fixed honorific list, which turns a violating rewrite into a flag rather than discarding it.
-- Milestone order.
+- Milestone order, re-cut on 2026-10-23 into smaller parts (section 10 and the master plan). VNDB import moved from M3 to M2b.
 - The why and target user in section 1, which are assumptions.
