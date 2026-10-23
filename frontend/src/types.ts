@@ -275,6 +275,7 @@ export interface CharacterOut extends CharacterBody {
   name_en: string // the two parts joined, family first; empty when both are empty
   vndb_char_id: string | null
   user_edited_fields: string[]
+  auto_named: boolean // a draft run named it; the server clears it when the owner edits a name, and never reads it from a body
   lines: number
 }
 

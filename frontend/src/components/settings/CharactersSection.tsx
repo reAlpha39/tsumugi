@@ -150,6 +150,7 @@ export function CharactersSection({ slug, vndbId }: { slug: string; vndbId: stri
               <tr className="align-top">
                 <td className="py-2 pr-2">
                   <input aria-label={`Character ${n} Japanese name`} className={input} value={row.name_jp} onChange={(e) => edit(row.key, { name_jp: e.target.value })} />
+                  {row.saved?.auto_named && <p className="mt-1 text-meta text-muted">Named automatically</p>}
                 </td>
                 <td className="py-2 pr-2">
                   <input aria-label={`Character ${n} family name`} className={input} value={row.family_en} onChange={(e) => edit(row.key, { family_en: e.target.value })} />

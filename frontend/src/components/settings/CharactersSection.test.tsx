@@ -17,6 +17,7 @@ const suginami: CharacterOut = {
   personality_prompt: 'Teasing',
   vndb_char_id: null,
   user_edited_fields: [],
+  auto_named: false,
   lines: 12,
 }
 const nemu: CharacterOut = { ...suginami, id: 2, name_jp: 'ねむ', name_en: '', family_en: '', given_en: '', speaker_en: '', aliases: [], gender: '', notes: '', personality_prompt: '', lines: 3 }
@@ -50,6 +51,34 @@ test('rows show their fields and line counts, and No English name yet only where
   expect(rowOf(2).getByText('3')).toBeInTheDocument()
   expect(screen.getAllByText('No English name yet')).toHaveLength(1)
   expect(rowOf(2).getByText('No English name yet')).toBeInTheDocument()
+})
+
+test('Named automatically shows under the Japanese name of a character a draft named, and only there', async () => {
+  renderSection([{ ...suginami, auto_named: true }, nemu])
+  await screen.findByLabelText('Character 1 Japanese name')
+  expect(rowOf(1).getByText('Named automatically')).toBeInTheDocument()
+  expect(screen.getByLabelText('Character 1 Japanese name').closest('td')).toContainElement(rowOf(1).getByText('Named automatically'))
+  expect(screen.getAllByText('Named automatically')).toHaveLength(1)
+  expect(rowOf(2).queryByText('Named automatically')).not.toBeInTheDocument()
+})
+
+test('the Named automatically note follows the saved character, not the typed name, and a new row has none', async () => {
+  renderSection([{ ...suginami, auto_named: true }])
+  await userEvent.type(await screen.findByLabelText('Character 1 Japanese name'), 'X')
+  expect(rowOf(1).getByText('Named automatically')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Add character' }))
+  expect(rowOf(2).queryByText('Named automatically')).not.toBeInTheDocument()
+})
+
+test('a save whose answer has auto_named false takes the Named automatically note away', async () => {
+  vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...suginami, given_en: 'Sou', auto_named: false })
+  renderSection([{ ...suginami, auto_named: true }])
+  await userEvent.clear(await screen.findByLabelText('Character 1 given name'))
+  await userEvent.type(screen.getByLabelText('Character 1 given name'), 'Sou')
+  expect(rowOf(1).getByText('Named automatically')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save character 1' }))
+  await rowOf(1).findByRole('status')
+  expect(screen.queryByText('Named automatically')).not.toBeInTheDocument()
 })
 
 test('a sentence under the table says what the name parts and the speaker name are for', async () => {

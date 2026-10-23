@@ -17,6 +17,7 @@ const suginami: CharacterOut = {
   personality_prompt: '',
   vndb_char_id: null,
   user_edited_fields: [],
+  auto_named: false,
   lines: 12,
 }
 const speakers: SpeakerOut[] = [
