@@ -1,0 +1,86 @@
+"""The `{{characters}}` and `{{glossary}}` blocks of the draft prompt (spec 2.5). Each reads its table once."""
+
+import re
+from collections import Counter
+
+from sqlalchemy.orm import Session
+
+from app.characters import character_keys
+from app.db.models import Character, GlossaryEntry
+from app.translation.chunker import ChunkContext, ContextLine
+
+MAX_CHARACTERS = 25
+NOTES_CUT = 300
+MIN_MENTION_KEY = 2  # a one-character key (凛) is too common in running text to count as a mention
+EMPTY = "(none)"
+
+_HINTS = re.compile(r"\[\[T\d+\]\]|《[^》]*》")  # a placeholder or a ruby reading
+_STOPS = (".", "。", "!", "?")
+
+
+def plain_source(view: str) -> str:
+    """The masked view without its placeholders and ruby hints, so `杉《すぎ》並` reads `杉並`."""
+    return _HINTS.sub("", view)
+
+
+def _chunk_text(context: ChunkContext) -> str:
+    return "\n".join(plain_source(line.source) for line in context.lines)  # a newline: no match across two lines
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())  # one line per character, whatever the notes held
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith(_STOPS) else text + "."
+
+
+def _speakers(lines: list[ContextLine]) -> list[int]:
+    """Resolved character ids, the one with most lines first (ties in order of appearance)."""
+    counts = Counter(line.character_id for line in lines if line.character_id is not None)
+    return [character_id for character_id, _ in counts.most_common()]
+
+
+def _mentioned(character: Character, text: str) -> bool:
+    return any(len(key) >= MIN_MENTION_KEY and key in text for key in character_keys(character))
+
+
+def _character_line(character: Character) -> str:
+    if character.name_en:
+        line = f"- {character.name_jp} → {character.name_en}"
+    else:
+        line = f"- {character.name_jp} (no English name yet)"
+    if character.gender:
+        line += f" ({character.gender})"
+    notes = _flat(character.notes)[:NOTES_CUT]
+    style = _flat(character.personality_prompt)
+    pieces = []
+    if notes:
+        pieces.append(_sentence(notes))
+    if style:
+        pieces.append(f"Speaks like: {_sentence(style)}")
+    return f"{line}: {' '.join(pieces)}" if pieces else line
+
+
+def characters_block(db: Session, context: ChunkContext) -> str:
+    characters = {c.id: c for c in db.query(Character).order_by(Character.id)}
+    text = _chunk_text(context)
+    ids = [
+        *_speakers(context.lines),
+        *_speakers(context.history),
+        *(c.id for c in characters.values() if _mentioned(c, text)),
+    ]
+    chosen = [i for i in dict.fromkeys(ids) if i in characters][:MAX_CHARACTERS]  # dedupe, keeping the order
+    return "\n".join(_character_line(characters[i]) for i in chosen) or EMPTY
+
+
+def _glossary_line(entry: GlossaryEntry) -> str:
+    notes = _flat(entry.notes)
+    return f"{entry.source_term} → {entry.target_term}" + (f" ({notes})" if notes else "")
+
+
+def glossary_block(db: Session, context: ChunkContext) -> str:
+    text = _chunk_text(context)
+    entries = [e for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id) if e.source_term and e.source_term in text]
+    entries.sort(key=lambda e: text.find(e.source_term))  # stable: a tie stays in id order
+    return "\n".join(_glossary_line(e) for e in entries) or EMPTY

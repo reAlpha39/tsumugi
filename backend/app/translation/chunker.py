@@ -23,6 +23,7 @@ class ContextLine:
     speaker: str | None
     source: str  # masked view
     translation: str | None  # masked view
+    character_id: int | None = None  # Line.character_id: who the speaker resolved to
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ def make_chunks(lines: list[Line], size: int = CHUNK_SIZE) -> list[list[Line]]:
 def _context_line(line: Line, config: ParserConfig) -> ContextLine:
     masked = mask(line.source_raw, config)
     translation = None if line.translation is None else mask_translation(line.translation, masked)
-    return ContextLine(line.id, line.speaker_raw, masked.view, translation)
+    return ContextLine(line.id, line.speaker_raw, masked.view, translation, line.character_id)
 
 
 def build_context(db: Session, chunk: list[Line], config: ParserConfig) -> ChunkContext:

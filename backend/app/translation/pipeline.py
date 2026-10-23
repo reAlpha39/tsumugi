@@ -37,6 +37,7 @@ from app.translation.chunker import (
     select_lines,
 )
 from app.translation.events import prune_old_runs, record
+from app.translation.names import characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import MAX_ATTEMPTS, ApiRunner, ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 
@@ -54,8 +55,8 @@ def _request(db: Session, project: Project, chunk: list[Line], context: ChunkCon
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
         "style_guide": project.style_guide,
-        "characters": "",  # M2
-        "glossary": "",  # M2
+        "characters": characters_block(db, context),
+        "glossary": glossary_block(db, context),
         "history": format_context(context.history, with_translation=True),
         "preview": format_context(context.preview, with_translation=False),
         "lines": lines_json(context.lines),

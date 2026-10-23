@@ -4,7 +4,8 @@ import time
 import pytest
 
 from app.core.config import RunnerConfig, Settings
-from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision, ScriptFile
+from app.characters import resolve_speakers
+from app.db.models import AiResponse, Character, GlossaryEntry, Job, JobEvent, Line, Project, Revision, ScriptFile
 from app.translation.agy_runner import AgyRunner
 from app.translation.events import prune_old_runs, record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
@@ -107,6 +108,23 @@ def test_prompt_contains_masked_lines_and_style_guide(ctx_with_lines, make_job_c
     run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), runner)
     assert '"text": "夜の聖《せい》杯戦争が始まる。もう戻れない。"' in runner.requests[0].user
     assert "Keep honorifics (-san, -kun)." in runner.requests[0].user
+
+
+def test_a_draft_request_carries_the_characters_and_glossary(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines  # the sample speakers are セイバー and リン; 聖杯 sits inside a ruby hint
+    bare = FakeRunner()
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), bare)
+    assert bare.requests[0].user.count("(none)") == 2
+
+    with ctx.Session() as db:
+        db.add(Character(name_jp="凛", aliases=["リン"], name_en="Rin"))
+        db.add(GlossaryEntry(source_term="聖杯", target_term="Holy Grail"))
+        resolve_speakers(db)
+        db.commit()
+    runner = FakeRunner()
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={"include_drafted": True}), runner)
+    user = runner.requests[0].user
+    assert "- 凛 → Rin" in user and "聖杯 → Holy Grail" in user and "(none)" not in user
 
 
 def test_pipeline_auto_accepts_clean_lines_only(ctx_with_lines, make_job_ctx):
