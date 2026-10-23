@@ -52,8 +52,9 @@ Let the translator know who the characters are and what the recurring terms mean
 `Character` and `GlossaryEntry` are as in the v1 spec section 3, with these rules:
 
 - `Character.name_jp` is required, trimmed and unique. `aliases` is a list of trimmed, non-empty, distinct strings. A character's **keys** are `name_jp` and its aliases. A key belongs to one character: saving a character with a key that another character holds fails with 409 and names that character.
-- `name_en`, `gender`, `notes` and `personality_prompt` may be empty. `name_en` may not contain `[`, `]`, `【`, `】` or a line break (422), because it is written into scripts (`【` and `】` frame the speaker on a line, and one inside a name would end it early). `vndb_char_id` is set only by the import and is unique when set.
-- `user_edited_fields` lists the fields the owner changed through the editor (`name_jp`, `name_en`, `aliases`, `gender`, `notes`, `personality_prompt`). The editor adds to it on every save and never removes from it. The import never writes it.
+- `name_en`, `speaker_en`, `gender`, `notes` and `personality_prompt` may be empty. `name_en` and `speaker_en` may not contain `[`, `]`, `【`, `】` or a line break (422), because both are written into scripts (`【` and `】` frame the speaker on a line, and one inside a name would end it early). `vndb_char_id` is set only by the import and is unique when set.
+- `speaker_en` is the short name the game's name box shows (2.6). `name_en` is the character's name in the prompt, so it can be the full name; D.C.5's speaker tags are given names, so its `speaker_en` is the English given name (`Souma` where `name_en` is `Kujou Souma`). The column is added to a project database made before it existed, with an empty value in every existing row.
+- `user_edited_fields` lists the fields the owner changed through the editor (`name_jp`, `name_en`, `speaker_en`, `aliases`, `gender`, `notes`, `personality_prompt`). The editor adds to it on every save and never removes from it. The import never writes it.
 - `GlossaryEntry.source_term` is required, trimmed and unique. `target_term` is required. `category` is `location`, `item`, `concept` or `other`.
 - `Line.character_id` stays a plain integer column with no foreign key: SQLite cannot add one to an existing table, and projects already exist. The application keeps it consistent (2.2).
 - The tables are created by `open_db` (`create_all`) the next time a project opens. No migration step, no change to existing rows.
@@ -71,7 +72,7 @@ Two sections on the project's Settings screen, in the style of the runner editor
 
 - **Characters.**
   - **VNDB** row at the top: a search box ("Title or v<id>") with a Search button, and the results as a plain list (title, original title, release date, each with "Use this"). Once a novel is linked the row shows its id as a link to `vndb.org/<id>` and an "Import characters" button (labelled "Update from VNDB" after the first import). After an import it shows one plain sentence with the counts (2.4), for example "Added 12, updated 3, linked 1, skipped 1, 2 names left out as ambiguous, 40 lines now have a character."
-  - The table. Columns: Japanese name, English name, Gender, Aliases (comma-separated) and the number of lines resolved to it. Notes and Speaking style are labelled text areas on a second line of each row, not columns. A character with no English name shows the plain sentence "No English name yet" in its row.
+  - The table. Columns: Japanese name, English name, Speaker name, Gender, Aliases (comma-separated) and the number of lines resolved to it. Notes and Speaking style are labelled text areas on a second line of each row, not columns. A character with no English name shows the plain sentence "No English name yet" in its row. Under the table, one plain sentence: "Speaker name is the name shown in the game's name box. When it is empty, the English name is used."
   - Below the table, **Speakers without a character** lists each distinct `speaker_raw` that no character holds, with its line count, most lines first. Each row has "Add as character" (creates a character whose Japanese name and only key is that tag) and a choice of existing characters to "Add as alias of".
 - **Glossary.** Columns: Japanese, English, Category, Notes. Add, edit and delete like the runner rows.
 - One plain sentence under both: "Characters and terms apply to chunks sent from now on. Lines already drafted keep their text until you draft them again."
@@ -90,6 +91,7 @@ Reads only, through the public Kana API (`https://api.vndb.org/kana`), which nee
   | `vndb_char_id` | `id` |
   | `name_jp` | `original`, trimmed. A character with no `original`, or whose `original` another character already holds as a key, is skipped (see Result; D.C.5 lists 白河 灯莉 twice). |
   | `name_en` | `name`, as VNDB writes it, but without `[`, `]`, `【`, `】` and line breaks (the characters 2.1 refuses). |
+  | `speaker_en` | the given name: when `original` and `name` each split on spaces (U+3000 too) into exactly two parts, the last part of `name` (VNDB writes both family-first, so the last part is the given name: `Kujou Souma` and `玖星 創眞` give `Souma`). Otherwise empty (a single-part name is its own speaker name through the fall-back in 2.6). Without `[`, `]`, `【`, `】` and line breaks, like `name_en`. An update sets it only when it is not in `user_edited_fields`. |
   | `aliases` | VNDB `aliases` that contain a Japanese character; plus the parts of `original` split on spaces (family and given name) and `original` with its spaces removed. |
   | `gender` | the first (non-spoiler) value of `gender`, else of `sex`: `m` male, `f` female, `o` non-binary, `a` ambiguous, `b` both, `n` none; empty when null. The second value is never read. |
   | `notes` | `description` cleaned (below). |
@@ -127,7 +129,7 @@ The text used to find names and terms is the chunk's source with its ruby hints 
 
 ### 2.6 Export
 
-- For a line whose `character_id` is set and whose character has a non-blank `name_en`, the exported speaker is that `name_en`. Every other line exports its original speaker, as today.
+- For a line whose `character_id` is set, the exported speaker is the character's `speaker_en` when it is non-blank, else its `name_en` when that is non-blank (stripped both times). Every other line exports its original speaker, as today.
 - `.ks`: through the speaker setting (v1 spec 4.2). `.scn`: the entry's `name`.
 - **Risk to check in the game.** Whether D.C.5 shows the English name correctly and nothing else keys off the original `name` (voice lookups, the backlog) is unknown. The field check on D.C.5 decides. If the game breaks, `.scn` export keeps the original speaker (one guard in the export) and this section is updated.
 
@@ -147,9 +149,9 @@ Following the v1 spec's testing section. No test reaches the network: VNDB is se
 
 - Resolve pass: exact match after trimming the tag, no match, a key with an inner space not matched by a tag without it, a key held by two characters refused, an alias change re-resolves, a delete clears.
 - Prompt: characters chosen by speaker, history and mention (with ruby hints in the source), the 25 cap and its order, notes, speaking style and glossary notes cut at 300, names, gender and terms kept on one line, a chunk's own lines resolved as of the chunk, glossary matching and order, `(none)` when empty.
-- Export: `.ks` (tag form and the `【】` form) and `.scn` speaker replaced, blank `name_en` keeps the original, `[`, `]`, `【`, `】` and line breaks refused.
+- Export: `.ks` (tag form and the `【】` form) and `.scn` speaker replaced; `speaker_en` wins over `name_en`, a blank `speaker_en` falls back to `name_en`, both blank keeps the original; `[`, `]`, `【`, `】` and line breaks refused in both fields.
 - VNDB, with a fixture that is a trimmed copy of D.C.5's real response (`v36687`): search by title and by id; paging with `more`; every role imported; a duplicate `original` skipped; the field mapping; a description with spoiler, url and other codes cleaned; spoiler `sex` and `gender` values never stored; an ambiguous family name given to nobody; a hand-made character linked and not duplicated; an update that keeps `user_edited_fields` and never removes an alias or a character; a 429, a 5xx, a timeout and an invalid body each leaving the database unchanged.
-- API validation and status codes; `open_db` on a database made before this part creates the tables and keeps its data.
+- API validation and status codes; `open_db` on a database made before this part creates the tables and keeps its data, and on one whose `character` table has no `speaker_en` adds the column and keeps its rows.
 - UI: both editors, the VNDB row (search, use, import, the result sentence), and the Speakers without a character list with its two actions.
 
 ---
@@ -168,7 +170,7 @@ Following the v1 spec's testing section. No test reaches the network: VNDB is se
 
 ## 4. Decision Log
 
-**Owner's decisions (2026-10-23):** character names will come from VNDB; the work is cut into smaller parts and this one goes first; the VNDB import is merged into this part so characters can be added automatically and manually together.
+**Owner's decisions (2026-10-23):** character names will come from VNDB; the work is cut into smaller parts and this one goes first; the VNDB import is merged into this part so characters can be added automatically and manually together. After the D.C.5 field check: names in the prompt are family-first as VNDB writes them, and the name box shows the given name, so a character gets a separate `speaker_en` field used for export.
 
 **Assistant's calls (check these):**
 
@@ -188,3 +190,4 @@ Following the v1 spec's testing section. No test reaches the network: VNDB is se
 - "Speakers without a character" is the manual way to create characters; the VNDB import is the automatic one.
 - VNDB: every role is imported, including `appears`; `name_en` is VNDB's romanized `name` as written, which is family-first (the style guide decides the order the draft uses, and the owner edits `name_en` to match); only Japanese-script aliases are imported; family and given names become aliases unless shared; spoiler text and spoiler `sex` and `gender` are dropped; an update never deletes or overwrites an owner edit; the limits (10 pages, 10 second timeout, 200 and 5,000 characters) are starting values.
 - `.scn` export falls back to the original speaker if the in-game check fails.
+- `speaker_en` (assistant's call after the owner's decision above): it falls back to `name_en`, so a game whose name box shows full names needs no extra work and the earlier behaviour holds; the VNDB prefill takes the last part of a two-part `name` only when `original` also has two parts, because a different count means the two names do not line up part for part (`Charles Maroth` against `シャルル・マロース`); the prompt keeps using `name_en` only, since the model handles a full name well and the speaker label is never translated.
