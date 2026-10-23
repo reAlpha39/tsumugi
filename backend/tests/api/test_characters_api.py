@@ -22,9 +22,10 @@ def test_create_trims_dedupes_and_records_edited_fields(client, project_slug):
     assert body["aliases"] == ["リン", "りん"]
     assert body["user_edited_fields"] == ["name_jp", "name_en", "aliases"]
     assert body.keys() == {
-        "id", "name_jp", "name_en", "aliases", "gender", "notes", "personality_prompt",
+        "id", "name_jp", "name_en", "speaker_en", "aliases", "gender", "notes", "personality_prompt",
         "vndb_char_id", "user_edited_fields", "lines",
     }
+    assert body["speaker_en"] == ""
     assert body["vndb_char_id"] is None and body["gender"] == "" and body["lines"] == 1  # the fixture has one リン line
 
 
@@ -89,6 +90,42 @@ def test_name_en_refuses_brackets_and_line_breaks(client, project_slug, bad):
 @pytest.mark.parametrize("ok", ["D'Arc", '"Rin"'])
 def test_name_en_accepts_quotes(client, project_slug, ok):
     assert client.post(_url(project_slug), json={"name_jp": "凛", "name_en": ok}).json()["name_en"] == ok
+
+
+def test_speaker_en_is_saved_trimmed_and_recorded(client, project_slug):
+    r = client.post(_url(project_slug), json={"name_jp": "凛", "name_en": "Rin Tohsaka", "speaker_en": " Rin "})
+
+    assert r.status_code == 201
+    rin = r.json()
+    assert rin["speaker_en"] == "Rin"
+    assert rin["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"speaker_en": "Rin"}).json()
+    assert out["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]  # unchanged, so nothing added
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"speaker_en": " Rinny "}).json()
+    assert out["speaker_en"] == "Rinny" and out["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]
+    assert client.get(_url(project_slug)).json()[0]["speaker_en"] == "Rinny"
+
+
+def test_a_patch_of_speaker_en_alone_records_it(client, project_slug):
+    rin = _rin(client, project_slug, name_en="Rin Tohsaka")
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"speaker_en": "Rin"}).json()
+
+    assert out["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]
+
+
+@pytest.mark.parametrize("bad", ["[", "]", "【", "】", "\n", "\r"])
+def test_speaker_en_refuses_brackets_and_line_breaks(client, project_slug, bad):
+    assert client.post(_url(project_slug), json={"name_jp": "凛", "speaker_en": f"Ri{bad}n"}).status_code == 422
+    rin = _rin(client, project_slug)
+    r = client.patch(_url(project_slug, f"/{rin['id']}"), json={"speaker_en": f"Ri{bad}n"})
+    assert r.status_code == 422
+    assert client.get(_url(project_slug)).json()[0]["speaker_en"] == ""
+
+
+def test_speaker_en_accepts_an_apostrophe(client, project_slug):
+    assert client.post(_url(project_slug), json={"name_jp": "凛", "speaker_en": "D'Arc"}).json()["speaker_en"] == "D'Arc"
 
 
 @pytest.mark.parametrize("body", [{"name_jp": ""}, {"name_jp": "  　"}, {}, {"name_jp": None}])

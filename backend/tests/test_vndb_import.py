@@ -126,6 +126,10 @@ def test_the_real_d_c_5_response_imports(db):
     ichito = _by_name(db, "常坂 一登")
     assert "Icchan" not in ichito.aliases and "いっちゃん" in ichito.aliases
     assert ichito.name_en == "Tokisaka Ichito" and ichito.gender == "male"
+    assert (_by_name(db, "玖星 創眞").name_en, _by_name(db, "玖星 創眞").speaker_en) == ("Kujou Souma", "Souma")
+    assert _by_name(db, "白河 灯莉").speaker_en == "Akari"
+    assert sum(1 for c in db.query(Character) if c.speaker_en) == 14
+    assert [_by_name(db, jp).speaker_en for jp in ("杉並", "アイシア", "シャルル・マロース")] == ["", "", ""]
 
 
 def test_a_hand_made_character_is_linked_and_keeps_its_edits(db):
@@ -199,3 +203,49 @@ def test_name_en_loses_the_japanese_brackets_too(db):
     import_characters(db, [_vc("c1", "遠坂 リン", name="Rin】Q【")])
 
     assert db.query(Character).one().name_en == "RinQ"
+
+
+def test_the_speaker_name_is_the_given_name(db):
+    import_characters(db, [_vc("c1", "玖星 創眞", name="Kujou Souma"), _vc("c2", "白河　灯莉", name="Shirakawa Akari")])
+
+    souma, akari = _by_name(db, "玖星 創眞"), _by_name(db, "白河　灯莉")
+    assert (souma.name_en, souma.speaker_en) == ("Kujou Souma", "Souma")
+    assert (akari.name_en, akari.speaker_en) == ("Shirakawa Akari", "Akari")  # U+3000 between the original's parts
+
+
+def test_names_that_do_not_line_up_leave_the_speaker_name_empty(db):
+    import_characters(
+        db,
+        [
+            _vc("c1", "杉並", name="Suginami"),
+            _vc("c2", "シャルル・マロース", name="Charles Maroth"),
+            _vc("c3", "遠坂 リン", name="Rin [Tohsaka]\r\n"),
+            _vc("c4", "三 四 五", name="Three Four Five"),
+            _vc("c5", "鈴木 太郎", name="Taro【Suzuki】"),
+            _vc("c6", "佐藤 花子", name="[Hanako]"),
+        ],
+    )
+
+    speakers = {c.name_jp: c.speaker_en for c in db.query(Character)}
+    assert speakers["杉並"] == "" and speakers["シャルル・マロース"] == ""
+    assert speakers["三 四 五"] == "" and speakers["鈴木 太郎"] == ""  # three name parts, or two on one side only
+    assert speakers["遠坂 リン"] == "Tohsaka"  # the brackets and the line break are gone
+    assert speakers["佐藤 花子"] == ""
+    assert all(not any(c in s for c in "[]【】\r\n") for s in speakers.values())
+
+
+def test_an_update_keeps_an_edited_speaker_name(db):
+    import_characters(
+        db, [_vc("c1", "玖星 創眞", name="Kujou Souma"), _vc("c2", "白河 灯莉", name="Shirakawa Akari")]
+    )
+    souma, akari = _by_name(db, "玖星 創眞"), _by_name(db, "白河 灯莉")
+    souma.speaker_en, souma.user_edited_fields = "Sou", ["speaker_en"]
+    akari.speaker_en = ""  # a character made before the field existed
+    db.flush()
+
+    counts = import_characters(
+        db, [_vc("c1", "玖星 創眞", name="Kujou Souma"), _vc("c2", "白河 灯莉", name="Shirakawa Akari")]
+    )
+
+    assert (_by_name(db, "玖星 創眞").speaker_en, _by_name(db, "白河 灯莉").speaker_en) == ("Sou", "Akari")
+    assert (counts.added, counts.updated) == (0, 1)  # only Akari changed

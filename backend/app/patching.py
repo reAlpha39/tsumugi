@@ -28,8 +28,12 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
     """Spec 4.2 step 1: the lines that export their translation; every other line exports as extracted.
     Translations are raw script text already (unmask escapes `[`), so only attribute choices change:
     their values are literal, so `[[` goes back to `[`. A line whose character has an English name exports it as
-    the speaker; every other speaker stays as extracted."""
-    names = {id_: name.strip() for id_, name in db.execute(select(Character.id, Character.name_en))}
+    the speaker, or its speaker name when it has one (the game's name box shows the given name); every other
+    speaker stays as extracted."""
+    names = {
+        id_: speaker_en.strip() or name_en.strip()
+        for id_, speaker_en, name_en in db.execute(select(Character.id, Character.speaker_en, Character.name_en))
+    }
     rows = db.execute(
         select(Line, ScriptFile.relative_path)
         .join(ScriptFile, Line.file_id == ScriptFile.id)

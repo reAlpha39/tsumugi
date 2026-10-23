@@ -45,6 +45,38 @@ def test_an_older_database_gains_the_tables_and_keeps_its_data(tmp_path):
         assert db.get(Project, "old").title == "Old"
 
 
+def test_an_older_character_table_gains_speaker_en_and_keeps_its_rows(tmp_path):
+    path = tmp_path / "old.db"
+    other_tables = [t for t in Base.metadata.sorted_tables if t.name != "character"]
+    raw = sqlite3.connect(path)
+    raw.execute(  # the table as M2a made it, before speaker_en
+        "CREATE TABLE character (id INTEGER NOT NULL PRIMARY KEY, name_jp VARCHAR NOT NULL UNIQUE, "
+        "name_en VARCHAR NOT NULL, aliases TEXT NOT NULL, gender VARCHAR NOT NULL, notes TEXT NOT NULL, "
+        "personality_prompt TEXT NOT NULL, vndb_char_id VARCHAR UNIQUE, user_edited_fields TEXT NOT NULL)"
+    )
+    raw.execute(
+        "INSERT INTO character VALUES (1, '玖星 創眞', 'Kujou Souma', '[\"創眞\"]', 'male', 'A boy.', 'Shy.', 'c9', "
+        "'[\"name_en\"]')"
+    )
+    raw.commit()
+    raw.close()
+    engine = create_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine, tables=other_tables)
+    engine.dispose()
+
+    maker = open_db(path)
+
+    columns = {row[1] for row in sqlite3.connect(path).execute("PRAGMA table_info(character)")}
+    assert "speaker_en" in columns
+    with maker() as db:
+        souma = db.query(Character).one()
+        assert souma.speaker_en == ""
+        assert (souma.name_jp, souma.name_en, souma.aliases, souma.gender, souma.notes) == (
+            "玖星 創眞", "Kujou Souma", ["創眞"], "male", "A boy."
+        )
+        assert (souma.personality_prompt, souma.vndb_char_id, souma.user_edited_fields) == ("Shy.", "c9", ["name_en"])
+
+
 def test_resolve_matches_name_and_alias_exactly(db, imported_lines):
     by_speaker = {line.speaker_raw: line for line in imported_lines}  # リン, セイバー and None (one of several)
     no_speaker = next(line for line in imported_lines if line.speaker_raw is None)

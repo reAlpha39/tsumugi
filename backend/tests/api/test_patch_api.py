@@ -50,6 +50,29 @@ def test_exported_ks_speaker_is_the_english_name(db, imported_lines, project, pr
     assert '[name text="Rin"]' in script and "リン" not in script
 
 
+def test_exported_speaker_prefers_speaker_en_then_name_en(db, imported_lines, project, project_ctx, tmp_path):
+    line = _translate_rin_line(db, "Kujou Souma")
+    rin = db.query(Character).one()
+
+    rin.speaker_en = "Souma"
+    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    assert (message.ordinal, message.speaker) == (line.ordinal, "Souma")
+    script = _export_first_ks(db, project, project_ctx, tmp_path / "given")
+    assert '[name text="Souma"]' in script and "Kujou" not in script and "リン" not in script
+
+    rin.speaker_en = "  "  # blank: the full English name is the speaker
+    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    assert message.speaker == "Kujou Souma"
+
+    rin.name_en = " "  # both blank: the original speaker stays
+    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    assert message.speaker is None
+
+    rin.speaker_en = " Souma "  # a speaker name alone is enough, and it is trimmed
+    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    assert message.speaker == "Souma"
+
+
 def test_a_blank_english_name_and_a_line_without_a_character_keep_the_original(db, imported_lines, project):
     _translate_rin_line(db, "  ")  # the character holds the speaker but has no English name yet
     saber = next(line for line in imported_lines if line.speaker_raw == "セイバー")  # no character holds this one

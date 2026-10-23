@@ -45,11 +45,25 @@ def _name_keys(original: str) -> list[str]:
     return list(dict.fromkeys([*words, "".join(words)]))
 
 
+def _speaker_en(name: str, original: str | None) -> str:
+    """The given name for the game's name box: the last word of `name`, when both names have exactly two parts
+    (Kujou Souma / 玖星 創眞 gives Souma); "" otherwise, as VNDB's order and spelling cannot be trusted then."""
+    parts = name.split()
+    if len(parts) != 2 or len((original or "").split()) != 2:
+        return ""
+    return parts[1].translate(_NO_FORBIDDEN).strip()
+
+
 def _set_fields(character: Character, vndb: VndbCharacter) -> bool:
     """Writes the VNDB fields the owner has not edited; True when one of them changed."""
     edited = character.user_edited_fields or []
     name_en = vndb.name.translate(_NO_FORBIDDEN).strip()
-    wanted = {"name_en": name_en, "gender": vndb.gender, "notes": vndb.description}
+    wanted = {
+        "name_en": name_en,
+        "speaker_en": _speaker_en(vndb.name, vndb.original),
+        "gender": vndb.gender,
+        "notes": vndb.description,
+    }
     changed = False
     for field, value in wanted.items():
         if field not in edited and getattr(character, field) != value:

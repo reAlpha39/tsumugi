@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Character, Line
 
-EDITABLE_FIELDS = ("name_jp", "name_en", "aliases", "gender", "notes", "personality_prompt")
-FORBIDDEN_IN_NAME = "[]【】\r\n"  # name_en is written into scripts: a tag form and the 【】 speaker form
+EDITABLE_FIELDS = ("name_jp", "name_en", "speaker_en", "aliases", "gender", "notes", "personality_prompt")
+FORBIDDEN_IN_NAME = "[]【】\r\n"  # name_en and speaker_en are written into scripts: a tag form and the 【】 form
 
 
 class KeyConflict(Exception):

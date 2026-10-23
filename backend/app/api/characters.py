@@ -30,9 +30,9 @@ Trimmed = Annotated[str, StringConstraints(strip_whitespace=True)]
 Required = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-def _name_en(value: str) -> str:
+def _english_name(value: str) -> str:
     if any(c in FORBIDDEN_IN_NAME for c in value):
-        raise ValueError("may not contain [, ], 【, 】 or a line break")  # name_en is written into scripts
+        raise ValueError("may not contain [, ], 【, 】 or a line break")  # both names are written into scripts
     return value
 
 
@@ -40,13 +40,15 @@ def _aliases(values: list[str]) -> list[str]:
     return list(dict.fromkeys(a for a in (v.strip() for v in values) if a))
 
 
-NameEn = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_name_en)]
+# One type for name_en and speaker_en: same trim, same forbidden characters.
+EnglishName = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_english_name)]
 Aliases = Annotated[list[str], AfterValidator(_aliases)]
 
 
 class CharacterBody(BaseModel):
     name_jp: Required
-    name_en: NameEn = ""
+    name_en: EnglishName = ""
+    speaker_en: EnglishName = ""
     aliases: Aliases = []
     gender: Trimmed = ""
     notes: Trimmed = ""
@@ -57,7 +59,8 @@ class CharacterPatch(BaseModel):
     """Any of the editable fields; the ones left out stay as they are."""
 
     name_jp: Required | None = None
-    name_en: NameEn | None = None
+    name_en: EnglishName | None = None
+    speaker_en: EnglishName | None = None
     aliases: Aliases | None = None
     gender: Trimmed | None = None
     notes: Trimmed | None = None
@@ -83,6 +86,7 @@ def _outs(db: Session, characters: list[Character]) -> list[dict]:
             "id": c.id,
             "name_jp": c.name_jp,
             "name_en": c.name_en,
+            "speaker_en": c.speaker_en,
             "aliases": list(c.aliases),
             "gender": c.gender,
             "notes": c.notes,
