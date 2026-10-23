@@ -52,7 +52,7 @@ Let the translator know who the characters are and what the recurring terms mean
 `Character` and `GlossaryEntry` are as in the v1 spec section 3, with these rules:
 
 - `Character.name_jp` is required, trimmed and unique. `aliases` is a list of trimmed, non-empty, distinct strings. A character's **keys** are `name_jp` and its aliases. A key belongs to one character: saving a character with a key that another character holds fails with 409 and names that character.
-- `name_en`, `gender`, `notes` and `personality_prompt` may be empty. `name_en` may not contain `[`, `]` or a line break (422), because it is written into scripts. `vndb_char_id` is set only by the import and is unique when set.
+- `name_en`, `gender`, `notes` and `personality_prompt` may be empty. `name_en` may not contain `[`, `]`, `【`, `】` or a line break (422), because it is written into scripts (`【` and `】` frame the speaker on a line, and one inside a name would end it early). `vndb_char_id` is set only by the import and is unique when set.
 - `user_edited_fields` lists the fields the owner changed through the editor (`name_jp`, `name_en`, `aliases`, `gender`, `notes`, `personality_prompt`). The editor adds to it on every save and never removes from it. The import never writes it.
 - `GlossaryEntry.source_term` is required, trimmed and unique. `target_term` is required. `category` is `location`, `item`, `concept` or `other`.
 - `Line.character_id` stays a plain integer column with no foreign key: SQLite cannot add one to an existing table, and projects already exist. The application keeps it consistent (2.2).
@@ -60,7 +60,8 @@ Let the translator know who the characters are and what the recurring terms mean
 
 ### 2.2 Resolving speakers
 
-- A line's `speaker_raw` is compared, exactly as stored, with the keys of every character. A match sets `Line.character_id`. No speaker, or no match, leaves it null.
+- A line's `speaker_raw`, after trimming the whitespace around it (space, tab and U+3000), is compared exactly with the keys of every character. The editor trims keys the same way, so a tag such as `【リン　】` can be held. `speaker_raw` itself stays as extracted. A match sets `Line.character_id`. No speaker, or no match, leaves it null.
+- The Speakers list (2.3) shows the trimmed tag, and lines whose tags trim to the same text count together.
 - A resolve pass sets `character_id` for all lines. It runs after an import or re-import of scripts, and inside the same transaction as any character create, update or delete and any VNDB import. A deleted character's lines go back to null.
 - Editing an alias therefore takes effect on every line at once, with no job to run.
 
@@ -69,10 +70,10 @@ Let the translator know who the characters are and what the recurring terms mean
 Two sections on the project's Settings screen, in the style of the runner editor: plain tables, no cards, no shadows, no all-caps, no emoji. Any session may edit them (they are not host-only, like runners).
 
 - **Characters.**
-  - **VNDB** row at the top: a search box ("Title or v<id>") with a Search button, and the results as a plain list (title, original title, release date, each with "Use this"). Once a novel is linked the row shows its id as a link to `vndb.org/<id>` and an "Import characters" button (labelled "Update from VNDB" after the first import). After an import it shows one plain sentence with the counts (2.4).
-  - The table. Columns: Japanese name, English name, Gender, Aliases (comma-separated), Notes, Speaking style, and the number of lines resolved to it. A character with no English name shows the plain sentence "No English name yet" in its row.
+  - **VNDB** row at the top: a search box ("Title or v<id>") with a Search button, and the results as a plain list (title, original title, release date, each with "Use this"). Once a novel is linked the row shows its id as a link to `vndb.org/<id>` and an "Import characters" button (labelled "Update from VNDB" after the first import). After an import it shows one plain sentence with the counts (2.4), for example "Added 12, updated 3, linked 1, skipped 1, 2 names left out as ambiguous, 40 lines now have a character."
+  - The table. Columns: Japanese name, English name, Gender, Aliases (comma-separated) and the number of lines resolved to it. Notes and Speaking style are labelled text areas on a second line of each row, not columns. A character with no English name shows the plain sentence "No English name yet" in its row.
   - Below the table, **Speakers without a character** lists each distinct `speaker_raw` that no character holds, with its line count, most lines first. Each row has "Add as character" (creates a character whose Japanese name and only key is that tag) and a choice of existing characters to "Add as alias of".
-- **Glossary.** Columns: Japanese term, English term, Category, Notes. Add, edit and delete like the runner rows.
+- **Glossary.** Columns: Japanese, English, Category, Notes. Add, edit and delete like the runner rows.
 - One plain sentence under both: "Characters and terms apply to chunks sent from now on. Lines already drafted keep their text until you draft them again."
 
 ### 2.4 VNDB import
@@ -87,18 +88,27 @@ Reads only, through the public Kana API (`https://api.vndb.org/kana`), which nee
   | Character field | From VNDB |
   | :--- | :--- |
   | `vndb_char_id` | `id` |
-  | `name_jp` | `original`, trimmed. A character with no `original`, or whose `original` an earlier imported character already has, is skipped (D.C.5 lists 白河 灯莉 twice). |
-  | `name_en` | `name`, as VNDB writes it. |
+  | `name_jp` | `original`, trimmed. A character with no `original`, or whose `original` another character already holds as a key, is skipped (see Result; D.C.5 lists 白河 灯莉 twice). |
+  | `name_en` | `name`, as VNDB writes it, but without `[`, `]`, `【`, `】` and line breaks (the characters 2.1 refuses). |
   | `aliases` | VNDB `aliases` that contain a Japanese character; plus the parts of `original` split on spaces (family and given name) and `original` with its spaces removed. |
   | `gender` | the first (non-spoiler) value of `gender`, else of `sex`: `m` male, `f` female, `o` non-binary, `a` ambiguous, `b` both, `n` none; empty when null. The second value is never read. |
   | `notes` | `description` cleaned (below). |
   | `personality_prompt` | not from VNDB; left alone. |
 
 - **Cleaning a description.** Remove `[spoiler]…[/spoiler]` blocks together with their content. Turn `[url=…]text[/url]` into `text`. Remove any other bracketed formatting code and keep its content. Collapse whitespace. Names are cut to 200 characters and descriptions to 5,000. Everything is stored and shown as plain text.
-- **Ambiguous keys.** A name part (family or given name) that two or more imported characters share is added to none of them, so lines are never attributed by guess. The count is over the characters actually imported, after duplicates are skipped. In D.C.5 that leaves 八坂 and 常坂 (each shared by two sisters or siblings) with no owner, while 白河 and 灯莉 resolve. A generated key that a character already holds (by hand or from an earlier import) is not added. Those speakers stay in "Speakers without a character" for the owner to place.
+- **Ambiguous keys.** The rule covers every key the import generates, not only name parts: the name parts (family and given name), the joined form, and the Japanese-script VNDB aliases. A generated key that two or more imported characters would each add goes to none of them, so lines are never attributed by guess. The count is over the characters actually imported, after duplicates are skipped. In D.C.5 that leaves 八坂 and 常坂 (each shared by two sisters or siblings) with no owner, while 白河 and 灯莉 resolve. A character's whole name (`name_jp`) beats another character's generated key: the key is not added to the other character. A key the character already holds is neither added nor counted; a key another character already holds (by hand or from an earlier import) is not added, and is counted. Those speakers stay in "Speakers without a character" for the owner to place.
+  - **Limitation.** If VNDB later adds a second character with the same family name, the first character keeps the key it was given, because an import never removes an alias. The owner can remove it in the editor.
 - **Matching on an update.** By `vndb_char_id`. A character the owner added by hand whose `name_jp` equals a VNDB `original` and that has no `vndb_char_id` is linked to it instead of duplicated. Anything else is added.
 - **What an update may change.** Only the fields not listed in `user_edited_fields`, and aliases are only added, never removed. A character that has since disappeared from VNDB, and every hand-made character, is left alone. Nothing is ever deleted by an import.
-- **Result.** The reply and the sentence under the VNDB row give the counts: added, updated, linked to an existing character, skipped (no Japanese name, or a name already taken), keys left out as ambiguous, and lines newly resolved.
+- **Result.** The reply and the sentence under the VNDB row give these counts:
+  - `added`: new characters.
+  - `linked`: hand-made characters now tied to a VNDB id. One that also changed is counted here, not in `updated`.
+  - `updated`: characters matched by VNDB id where a field or an alias changed.
+  - `skipped`: characters with no `original`, and characters whose `original` is a key of an existing character (other than the one they match) or the `name_jp` of an earlier kept one.
+  - `ambiguous_keys`: each shared key once, plus each key refused because another character holds it.
+  - `lines_resolved`: lines newly resolved.
+  - An id VNDB does not know is stored as the project's `vndb_id` and answers zero counts.
+  - A character the owner deleted by hand is added again on the next import, because nothing matches its VNDB id any more.
 
 ### 2.5 The prompt
 
@@ -108,11 +118,12 @@ The text used to find names and terms is the chunk's source with its ruby hints 
   - it is the resolved character of any line in the chunk or in its history; or
   - one of its keys, at least two characters long, appears in the chunk's plain source (a name used in narration, or by someone else in dialogue).
   - Order: speakers in the chunk (most lines first), then history speakers, then characters only mentioned. At most 25 per chunk.
-  - One line each: `- <name_jp> → <name_en> (<gender>): <notes>. Speaks like: <personality_prompt>`. Empty parts are left out. A character without an English name is written `- <name_jp> (no English name yet)`. Notes are cut to 300 characters.
-- **`{{glossary}}`** holds every entry whose `source_term` appears in the chunk's plain source (history and preview excluded), one per line as `source → target (notes)`, in order of first appearance.
+  - One line each: `- <name_jp> → <name_en> (<gender>): <notes>. Speaks like: <personality_prompt>`. Empty parts are left out. A character without an English name is written `- <name_jp> (no English name yet)`. Notes and speaking style are each cut to 300 characters.
+- **`{{glossary}}`** holds every entry whose `source_term` appears in the chunk's plain source (history and preview excluded), one per line as `source → target (notes)`, in order of first appearance. Notes are cut to 300 characters.
+- **One line each.** Notes, speaking style, glossary notes, names (`name_jp`), gender and glossary terms are flattened to one line (line breaks and runs of spaces become one space; a cut to 300 applies to the flattened text), so text from VNDB or the owner cannot start a second entry. Matching uses the stored term, not the flattened one.
 - When a block would be empty its value is `(none)`.
 - `lines` and `history` keep `speaker` as the script's own tag. The characters block is what maps the tag to an English name.
-- Both blocks are read from the database for each chunk sent. An edit made during a run applies from the next chunk; chunks already sent are not redone.
+- Both blocks are read from the database for each chunk sent. An edit made during a run applies from the next chunk; chunks already sent are not redone. That includes the chunk's own lines: their `character_id` is read from the database when the chunk is built, not from when the job selected them.
 
 ### 2.6 Export
 
@@ -134,9 +145,9 @@ Bodies are validated with pydantic. Errors: 404 for an unknown id, 409 for a key
 
 Following the v1 spec's testing section. No test reaches the network: VNDB is served by a mock transport, as the API runner's tests do.
 
-- Resolve pass: exact match, no match, a key held by two characters refused, an alias change re-resolves, a delete clears.
-- Prompt: characters chosen by speaker, history and mention (with ruby hints in the source), the 25 cap and its order, notes cut at 300, glossary matching and order, `(none)` when empty.
-- Export: `.ks` and `.scn` speaker replaced, blank `name_en` keeps the original, `[`, `]` and line breaks refused.
+- Resolve pass: exact match after trimming the tag, no match, a key with an inner space not matched by a tag without it, a key held by two characters refused, an alias change re-resolves, a delete clears.
+- Prompt: characters chosen by speaker, history and mention (with ruby hints in the source), the 25 cap and its order, notes, speaking style and glossary notes cut at 300, names, gender and terms kept on one line, a chunk's own lines resolved as of the chunk, glossary matching and order, `(none)` when empty.
+- Export: `.ks` (tag form and the `【】` form) and `.scn` speaker replaced, blank `name_en` keeps the original, `[`, `]`, `【`, `】` and line breaks refused.
 - VNDB, with a fixture that is a trimmed copy of D.C.5's real response (`v36687`): search by title and by id; paging with `more`; every role imported; a duplicate `original` skipped; the field mapping; a description with spoiler, url and other codes cleaned; spoiler `sex` and `gender` values never stored; an ambiguous family name given to nobody; a hand-made character linked and not duplicated; an update that keeps `user_edited_fields` and never removes an alias or a character; a 429, a 5xx, a timeout and an invalid body each leaving the database unchanged.
 - API validation and status codes; `open_db` on a database made before this part creates the tables and keeps its data.
 - UI: both editors, the VNDB row (search, use, import, the result sentence), and the Speakers without a character list with its two actions.
@@ -163,11 +174,17 @@ Following the v1 spec's testing section. No test reaches the network: VNDB is se
 
 - Keys are `name_jp` plus aliases, each held by one character, matched exactly.
 - `character_id` has no foreign key, and is kept consistent by resolving inside the same transaction as every character write.
-- A character is included in a prompt when it speaks in the chunk or its history, or its name appears in the chunk. The cap of 25, the notes cut at 300 characters and the two-character minimum for a mention key are starting values.
+- A character is included in a prompt when it speaks in the chunk or its history, or its name appears in the chunk. The cap of 25, the cut at 300 characters (notes, speaking style and glossary notes) and the two-character minimum for a mention key are starting values.
 - Names and terms are matched on the source with ruby hints removed, because D.C.5 splits names across ruby (`杉《すぎ》並《なみ》`).
 - Empty blocks say `(none)`. The speaker labels inside `lines` and `history` stay Japanese.
 - Nothing is re-drafted automatically; the owner uses `include_drafted`.
-- `name_en` may not hold `[`, `]` or a line break. Editing is open to any session, not host-only.
+- `name_en` may not hold `[`, `]`, `【`, `】` or a line break: the `【】` speaker form would end early on export, and the VNDB import strips the same set. Editing is open to any session, not host-only.
+- A speaker tag is compared after trimming the space, tab and U+3000 around it, because the editor trims keys and `【リン　】` could otherwise never be given a character. The stored `speaker_raw` is not changed.
+- The ambiguous-key rule covers every generated key (name parts, the joined form, Japanese-script aliases), and a `name_jp` beats another character's generated key. If VNDB later adds a second character with a shared family name, the first keeps the key (aliases are never removed); the owner removes it by hand.
+- The VNDB result sentence says "names left out as ambiguous", because the count is of keys, not only name parts. Each count has one unit (2.4 Result). An id VNDB does not know is stored and answers zeros. A character the owner deleted is added again on the next import.
+- Names, gender and glossary terms are flattened to one line in the prompt, and speaking style and glossary notes are cut to 300 like notes, because VNDB text is untrusted and the prompt goes to an LLM. Matching still uses the stored glossary term.
+- A chunk's own lines use the current `character_id`, so "an edit applies from the next chunk" is true for the chunk's own speakers too.
+- Notes and Speaking style are text areas on a second line of each character row, not table columns.
 - "Speakers without a character" is the manual way to create characters; the VNDB import is the automatic one.
 - VNDB: every role is imported, including `appears`; `name_en` is VNDB's romanized `name` as written, which is family-first (the style guide decides the order the draft uses, and the owner edits `name_en` to match); only Japanese-script aliases are imported; family and given names become aliases unless shared; spoiler text and spoiler `sex` and `gender` are dropped; an update never deletes or overwrites an owner edit; the limits (10 pages, 10 second timeout, 200 and 5,000 characters) are starting values.
 - `.scn` export falls back to the original speaker if the in-game check fails.
