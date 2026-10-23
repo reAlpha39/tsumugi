@@ -18,6 +18,8 @@ function renderSettings(isHost: boolean, dump = idle) {
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null })
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
   vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
+  vi.spyOn(api, 'getCharacters').mockResolvedValue([])
+  vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
   return render(
     <IsHostContext.Provider value={isHost}>
       <SettingsPage slug="s" />
@@ -38,7 +40,21 @@ test('the sections come in order', async () => {
   renderSettings(true)
   await screen.findByLabelText('Draft runner')
   const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-  expect(names).toEqual(['Pipeline', 'Runners', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Get the scripts', 'Host and access'])
+  expect(names).toEqual(['Pipeline', 'Runners', 'Characters', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Get the scripts', 'Host and access'])
+})
+
+test('the characters section loads this project\'s characters, and a closing sentence says new terms apply only to later drafts', async () => {
+  renderSettings(false)
+  expect(await screen.findByRole('button', { name: 'Add character' })).toBeInTheDocument()
+  expect(api.getCharacters).toHaveBeenCalledWith('s')
+  const note = screen.getByText(
+    'Characters and terms apply to chunks sent from now on. Lines already drafted keep their text until you draft them again.',
+  )
+  expect(note.tagName).toBe('P')
+  const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+  expect(headings.indexOf('Characters')).toBe(2)
+  expect(screen.getByRole('heading', { name: 'Characters' }).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Text box' }).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
 })
 
 test('the host changes the game folders; a refusal shows the backend detail', async () => {

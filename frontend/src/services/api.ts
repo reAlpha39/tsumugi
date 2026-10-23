@@ -1,4 +1,6 @@
 import type {
+  CharacterBody,
+  CharacterOut,
   DumpFinish,
   DumpStatus,
   EventOut,
@@ -20,6 +22,7 @@ import type {
   RunnerView,
   RunScope,
   SettingsOut,
+  SpeakerOut,
 } from '../types'
 
 export class ApiError extends Error {
@@ -125,6 +128,15 @@ export function openJobStream(
   })
   return () => source.close()
 }
+
+// Characters and speakers
+export const getCharacters = (slug: string) => request<CharacterOut[]>('GET', `${base(slug)}/characters`)
+export const createCharacter = (slug: string, body: Pick<CharacterBody, 'name_jp'> & Partial<CharacterBody>) =>
+  request<CharacterOut>('POST', `${base(slug)}/characters`, body)
+export const updateCharacter = (slug: string, id: number, body: Partial<CharacterBody>) =>
+  request<CharacterOut>('PATCH', `${base(slug)}/characters/${id}`, body)
+export const deleteCharacter = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/characters/${id}`)
+export const getSpeakers = (slug: string) => request<SpeakerOut[]>('GET', `${base(slug)}/speakers`)
 
 // Patch
 export const getReadiness = (slug: string) => request<Readiness>('GET', `${base(slug)}/patch/readiness`)

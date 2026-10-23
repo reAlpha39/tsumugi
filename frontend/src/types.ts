@@ -254,3 +254,26 @@ export interface SettingsOut {
   runners: RunnerView[]
   host: HostSettings
 }
+
+/** The six fields a person edits on a character. The server trims them and decides which count as edited. */
+export interface CharacterBody {
+  name_jp: string
+  name_en: string
+  aliases: string[]
+  gender: string
+  notes: string
+  personality_prompt: string // shown as "speaking style"
+}
+
+export interface CharacterOut extends CharacterBody {
+  id: number
+  vndb_char_id: string | null
+  user_edited_fields: string[]
+  lines: number
+}
+
+/** A speaker tag in the script that no character holds yet. */
+export interface SpeakerOut {
+  speaker: string
+  lines: number
+}

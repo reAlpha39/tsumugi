@@ -3,6 +3,7 @@ import { primaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
 import { GetScriptsPanel } from '../components/projects/GetScriptsPanel'
 import { ImportPanel } from '../components/projects/ImportPanel'
+import { CharactersSection } from '../components/settings/CharactersSection'
 import { HostAccess } from '../components/settings/HostAccess'
 import { PipelineStages } from '../components/settings/PipelineStages'
 import { RunnerEditor } from '../components/settings/RunnerEditor'
@@ -327,6 +328,12 @@ function SettingsScreen({ slug }: { slug: string }) {
       <Section title="Runners">
         <RunnerEditor runners={settings.runners} onSaved={runnersSaved} />
       </Section>
+      <Section title="Characters">
+        <CharactersSection slug={slug} />
+      </Section>
+      <p className="border-b border-rule px-6 py-3 text-muted">
+        Characters and terms apply to chunks sent from now on. Lines already drafted keep their text until you draft them again.
+      </p>
       <TextBoxSection project={project} />
       <StyleGuideSection project={project} />
       <GameSection key={project.extracted_dir ?? ''} project={project} />

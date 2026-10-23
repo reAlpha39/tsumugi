@@ -1,0 +1,190 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import * as api from '../../services/api'
+import type { CharacterOut, SpeakerOut } from '../../types'
+import { CharactersSection } from './CharactersSection'
+
+const suginami: CharacterOut = {
+  id: 1,
+  name_jp: '杉並',
+  name_en: 'Suginami',
+  aliases: ['杉並くん'],
+  gender: 'male',
+  notes: 'Class clown',
+  personality_prompt: 'Teasing',
+  vndb_char_id: null,
+  user_edited_fields: [],
+  lines: 12,
+}
+const nemu: CharacterOut = { ...suginami, id: 2, name_jp: 'ねむ', name_en: '', aliases: [], gender: '', notes: '', personality_prompt: '', lines: 3 }
+
+/** `speakerResults` are what getSpeakers answers on its 1st, 2nd... call; the last one repeats. */
+function renderSection(characters: CharacterOut[], ...speakerResults: SpeakerOut[][]) {
+  vi.spyOn(api, 'getCharacters').mockResolvedValue(characters)
+  const getSpeakers = vi.spyOn(api, 'getSpeakers').mockResolvedValue(speakerResults.at(-1) ?? [])
+  for (const result of speakerResults.slice(0, -1)) getSpeakers.mockResolvedValueOnce(result)
+  render(<CharactersSection slug="s" />)
+}
+
+const rowOf = (n: number) => within(screen.getByLabelText(`Character ${n} Japanese name`).closest('tbody')!)
+
+test('rows show their fields and line counts, and No English name yet only where name_en is empty', async () => {
+  renderSection([suginami, nemu])
+  expect(await screen.findByLabelText('Character 1 Japanese name')).toHaveValue('杉並')
+  expect(screen.getByLabelText('Character 1 English name')).toHaveValue('Suginami')
+  expect(screen.getByLabelText('Character 1 gender')).toHaveValue('male')
+  expect(screen.getByLabelText('Character 1 aliases')).toHaveValue('杉並くん')
+  expect(screen.getByLabelText('Character 1 notes')).toHaveValue('Class clown')
+  expect(screen.getByLabelText('Character 1 speaking style')).toHaveValue('Teasing')
+  expect(screen.getByLabelText('Character 2 Japanese name')).toHaveValue('ねむ')
+  expect(rowOf(1).getByText('12')).toBeInTheDocument()
+  expect(rowOf(2).getByText('3')).toBeInTheDocument()
+  expect(screen.getAllByText('No English name yet')).toHaveLength(1)
+  expect(rowOf(2).getByText('No English name yet')).toBeInTheDocument()
+})
+
+test('aliases are typed as comma-separated text', async () => {
+  renderSection([{ ...suginami, aliases: ['杉並くん', '杉並先輩'] }])
+  expect(await screen.findByLabelText('Character 1 aliases')).toHaveValue('杉並くん, 杉並先輩')
+})
+
+test('saving sends all six fields, shows the saved row and drops the empty-name note', async () => {
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...nemu, name_en: 'Nemu', aliases: ['ねむちゃん', 'ねむ先輩'], lines: 4 })
+  renderSection([suginami, nemu])
+  await userEvent.type(await screen.findByLabelText('Character 2 English name'), 'Nemu')
+  await userEvent.type(screen.getByLabelText('Character 2 aliases'), ' ねむちゃん , ,ねむ先輩 ')
+  await userEvent.click(screen.getByRole('button', { name: 'Save character 2' }))
+  expect(update).toHaveBeenCalledWith('s', 2, {
+    name_jp: 'ねむ',
+    name_en: 'Nemu',
+    aliases: ['ねむちゃん', 'ねむ先輩'],
+    gender: '',
+    notes: '',
+    personality_prompt: '',
+  })
+  expect(await rowOf(2).findByRole('status')).toHaveTextContent('Saved')
+  expect(screen.getByLabelText('Character 2 English name')).toHaveValue('Nemu')
+  expect(screen.getByLabelText('Character 2 aliases')).toHaveValue('ねむちゃん, ねむ先輩')
+  expect(rowOf(2).getByText('4')).toBeInTheDocument()
+  expect(screen.queryByText('No English name yet')).not.toBeInTheDocument()
+})
+
+test('a refused save shows the server detail under that row and keeps what was typed', async () => {
+  vi.spyOn(api, 'updateCharacter').mockRejectedValue(new api.ApiError(409, { detail: '"杉並" is already held by ねむ' }))
+  renderSection([suginami, nemu])
+  await userEvent.clear(await screen.findByLabelText('Character 2 Japanese name'))
+  await userEvent.type(screen.getByLabelText('Character 2 Japanese name'), '杉並')
+  await userEvent.click(screen.getByRole('button', { name: 'Save character 2' }))
+  expect(await rowOf(2).findByRole('alert')).toHaveTextContent('"杉並" is already held by ねむ')
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByLabelText('Character 2 Japanese name')).toHaveValue('杉並')
+})
+
+test('a 422 validation list shows too', async () => {
+  vi.spyOn(api, 'updateCharacter').mockRejectedValue(
+    new api.ApiError(422, { detail: [{ loc: ['body', 'name_en'], msg: 'Value error, may not contain [, ] or a line break' }] }),
+  )
+  renderSection([suginami])
+  await userEvent.click(await screen.findByRole('button', { name: 'Save character 1' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('may not contain [, ] or a line break')
+})
+
+test('saving one row does not throw away what is typed in another', async () => {
+  vi.spyOn(api, 'updateCharacter').mockResolvedValue(suginami)
+  renderSection([suginami, nemu])
+  await userEvent.type(await screen.findByLabelText('Character 2 notes'), 'Shy')
+  await userEvent.click(screen.getByRole('button', { name: 'Save character 1' }))
+  await rowOf(1).findByRole('status')
+  expect(screen.getByLabelText('Character 2 notes')).toHaveValue('Shy')
+})
+
+test('Add character appends an empty row whose save creates the character', async () => {
+  const create = vi.spyOn(api, 'createCharacter').mockResolvedValue({ ...nemu, id: 3, name_jp: 'ミコト', name_en: '', lines: 0 })
+  renderSection([suginami, nemu])
+  await userEvent.click(await screen.findByRole('button', { name: 'Add character' }))
+  expect(screen.getByLabelText('Character 3 Japanese name')).toHaveValue('')
+  expect(screen.queryByRole('button', { name: 'Delete character 3' })).not.toBeInTheDocument() // nothing to delete yet
+  await userEvent.type(screen.getByLabelText('Character 3 Japanese name'), 'ミコト')
+  await userEvent.click(screen.getByRole('button', { name: 'Save character 3' }))
+  expect(create).toHaveBeenCalledWith('s', { name_jp: 'ミコト', name_en: '', aliases: [], gender: '', notes: '', personality_prompt: '' })
+  expect(await rowOf(3).findByRole('status')).toHaveTextContent('Saved')
+  expect(screen.getByRole('button', { name: 'Delete character 3' })).toBeInTheDocument()
+})
+
+test('a saved new row saves again as an update, not a second create', async () => {
+  vi.spyOn(api, 'createCharacter').mockResolvedValue({ ...nemu, id: 3, name_jp: 'ミコト', name_en: '', lines: 0 })
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue({ ...nemu, id: 3, name_jp: 'ミコト', name_en: 'Mikoto', lines: 0 })
+  renderSection([])
+  await userEvent.click(await screen.findByRole('button', { name: 'Add character' }))
+  await userEvent.type(screen.getByLabelText('Character 1 Japanese name'), 'ミコト')
+  await userEvent.click(screen.getByRole('button', { name: 'Save character 1' }))
+  await rowOf(1).findByRole('status')
+  await userEvent.type(screen.getByLabelText('Character 1 English name'), 'Mikoto')
+  await userEvent.click(screen.getByRole('button', { name: 'Save character 1' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', 3, expect.objectContaining({ name_en: 'Mikoto' })))
+  expect(api.createCharacter).toHaveBeenCalledTimes(1)
+})
+
+test('Delete removes the row and the rows after it move up', async () => {
+  const del = vi.spyOn(api, 'deleteCharacter').mockResolvedValue(undefined)
+  renderSection([suginami, nemu])
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete character 1' }))
+  expect(del).toHaveBeenCalledWith('s', 1)
+  await waitFor(() => expect(screen.queryByDisplayValue('杉並')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Character 1 Japanese name')).toHaveValue('ねむ')
+  expect(screen.queryByLabelText('Character 2 Japanese name')).not.toBeInTheDocument()
+})
+
+test('a refused delete keeps the row and says why', async () => {
+  vi.spyOn(api, 'deleteCharacter').mockRejectedValue(new api.ApiError(404, { detail: 'character not found' }))
+  renderSection([suginami])
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete character 1' }))
+  expect(await rowOf(1).findByRole('alert')).toHaveTextContent('character not found')
+  expect(screen.getByLabelText('Character 1 Japanese name')).toHaveValue('杉並')
+})
+
+test('deleting a character brings its speaker tags back into the list', async () => {
+  vi.spyOn(api, 'deleteCharacter').mockResolvedValue(undefined)
+  renderSection([suginami], [], [{ speaker: '杉並', lines: 12 }])
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete character 1' }))
+  expect(await screen.findByRole('button', { name: 'Add 杉並 as character' })).toBeInTheDocument()
+})
+
+test('Add as character makes a row and the speaker leaves the list', async () => {
+  const create = vi.spyOn(api, 'createCharacter').mockResolvedValue({ ...suginami, name_en: '', aliases: [], gender: '', notes: '', personality_prompt: '', lines: 5 })
+  renderSection([], [{ speaker: '杉並', lines: 5 }], [])
+  await userEvent.click(await screen.findByRole('button', { name: 'Add 杉並 as character' }))
+  expect(create).toHaveBeenCalledWith('s', { name_jp: '杉並' })
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Add 杉並 as character' })).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Character 1 Japanese name')).toHaveValue('杉並')
+  expect(rowOf(1).getByText('5')).toBeInTheDocument()
+})
+
+test('Add as alias updates that character and the speaker leaves the list', async () => {
+  const updated = { ...suginami, aliases: ['杉並くん', '杉並先輩'] }
+  const update = vi.spyOn(api, 'updateCharacter').mockResolvedValue(updated)
+  renderSection([suginami], [{ speaker: '杉並先輩', lines: 2 }], [])
+  await userEvent.selectOptions(await screen.findByLabelText('Add 杉並先輩 as alias of'), '杉並')
+  await userEvent.click(screen.getByRole('button', { name: 'Add as alias' }))
+  expect(update).toHaveBeenCalledWith('s', 1, { aliases: ['杉並くん', '杉並先輩'] })
+  await waitFor(() => expect(screen.queryByLabelText('Add 杉並先輩 as alias of')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Character 1 aliases')).toHaveValue('杉並くん, 杉並先輩')
+})
+
+test('the speakers list is there only while some speaker has no character', async () => {
+  renderSection([suginami], [{ speaker: '杉並先輩', lines: 2 }])
+  expect(await screen.findByText('Speakers without a character')).toBeInTheDocument()
+})
+
+test('no unassigned speakers means no speakers list', async () => {
+  renderSection([suginami])
+  await screen.findByLabelText('Character 1 Japanese name')
+  expect(screen.queryByText('Speakers without a character')).not.toBeInTheDocument()
+})
+
+test('a failed load says so', async () => {
+  vi.spyOn(api, 'getCharacters').mockRejectedValue(new api.ApiError(500, null))
+  vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
+  render(<CharactersSection slug="s" />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the characters.')
+})
