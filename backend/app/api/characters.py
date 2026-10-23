@@ -1,0 +1,160 @@
+"""Characters and speakers routes (spec 2.1, 2.2, 2.7). The session requirement is added where main_app
+includes the router.
+
+Every write trims text, drops empty and repeated aliases, checks the character's keys against the others
+before it touches anything (so a 409 or 422 changes nothing), and runs the speaker resolve pass in the same
+transaction."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import AfterValidator, BaseModel, StringConstraints, model_validator
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.api.projects import project_ctx
+from app.characters import (
+    EDITABLE_FIELDS,
+    FORBIDDEN_IN_NAME,
+    KeyConflict,
+    check_keys,
+    resolve_speakers,
+    unassigned_speakers,
+)
+from app.db.models import Character, Line
+from app.projects import ProjectContext
+
+router = APIRouter(prefix="/api/projects/{slug}")
+
+Trimmed = Annotated[str, StringConstraints(strip_whitespace=True)]
+Required = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def _name_en(value: str) -> str:
+    if any(c in FORBIDDEN_IN_NAME for c in value):
+        raise ValueError("may not contain [, ] or a line break")  # name_en is written into scripts
+    return value
+
+
+def _aliases(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(a for a in (v.strip() for v in values) if a))
+
+
+NameEn = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_name_en)]
+Aliases = Annotated[list[str], AfterValidator(_aliases)]
+
+
+class CharacterBody(BaseModel):
+    name_jp: Required
+    name_en: NameEn = ""
+    aliases: Aliases = []
+    gender: Trimmed = ""
+    notes: Trimmed = ""
+    personality_prompt: Trimmed = ""
+
+
+class CharacterPatch(BaseModel):
+    """Any of the editable fields; the ones left out stay as they are."""
+
+    name_jp: Required | None = None
+    name_en: NameEn | None = None
+    aliases: Aliases | None = None
+    gender: Trimmed | None = None
+    notes: Trimmed | None = None
+    personality_prompt: Trimmed | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_nulls(cls, data):
+        if isinstance(data, dict) and None in data.values():
+            raise ValueError("a field cannot be null")
+        return data
+
+
+def _line_counts(db: Session, ids: list[int]) -> dict[int, int]:
+    rows = db.query(Line.character_id, func.count()).filter(Line.character_id.in_(ids)).group_by(Line.character_id)
+    return dict(rows.all())
+
+
+def _outs(db: Session, characters: list[Character]) -> list[dict]:
+    counts = _line_counts(db, [c.id for c in characters])
+    return [
+        {
+            "id": c.id,
+            "name_jp": c.name_jp,
+            "name_en": c.name_en,
+            "aliases": list(c.aliases),
+            "gender": c.gender,
+            "notes": c.notes,
+            "personality_prompt": c.personality_prompt,
+            "vndb_char_id": c.vndb_char_id,
+            "user_edited_fields": list(c.user_edited_fields),
+            "lines": counts.get(c.id, 0),
+        }
+        for c in characters
+    ]
+
+
+def _character(db: Session, character_id: int) -> Character:
+    if (character := db.get(Character, character_id)) is None:
+        raise HTTPException(status_code=404, detail="character not found")
+    return character
+
+
+def _check_keys(db: Session, name_jp: str, aliases: list[str], exclude_id: int | None = None) -> None:
+    try:
+        check_keys(db, [name_jp, *aliases], exclude_id)
+    except KeyConflict as e:
+        raise HTTPException(status_code=409, detail=f'"{e.key}" is already held by {e.owner}') from None
+
+
+@router.get("/characters")
+def list_characters(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
+    with ctx.Session() as db:
+        return _outs(db, db.query(Character).order_by(Character.id).all())
+
+
+@router.post("/characters", status_code=201)
+def create_character(body: CharacterBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    values = body.model_dump()
+    with ctx.Session() as db:
+        _check_keys(db, values["name_jp"], values["aliases"])
+        character = Character(**values, user_edited_fields=[f for f in EDITABLE_FIELDS if values[f]])
+        db.add(character)
+        resolve_speakers(db)
+        db.commit()
+        return _outs(db, [character])[0]
+
+
+@router.patch("/characters/{character_id}")
+def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        character = _character(db, character_id)
+        new = body.model_dump(exclude_unset=True)
+        changed = {f for f, value in new.items() if value != getattr(character, f)}
+        if changed & {"name_jp", "aliases"}:
+            _check_keys(
+                db, new.get("name_jp", character.name_jp), new.get("aliases", character.aliases), character.id
+            )
+        for field in changed:
+            setattr(character, field, new[field])
+        edited = {*character.user_edited_fields, *changed}  # the editor never removes a name
+        order = {f: i for i, f in enumerate(EDITABLE_FIELDS)}
+        character.user_edited_fields = sorted(edited, key=lambda f: (order.get(f, len(order)), f))
+        resolve_speakers(db)
+        db.commit()
+        return _outs(db, [character])[0]
+
+
+@router.delete("/characters/{character_id}", status_code=204)
+def delete_character(character_id: int, ctx: ProjectContext = Depends(project_ctx)) -> None:
+    with ctx.Session() as db:
+        db.delete(_character(db, character_id))
+        resolve_speakers(db)  # its lines go back to null
+        db.commit()
+
+
+@router.get("/speakers")
+def speakers(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
+    with ctx.Session() as db:
+        return [{"speaker": speaker, "lines": n} for speaker, n in unassigned_speakers(db)]

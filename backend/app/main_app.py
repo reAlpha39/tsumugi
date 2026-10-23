@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from app.api import dump, extract, jobs, lines, patch, projects, session, settings as settings_api
+from app.api import characters, dump, extract, glossary, jobs, lines, patch, projects, session, settings as settings_api
 from app.core.config import Settings
 from app.core.security import host_origin_middleware, require_session
 
@@ -20,6 +20,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(session.router)
     app.include_router(projects.router, dependencies=[Depends(require_session)])
     app.include_router(lines.router, dependencies=[Depends(require_session)])
+    app.include_router(characters.router, dependencies=[Depends(require_session)])
+    app.include_router(glossary.router, dependencies=[Depends(require_session)])
     app.include_router(jobs.router, dependencies=[Depends(require_session)])
     app.include_router(patch.router, dependencies=[Depends(require_session)])
     app.include_router(dump.router, dependencies=[Depends(require_session)])

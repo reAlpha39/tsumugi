@@ -1,0 +1,190 @@
+import pytest
+
+from app.db.models import Line
+
+
+def _url(slug, tail=""):
+    return f"/api/projects/{slug}/characters{tail}"
+
+
+def _rin(client, slug, **fields):
+    r = client.post(_url(slug), json={"name_jp": "凛", **fields})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_create_trims_dedupes_and_records_edited_fields(client, project_slug):
+    r = client.post(_url(project_slug), json={"name_jp": " 凛 ", "aliases": ["リン", "リン", " ", "りん"], "name_en": "Rin"})
+
+    assert r.status_code == 201
+    body = r.json()
+    assert body["name_jp"] == "凛"
+    assert body["aliases"] == ["リン", "りん"]
+    assert body["user_edited_fields"] == ["name_jp", "name_en", "aliases"]
+    assert body.keys() == {
+        "id", "name_jp", "name_en", "aliases", "gender", "notes", "personality_prompt",
+        "vndb_char_id", "user_edited_fields", "lines",
+    }
+    assert body["vndb_char_id"] is None and body["gender"] == "" and body["lines"] == 1  # the fixture has one リン line
+
+
+def test_create_resolves_the_lines_and_the_list_counts_them(client, project_slug, db_for):
+    rin = _rin(client, project_slug, aliases=["リン"])
+    shiro = client.post(_url(project_slug), json={"name_jp": "士郎"}).json()
+
+    listed = client.get(_url(project_slug)).json()
+
+    assert [c["id"] for c in listed] == [rin["id"], shiro["id"]]
+    assert [c["lines"] for c in listed] == [1, 0]
+    with db_for(project_slug) as db:
+        assert db.query(Line).filter(Line.character_id == rin["id"]).count() == 1
+
+
+def test_a_key_held_by_another_character_is_409(client, project_slug):
+    _rin(client, project_slug, aliases=["リン"])
+
+    r = client.post(_url(project_slug), json={"name_jp": "士郎", "aliases": ["リン"]})
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == '"リン" is already held by 凛'
+    assert len(client.get(_url(project_slug)).json()) == 1
+
+
+def test_a_patch_adding_a_held_key_is_409_and_changes_nothing(client, project_slug):
+    _rin(client, project_slug, aliases=["リン"])
+    shiro = client.post(_url(project_slug), json={"name_jp": "士郎"}).json()
+    before = client.get(_url(project_slug)).json()
+
+    r = client.patch(_url(project_slug, f"/{shiro['id']}"), json={"aliases": ["リン"], "notes": "x"})
+
+    assert r.status_code == 409 and r.json()["detail"] == '"リン" is already held by 凛'
+    assert client.get(_url(project_slug)).json() == before  # not even the notes
+
+
+def test_a_new_name_jp_equal_to_another_characters_alias_is_409(client, project_slug):
+    _rin(client, project_slug, aliases=["リン"])
+
+    r = client.post(_url(project_slug), json={"name_jp": "リン"})
+
+    assert r.status_code == 409 and "凛" in r.json()["detail"]
+
+
+def test_a_character_may_keep_its_own_keys_on_patch(client, project_slug):
+    rin = _rin(client, project_slug, aliases=["リン"])
+
+    r = client.patch(_url(project_slug, f"/{rin['id']}"), json={"aliases": ["リン", "りん"]})
+
+    assert r.status_code == 200 and r.json()["aliases"] == ["リン", "りん"]
+
+
+@pytest.mark.parametrize("bad", ["Ri[n", "Rin]", "Ri\nn", "Ri\rn"])
+def test_name_en_refuses_brackets_and_line_breaks(client, project_slug, bad):
+    assert client.post(_url(project_slug), json={"name_jp": "凛", "name_en": bad}).status_code == 422
+    rin = _rin(client, project_slug)
+    r = client.patch(_url(project_slug, f"/{rin['id']}"), json={"name_en": bad})
+    assert r.status_code == 422
+    assert client.get(_url(project_slug)).json()[0]["name_en"] == ""
+
+
+@pytest.mark.parametrize("ok", ["D'Arc", '"Rin"'])
+def test_name_en_accepts_quotes(client, project_slug, ok):
+    assert client.post(_url(project_slug), json={"name_jp": "凛", "name_en": ok}).json()["name_en"] == ok
+
+
+@pytest.mark.parametrize("body", [{"name_jp": ""}, {"name_jp": "  　"}, {}, {"name_jp": None}])
+def test_an_empty_name_jp_is_422(client, project_slug, body):
+    assert client.post(_url(project_slug), json=body).status_code == 422
+
+
+def test_patch_refuses_an_empty_or_null_name_jp(client, project_slug):
+    rin = _rin(client, project_slug)
+    for bad in ("", " ", None):
+        assert client.patch(_url(project_slug, f"/{rin['id']}"), json={"name_jp": bad}).status_code == 422
+    assert client.get(_url(project_slug)).json()[0]["name_jp"] == "凛"
+
+
+def test_patch_records_only_changed_fields_and_re_resolves(client, project_slug, db_for):
+    rin = _rin(client, project_slug)
+    assert rin["lines"] == 0
+
+    r = client.patch(_url(project_slug, f"/{rin['id']}"), json={"name_en": "", "aliases": ["リン"]})
+
+    out = r.json()
+    assert r.status_code == 200 and out["lines"] == 1
+    assert out["user_edited_fields"] == ["name_jp", "aliases"]  # the unchanged name_en is not recorded
+    with db_for(project_slug) as db:
+        assert db.query(Line).filter(Line.character_id == rin["id"], Line.speaker_raw == "リン").count() == 1
+
+
+def test_patch_never_drops_an_edited_field_and_keeps_the_order(client, project_slug):
+    rin = _rin(client, project_slug, name_en="Rin")
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"gender": "F", "notes": "tsundere"}).json()
+    assert out["user_edited_fields"] == ["name_jp", "name_en", "gender", "notes"]
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"name_en": "", "aliases": ["リン"]}).json()
+    assert out["user_edited_fields"] == ["name_jp", "name_en", "aliases", "gender", "notes"]
+    assert out["name_en"] == ""
+
+
+def test_patch_trims_and_dedupes(client, project_slug):
+    rin = _rin(client, project_slug)
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"aliases": [" リン ", "リン", ""], "notes": " hi "}).json()
+
+    assert out["aliases"] == ["リン"] and out["notes"] == "hi"
+
+
+def test_changing_an_alias_moves_the_lines(client, project_slug):
+    rin = _rin(client, project_slug, aliases=["リン"])
+    assert client.get(_url(project_slug)).json()[0]["lines"] == 1
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"aliases": ["セイバー"]}).json()
+
+    assert out["lines"] == 1
+    assert [s["speaker"] for s in client.get(f"/api/projects/{project_slug}/speakers").json()] == ["リン"]
+
+
+def test_delete_clears_the_lines(client, project_slug, db_for):
+    rin = _rin(client, project_slug, aliases=["リン"])
+
+    r = client.delete(_url(project_slug, f"/{rin['id']}"))
+
+    assert r.status_code == 204 and r.content == b""
+    assert client.get(_url(project_slug)).json() == []
+    with db_for(project_slug) as db:
+        assert db.query(Line).filter(Line.character_id.is_not(None)).count() == 0
+
+
+def test_speakers_lists_unheld_tags_with_counts(client, project_slug):
+    speakers = client.get(f"/api/projects/{project_slug}/speakers").json()
+    assert {"speaker": "リン", "lines": 1} in speakers and {"speaker": "セイバー", "lines": 1} in speakers
+
+    _rin(client, project_slug, aliases=["リン"])
+
+    after = client.get(f"/api/projects/{project_slug}/speakers").json()
+    assert {"speaker": "リン", "lines": 1} not in after
+    assert {"speaker": "セイバー", "lines": 1} in after
+
+
+def test_unknown_id_is_404(client, project_slug):
+    assert client.patch(_url(project_slug, "/999"), json={"notes": "x"}).status_code == 404
+    assert client.delete(_url(project_slug, "/999")).status_code == 404
+    assert client.get("/api/projects/nope/characters").status_code == 404
+
+
+def test_any_session_can_edit(lan_client, project_slug):
+    r = lan_client.post(_url(project_slug), json={"name_jp": "凛"})
+    assert r.status_code == 201
+    assert lan_client.patch(_url(project_slug, f"/{r.json()['id']}"), json={"notes": "n"}).status_code == 200
+    glossary = lan_client.post(f"/api/projects/{project_slug}/glossary", json={"source_term": "聖杯", "target_term": "Grail"})
+    assert glossary.status_code == 201
+    assert lan_client.delete(f"/api/projects/{project_slug}/glossary/{glossary.json()['id']}").status_code == 204
+
+
+def test_the_routes_need_a_session(app, project_slug):
+    from fastapi.testclient import TestClient
+
+    anonymous = TestClient(app, base_url="http://127.0.0.1:8765", headers={"Origin": "http://127.0.0.1:8765"})
+    assert anonymous.get(_url(project_slug)).status_code == 401
+    assert anonymous.get(f"/api/projects/{project_slug}/glossary").status_code == 401

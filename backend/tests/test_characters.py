@@ -119,6 +119,10 @@ def test_character_keys_are_the_name_then_the_aliases(db):
     assert character_keys(_rin(db, aliases=["リン", "凛ちゃん"])) == ["凛", "リン", "凛ちゃん"]
 
 
+def test_character_keys_of_an_unsaved_character(db):
+    assert character_keys(Character(name_jp="凛")) == ["凛"]  # aliases is still None before the INSERT
+
+
 def test_unassigned_speakers_counts_and_orders(db, many_lines):
     _speak(db, many_lines, ["B"] * 3 + ["A"] * 3 + ["C"] + ["D"] * 5)
     _rin(db, name_jp="D", aliases=[])

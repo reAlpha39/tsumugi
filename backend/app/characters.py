@@ -19,7 +19,7 @@ class KeyConflict(Exception):
 
 
 def character_keys(character: Character) -> list[str]:
-    return [character.name_jp, *character.aliases]
+    return [character.name_jp, *(character.aliases or [])]  # aliases is None until the INSERT
 
 
 def _key_owners(db: Session, exclude_id: int | None = None) -> dict[str, Character]:
