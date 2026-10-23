@@ -113,6 +113,10 @@ After M2a: discard the 121 test lines, write a short style guide, run the draft 
 - **Needs:** M4a.
 - **Done when:** each of the four is fixed with a test.
 
+## Later, after the last part
+
+- **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
+
 ## Order
 
 M2a, G1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. H1 any time, and before G1 if it gets in the way.
