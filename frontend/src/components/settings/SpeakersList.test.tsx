@@ -8,6 +8,7 @@ const suginami: CharacterOut = {
   id: 1,
   name_jp: '杉並',
   name_en: 'Suginami',
+  speaker_en: '',
   aliases: ['杉並くん'],
   gender: 'male',
   notes: '',

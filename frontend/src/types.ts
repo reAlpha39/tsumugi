@@ -255,10 +255,11 @@ export interface SettingsOut {
   host: HostSettings
 }
 
-/** The six fields a person edits on a character. The server trims them and decides which count as edited. */
+/** The seven fields a person edits on a character. The server trims them and decides which count as edited. */
 export interface CharacterBody {
   name_jp: string
   name_en: string
+  speaker_en: string // the name in the game's name box; empty means the English name is used
   aliases: string[]
   gender: string
   notes: string
