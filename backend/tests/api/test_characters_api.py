@@ -100,11 +100,19 @@ def test_speaker_en_is_saved_trimmed_and_recorded(client, project_slug):
     assert rin["speaker_en"] == "Rin"
     assert rin["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]
 
-    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"speaker_en": "Rin"}).json()
-    assert out["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]  # unchanged, so nothing added
     out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"speaker_en": " Rinny "}).json()
     assert out["speaker_en"] == "Rinny" and out["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]
     assert client.get(_url(project_slug)).json()[0]["speaker_en"] == "Rinny"
+
+
+@pytest.mark.parametrize("same", ["", "  "])
+def test_a_patch_leaving_speaker_en_as_it_is_records_nothing(client, project_slug, same):
+    rin = _rin(client, project_slug, name_en="Rin Tohsaka")  # created without speaker_en, so it is not recorded
+    assert rin["user_edited_fields"] == ["name_jp", "name_en"]
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"speaker_en": same}).json()
+
+    assert out["speaker_en"] == "" and out["user_edited_fields"] == ["name_jp", "name_en"]
 
 
 def test_a_patch_of_speaker_en_alone_records_it(client, project_slug):

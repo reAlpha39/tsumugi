@@ -249,3 +249,48 @@ def test_an_update_keeps_an_edited_speaker_name(db):
 
     assert (_by_name(db, "玖星 創眞").speaker_en, _by_name(db, "白河 灯莉").speaker_en) == ("Sou", "Akari")
     assert (counts.added, counts.updated) == (0, 1)  # only Akari changed
+
+
+def test_an_owner_corrected_english_name_keeps_the_name_box_on_it(db):
+    vndb = [_vc("c1", "玖星 創眞", name="Kujou Souma")]
+    import_characters(db, vndb)
+    souma = _by_name(db, "玖星 創眞")
+    souma.name_en, souma.speaker_en, souma.user_edited_fields = "Kujo Soma", "", ["name_en"]  # corrected; no speaker name
+    db.flush()
+
+    counts = import_characters(db, vndb)
+
+    souma = _by_name(db, "玖星 創眞")
+    assert (souma.name_en, souma.speaker_en) == ("Kujo Soma", "")  # the export falls back to the owner's name
+    assert counts.updated == 0  # nothing about the prefill counts as a change
+
+
+def test_a_linked_character_with_an_owner_typed_english_name_gets_no_speaker_name(db):
+    db.add(Character(name_jp="玖星 創眞", name_en="Mine", user_edited_fields=["name_en"]))
+    db.flush()
+
+    counts = import_characters(db, [_vc("c9", "玖星 創眞", name="Kujou Souma")])
+
+    souma = db.query(Character).one()
+    assert (counts.linked, counts.updated) == (1, 0)
+    assert (souma.name_en, souma.speaker_en) == ("Mine", "")
+
+
+def test_an_owner_edited_english_name_equal_to_vndbs_cleaned_name_still_gets_the_prefill(db):
+    db.add(Character(name_jp="玖星 創眞", name_en="Kujou Souma", user_edited_fields=["name_en"]))
+    db.flush()
+
+    counts = import_characters(db, [_vc("c9", "玖星 創眞", name="Kujou [Souma]")])  # cleans to what the owner typed
+
+    souma = db.query(Character).one()
+    assert (counts.linked, counts.updated) == (1, 0)
+    assert (souma.name_en, souma.speaker_en) == ("Kujou Souma", "Souma")
+
+
+def test_an_owner_edited_speaker_name_wins_over_the_prefill_even_when_the_english_name_matches(db):
+    db.add(Character(name_jp="玖星 創眞", name_en="Kujou Souma", speaker_en="Sou", user_edited_fields=["name_en", "speaker_en"]))
+    db.flush()
+
+    import_characters(db, [_vc("c9", "玖星 創眞", name="Kujou Souma")])
+
+    assert db.query(Character).one().speaker_en == "Sou"

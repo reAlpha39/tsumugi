@@ -58,12 +58,11 @@ def _set_fields(character: Character, vndb: VndbCharacter) -> bool:
     """Writes the VNDB fields the owner has not edited; True when one of them changed."""
     edited = character.user_edited_fields or []
     name_en = vndb.name.translate(_NO_FORBIDDEN).strip()
-    wanted = {
-        "name_en": name_en,
-        "speaker_en": _speaker_en(vndb.name, vndb.original),
-        "gender": vndb.gender,
-        "notes": vndb.description,
-    }
+    wanted = {"name_en": name_en, "gender": vndb.gender, "notes": vndb.description}
+    # An owner-typed name_en that is not VNDB's would otherwise sit under a speaker name from VNDB's spelling in the
+    # game's name box; without a speaker name the export falls back to the owner's name_en (spec 2.4).
+    if "name_en" not in edited or character.name_en == name_en:
+        wanted["speaker_en"] = _speaker_en(vndb.name, vndb.original)
     changed = False
     for field, value in wanted.items():
         if field not in edited and getattr(character, field) != value:
