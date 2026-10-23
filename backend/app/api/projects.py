@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, BeforeValidator, Field
 from sqlalchemy.orm import Session
 
+from app.characters import resolve_speakers
 from app.core.config import Settings
 from app.core.security import require_host
 from app.core.tools import ToolMissing
@@ -276,6 +277,7 @@ def _apply(db: Session, project: Project, result: ImportResult) -> ImportSummary
     translated = _translated_lines(db)
     old_source = {line.id: line.source_raw for line in translated}
     summary = apply_import(db, result)  # updates these same session objects in place
+    resolve_speakers(db)  # a re-import can change speaker_raw, and new lines start with none
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
     changed = [line for line in translated if line.status != ORPHANED and line.source_raw != old_source[line.id]]
     _recheck_qc(changed, project)

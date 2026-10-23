@@ -4,7 +4,7 @@ import pytest
 
 import app.api.projects as projects_api
 from app.core.config import load_settings
-from app.db.models import Job, Line, Project
+from app.db.models import Character, Job, Line, Project
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.importer import apply_import as real_apply_import
 from app.projects import open_project
@@ -26,6 +26,23 @@ def test_create_import_and_reimport(client, sample_game):
     assert client.post(f"/api/projects/{slug}/import", json={}).json()["new"] == 7
     assert client.post(f"/api/projects/{slug}/import", json={}).json()["kept"] == 7
     assert client.get(f"/api/projects/{slug}").json()["progress"]["total"] == 7
+
+
+def test_import_resolves_speakers(client, sample_game):
+    slug = client.post("/api/projects", json={"title": "Sample", "game_path": str(sample_game)}).json()["id"]
+    client.patch(f"/api/projects/{slug}", json={"parser_config": SAMPLE_CONFIG.to_dict()})
+    with session_for(slug) as db:
+        rin = Character(name_jp="凛", aliases=["リン"])
+        db.add(rin)
+        db.commit()
+        rin_id = rin.id
+
+    assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
+
+    with session_for(slug) as db:
+        owners = {line.speaker_raw: line.character_id for line in db.query(Line)}
+    assert owners["リン"] == rin_id
+    assert {owner for speaker, owner in owners.items() if speaker != "リン"} == {None}
 
 
 def test_bad_parser_config_rejected(client, project_slug):

@@ -78,7 +78,8 @@ class Line(Base):
     ordinal: Mapped[int] = mapped_column(Integer)
     line_type: Mapped[str] = mapped_column(String)  # dialogue | narration | choice
     speaker_raw: Mapped[str | None] = mapped_column(String, default=None)
-    # No FK until the Character table arrives in M2.
+    # No FK: SQLite cannot add one to an existing table, and projects already exist.
+    # app.characters.resolve_speakers keeps it consistent with Character.name_jp and aliases.
     character_id: Mapped[int | None] = mapped_column(Integer, default=None)
     source_raw: Mapped[str] = mapped_column(Text)
     source_hash: Mapped[str] = mapped_column(String)
@@ -89,6 +90,31 @@ class Line(Base):
     qc_ignored: Mapped[list] = mapped_column(JsonList, default=list)
     flags: Mapped[list] = mapped_column(JsonList, default=list)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
+
+
+class Character(Base):
+    __tablename__ = "character"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name_jp: Mapped[str] = mapped_column(String, unique=True)
+    name_en: Mapped[str] = mapped_column(String, default="")
+    aliases: Mapped[list] = mapped_column(JsonList, default=list)
+    gender: Mapped[str] = mapped_column(String, default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    personality_prompt: Mapped[str] = mapped_column(Text, default="")
+    vndb_char_id: Mapped[str | None] = mapped_column(String, unique=True, default=None)
+    # The fields the owner changed in the editor; the VNDB import leaves those alone.
+    user_edited_fields: Mapped[list] = mapped_column(JsonList, default=list)
+
+
+class GlossaryEntry(Base):
+    __tablename__ = "glossary_entry"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_term: Mapped[str] = mapped_column(String, unique=True)
+    target_term: Mapped[str] = mapped_column(String)
+    category: Mapped[str] = mapped_column(String, default="other")  # location | item | concept | other
+    notes: Mapped[str] = mapped_column(Text, default="")
 
 
 class Job(Base):
