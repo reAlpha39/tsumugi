@@ -48,12 +48,14 @@ def _name_keys(original: str) -> list[str]:
 
 def _set_fields(character: Character, vndb: VndbCharacter) -> bool:
     """Writes the VNDB fields the owner has not edited; True when one of them changed. The three English name
-    fields are one group: an edit to any of them leaves all three alone, else VNDB's name sets all three."""
+    fields are one group: an edit to any of them leaves all three alone, else VNDB's name sets all three and a
+    draft's automatic mark goes (the mark going false is not a change)."""
     edited = character.user_edited_fields or []
     wanted = {"gender": vndb.gender, "notes": vndb.description}
     if _NAME_FIELDS.isdisjoint(edited):
         family, given = derive_parts(vndb.name.translate(_NO_FORBIDDEN).strip(), vndb.original or "")
         wanted |= {"name_en": join_name(family, given), "family_en": family, "given_en": given}
+        character.auto_named = False
     changed = False
     for field, value in wanted.items():
         if field not in edited and getattr(character, field) != value:

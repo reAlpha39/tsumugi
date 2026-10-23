@@ -163,6 +163,46 @@ def test_a_hand_made_character_is_linked_and_keeps_its_edits(db):
     assert souma.aliases == ["玖星", "創眞", "玖星創眞"]
 
 
+def test_a_vndb_update_clears_the_automatic_mark(db):
+    db.add_all(
+        [
+            Character(  # matched by VNDB id; the names are not the owner's
+                name_jp="玖星 創眞", name_en="Old Name", family_en="Old", given_en="Name", vndb_char_id="c1",
+                auto_named=True,
+            ),
+            Character(name_jp="鈴木 太郎", name_en="Hand", given_en="Hand", auto_named=True),  # linked by name_jp
+            Character(  # the owner edited the given name: the whole group is protected
+                name_jp="佐藤 花子", name_en="Mine Own", family_en="Mine", given_en="Own", vndb_char_id="c3",
+                aliases=["佐藤", "花子", "佐藤花子"], user_edited_fields=["given_en"], auto_named=True,
+            ),
+            Character(  # already holds what VNDB gives: the mark going false is not a change
+                name_jp="杉並", name_en="Suginami", given_en="Suginami", vndb_char_id="c4", auto_named=True
+            ),
+        ]
+    )
+    db.flush()
+
+    counts = import_characters(
+        db,
+        [
+            _vc("c1", "玖星 創眞", name="Kujou Souma"),
+            _vc("c2", "鈴木 太郎", name="Taro Suzuki"),
+            _vc("c3", "佐藤 花子", name="Hanako Sato"),
+            _vc("c4", "杉並", name="Suginami"),
+        ],
+    )
+
+    souma, taro, hanako, suginami = (_by_name(db, n) for n in ("玖星 創眞", "鈴木 太郎", "佐藤 花子", "杉並"))
+    assert (souma.name_en, _parts(souma), souma.auto_named) == ("Kujou Souma", ("Kujou", "Souma"), False)
+    assert (taro.vndb_char_id, taro.name_en, _parts(taro), taro.auto_named) == (
+        "c2", "Taro Suzuki", ("Taro", "Suzuki"), False
+    )
+    assert (hanako.name_en, _parts(hanako), hanako.auto_named) == ("Mine Own", ("Mine", "Own"), True)
+    assert (suginami.name_en, suginami.auto_named) == ("Suginami", False)
+    # souma's names changed; hanako is protected; suginami's mark going false alone is not a change
+    assert (counts.updated, counts.linked) == (1, 1)
+
+
 def test_an_update_never_removes_aliases_or_characters_or_edits(db):
     import_characters(
         db,

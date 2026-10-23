@@ -1,6 +1,18 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, TypeDecorator, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    TypeDecorator,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.ext.mutable import MutableDict, MutableList
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -112,6 +124,9 @@ class Character(Base):
     vndb_char_id: Mapped[str | None] = mapped_column(String, unique=True, default=None)
     # The fields the owner changed in the editor; the VNDB import leaves those alone.
     user_edited_fields: Mapped[list] = mapped_column(JsonList, default=list)
+    # True while a draft run's automatic naming is the only author of the names. Output only: the API and the editor
+    # never set it; a name edit or the VNDB import writing the names clears it.
+    auto_named: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class GlossaryEntry(Base):

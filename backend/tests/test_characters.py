@@ -134,6 +134,23 @@ def test_an_older_character_table_gains_the_name_parts_and_they_are_filled_once(
         assert fill_name_parts(db) == 0  # filled once at open, so a second pass finds nothing to do
 
 
+def test_an_older_character_table_gains_auto_named_false(tmp_path):
+    path, maker = _open_with_old_characters(  # the helper's table has no auto_named column
+        tmp_path,
+        [
+            (1, "玖星 創眞", "Kujou Souma", "Sou", '["創眞"]', "male", "A boy.", "Shy.", "c9", '["name_en"]'),
+            (2, "凛", "", "", "[]", "", "", "", None, "[]"),
+        ],
+    )
+
+    columns = {row[1]: row for row in sqlite3.connect(path).execute("PRAGMA table_info(character)")}
+    assert "auto_named" in columns
+    stored = [row[0] for row in sqlite3.connect(path).execute("SELECT auto_named FROM character ORDER BY id")]
+    assert stored == [0, 0]  # false in the file, not NULL
+    with maker() as db:
+        assert [c.auto_named for c in db.query(Character).order_by(Character.id)] == [False, False]
+
+
 def test_opening_clears_the_speaker_names_the_old_import_filled_and_only_those(tmp_path):
     _, maker = _open_with_old_characters(
         tmp_path,

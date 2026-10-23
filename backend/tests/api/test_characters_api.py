@@ -25,10 +25,66 @@ def test_create_trims_dedupes_and_records_edited_fields(client, project_slug):
     assert body["user_edited_fields"] == ["name_jp", "name_en", "aliases"]
     assert body.keys() == {
         "id", "name_jp", "name_en", "family_en", "given_en", "speaker_en", "aliases", "gender", "notes",
-        "personality_prompt", "vndb_char_id", "user_edited_fields", "lines",
+        "personality_prompt", "vndb_char_id", "user_edited_fields", "auto_named", "lines",
     }
     assert body["speaker_en"] == ""
     assert body["vndb_char_id"] is None and body["gender"] == "" and body["lines"] == 1  # the fixture has one リン line
+
+
+def _mark_auto_named(db_for, slug, character_id):
+    with db_for(slug) as db:
+        db.get(Character, character_id).auto_named = True
+        db.commit()
+
+
+def test_auto_named_is_false_on_create_and_cleared_by_a_name_edit(client, project_slug, db_for):
+    r = client.post(_url(project_slug), json={"name_jp": "凛", "auto_named": True})
+    assert r.status_code == 201
+    assert r.json()["auto_named"] is False  # the body cannot set it, and an extra field is not an error
+    rin = r.json()
+    url = _url(project_slug, f"/{rin['id']}")
+    _mark_auto_named(db_for, project_slug, rin["id"])
+    assert client.get(_url(project_slug)).json()[0]["auto_named"] is True
+
+    r = client.patch(url, json={"auto_named": False, "notes": "Shy."})
+    assert r.status_code == 200
+    assert r.json()["auto_named"] is True  # a patch cannot set it either; notes is not a name
+
+
+def test_a_patch_that_changes_no_name_field_leaves_auto_named(client, project_slug, db_for):
+    rin = _rin(client, project_slug, family_en="Tohsaka", given_en="Rin", speaker_en="R")
+    url = _url(project_slug, f"/{rin['id']}")
+    _mark_auto_named(db_for, project_slug, rin["id"])
+
+    for body in (
+        {"gender": "female"},
+        {"aliases": ["リン"]},
+        {"personality_prompt": "Proud."},
+        {"name_jp": "凛", "family_en": "Tohsaka", "given_en": "Rin", "speaker_en": "R", "name_en": "Tohsaka Rin"},
+        {"given_en": " Rin "},  # trimmed to the stored value
+    ):
+        out = client.patch(url, json=body).json()
+        assert out["auto_named"] is True, body
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"given_en": "Sou"},
+        {"family_en": "Kujou"},
+        {"name_jp": "士郎"},
+        {"speaker_en": "Rinrin"},
+        {"name_en": "Rin Tohsaka"},  # the server rebuilds both parts from it
+    ],
+)
+def test_a_name_edit_clears_auto_named(client, project_slug, db_for, body):
+    rin = _rin(client, project_slug, family_en="Tohsaka", given_en="Rin", speaker_en="R")
+    _mark_auto_named(db_for, project_slug, rin["id"])
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json=body).json()
+
+    assert out["auto_named"] is False
+    assert client.get(_url(project_slug)).json()[0]["auto_named"] is False  # stored, not only reported
 
 
 def test_create_resolves_the_lines_and_the_list_counts_them(client, project_slug, db_for):

@@ -45,6 +45,7 @@ def _aliases(values: list[str]) -> list[str]:
 EnglishName = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_english_name)]
 Aliases = Annotated[list[str], AfterValidator(_aliases)]
 ENGLISH_NAME_FIELDS = ("name_en", "family_en", "given_en")
+NAME_FIELDS = frozenset({"name_jp", "speaker_en", *ENGLISH_NAME_FIELDS})  # changing one ends a draft's naming
 
 
 class CharacterBody(BaseModel):
@@ -101,6 +102,7 @@ def _outs(db: Session, characters: list[Character]) -> list[dict]:
             "personality_prompt": c.personality_prompt,
             "vndb_char_id": c.vndb_char_id,
             "user_edited_fields": list(c.user_edited_fields),
+            "auto_named": c.auto_named,
             "lines": counts.get(c.id, 0),
         }
         for c in characters
@@ -155,6 +157,8 @@ def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext 
         for field in changed - set(ENGLISH_NAME_FIELDS):
             setattr(character, field, new[field])  # name_jp lands before the name rule reads it
         apply_english_name(character, **{f: new[f] for f in ENGLISH_NAME_FIELDS if f in new})
+        if changed & NAME_FIELDS:
+            character.auto_named = False  # a name the owner changed is no longer a draft's
         edited = {*character.user_edited_fields, *changed}  # the editor never removes a name
         order = {f: i for i, f in enumerate(EDITABLE_FIELDS)}
         character.user_edited_fields = sorted(edited, key=lambda f: (order.get(f, len(order)), f))
