@@ -1,0 +1,157 @@
+from pathlib import Path
+
+import httpx
+
+from app.characters import character_keys
+from app.db.models import Character
+from app.vndb import VndbCharacter, fetch_characters
+from app.vndb_import import ImportCounts, import_characters
+
+FIXTURE = Path(__file__).parent / "data" / "vndb_v36687_characters.json"
+
+
+def _vc(cid, original, name="Name", aliases=(), description="", gender=""):
+    return VndbCharacter(
+        id=cid, name=name, original=original, aliases=tuple(aliases), description=description, gender=gender
+    )
+
+
+def _owners(db) -> dict[str, str]:
+    """Every key mapped to the name_jp of its holder."""
+    return {key: c.name_jp for c in db.query(Character) for key in character_keys(c)}
+
+
+def _by_name(db, name_jp) -> Character:
+    return db.query(Character).filter_by(name_jp=name_jp).one()
+
+
+def test_new_characters_are_mapped_and_resolved(db, imported_lines):
+    rin_line = next(line for line in imported_lines if line.speaker_raw == "リン")
+    vndb = _vc("c1", "遠坂 リン", name="Rin Tohsaka", aliases=["Rin"], description="A mage.", gender="female")
+
+    counts = import_characters(db, [vndb])
+
+    rin = db.query(Character).one()
+    assert (rin.name_jp, rin.name_en, rin.gender, rin.notes) == ("遠坂 リン", "Rin Tohsaka", "female", "A mage.")
+    assert (rin.vndb_char_id, rin.user_edited_fields, rin.personality_prompt) == ("c1", [], "")
+    assert rin.aliases == ["遠坂", "リン", "遠坂リン"]  # the Latin alias is not a key
+    assert counts == ImportCounts(added=1, updated=0, linked=0, skipped=0, ambiguous_keys=0, lines_resolved=1)
+    assert rin_line.character_id == rin.id
+
+
+def test_a_shared_family_name_goes_to_no_one(db):
+    counts = import_characters(db, [_vc("c1", "八坂 可子"), _vc("c2", "八坂 愛乃亜")])
+
+    assert _owners(db) == {
+        "八坂 可子": "八坂 可子",
+        "可子": "八坂 可子",
+        "八坂可子": "八坂 可子",
+        "八坂 愛乃亜": "八坂 愛乃亜",
+        "愛乃亜": "八坂 愛乃亜",
+        "八坂愛乃亜": "八坂 愛乃亜",
+    }
+    assert (counts.added, counts.ambiguous_keys) == (2, 1)
+
+
+def test_a_duplicate_original_is_skipped_before_names_are_compared(db):
+    counts = import_characters(db, [_vc("c1", "白河 灯莉"), _vc("c2", "白河 灯莉", aliases=["あかり"])])
+
+    akari = db.query(Character).one()
+    assert (counts.added, counts.skipped, counts.ambiguous_keys) == (1, 1, 0)
+    assert akari.vndb_char_id == "c1"
+    assert akari.aliases == ["白河", "灯莉", "白河灯莉"]  # the skipped twin brings nothing, not even an alias
+
+
+def test_a_missing_or_taken_original_is_skipped(db):
+    db.add(Character(name_jp="凛", aliases=["リン"]))
+    db.flush()
+
+    counts = import_characters(db, [_vc("c1", None), _vc("c2", " "), _vc("c3", "リン")])
+
+    assert (counts.added, counts.skipped) == (0, 3)
+    assert db.query(Character).count() == 1
+
+
+def test_the_real_d_c_5_response_imports(db):
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=FIXTURE.read_bytes(), headers={"content-type": "application/json"})
+    )
+    characters = fetch_characters("v36687", transport=transport)
+
+    counts = import_characters(db, characters)
+
+    owners = _owners(db)
+    assert (counts.added, counts.skipped, counts.linked, counts.updated) == (17, 1, 0, 0)
+    assert counts.ambiguous_keys == 2  # 八坂 and 常坂
+    assert all(key in owners for key in ("杉並", "創眞", "雪姉"))
+    assert "八坂" not in owners and "常坂" not in owners
+    ichito = _by_name(db, "常坂 一登")
+    assert "Icchan" not in ichito.aliases and "いっちゃん" in ichito.aliases
+    assert ichito.name_en == "Tokisaka Ichito" and ichito.gender == "male"
+
+
+def test_a_hand_made_character_is_linked_and_keeps_its_edits(db):
+    db.add(Character(name_jp="玖星 創眞", name_en="Mine", user_edited_fields=["name_en"]))
+    db.flush()
+
+    counts = import_characters(
+        db, [_vc("c9", "玖星 創眞", name="Kujou Souma", description="A boy.", gender="male")]
+    )
+
+    souma = db.query(Character).one()
+    assert (counts.added, counts.linked, counts.updated) == (0, 1, 0)
+    assert (souma.name_en, souma.gender, souma.notes) == ("Mine", "male", "A boy.")
+    assert souma.vndb_char_id == "c9" and souma.user_edited_fields == ["name_en"]
+    assert souma.aliases == ["玖星", "創眞", "玖星創眞"]
+
+
+def test_an_update_never_removes_aliases_or_characters_or_edits(db):
+    import_characters(
+        db,
+        [
+            _vc("c1", "鈴木 太郎", name="Taro", aliases=["タロちゃん"], description="old", gender="male"),
+            _vc("c2", "佐藤 花子", name="Hanako"),
+        ],
+    )
+    taro = _by_name(db, "鈴木 太郎")
+    taro.notes, taro.user_edited_fields, taro.personality_prompt = "Mine", ["notes"], "Shy."
+    db.flush()
+
+    counts = import_characters(db, [_vc("c1", "鈴木 太郎", name="Taro S.", description="new", gender="non-binary")])
+
+    taro = _by_name(db, "鈴木 太郎")
+    assert (counts.added, counts.updated, counts.linked, counts.skipped) == (0, 1, 0, 0)
+    assert (taro.name_en, taro.gender, taro.notes) == ("Taro S.", "non-binary", "Mine")
+    assert "タロちゃん" in taro.aliases  # VNDB dropped it; it stays
+    assert taro.user_edited_fields == ["notes"] and taro.personality_prompt == "Shy."
+    hanako = _by_name(db, "佐藤 花子")  # absent from the second list; untouched
+    assert (hanako.name_en, hanako.vndb_char_id) == ("Hanako", "c2")
+
+
+def test_a_repeated_import_changes_nothing(db):
+    vndb = [_vc("c1", "鈴木 太郎", aliases=["タロちゃん"], gender="male"), _vc("c2", "杉並")]
+    import_characters(db, vndb)
+    before = {c.name_jp: (c.name_en, c.aliases, c.gender, c.notes) for c in db.query(Character)}
+
+    counts = import_characters(db, vndb)
+
+    assert counts == ImportCounts(added=0, updated=0, linked=0, skipped=0, ambiguous_keys=0, lines_resolved=0)
+    assert before == {c.name_jp: (c.name_en, c.aliases, c.gender, c.notes) for c in db.query(Character)}
+
+
+def test_an_existing_key_is_not_taken(db):
+    db.add(Character(name_jp="凛", aliases=["可子"]))  # a manual alias that the import would also generate
+    db.flush()
+
+    counts = import_characters(db, [_vc("c1", "八坂 可子")])
+
+    owners = _owners(db)
+    assert owners["可子"] == "凛"
+    assert owners["八坂"] == owners["八坂可子"] == "八坂 可子"
+    assert (counts.added, counts.ambiguous_keys) == (1, 1)
+
+
+def test_name_en_loses_brackets_and_line_breaks(db):
+    import_characters(db, [_vc("c1", "遠坂 リン", name=" Rin [Tohsaka]\r\n")])
+
+    assert db.query(Character).one().name_en == "Rin Tohsaka"
