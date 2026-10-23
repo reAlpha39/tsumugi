@@ -189,7 +189,7 @@ def test_a_tag_that_got_a_character_meanwhile_is_skipped(db, project):
     ]
 
 
-def test_more_than_the_cap_waits_for_the_next_run(db, project):
+def test_more_than_the_cap_are_left_for_settings(db, project):
     count = MAX_SPEAKERS + 5
     lines = add_lines(db, *((f"人{i:02d}", "x") for i in range(count)))
     runner = FakeRunner(names={i: f"P{i}" for i in range(1, count + 1)})
