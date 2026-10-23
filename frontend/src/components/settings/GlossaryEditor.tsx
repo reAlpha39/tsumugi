@@ -1,0 +1,157 @@
+import { useEffect, useRef, useState } from 'react'
+import { createGlossaryEntry, deleteGlossaryEntry, getGlossary, updateGlossaryEntry } from '../../services/api'
+import type { GlossaryBody, GlossaryCategory, GlossaryOut } from '../../types'
+import { primaryButton, secondaryButton } from '../common/buttons'
+import { detailMessage } from '../common/errors'
+
+const input = 'h-8 w-full rounded-control border border-rule bg-surface px-2 text-body'
+
+const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other']
+
+/** A row as typed, and `saved`, the term as the server holds it (null until a new row is first saved). */
+interface Row extends GlossaryBody {
+  key: number
+  saved: GlossaryOut | null
+  busy: boolean
+  error: string | null
+  justSaved: boolean
+}
+
+const fieldsOf = ({ source_term, target_term, category, notes }: GlossaryOut): GlossaryBody => ({ source_term, target_term, category, notes })
+
+const EMPTY: GlossaryBody = { source_term: '', target_term: '', category: 'other', notes: '' }
+
+const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false })
+
+const toBody = ({ source_term, target_term, category, notes }: Row): GlossaryBody => ({ source_term, target_term, category, notes })
+
+/**
+ * The glossary of the project, one row per term. A row saves on its own and changes only itself, so what is typed
+ * in the other rows stays; after a save it shows what the server kept.
+ */
+export function GlossaryEditor({ slug }: { slug: string }) {
+  const nextKey = useRef(0)
+  const [rows, setRows] = useState<Row[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let current = true
+    getGlossary(slug).then(
+      (entries) => current && setRows(entries.map((e) => rowOf(nextKey.current++, fieldsOf(e), e))),
+      (err) => current && setLoadError(detailMessage(err, 'Could not load the glossary.')),
+    )
+    return () => {
+      current = false
+    }
+  }, [slug])
+
+  const patchRow = (key: number, patch: Partial<Row>) => setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)))
+  const edit = (key: number, patch: Partial<GlossaryBody>) => patchRow(key, { ...patch, justSaved: false })
+
+  const add = () => {
+    const key = nextKey.current++
+    setRows((prev) => [...prev, rowOf(key, EMPTY, null)])
+  }
+
+  const save = async (row: Row) => {
+    patchRow(row.key, { busy: true, error: null, justSaved: false })
+    const body = toBody(row)
+    try {
+      const saved = row.saved ? await updateGlossaryEntry(slug, row.saved.id, body) : await createGlossaryEntry(slug, body)
+      patchRow(row.key, { ...fieldsOf(saved), saved, busy: false, justSaved: true })
+    } catch (err) {
+      patchRow(row.key, { busy: false, error: detailMessage(err, 'Could not save the term.') })
+    }
+  }
+
+  const remove = async (key: number, id: number) => {
+    patchRow(key, { busy: true, error: null })
+    try {
+      await deleteGlossaryEntry(slug, id)
+      setRows((prev) => prev.filter((row) => row.key !== key))
+    } catch (err) {
+      patchRow(key, { busy: false, error: detailMessage(err, 'Could not delete the term.') })
+    }
+  }
+
+  return (
+    <div>
+      {loadError && (
+        <p role="alert" className="mb-2 text-crimson">
+          {loadError}
+        </p>
+      )}
+      <table className="w-full text-left">
+        <thead className="text-meta text-muted">
+          <tr>
+            <th className="py-1 pr-2 font-medium">Japanese</th>
+            <th className="py-1 pr-2 font-medium">English</th>
+            <th className="py-1 pr-2 font-medium">Category</th>
+            <th className="py-1 pr-2 font-medium">Notes</th>
+            <th />
+          </tr>
+        </thead>
+        {rows.map((row, i) => {
+          const n = i + 1
+          const savedId = row.saved?.id
+          return (
+            <tbody key={row.key} className="border-t border-rule">
+              <tr className="align-top">
+                <td className="py-2 pr-2">
+                  <input aria-label={`Term ${n} Japanese`} className={input} value={row.source_term} onChange={(e) => edit(row.key, { source_term: e.target.value })} />
+                </td>
+                <td className="py-2 pr-2">
+                  <input aria-label={`Term ${n} English`} className={input} value={row.target_term} onChange={(e) => edit(row.key, { target_term: e.target.value })} />
+                </td>
+                <td className="w-32 py-2 pr-2">
+                  <select
+                    aria-label={`Term ${n} category`}
+                    className={input}
+                    value={row.category}
+                    onChange={(e) => edit(row.key, { category: e.target.value as GlossaryCategory })}
+                  >
+                    {CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="py-2 pr-2">
+                  <input aria-label={`Term ${n} notes`} className={input} value={row.notes} onChange={(e) => edit(row.key, { notes: e.target.value })} />
+                </td>
+                <td className="py-2">
+                  <div className="flex items-center gap-2">
+                    <button type="button" className={primaryButton} aria-label={`Save term ${n}`} disabled={row.busy} onClick={() => void save(row)}>
+                      Save
+                    </button>
+                    {savedId !== undefined && (
+                      <button type="button" className={secondaryButton} aria-label={`Delete term ${n}`} disabled={row.busy} onClick={() => void remove(row.key, savedId)}>
+                        Delete
+                      </button>
+                    )}
+                    {row.justSaved && <span role="status">Saved</span>}
+                  </div>
+                </td>
+              </tr>
+              {row.error && (
+                <tr>
+                  <td colSpan={5} className="pb-2">
+                    <p role="alert" className="text-crimson">
+                      {row.error}
+                    </p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          )
+        })}
+      </table>
+      <div className="mt-3">
+        <button type="button" className={secondaryButton} onClick={add}>
+          Add term
+        </button>
+      </div>
+    </div>
+  )
+}

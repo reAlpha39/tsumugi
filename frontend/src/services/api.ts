@@ -6,6 +6,8 @@ import type {
   EventOut,
   FileOut,
   GamePatch,
+  GlossaryBody,
+  GlossaryOut,
   HostSettings,
   ImportSummary,
   JobOut,
@@ -137,6 +139,13 @@ export const updateCharacter = (slug: string, id: number, body: Partial<Characte
   request<CharacterOut>('PATCH', `${base(slug)}/characters/${id}`, body)
 export const deleteCharacter = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/characters/${id}`)
 export const getSpeakers = (slug: string) => request<SpeakerOut[]>('GET', `${base(slug)}/speakers`)
+
+// Glossary
+export const getGlossary = (slug: string) => request<GlossaryOut[]>('GET', `${base(slug)}/glossary`)
+export const createGlossaryEntry = (slug: string, body: GlossaryBody) => request<GlossaryOut>('POST', `${base(slug)}/glossary`, body)
+export const updateGlossaryEntry = (slug: string, id: number, body: Partial<GlossaryBody>) =>
+  request<GlossaryOut>('PATCH', `${base(slug)}/glossary/${id}`, body)
+export const deleteGlossaryEntry = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/glossary/${id}`)
 
 // Patch
 export const getReadiness = (slug: string) => request<Readiness>('GET', `${base(slug)}/patch/readiness`)

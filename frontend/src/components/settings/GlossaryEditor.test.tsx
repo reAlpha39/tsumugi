@@ -1,0 +1,130 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import * as api from '../../services/api'
+import type { GlossaryOut } from '../../types'
+import { GlossaryEditor } from './GlossaryEditor'
+
+const school: GlossaryOut = { id: 1, source_term: '学園', target_term: 'the academy', category: 'location', notes: 'Where the story starts' }
+const sakura: GlossaryOut = { id: 2, source_term: '桜', target_term: 'cherry tree', category: 'other', notes: '' }
+
+function renderEditor(entries: GlossaryOut[]) {
+  vi.spyOn(api, 'getGlossary').mockResolvedValue(entries)
+  render(<GlossaryEditor slug="s" />)
+}
+
+const rowOf = (n: number) => within(screen.getByLabelText(`Term ${n} Japanese`).closest('tbody')!)
+
+test('rows show their fields, in the order the server sent them', async () => {
+  renderEditor([school, sakura])
+  expect(await screen.findByLabelText('Term 1 Japanese')).toHaveValue('学園')
+  expect(screen.getByLabelText('Term 1 English')).toHaveValue('the academy')
+  expect(screen.getByLabelText('Term 1 category')).toHaveValue('location')
+  expect(screen.getByLabelText('Term 1 notes')).toHaveValue('Where the story starts')
+  expect(screen.getByLabelText('Term 2 Japanese')).toHaveValue('桜')
+  expect(screen.getByLabelText('Term 2 category')).toHaveValue('other')
+  expect(api.getGlossary).toHaveBeenCalledWith('s')
+})
+
+test('the category can be one of location, item, concept and other', async () => {
+  renderEditor([sakura])
+  const options = within(await screen.findByLabelText('Term 1 category')).getAllByRole('option')
+  expect(options.map((o) => o.getAttribute('value'))).toEqual(['location', 'item', 'concept', 'other'])
+})
+
+test('saving a row sends all four fields and the row takes the server answer', async () => {
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ ...sakura, target_term: 'sakura tree', category: 'item', notes: 'Trimmed' })
+  renderEditor([school, sakura])
+  await userEvent.clear(await screen.findByLabelText('Term 2 English'))
+  await userEvent.type(screen.getByLabelText('Term 2 English'), 'sakura tree')
+  await userEvent.selectOptions(screen.getByLabelText('Term 2 category'), 'item')
+  await userEvent.type(screen.getByLabelText('Term 2 notes'), '  Trimmed ')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 2' }))
+  expect(update).toHaveBeenCalledWith('s', 2, { source_term: '桜', target_term: 'sakura tree', category: 'item', notes: '  Trimmed ' })
+  expect(await rowOf(2).findByRole('status')).toHaveTextContent('Saved')
+  expect(screen.getByLabelText('Term 2 notes')).toHaveValue('Trimmed')
+})
+
+test('a refused save shows the server detail under that row and keeps what was typed', async () => {
+  vi.spyOn(api, 'updateGlossaryEntry').mockRejectedValue(new api.ApiError(409, { detail: '"学園" is already in the glossary' }))
+  renderEditor([school, sakura])
+  await userEvent.clear(await screen.findByLabelText('Term 2 Japanese'))
+  await userEvent.type(screen.getByLabelText('Term 2 Japanese'), '学園')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 2' }))
+  expect(await rowOf(2).findByRole('alert')).toHaveTextContent('"学園" is already in the glossary')
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByLabelText('Term 2 Japanese')).toHaveValue('学園')
+  expect(rowOf(2).queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('a 422 validation list shows too', async () => {
+  vi.spyOn(api, 'updateGlossaryEntry').mockRejectedValue(
+    new api.ApiError(422, { detail: [{ loc: ['body', 'target_term'], msg: 'String should have at least 1 character' }] }),
+  )
+  renderEditor([sakura])
+  await userEvent.clear(await screen.findByLabelText('Term 1 English'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('String should have at least 1 character')
+})
+
+test('saving one row does not throw away what is typed in another', async () => {
+  vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue(school)
+  renderEditor([school, sakura])
+  await userEvent.type(await screen.findByLabelText('Term 2 notes'), 'Spring')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  await rowOf(1).findByRole('status')
+  expect(screen.getByLabelText('Term 2 notes')).toHaveValue('Spring')
+})
+
+test('Add term appends an empty row in category other, whose save creates the term', async () => {
+  const create = vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
+  renderEditor([school, sakura])
+  await userEvent.click(await screen.findByRole('button', { name: 'Add term' }))
+  expect(screen.getByLabelText('Term 3 Japanese')).toHaveValue('')
+  expect(screen.getByLabelText('Term 3 category')).toHaveValue('other')
+  expect(screen.queryByRole('button', { name: 'Delete term 3' })).not.toBeInTheDocument() // nothing to delete yet
+  await userEvent.type(screen.getByLabelText('Term 3 Japanese'), '部室')
+  await userEvent.type(screen.getByLabelText('Term 3 English'), 'club room')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 3' }))
+  expect(create).toHaveBeenCalledWith('s', { source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
+  expect(await rowOf(3).findByRole('status')).toHaveTextContent('Saved')
+  expect(screen.getByRole('button', { name: 'Delete term 3' })).toBeInTheDocument()
+})
+
+test('a saved new row saves again as an update, not a second create', async () => {
+  vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'location', notes: '' })
+  renderEditor([])
+  await userEvent.click(await screen.findByRole('button', { name: 'Add term' }))
+  await userEvent.type(screen.getByLabelText('Term 1 Japanese'), '部室')
+  await userEvent.type(screen.getByLabelText('Term 1 English'), 'club room')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  await rowOf(1).findByRole('status')
+  await userEvent.selectOptions(screen.getByLabelText('Term 1 category'), 'location')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', 3, expect.objectContaining({ category: 'location' })))
+  expect(api.createGlossaryEntry).toHaveBeenCalledTimes(1)
+})
+
+test('Delete removes the row and the rows after it move up', async () => {
+  const del = vi.spyOn(api, 'deleteGlossaryEntry').mockResolvedValue(undefined)
+  renderEditor([school, sakura])
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete term 1' }))
+  expect(del).toHaveBeenCalledWith('s', 1)
+  await waitFor(() => expect(screen.queryByDisplayValue('学園')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Term 1 Japanese')).toHaveValue('桜')
+  expect(screen.queryByLabelText('Term 2 Japanese')).not.toBeInTheDocument()
+})
+
+test('a refused delete keeps the row and says why', async () => {
+  vi.spyOn(api, 'deleteGlossaryEntry').mockRejectedValue(new api.ApiError(404, { detail: 'glossary entry not found' }))
+  renderEditor([school])
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete term 1' }))
+  expect(await rowOf(1).findByRole('alert')).toHaveTextContent('glossary entry not found')
+  expect(screen.getByLabelText('Term 1 Japanese')).toHaveValue('学園')
+})
+
+test('a failed load says so', async () => {
+  vi.spyOn(api, 'getGlossary').mockRejectedValue(new api.ApiError(500, null))
+  render(<GlossaryEditor slug="s" />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the glossary.')
+})

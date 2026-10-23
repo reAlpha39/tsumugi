@@ -277,3 +277,17 @@ export interface SpeakerOut {
   speaker: string
   lines: number
 }
+
+export type GlossaryCategory = 'location' | 'item' | 'concept' | 'other'
+
+/** The four fields a person edits on a glossary term. The server trims the text. */
+export interface GlossaryBody {
+  source_term: string
+  target_term: string
+  category: GlossaryCategory
+  notes: string
+}
+
+export interface GlossaryOut extends GlossaryBody {
+  id: number
+}

@@ -20,6 +20,7 @@ function renderSettings(isHost: boolean, dump = idle) {
   vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
   vi.spyOn(api, 'getCharacters').mockResolvedValue([])
   vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([])
   return render(
     <IsHostContext.Provider value={isHost}>
       <SettingsPage slug="s" />
@@ -40,7 +41,7 @@ test('the sections come in order', async () => {
   renderSettings(true)
   await screen.findByLabelText('Draft runner')
   const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-  expect(names).toEqual(['Pipeline', 'Runners', 'Characters', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Get the scripts', 'Host and access'])
+  expect(names).toEqual(['Pipeline', 'Runners', 'Characters', 'Glossary', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Get the scripts', 'Host and access'])
 })
 
 test('the characters section loads this project\'s characters, and a closing sentence says new terms apply only to later drafts', async () => {
@@ -55,6 +56,16 @@ test('the characters section loads this project\'s characters, and a closing sen
   expect(headings.indexOf('Characters')).toBe(2)
   expect(screen.getByRole('heading', { name: 'Characters' }).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Text box' }).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+})
+
+test('the glossary section loads this project\'s terms between the characters and the closing sentence', async () => {
+  renderSettings(false)
+  expect(await screen.findByRole('button', { name: 'Add term' })).toBeInTheDocument()
+  expect(api.getGlossary).toHaveBeenCalledWith('s')
+  const glossary = screen.getByRole('heading', { name: 'Glossary' })
+  const note = screen.getByText(/^Characters and terms apply to chunks sent from now on\./)
+  expect(screen.getByRole('heading', { name: 'Characters' }).compareDocumentPosition(glossary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(glossary.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 test('the host changes the game folders; a refusal shows the backend detail', async () => {
