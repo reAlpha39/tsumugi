@@ -97,7 +97,8 @@ class Character(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name_jp: Mapped[str] = mapped_column(String, unique=True)
-    # name_en is always family_en and given_en joined by one space (app.characters.apply_english_name keeps it so).
+    # name_en is the full name the prompt uses. app.characters.apply_english_name keeps it equal to family_en and
+    # given_en joined by one space; a row an older build saved keeps its name_en as saved and only gains the parts.
     # server_default lets _add_missing_columns add the columns to a database an older build made.
     name_en: Mapped[str] = mapped_column(String, default="")
     family_en: Mapped[str] = mapped_column(String, default="", server_default="")

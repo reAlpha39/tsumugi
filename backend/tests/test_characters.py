@@ -8,6 +8,7 @@ from app.characters import (
     KeyConflict,
     character_keys,
     check_keys,
+    clear_stale_speaker_names,
     derive_parts,
     export_speaker,
     fill_name_parts,
@@ -87,31 +88,36 @@ def test_an_older_character_table_gains_speaker_en_and_keeps_its_rows(tmp_path):
         assert (souma.personality_prompt, souma.vndb_char_id, souma.user_edited_fields) == ("Shy.", "c9", ["name_en"])
 
 
-def test_an_older_character_table_gains_the_name_parts_and_they_are_filled_once(tmp_path):
+def _open_with_old_characters(tmp_path, rows):
+    """open_db on a database whose `character` table is the one the speaker name build made: speaker_en, no parts.
+    A row is (id, name_jp, name_en, speaker_en, aliases, gender, notes, personality_prompt, vndb_char_id, edited)."""
     path = tmp_path / "old.db"
     other_tables = [t for t in Base.metadata.sorted_tables if t.name != "character"]
     raw = sqlite3.connect(path)
-    raw.execute(  # the table as the speaker name build made it, before family_en and given_en
+    raw.execute(
         "CREATE TABLE character (id INTEGER NOT NULL PRIMARY KEY, name_jp VARCHAR NOT NULL UNIQUE, "
         "name_en VARCHAR NOT NULL, speaker_en VARCHAR NOT NULL DEFAULT '', aliases TEXT NOT NULL, "
         "gender VARCHAR NOT NULL, notes TEXT NOT NULL, personality_prompt TEXT NOT NULL, "
         "vndb_char_id VARCHAR UNIQUE, user_edited_fields TEXT NOT NULL)"
     )
-    raw.executemany(
-        "INSERT INTO character VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    raw.executemany("INSERT INTO character VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    raw.commit()
+    raw.close()
+    engine = create_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine, tables=other_tables)
+    engine.dispose()
+    return path, open_db(path)
+
+
+def test_an_older_character_table_gains_the_name_parts_and_they_are_filled_once(tmp_path):
+    path, maker = _open_with_old_characters(
+        tmp_path,
         [
             (1, "玖星 創眞", "Kujou Souma", "Sou", '["創眞"]', "male", "A boy.", "Shy.", "c9", '["name_en"]'),
             (2, "凛", "Rin Tohsaka", "", "[]", "", "", "", None, "[]"),
             (3, "名無し", "", "", "[]", "", "", "", None, "[]"),
         ],
     )
-    raw.commit()
-    raw.close()
-    engine = create_engine(f"sqlite:///{path}")
-    Base.metadata.create_all(engine, tables=other_tables)
-    engine.dispose()
-
-    maker = open_db(path)
 
     columns = {row[1] for row in sqlite3.connect(path).execute("PRAGMA table_info(character)")}
     assert {"family_en", "given_en"} <= columns
@@ -126,6 +132,40 @@ def test_an_older_character_table_gains_the_name_parts_and_they_are_filled_once(
         assert (souma.personality_prompt, souma.vndb_char_id, souma.user_edited_fields) == ("Shy.", "c9", ["name_en"])
         assert (rin.name_en, nameless.name_en) == ("Rin Tohsaka", "")
         assert fill_name_parts(db) == 0  # filled once at open, so a second pass finds nothing to do
+
+
+def test_opening_clears_the_speaker_names_the_old_import_filled_and_only_those(tmp_path):
+    _, maker = _open_with_old_characters(
+        tmp_path,
+        [
+            (1, "玖星 創眞", "Kujou Souma", "Souma", "[]", "", "", "", "c1", '["gender"]'),  # old import: equals given
+            (2, "白河 灯莉", "Shirakawa Akari", "Akari-chan", "[]", "", "", "", "c2", "[]"),  # differs from given
+            (3, "凛", "Rin", "Rin", "[]", "", "", "", None, '["speaker_en"]'),  # the owner typed it
+            (4, "名無し", "", "", "[]", "", "", "", None, "[]"),
+        ],
+    )
+
+    with maker() as db:
+        souma, akari, rin, nameless = db.query(Character).order_by(Character.id).all()
+        assert [c.speaker_en for c in (souma, akari, rin, nameless)] == ["", "Akari-chan", "Rin", ""]
+        assert (souma.given_en, akari.given_en, rin.given_en) == ("Souma", "Akari", "Rin")  # the parts came first
+        assert clear_stale_speaker_names(db) == 0  # cleared at open, so a second pass finds nothing to do
+
+
+def test_clear_stale_speaker_names_returns_how_many_it_cleared(db):
+    db.add_all(
+        [
+            Character(name_jp="創眞", given_en="Souma", speaker_en="Souma"),
+            Character(name_jp="灯莉", given_en="Akari", speaker_en="Akari-chan"),
+            Character(name_jp="凛", given_en="Rin", speaker_en="Rin", user_edited_fields=["speaker_en"]),
+            Character(name_jp="名無し"),
+        ]
+    )
+
+    assert clear_stale_speaker_names(db) == 1
+
+    assert [c.speaker_en for c in db.query(Character).order_by(Character.id)] == ["", "Akari-chan", "Rin", ""]
+    assert clear_stale_speaker_names(db) == 0
 
 
 def test_join_and_derive_name_parts():

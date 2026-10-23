@@ -8,7 +8,9 @@ from app.db.models import Character, Line
 EDITABLE_FIELDS = (
     "name_jp", "name_en", "family_en", "given_en", "speaker_en", "aliases", "gender", "notes", "personality_prompt"
 )
-FORBIDDEN_IN_NAME = "[]【】\r\n"  # the English names are written into scripts: a tag form and the 【】 form
+# The English names are written into scripts: a tag form and the 【】 form. The line ends are every one str.splitlines
+# knows besides \x1c-\x1e, so a name never splits across lines whatever reads it.
+FORBIDDEN_IN_NAME = "[]【】\r\n\x0b\x0c\x85\u2028\u2029"
 
 
 def join_name(family: str, given: str) -> str:
@@ -36,8 +38,9 @@ def apply_english_name(
         character.family_en, character.given_en = family, given
         character.name_en = join_name(family, given)
     elif name_en is not None and name_en != (character.name_en or ""):
-        character.name_en = name_en
-        character.family_en, character.given_en = derive_parts(name_en, character.name_jp)
+        family, given = derive_parts(name_en, character.name_jp)
+        character.family_en, character.given_en = family, given
+        character.name_en = join_name(family, given)  # one space, whatever separated the two words
 
 
 def fill_name_parts(db: Session) -> int:
@@ -49,6 +52,18 @@ def fill_name_parts(db: Session) -> int:
             character.family_en, character.given_en = derive_parts(character.name_en, character.name_jp)
             filled += 1
     return filled
+
+
+def clear_stale_speaker_names(db: Session) -> int:
+    """Clears a speaker_en the first speaker-name build's VNDB import filled with the given name. Only that import
+    wrote a speaker_en the editor did not list, so an unlisted one equal to given_en is stale: given_en drives the
+    export now and a later edit of it must not be shadowed. Returns how many it cleared; a second call returns 0."""
+    cleared = 0
+    for character in db.query(Character).filter(Character.speaker_en != ""):
+        if character.speaker_en == character.given_en and "speaker_en" not in (character.user_edited_fields or []):
+            character.speaker_en = ""
+            cleared += 1
+    return cleared
 
 
 def export_speaker(speaker_en: str, given_en: str, name_en: str) -> str | None:

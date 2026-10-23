@@ -1,6 +1,8 @@
 import pytest
 
-from app.db.models import Line
+from app.characters import clear_stale_speaker_names
+from app.db.models import Character, Line, Project
+from app.patching import collect_exports
 
 
 def _url(slug, tail=""):
@@ -78,7 +80,7 @@ def test_a_character_may_keep_its_own_keys_on_patch(client, project_slug):
     assert r.status_code == 200 and r.json()["aliases"] == ["リン", "りん"]
 
 
-@pytest.mark.parametrize("bad", ["Ri[n", "Rin]", "Ri\nn", "Ri\rn", "Ri【n", "Rin】Q"])
+@pytest.mark.parametrize("bad", ["Ri[n", "Rin]", "Ri\nn", "Ri\rn", "Ri【n", "Rin】Q", "Ri\u2028n", "Ri\u2029n", "Ri\x85n", "Ri\x0bn", "Ri\x0cn"])
 def test_name_en_refuses_brackets_and_line_breaks(client, project_slug, bad):
     assert client.post(_url(project_slug), json={"name_jp": "凛", "name_en": bad}).status_code == 422
     rin = _rin(client, project_slug)
@@ -160,8 +162,20 @@ def test_patch_name_en_alone_derives_new_parts(client, project_slug):
     assert (out["family_en"], out["given_en"], out["name_en"]) == ("", "Souma", "Souma")
 
 
+@pytest.mark.parametrize("spaced", ["Kujou  Souma", "Kujou\tSouma", "Kujou\u3000Souma"])
+def test_a_name_en_alone_is_stored_as_the_two_parts_joined_by_one_space(client, project_slug, spaced):
+    created = client.post(_url(project_slug), json={"name_jp": "玖星 創眞", "name_en": spaced}).json()
+
+    assert (created["family_en"], created["given_en"], created["name_en"]) == ("Kujou", "Souma", "Kujou Souma")
+
+    other = _rin(client, project_slug, name_jp="士郎 衛宮", name_en="Emiya Shirou")
+    out = client.patch(_url(project_slug, f"/{other['id']}"), json={"name_en": spaced.replace("Kujou", "Emiya")}).json()
+
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("Emiya", "Souma", "Emiya Souma")
+
+
 @pytest.mark.parametrize("field", ["family_en", "given_en"])
-@pytest.mark.parametrize("bad", ["[", "]", "【", "】", "\n", "\r"])
+@pytest.mark.parametrize("bad", ["[", "]", "【", "】", "\n", "\r", "\u2028", "\u2029", "\x85", "\x0b", "\x0c"])
 def test_family_en_and_given_en_refuse_brackets_and_line_breaks(client, project_slug, field, bad):
     assert client.post(_url(project_slug), json={"name_jp": "凛", field: f"Ri{bad}n"}).status_code == 422
     rin = _rin(client, project_slug)
@@ -176,6 +190,25 @@ def test_family_en_and_given_en_accept_an_apostrophe(client, project_slug, field
     assert created[field] == "D'Arc" and created["name_en"] == "D'Arc"
     rin = _rin(client, project_slug, name_jp="士郎")
     assert client.patch(_url(project_slug, f"/{rin['id']}"), json={field: "D'Arc"}).json()[field] == "D'Arc"
+
+
+def test_after_the_stale_speaker_name_is_cleared_a_new_given_name_drives_the_export(client, project_slug, db_for):
+    souma = _rin(client, project_slug, aliases=["リン"], family_en="Kujou", given_en="Souma")
+    with db_for(project_slug) as db:  # the old import filled speaker_en with the given name and did not list it
+        character = db.get(Character, souma["id"])
+        assert "speaker_en" not in character.user_edited_fields
+        character.speaker_en = "Souma"
+        line = next(line for line in db.query(Line) if line.speaker_raw == "リン")
+        line.translation, line.status = "Wait.", "accepted"
+        assert clear_stale_speaker_names(db) == 1
+        db.commit()
+
+    out = client.patch(_url(project_slug, f"/{souma['id']}"), json={"given_en": "Soma"}).json()
+
+    assert (out["name_en"], out["speaker_en"]) == ("Kujou Soma", "")
+    with db_for(project_slug) as db:
+        (message,) = collect_exports(db, db.get_one(Project, project_slug))["scenario/first.ks"]
+        assert message.speaker == "Soma"
 
 
 def test_speaker_en_is_saved_trimmed_and_recorded(client, project_slug):
@@ -209,7 +242,7 @@ def test_a_patch_of_speaker_en_alone_records_it(client, project_slug):
     assert out["user_edited_fields"] == ["name_jp", "name_en", "speaker_en"]
 
 
-@pytest.mark.parametrize("bad", ["[", "]", "【", "】", "\n", "\r"])
+@pytest.mark.parametrize("bad", ["[", "]", "【", "】", "\n", "\r", "\u2028", "\u2029", "\x85", "\x0b", "\x0c"])
 def test_speaker_en_refuses_brackets_and_line_breaks(client, project_slug, bad):
     assert client.post(_url(project_slug), json={"name_jp": "凛", "speaker_en": f"Ri{bad}n"}).status_code == 422
     rin = _rin(client, project_slug)

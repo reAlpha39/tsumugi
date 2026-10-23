@@ -8,7 +8,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateColumn, Table
 
-from app.characters import fill_name_parts
+from app.characters import clear_stale_speaker_names, fill_name_parts
 from app.db.models import Base, Job
 
 INTERRUPTED_STATUSES = ("running", "queued", "paused")
@@ -28,7 +28,7 @@ def open_db(db_path: Path) -> sessionmaker[Session]:
     Base.metadata.create_all(engine)
     _add_missing_columns(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
-    _fill_name_parts(maker)
+    _migrate_character_names(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -59,10 +59,12 @@ def _table_columns(conn: Connection, table: Table) -> set[str]:
     return {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({name})")}
 
 
-def _fill_name_parts(maker: sessionmaker[Session]) -> None:
-    """A database an older build made has English names without parts; the parts are filled once, here."""
+def _migrate_character_names(maker: sessionmaker[Session]) -> None:
+    """A database an older build made has English names without parts, and speaker names its import filled in
+    that the given name now supplies: the parts are filled first, then the stale speaker names are cleared."""
     with maker() as db:
         fill_name_parts(db)
+        clear_stale_speaker_names(db)
         db.commit()
 
 
