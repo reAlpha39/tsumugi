@@ -13,10 +13,10 @@ const settings = {
 const idle = { running: false, started_at: null, scripts_seen: 0 }
 const running = { running: true, started_at: '2026-10-22T14:05:00+00:00', scripts_seen: 3 }
 
-function renderSettings(isHost: boolean, dump = idle) {
+function renderSettings(isHost: boolean, dump = idle, vndbId: string | null = null) {
   vi.spyOn(api, 'getDump').mockResolvedValue(dump)
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null })
-  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), vndb_id: vndbId, parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
   vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
   vi.spyOn(api, 'getCharacters').mockResolvedValue([])
   vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
@@ -42,6 +42,11 @@ test('the sections come in order', async () => {
   await screen.findByLabelText('Draft runner')
   const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
   expect(names).toEqual(['Pipeline', 'Runners', 'Characters', 'Glossary', 'Text box', 'Style guide', 'Game', 'Parser', 'Re-import', 'Get the scripts', 'Host and access'])
+})
+
+test('the characters section shows the novel the project is linked to', async () => {
+  renderSettings(false, idle, 'v36687')
+  expect(await screen.findByRole('link', { name: 'v36687' })).toHaveAttribute('href', 'https://vndb.org/v36687')
 })
 
 test('the characters section loads this project\'s characters, and a closing sentence says new terms apply only to later drafts', async () => {

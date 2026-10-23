@@ -25,6 +25,8 @@ import type {
   RunScope,
   SettingsOut,
   SpeakerOut,
+  VndbHit,
+  VndbImportOut,
 } from '../types'
 
 export class ApiError extends Error {
@@ -139,6 +141,11 @@ export const updateCharacter = (slug: string, id: number, body: Partial<Characte
   request<CharacterOut>('PATCH', `${base(slug)}/characters/${id}`, body)
 export const deleteCharacter = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/characters/${id}`)
 export const getSpeakers = (slug: string) => request<SpeakerOut[]>('GET', `${base(slug)}/speakers`)
+
+// VNDB: without an id the import uses the novel the project is already linked to
+export const searchVndb = (slug: string, q: string) => request<VndbHit[]>('GET', `${base(slug)}/vndb/search${query({ q })}`)
+export const importVndb = (slug: string, vndbId?: string) =>
+  request<VndbImportOut>('POST', `${base(slug)}/vndb/import`, vndbId === undefined ? undefined : { vndb_id: vndbId })
 
 // Glossary
 export const getGlossary = (slug: string) => request<GlossaryOut[]>('GET', `${base(slug)}/glossary`)

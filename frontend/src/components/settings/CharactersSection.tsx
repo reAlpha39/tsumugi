@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createCharacter, deleteCharacter, getCharacters, getSpeakers, updateCharacter } from '../../services/api'
-import type { CharacterBody, CharacterOut, SpeakerOut } from '../../types'
+import type { CharacterBody, CharacterOut, SpeakerOut, VndbImportOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { SpeakersList } from './SpeakersList'
+import { VndbPanel } from './VndbPanel'
 
 const input = 'h-8 w-full rounded-control border border-rule bg-surface px-2 text-body'
 const textarea = 'w-full rounded-control border border-rule bg-surface p-2 text-body'
@@ -43,10 +44,13 @@ function toBody(row: Row): CharacterBody {
 /**
  * The characters of the project, one row each, with the speaker tags that have no character yet below. A row saves
  * on its own and changes only itself, so what is typed in the other rows stays; the speakers are read again after
- * every change, as a save or a delete can move tags in or out of the list.
+ * every change, as a save or a delete can move tags in or out of the list. The VNDB panel above the table imports
+ * characters; after an import every row is read again, as the import can change many of them.
  */
-export function CharactersSection({ slug }: { slug: string }) {
+export function CharactersSection({ slug, vndbId }: { slug: string; vndbId: string | null }) {
   const nextKey = useRef(0)
+  const [version, setVersion] = useState(0) // bumped to read the characters and speakers again
+  const [linked, setLinked] = useState(vndbId) // the project is not read again after an import, so the section keeps the id
   const [rows, setRows] = useState<Row[]>([])
   const [speakers, setSpeakers] = useState<SpeakerOut[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -58,13 +62,14 @@ export function CharactersSection({ slug }: { slug: string }) {
         if (!current) return
         setRows(characters.map((c) => rowOf(nextKey.current++, fieldsOf(c), c)))
         setSpeakers(unassigned)
+        setLoadError(null)
       },
       (err) => current && setLoadError(detailMessage(err, 'Could not load the characters.')),
     )
     return () => {
       current = false
     }
-  }, [slug])
+  }, [slug, version])
 
   const refreshSpeakers = () => getSpeakers(slug).then(setSpeakers, (err) => setLoadError(detailMessage(err, 'Could not load the speakers.')))
   const patchRow = (key: number, patch: Partial<Row>) => setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)))
@@ -109,8 +114,14 @@ export function CharactersSection({ slug }: { slug: string }) {
     void refreshSpeakers()
   }
 
+  const imported = (result: VndbImportOut) => {
+    setLinked(result.vndb_id)
+    setVersion((v) => v + 1)
+  }
+
   return (
     <div>
+      <VndbPanel slug={slug} vndbId={linked} hasImported={rows.some((row) => row.saved?.vndb_char_id)} onImported={imported} />
       {loadError && (
         <p role="alert" className="mb-2 text-crimson">
           {loadError}

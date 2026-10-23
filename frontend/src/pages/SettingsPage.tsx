@@ -330,7 +330,7 @@ function SettingsScreen({ slug }: { slug: string }) {
         <RunnerEditor runners={settings.runners} onSaved={runnersSaved} />
       </Section>
       <Section title="Characters">
-        <CharactersSection slug={slug} />
+        <CharactersSection slug={slug} vndbId={project.vndb_id} />
       </Section>
       <Section title="Glossary">
         <GlossaryEditor slug={slug} />

@@ -278,6 +278,25 @@ export interface SpeakerOut {
   lines: number
 }
 
+/** A novel VNDB found for a search. */
+export interface VndbHit {
+  id: string
+  title: string
+  alttitle: string | null
+  released: string | null
+}
+
+/** What an import from VNDB did: counts of characters, and how many lines now have one. */
+export interface VndbImportOut {
+  vndb_id: string
+  added: number
+  updated: number
+  linked: number
+  skipped: number
+  ambiguous_keys: number
+  lines_resolved: number
+}
+
 export type GlossaryCategory = 'location' | 'item' | 'concept' | 'other'
 
 /** The four fields a person edits on a glossary term. The server trims the text. */

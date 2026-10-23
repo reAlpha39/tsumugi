@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
-import type { CharacterOut, SpeakerOut } from '../../types'
+import type { CharacterOut, SpeakerOut, VndbImportOut } from '../../types'
 import { CharactersSection } from './CharactersSection'
 
 const suginami: CharacterOut = {
@@ -23,7 +23,7 @@ function renderSection(characters: CharacterOut[], ...speakerResults: SpeakerOut
   vi.spyOn(api, 'getCharacters').mockResolvedValue(characters)
   const getSpeakers = vi.spyOn(api, 'getSpeakers').mockResolvedValue(speakerResults.at(-1) ?? [])
   for (const result of speakerResults.slice(0, -1)) getSpeakers.mockResolvedValueOnce(result)
-  render(<CharactersSection slug="s" />)
+  render(<CharactersSection slug="s" vndbId={null} />)
 }
 
 const rowOf = (n: number) => within(screen.getByLabelText(`Character ${n} Japanese name`).closest('tbody')!)
@@ -185,6 +185,58 @@ test('no unassigned speakers means no speakers list', async () => {
 test('a failed load says so', async () => {
   vi.spyOn(api, 'getCharacters').mockRejectedValue(new api.ApiError(500, null))
   vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
-  render(<CharactersSection slug="s" />)
+  render(<CharactersSection slug="s" vndbId={null} />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the characters.')
+})
+
+describe('the VNDB row', () => {
+  const imported: VndbImportOut = { vndb_id: 'v36687', added: 1, updated: 0, linked: 0, skipped: 0, ambiguous_keys: 0, lines_resolved: 7 }
+
+  test('shows the novel the project is linked to, above the table', async () => {
+    vi.spyOn(api, 'getCharacters').mockResolvedValue([suginami])
+    vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
+    render(<CharactersSection slug="s" vndbId="v36687" />)
+    const link = await screen.findByRole('link', { name: 'v36687' })
+    expect(link).toHaveAttribute('href', 'https://vndb.org/v36687')
+    await screen.findByLabelText('Character 1 Japanese name')
+    expect(link.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Import characters' })).toBeInTheDocument() // no character came from VNDB yet
+  })
+
+  test('says Update from VNDB once a character carries a VNDB id', async () => {
+    vi.spyOn(api, 'getCharacters').mockResolvedValue([suginami, { ...nemu, vndb_char_id: 'c1' }])
+    vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
+    render(<CharactersSection slug="s" vndbId="v36687" />)
+    expect(await screen.findByRole('button', { name: 'Update from VNDB' })).toBeInTheDocument()
+  })
+
+  test('an import reloads the characters and the speakers, and the project is now linked', async () => {
+    const getCharacters = vi.spyOn(api, 'getCharacters').mockResolvedValueOnce([]).mockResolvedValue([{ ...suginami, vndb_char_id: 'c2' }])
+    const getSpeakers = vi.spyOn(api, 'getSpeakers').mockResolvedValueOnce([{ speaker: '杉並', lines: 7 }]).mockResolvedValue([])
+    vi.spyOn(api, 'searchVndb').mockResolvedValue([{ id: 'v36687', title: 'D.C.5', alttitle: null, released: null }])
+    vi.spyOn(api, 'importVndb').mockResolvedValue(imported)
+    render(<CharactersSection slug="s" vndbId={null} />)
+    expect(await screen.findByRole('button', { name: 'Add 杉並 as character' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Title or v<id>'), 'dc5')
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Use this for D.C.5' }))
+    expect(await screen.findByLabelText('Character 1 Japanese name')).toHaveValue('杉並')
+    expect(getCharacters).toHaveBeenCalledTimes(2)
+    expect(getSpeakers).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Add 杉並 as character' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'v36687' })).toHaveAttribute('href', 'https://vndb.org/v36687')
+    expect(screen.getByRole('button', { name: 'Update from VNDB' })).toBeInTheDocument()
+    expect(screen.getByText(/^Added 1, updated 0/)).toBeInTheDocument() // the sentence survives the reload
+  })
+
+  test('a failed import leaves the characters and the link as they were', async () => {
+    const getCharacters = vi.spyOn(api, 'getCharacters').mockResolvedValue([suginami])
+    vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
+    vi.spyOn(api, 'importVndb').mockRejectedValue(new api.ApiError(502, { detail: 'VNDB is busy, try again in a minute' }))
+    render(<CharactersSection slug="s" vndbId="v36687" />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Import characters' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('VNDB is busy, try again in a minute')
+    expect(getCharacters).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('link', { name: 'v36687' })).toBeInTheDocument()
+  })
 })
