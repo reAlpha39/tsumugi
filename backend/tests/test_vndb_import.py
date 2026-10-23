@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import httpx
+import pytest
 
 from app.characters import character_keys
 from app.db.models import Character
@@ -60,6 +61,43 @@ def test_a_duplicate_original_is_skipped_before_names_are_compared(db):
     assert (counts.added, counts.skipped, counts.ambiguous_keys) == (1, 1, 0)
     assert akari.vndb_char_id == "c1"
     assert akari.aliases == ["白河", "灯莉", "白河灯莉"]  # the skipped twin brings nothing, not even an alias
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["part first", "name first"])
+def test_an_original_equal_to_a_generated_key_is_its_own_name(db, reverse):
+    vndb = [_vc("c1", "八坂 可子"), _vc("c2", "可子")]
+
+    counts = import_characters(db, vndb[::-1] if reverse else vndb)
+
+    owners = _owners(db)
+    assert owners["可子"] == "可子"  # a name_jp is an identity; the part generated from 八坂 可子 is refused
+    assert owners["八坂"] == owners["八坂可子"] == "八坂 可子"
+    assert (counts.added, counts.skipped, counts.ambiguous_keys) == (2, 0, 1)
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["alias first", "part first"])
+def test_an_alias_and_a_name_part_that_collide_go_to_neither_whatever_the_order(db, reverse):
+    vndb = [_vc("c1", "西 京子", aliases=["可子"]), _vc("c2", "八坂 可子")]
+
+    counts = import_characters(db, vndb[::-1] if reverse else vndb)
+
+    owners = _owners(db)
+    assert "可子" not in owners
+    assert owners["京子"] == owners["西"] == "西 京子"
+    assert owners["八坂"] == owners["八坂可子"] == "八坂 可子"
+    assert (counts.added, counts.ambiguous_keys) == (2, 1)
+
+
+def test_a_japanese_alias_that_two_characters_share_goes_to_neither(db):
+    counts = import_characters(
+        db, [_vc("c1", "山田 太郎", aliases=["タロ", "山ちゃん"]), _vc("c2", "鈴木 次郎", aliases=["タロ"])]
+    )
+
+    owners = _owners(db)
+    assert "タロ" not in owners
+    assert owners["山ちゃん"] == owners["太郎"] == "山田 太郎"
+    assert owners["次郎"] == "鈴木 次郎"
+    assert (counts.added, counts.ambiguous_keys) == (2, 1)
 
 
 def test_a_missing_or_taken_original_is_skipped(db):
