@@ -10,6 +10,7 @@ from app.translation.agy_runner import AgyRunner
 from app.translation.events import prune_old_runs, record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 from app.translation.runners import Reply, RunnerError, RunnerResult
+from app.translation.speakers import SYSTEM_PREFIX
 from tests.fakes import FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -268,6 +269,8 @@ def test_unexpected_error_fails_the_job_and_stops_the_run(ctx_with_lines, make_j
     class Broken(FakeRunner):
         max_concurrency = 1
         def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):  # run_pipeline names the speakers first; the bug is in a chunk
+                return super().translate(req, on_retry)
             self.requests.append(req)
             raise ValueError("boom")
     runner = Broken()
@@ -289,6 +292,8 @@ def test_crash_after_a_stop_keeps_the_job_cancelled(ctx_with_lines, make_job_ctx
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
     class StoppedThenBroken(FakeRunner):  # the person pressed Stop, then the worker hit a bug
         def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):  # run_pipeline names the speakers first; the Stop lands in a chunk
+                return super().translate(req, on_retry)
             with ctx.Session() as db: db.get(Job, job_id).status = "cancelled"; db.commit()
             raise KeyError("x")
     with pytest.raises(KeyError):
@@ -409,3 +414,164 @@ def test_runner_for_refuses_an_agy_config_whose_agy_path_does_not_resolve(ctx_wi
         project.stage_runners = {"draft": "agy"}
         with pytest.raises(LookupError, match="^set the agy path in Settings$"):
             runner_for(settings, project, "draft")
+
+
+# Naming the speakers no character holds, before the first chunk (spec 2.9). The selected sample lines have one
+# speaker tag, リン on lines[4]; the tests that need a name for it call it 少女 as the brief does.
+
+
+def rename_speaker(ctx, lines, tag="少女"):
+    with ctx.Session() as db:
+        db.get(Line, lines[4].id).speaker_raw = tag
+        db.commit()
+
+
+def messages(db, job_id):
+    return [e.message for e in db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id)]
+
+
+def add_speakers(ctx, count) -> None:
+    """A second file whose `count` lines each have their own speaker tag."""
+    with ctx.Session() as db:
+        second = ScriptFile(relative_path="scenario/crowd.ks", source_sha256="x")
+        db.add(second); db.flush()
+        db.add_all(
+            Line(file_id=second.id, ordinal=i, line_type="dialogue", speaker_raw=f"人{i:02d}", source_raw="x", source_hash=f"c{i}")
+            for i in range(count)
+        )
+        db.commit()
+
+
+def test_nothing_to_name_makes_no_extra_call(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        db.add(Character(name_jp="リン", name_en="Rin"))
+        resolve_speakers(db)
+        db.commit()
+    runner = FakeRunner(names={1: "Nobody"})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        assert runner.naming_requests == [] and len(runner.requests) == db.get(Job, job_id).chunks_total == 1
+        assert not any(m.startswith(("Naming", "Named", "Could not")) for m in messages(db, job_id))
+        assert db.query(Character).count() == 1
+
+
+def test_a_run_names_unplaced_speakers_before_drafting(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    rename_speaker(ctx, lines)
+    runner = FakeRunner(names={1: "Girl"})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    assert len(runner.naming_requests) == 1 and "- 少女 → Girl" in runner.requests[0].user
+    with ctx.Session() as db:
+        girl = db.query(Character).one()
+        assert (girl.name_jp, girl.name_en, girl.given_en, girl.auto_named) == ("少女", "Girl", "Girl", True)
+        assert db.get(Line, lines[4].id).character_id == girl.id
+        assert messages(db, job_id)[:4] == [
+            "Run started", "Naming 1 speaker", "Named 1 speaker: 少女 → Girl", "Chunk 1 of 1 sent: scenario/first.ks, lines 1 to 6, fake (fake-model)"
+        ]
+        (named,) = db.query(JobEvent).filter(JobEvent.message.startswith("Named"))
+        assert (named.kind, named.stage, named.decision) == ("info", "draft", False)
+        assert named.data == {"names": {"少女": "Girl"}, "tokens_in": 100, "tokens_out": 20}
+        job = db.get(Job, job_id)
+        assert job.status == "done" and job.summary["accepted"] == 6
+
+
+def test_the_naming_event_is_visible_while_the_runner_works(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines; seen = []
+    class Peek(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                with ctx.Session() as db: seen.extend(messages(db, job_id))
+            return super().translate(req, on_retry)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, Peek())
+    assert seen == ["Run started", "Naming 1 speaker"]
+
+
+def test_a_call_that_names_nobody_says_so_and_drafting_goes_on(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())  # no reply to the naming call
+    with ctx.Session() as db:
+        assert messages(db, job_id)[1:3] == ["Naming 1 speaker", "Could not name 1 speaker (no usable reply). Drafting goes on."]
+        assert db.query(Character).count() == 0
+        assert db.get(Job, job_id).status == "done" and db.query(Line).filter_by(status="accepted").count() == 6
+
+
+class NamingFails(FakeRunner):
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def translate(self, req, on_retry=None):
+        if req.system.startswith(SYSTEM_PREFIX):
+            self.naming_requests.append(req)
+            raise self.error
+        return super().translate(req, on_retry)
+
+
+def test_a_runner_error_leaves_the_draft_going(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = NamingFails(RunnerError("boom"))
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done" and job.log == [] and job.chunks_done == job.chunks_total == 1
+        assert db.query(Line).filter_by(status="accepted").count() == 6 and db.query(Character).count() == 0
+        assert messages(db, job_id)[1:3] == ["Naming 1 speaker", "Could not name 1 speaker (boom). Drafting goes on."]
+    assert len(runner.requests) == 1
+
+
+def test_a_long_runner_error_is_cut_in_the_log(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, NamingFails(RunnerError("x" * 300)))
+    with ctx.Session() as db:
+        assert messages(db, job_id)[2] == f"Could not name 1 speaker ({'x' * 200}). Drafting goes on."
+
+
+def test_an_unexpected_error_in_the_naming_call_fails_the_run(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = NamingFails(ValueError("bug"))
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    with pytest.raises(ValueError, match="bug"):
+        run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed" and job.log == [{"line_ids": [], "error": "Internal error: ValueError: bug"}]
+    assert runner.requests == []
+
+
+def test_a_stopped_job_makes_no_naming_call(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = FakeRunner(names={1: "Rin"})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="cancelled")
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        assert runner.naming_requests == [] and db.query(Character).count() == 0
+        assert messages(db, job_id) == ["Run started", "Stopped. Finished lines are kept; nothing was accepted."]
+
+
+def test_direct_job_runs_do_not_name_speakers(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = FakeRunner(names={1: "Rin"})
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), runner)
+    with ctx.Session() as db:
+        assert runner.naming_requests == [] and db.query(Character).count() == 0
+
+
+def test_speakers_beyond_the_cap_wait_for_the_next_run(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    add_speakers(ctx, 41)  # with リン, 42 tags
+    runner = FakeRunner(names={i: f"P{i}" for i in range(1, 41)})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        log = messages(db, job_id)
+        assert log[1] == "Naming 40 speakers" and log[2].startswith("Named 40 speakers: リン → P1, 人00 → P2, ")
+        assert log[3] == "2 more speakers wait for the next run"
+        assert db.query(Character).count() == 40
+    assert [len(r.line_ids) for r in runner.naming_requests] == [40]

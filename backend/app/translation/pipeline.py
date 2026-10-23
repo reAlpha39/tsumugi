@@ -1,5 +1,6 @@
 """The agent loop. A job selects lines, sends them chunk by chunk to a runner, and saves the replies with QC.
-Run pipeline then accepts the clean ones. Pause and Stop are checked between chunks.
+Run pipeline first names the speakers no character holds, then accepts the clean lines. Pause and Stop are checked
+between chunks.
 In M1 the pipeline is draft, then QC (inside save_translation), then acceptance; M2 and M3 add stages before acceptance.
 """
 
@@ -40,6 +41,7 @@ from app.translation.events import prune_old_runs, record
 from app.translation.names import characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import MAX_ATTEMPTS, ApiRunner, ChunkRequest, Reply, Runner, RunnerError, RunnerResult
+from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
 
 Outcome = Literal["done", "done_with_errors", "cancelled"]
 Failure = tuple[list[int], str]  # a Job.log entry: line ids and error
@@ -387,6 +389,45 @@ def accept_clean(db: Session, scope: dict) -> int:
     return result.rowcount
 
 
+def _speakers(count: int) -> str:
+    return f"{count} speaker" if count == 1 else f"{count} speakers"
+
+
+def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
+    """Spec 2.9: one extra call gives the speaker tags no character holds an English name, so the chunks that follow
+    already see the new characters. Best effort: a runner error is logged and the draft goes on; a stopped job and
+    a run with nothing to name make no call."""
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        if job.status == "cancelled":
+            return
+        lines, _ = select_lines(db, job)
+        tags = unnamed_tags(lines)
+        if not tags:
+            return
+        asked = min(len(tags), MAX_SPEAKERS)
+        record(db, job_id, job.stage, "info", f"Naming {_speakers(asked)}")
+        db.commit()  # visible while the runner works
+        project = db.get(Project, ctx.slug)
+        try:
+            naming = name_speakers(db, runner, project, parser_config(project), lines)
+        except RunnerError as e:
+            message = f"Could not name {_speakers(asked)} ({str(e)[:200]}). Drafting goes on."
+            record(db, job_id, job.stage, "info", message)
+        else:
+            if naming.named:
+                pairs = ", ".join(f"{tag} → {name}" for tag, name in naming.named.items())
+                data = {"names": naming.named, "tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out}
+                record(db, job_id, job.stage, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
+            else:
+                message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
+                record(db, job_id, job.stage, "info", message)
+            if (waiting := len(tags) - asked) > 0:
+                message = f"{waiting} more speakers wait" if waiting > 1 else "1 more speaker waits"
+                record(db, job_id, job.stage, "info", f"{message} for the next run")
+        db.commit()
+
+
 def run_pipeline(
     ctx: ProjectContext, job_id: int, runner: Runner, *, sleep: Callable[[float], None] = time.sleep
 ) -> None:
@@ -395,6 +436,7 @@ def run_pipeline(
             prune_old_runs(db)
             record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
             db.commit()
+        _name_speakers(ctx, job_id, runner)
         outcome = run_job(ctx, job_id, runner, sleep=sleep, finish=False)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a Stop sent after the last chunk still skips acceptance
