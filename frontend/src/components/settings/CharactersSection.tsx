@@ -23,7 +23,8 @@ interface Row extends Fields {
 
 const fieldsOf = (c: CharacterOut): Fields => ({
   name_jp: c.name_jp,
-  name_en: c.name_en,
+  family_en: c.family_en,
+  given_en: c.given_en,
   speaker_en: c.speaker_en,
   aliases: c.aliases.join(', '),
   gender: c.gender,
@@ -31,15 +32,15 @@ const fieldsOf = (c: CharacterOut): Fields => ({
   personality_prompt: c.personality_prompt,
 })
 
-const EMPTY: Fields = { name_jp: '', name_en: '', speaker_en: '', aliases: '', gender: '', notes: '', personality_prompt: '' }
+const EMPTY: Fields = { name_jp: '', family_en: '', given_en: '', speaker_en: '', aliases: '', gender: '', notes: '', personality_prompt: '' }
 
 const rowOf = (key: number, fields: Fields, saved: CharacterOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false })
 
 /** What a row sends. The server trims the text and works out which fields were edited by comparing values. */
 function toBody(row: Row): CharacterBody {
-  const { name_jp, name_en, speaker_en, gender, notes, personality_prompt } = row
+  const { name_jp, family_en, given_en, speaker_en, gender, notes, personality_prompt } = row
   const aliases = row.aliases.split(',').map((a) => a.trim()).filter(Boolean)
-  return { name_jp, name_en, speaker_en, aliases, gender, notes, personality_prompt }
+  return { name_jp, family_en, given_en, speaker_en, aliases, gender, notes, personality_prompt }
 }
 
 /**
@@ -132,7 +133,8 @@ export function CharactersSection({ slug, vndbId }: { slug: string; vndbId: stri
         <thead className="text-meta text-muted">
           <tr>
             <th className="py-1 pr-2 font-medium">Japanese name</th>
-            <th className="py-1 pr-2 font-medium">English name</th>
+            <th className="py-1 pr-2 font-medium">Family name</th>
+            <th className="py-1 pr-2 font-medium">Given name</th>
             <th className="py-1 pr-2 font-medium">Speaker name</th>
             <th className="py-1 pr-2 font-medium">Gender</th>
             <th className="py-1 pr-2 font-medium">Aliases, separated by commas</th>
@@ -150,8 +152,11 @@ export function CharactersSection({ slug, vndbId }: { slug: string; vndbId: stri
                   <input aria-label={`Character ${n} Japanese name`} className={input} value={row.name_jp} onChange={(e) => edit(row.key, { name_jp: e.target.value })} />
                 </td>
                 <td className="py-2 pr-2">
-                  <input aria-label={`Character ${n} English name`} className={input} value={row.name_en} onChange={(e) => edit(row.key, { name_en: e.target.value })} />
+                  <input aria-label={`Character ${n} family name`} className={input} value={row.family_en} onChange={(e) => edit(row.key, { family_en: e.target.value })} />
                   {!row.saved?.name_en && <p className="mt-1 text-meta text-muted">No English name yet</p>}
+                </td>
+                <td className="py-2 pr-2">
+                  <input aria-label={`Character ${n} given name`} className={input} value={row.given_en} onChange={(e) => edit(row.key, { given_en: e.target.value })} />
                 </td>
                 <td className="py-2 pr-2">
                   <input aria-label={`Character ${n} speaker name`} className={input} value={row.speaker_en} onChange={(e) => edit(row.key, { speaker_en: e.target.value })} />
@@ -178,7 +183,7 @@ export function CharactersSection({ slug, vndbId }: { slug: string; vndbId: stri
                 </td>
               </tr>
               <tr>
-                <td colSpan={7} className="pb-2">
+                <td colSpan={8} className="pb-2">
                   <div className="grid grid-cols-2 gap-2">
                     <label className="flex flex-col gap-1">
                       <span className="text-meta text-muted">Notes</span>
@@ -199,7 +204,7 @@ export function CharactersSection({ slug, vndbId }: { slug: string; vndbId: stri
               </tr>
               {row.error && (
                 <tr>
-                  <td colSpan={7} className="pb-2">
+                  <td colSpan={8} className="pb-2">
                     <p role="alert" className="text-crimson">
                       {row.error}
                     </p>
@@ -210,7 +215,10 @@ export function CharactersSection({ slug, vndbId }: { slug: string; vndbId: stri
           )
         })}
       </table>
-      <p className="mt-2 text-meta text-muted">Speaker name is the name shown in the game's name box. When it is empty, the English name is used.</p>
+      <p className="mt-2 text-meta text-muted">
+        Family name and Given name make the full English name, family first, that the prompt uses. Speaker name is the name shown in the game's name box. When it is empty, the Given name is
+        used.
+      </p>
       <div className="mt-3">
         <button type="button" className={secondaryButton} onClick={add}>
           Add character

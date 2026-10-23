@@ -255,11 +255,15 @@ export interface SettingsOut {
   host: HostSettings
 }
 
-/** The seven fields a person edits on a character. The server trims them and decides which count as edited. */
+/**
+ * The eight fields a person edits on a character. The server trims them and decides which count as edited. The full
+ * English name is not one of them: the server joins the two parts, family first, so a write sends the parts.
+ */
 export interface CharacterBody {
   name_jp: string
-  name_en: string
-  speaker_en: string // the name in the game's name box; empty means the English name is used
+  family_en: string
+  given_en: string
+  speaker_en: string // the name in the game's name box; empty means the Given name is used
   aliases: string[]
   gender: string
   notes: string
@@ -268,6 +272,7 @@ export interface CharacterBody {
 
 export interface CharacterOut extends CharacterBody {
   id: number
+  name_en: string // the two parts joined, family first; empty when both are empty
   vndb_char_id: string | null
   user_edited_fields: string[]
   lines: number

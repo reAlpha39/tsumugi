@@ -8,6 +8,8 @@ const suginami: CharacterOut = {
   id: 1,
   name_jp: '杉並',
   name_en: 'Suginami',
+  family_en: '',
+  given_en: 'Suginami',
   speaker_en: '',
   aliases: ['杉並くん'],
   gender: 'male',
@@ -38,7 +40,7 @@ test('lists each speaker with its line count', () => {
 })
 
 test('Add as character creates a character with just the tag and reports it', async () => {
-  const made = { ...suginami, id: 2, name_jp: '杉並先輩', name_en: '', aliases: [], lines: 5 }
+  const made = { ...suginami, id: 2, name_jp: '杉並先輩', name_en: '', given_en: '', aliases: [], lines: 5 }
   const create = vi.spyOn(api, 'createCharacter').mockResolvedValue(made)
   const onChanged = renderList()
   await userEvent.click(screen.getByRole('button', { name: 'Add 杉並先輩 as character' }))
