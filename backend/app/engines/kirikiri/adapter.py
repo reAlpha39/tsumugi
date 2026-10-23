@@ -378,16 +378,18 @@ def _scn_messages(raw: bytes) -> list[ExtractedMessage]:
 
 
 def _scn_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
-    """The sidecar's entries with the exported messages replaced; the speakers stay as they were (M2). Every message
-    leaves in the PSB's break form, translated or not. An ordinal outside the entries or a hash that no longer
-    matches means the source changed since the import."""
+    """The sidecar's entries with the exported messages replaced, and the `name` too where the message carries a
+    speaker. Every message leaves in the PSB's break form, translated or not. An ordinal outside the entries or a
+    hash that no longer matches (the check reads the sidecar's own entry, before any replacing) means the source
+    changed since the import."""
     entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
     replaced = {}
     for m in msgs:
         entry = entries[m.ordinal] if 0 <= m.ordinal < len(entries) else None
         if entry is None or scn.entry_hash(entry.get("name"), entry["message"]) != m.source_hash:
             raise StaleExport(rel)
-        replaced[m.ordinal] = {**entry, "message": scn.from_kag(m.body)}
+        speaker = {} if m.speaker is None else {"name": m.speaker}  # no speaker leaves the entry's own name
+        replaced[m.ordinal] = {**entry, **speaker, "message": scn.from_kag(m.body)}
     final = [replaced.get(i, entry) for i, entry in enumerate(entries)]
     return [{**entry, "message": scn.to_psb(entry["message"])} for entry in final]
 

@@ -3,12 +3,14 @@ import subprocess
 from pathlib import Path
 
 import app.api.projects as projects_api
+from app.characters import resolve_speakers
 from app.core.config import load_settings
-from app.db.models import Line, Project
-from app.engines.kirikiri.ks_parser import decode_script
+from app.db.models import Character, Line, Project
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.ks_parser import decode_script, parse
 from app.patching import collect_exports
 from tests.fakes import FAKE_SCN_MAGIC, fake_scn
-from tests.fixtures import SAMPLE_KS, ks_bytes
+from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
 
@@ -21,6 +23,46 @@ def test_error_lines_not_exported(db, imported_lines, project):
     imported_lines[2].translation, imported_lines[2].status = "Fight", "approved"
     ex = collect_exports(db, project)
     assert [m.ordinal for m in ex["scenario/first.ks"]] == [2]
+
+
+def _export_first_ks(db, project, project_ctx, out) -> str:
+    """The sample script as an export writes it (the build route minus the packing)."""
+    messages = collect_exports(db, project)
+    KirikiriAdapter(load_settings()).export_scripts(project_ctx.dir, dict(project.parser_config), messages, out)
+    return decode_script((out / "first.ks").read_bytes())[0]
+
+
+def _translate_rin_line(db, name_en: str) -> Line:
+    """Adds the character holding the `[name text="リン"]` speaker, resolves it, and translates that line."""
+    db.add(Character(name_jp="凛", aliases=["リン"], name_en=name_en))
+    db.flush()
+    assert resolve_speakers(db) == 1
+    line = next(line for line in db.query(Line) if line.speaker_raw == "リン")
+    line.translation, line.status = "Wait.", "accepted"
+    return line
+
+
+def test_exported_ks_speaker_is_the_english_name(db, imported_lines, project, project_ctx, tmp_path):
+    line = _translate_rin_line(db, "Rin")
+    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    assert (message.ordinal, message.speaker) == (line.ordinal, "Rin")
+    script = _export_first_ks(db, project, project_ctx, tmp_path / "out")
+    assert '[name text="Rin"]' in script and "リン" not in script
+
+
+def test_a_blank_english_name_and_a_line_without_a_character_keep_the_original(db, imported_lines, project):
+    _translate_rin_line(db, "  ")  # the character holds the speaker but has no English name yet
+    saber = next(line for line in imported_lines if line.speaker_raw == "セイバー")  # no character holds this one
+    saber.translation, saber.status = "Hm.", "accepted"
+    messages = collect_exports(db, project)["scenario/first.ks"]
+    assert len(messages) == 2 and [m.speaker for m in messages] == [None, None]
+
+
+def test_a_quote_in_the_english_name_is_requoted_in_a_tag_form_speaker(db, imported_lines, project, project_ctx, tmp_path):
+    line = _translate_rin_line(db, 'Rin "Q"')
+    script = _export_first_ks(db, project, project_ctx, tmp_path / "out")
+    speakers = {r.speaker_raw for r in parse(script, SAMPLE_CONFIG)}
+    assert 'Rin "Q"' in speakers and line.speaker_raw not in speakers  # the attribute re-parses to the exact name
 
 
 def test_build_install_uninstall_and_lan_restrictions(client, lan_client, project_slug, sample_game, monkeypatch, fake_tools):

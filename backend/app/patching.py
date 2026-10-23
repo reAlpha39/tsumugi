@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.db.models import Line, Project, ScriptFile
+from app.db.models import Character, Line, Project, ScriptFile
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
 from app.engines.kirikiri.adapter import KirikiriAdapter, is_scn
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
@@ -27,7 +27,9 @@ def _adapter(settings: Settings) -> EngineAdapter:
 def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessage]]:
     """Spec 4.2 step 1: the lines that export their translation; every other line exports as extracted.
     Translations are raw script text already (unmask escapes `[`), so only attribute choices change:
-    their values are literal, so `[[` goes back to `[`."""
+    their values are literal, so `[[` goes back to `[`. A line whose character has an English name exports it as
+    the speaker; every other speaker stays as extracted."""
+    names = {id_: name.strip() for id_, name in db.execute(select(Character.id, Character.name_en))}
     rows = db.execute(
         select(Line, ScriptFile.relative_path)
         .join(ScriptFile, Line.file_id == ScriptFile.id)
@@ -51,7 +53,8 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped
             body = line.translation
-        out[rel].append(ExportMessage(line.ordinal, line.source_hash, None, body))  # speaker: M2
+        speaker = names.get(line.character_id) or None  # a blank English name is not one yet
+        out[rel].append(ExportMessage(line.ordinal, line.source_hash, speaker, body))
     return dict(out)
 
 

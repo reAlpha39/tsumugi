@@ -87,6 +87,25 @@ def test_export_scn_replaces_only_translated_messages(tmp_path, scn_workdir):
     ]
 
 
+def test_scn_export_replaces_the_name_and_still_checks_the_original_hash(tmp_path, vntextpatch):
+    entry = {"name": "杉並", "message": "「え？」"}
+    game, ext, workdir = tmp_path / "g", tmp_path / "ext", tmp_path / "w"
+    game.mkdir()
+    ext.mkdir()
+    (ext / "a.ks.scn").write_bytes(fake_scn([entry]))
+    KirikiriAdapter(load_settings()).import_scripts(game, ext, workdir, {}, frozenset(), None)
+    promote_source(workdir)
+    msg = ExportMessage(0, entry_hash("杉並", "「え？」"), "Suginami", "Huh?")  # hashed as imported, not as exported
+
+    export_scn(workdir, tmp_path / "patch", {"a.ks.scn": [msg]})
+
+    assert scn_entries(tmp_path / "patch/a.ks.scn") == [{"name": "Suginami", "message": "Huh?"}]
+    sidecar = workdir / "source/a.ks.scn.json"
+    sidecar.write_text(json.dumps([{**entry, "message": "「ええ？」"}], ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(StaleExport):  # the sidecar moved on since the import: a speaker does not excuse that
+        export_scn(workdir, tmp_path / "again", {"a.ks.scn": [msg]})
+
+
 def test_export_scn_writes_the_psb_escape_for_an_untranslated_break_and_keeps_the_sidecar(tmp_path, scn_workdir):
     sidecar = scn_workdir / "source/a.ks.scn.json"
     before = sidecar.read_bytes()  # VNTextPatch's raw extract: its CR LF is what the import hash covers
