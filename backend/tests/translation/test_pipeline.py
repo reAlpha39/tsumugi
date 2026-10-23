@@ -563,7 +563,7 @@ def test_direct_job_runs_do_not_name_speakers(ctx_with_lines, make_job_ctx):
         assert runner.naming_requests == [] and db.query(Character).count() == 0
 
 
-def test_speakers_beyond_the_cap_wait_for_the_next_run(ctx_with_lines, make_job_ctx):
+def test_speakers_beyond_the_cap_are_left_for_settings(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     add_speakers(ctx, 41)  # with リン, 42 tags
     runner = FakeRunner(names={i: f"P{i}" for i in range(1, 41)})
@@ -572,7 +572,7 @@ def test_speakers_beyond_the_cap_wait_for_the_next_run(ctx_with_lines, make_job_
     with ctx.Session() as db:
         log = messages(db, job_id)
         assert log[1] == "Naming 40 speakers" and log[2].startswith("Named 40 speakers: リン → P1, 人00 → P2, ")
-        assert log[3] == "2 more speakers wait for the next run"
+        assert log[3] == "2 more speakers have no character; add them in Settings."
         assert db.query(Character).count() == 40
     assert [len(r.line_ids) for r in runner.naming_requests] == [40]
 
@@ -640,14 +640,14 @@ def test_a_run_with_nothing_to_name_stays_queued_until_it_starts(ctx_with_lines,
     assert seen == ["queued"]
 
 
-def test_the_wait_line_is_written_when_the_call_fails(ctx_with_lines, make_job_ctx):
+def test_the_cap_line_is_written_when_the_call_fails(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     add_speakers(ctx, 44)  # with リン, 45 tags
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
     run_pipeline(ctx, job_id, NamingFails(RunnerError("boom")))
     with ctx.Session() as db:
         assert messages(db, job_id)[1:4] == [
-            "Naming 40 speakers", "Could not name 40 speakers (boom). Drafting goes on.", "5 more speakers wait for the next run"
+            "Naming 40 speakers", "Could not name 40 speakers (boom). Drafting goes on.", "5 more speakers have no character; add them in Settings."
         ]
 
 
@@ -660,5 +660,22 @@ def test_one_speaker_over_the_cap_is_said_in_the_singular(ctx_with_lines, make_j
         assert messages(db, job_id)[1:4] == [
             "Naming 40 speakers",
             "Could not name 40 speakers (no usable reply). Drafting goes on.",
-            "1 more speaker waits for the next run",
+            "1 more speaker has no character; add it in Settings.",
         ]
+
+
+def test_a_retry_of_the_naming_call_is_logged_while_it_waits(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines; seen = []
+    class Peek(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                result = super().translate(req, on_retry)
+                with ctx.Session() as db: seen.extend(messages(db, job_id))  # the retry is committed at once
+                return result
+            return super().translate(req, on_retry)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, Peek(retries=1, names={1: "Girl"}))
+    assert seen == ["Run started", "Naming 1 speaker", "fake returned 429. Retry 1 of 4 in 1 s"]
+    with ctx.Session() as db:
+        retry = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id).first()
+        assert (retry.stage, retry.data) == ("draft", {"attempt": 1, "wait": 1, "reason": "429"})

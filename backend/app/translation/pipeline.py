@@ -40,7 +40,16 @@ from app.translation.chunker import (
 from app.translation.events import prune_old_runs, record
 from app.translation.names import characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
-from app.translation.runners import MAX_ATTEMPTS, ApiRunner, ChunkRequest, Reply, Runner, RunnerError, RunnerResult
+from app.translation.runners import (
+    MAX_ATTEMPTS,
+    ApiRunner,
+    ChunkRequest,
+    Reply,
+    RetryHook,
+    Runner,
+    RunnerError,
+    RunnerResult,
+)
 from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
 
 Outcome = Literal["done", "done_with_errors", "cancelled"]
@@ -169,16 +178,22 @@ def _announce(db: Session, run: _Run, project: Project, index: int, chunk: list[
     db.commit()  # visible while the runner works
 
 
+def _retry_hook(db: Session, job_id: int, stage: str, runner: Runner) -> RetryHook:
+    """What a runner calls before it waits to try again: the event is committed at once, so the log shows it."""
+
+    def on_retry(attempt: int, wait: float, reason: str) -> None:
+        message = f"{runner.name} returned {reason}. Retry {attempt} of {MAX_ATTEMPTS - 1} in {wait:g} s"
+        record(db, job_id, stage, "retry", message, data={"attempt": attempt, "wait": wait, "reason": reason})
+        db.commit()
+
+    return on_retry
+
+
 def _translate(
     db: Session, run: _Run, project: Project, chunk: list[Line], context: ChunkContext, config: ParserConfig
 ) -> tuple[list[RunnerResult], list[Failure]]:
     """The chunk, then one retry of the ids missing from its reply as a sub-chunk of only those lines."""
-
-    def on_retry(attempt: int, wait: float, reason: str) -> None:
-        message = f"{run.runner.name} returned {reason}. Retry {attempt} of {MAX_ATTEMPTS - 1} in {wait:g} s"
-        record(db, run.job_id, run.stage, "retry", message, data={"attempt": attempt, "wait": wait, "reason": reason})
-        db.commit()
-
+    on_retry = _retry_hook(db, run.job_id, run.stage, run.runner)
     results: list[RunnerResult] = []
     sent = chunk
     try:
@@ -413,7 +428,8 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         db.commit()  # visible while the runner works
         project = db.get(Project, ctx.slug)
         try:
-            naming = name_speakers(db, runner, project, parser_config(project), lines)
+            hook = _retry_hook(db, job_id, job.stage, runner)
+            naming = name_speakers(db, runner, project, parser_config(project), lines, hook)
         except RunnerError as e:
             message = f"Could not name {_speakers(asked)} ({str(e)[:200]}). Drafting goes on."
             record(db, job_id, job.stage, "info", message)
@@ -425,9 +441,12 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             else:
                 message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
                 record(db, job_id, job.stage, "info", message)
-        if (waiting := len(tags) - asked) > 0:  # whatever the call did, these wait
-            message = f"{waiting} more speakers wait" if waiting > 1 else "1 more speaker waits"
-            record(db, job_id, job.stage, "info", f"{message} for the next run")
+        if (left := len(tags) - asked) > 0:  # whatever the call did; a UI run selects only untranslated lines
+            if left > 1:
+                message = f"{left} more speakers have no character; add them in Settings."
+            else:
+                message = "1 more speaker has no character; add it in Settings."
+            record(db, job_id, job.stage, "info", message)
         db.commit()
 
 

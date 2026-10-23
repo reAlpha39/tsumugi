@@ -8,6 +8,7 @@ from app.translation.speakers import (
     MAX_SPEAKERS,
     NAME_CUT,
     SYSTEM_PREFIX,
+    TAG_CUT,
     Naming,
     clean_speaker_name,
     name_speakers,
@@ -59,6 +60,7 @@ def test_the_naming_request_lists_each_tag_with_examples_and_ids(db, project):
 
     assert request.line_ids == (1, 2) and request.system.startswith(SYSTEM_PREFIX)
     assert "JSON" in request.system and '{"1": "Girl"' in request.system  # the number to name form, with an example
+    assert "ASCII question marks" in request.system  # what a label of only question marks is answered with
     user = request.user
     assert "1. 少女" in user and "2. ？？？" in user
     assert "杉並の話をしよう。" in user and "《" not in user  # plain source: the ruby hint is gone
@@ -80,6 +82,37 @@ def test_only_the_first_forty_known_names_go_in_the_request(db, project):
     db.flush()
     user = naming_request(project, SAMPLE_CONFIG, known, unnamed_tags(lines)).user
     assert f"人{KNOWN_NAMES - 1:02d} = " in user and f"人{KNOWN_NAMES:02d} = " not in user and "無名" not in user
+
+
+def test_known_names_a_label_refers_to_come_first(db, project):
+    lines = add_lines(db, ("放送の杉並", "a"))
+    people = [Character(name_jp=f"人{i:02d}", name_en=f"Person{i:02d}") for i in range(KNOWN_NAMES + 21)]
+    people += [
+        Character(name_jp="杉並", name_en="Suginami"),  # its name_jp occurs in the tag
+        Character(name_jp="先生", name_en="Teacher", aliases=["杉並"]),  # an alias occurs in the tag
+        Character(name_jp="並", name_en="Nami"),  # one character is too common to count as a mention
+    ]
+    db.add_all(people)
+    db.flush()
+
+    user = naming_request(project, SAMPLE_CONFIG, people, unnamed_tags(lines)).user
+
+    assert "杉並 = Suginami" in user and "先生 = Teacher" in user and "並 = Nami" not in user
+    assert user.count(" = ") - 1 == KNOWN_NAMES  # the heading has one; the two matches, then the first 38 by id
+    assert "人37 = " in user and "人38 = " not in user
+
+    lines[0].speaker_raw = "少女"  # a label that mentions nobody: the first 40 by id
+    other = naming_request(project, SAMPLE_CONFIG, people, unnamed_tags(lines)).user
+    assert "杉並 = " not in other and f"人{KNOWN_NAMES - 1:02d} = " in other and f"人{KNOWN_NAMES:02d} = " not in other
+
+
+def test_a_name_in_an_example_line_counts_as_a_mention(db, project):
+    lines = add_lines(db, ("少女", "杉並へ行こう"))
+    people = [Character(name_jp=f"人{i:02d}", name_en=f"Person{i:02d}") for i in range(KNOWN_NAMES)]
+    people.append(Character(name_jp="杉並", name_en="Suginami"))
+    db.add_all(people)
+    db.flush()
+    assert "杉並 = Suginami" in naming_request(project, SAMPLE_CONFIG, people, unnamed_tags(lines)).user
 
 
 @pytest.mark.parametrize(
@@ -167,3 +200,45 @@ def test_more_than_the_cap_waits_for_the_next_run(db, project):
     assert request.line_ids == tuple(range(1, MAX_SPEAKERS + 1)) and "人40" not in request.user
     assert len(result.named) == MAX_SPEAKERS and result.skipped >= 5
     assert db.query(Character).count() == MAX_SPEAKERS
+
+
+@pytest.mark.parametrize(
+    ("tag", "reply", "name"),
+    [
+        ("？？？", "？？？", "???"),  # a full-width echo is written with ASCII marks, so it differs from the tag
+        ("？？？", "???", "???"),
+        ("？", "？", "?"),
+        ("???", "???", None),  # the same as the tag: nobody is named
+    ],
+)
+def test_a_reply_of_question_marks_is_written_with_ascii_marks(db, project, tag, reply, name):
+    lines = add_lines(db, (tag, "x"))
+    result = name_speakers(db, FakeRunner(names={1: reply}), project, SAMPLE_CONFIG, lines)
+    if name is None:
+        assert result.named == {} and result.skipped == 1 and db.query(Character).count() == 0
+    else:
+        assert result.named == {tag: name}
+        character = db.query(Character).one()
+        assert (character.name_jp, character.given_en, character.name_en) == (tag, name, name)
+
+
+def test_a_long_tag_is_cut_in_the_request_only(db, project):
+    tag = "あ" * 300
+    lines = add_lines(db, (tag, "x"))
+    runner = FakeRunner(names={1: "Long"})
+
+    result = name_speakers(db, runner, project, SAMPLE_CONFIG, lines)
+
+    (request,) = runner.naming_requests
+    assert f"1. {'あ' * TAG_CUT}\n" in request.user and "あ" * (TAG_CUT + 1) not in request.user
+    assert result.named == {tag: "Long"} and db.query(Character).one().name_jp == tag  # the whole tag is the key
+    db.expire_all()
+    assert lines[0].character_id == db.query(Character).one().id
+
+
+def test_the_retries_of_the_naming_call_reach_the_hook(db, project):
+    lines = add_lines(db, ("少女", "a"))
+    calls = []
+    runner = FakeRunner(retries=2, names={1: "Girl"})
+    name_speakers(db, runner, project, SAMPLE_CONFIG, lines, lambda *args: calls.append(args))
+    assert calls == [(1, 1, "429"), (2, 1, "429")]

@@ -8,18 +8,19 @@ from itertools import islice
 
 from sqlalchemy.orm import Session
 
-from app.characters import FORBIDDEN_IN_NAME, KeyConflict, check_keys, resolve_speakers
+from app.characters import FORBIDDEN_IN_NAME, KeyConflict, character_keys, check_keys, resolve_speakers
 from app.db.models import Character, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask
-from app.translation.names import _flat, plain_source
+from app.translation.names import MIN_MENTION_KEY, _flat, plain_source
 from app.translation.prompt import LANG_NAMES
-from app.translation.runners import ChunkRequest, Runner
+from app.translation.runners import ChunkRequest, RetryHook, Runner
 
-MAX_SPEAKERS = 40  # tags per call; the rest wait for the next run
+MAX_SPEAKERS = 40  # tags per call; the rest are left for the owner
 EXAMPLES = 2  # example lines per tag
 EXAMPLE_CUT = 60
-KNOWN_NAMES = 40  # existing characters listed so `放送の杉並` can follow `杉並`
+TAG_CUT = 80  # a tag in the request; the character keeps the whole tag
+KNOWN_NAMES = 40  # characters listed so `放送の杉並` can follow `杉並`; the ones a label mentions come first
 NAME_CUT = 40
 
 SYSTEM_PREFIX = "You name the speakers of a visual novel for its translation."
@@ -27,7 +28,7 @@ SYSTEM = f"""{SYSTEM_PREFIX}
 Each numbered label is the speaker name a game shows in its name box.
 Reply with only one JSON object from each number to a short English name of one to three words.
 - Romanize a person's name. Translate a description: 少女 becomes Girl.
-- Keep a label made only of question marks as it is.
+- Answer a label made only of question marks with plain ASCII question marks: ？？？ becomes ???.
 - When a label holds a name from the known names, use that name's English form.
 - Write no other text.
 Example reply: {{"1": "Girl", "2": "???", "3": "Suginami"}}"""
@@ -58,29 +59,48 @@ def _example(line: Line, config: ParserConfig) -> str:
     return _flat(plain_source(mask(line.source_raw, config).view))[:EXAMPLE_CUT]
 
 
+def _mentioned(character: Character, text: str) -> bool:
+    return any(len(key := _flat(k)) >= MIN_MENTION_KEY and key in text for k in character_keys(character))
+
+
+def _known_names(known: Sequence[Character], text: str) -> list[str]:
+    """`name_jp = name_en` for the characters with an English name, those a label or its examples mention first
+    (a long cast must not push `杉並` out of the request for `放送の杉並`), each group in the order given."""
+    named = [c for c in known if c.name_en.strip()]
+    ranked = sorted(named, key=lambda c: not _mentioned(c, text))  # stable: each group keeps the order given
+    return [f"{_flat(c.name_jp)} = {_flat(c.name_en)}" for c in ranked[:KNOWN_NAMES]]
+
+
 def naming_request(
     project: Project, config: ParserConfig, known: Sequence[Character], tags: dict[str, list[Line]]
 ) -> ChunkRequest:
+    labels = [
+        (_flat(tag)[:TAG_CUT], [_example(line, config) for line in lines[:EXAMPLES]]) for tag, lines in tags.items()
+    ]
     parts = [
         f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
         f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
     ]
     if project.style_guide.strip():
         parts.append(f"Style guide:\n{project.style_guide}")
-    names = [f"{_flat(c.name_jp)} = {_flat(c.name_en)}" for c in known if c.name_en.strip()][:KNOWN_NAMES]
-    if names:
+    if names := _known_names(known, "\n".join(f"{tag}\n" + "\n".join(examples) for tag, examples in labels)):
         parts.append("Known names (Japanese = English):\n" + "\n".join(names))
-    labels = [
-        "\n".join([f"{number}. {_flat(tag)}", *(f"   - {_example(line, config)}" for line in lines[:EXAMPLES])])
-        for number, (tag, lines) in enumerate(tags.items(), start=1)
+    numbered = [
+        "\n".join([f"{number}. {tag}", *(f"   - {example}" for example in examples)])
+        for number, (tag, examples) in enumerate(labels, start=1)
     ]
-    parts.append("Labels to name, each with example lines:\n" + "\n".join(labels))
+    parts.append("Labels to name, each with example lines:\n" + "\n".join(numbered))
     return ChunkRequest(system=SYSTEM, user="\n\n".join(parts), line_ids=tuple(range(1, len(tags) + 1)))
 
 
 def clean_speaker_name(text: str) -> str:
     """The reply without the characters a name may not hold (2.1), whitespace collapsed, at most NAME_CUT long."""
     return " ".join(text.translate(_FORBIDDEN).split())[:NAME_CUT].rstrip()
+
+
+def _ascii_marks(name: str) -> str:
+    """A name of only question marks, full-width or not, as the same number of ASCII ones: the reply for `？？？`."""
+    return "?" * len(name) if name and not name.strip("?？") else name
 
 
 def _create(db: Session, tag: str, name: str) -> bool:
@@ -106,7 +126,12 @@ def _create(db: Session, tag: str, name: str) -> bool:
 
 
 def name_speakers(
-    db: Session, runner: Runner, project: Project, config: ParserConfig, lines: Sequence[Line]
+    db: Session,
+    runner: Runner,
+    project: Project,
+    config: ParserConfig,
+    lines: Sequence[Line],
+    on_retry: RetryHook | None = None,
 ) -> Naming | None:
     """One runner call for the first MAX_SPEAKERS unnamed tags; a character for each usable reply, then the resolve
     pass. None, with no call, when no tag needs a name. A RunnerError propagates, before anything is written."""
@@ -115,11 +140,11 @@ def name_speakers(
         return None
     asked = dict(islice(tags.items(), MAX_SPEAKERS))
     known = db.query(Character).order_by(Character.id).all()
-    result = runner.translate(naming_request(project, config, known, asked))
+    result = runner.translate(naming_request(project, config, known, asked), on_retry)
     named: dict[str, str] = {}
     for number, tag in enumerate(asked, start=1):
         reply = result.replies.get(number)
-        name = clean_speaker_name(reply.text) if reply else ""
+        name = _ascii_marks(clean_speaker_name(reply.text)) if reply else ""
         if name and name != tag and _create(db, tag, name):
             named[tag] = name
     if named:
