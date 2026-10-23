@@ -21,12 +21,13 @@
 | M1 | Vertical slice: import, draft, two QC rules, auto-acceptance, Run, Needs you, All lines, Patch (merged 2026-10-22). | `plans/2026-10-21-m1-vertical-slice.md` |
 | PK | Protected Kirikiri Z: dump by playing, `.scn` import and export, override install. D.C.5 plays in English (2026-10-23). The "Let an agent extract" trial is the one item left. | `specs/2026-10-22-protected-kirikiri-z-design.md` |
 | M4a | The `agy` runner for the draft stage, field-checked on D.C.5 (2026-10-23). | `specs/2026-10-23-agy-runner-design.md` |
+| M2a | Characters, glossary and VNDB import, with the follow-ups the D.C.5 field check asked for: a separate speaker name, the English name as Family and Given parts, and automatic naming of speakers with no character when a draft run starts. Field-checked on D.C.5 (2026-10-23): VNDB `v36687` imported, English speaker names show in the game's name box, voices and the backlog still work. | `specs/2026-10-23-characters-glossary-design.md`, `plans/2026-10-23-characters-glossary.md`, `plans/2026-10-23-speaker-name.md`, `plans/2026-10-23-name-parts.md`, `plans/2026-10-23-name-speakers.md` |
 
 ## The parts
 
 Each part lists what it adds, what it needs first, and the observable result that means it is done.
 
-### M2a Characters, glossary and VNDB import (next)
+### M2a Characters, glossary and VNDB import (done 2026-10-23)
 
 - **Adds:**
   - the `Character` and `GlossaryEntry` tables (v1 spec section 3), their API, and the Glossary and Characters editors under Settings;
@@ -38,7 +39,7 @@ Each part lists what it adds, what it needs first, and the observable result tha
 
 ### G1 Gate: the first full D.C.5 draft (not a part)
 
-After M2a: discard the 121 test lines, write a short style guide, run the draft over all of D.C.5 on the real agy, and read a sample from three scenes. The result decides whether the next part is audit (M2b), quality (M3a) or cost (M2g). Do H1 first if Stop or the missing prompt length gets in the way.
+After M2a (done): the 121 first test lines are already discarded; two later test scenes (`dc5_pro19601020a6` and `dc5_pro19601021a1`, 138 lines) were drafted without a style guide, so discard or re-draft them once it exists (the 24 hand-reviewed lines in `dc5_pro19601020a1` stay). Write a short style guide (family-first names, honorifics, tone: the draft once wrote `Haruto Mukoujima` against `Mukoujima Haruto`), run the draft over all of D.C.5 on the real agy, and read a sample from three scenes. The result decides whether the next part is audit (M2b), quality (M3a) or cost (M2g). Do H1 first if Stop or the missing prompt length gets in the way.
 
 ### M2b History and diff
 
@@ -119,7 +120,7 @@ After M2a: discard the 121 test lines, write a short style guide, run the draft 
 
 ## Order
 
-M2a, G1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. H1 any time, and before G1 if it gets in the way.
+(M2a is done.) G1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. H1 any time, and before G1 if it gets in the way.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
