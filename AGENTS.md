@@ -1,0 +1,101 @@
+# Game Translator: agent instructions
+
+Read this first when you resume work. It is the hand-off: what the project is, where the plan stands, how to run and test it, and the rules the owner has set. Update it when a part finishes (see "Keeping this file true").
+
+## What this is
+
+A local tool that translates Japanese visual novels (Kirikiri engine) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
+
+- Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (Xp3Pack, KirikiriDescrambler, `version.dll`, VNTextPatch).
+- Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`.
+- The draft runner on the owner's machine is `agy-gemini` (an `agy` agent CLI runner, `gemini-3.8-flash-medium`).
+
+## Where the plan stands
+
+- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming). All field-checked on D.C.5. Backend 824 and frontend 227 tests passed at the last code commit.
+- **Next: gate G1**, the first full D.C.5 draft on the real agy. Steps are in the master plan. Ask the owner before starting; offer to draft the style guide first (the project's style guide is empty).
+- **Then, in order:** M2b History and diff, M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. H1 (agy hardening) any time. The "Name these speakers" button in Settings is deferred until all of those are done.
+- The G1 result decides whether audit (M2b), quality (M3a) or cost (M2g) comes next, so re-read the master plan's order after G1.
+
+Source of truth, in this order:
+
+1. `docs/superpowers/plans/2026-10-23-master-plan.md`: order, dependencies, done-when of every remaining part.
+2. `docs/superpowers/specs/2026-10-21-game-translator-design.md`: the v1 spec (section 10 has the re-cut table).
+3. `docs/superpowers/specs/` and `docs/superpowers/plans/`: one short spec and plan per finished part (characters/glossary, agy runner, protected Kirikiri Z, speaker name, name parts, name speakers).
+
+## How each part is run
+
+1. Short spec in `docs/superpowers/specs/` that only states what the part decides or changes against the v1 spec.
+2. Plan in `docs/superpowers/plans/`. A part over about 8 tasks is split first.
+3. Run the plan subagent-driven (the `superpowers:subagent-driven-development` skill): implementer, task reviewer, fix rounds, then a final whole-branch review.
+4. D.C.5 field check when the part changes what a run does or what a screen shows.
+5. Merge to `main`, then set the part's status in the master plan and update this file.
+
+**Every subagent runs on sonnet** (implementers, reviewers, fix rounds, the final review). No opus, no fable; the owner set this on 2026-10-23. Put extra care into the brief (name the risks, ask reviewers to run offline probes) instead of a bigger model.
+
+## Run and test
+
+Dev setup in a fresh checkout or worktree:
+
+```
+python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements-dev.txt   # Windows: backend\.venv\Scripts\
+cd frontend && npm ci
+```
+
+```
+cd backend && .venv/bin/python -m pytest          # backend tests
+cd frontend && npm test                           # vitest
+cd frontend && npm run build                      # tsc -b + vite build
+cd frontend && npm run lint                       # oxlint
+cd frontend && npm run e2e                        # Playwright smoke (builds first)
+python backend/main.py --no-browser               # start the server; prints local and LAN URLs with the token
+```
+
+The owner starts the real server on Windows with `start.bat` from the desktop session, because it launches the game. A server started over ssh cannot show the game. After a `git pull` on Windows the server needs a restart. Config lives in `GT_CONFIG_DIR` (default `%APPDATA%\GameTranslator`) and projects in `GT_WORKSPACE`.
+
+## Owner's standing rules
+
+- **Agent-centric.** When a choice is ambiguous, prefer the option that cuts per-line human work and keeps the agent's reasoning visible. Do not bring per-line approval back as the main path. Every AI action records a short "why" note. The Run screen centres on a live agent log with Decisions/Verbose and Pause/Stop.
+- **UI must not look AI-generated.** No cards, gradients or shadows; no emoji, robot or sparkle icons; no all-caps labels. IBM Plex Sans everywhere; monospace only in tag chips and the in-game message window.
+- **Fluency must stay natural but keep cultural terms** (honorifics and the like).
+- **Own `.ks` parser in Python.** VNTextPatch handles `.scn` only.
+- **Ask before pushing.** Merges to `main` have been local; the owner has pushed themselves.
+- **Never store the access token or API keys** (not in memory, files, logs or commits). Ask for the token again each session.
+- Repo is private on GitHub (`reAlpha39/game-translator`). Branch `main`; the stale `design/game-translator` branch is fully merged and safe to delete.
+
+## Code conventions that matter here
+
+- Tests first (RED, GREEN, refactor). Each new rule or branch gets a passing and a failing test.
+- Immutable updates, small files, errors handled explicitly. Commit messages: `<type>: <description>` (feat, fix, refactor, docs, test, chore, perf, ci).
+- A runner must never overwrite a line a human reviewed or approved. Re-extracting scripts must never lose translations. Export changes encoding and speaker names only for translated lines.
+- Every subprocess gets an argument list, never a shell. Prompts to `agy` go inline (asking it to read a file stalled it and returned an empty response); an empty response is a failure.
+- `tools/VNTextPatch/names.xml` is rewritten by every VNTextPatch run. Do not commit that change.
+
+## Data model and behaviour worth knowing before you edit
+
+- `Character`: `name_jp` key plus aliases, `family_en`, `given_en`, `name_en` (their join, used in the prompt), `speaker_en` (name box), gender, notes, speaking style, `vndb_char_id`, `user_edited_fields`, `auto_named`. Plus `GlossaryEntry`. Speakers resolve onto `Line.character_id` (tags trimmed before comparing).
+- Export speaker is `speaker_en`, else `given_en`, else `name_en`, else the original tag. Only translated lines export.
+- VNDB import writes the English name group as one and is blocked by any owner edit. It never writes `speaker_en`. VNDB has no family/given fields; the split comes from the space and is trusted only when both sides have exactly two parts.
+- `run_pipeline` (`POST /pipeline`, the Run screen's draft; not `run_job` / `POST /jobs`) first names speaker tags that have no character with one extra runner call (`speakers.name_speakers`, marked `auto_named`).
+- D.C.5 specifics: scenes are `*.ks.scn` (PSB) and are reached by a runtime dump (the bundled `version.dll` saves files the game opens to `unencrypted\`). Original line breaks are the two characters backslash and `n`, so export converts CR LF to that. The engine wraps by pixel width; project `chars_per_line` is 46 and `lines_per_box` 3. `unencrypted.xp3` loads in game.
+- agy facts: `agy -p <prompt> --model <id> --output-format json` returns an envelope with `response`; about 24K input tokens of overhead on the first call of a run. Stop is noticed only between chunks, so a running chunk finishes first. The command line is checked against 30,000 characters and the Windows 32,766 UTF-16 limit.
+
+## Known limits (ruled, not fixed)
+
+- A family name stays with the first sibling when VNDB later adds a second; aliases are never removed.
+- A glossary term with an inner line break can match across two lines.
+- A character the owner deleted comes back on the next VNDB update. Import from VNDB before drafting, or a VNDB key equal to an auto-named tag is refused.
+- A katakana Western name with a space is split family-first until edited.
+- The 8-column Characters table is cramped below about 1000px.
+- The "Let an agent extract" trial (PK Task 10 step 6) was never run: it needs the desktop-started server and a signed-in agy.
+- Open agy follow-ups are listed under H1 in the master plan.
+
+## Field-check access (owner's Windows box)
+
+Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at `D:\Code\oss\game-translator`. The owner gives a URL with `?token=...`; opening it sets the session cookie, after which same-origin `fetch` works (`POST /api/session` needs an `Origin` header matching the host). Install, Uninstall, Launch, dump and extract are host-only: the owner clicks those. Useful routes: `GET /api/projects/dc5/files`, `GET /api/projects/dc5/lines?file_id=N&limit=500`, `POST /api/projects/dc5/pipeline` with `{scope:{file_ids:[N]},options:{}}`, `POST /api/projects/dc5/jobs/{id}/stop`, `GET /api/projects/dc5/jobs/{id}` and `/log`, `PATCH /api/projects/dc5/lines/{id}` with `{translation:""}` to discard a translation. Settings screen: `/p/dc5/settings`.
+
+D.C.5 state now: 3,580 lines, 19 speaker tags, VNDB `v36687` imported. The 24 hand-reviewed lines in `dc5_pro19601020a1` are kept. The two later test scenes `dc5_pro19601020a6` and `dc5_pro19601021a1` (138 lines) were drafted without a style guide: discard or re-draft them in G1. Four speaker tags are still unplaced (`放送の杉並`, `落下ちゃん`, `あいか`, `杉並・悠斗・創眞`); a draft of their files names them, or type them by hand.
+
+## Keeping this file true
+
+When a part merges: move it to Done, set the new Next and the order, refresh the test counts, and fix any limit or fact that changed. Keep the long detail in the master plan and the specs; this file stays a short map. Personal notes the owner or an agent keeps in Claude auto memory are not visible to other agents, so anything another agent needs must be here or in `docs/`.
