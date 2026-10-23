@@ -1,8 +1,10 @@
 import pytest
 
-from app.db.models import AiResponse, Line, ScriptFile
+from app.characters import resolve_speakers
+from app.db.models import AiResponse, Character, Line, ScriptFile
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.translation.chunker import ContextLine, build_context, format_context, lines_json, make_chunks, select_lines
+from app.translation.names import characters_block
 from app.translation.prompt import DEFAULT_TEMPLATES, VARIABLES, TemplateError, render, validate
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -88,6 +90,21 @@ def test_context_is_masked_and_skips_orphans(db, imported_lines):
     ]
     assert [c.id for c in ctx.preview] == [l[4].id, l[5].id, l[6].id]  # the orphan is skipped
     assert ctx.lines == [ContextLine(l[2].id, None, "戦う", None)]
+
+
+def test_a_chunks_own_lines_carry_the_character_id_as_of_the_chunk_not_the_selection(db, imported_lines):
+    rin_line = next(line for line in imported_lines if line.speaker_raw == "リン")  # the body never says リン
+    chunk = [rin_line]
+    db.expunge(rin_line)  # the job selected it in a session that has closed, before any character held リン
+    rin = Character(name_jp="凛", name_en="Rin", aliases=["リン"])
+    db.add(rin)
+    db.flush()
+    resolve_speakers(db)
+
+    ctx = build_context(db, chunk, SAMPLE_CONFIG)
+
+    assert [line.character_id for line in ctx.lines] == [rin.id]
+    assert characters_block(db, ctx) == "- 凛 → Rin"
 
 
 def test_context_leaves_out_neighbours_that_no_longer_parse(db, many_lines):

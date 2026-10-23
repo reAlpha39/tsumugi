@@ -65,6 +65,22 @@ def test_a_quote_in_the_english_name_is_requoted_in_a_tag_form_speaker(db, impor
     assert 'Rin "Q"' in speakers and line.speaker_raw not in speakers  # the attribute re-parses to the exact name
 
 
+def test_exported_bracket_form_speaker_is_the_english_name_and_the_body_stays(db, imported_lines, project, project_ctx, tmp_path):
+    saber = next(line for line in imported_lines if line.speaker_raw == "セイバー")  # the `【セイバー】` line form
+    db.add(Character(name_jp="セイバー", name_en="Saber"))
+    db.flush()
+    assert resolve_speakers(db) == 1
+    saber.translation, saber.status = "Hm.", "accepted"
+
+    script = _export_first_ks(db, project, project_ctx, tmp_path / "out")
+
+    assert "【Saber】" in script and "セイバー" not in script
+    regions = {r.ordinal: r for r in parse(script, SAMPLE_CONFIG)}
+    assert (regions[saber.ordinal].speaker_raw, regions[saber.ordinal].body_raw) == ("Saber", "Hm.")
+    untouched = [r.body_raw for r in parse(SAMPLE_KS, SAMPLE_CONFIG) if r.ordinal != saber.ordinal]
+    assert [r.body_raw for o, r in sorted(regions.items()) if o != saber.ordinal] == untouched  # no neighbour changed
+
+
 def test_build_install_uninstall_and_lan_restrictions(client, lan_client, project_slug, sample_game, monkeypatch, fake_tools):
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool",
                         lambda s, n, a, cwd=None: Path(a[0]).with_suffix(".xp3").write_bytes(b"XP3"))

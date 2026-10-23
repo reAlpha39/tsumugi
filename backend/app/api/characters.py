@@ -32,7 +32,7 @@ Required = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)
 
 def _name_en(value: str) -> str:
     if any(c in FORBIDDEN_IN_NAME for c in value):
-        raise ValueError("may not contain [, ] or a line break")  # name_en is written into scripts
+        raise ValueError("may not contain [, ], 【, 】 or a line break")  # name_en is written into scripts
     return value
 
 

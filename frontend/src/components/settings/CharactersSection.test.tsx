@@ -82,11 +82,11 @@ test('a refused save shows the server detail under that row and keeps what was t
 
 test('a 422 validation list shows too', async () => {
   vi.spyOn(api, 'updateCharacter').mockRejectedValue(
-    new api.ApiError(422, { detail: [{ loc: ['body', 'name_en'], msg: 'Value error, may not contain [, ] or a line break' }] }),
+    new api.ApiError(422, { detail: [{ loc: ['body', 'name_en'], msg: 'Value error, may not contain [, ], 【, 】 or a line break' }] }),
   )
   renderSection([suginami])
   await userEvent.click(await screen.findByRole('button', { name: 'Save character 1' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('may not contain [, ] or a line break')
+  expect(await screen.findByRole('alert')).toHaveTextContent('may not contain [, ], 【, 】 or a line break')
 })
 
 test('saving one row does not throw away what is typed in another', async () => {

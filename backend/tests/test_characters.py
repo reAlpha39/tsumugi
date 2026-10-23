@@ -22,6 +22,11 @@ def _speak(db, lines, speakers):
     db.flush()
 
 
+def _holders(db, lines) -> list[int | None]:
+    db.expire_all()  # rows the fixture inserted in this session were never loaded, so read them back from the DB
+    return [line.character_id for line in lines]
+
+
 def test_an_older_database_gains_the_tables_and_keeps_its_data(tmp_path):
     path = tmp_path / "old.db"
     old_tables = [t for t in Base.metadata.sorted_tables if t.name not in ("character", "glossary_entry")]
@@ -128,6 +133,48 @@ def test_unassigned_speakers_counts_and_orders(db, many_lines):
     _rin(db, name_jp="D", aliases=[])
 
     assert unassigned_speakers(db) == [("A", 3), ("B", 3), ("C", 1)]
+
+
+def test_resolve_compares_tags_after_trimming_surrounding_whitespace(db, many_lines):
+    tags = ["リン　", " リン", "リン", "\tリン 　"]  # U+3000, a leading space, none, a tab and mixed
+    _speak(db, many_lines, tags)
+    rin = _rin(db, name_jp="リン", aliases=[])
+
+    assert resolve_speakers(db) == 4
+
+    assert _holders(db, many_lines[:4]) == [rin.id] * 4
+    assert [line.speaker_raw for line in many_lines[:4]] == tags  # the stored tag is left as extracted
+    assert resolve_speakers(db) == 0
+
+
+def test_resolve_does_not_match_a_key_with_an_inner_space_by_a_tag_without_it(db, many_lines):
+    _speak(db, many_lines, ["リン", "リ ン　", None])
+    spaced = _rin(db, name_jp="リ ン", aliases=[])
+
+    assert resolve_speakers(db) == 1
+
+    assert _holders(db, many_lines[:3]) == [None, spaced.id, None]  # NULL stays unmatched
+
+
+def test_resolve_clears_a_line_whose_trimmed_tag_is_no_longer_held(db, many_lines):
+    _speak(db, many_lines, ["リン　"])
+    rin = _rin(db, name_jp="リン", aliases=[])
+    resolve_speakers(db)
+    assert _holders(db, many_lines[:1]) == [rin.id]
+
+    rin.name_jp = "鈴"
+
+    assert resolve_speakers(db) == 1
+    assert _holders(db, many_lines[:1]) == [None]
+
+
+def test_unassigned_speakers_lists_the_trimmed_tag_with_the_combined_count(db, many_lines):
+    _speak(db, many_lines, ["リン　", " リン", "リン", "B"])
+
+    assert unassigned_speakers(db) == [("リン", 3), ("B", 1)]
+
+    _rin(db, name_jp="リン", aliases=[])
+    assert unassigned_speakers(db) == [("B", 1)]
 
 
 def test_unassigned_speakers_is_empty_without_speakers(db, many_lines):

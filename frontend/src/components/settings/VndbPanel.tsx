@@ -10,11 +10,11 @@ const input = 'h-8 w-full rounded-control border border-rule bg-surface px-2 tex
 /** VNDB ids are `v` and digits; anything else is shown as text, never put into a link. */
 const VNDB_ID = /^v[0-9]+$/
 
-const nameParts = (n: number) => (n === 1 ? '1 name part' : `${n} name parts`)
+const names = (n: number) => (n === 1 ? '1 name' : `${n} names`)
 const lines = (n: number) => (n === 1 ? '1 line now has' : `${n} lines now have`)
 
 const summaryOf = (r: VndbImportOut) =>
-  `Added ${r.added}, updated ${r.updated}, linked ${r.linked}, skipped ${r.skipped}, ${nameParts(r.ambiguous_keys)} left out as ambiguous, ${lines(r.lines_resolved)} a character.`
+  `Added ${r.added}, updated ${r.updated}, linked ${r.linked}, skipped ${r.skipped}, ${names(r.ambiguous_keys)} left out as ambiguous, ${lines(r.lines_resolved)} a character.`
 
 interface VndbPanelProps {
   slug: string

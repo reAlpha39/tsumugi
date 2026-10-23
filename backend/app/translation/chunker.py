@@ -1,7 +1,7 @@
 """Line selection for a job, chunking, and the history/preview context around a chunk."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 
 from sqlalchemy.orm import Session
@@ -84,9 +84,12 @@ def build_context(db: Session, chunk: list[Line], config: ParserConfig) -> Chunk
     neighbours = db.query(Line).filter(Line.file_id == first.file_id, Line.status != ORPHANED)
     before = neighbours.filter(Line.ordinal < first.ordinal).order_by(Line.ordinal.desc()).limit(HISTORY_LINES)
     after = neighbours.filter(Line.ordinal > last.ordinal).order_by(Line.ordinal).limit(PREVIEW_LINES)
+    # The chunk's Line objects were selected when the job started: who each speaker is now (spec 2.5, an edit made
+    # during a run applies from the next chunk) comes from the table.
+    holders = dict(db.query(Line.id, Line.character_id).filter(Line.id.in_([line.id for line in chunk])))
     return ChunkContext(
         history=[_context_line(line, config) for line in reversed(before.all()) if _parses(line, config)],
-        lines=[_context_line(line, config) for line in chunk],
+        lines=[replace(_context_line(line, config), character_id=holders[line.id]) for line in chunk],
         preview=[_context_line(line, config) for line in after if _parses(line, config)],
     )
 

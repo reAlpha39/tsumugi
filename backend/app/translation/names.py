@@ -46,14 +46,15 @@ def _mentioned(character: Character, text: str) -> bool:
 
 
 def _character_line(character: Character) -> str:
+    name_jp = _flat(character.name_jp)  # VNDB is untrusted: a break in a name must not start a second entry
     if character.name_en:
-        line = f"- {character.name_jp} → {character.name_en}"
+        line = f"- {name_jp} → {character.name_en}"
     else:
-        line = f"- {character.name_jp} (no English name yet)"
+        line = f"- {name_jp} (no English name yet)"
     if character.gender:
-        line += f" ({character.gender})"
+        line += f" ({_flat(character.gender)})"
     notes = _flat(character.notes)[:NOTES_CUT]
-    style = _flat(character.personality_prompt)
+    style = _flat(character.personality_prompt)[:NOTES_CUT]
     pieces = []
     if notes:
         pieces.append(_sentence(notes))
@@ -75,8 +76,8 @@ def characters_block(db: Session, context: ChunkContext) -> str:
 
 
 def _glossary_line(entry: GlossaryEntry) -> str:
-    notes = _flat(entry.notes)
-    return f"{entry.source_term} → {entry.target_term}" + (f" ({notes})" if notes else "")
+    notes = _flat(entry.notes)[:NOTES_CUT]
+    return f"{_flat(entry.source_term)} → {_flat(entry.target_term)}" + (f" ({notes})" if notes else "")
 
 
 def glossary_block(db: Session, context: ChunkContext) -> str:

@@ -77,7 +77,7 @@ def test_a_character_may_keep_its_own_keys_on_patch(client, project_slug):
     assert r.status_code == 200 and r.json()["aliases"] == ["リン", "りん"]
 
 
-@pytest.mark.parametrize("bad", ["Ri[n", "Rin]", "Ri\nn", "Ri\rn"])
+@pytest.mark.parametrize("bad", ["Ri[n", "Rin]", "Ri\nn", "Ri\rn", "Ri【n", "Rin】Q"])
 def test_name_en_refuses_brackets_and_line_breaks(client, project_slug, bad):
     assert client.post(_url(project_slug), json={"name_jp": "凛", "name_en": bad}).status_code == 422
     rin = _rin(client, project_slug)
@@ -165,6 +165,19 @@ def test_speakers_lists_unheld_tags_with_counts(client, project_slug):
     after = client.get(f"/api/projects/{project_slug}/speakers").json()
     assert {"speaker": "リン", "lines": 1} not in after
     assert {"speaker": "セイバー", "lines": 1} in after
+
+
+def test_a_speaker_tag_with_a_trailing_ideographic_space_can_be_given_a_character(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        db.query(Line).filter(Line.speaker_raw == "セイバー").one().speaker_raw = "セイバー\u3000"  # 【セイバー　】
+        db.commit()
+    speakers_url = f"/api/projects/{project_slug}/speakers"
+    assert {"speaker": "セイバー", "lines": 1} in client.get(speakers_url).json()  # listed trimmed
+
+    saber = client.post(_url(project_slug), json={"name_jp": "セイバー"}).json()
+
+    assert saber["lines"] == 1
+    assert {"speaker": "セイバー", "lines": 1} not in client.get(speakers_url).json()
 
 
 def test_unknown_id_is_404(client, project_slug):

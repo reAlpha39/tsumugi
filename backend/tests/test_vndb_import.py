@@ -193,3 +193,9 @@ def test_name_en_loses_brackets_and_line_breaks(db):
     import_characters(db, [_vc("c1", "遠坂 リン", name=" Rin [Tohsaka]\r\n")])
 
     assert db.query(Character).one().name_en == "Rin Tohsaka"
+
+
+def test_name_en_loses_the_japanese_brackets_too(db):
+    import_characters(db, [_vc("c1", "遠坂 リン", name="Rin】Q【")])
+
+    assert db.query(Character).one().name_en == "RinQ"

@@ -6,7 +6,7 @@ import { VndbPanel } from './VndbPanel'
 
 const hit = { id: 'v36687', title: 'D.C.5 ~Da Capo 5~', alttitle: 'D.C.5 ~ダ・カーポ5~', released: '2026-02-27' }
 const result: VndbImportOut = { vndb_id: 'v36687', added: 12, updated: 3, linked: 1, skipped: 1, ambiguous_keys: 2, lines_resolved: 40 }
-const SENTENCE = 'Added 12, updated 3, linked 1, skipped 1, 2 name parts left out as ambiguous, 40 lines now have a character.'
+const SENTENCE = 'Added 12, updated 3, linked 1, skipped 1, 2 names left out as ambiguous, 40 lines now have a character.'
 
 function renderPanel(props: { vndbId?: string | null; hasImported?: boolean } = {}) {
   const onImported = vi.fn()
@@ -47,7 +47,7 @@ test('a count of one reads in the singular, the other clauses stay as they are',
   vi.spyOn(api, 'importVndb').mockResolvedValue({ ...result, added: 1, updated: 0, linked: 0, skipped: 0, ambiguous_keys: 1, lines_resolved: 1 })
   renderPanel({ vndbId: 'v36687' })
   await userEvent.click(screen.getByRole('button', { name: 'Import characters' }))
-  expect(await screen.findByText('Added 1, updated 0, linked 0, skipped 0, 1 name part left out as ambiguous, 1 line now has a character.')).toBeInTheDocument()
+  expect(await screen.findByText('Added 1, updated 0, linked 0, skipped 0, 1 name left out as ambiguous, 1 line now has a character.')).toBeInTheDocument()
 })
 
 test('a linked project shows the VNDB link, and Import characters uses the stored id', async () => {

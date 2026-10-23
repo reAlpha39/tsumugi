@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Character, Line
 
 EDITABLE_FIELDS = ("name_jp", "name_en", "aliases", "gender", "notes", "personality_prompt")
-FORBIDDEN_IN_NAME = "[]\r\n"  # name_en is written into scripts
+FORBIDDEN_IN_NAME = "[]【】\r\n"  # name_en is written into scripts: a tag form and the 【】 speaker form
 
 
 class KeyConflict(Exception):
@@ -38,31 +38,38 @@ def check_keys(db: Session, keys: list[str], exclude_id: int | None = None) -> N
             raise KeyConflict(key, owners[key].name_jp)
 
 
+def _tag():
+    """The speaker tag as the keys see it: the editor trims keys, so a tag compares without the space, tab or
+    U+3000 around it (spec 2.2). NULL stays NULL. Line.speaker_raw itself is never changed."""
+    return func.trim(Line.speaker_raw, " \t　")
+
+
 def resolve_speakers(db: Session) -> int:
     """Sets Line.character_id on every line from the characters' keys, null where none matches (spec 2.2).
     Returns how many lines changed; a second call returns 0. Only the changed rows are written."""
     owners = _key_owners(db)
+    tag = _tag()
     changed = 0
     for key, character in owners.items():
         result = db.execute(
             update(Line)
-            .where(Line.speaker_raw == key, or_(Line.character_id.is_(None), Line.character_id != character.id))
+            .where(tag == key, or_(Line.character_id.is_(None), Line.character_id != character.id))
             .values(character_id=character.id)
         )
         changed += result.rowcount
-    unheld = or_(Line.speaker_raw.is_(None), Line.speaker_raw.not_in(list(owners)))
+    unheld = or_(Line.speaker_raw.is_(None), tag.not_in(list(owners)))
     result = db.execute(update(Line).where(Line.character_id.is_not(None), unheld).values(character_id=None))
     return changed + result.rowcount
 
 
 def unassigned_speakers(db: Session) -> list[tuple[str, int]]:
-    """Each speaker_raw no character holds, with its line count: most lines first, then by name."""
+    """Each trimmed speaker tag no character holds, with its line count: most lines first, then by name."""
     held = _key_owners(db).keys()
-    count = func.count()
+    tag, count = _tag(), func.count()
     rows = (
-        db.query(Line.speaker_raw, count)
+        db.query(tag, count)
         .filter(Line.speaker_raw.is_not(None))
-        .group_by(Line.speaker_raw)
-        .order_by(count.desc(), Line.speaker_raw)
+        .group_by(tag)
+        .order_by(count.desc(), tag)
     )
     return [(speaker, n) for speaker, n in rows if speaker not in held]
