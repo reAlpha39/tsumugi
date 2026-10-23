@@ -11,7 +11,7 @@
 3. A field check on D.C.5 when the part changes what a run does or what a screen shows.
 4. Merge, then set its status here.
 
-**Size rule:** a part that needs more than about 8 tasks is split before its plan is written.
+**Size rule:** a part that needs more than about 8 tasks is split before its plan is written. M2a is the exception the owner chose: its plan runs it in two phases with a checkpoint between them.
 
 ## Done
 
@@ -26,50 +26,48 @@
 
 Each part lists what it adds, what it needs first, and the observable result that means it is done.
 
-### M2a Characters and glossary (next)
+### M2a Characters, glossary and VNDB import (next)
 
-- **Adds:** the `Character` and `GlossaryEntry` tables (v1 spec section 3), their API, the Glossary and Characters editors under Settings, `{{characters}}` and `{{glossary}}` filled per chunk (5.4), speakers resolved to characters through aliases, and export writing `name_en` as the speaker (4.2).
+- **Adds:**
+  - the `Character` and `GlossaryEntry` tables (v1 spec section 3), their API, and the Glossary and Characters editors under Settings;
+  - characters added by hand, from the list of speakers without a character, or automatically from VNDB (search by title or `v<id>`, import, update without losing the owner's edits);
+  - `{{characters}}` and `{{glossary}}` filled per chunk (5.4), speakers resolved to characters through their keys, and export writing `name_en` as the speaker (4.2).
 - **Needs:** M1.
-- **Done when:** a character added in Settings with an English name appears in the next chunk's rendered prompt and as the speaker in the export.
-
-### M2b VNDB import (moved here from M3)
-
-- **Adds:** the Kana API client, search by title or `v<id>`, `vndb_id` stored on the project, characters imported (`name_jp`, `name_en`, aliases, gender, notes) with `user_edited_fields` so a re-sync never overwrites an edit. Responses are schema-checked and shown as text (section 8).
-- **Needs:** M2a.
-- **Done when:** searching D.C.5 imports its characters, most speaker tags in the project resolve to one, and the rest are listed so you can add aliases.
+- **Spec:** `specs/2026-10-23-characters-glossary-design.md`. Phase A is the data, editors, prompt and export; phase B is VNDB.
+- **Done when:** a character added by hand with an English name appears in the next chunk's rendered prompt and as the speaker in the export; searching D.C.5 on VNDB (`v36687`, 18 characters) imports its characters, most of D.C.5's speaker tags resolve to one, the rest are listed, and an update keeps what you typed.
 
 ### G1 Gate: the first full D.C.5 draft (not a part)
 
-After M2b: discard the 121 test lines, write a short style guide, run the draft over all of D.C.5 on the real agy, and read a sample from three scenes. The result decides whether the next part is audit (M2c), quality (M3a) or cost (M2h). Do H1 first if Stop or the missing prompt length gets in the way.
+After M2a: discard the 121 test lines, write a short style guide, run the draft over all of D.C.5 on the real agy, and read a sample from three scenes. The result decides whether the next part is audit (M2b), quality (M3a) or cost (M2g). Do H1 first if Stop or the missing prompt length gets in the way.
 
-### M2c History and diff
+### M2b History and diff
 
-- **Adds:** the per-line History timeline in the inspector (stage, author, time, action, note, diff) from `Revision` and `AiResponse`.
-- **Needs:** M1.
+- **Adds:** the per-line History timeline in the inspector (stage, author, time, action, note, diff) from `Revision` and `AiResponse`, and the character card in the inspector.
+- **Needs:** M1; the card needs M2a.
 - **Done when:** any accepted line shows who wrote it, which stage changed it, and why.
 
-### M2d Spot-check
+### M2c Spot-check
 
 - **Adds:** the Spot-check screen: 50 random accepted lines with the textbox preview and history, "Looks good" (approves) and "Send back" (back to `drafted` with a flag).
-- **Needs:** M2c.
+- **Needs:** M2b.
 - **Done when:** you can audit a sample of what a run accepted, which the v1 spec lists as a requirement for auto-acceptance.
 
-### M2e Prepare and Setup
+### M2d Prepare and Setup
 
 - **Adds:** the `prepare` job (candidates found by code, proposals by an LLM, VNDB data used when present), the `Proposal` table and the Setup screen (Glossary, Characters, Style guide) with Accept, Edit, Reject and Accept all. VNDB gives names but no speaking style, so this is where speaking styles come from.
-- **Needs:** M2a, and M2b for the best result.
+- **Needs:** M2a.
 - **Done when:** one click after import produces proposals you can accept, and accepted ones reach the draft prompt.
 
-### M2f QC rules
+### M2e QC rules
 
 - **Adds:** `RESIDUAL_JAPANESE`, `JP_PUNCTUATION` (with the one-click ASCII fix), `BOX_OVERFLOW`, `GLOSSARY_CONSISTENCY` and `qc_ignored`.
 - **Needs:** M1, and M2a for `GLOSSARY_CONSISTENCY`.
 - **Done when:** each rule has a passing and a failing test, and its issues show in Needs you and All lines.
 
-### M2g Auto-fix
+### M2f Auto-fix
 
 - **Adds:** the `autofix` stage inside Run pipeline, `Alt+Q` on one line, the stage's runner in Settings, one attempt per line per job.
-- **Needs:** M2f.
+- **Needs:** M2e.
 - **Done when:** a run repairs QC errors and warnings and the Activity log shows what it repaired.
 
 ### M3a Review stage
@@ -97,7 +95,7 @@ After M2b: discard the 121 test lines, write a short style guide, run the draft 
 - **Open risk:** the agy field check showed an agent that reads a file from its folder can stall on a permission wait and return nothing. Start with a spike: find a way for agy to search the scripts without stalling and without write access.
 - **Done when:** an escalate chunk on agy can search the scripts, and no agy process survives a Stop, a timeout or a server exit.
 
-### M2h Translation memory
+### M2g Translation memory
 
 - **Adds:** exact-match prefill (source of 6 or more characters, from approved lines), revision stage `tm`, sent to the runner as context only.
 - **Needs:** M1.
@@ -117,14 +115,14 @@ After M2b: discard the 121 test lines, write a short style guide, run the draft 
 
 ## Order
 
-M2a, M2b, G1, M2c, M2d, M2e, M2f, M2g, M3a, M3b, M3c, M4b, M2h, M3d. H1 any time, and before G1 if it gets in the way.
+M2a, G1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. H1 any time, and before G1 if it gets in the way.
 
-**Dependencies:** M2a leads to M2b, M2e, M2f (glossary rule) and M3b. M2c leads to M2d. M2f leads to M2g. M3a leads to M3b and M3c. M3c leads to M4b.
+**Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
 ## Assistant's calls (check these)
 
-- The split itself: 14 parts, each sized for one spec and one plan.
-- VNDB import moved from M3 to M2b, because the owner wants VNDB for character names and the draft needs them first.
-- History and Spot-check (M2c, M2d) come before the extra LLM stages, because the v1 spec says auto-accepted lines must be auditable and the draft already auto-accepts.
+- The split itself: 13 parts, each sized for one spec and one plan.
+- The VNDB import was its own part (M2b) in the first cut. On 2026-10-23 the owner merged it into M2a, so characters can be added automatically and by hand together. The parts after it moved down one letter.
+- History and Spot-check (M2b, M2c) come before the extra LLM stages, because the v1 spec says auto-accepted lines must be auditable and the draft already auto-accepts.
 - Translation memory and Prompt Studio last: they save cost and help tuning, and nothing else depends on them. If G1 shows the draft prompt needs tuning, pull M3d forward.
 - H1 as its own part rather than folded into M4b.

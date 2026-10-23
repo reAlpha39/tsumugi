@@ -587,7 +587,7 @@ Inside a project, a left navigation rail holds: Run, Needs you (with its count),
 1. **Projects**
    - A list showing progress, the Needs you count and the last run.
    - A **new-project flow** in three numbered steps:
-     1. point at the game: game folder and optional extracted scripts folder, with VNDB search by title or `v<id>` (M2b);
+     1. point at the game: game folder and optional extracted scripts folder, with VNDB search by title or `v<id>` (M2a, in Settings first);
      2. import and prepare;
      3. run the pipeline.
    - It shows engine detection, an encryption warning and import progress.
@@ -717,14 +717,13 @@ The results update the parser defaults and tag table in 4.2.
 | :--- | :--- |
 | M1, vertical slice | Create a project (no VNDB), import, and Run pipeline with the draft stage only plus QC and auto-acceptance. The Run screen has the live activity log (Decisions and Verbose, from `JobEvent`), Pause, Resume and Stop. Also the Needs you view and All lines grid, then export, build, install and launch. |
 | PK, protected Kirikiri Z | Dump by playing, `.scn` import and export, override install, for games whose archives and scenarios v1 cannot read. Specified in `2026-10-22-protected-kirikiri-z-design.md`. |
-| M2a | Glossary and characters: the tables, their editors under Settings, `{{characters}}` and `{{glossary}}` in the prompt, `name_en` as the exported speaker. |
-| M2b | VNDB import: search by title or `v<id>`, import characters, keep user edits across re-syncs. |
-| M2c | The History timeline and diff per line. |
-| M2d | Spot-check. |
-| M2e | The `prepare` job and the Setup screen. |
-| M2f | The remaining QC rules (`RESIDUAL_JAPANESE`, `JP_PUNCTUATION`, `BOX_OVERFLOW`, `GLOSSARY_CONSISTENCY`) and `qc_ignored`. |
-| M2g | Auto-fix inside the pipeline. |
-| M2h | Translation memory. |
+| M2a | Characters, glossary and VNDB import: the tables, their editors under Settings, characters added by hand or imported from VNDB (search by title or `v<id>`, update without losing user edits), `{{characters}}` and `{{glossary}}` in the prompt, `name_en` as the exported speaker. |
+| M2b | The History timeline and diff per line. |
+| M2c | Spot-check. |
+| M2d | The `prepare` job and the Setup screen. |
+| M2e | The remaining QC rules (`RESIDUAL_JAPANESE`, `JP_PUNCTUATION`, `BOX_OVERFLOW`, `GLOSSARY_CONSISTENCY`) and `qc_ignored`. |
+| M2f | Auto-fix inside the pipeline. |
+| M2g | Translation memory. |
 | M3a | The review stage, with flags in the UI. |
 | M3b | The fluency stage with the cultural guard. |
 | M3c | The escalate stage. |
@@ -860,5 +859,5 @@ The results update the parser defaults and tag table in 4.2.
   - "Send back" from Spot-check returns a line to `drafted` with a flag.
 - Escalation context: 150 lines before and 50 after.
 - The fluency cultural guard: a code check on placeholders, glossary terms and a fixed honorific list, which turns a violating rewrite into a flag rather than discarding it.
-- Milestone order, re-cut on 2026-10-23 into smaller parts (section 10 and the master plan). VNDB import moved from M3 to M2b.
+- Milestone order, re-cut on 2026-10-23 into smaller parts (section 10 and the master plan). The VNDB import moved from M3 into M2a.
 - The why and target user in section 1, which are assumptions.
