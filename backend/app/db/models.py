@@ -97,9 +97,12 @@ class Character(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name_jp: Mapped[str] = mapped_column(String, unique=True)
+    # name_en is always family_en and given_en joined by one space (app.characters.apply_english_name keeps it so).
+    # server_default lets _add_missing_columns add the columns to a database an older build made.
     name_en: Mapped[str] = mapped_column(String, default="")
-    # What the game's name box shows (the given name); empty falls back to name_en. server_default lets
-    # _add_missing_columns add it to a database an older build made.
+    family_en: Mapped[str] = mapped_column(String, default="", server_default="")
+    given_en: Mapped[str] = mapped_column(String, default="", server_default="")
+    # What the game's name box shows; empty falls back to given_en, then name_en.
     speaker_en: Mapped[str] = mapped_column(String, default="", server_default="")
     aliases: Mapped[list] = mapped_column(JsonList, default=list)
     gender: Mapped[str] = mapped_column(String, default="")

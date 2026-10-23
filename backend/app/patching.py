@@ -7,6 +7,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, Line, Project, ScriptFile
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
@@ -28,11 +29,13 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
     """Spec 4.2 step 1: the lines that export their translation; every other line exports as extracted.
     Translations are raw script text already (unmask escapes `[`), so only attribute choices change:
     their values are literal, so `[[` goes back to `[`. A line whose character has an English name exports it as
-    the speaker, or its speaker name when it has one (the game's name box shows the given name); every other
+    the speaker: its speaker name, else its given name, else its full name (export_speaker); every other
     speaker stays as extracted."""
     names = {
-        id_: speaker_en.strip() or name_en.strip()
-        for id_, speaker_en, name_en in db.execute(select(Character.id, Character.speaker_en, Character.name_en))
+        id_: export_speaker(*texts)
+        for id_, *texts in db.execute(
+            select(Character.id, Character.speaker_en, Character.given_en, Character.name_en)
+        )
     }
     rows = db.execute(
         select(Line, ScriptFile.relative_path)

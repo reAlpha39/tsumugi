@@ -4,7 +4,17 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.characters import KeyConflict, character_keys, check_keys, resolve_speakers, unassigned_speakers
+from app.characters import (
+    KeyConflict,
+    character_keys,
+    check_keys,
+    derive_parts,
+    export_speaker,
+    fill_name_parts,
+    join_name,
+    resolve_speakers,
+    unassigned_speakers,
+)
 from app.db.models import Base, Character, Line, Project
 from app.db.session import open_db
 
@@ -75,6 +85,68 @@ def test_an_older_character_table_gains_speaker_en_and_keeps_its_rows(tmp_path):
             "玖星 創眞", "Kujou Souma", ["創眞"], "male", "A boy."
         )
         assert (souma.personality_prompt, souma.vndb_char_id, souma.user_edited_fields) == ("Shy.", "c9", ["name_en"])
+
+
+def test_an_older_character_table_gains_the_name_parts_and_they_are_filled_once(tmp_path):
+    path = tmp_path / "old.db"
+    other_tables = [t for t in Base.metadata.sorted_tables if t.name != "character"]
+    raw = sqlite3.connect(path)
+    raw.execute(  # the table as the speaker name build made it, before family_en and given_en
+        "CREATE TABLE character (id INTEGER NOT NULL PRIMARY KEY, name_jp VARCHAR NOT NULL UNIQUE, "
+        "name_en VARCHAR NOT NULL, speaker_en VARCHAR NOT NULL DEFAULT '', aliases TEXT NOT NULL, "
+        "gender VARCHAR NOT NULL, notes TEXT NOT NULL, personality_prompt TEXT NOT NULL, "
+        "vndb_char_id VARCHAR UNIQUE, user_edited_fields TEXT NOT NULL)"
+    )
+    raw.executemany(
+        "INSERT INTO character VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (1, "玖星 創眞", "Kujou Souma", "Sou", '["創眞"]', "male", "A boy.", "Shy.", "c9", '["name_en"]'),
+            (2, "凛", "Rin Tohsaka", "", "[]", "", "", "", None, "[]"),
+            (3, "名無し", "", "", "[]", "", "", "", None, "[]"),
+        ],
+    )
+    raw.commit()
+    raw.close()
+    engine = create_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine, tables=other_tables)
+    engine.dispose()
+
+    maker = open_db(path)
+
+    columns = {row[1] for row in sqlite3.connect(path).execute("PRAGMA table_info(character)")}
+    assert {"family_en", "given_en"} <= columns
+    with maker() as db:
+        souma, rin, nameless = db.query(Character).order_by(Character.id).all()
+        assert [(c.family_en, c.given_en) for c in (souma, rin, nameless)] == [
+            ("Kujou", "Souma"), ("", "Rin Tohsaka"), ("", ""),
+        ]
+        assert (souma.name_jp, souma.name_en, souma.speaker_en, souma.aliases, souma.gender, souma.notes) == (
+            "玖星 創眞", "Kujou Souma", "Sou", ["創眞"], "male", "A boy."
+        )
+        assert (souma.personality_prompt, souma.vndb_char_id, souma.user_edited_fields) == ("Shy.", "c9", ["name_en"])
+        assert (rin.name_en, nameless.name_en) == ("Rin Tohsaka", "")
+        assert fill_name_parts(db) == 0  # filled once at open, so a second pass finds nothing to do
+
+
+def test_join_and_derive_name_parts():
+    assert join_name("Kujou", "Souma") == "Kujou Souma"
+    assert join_name("", "Souma") == "Souma"
+    assert join_name("Kujou", "") == "Kujou"
+    assert derive_parts("Kujou Souma", "玖星 創眞") == ("Kujou", "Souma")
+    assert derive_parts("Kujou Souma", "玖星　創眞") == ("Kujou", "Souma")  # the ideographic space counts
+    assert derive_parts("Charles Maroth", "シャルル・マロース") == ("", "Charles Maroth")
+    assert derive_parts("Rin Tohsaka", "凛") == ("", "Rin Tohsaka")
+    assert derive_parts("Rin Tohsaka Emiya", "凛 衛宮") == ("", "Rin Tohsaka Emiya")
+    assert derive_parts("Rin", "凛 衛宮") == ("", "Rin")
+    assert derive_parts("", "凛 衛宮") == ("", "")
+
+
+def test_export_speaker_picks_the_first_non_blank():
+    assert export_speaker("Sou", "Souma", "Kujou Souma") == "Sou"
+    assert export_speaker("", "Souma", "Kujou Souma") == "Souma"
+    assert export_speaker("", " ", "Rin") == "Rin"
+    assert export_speaker(" Sou ", "Souma", "Kujou Souma") == "Sou"
+    assert export_speaker("", " ", "  ") is None
 
 
 def test_resolve_matches_name_and_alias_exactly(db, imported_lines):

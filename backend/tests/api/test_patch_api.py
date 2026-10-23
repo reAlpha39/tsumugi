@@ -50,27 +50,34 @@ def test_exported_ks_speaker_is_the_english_name(db, imported_lines, project, pr
     assert '[name text="Rin"]' in script and "リン" not in script
 
 
-def test_exported_speaker_prefers_speaker_en_then_name_en(db, imported_lines, project, project_ctx, tmp_path):
+def test_exported_speaker_prefers_speaker_en_then_given_en_then_name_en(db, imported_lines, project, project_ctx, tmp_path):
     line = _translate_rin_line(db, "Kujou Souma")
     rin = db.query(Character).one()
+    rin.family_en, rin.given_en = "Kujou", "Souma"
 
-    rin.speaker_en = "Souma"
+    rin.speaker_en = "Sou"
     (message,) = collect_exports(db, project)["scenario/first.ks"]
-    assert (message.ordinal, message.speaker) == (line.ordinal, "Souma")
+    assert (message.ordinal, message.speaker) == (line.ordinal, "Sou")
+    script = _export_first_ks(db, project, project_ctx, tmp_path / "speaker")
+    assert '[name text="Sou"]' in script and "Kujou" not in script and "リン" not in script
+
+    rin.speaker_en = "  "  # blank: the given name is the speaker
+    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    assert message.speaker == "Souma"
     script = _export_first_ks(db, project, project_ctx, tmp_path / "given")
-    assert '[name text="Souma"]' in script and "Kujou" not in script and "リン" not in script
+    assert '[name text="Souma"]' in script and "Kujou" not in script
 
-    rin.speaker_en = "  "  # blank: the full English name is the speaker
+    rin.name_en, rin.family_en, rin.given_en = "Rin Tohsaka", "", " "  # no parts: the full English name
     (message,) = collect_exports(db, project)["scenario/first.ks"]
-    assert message.speaker == "Kujou Souma"
+    assert message.speaker == "Rin Tohsaka"
 
-    rin.name_en = " "  # both blank: the original speaker stays
+    rin.name_en = " "  # all blank: the original speaker stays
     (message,) = collect_exports(db, project)["scenario/first.ks"]
     assert message.speaker is None
 
-    rin.speaker_en = " Souma "  # a speaker name alone is enough, and it is trimmed
+    rin.speaker_en = " Sou "  # a speaker name alone is enough, and it is trimmed
     (message,) = collect_exports(db, project)["scenario/first.ks"]
-    assert message.speaker == "Souma"
+    assert message.speaker == "Sou"
 
 
 def test_a_blank_english_name_and_a_line_without_a_character_keep_the_original(db, imported_lines, project):

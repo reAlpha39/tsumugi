@@ -22,8 +22,8 @@ def test_create_trims_dedupes_and_records_edited_fields(client, project_slug):
     assert body["aliases"] == ["リン", "りん"]
     assert body["user_edited_fields"] == ["name_jp", "name_en", "aliases"]
     assert body.keys() == {
-        "id", "name_jp", "name_en", "speaker_en", "aliases", "gender", "notes", "personality_prompt",
-        "vndb_char_id", "user_edited_fields", "lines",
+        "id", "name_jp", "name_en", "family_en", "given_en", "speaker_en", "aliases", "gender", "notes",
+        "personality_prompt", "vndb_char_id", "user_edited_fields", "lines",
     }
     assert body["speaker_en"] == ""
     assert body["vndb_char_id"] is None and body["gender"] == "" and body["lines"] == 1  # the fixture has one リン line
@@ -90,6 +90,92 @@ def test_name_en_refuses_brackets_and_line_breaks(client, project_slug, bad):
 @pytest.mark.parametrize("ok", ["D'Arc", '"Rin"'])
 def test_name_en_accepts_quotes(client, project_slug, ok):
     assert client.post(_url(project_slug), json={"name_jp": "凛", "name_en": ok}).json()["name_en"] == ok
+
+
+def test_create_with_family_and_given_builds_the_full_name(client, project_slug):
+    r = client.post(_url(project_slug), json={"name_jp": "玖星 創眞", "family_en": " Kujou ", "given_en": "Souma"})
+
+    assert r.status_code == 201
+    out = r.json()
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("Kujou", "Souma", "Kujou Souma")
+    assert out["user_edited_fields"] == ["name_jp", "family_en", "given_en"]  # name_en is derived, not listed
+
+
+def test_create_with_name_en_only_derives_the_parts(client, project_slug):
+    souma = client.post(_url(project_slug), json={"name_jp": "玖星 創眞", "name_en": "Kujou Souma"}).json()
+    rin = client.post(_url(project_slug), json={"name_jp": "凛", "name_en": "Rin Tohsaka"}).json()
+
+    assert (souma["family_en"], souma["given_en"], souma["name_en"]) == ("Kujou", "Souma", "Kujou Souma")
+    assert (rin["family_en"], rin["given_en"], rin["name_en"]) == ("", "Rin Tohsaka", "Rin Tohsaka")
+    assert souma["user_edited_fields"] == rin["user_edited_fields"] == ["name_jp", "name_en"]  # no part is listed
+
+
+def test_parts_in_the_request_win_over_name_en(client, project_slug):
+    out = client.post(
+        _url(project_slug),
+        json={"name_jp": "玖星 創眞", "name_en": "Wrong Name", "family_en": "Kujou", "given_en": "Souma"},
+    ).json()
+
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("Kujou", "Souma", "Kujou Souma")
+
+
+def test_patch_given_en_rebuilds_the_full_name(client, project_slug):
+    souma = _rin(client, project_slug, name_jp="玖星 創眞", name_en="Kujou Souma")
+    assert souma["user_edited_fields"] == ["name_jp", "name_en"]
+    url = _url(project_slug, f"/{souma['id']}")
+
+    out = client.patch(url, json={"given_en": "Sou"}).json()
+
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("Kujou", "Sou", "Kujou Sou")
+    assert out["user_edited_fields"] == ["name_jp", "name_en", "given_en"]  # gains given_en only
+
+    out = client.patch(url, json={"family_en": ""}).json()
+
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("", "Sou", "Sou")
+    assert out["user_edited_fields"] == ["name_jp", "name_en", "family_en", "given_en"]
+    assert client.get(_url(project_slug)).json()[0]["name_en"] == "Sou"
+
+
+def test_patch_name_en_equal_to_the_stored_one_changes_nothing(client, project_slug):
+    rin = _rin(client, project_slug, family_en="Tohsaka", given_en="Rin")  # name_jp 凛 alone would derive differently
+    assert rin["name_en"] == "Tohsaka Rin"
+
+    out = client.patch(_url(project_slug, f"/{rin['id']}"), json={"name_en": "Tohsaka Rin"}).json()
+
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("Tohsaka", "Rin", "Tohsaka Rin")
+    assert out["user_edited_fields"] == ["name_jp", "family_en", "given_en"]
+
+
+def test_patch_name_en_alone_derives_new_parts(client, project_slug):
+    souma = _rin(client, project_slug, name_jp="玖星 創眞", family_en="Kujou", given_en="Sou")
+    url = _url(project_slug, f"/{souma['id']}")
+
+    out = client.patch(url, json={"name_en": "Kujou Souma"}).json()
+
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("Kujou", "Souma", "Kujou Souma")
+    assert out["user_edited_fields"] == ["name_jp", "name_en", "family_en", "given_en"]  # in field order
+
+    out = client.patch(url, json={"name_en": "Souma"}).json()  # one part: the whole name is the given name
+
+    assert (out["family_en"], out["given_en"], out["name_en"]) == ("", "Souma", "Souma")
+
+
+@pytest.mark.parametrize("field", ["family_en", "given_en"])
+@pytest.mark.parametrize("bad", ["[", "]", "【", "】", "\n", "\r"])
+def test_family_en_and_given_en_refuse_brackets_and_line_breaks(client, project_slug, field, bad):
+    assert client.post(_url(project_slug), json={"name_jp": "凛", field: f"Ri{bad}n"}).status_code == 422
+    rin = _rin(client, project_slug)
+    r = client.patch(_url(project_slug, f"/{rin['id']}"), json={field: f"Ri{bad}n"})
+    assert r.status_code == 422
+    assert client.get(_url(project_slug)).json()[0][field] == ""
+
+
+@pytest.mark.parametrize("field", ["family_en", "given_en"])
+def test_family_en_and_given_en_accept_an_apostrophe(client, project_slug, field):
+    created = client.post(_url(project_slug), json={"name_jp": "凛", field: "D'Arc"}).json()
+    assert created[field] == "D'Arc" and created["name_en"] == "D'Arc"
+    rin = _rin(client, project_slug, name_jp="士郎")
+    assert client.patch(_url(project_slug, f"/{rin['id']}"), json={field: "D'Arc"}).json()[field] == "D'Arc"
 
 
 def test_speaker_en_is_saved_trimmed_and_recorded(client, project_slug):

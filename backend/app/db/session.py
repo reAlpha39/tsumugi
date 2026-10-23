@@ -8,6 +8,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateColumn, Table
 
+from app.characters import fill_name_parts
 from app.db.models import Base, Job
 
 INTERRUPTED_STATUSES = ("running", "queued", "paused")
@@ -27,6 +28,7 @@ def open_db(db_path: Path) -> sessionmaker[Session]:
     Base.metadata.create_all(engine)
     _add_missing_columns(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
+    _fill_name_parts(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -55,6 +57,13 @@ def _add_missing_columns(engine: Engine) -> None:
 def _table_columns(conn: Connection, table: Table) -> set[str]:
     name = conn.dialect.identifier_preparer.format_table(table)
     return {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({name})")}
+
+
+def _fill_name_parts(maker: sessionmaker[Session]) -> None:
+    """A database an older build made has English names without parts; the parts are filled once, here."""
+    with maker() as db:
+        fill_name_parts(db)
+        db.commit()
 
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:

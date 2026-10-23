@@ -5,8 +5,55 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Character, Line
 
-EDITABLE_FIELDS = ("name_jp", "name_en", "speaker_en", "aliases", "gender", "notes", "personality_prompt")
-FORBIDDEN_IN_NAME = "[]【】\r\n"  # name_en and speaker_en are written into scripts: a tag form and the 【】 form
+EDITABLE_FIELDS = (
+    "name_jp", "name_en", "family_en", "given_en", "speaker_en", "aliases", "gender", "notes", "personality_prompt"
+)
+FORBIDDEN_IN_NAME = "[]【】\r\n"  # the English names are written into scripts: a tag form and the 【】 form
+
+
+def join_name(family: str, given: str) -> str:
+    return " ".join(part for part in (family, given) if part)
+
+
+def derive_parts(name_en: str, name_jp: str) -> tuple[str, str]:
+    """(family, given) from a name that arrives whole. Exactly two parts in both the English and the Japanese name
+    (split() also splits on U+3000) read as family then given; any other shape is a given name alone."""
+    english = name_en.split()
+    if len(english) == 2 and len(name_jp.split()) == 2:
+        return english[0], english[1]
+    return "", name_en.strip()
+
+
+def apply_english_name(
+    character: Character, *, name_en: str | None = None, family_en: str | None = None, given_en: str | None = None
+) -> None:
+    """The one write rule for the three English name fields (values arrive trimmed; None means not supplied).
+    A part rebuilds name_en from both parts, a part left out keeping its stored value, and a name_en in the same
+    write is ignored. A name_en alone is stored and its parts derived, unless it equals the stored one."""
+    if family_en is not None or given_en is not None:
+        family = (character.family_en or "") if family_en is None else family_en
+        given = (character.given_en or "") if given_en is None else given_en
+        character.family_en, character.given_en = family, given
+        character.name_en = join_name(family, given)
+    elif name_en is not None and name_en != (character.name_en or ""):
+        character.name_en = name_en
+        character.family_en, character.given_en = derive_parts(name_en, character.name_jp)
+
+
+def fill_name_parts(db: Session) -> int:
+    """Gives a character an older build saved, with a name_en and no parts, its parts. Returns how many it filled;
+    a second call returns 0."""
+    filled = 0
+    for character in db.query(Character).filter(Character.family_en == "", Character.given_en == ""):
+        if character.name_en.strip():
+            character.family_en, character.given_en = derive_parts(character.name_en, character.name_jp)
+            filled += 1
+    return filled
+
+
+def export_speaker(speaker_en: str, given_en: str, name_en: str) -> str | None:
+    """What the game's name box shows: the first non-blank of the three, else None (the original speaker stays)."""
+    return next((name for name in (speaker_en.strip(), given_en.strip(), name_en.strip()) if name), None)
 
 
 class KeyConflict(Exception):

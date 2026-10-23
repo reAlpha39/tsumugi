@@ -17,6 +17,7 @@ from app.characters import (
     EDITABLE_FIELDS,
     FORBIDDEN_IN_NAME,
     KeyConflict,
+    apply_english_name,
     check_keys,
     resolve_speakers,
     unassigned_speakers,
@@ -40,14 +41,17 @@ def _aliases(values: list[str]) -> list[str]:
     return list(dict.fromkeys(a for a in (v.strip() for v in values) if a))
 
 
-# One type for name_en and speaker_en: same trim, same forbidden characters.
+# One type for the four English name fields: same trim, same forbidden characters.
 EnglishName = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_english_name)]
 Aliases = Annotated[list[str], AfterValidator(_aliases)]
+ENGLISH_NAME_FIELDS = ("name_en", "family_en", "given_en")
 
 
 class CharacterBody(BaseModel):
     name_jp: Required
     name_en: EnglishName = ""
+    family_en: EnglishName = ""
+    given_en: EnglishName = ""
     speaker_en: EnglishName = ""
     aliases: Aliases = []
     gender: Trimmed = ""
@@ -60,6 +64,8 @@ class CharacterPatch(BaseModel):
 
     name_jp: Required | None = None
     name_en: EnglishName | None = None
+    family_en: EnglishName | None = None
+    given_en: EnglishName | None = None
     speaker_en: EnglishName | None = None
     aliases: Aliases | None = None
     gender: Trimmed | None = None
@@ -86,6 +92,8 @@ def _outs(db: Session, characters: list[Character]) -> list[dict]:
             "id": c.id,
             "name_jp": c.name_jp,
             "name_en": c.name_en,
+            "family_en": c.family_en,
+            "given_en": c.given_en,
             "speaker_en": c.speaker_en,
             "aliases": list(c.aliases),
             "gender": c.gender,
@@ -121,9 +129,13 @@ def list_characters(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
 @router.post("/characters", status_code=201)
 def create_character(body: CharacterBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     values = body.model_dump()
+    edited = [f for f in EDITABLE_FIELDS if values[f]]  # what the request supplied, not what the server derives
+    # An empty name on create is one not given, so a blank part cannot shadow a name_en.
+    names = {f: values.pop(f) or None for f in ENGLISH_NAME_FIELDS}
     with ctx.Session() as db:
         _check_keys(db, values["name_jp"], values["aliases"])
-        character = Character(**values, user_edited_fields=[f for f in EDITABLE_FIELDS if values[f]])
+        character = Character(**values, user_edited_fields=edited)
+        apply_english_name(character, **names)
         db.add(character)
         resolve_speakers(db)
         db.commit()
@@ -140,8 +152,9 @@ def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext 
             _check_keys(
                 db, new.get("name_jp", character.name_jp), new.get("aliases", character.aliases), character.id
             )
-        for field in changed:
-            setattr(character, field, new[field])
+        for field in changed - set(ENGLISH_NAME_FIELDS):
+            setattr(character, field, new[field])  # name_jp lands before the name rule reads it
+        apply_english_name(character, **{f: new[f] for f in ENGLISH_NAME_FIELDS if f in new})
         edited = {*character.user_edited_fields, *changed}  # the editor never removes a name
         order = {f: i for i, f in enumerate(EDITABLE_FIELDS)}
         character.user_edited_fields = sorted(edited, key=lambda f: (order.get(f, len(order)), f))
