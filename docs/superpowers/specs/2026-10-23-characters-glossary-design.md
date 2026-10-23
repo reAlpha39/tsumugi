@@ -19,7 +19,7 @@ Let the translator know who the characters are and what the recurring terms mean
 2. Characters can also be imported from VNDB for the project's visual novel, and updated from VNDB later without losing anything the owner typed.
 3. A speaker tag in the scripts resolves to at most one character, and every line records which one.
 4. Each chunk's prompt lists the profiles of the characters in it and the glossary entries whose term appears in it.
-5. Export writes a character's English name as the speaker, where the character has one.
+5. Export writes a character's speaker name as the speaker when it is set, else its English name; a character with neither keeps the original speaker.
 6. Existing projects (D.C.5) gain the new tables the next time they open, with no data lost.
 
 ### 1.2 Non-goals
@@ -91,7 +91,7 @@ Reads only, through the public Kana API (`https://api.vndb.org/kana`), which nee
   | `vndb_char_id` | `id` |
   | `name_jp` | `original`, trimmed. A character with no `original`, or whose `original` another character already holds as a key, is skipped (see Result; D.C.5 lists 白河 灯莉 twice). |
   | `name_en` | `name`, as VNDB writes it, but without `[`, `]`, `【`, `】` and line breaks (the characters 2.1 refuses). |
-  | `speaker_en` | the given name: when `original` and `name` each split on spaces (U+3000 too) into exactly two parts, the last part of `name` (VNDB writes both family-first, so the last part is the given name: `Kujou Souma` and `玖星 創眞` give `Souma`). Otherwise empty (a single-part name is its own speaker name through the fall-back in 2.6). Without `[`, `]`, `【`, `】` and line breaks, like `name_en`. An update sets it only when it is not in `user_edited_fields`. |
+  | `speaker_en` | the given name: when `original` and `name` each split on spaces (U+3000 too) into exactly two parts, the last part of `name` (VNDB writes both family-first, so the last part is the given name: `Kujou Souma` and `玖星 創眞` give `Souma`). Otherwise empty (a single-part name is its own speaker name through the fall-back in 2.6). Without `[`, `]`, `【`, `】` and line breaks, like `name_en`. An update sets it only when `speaker_en` is not in `user_edited_fields` and the owner has not changed `name_en` to something other than VNDB's cleaned name (then the export keeps the owner's `name_en`). |
   | `aliases` | VNDB `aliases` that contain a Japanese character; plus the parts of `original` split on spaces (family and given name) and `original` with its spaces removed. |
   | `gender` | the first (non-spoiler) value of `gender`, else of `sex`: `m` male, `f` female, `o` non-binary, `a` ambiguous, `b` both, `n` none; empty when null. The second value is never read. |
   | `notes` | `description` cleaned (below). |
@@ -191,3 +191,4 @@ Following the v1 spec's testing section. No test reaches the network: VNDB is se
 - VNDB: every role is imported, including `appears`; `name_en` is VNDB's romanized `name` as written, which is family-first (the style guide decides the order the draft uses, and the owner edits `name_en` to match); only Japanese-script aliases are imported; family and given names become aliases unless shared; spoiler text and spoiler `sex` and `gender` are dropped; an update never deletes or overwrites an owner edit; the limits (10 pages, 10 second timeout, 200 and 5,000 characters) are starting values.
 - `.scn` export falls back to the original speaker if the in-game check fails.
 - `speaker_en` (assistant's call after the owner's decision above): it falls back to `name_en`, so a game whose name box shows full names needs no extra work and the earlier behaviour holds; the VNDB prefill takes the last part of a two-part `name` only when `original` also has two parts, because a different count means the two names do not line up part for part (`Charles Maroth` against `シャルル・マロース`); the prompt keeps using `name_en` only, since the model handles a full name well and the speaker label is never translated.
+- The `speaker_en` prefill does not override an owner-edited `name_en` (it would put VNDB's spelling in the name box over the owner's), and a `シャルル マロース`-style Western name written with a space gives the family name until the owner edits it (known limit).
