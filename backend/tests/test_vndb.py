@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import httpx
@@ -6,6 +7,7 @@ import pytest
 
 from app.vndb import (
     MAX_PAGES,
+    MAX_REPLY_BYTES,
     VnHit,
     VndbError,
     clean_description,
@@ -95,7 +97,23 @@ def test_clean_description_drops_spoilers_and_keeps_link_text():
     assert clean_description("A [spoiler]dies[/spoiler] [url=https://x]friend[/url].") == "A friend."
     assert clean_description("[b]Bold[/b] and [quote]quoted[/quote]\n\n text") == "Bold and quoted text"
     assert clean_description("Safe [spoiler]never shown") == "Safe"  # an unclosed spoiler hides the rest
+    assert clean_description("a [spoiler]x [spoiler]y[/spoiler] LEAK[/spoiler] b") == "a b"  # nested
+    assert clean_description("a [SPOILER]LEAK[/Spoiler] b") == "a b"  # any case
+    assert clean_description("a [/spoiler] b [spoiler]LEAK[/spoiler] c") == "a b c"  # a stray closer is just dropped
+    assert clean_description("[spoiler]" * 50_000 + "LEAK") == ""
     assert len(clean_description("x" * 6000)) == 5000
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    ["[a=" * 50_000, "[a" * 100_000, "[" * 150_000, "[url=" + "[b]" * 50_000],
+    ids=["open-tags-with-equals", "open-tags", "brackets", "url-then-codes"],
+)
+def test_clean_description_stays_fast_and_capped_on_hostile_input(hostile):
+    started = time.perf_counter()
+    cleaned = clean_description(hostile)
+    assert time.perf_counter() - started < 2  # generous: it takes milliseconds
+    assert len(cleaned) <= 5000
 
 
 def _paged(last_page):
@@ -145,6 +163,21 @@ def test_search_by_title_and_by_id():
 def test_search_treats_a_missing_alttitle_and_release_as_none():
     transport = _transport(lambda request: _page([{"id": "v1", "title": "T", "alttitle": None, "released": None}]))
     assert search_vn("T", transport=transport) == [VnHit("v1", "T", None, None)]
+
+
+def _reply_of_size(size):
+    shell = json.dumps({"results": [], "more": False, "pad": ""})
+    return httpx.Response(200, content=json.dumps({"results": [], "more": False, "pad": "x" * (size - len(shell))}))
+
+
+def test_an_oversize_reply_is_refused_without_quoting_it():
+    assert fetch_characters("v1", transport=_transport(lambda request: _reply_of_size(MAX_REPLY_BYTES))) == []
+    with pytest.raises(VndbError) as raised:
+        fetch_characters("v1", transport=_transport(lambda request: _reply_of_size(MAX_REPLY_BYTES + 1)))
+    assert str(raised.value) == UNREACHABLE
+    with pytest.raises(VndbError) as raised:
+        search_vn("D.C.5", transport=_transport(lambda request: _reply_of_size(MAX_REPLY_BYTES + 1)))
+    assert str(raised.value) == UNREACHABLE
 
 
 def _timeout(request):

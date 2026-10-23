@@ -19,6 +19,7 @@ SEARCH_RESULTS = 10
 CHARACTERS_PER_PAGE = 100
 NAME_MAX = 200
 DESCRIPTION_MAX = 5000
+MAX_REPLY_BYTES = 4 * 1024 * 1024  # 100 characters with 5,000-character descriptions is about 1.5 MB
 BUSY = "VNDB is busy, try again in a minute"
 UNREACHABLE = "Could not reach VNDB"
 GENDERS = {"m": "male", "f": "female", "o": "non-binary", "a": "ambiguous", "b": "both", "n": "none"}
@@ -75,9 +76,27 @@ class _Page(_Row, Generic[Row]):
     more: bool = False
 
 
+_SPOILER_TAG = re.compile(r"(\[/?spoiler\])", re.I)
+# [^\]\[] (not just [^\]]) keeps a run of unclosed "[a=" from rescanning to the end of the text from every "["
+_CODE = re.compile(r"\[/?[a-z]+(?:=[^\]\[]*)?\]", re.I)
+
+
+def _without_spoilers(text: str) -> str:
+    """One pass with a depth count, so nested spoilers hide their text too; an unclosed one hides the rest."""
+    depth, kept = 0, []
+    for part in _SPOILER_TAG.split(text):
+        tag = part.lower()
+        if tag == "[spoiler]":
+            depth += 1
+        elif tag == "[/spoiler]":
+            depth = max(depth - 1, 0)  # a stray closer is just dropped
+        elif depth == 0:
+            kept.append(part)
+    return "".join(kept)
+
+
 def clean_description(text: str) -> str:
-    text = re.sub(r"\[spoiler\].*?(?:\[/spoiler\]|$)", "", text, flags=re.I | re.S)  # an unclosed one hides the rest
-    text = re.sub(r"\[/?[a-z]+(?:=[^\]]*)?\]", "", text, flags=re.I)  # [url=..]text[/url] and the rest keep their text
+    text = _CODE.sub("", _without_spoilers(text))  # [url=..]text[/url] and the other codes keep their text
     return " ".join(text.split())[:DESCRIPTION_MAX]
 
 
@@ -94,7 +113,7 @@ def _post(client: httpx.Client, path: str, body: dict, row: type[Row]) -> _Page[
         raise VndbError(UNREACHABLE) from exc
     if response.status_code == 429:
         raise VndbError(BUSY)
-    if not response.is_success:
+    if not response.is_success or len(response.content) > MAX_REPLY_BYTES:
         raise VndbError(UNREACHABLE)
     try:
         return _Page[row].model_validate(response.json())
