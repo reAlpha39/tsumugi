@@ -8,12 +8,13 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from app.characters import FORBIDDEN_IN_NAME, character_keys, resolve_speakers
+from app.characters import FORBIDDEN_IN_NAME, character_keys, derive_parts, join_name, resolve_speakers
 from app.db.models import Character
 from app.vndb import VndbCharacter
 
 _JAPANESE = re.compile("[぀-ヿ㐀-䶿一-鿿]")  # hiragana, katakana, CJK ideographs
 _NO_FORBIDDEN = str.maketrans("", "", FORBIDDEN_IN_NAME)
+_NAME_FIELDS = frozenset({"name_en", "family_en", "given_en"})  # written together, protected together
 
 
 @dataclass(frozen=True)
@@ -45,24 +46,14 @@ def _name_keys(original: str) -> list[str]:
     return list(dict.fromkeys([*words, "".join(words)]))
 
 
-def _speaker_en(name: str, original: str | None) -> str:
-    """The given name for the game's name box: the last word of `name`, when both names have exactly two parts
-    (Kujou Souma / 玖星 創眞 gives Souma); "" otherwise, as VNDB's order and spelling cannot be trusted then."""
-    parts = name.split()
-    if len(parts) != 2 or len((original or "").split()) != 2:
-        return ""
-    return parts[1].translate(_NO_FORBIDDEN).strip()
-
-
 def _set_fields(character: Character, vndb: VndbCharacter) -> bool:
-    """Writes the VNDB fields the owner has not edited; True when one of them changed."""
+    """Writes the VNDB fields the owner has not edited; True when one of them changed. The three English name
+    fields are one group: an edit to any of them leaves all three alone, else VNDB's name sets all three."""
     edited = character.user_edited_fields or []
-    name_en = vndb.name.translate(_NO_FORBIDDEN).strip()
-    wanted = {"name_en": name_en, "gender": vndb.gender, "notes": vndb.description}
-    # An owner-typed name_en that is not VNDB's would otherwise sit under a speaker name from VNDB's spelling in the
-    # game's name box; without a speaker name the export falls back to the owner's name_en (spec 2.4).
-    if "name_en" not in edited or character.name_en == name_en:
-        wanted["speaker_en"] = _speaker_en(vndb.name, vndb.original)
+    wanted = {"gender": vndb.gender, "notes": vndb.description}
+    if _NAME_FIELDS.isdisjoint(edited):
+        family, given = derive_parts(vndb.name.translate(_NO_FORBIDDEN).strip(), vndb.original or "")
+        wanted |= {"name_en": join_name(family, given), "family_en": family, "given_en": given}
     changed = False
     for field, value in wanted.items():
         if field not in edited and getattr(character, field) != value:
