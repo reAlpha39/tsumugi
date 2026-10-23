@@ -575,3 +575,90 @@ def test_speakers_beyond_the_cap_wait_for_the_next_run(ctx_with_lines, make_job_
         assert log[3] == "2 more speakers wait for the next run"
         assert db.query(Character).count() == 40
     assert [len(r.line_ids) for r in runner.naming_requests] == [40]
+
+
+def test_the_job_is_running_while_the_naming_call_works(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines; seen = []  # the API lets Pause and Stop through only for a running job
+    class Peek(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                with ctx.Session() as db: seen.append(db.get(Job, job_id).status)
+            return super().translate(req, on_retry)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, Peek())
+    assert seen == ["running"]
+
+
+def test_a_pause_sent_during_the_naming_call_is_kept(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines; order = []
+    class PausedWhileNaming(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                with ctx.Session() as db: db.get(Job, job_id).status = "paused"; db.commit()
+            else:
+                order.append("chunk")
+            return super().translate(req, on_retry)
+    def resume(_):
+        order.append("resume")
+        with ctx.Session() as db: db.get(Job, job_id).status = "running"; db.commit()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, PausedWhileNaming(), sleep=resume)
+    assert order == ["resume", "chunk"]  # no chunk goes out before the resume
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).status == "done" and db.query(Line).filter_by(status="accepted").count() == 6
+
+
+def test_a_stop_sent_during_the_naming_call_is_kept(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    class StoppedWhileNaming(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                with ctx.Session() as db: db.get(Job, job_id).status = "cancelled"; db.commit()
+            return super().translate(req, on_retry)
+    runner = StoppedWhileNaming(names={1: "Rin"})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "cancelled" and job.finished_at is not None and "accepted" not in job.summary
+        assert db.query(Line).filter_by(status="accepted").count() == 0
+    assert runner.requests == []  # no chunk was drafted
+
+
+def test_a_run_with_nothing_to_name_stays_queued_until_it_starts(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines; seen = []
+    with ctx.Session() as db:
+        db.add(Character(name_jp="リン", name_en="Rin"))
+        resolve_speakers(db)
+        db.commit()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    def peek(*args, **kwargs):  # the status as run_job takes over
+        with ctx.Session() as db: seen.append(db.get(Job, job_id).status)
+        return run_job(*args, **kwargs)
+    monkeypatch.setattr("app.translation.pipeline.run_job", peek)
+    run_pipeline(ctx, job_id, FakeRunner())
+    assert seen == ["queued"]
+
+
+def test_the_wait_line_is_written_when_the_call_fails(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    add_speakers(ctx, 44)  # with リン, 45 tags
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, NamingFails(RunnerError("boom")))
+    with ctx.Session() as db:
+        assert messages(db, job_id)[1:4] == [
+            "Naming 40 speakers", "Could not name 40 speakers (boom). Drafting goes on.", "5 more speakers wait for the next run"
+        ]
+
+
+def test_one_speaker_over_the_cap_is_said_in_the_singular(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    add_speakers(ctx, 40)  # with リン, 41 tags; the call names nobody
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        assert messages(db, job_id)[1:4] == [
+            "Naming 40 speakers",
+            "Could not name 40 speakers (no usable reply). Drafting goes on.",
+            "1 more speaker waits for the next run",
+        ]

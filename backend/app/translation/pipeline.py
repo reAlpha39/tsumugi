@@ -406,6 +406,9 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         if not tags:
             return
         asked = min(len(tags), MAX_SPEAKERS)
+        # Running from here, not from _start: the API accepts Pause only for a running job, and the call can take
+        # minutes. Conditional, like _start's own update, so a Pause or Stop that landed meanwhile is kept.
+        db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
         record(db, job_id, job.stage, "info", f"Naming {_speakers(asked)}")
         db.commit()  # visible while the runner works
         project = db.get(Project, ctx.slug)
@@ -422,9 +425,9 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             else:
                 message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
                 record(db, job_id, job.stage, "info", message)
-            if (waiting := len(tags) - asked) > 0:
-                message = f"{waiting} more speakers wait" if waiting > 1 else "1 more speaker waits"
-                record(db, job_id, job.stage, "info", f"{message} for the next run")
+        if (waiting := len(tags) - asked) > 0:  # whatever the call did, these wait
+            message = f"{waiting} more speakers wait" if waiting > 1 else "1 more speaker waits"
+            record(db, job_id, job.stage, "info", f"{message} for the next run")
         db.commit()
 
 
