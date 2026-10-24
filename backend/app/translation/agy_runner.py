@@ -12,7 +12,15 @@ from collections.abc import Callable
 from app.core import proc
 from app.core.agy import NO_AGY
 from app.core.config import RunnerConfig
-from app.translation.runners import ChunkRequest, InvalidReply, RetryHook, RunnerError, RunnerResult, parse_reply
+from app.translation.runners import (
+    ChunkRequest,
+    InvalidReply,
+    Reason,
+    RetryHook,
+    RunnerError,
+    RunnerResult,
+    parse_reply,
+)
 
 MAX_PROMPT_CHARS = 30_000  # the prompt is one command-line argument; Windows allows about 32K in all
 # CreateProcess takes 32,767 UTF-16 units for the whole command line, counted after quotes and backslashes are
@@ -21,14 +29,20 @@ MAX_COMMAND_UNITS = 32_766
 TOO_LONG = "chunk too long for the command line; lower the chunk size"
 KILL_GRACE_S = 15  # the hard timeout is this much past agy's own --print-timeout, so agy normally ends first
 REAP_WAIT_S = 5  # how long a killed process is waited for; it never blocks longer
+BLOCKED = "the prompt could not be submitted"
+BLOCKED_MESSAGE = "blocked by agy's prompt filter"
+DETAIL_MAX = 2_000
 ERROR_TEXT_MAX = 300
 logger = logging.getLogger(__name__)
 
 
-def _error(what: str, text: str, prompt: str) -> RunnerError:
+def _error(what: str, text: str, prompt: str, reason: Reason = "failed") -> RunnerError:
     """A RunnerError carrying agy's own text: cut, and with the prompt (the chunk's source lines) hidden."""
-    text = text.replace(prompt, "<prompt>").strip()[:ERROR_TEXT_MAX]
-    return RunnerError(f"{what}: {text}" if text else what)
+    cleaned = text.replace(prompt, "<prompt>").strip()
+    msg_text = cleaned[:ERROR_TEXT_MAX]
+    msg = f"{what}: {msg_text}" if msg_text else what
+    detail = cleaned[:DETAIL_MAX] or None
+    return RunnerError(msg, reason=reason, detail=detail)
 
 
 def _command_units(argv: list[str]) -> int:
@@ -80,7 +94,10 @@ class AgyRunner:
                     stdout, stderr = p.communicate(timeout=self._config.timeout_s + KILL_GRACE_S)
                 except subprocess.TimeoutExpired:
                     _stop(p)
-                    raise RunnerError(f"agy timed out after {math.ceil(self._config.timeout_s)} seconds") from None
+                    raise RunnerError(
+                        f"agy timed out after {math.ceil(self._config.timeout_s)} seconds",
+                        reason="timeout",
+                    ) from None
                 except BaseException:
                     _stop(p)
                     raise
@@ -90,32 +107,38 @@ class AgyRunner:
         # agy has no retries of its own; a failed call fails the chunk, and the pipeline retries missing ids once
         prompt = f"{req.system}\n\n{req.user}"
         if len(prompt) > MAX_PROMPT_CHARS:
-            raise RunnerError(TOO_LONG)
+            raise RunnerError(TOO_LONG, reason="too_long")
         if self._agy_path is None:
             raise RunnerError(NO_AGY)
         argv = self.command(prompt)
         if _command_units(argv) > MAX_COMMAND_UNITS:  # escaping grows a quote-heavy prompt past what len() shows
-            raise RunnerError(TOO_LONG)
+            raise RunnerError(TOO_LONG, reason="too_long")
         started = self._clock()
         stdout, stderr, code = self._run(argv)
         finished = self._clock()
+        reason: Reason = "timeout" if (finished - started) >= self._config.timeout_s else "failed"
         if code != 0:
-            raise _error(f"agy exited with code {code}", stderr or stdout, prompt)
+            raise _error(f"agy exited with code {code}", stderr or stdout, prompt, reason=reason)
         try:
             data = json.loads(stdout)
         except ValueError:
             data = None
         if not isinstance(data, dict):
-            raise _error("agy printed no JSON envelope", stdout, prompt)
+            raise _error("agy printed no JSON envelope", stdout, prompt, reason=reason)
         if data.get("status") != "SUCCESS":
-            raise _error("agy did not succeed", f"status {data.get('status')!r}: {data.get('response') or ''}", prompt)
+            raise _error("agy did not succeed", f"status {data.get('status')!r}: {data.get('response') or ''}", prompt, reason=reason)
         response = data.get("response")
         if not isinstance(response, str) or not response.strip():  # a stalled agy answers SUCCESS with nothing
-            raise RunnerError("agy returned an empty response")
+            raise _error("agy returned an empty response", response if isinstance(response, str) else "", prompt, reason=reason)
         try:
             replies = parse_reply(response, req.line_ids)
-        except InvalidReply:  # the pipeline treats every id as missing and retries once
+        except InvalidReply:
             replies = {}
+        if not replies:
+            if BLOCKED in response.lower():
+                cleaned = response.replace(prompt, "<prompt>").strip()
+                raise RunnerError(BLOCKED_MESSAGE, reason="blocked", detail=cleaned[:DETAIL_MAX] or None)
+            raise _error("agy reply had no usable entry", response, prompt, reason="failed")
         usage = data.get("usage")
         usage = usage if isinstance(usage, dict) else {}
         return RunnerResult(

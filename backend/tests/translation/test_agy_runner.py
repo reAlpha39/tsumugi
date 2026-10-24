@@ -7,7 +7,14 @@ import pytest
 
 from app.core import proc
 from app.core.config import RunnerConfig
-from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
+from app.translation.agy_runner import (
+    BLOCKED,
+    BLOCKED_MESSAGE,
+    DETAIL_MAX,
+    MAX_PROMPT_CHARS,
+    TOO_LONG,
+    AgyRunner,
+)
 from app.translation.runners import ChunkRequest, Reply, RunnerError
 
 AGY = "C:/agy/agy.exe"
@@ -114,10 +121,14 @@ def test_translate_starts_the_joined_prompt_in_its_own_group_and_reads_with_a_ha
     assert agy.fake.timeouts == [615]  # past agy's own --print-timeout, so agy ends first
 
 
-def test_an_unparseable_reply_has_no_replies_but_keeps_the_usage(agy):
+def test_a_reply_with_no_usable_entry_is_a_failed_error_with_the_raw_text(agy):
     agy.fake = FakeProc((envelope("I cannot help with that."), ""))
-    result = runner().translate(REQ)
-    assert result.replies == {} and result.tokens_in == 24426
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    err = raised.value
+    assert err.reason == "failed"
+    assert str(err).startswith("agy reply had no usable entry")
+    assert err.detail == "I cannot help with that."
 
 
 def test_missing_usage_leaves_the_tokens_unknown(agy):
@@ -149,6 +160,40 @@ def test_failures_are_runner_errors(agy, fake):
     with pytest.raises(RunnerError) as raised:
         runner().translate(REQ)
     assert PROMPT not in str(raised.value) and "sys-secret" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        FakeProc(("", f"fatal: cannot parse {PROMPT}"), returncode=2),
+        FakeProc((envelope(f"failed on {PROMPT}", status="ERROR"), "")),
+        FakeProc((f"Traceback while sending {PROMPT}", "")),
+        FakeProc((json.dumps(["not", "an", "envelope"]), "")),
+    ],
+    ids=["exit code with stderr", "status ERROR", "not JSON", "JSON list"],
+)
+def test_failures_have_the_failed_reason(agy, fake):
+    agy.fake = fake
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    err = raised.value
+    assert err.reason == "failed"
+    assert err.detail is not None
+    assert PROMPT not in err.detail and "sys-secret" not in err.detail
+
+
+def test_a_failure_at_the_timeout_counts_as_a_timeout(agy):
+    agy.fake = FakeProc(("", "error"), returncode=1)
+    with pytest.raises(RunnerError) as raised:
+        runner(timeout_s=600, clock=iter([0.0, 600.0]).__next__).translate(REQ)
+    assert raised.value.reason == "timeout"
+
+
+def test_a_failure_just_under_the_timeout_stays_failed(agy):
+    agy.fake = FakeProc(("", "error"), returncode=1)
+    with pytest.raises(RunnerError) as raised:
+        runner(timeout_s=600, clock=iter([0.0, 599.0]).__next__).translate(REQ)
+    assert raised.value.reason == "failed"
 
 
 def test_error_text_from_agy_hides_the_prompt_and_is_cut(agy):
@@ -275,3 +320,65 @@ def test_process_is_tracked_while_running_and_released(agy, outcome):
         pass
     assert tracked[0] is True
     assert agy.fake not in proc._live
+
+
+def test_a_hard_kill_has_the_timeout_reason(agy):
+    agy.fake = FakeProc(subprocess.TimeoutExpired("agy", 615))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason == "timeout"
+
+
+@pytest.mark.parametrize(
+    "system",
+    [
+        "x" * (MAX_PROMPT_CHARS - 2),
+        '"' * 20_000,
+    ],
+    ids=["character check", "command-line check"],
+)
+def test_too_long_prompts_have_the_too_long_reason(agy, system):
+    req = ChunkRequest(system=system, user="y", line_ids=(1,))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(req)
+    assert raised.value.reason == "too_long"
+
+
+def test_a_missing_path_or_a_program_that_cannot_start_has_no_reason(agy):
+    with pytest.raises(RunnerError) as raised:
+        runner(path=None).translate(REQ)
+    assert raised.value.reason is None
+
+    agy.start_error = FileNotFoundError(2, "No such file or directory", AGY)
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason is None
+
+
+def test_a_blocked_prompt_is_recognised(agy):
+    refusal = "The prompt could not be submitted. The prompt contains sensitive words that violate Google's Generative AI Prohibited Use policy"
+    agy.fake = FakeProc((envelope(refusal, usage={}), ""))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    err = raised.value
+    assert err.reason == "blocked"
+    assert str(err) == BLOCKED_MESSAGE
+    assert err.detail is not None and "sensitive words" in err.detail
+
+
+def test_a_translation_containing_the_refusal_phrase_is_not_blocked(agy):
+    reply = '{"1": "The prompt could not be submitted.", "2": "Bye"}'
+    agy.fake = FakeProc((envelope(reply), ""))
+    result = runner().translate(REQ)
+    assert result.replies == {1: Reply("The prompt could not be submitted.", None), 2: Reply("Bye", None)}
+
+
+def test_detail_is_cut_to_2000_and_hides_the_prompt(agy):
+    agy.fake = FakeProc(("", f"{PROMPT} {'x' * 5000}"), returncode=1)
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    err = raised.value
+    assert err.detail is not None
+    assert len(err.detail) == DETAIL_MAX
+    assert PROMPT not in err.detail
+    assert len(str(err)) < 350
