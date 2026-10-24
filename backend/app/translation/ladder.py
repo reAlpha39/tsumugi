@@ -1,9 +1,46 @@
 """The failure ladder: splits a failing chunk down to single lines and retries it."""
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.db.models import Line
+
+FAILED_LIMIT = 15
+BLOCKED_LIMIT = 30
+
+
+class Streaks:
+    """Run-wide failure and blocked streaks. A run stops early when agy keeps failing or keeps being blocked."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._failed = 0
+        self._blocked = 0
+        self.halted = threading.Event()
+        self.message: str = ""
+
+    def reply(self) -> None:
+        with self._lock:
+            self._failed = 0
+            self._blocked = 0
+
+    def failed(self, error: str) -> None:
+        with self._lock:
+            self._failed += 1
+            if self._failed >= FAILED_LIMIT:
+                if not self.message:
+                    self.message = f"agy keeps failing: {error}"
+                self.halted.set()
+
+    def blocked(self, text: str) -> None:
+        with self._lock:
+            self._failed = 0
+            self._blocked += 1
+            if self._blocked >= BLOCKED_LIMIT:
+                if not self.message:
+                    self.message = f"agy blocks every prompt: {text}"
+                self.halted.set()
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,16 @@
+import threading
+
 from app.db.models import Line
-from app.translation.ladder import BLOCKED_STEPS, Step, describe_lines, split
+from app.translation import ladder
+from app.translation.ladder import (
+    BLOCKED_LIMIT,
+    BLOCKED_STEPS,
+    FAILED_LIMIT,
+    Step,
+    Streaks,
+    describe_lines,
+    split,
+)
 
 
 def test_describe_lines():
@@ -29,5 +40,83 @@ def test_blocked_steps():
         Step("no history", 0, True),
         Step("no history and no characters block", 0, False),
     )
+
+
+def test_a_reply_resets_both_streaks(monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    monkeypatch.setattr(ladder, "BLOCKED_LIMIT", 2)
+    s = Streaks()
+    s.failed("boom")
+    s.blocked("filter")
+    s.reply()
+    s.failed("boom")
+    s.blocked("filter")
+    assert not s.halted.is_set()
+
+
+def test_failed_calls_halt_at_the_limit_with_the_last_error(monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 3)
+    s = Streaks()
+    s.failed("err 1")
+    s.failed("err 2")
+    assert not s.halted.is_set()
+    s.failed("err 3")
+    assert s.halted.is_set()
+    assert s.message == "agy keeps failing: err 3"
+
+
+def test_a_blocked_call_resets_the_failed_streak(monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    s = Streaks()
+    s.failed("err 1")
+    s.blocked("prompt blocked")
+    s.failed("err 2")
+    assert not s.halted.is_set()
+
+
+def test_blocked_calls_halt_at_their_own_limit(monkeypatch):
+    monkeypatch.setattr(ladder, "BLOCKED_LIMIT", 3)
+    s = Streaks()
+    s.blocked("one")
+    s.blocked("two")
+    assert not s.halted.is_set()
+    s.blocked("three")
+    assert s.halted.is_set()
+    assert s.message.startswith("agy blocks every prompt:")
+    assert s.message == "agy blocks every prompt: three"
+
+
+def test_the_first_halt_message_is_kept(monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    s = Streaks()
+    s.failed("first")
+    s.failed("second")
+    assert s.halted.is_set()
+    assert s.message == "agy keeps failing: second"
+    s.failed("third")
+    assert s.message == "agy keeps failing: second"
+    s.blocked("fourth")
+    assert s.message == "agy keeps failing: second"
+
+
+def test_threads_failing_together_halt_once(monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 15)
+    s = Streaks()
+    barrier = threading.Barrier(4)
+
+    def worker():
+        barrier.wait()
+        for _ in range(10):
+            s.failed("x")
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert s.halted.is_set()
+    assert s.message == "agy keeps failing: x"
+
 
 

@@ -39,7 +39,7 @@ from app.translation.chunker import (
     with_history,
 )
 from app.translation.events import prune_old_runs, record
-from app.translation.ladder import BLOCKED_STEPS, describe_lines, split
+from app.translation.ladder import BLOCKED_STEPS, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import (
@@ -54,7 +54,7 @@ from app.translation.runners import (
 )
 from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
 
-Outcome = Literal["done", "done_with_errors", "cancelled"]
+Outcome = Literal["done", "done_with_errors", "cancelled", "failed"]
 
 
 class Failure(NamedTuple):
@@ -148,20 +148,21 @@ class _Run:
     pauses: _PauseLog
     sleep: Callable[[float], None]
     crashed: threading.Event = field(default_factory=threading.Event)  # set by a worker that raised
+    streaks: Streaks = field(default_factory=Streaks)
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
-    """Waits out a pause; False once the job is stopped or another worker crashed."""
-    if run.crashed.is_set():
+    """Waits out a pause; False once the job is stopped or another worker crashed or streaks halted."""
+    if run.crashed.is_set() or run.streaks.halted.is_set():
         return False
     db.refresh(job)  # sessions don't expire on commit, so this is how a worker sees Pause and Stop
-    while job.status == "paused" and not run.crashed.is_set():  # a crash ends the run even while it is paused
+    while job.status == "paused" and not run.crashed.is_set() and not run.streaks.halted.is_set():  # a crash ends the run even while it is paused
         run.pauses.mark(db, True)
         run.sleep(1)
         db.refresh(job)
     if job.status == "running":
         run.pauses.mark(db, False)
-    return job.status == "running" and not run.crashed.is_set()
+    return job.status == "running" and not run.crashed.is_set() and not run.streaks.halted.is_set()
 
 
 def _announce(
@@ -219,11 +220,18 @@ class _Stopped(Exception):
 def _call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> RunnerResult:
     on_retry = _retry_hook(db, run.job_id, run.stage, run.runner)
     try:
-        return run.runner.translate(request, on_retry)
-    except RunnerError:
+        result = run.runner.translate(request, on_retry)
+        if result.replies:
+            run.streaks.reply()
+        return result
+    except RunnerError as e:
         db.refresh(job)
         if job.status == "cancelled":
             raise _Stopped()
+        if e.reason in ("failed", "timeout"):
+            run.streaks.failed(str(e)[:200])
+        elif e.reason == "blocked":
+            run.streaks.blocked((e.detail or str(e))[:200])
         raise
 
 
@@ -275,6 +283,8 @@ def _solve(
     context: ChunkContext,
     request: ChunkRequest,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    if run.streaks.halted.is_set():
+        return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
     try:
         return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
     except RunnerError as first:
@@ -283,6 +293,8 @@ def _solve(
         return [], [_failure(piece, error)]
     if error.reason == "blocked":
         for attempt, step in enumerate(BLOCKED_STEPS, 1):
+            if run.streaks.halted.is_set():
+                return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
             if not _proceed(db, job, run):
                 raise _Stopped()
             step_ctx = with_history(context, step.history)
@@ -300,6 +312,8 @@ def _solve(
                 if e.reason != "blocked":
                     break
     elif error.reason == "failed":
+        if run.streaks.halted.is_set():
+            return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
         if not _proceed(db, job, run):
             raise _Stopped()
         ids = [line.id for line in piece]
@@ -318,6 +332,9 @@ def _solve(
     results: list[RunnerResult] = []
     failures: list[Failure] = []
     for part in split(piece):
+        if run.streaks.halted.is_set():
+            failures.append(Failure([l.id for l in part], f"Run stopped: {run.streaks.message}"))
+            continue
         if not _proceed(db, job, run):
             raise _Stopped()
         ctx = build_context(db, part, config)
@@ -503,6 +520,12 @@ def _run(ctx: ProjectContext, job_id: int, runner: Runner, chunk_size: int, slee
         job = db.get(Job, job_id)
         if job.status == "cancelled":
             return "cancelled"
+        if run.streaks.halted.is_set():
+            message = f"Run stopped: {run.streaks.message}"
+            job.log = [*job.log, {"line_ids": [], "error": message}]
+            record(db, job_id, job.stage, "failed", message, data={"note": run.streaks.message})
+            db.commit()
+            return "failed"
         return "done_with_errors" if len(job.log) > logged else "done"
 
 
@@ -596,7 +619,12 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
 
 
 def run_pipeline(
-    ctx: ProjectContext, job_id: int, runner: Runner, *, sleep: Callable[[float], None] = time.sleep
+    ctx: ProjectContext,
+    job_id: int,
+    runner: Runner,
+    *,
+    chunk_size: int = CHUNK_SIZE,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     with _fails_job_on_error(ctx, job_id):
         with ctx.Session() as db:
@@ -604,12 +632,20 @@ def run_pipeline(
             record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
             db.commit()
         _name_speakers(ctx, job_id, runner)
-        outcome = run_job(ctx, job_id, runner, sleep=sleep, finish=False)
+        outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a Stop sent after the last chunk still skips acceptance
             if outcome == "cancelled" or job.status == "cancelled":
                 outcome = "cancelled"
                 record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+            elif outcome == "failed":
+                record(
+                    db,
+                    job_id,
+                    job.stage,
+                    "info",
+                    "The run stopped early. Finished lines are kept; nothing was accepted.",
+                )
             else:  # M2 and M3 run their stages here, before acceptance
                 accepted = accept_clean(db, job.scope)
                 job.summary = {**job.summary, "accepted": accepted}

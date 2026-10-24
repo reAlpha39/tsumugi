@@ -970,4 +970,76 @@ def test_lines_translated_with_less_context_are_named_in_the_retry_event(ctx_wit
         assert retry_event.line_ids == [l.id for l in lines[1:]]
 
 
+def test_a_run_that_keeps_failing_stops_as_failed(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.queries import needs_you_filter
+    from app.translation import ladder
+
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 3)
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "failed")
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner, chunk_size=2)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed"
+        sent_messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="chunk_sent")]
+        assert not any("Chunk 3" in m for m in sent_messages)
+        chunk_lines = [lines[1].id, lines[2].id]
+        chunk_failures = [
+            entry for entry in job.log if entry["line_ids"] and set(entry["line_ids"]).issubset(set(chunk_lines))
+        ]
+        assert len(chunk_failures) == 2
+        assert all(f["error"].startswith("Run stopped: agy keeps failing: boom") for f in chunk_failures)
+        failed_events = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").all()
+        assert any(e.message.startswith("Run stopped: agy keeps failing") for e in failed_events)
+        needs_you_lines = db.query(Line).filter(needs_you_filter(db)).all()
+        for lid in chunk_lines:
+            assert lid in [l.id for l in needs_you_lines]
+
+
+def test_a_stopped_run_accepts_nothing_and_keeps_finished_lines(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.translation import ladder
+
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 3)
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: None if call_no == 1 else "failed")
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner, chunk_size=2)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed"
+        assert db.get(Line, lines[1].id).status == "drafted"
+        assert db.get(Line, lines[2].id).status == "drafted"
+        assert "accepted" not in job.summary
+
+
+def test_a_blocked_run_stops_at_the_blocked_limit(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.translation import ladder
+
+    monkeypatch.setattr(ladder, "BLOCKED_LIMIT", 4)
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked")
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner, chunk_size=2)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed"
+        failed_events = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").all()
+        assert any(e.message.startswith("Run stopped: agy blocks every prompt") for e in failed_events)
+
+
+def test_a_run_that_recovers_is_not_halted(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.translation import ladder
+
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "failed" if call_no % 2 == 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner, chunk_size=2)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done"
+
+
+
 
