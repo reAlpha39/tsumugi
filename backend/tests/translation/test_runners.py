@@ -165,3 +165,31 @@ def test_error_redacts_key_echoed_by_server():
     with pytest.raises(RunnerError) as e:
         r.translate(ChunkRequest("s", "u", (1,)))
     assert "sk-SECRET" not in str(e.value) and "HTTP 401" in str(e.value)
+
+
+def test_runner_error_defaults_to_no_reason():
+    err = RunnerError("x")
+    assert str(err) == "x"
+    assert err.reason is None
+    assert err.detail is None
+
+
+def test_runner_error_keeps_reason_and_detail():
+    err = RunnerError("x", reason="blocked", detail="raw")
+    assert str(err) == "x"
+    assert err.reason == "blocked"
+    assert err.detail == "raw"
+
+
+def test_invalid_reply_is_still_a_runner_error_without_a_reason():
+    err = InvalidReply("bad json")
+    assert isinstance(err, RunnerError)
+    assert str(err) == "bad json"
+    assert err.reason is None
+    assert err.detail is None
+
+
+def test_prompt_chars_counts_the_joined_prompt():
+    req = ChunkRequest("ab", "cde", (1,))
+    assert req.prompt_chars == 7
+

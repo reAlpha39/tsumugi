@@ -5,7 +5,7 @@ import math
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 
@@ -14,12 +14,18 @@ from app.core.config import RunnerConfig
 MAX_ATTEMPTS = 5
 MAX_RETRY_AFTER_S = 60
 
+Reason = Literal["failed", "timeout", "too_long", "blocked"]
+
 
 @dataclass(frozen=True)
 class ChunkRequest:
     system: str
     user: str
     line_ids: tuple[int, ...]
+
+    @property
+    def prompt_chars(self) -> int:
+        return len(self.system) + 2 + len(self.user)
 
 
 @dataclass(frozen=True)
@@ -38,7 +44,11 @@ class RunnerResult:
 
 
 class RunnerError(Exception):
-    pass
+    def __init__(self, message: str = "", *, reason: Reason | None = None, detail: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.detail = detail
+
 
 
 class InvalidReply(RunnerError):
