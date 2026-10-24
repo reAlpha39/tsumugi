@@ -118,11 +118,11 @@ Each part lists what it adds, what it needs first, and the observable result tha
 - **Needs:** M1; most useful after M2a.
 - **Done when:** you can edit the draft template, see the exact prompt for a chosen line, and try it without changing anything.
 
-### H1 agy hardening (any time)
+### H1 agy hardening (done; field check pending on H1b)
 
 Split into H1a and H1b:
 - **H1a (done, field-checked 2026-10-25):** failure ladder (retry then split a failed chunk, blocked prompts retried with less context, missing-id logged as retry, run-wide streak limits, prompt length in log, long failure detail shown in Verbose log).
-- **H1b (next):** Stop kills the in-flight call, process tracking for exit handler, re-translate 409 test.
+- **H1b (done, field check pending):** Stop kills the in-flight call, process tracking for exit handler, re-translate 409 test.
 
 - **Adds:** the prompt length of each chunk in the Run log; a Stop that also ends the in-flight agy chunk, or a new run refused while one is still finishing; the retranslate button showing the server's 409 text; a process that fails to die staying tracked for the exit handler.
 - **Added after G1 (2026-10-24):**

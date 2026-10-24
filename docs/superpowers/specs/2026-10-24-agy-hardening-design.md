@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-24
-**Status:** Draft, waiting for the owner's approval
+**Status:** Built (H1a, H1b)
 **Extends:** `2026-10-23-agy-runner-design.md` and the v1 spec (`2026-10-21-game-translator-design.md`, sections 3 and 5.1). Everything not mentioned here stays as those say. The part list, with the seven items this spec covers, is H1 in `docs/superpowers/plans/2026-10-23-master-plan.md`; the evidence behind the new ones is the G1 section there.
 
 ---

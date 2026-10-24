@@ -12,9 +12,9 @@ A local tool that translates Japanese visual novels (Kirikiri engine) into Engli
 
 ## Where the plan stands
 
-- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming), gate G1 (the first full D.C.5 draft, 2026-10-24), and H1a (agy failure ladder: retry and split, reduced-context retry for blocked prompts, run-wide streak limits, prompt length and verbose failure detail in the Run log), field-checked on D.C.5 2026-10-25 (the blocked-prompt path and agy's own text under a failed line were not exercised live). All earlier parts field-checked on D.C.5. Backend 874 and frontend 231 tests passed at the last code commit.
-- **Next: H1b** (Stop kills in-flight call, process tracking, 409 test), then M2b. The G1 result and the reasons are in the master plan. Ask the owner before starting; the owner may reorder.
-- **Then, in order:** M2b History and diff, M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
+- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming), gate G1 (the first full D.C.5 draft, 2026-10-24), and H1 (agy hardening complete: H1a failure ladder, retries for blocked prompts, streak limits, prompt length in log; H1b stop kills in-flight call, process tracking for exit handler, 409 re-translate test; H1b field check pending). All earlier parts field-checked on D.C.5. Backend 890 and frontend 233 tests passed at the last code commit.
+- **Next: M2b** (History and diff), then M2c. The G1 result and the reasons are in the master plan. Ask the owner before starting; the owner may reorder.
+- **Then, in order:** M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
 - G1 chose audit (M2b, M2c) over quality (M3a) and cost (M2g): 3,556 lines were accepted unseen, the draft reads well, and the defects found are glossary ones (M2d, M2e).
 
 Source of truth, in this order:
@@ -78,7 +78,7 @@ The owner starts the real server on Windows with `start.bat` from the desktop se
 - VNDB import writes the English name group as one and is blocked by any owner edit. It never writes `speaker_en`. VNDB has no family/given fields; the split comes from the space and is trusted only when both sides have exactly two parts.
 - `run_pipeline` (`POST /pipeline`, the Run screen's draft; not `run_job` / `POST /jobs`) first names speaker tags that have no character with one extra runner call (`speakers.name_speakers`, marked `auto_named`).
 - D.C.5 specifics: scenes are `*.ks.scn` (PSB) and are reached by a runtime dump (the bundled `version.dll` saves files the game opens to `unencrypted\`). Original line breaks are the two characters backslash and `n`, so export converts CR LF to that. The engine wraps by pixel width; project `chars_per_line` is 46 and `lines_per_box` 3. `unencrypted.xp3` loads in game.
-- agy facts: `agy -p <prompt> --model <id> --output-format json` returns an envelope with `response`; about 24K input tokens of overhead on the first call of a run. Stop is noticed only between chunks, so a running chunk finishes first. The command line is checked against 30,000 characters and the Windows 32,766 UTF-16 limit.
+- agy facts: `agy -p <prompt> --model <id> --output-format json` returns an envelope with `response`; about 24K input tokens of overhead on the first call of a run. A Stop writes the status, then kills the job's agy process tree at once, and the worker ends the chunk quietly. The command line is checked against 30,000 characters and the Windows 32,766 UTF-16 limit.
 
 ## Known limits (ruled, not fixed)
 
@@ -88,7 +88,7 @@ The owner starts the real server on Windows with `start.bat` from the desktop se
 - A katakana Western name with a space is split family-first until edited.
 - The 8-column Characters table is cramped below about 1000px.
 - The "Let an agent extract" trial (PK Task 10 step 6) was never run: it needs the desktop-started server and a signed-in agy.
-- Open agy follow-ups are listed under H1 in the master plan.
+- The cause of the two chunks that stalled to the timeout in G1 was never found; the ladder rescues them.
 
 ## Field-check access (owner's Windows box)
 
