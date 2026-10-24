@@ -136,3 +136,58 @@ def test_retranslate_refuses_orphans(client, project_slug, db_for, monkeypatch):
     assert client.post(f"/api/projects/{project_slug}/lines/{line_id}/retranslate").status_code == 409
     with db_for(project_slug) as db:
         assert (db.get(Line, line_id).status, db.get(Line, line_id).translation) == ("orphaned", "Old")
+
+
+def test_stop_kills_the_jobs_processes_after_the_status_is_written(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
+    calls = []
+    ctx = ctx_for(project_slug)
+    def fake_kill(owner):
+        with ctx.Session() as db:
+            status = db.get(Job, owner[1]).status
+        calls.append((owner, status))
+    monkeypatch.setattr("app.api.jobs.procs.kill_owned", fake_kill)
+    jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="running")
+    res = client.post(f"/api/projects/{project_slug}/jobs/{jid}/stop")
+    assert res.status_code == 200
+    assert calls == [((project_slug, jid), "cancelled")]
+
+
+def test_pause_resume_and_a_refused_stop_kill_nothing(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.api.jobs.procs.kill_owned", lambda owner: calls.append(owner))
+    ctx = ctx_for(project_slug)
+    jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="running")
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/pause").status_code == 200
+    assert calls == []
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/resume").status_code == 200
+    assert calls == []
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/stop").status_code == 200
+    assert calls == [(project_slug, jid)]
+    r = client.post(f"/api/projects/{project_slug}/jobs/{jid}/stop")
+    assert r.status_code == 409
+    assert r.json()["detail"] == "cannot stop a job that is cancelled"
+    assert calls == [(project_slug, jid)]
+
+
+def test_a_failing_kill_does_not_fail_the_stop(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
+    import app.core.proc as proc_mod
+
+    class FakeProcess:
+        pid = 99999
+        def poll(self):
+            return None
+
+    fake = FakeProcess()
+    ctx = ctx_for(project_slug)
+    jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="running")
+    monkeypatch.setattr(proc_mod, "_live", {fake: (project_slug, jid)})
+
+    def fail_kill(p):
+        raise OSError("taskkill failed: Access is denied")
+
+    monkeypatch.setattr(proc_mod, "kill_tree", fail_kill)
+    res = client.post(f"/api/projects/{project_slug}/jobs/{jid}/stop")
+    assert res.status_code == 200
+    assert res.json()["status"] == "cancelled"
+    assert fake in proc_mod._live
+

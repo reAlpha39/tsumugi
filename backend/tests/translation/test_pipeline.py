@@ -1041,5 +1041,80 @@ def test_a_run_that_recovers_is_not_halted(ctx_with_lines, make_job_ctx, monkeyp
         assert job.status == "done"
 
 
+def test_agy_calls_are_tagged_with_the_job(ctx_with_lines, make_job_ctx):
+    from app.core import proc as procs
+
+    ctx, _ = ctx_with_lines
+    seen = {}
+
+    class OwnerRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            key = "naming" if req.system.startswith(SYSTEM_PREFIX) else "chunk"
+            seen[key] = procs.current_owner.get()
+            return super().translate(req, on_retry)
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, OwnerRunner())
+    assert seen == {"naming": (ctx.slug, job_id), "chunk": (ctx.slug, job_id)}
+
+
+def test_a_kill_during_the_naming_call_ends_quietly(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+
+    class KilledNamingRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                with ctx.Session() as db:
+                    db.get(Job, job_id).status = "cancelled"
+                    db.commit()
+                raise RunnerError("agy exited with code -9", reason="failed")
+            return super().translate(req, on_retry)
+
+    runner = KilledNamingRunner()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "cancelled"
+        msgs = messages(db, job_id)
+        assert not any(m.startswith("Could not name") for m in msgs)
+    assert runner.requests == []
+
+
+def test_a_call_is_not_started_for_a_cancelled_job(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.translation import pipeline
+
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    runner = FakeRunner()
+    orig_announce = pipeline._announce
+
+    def cancel_and_announce(db, run, project, index, chunk, context, request):
+        db.get(Job, job_id).status = "cancelled"
+        db.commit()
+        return orig_announce(db, run, project, index, chunk, context, request)
+
+    monkeypatch.setattr(pipeline, "_announce", cancel_and_announce)
+    outcome = run_job(ctx, job_id, runner)
+    assert outcome == "cancelled"
+    assert runner.requests == []
+    with ctx.Session() as db:
+        assert kinds(db, job_id).count("failed") == 0
+        assert db.query(Line).filter_by(status="drafted").count() == 0
+
+
+def test_a_naming_error_without_a_stop_still_says_so(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = NamingFails(RunnerError("agy exited with code -9", reason="failed"))
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done"
+        msgs = messages(db, job_id)
+        assert any(m.startswith("Could not name") for m in msgs)
+    assert len(runner.requests) == 1
+
+
 
 

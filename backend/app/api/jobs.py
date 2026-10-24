@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.api.lines import MAX_LIMIT
 from app.api.projects import BUSY, _import_lock, _project, project_ctx
+from app.core import proc as procs
 from app.core.agy import AgyPathError
 from app.core.security import SESSION_COOKIE
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
@@ -193,6 +194,8 @@ def _transition(ctx: ProjectContext, job_id: int, action: str) -> dict:
         job = _job(db, job_id)
         if not changed.rowcount:
             raise HTTPException(status_code=409, detail=f"cannot {action} a job that is {job.status}")
+        if action == "stop":
+            procs.kill_owned((ctx.slug, job_id))
         return job_out(db, job)
 
 

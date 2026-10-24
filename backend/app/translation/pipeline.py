@@ -18,6 +18,7 @@ from typing import Literal, NamedTuple
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
+from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
 from app.core.config import Settings
 from app.core.secrets import get_key
@@ -218,6 +219,10 @@ class _Stopped(Exception):
 
 
 def _call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> RunnerResult:
+    db.refresh(job)
+    if job.status == "cancelled":
+        raise _Stopped()
+    # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
     on_retry = _retry_hook(db, run.job_id, run.stage, run.runner)
     try:
         result = run.runner.translate(request, on_retry)
@@ -439,18 +444,19 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
 
 def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
     """One file's chunks, in order, so history always holds fresh translations."""
-    try:
-        with ctx.Session() as db:
-            job = db.get(Job, run.job_id)
-            project = db.get(Project, ctx.slug)
-            for index, chunk in chunks:
-                if not _proceed(db, job, run):
-                    return
-                db.expire_all()  # fresh neighbour lines, parser settings and style guide
-                _chunk(db, run, job, project, index, chunk)
-    except Exception:
-        run.crashed.set()  # the job fails, so the other workers stop sending chunks
-        raise
+    with procs.owned_by((ctx.slug, run.job_id)):
+        try:
+            with ctx.Session() as db:
+                job = db.get(Job, run.job_id)
+                project = db.get(Project, ctx.slug)
+                for index, chunk in chunks:
+                    if not _proceed(db, job, run):
+                        return
+                    db.expire_all()  # fresh neighbour lines, parser settings and style guide
+                    _chunk(db, run, job, project, index, chunk)
+        except Exception:
+            run.crashed.set()  # the job fails, so the other workers stop sending chunks
+            raise
 
 
 def _start(
@@ -597,8 +603,12 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         project = db.get(Project, ctx.slug)
         try:
             hook = _retry_hook(db, job_id, job.stage, runner)
-            naming = name_speakers(db, runner, project, parser_config(project), lines, hook)
+            with procs.owned_by((ctx.slug, job_id)):
+                naming = name_speakers(db, runner, project, parser_config(project), lines, hook)
         except RunnerError as e:
+            db.refresh(job)
+            if job.status == "cancelled":
+                return
             message = f"Could not name {_speakers(asked)} ({str(e)[:200]}). Drafting goes on."
             record(db, job_id, job.stage, "info", message)
         else:
