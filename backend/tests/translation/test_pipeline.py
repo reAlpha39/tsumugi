@@ -11,7 +11,7 @@ from app.translation.events import prune_old_runs, record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
-from tests.fakes import FakeRunner
+from tests.fakes import FakeRunner, FlakyRunner
 from tests.fixtures import SAMPLE_CONFIG
 
 
@@ -724,4 +724,157 @@ def test_a_failure_keeps_its_detail_in_the_event_not_the_job_log(ctx_with_lines,
         assert "detail" not in job.log[0]
         failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
         assert failed.data["detail"] == "d" * 2000
+
+
+def test_a_failed_call_is_retried_once_unchanged(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "failed" if call_no == 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    assert len(runner.requests) == 2
+    assert runner.requests[0] == runner.requests[1]
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.log == []
+        assert db.query(Line).filter_by(status="drafted").count() == 6
+        retries = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").all()
+        assert len(retries) == 1
+        assert "Retrying 6 lines" in retries[0].message and "unchanged" in retries[0].message
+
+
+def test_a_chunk_that_keeps_failing_is_split_to_single_lines(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "failed" if len(req.line_ids) > 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done"
+        assert db.query(Line).filter_by(status="drafted").count() == 6
+    sizes = {len(r.line_ids) for r in runner.requests}
+    assert {6, 3, 1}.issubset(sizes)
+
+
+def test_a_timeout_splits_without_a_retry(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "timeout" if call_no == 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    assert runner.requests[1].line_ids == tuple(l.id for l in lines[1:4])
+
+
+def test_a_too_long_prompt_splits_at_once(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "too_long" if call_no == 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    assert runner.requests[1].line_ids == tuple(l.id for l in lines[1:4])
+
+
+def test_a_line_that_fails_alone_is_given_up_with_its_reason(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[3].id
+    runner = FlakyRunner(fail=lambda req, call_no: "failed" if req.line_ids == (target_id,) else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner, chunk_size=1) == "done_with_errors"
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert len(job.log) == 1
+        assert job.log[0]["line_ids"] == [target_id]
+        assert job.log[0]["error"].startswith("Runner error: boom ")
+        assert db.get(Line, target_id).status == "untranslated"
+        assert db.query(Line).filter_by(status="drafted").count() == 5
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.data["detail"] == "raw text"
+
+
+def test_an_error_with_no_reason_fails_the_chunk_as_before(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    class FailsNoReason(FakeRunner):
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            raise RunnerError("HTTP 401: bad key")
+    runner = FailsNoReason()
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done_with_errors"
+    assert len(runner.requests) == 1
+    with ctx.Session() as db:
+        assert "retry" not in kinds(db, job_id)
+        job = db.get(Job, job_id)
+        assert job.log == [{"line_ids": [l.id for l in lines[1:]], "error": "Runner error: HTTP 401: bad key"}]
+
+
+def test_a_stop_during_a_step_ends_the_chunk_quietly(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    def fail(req, call_no):
+        with ctx.Session() as db:
+            db.get(Job, job_id).status = "cancelled"
+            db.commit()
+        return "failed"
+    runner = FlakyRunner(fail=fail)
+    assert run_job(ctx, job_id, runner) == "cancelled"
+    assert len(runner.requests) == 1
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.log == []
+        assert job.chunks_done == 1
+        assert "failed" not in kinds(db, job_id)
+        assert db.query(Line).filter_by(status="drafted").count() == 0
+
+
+def test_a_pause_during_a_step_waits_before_the_next_call(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    def fail(req, call_no):
+        if call_no == 1:
+            with ctx.Session() as db:
+                db.get(Job, job_id).status = "paused"
+                db.commit()
+            return "failed"
+        return None
+    def fake_sleep(_):
+        with ctx.Session() as db:
+            db.get(Job, job_id).status = "running"
+            db.commit()
+    runner = FlakyRunner(fail=fail)
+    assert run_job(ctx, job_id, runner, sleep=fake_sleep) == "done"
+    assert len(runner.requests) == 2
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+        messages = [e.message for e in events]
+        assert "Paused" in messages
+        assert "Resumed" in messages
+        p_idx = messages.index("Paused")
+        r_idx = messages.index("Resumed")
+        assert p_idx < r_idx
+        retry_events = [e for e in events if e.kind == "retry"]
+        assert len(retry_events) == 1
+        assert r_idx < events.index(retry_events[0])
+        assert db.query(Line).filter_by(status="drafted").count() == 6
+
+
+def test_a_line_reviewed_during_a_split_keeps_the_persons_text(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target = lines[5]
+    def fail(req, call_no):
+        if call_no == 1:
+            return "timeout"
+        if target.id in req.line_ids:
+            with ctx.Session() as db:
+                l = db.get(Line, target.id)
+                l.status = "reviewed"
+                l.translation = "Mine"
+                db.commit()
+        return None
+    runner = FlakyRunner(fail=fail)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    with ctx.Session() as db:
+        l = db.get(Line, target.id)
+        assert l.translation == "Mine"
+        assert l.status == "reviewed"
+        assert db.query(Revision).filter_by(line_id=target.id).count() == 0
+        assert db.query(AiResponse).filter_by(line_id=target.id).count() == 0
+
 

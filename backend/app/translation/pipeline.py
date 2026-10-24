@@ -38,7 +38,7 @@ from app.translation.chunker import (
     select_lines,
 )
 from app.translation.events import prune_old_runs, record
-from app.translation.ladder import describe_lines
+from app.translation.ladder import describe_lines, split
 from app.translation.names import characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import (
@@ -209,9 +209,19 @@ def _retry_hook(db: Session, job_id: int, stage: str, runner: Runner) -> RetryHo
     return on_retry
 
 
+class _Stopped(Exception):
+    """Raised when a job is cancelled between runner calls or during a runner error."""
+
+
 def _call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> RunnerResult:
     on_retry = _retry_hook(db, run.job_id, run.stage, run.runner)
-    return run.runner.translate(request, on_retry)
+    try:
+        return run.runner.translate(request, on_retry)
+    except RunnerError:
+        db.refresh(job)
+        if job.status == "cancelled":
+            raise _Stopped()
+        raise
 
 
 def _note(
@@ -263,10 +273,45 @@ def _solve(
     request: ChunkRequest,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     try:
-        result = _call(db, run, job, request)
-    except RunnerError as e:
-        return [], [_failure(piece, e)]
-    return _finish(db, run, job, project, config, piece, result)
+        return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
+    except RunnerError as first:
+        error = first
+    if error.reason is None:
+        return [], [_failure(piece, error)]
+    retries = 1 if error.reason == "failed" else 0
+    for attempt in range(1, retries + 1):
+        if not _proceed(db, job, run):
+            raise _Stopped()
+        ids = [line.id for line in piece]
+        text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
+        _note(db, run, ids, text, request, error.reason, attempt)
+        try:
+            return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
+        except RunnerError as e:
+            error = e
+            if e.reason is None:
+                return [], [_failure(piece, e)]
+            if e.reason in ("timeout", "too_long"):
+                break
+    if len(piece) == 1:
+        return [], [_failure(piece, error)]
+    results: list[RunnerResult] = []
+    failures: list[Failure] = []
+    for part in split(piece):
+        if not _proceed(db, job, run):
+            raise _Stopped()
+        ctx = build_context(db, part, config)
+        req = _request(db, project, part, ctx)
+        ids_part = [line.id for line in part]
+        text = (
+            f"Splitting {describe_lines([l.id for l in piece])} after {str(error)[:120]}: "
+            f"sending {describe_lines(ids_part)}"
+        )
+        _note(db, run, ids_part, text, req, "split", 1)
+        r, f = _solve(db, run, job, project, config, part, ctx, req)
+        results.extend(r)
+        failures.extend(f)
+    return results, failures
 
 
 def _translate(
@@ -279,7 +324,10 @@ def _translate(
     config: ParserConfig,
     request: ChunkRequest,
 ) -> tuple[list[RunnerResult], list[Failure]]:
-    return _solve(db, run, job, project, config, chunk, context, request)
+    try:
+        return _solve(db, run, job, project, config, chunk, context, request)
+    except _Stopped:
+        return [], []
 
 
 def _writable(line: Line, job: Job) -> bool:

@@ -3,10 +3,11 @@
 import json
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from app.engines.kirikiri.scn import VNTEXTPATCH
-from app.translation.runners import Reply, RunnerResult
+from app.translation.runners import ChunkRequest, Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
 
 FAKE_SCN_MAGIC = b"FAKESCN\n"
@@ -34,6 +35,29 @@ class FakeRunner:
             replies = {i: Reply(names[i], None) for i in req.line_ids if i in names and i not in self.drop}
         else:
             replies = {i: Reply(f"EN{i}", f"note {i}") for i in req.line_ids if i not in self.drop}
+        return RunnerResult(replies, 100, 20, 5, "fake-model")
+
+
+class FlakyRunner(FakeRunner):
+    """Fails call-by-call via a callback; answers like FakeRunner when the callback returns None."""
+
+    def __init__(self, fail: Callable[[ChunkRequest, int], str | None], **kw):
+        super().__init__(**kw)
+        self.fail = fail
+
+    def translate(self, req, on_retry=None):
+        naming = req.system.startswith(SYSTEM_PREFIX)
+        if naming:
+            return super().translate(req, on_retry)
+        self.requests.append(req)
+        call_number = len(self.requests)
+        reason = self.fail(req, call_number)
+        if reason is not None:
+            raise RunnerError(f"boom {call_number}", reason=reason, detail="raw text")
+        for a in range(1, self.retries + 1):
+            if on_retry:
+                on_retry(a, 1, "429")
+        replies = {i: Reply(f"EN{i}", f"note {i}") for i in req.line_ids if i not in self.drop}
         return RunnerResult(replies, 100, 20, 5, "fake-model")
 
 

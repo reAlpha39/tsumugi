@@ -2,6 +2,8 @@
 
 from collections.abc import Sequence
 
+from app.db.models import Line
+
 
 def describe_lines(ids: Sequence[int]) -> str:
     count = len(ids)
@@ -12,3 +14,8 @@ def describe_lines(ids: Sequence[int]) -> str:
     if count > 3:
         return f"{count} lines, #{ids[0]} to #{ids[-1]}"
     return ""
+
+
+def split(piece: list[Line]) -> tuple[list[Line], list[Line]]:
+    mid = len(piece) // 2
+    return piece[:mid], piece[mid:]
