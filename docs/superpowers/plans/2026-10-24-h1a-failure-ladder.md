@@ -150,7 +150,7 @@ for part in split(piece):                                        # in order
     accumulate
 ```
 
-- [ ] **Step 1: Write failing tests** (all via `run_job(ctx, job_id, FlakyRunner(...), chunk_size=...)` on `ctx_with_lines`, which has 6 translatable lines):
+- [x] **Step 1: Write failing tests** (all via `run_job(ctx, job_id, FlakyRunner(...), chunk_size=...)` on `ctx_with_lines`, which has 6 translatable lines):
   - `test_a_failed_call_is_retried_once_unchanged`: fail only call 1 with `"failed"`; `runner.requests[0] == runner.requests[1]`; all 6 lines drafted; one `retry` event whose message contains `Retrying 6 lines` and `unchanged`; `job.log == []`.
   - `test_a_chunk_that_keeps_failing_is_split_to_single_lines`: fail whenever `len(req.line_ids) > 1`, reason `"failed"`; every line drafted; request sizes seen include 6, 3, 1; `job.status == "done"`.
   - `test_a_timeout_splits_without_a_retry`: fail call 1 with `"timeout"`; `requests[1].line_ids` is the first 3 ids (no repeat of the full chunk).
@@ -161,10 +161,10 @@ for part in split(piece):                                        # in order
   - `test_a_pause_during_a_step_waits_before_the_next_call` (Review Focus 1): the runner sets the job `paused` inside call 1 and raises `"failed"`; a fake `sleep` sets it back to `running`; events contain `Paused` then `Resumed` before the retry's request, and all lines draft.
   - `test_a_line_reviewed_during_a_split_keeps_the_persons_text` (Review Focus 2): call 1 fails `"timeout"`; while the second half is called the runner sets `lines[5]` to `reviewed` with `"Mine"`; afterwards its translation is `"Mine"` with no `Revision` or `AiResponse` for it.
   - `test_split_halves_in_order`, `test_split_of_two_gives_two_singles` in `test_ladder.py`.
-- [ ] **Step 2: Run** both files. Expected: new tests FAIL.
-- [ ] **Step 3: Implement** per Produces and the algorithm. `_solve` keeps each part's context from `build_context(db, part, config)`; pieces are saved with the chunk, so a later part's history shows earlier parts' source without their new translations (spec 2.1).
-- [ ] **Step 4: Run** both files and the suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: retry and split a failed agy chunk`.
+- [x] **Step 2: Run** both files. Expected: new tests FAIL.
+- [x] **Step 3: Implement** per Produces and the algorithm. `_solve` keeps each part's context from `build_context(db, part, config)`; pieces are saved with the chunk, so a later part's history shows earlier parts' source without their new translations (spec 2.1).
+- [x] **Step 4: Run** both files and the suite. Expected: PASS.
+- [x] **Step 5: Commit** `feat: retry and split a failed agy chunk`.
 
 ### Task 5: Blocked prompts take the context steps
 
@@ -176,17 +176,17 @@ for part in split(piece):                                        # in order
 - `_request(db, project, chunk, context, *, characters: bool = True)`: with `False` the `characters` value is `names.EMPTY` (`"(none)"`); the glossary stays.
 - In `_solve`, reason `"blocked"` uses `BLOCKED_STEPS` as its plan: each step builds its request from `with_history(context, step.history)` and `characters=step.characters`, with note text `f"{runner} blocked the prompt. Retrying {describe} with {step.label}"` and reason `"blocked"`. After the last step fails, split as in Task 4 (each half restarts at full context). A piece that is one line and still blocked gives `Failure([id], "Runner error: blocked by agy's prompt filter", detail)`.
 
-- [ ] **Step 1: Write failing tests.** `test_prompt_chunker.py`: `test_with_history_keeps_the_last_lines` (10 history lines: `4` gives ids of the last 4 in order, `0` gives `[]`, `None` gives all 10, the other fields unchanged, the input unchanged). `test_pipeline.py` with `FlakyRunner`:
+- [x] **Step 1: Write failing tests.** `test_prompt_chunker.py`: `test_with_history_keeps_the_last_lines` (10 history lines: `4` gives ids of the last 4 in order, `0` gives `[]`, `None` gives all 10, the other fields unchanged, the input unchanged). `test_pipeline.py` with `FlakyRunner`:
   - `test_a_blocked_prompt_is_never_sent_unchanged`: fail call 1 `"blocked"`; `requests[1] != requests[0]`; one `retry` event with `data["reason"] == "blocked"` and message containing `with 4 lines of history`; lines drafted.
   - `test_blocked_steps_run_in_order_then_split`: fail every call with more than 1 line; the `retry` messages for the first piece contain, in order, `with 4 lines of history`, `with no history`, `with no history and no characters block`, then a `Splitting` message; every line ends drafted.
   - `test_the_characters_block_is_dropped_in_the_last_step`: seed a character as `test_a_draft_request_carries_the_characters_and_glossary` does; `- 凛 → Rin` is in `requests[0].user` and absent from the third retry's request, while the glossary line stays.
   - `test_the_no_history_step_sends_no_history`: with `chunk_size=3`, a source line of chunk 1 appears in chunk 2's first request and not in its `no history` step's request.
   - `test_a_line_blocked_to_the_end_reaches_needs_you`: fail every request containing `lines[3].id` as `"blocked"`; that line stays `untranslated`; `job.log` error `Runner error: blocked by agy's prompt filter`; its `failed` event `data["detail"] == "raw text"`; `needs_you_filter(db)` (`from app.queries import needs_you_filter`) selects it.
   - `test_lines_translated_with_less_context_are_named_in_the_retry_event`: the `retry` event's `line_ids` equals the piece's ids.
-- [ ] **Step 2: Run** the three files. Expected: new tests FAIL.
-- [ ] **Step 3: Implement** per Produces.
-- [ ] **Step 4: Run** the three files and the suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: retry a blocked prompt with less context`.
+- [x] **Step 2: Run** the three files. Expected: new tests FAIL.
+- [x] **Step 3: Implement** per Produces.
+- [x] **Step 4: Run** the three files and the suite. Expected: PASS.
+- [x] **Step 5: Commit** `feat: retry a blocked prompt with less context`.
 
 ### Task 6: Run-wide streaks stop a run that cannot succeed
 

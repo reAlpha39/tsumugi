@@ -1,5 +1,5 @@
 from app.db.models import Line
-from app.translation.ladder import describe_lines, split
+from app.translation.ladder import BLOCKED_STEPS, Step, describe_lines, split
 
 
 def test_describe_lines():
@@ -21,4 +21,13 @@ def test_split_of_two_gives_two_singles():
     left, right = split(items)
     assert [line.id for line in left] == [1]
     assert [line.id for line in right] == [2]
+
+
+def test_blocked_steps():
+    assert BLOCKED_STEPS == (
+        Step("4 lines of history", 4, True),
+        Step("no history", 0, True),
+        Step("no history and no characters block", 0, False),
+    )
+
 

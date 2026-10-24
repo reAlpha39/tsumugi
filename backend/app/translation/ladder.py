@@ -1,8 +1,24 @@
 """The failure ladder: splits a failing chunk down to single lines and retries it."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from app.db.models import Line
+
+
+@dataclass(frozen=True)
+class Step:
+    label: str
+    history: int | None
+    characters: bool
+
+
+BLOCKED_STEPS: tuple[Step, ...] = (
+    Step("4 lines of history", 4, True),
+    Step("no history", 0, True),
+    Step("no history and no characters block", 0, False),
+)
+
 
 
 def describe_lines(ids: Sequence[int]) -> str:

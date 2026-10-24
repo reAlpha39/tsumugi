@@ -36,10 +36,11 @@ from app.translation.chunker import (
     lines_json,
     make_chunks,
     select_lines,
+    with_history,
 )
 from app.translation.events import prune_old_runs, record
-from app.translation.ladder import describe_lines, split
-from app.translation.names import characters_block, glossary_block
+from app.translation.ladder import BLOCKED_STEPS, describe_lines, split
+from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import (
     MAX_ATTEMPTS,
@@ -68,13 +69,15 @@ LOCKED = ("reviewed", "approved")
 MISSING_ERROR = "Invalid reply: no valid entry after one retry"
 
 
-def _request(db: Session, project: Project, chunk: list[Line], context: ChunkContext) -> ChunkRequest:
+def _request(
+    db: Session, project: Project, chunk: list[Line], context: ChunkContext, *, characters: bool = True
+) -> ChunkRequest:
     template = db.query(PromptTemplate).filter_by(stage="draft", is_active=True).one()
     values = {
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
         "style_guide": project.style_guide,
-        "characters": characters_block(db, context),
+        "characters": characters_block(db, context) if characters else EMPTY,
         "glossary": glossary_block(db, context),
         "history": format_context(context.history, with_translation=True),
         "preview": format_context(context.preview, with_translation=False),
@@ -278,22 +281,39 @@ def _solve(
         error = first
     if error.reason is None:
         return [], [_failure(piece, error)]
-    retries = 1 if error.reason == "failed" else 0
-    for attempt in range(1, retries + 1):
+    if error.reason == "blocked":
+        for attempt, step in enumerate(BLOCKED_STEPS, 1):
+            if not _proceed(db, job, run):
+                raise _Stopped()
+            step_ctx = with_history(context, step.history)
+            step_req = _request(db, project, piece, step_ctx, characters=step.characters)
+            ids = [line.id for line in piece]
+            describe = describe_lines(ids)
+            text = f"{run.runner.name} blocked the prompt. Retrying {describe} with {step.label}"
+            _note(db, run, ids, text, step_req, "blocked", attempt)
+            try:
+                return _finish(db, run, job, project, config, piece, _call(db, run, job, step_req))
+            except RunnerError as e:
+                error = e
+                if e.reason is None:
+                    return [], [_failure(piece, e)]
+                if e.reason != "blocked":
+                    break
+    elif error.reason == "failed":
         if not _proceed(db, job, run):
             raise _Stopped()
         ids = [line.id for line in piece]
         text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
-        _note(db, run, ids, text, request, error.reason, attempt)
+        _note(db, run, ids, text, request, error.reason, 1)
         try:
             return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
         except RunnerError as e:
             error = e
             if e.reason is None:
                 return [], [_failure(piece, e)]
-            if e.reason in ("timeout", "too_long"):
-                break
     if len(piece) == 1:
+        if error.reason == "blocked":
+            return [], [Failure([piece[0].id], "Runner error: blocked by agy's prompt filter", error.detail)]
         return [], [_failure(piece, error)]
     results: list[RunnerResult] = []
     failures: list[Failure] = []

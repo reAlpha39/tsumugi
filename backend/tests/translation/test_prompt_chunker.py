@@ -3,7 +3,15 @@ import pytest
 from app.characters import resolve_speakers
 from app.db.models import AiResponse, Character, Line, ScriptFile
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.translation.chunker import ContextLine, build_context, format_context, lines_json, make_chunks, select_lines
+from app.translation.chunker import (
+    ContextLine,
+    build_context,
+    format_context,
+    lines_json,
+    make_chunks,
+    select_lines,
+    with_history,
+)
 from app.translation.names import characters_block
 from app.translation.prompt import DEFAULT_TEMPLATES, VARIABLES, TemplateError, render, validate
 from tests.fixtures import SAMPLE_CONFIG
@@ -121,3 +129,32 @@ def test_format_context():
 
 def test_lines_json():
     assert lines_json([ContextLine(7, None, "日本", None)]) == '[{"id": "7", "speaker": null, "text": "日本"}]'
+
+
+def test_with_history_keeps_the_last_lines():
+    from app.translation.chunker import ChunkContext
+
+    history = [ContextLine(i, None, f"text {i}", None) for i in range(1, 11)]
+    lines = [ContextLine(11, None, "cur", None)]
+    preview = [ContextLine(12, None, "prev", None)]
+    ctx = ChunkContext(history=history, lines=lines, preview=preview)
+
+    c4 = with_history(ctx, 4)
+    assert [x.id for x in c4.history] == [7, 8, 9, 10]
+    assert c4.lines == ctx.lines
+    assert c4.preview == ctx.preview
+
+    c0 = with_history(ctx, 0)
+    assert c0.history == []
+    assert c0.lines == ctx.lines
+    assert c0.preview == ctx.preview
+
+    cn = with_history(ctx, None)
+    assert [x.id for x in cn.history] == list(range(1, 11))
+    assert cn.lines == ctx.lines
+    assert cn.preview == ctx.preview
+
+    # Input unchanged
+    assert len(ctx.history) == 10
+    assert [x.id for x in ctx.history] == list(range(1, 11))
+

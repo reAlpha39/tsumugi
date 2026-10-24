@@ -107,3 +107,12 @@ def lines_json(lines: list[ContextLine]) -> str:
     return json.dumps(
         [{"id": str(line.id), "speaker": line.speaker, "text": line.source} for line in lines], ensure_ascii=False
     )
+
+
+def with_history(context: ChunkContext, lines: int | None) -> ChunkContext:
+    if lines is None:
+        return context
+    if lines == 0:
+        return replace(context, history=[])
+    return replace(context, history=context.history[-lines:])
+

@@ -878,3 +878,96 @@ def test_a_line_reviewed_during_a_split_keeps_the_persons_text(ctx_with_lines, m
         assert db.query(AiResponse).filter_by(line_id=target.id).count() == 0
 
 
+def test_a_blocked_prompt_is_never_sent_unchanged(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for l in lines[:5]:
+            line = db.get(Line, l.id)
+            line.status = "approved"
+            line.translation = "done"
+        db.commit()
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked" if call_no == 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    assert len(runner.requests) == 2
+    assert runner.requests[1] != runner.requests[0]
+    with ctx.Session() as db:
+        retries = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").all()
+        assert len(retries) == 1
+        assert retries[0].data["reason"] == "blocked"
+        assert "with 4 lines of history" in retries[0].message
+        assert db.query(Line).filter_by(status="drafted").count() == 2
+
+
+def test_blocked_steps_run_in_order_then_split(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked" if len(req.line_ids) > 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    with ctx.Session() as db:
+        assert db.query(Line).filter_by(status="drafted").count() == 6
+        events = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id).all()
+        messages = [e.message for e in events]
+        idx1 = next(i for i, m in enumerate(messages) if "with 4 lines of history" in m)
+        idx2 = next(i for i, m in enumerate(messages) if "with no history" in m and "no characters" not in m)
+        idx3 = next(i for i, m in enumerate(messages) if "with no history and no characters block" in m)
+        idx4 = next(i for i, m in enumerate(messages) if "Splitting" in m)
+        assert idx1 < idx2 < idx3 < idx4
+
+
+def test_the_characters_block_is_dropped_in_the_last_step(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        db.add(Character(name_jp="凛", aliases=["リン"], name_en="Rin"))
+        db.add(GlossaryEntry(source_term="聖杯", target_term="Holy Grail"))
+        resolve_speakers(db)
+        db.commit()
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked" if call_no <= 3 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    assert len(runner.requests) == 4
+    assert "- 凛 → Rin" in runner.requests[0].user
+    assert "- 凛 → Rin" not in runner.requests[3].user
+    assert "聖杯 → Holy Grail" in runner.requests[0].user
+    assert "聖杯 → Holy Grail" in runner.requests[3].user
+
+
+def test_the_no_history_step_sends_no_history(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked" if call_no in (2, 3) else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner, chunk_size=3) == "done"
+    chunk1_source = lines[2].source_raw
+    assert chunk1_source in runner.requests[1].user
+    assert chunk1_source not in runner.requests[3].user
+
+
+def test_a_line_blocked_to_the_end_reaches_needs_you(ctx_with_lines, make_job_ctx):
+    from app.queries import needs_you_filter
+
+    ctx, lines = ctx_with_lines
+    target = lines[3]
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked" if target.id in req.line_ids else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    assert run_job(ctx, job_id, runner) == "done_with_errors"
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.log == [{"line_ids": [target.id], "error": "Runner error: blocked by agy's prompt filter"}]
+        assert db.get(Line, target.id).status == "untranslated"
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.data["detail"] == "raw text"
+        needs_you_lines = db.query(Line).filter(needs_you_filter(db)).all()
+        assert target.id in [l.id for l in needs_you_lines]
+
+
+def test_lines_translated_with_less_context_are_named_in_the_retry_event(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked" if call_no == 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    assert run_job(ctx, job_id, runner) == "done"
+    with ctx.Session() as db:
+        retry_event = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").one()
+        assert retry_event.line_ids == [l.id for l in lines[1:]]
+
+
+
