@@ -31,8 +31,18 @@ function Note({ event }: { event: EventOut }) {
   )
 }
 
+function Detail({ event }: { event: EventOut }) {
+  const detail = typeof event.data.detail === 'string' ? event.data.detail : null
+  if (!detail) return null
+  return (
+    <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
+      <p className="whitespace-pre-wrap break-words text-muted">{detail}</p>
+    </div>
+  )
+}
+
 // Memoized: events keep their identity across appends, so a stream update renders only the new rows.
-const Row = memo(function Row({ event }: { event: EventOut }) {
+const Row = memo(function Row({ event, view }: { event: EventOut; view: LogView }) {
   const stage = stageOf(event.stage)
   return (
     <li className="py-1">
@@ -42,6 +52,7 @@ const Row = memo(function Row({ event }: { event: EventOut }) {
         <span className={`min-w-0 ${MESSAGE_TEXT[event.kind] ?? ''}`}>{event.message}</span>
       </div>
       {event.decision && <Note event={event} />}
+      {view === 'verbose' && event.kind === 'failed' && <Detail event={event} />}
     </li>
   )
 })
@@ -130,7 +141,7 @@ export function ActivityLog({ events, view, onViewChange, running = false }: Act
         )}
         <ol>
           {shown.map((event) => (
-            <Row key={event.id} event={event} />
+            <Row key={event.id} event={event} view={view} />
           ))}
           {running && (
             <li className="flex items-center gap-3 py-1 text-muted">

@@ -62,3 +62,49 @@ test('a running job ends the log with Waiting for reply', () => {
   render(<ActivityLog events={[]} view="verbose" onViewChange={() => {}} running />)
   expect(screen.getByText('Waiting for reply')).toBeInTheDocument()
 })
+
+test('verbose view shows the detail under a failed event', () => {
+  const event = ev({
+    kind: 'failed',
+    decision: true,
+    message: 'Lines #3 failed: x',
+    data: { note: 'x', detail: 'agy said: no' },
+  })
+  render(<ActivityLog events={[event]} view="verbose" onViewChange={() => {}} />)
+  expect(screen.getByText('agy said: no')).toBeInTheDocument()
+})
+
+test('decisions view hides the detail', () => {
+  const event = ev({
+    kind: 'failed',
+    decision: true,
+    message: 'Lines #3 failed: x',
+    data: { note: 'x', detail: 'agy said: no' },
+  })
+  render(<ActivityLog events={[event]} view="decisions" onViewChange={() => {}} />)
+  expect(screen.queryByText('agy said: no')).toBeNull()
+  expect(screen.getByText('x')).toBeInTheDocument()
+})
+
+test('a failed event without a detail renders as before', () => {
+  const event = ev({
+    kind: 'failed',
+    decision: true,
+    message: 'Lines #3 failed: x',
+    data: { note: 'x' },
+  })
+  render(<ActivityLog events={[event]} view="verbose" onViewChange={() => {}} />)
+  expect(screen.getByText('x')).toBeInTheDocument()
+  expect(screen.getByText('Lines #3 failed: x')).toBeInTheDocument()
+})
+
+test('detail on another kind of event is not shown', () => {
+  const event = ev({
+    kind: 'retry',
+    decision: true,
+    message: 'Retrying chunk 1',
+    data: { note: 'retry note', detail: 'agy said: no' },
+  })
+  render(<ActivityLog events={[event]} view="verbose" onViewChange={() => {}} />)
+  expect(screen.queryByText('agy said: no')).toBeNull()
+})
