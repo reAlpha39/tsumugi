@@ -14,7 +14,7 @@ A local tool that translates Japanese visual novels (Kirikiri engine) into Engli
 
 - **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming). All field-checked on D.C.5. Backend 824 and frontend 227 tests passed at the last code commit.
 - **Next: gate G1**, the first full D.C.5 draft on the real agy. Steps are in the master plan. Ask the owner before starting; offer to draft the style guide first (the project's style guide is empty).
-- **Then, in order:** M2b History and diff, M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. H1 (agy hardening) any time. The "Name these speakers" button in Settings is deferred until all of those are done.
+- **Then, in order:** M2b History and diff, M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. H1 (agy hardening) any time. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
 - The G1 result decides whether audit (M2b), quality (M3a) or cost (M2g) comes next, so re-read the master plan's order after G1.
 
 Source of truth, in this order:

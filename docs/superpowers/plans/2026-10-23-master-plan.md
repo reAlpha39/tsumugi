@@ -114,13 +114,26 @@ After M2a (done): the 121 first test lines are already discarded; two later test
 - **Needs:** M4a.
 - **Done when:** each of the four is fixed with a test.
 
+### R1 API key in the runner form (any time, before M3a)
+
+Today a key is a second step: save the runners, then type the key into a separate write-only field under the saved runner, and the row only says "Key set". M3a, M3b and M3c are the first stages that need an API runner, so this is worth doing before them.
+
+- **Adds:**
+  - an API key field in the row where a runner of type `api` is added, so adding a runner and its key is one form and one Save. The backend stores the runner first and then its key, still bound to the saved `base_url`. If the key cannot be stored, the runner is saved without a key and the row says so;
+  - the key is optional. A blank field saves the runner with no key and is not an error, for endpoints that need none (a local server, say). The runner then sends no `Authorization` header, as it does today. A key can be added later from the same row;
+  - once a key is stored, the field is read-only and shows only a fixed mask of dots, never any part of the key, with Replace and Clear next to it. Replace empties the field for a new key. The key is never returned by the API and never held in the page after the click (today's rules in `core/secrets.py` and `RunnerEditor.tsx` stay);
+  - an `agy` runner shows no key field, as now.
+- **Needs:** nothing (the keyring storage, `has_key` and the two key routes exist).
+- **Done when:** a new API runner saves with a key and saves without one; the saved row shows the read-only dots only when a key exists; Replace and Clear work; a changed endpoint or kind still deletes the stored key and shows the empty field; no response or log line carries the key. Each of these has a test.
+- **Decided:** the mask is fixed dots with no part of the key shown (the owner's call, 2026-10-24).
+
 ## Later, after the last part
 
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 
 ## Order
 
-(M2a is done.) G1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. H1 any time, and before G1 if it gets in the way.
+(M2a is done.) G1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. H1 any time, and before G1 if it gets in the way. R1 any time, and before M3a (the first stage that needs an API runner).
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
