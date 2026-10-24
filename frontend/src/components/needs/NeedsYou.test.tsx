@@ -177,6 +177,17 @@ test('an action that fails says why', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Runner error: timeout')
 })
 
+test('a re-translate the server refuses shows its reason', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'retranslateLine').mockRejectedValue(new api.ApiError(409, { detail: 'no draft runner' }))
+  page()
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Could not re-translate the line.')
+  expect(alert).toHaveTextContent('no draft runner')
+})
+
 test('actions that finish out of order leave neither line in the queue', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 3, items: [line(1), line(2), line(3)] })
   vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)

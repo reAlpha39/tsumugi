@@ -137,6 +137,16 @@ test('a failed save shows the backend detail', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the translation. re-import needed')
 })
 
+test('a re-translate the server refuses shows its reason', async () => {
+  vi.spyOn(api, 'retranslateLine').mockRejectedValue(new api.ApiError(409, { detail: 'no draft runner' }))
+  await renderGrid([line(0)])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Could not re-translate the line.')
+  expect(alert).toHaveTextContent('no draft runner')
+})
+
 test('text typed into a row that is then unmounted is saved once', async () => {
   const edit = vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => ({ ...line(id), translation: t }))
   const { unmount } = await renderGrid([line(0), line(1)])
