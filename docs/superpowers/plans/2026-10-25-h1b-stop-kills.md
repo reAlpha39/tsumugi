@@ -53,8 +53,8 @@ Commands: backend `cd backend && .venv/bin/python -m pytest <path> -v` (Windows:
 - `kill_owned(owner: Owner) -> None`: calls `kill_tree` on every live process of that owner whose `poll()` is `None`. A failure is logged with `logger.exception`, never raised, does not spare the others, and leaves the process in `_live`. It keeps no memory of the owner: a later project with the same slug and job id must not inherit a Stop.
 - `kill_live()` skips a process whose `poll()` is not `None`.
 
-- [ ] **Step 1: Update the existing tests on purpose.** In `test_proc.py` the test `FakeProc` gains `poll()` (returns `None`, or `0` when built with `ended=True`); the tests that set `_live` use dicts (`{first: None, second: None}`); `test_tracked_adds_and_discards` expects `{fake: None}` inside the block and `{}` after it for an ended process.
-- [ ] **Step 2: Write the failing tests.**
+- [x] **Step 1: Update the existing tests on purpose.** In `test_proc.py` the test `FakeProc` gains `poll()` (returns `None`, or `0` when built with `ended=True`); the tests that set `_live` use dicts (`{first: None, second: None}`); `test_tracked_adds_and_discards` expects `{fake: None}` inside the block and `{}` after it for an ended process.
+- [x] **Step 2: Write the failing tests.**
   - `test_tracked_keeps_a_process_that_is_still_running_after_the_block`: after the block `live == {fake: None}`.
   - `test_tracked_drops_an_ended_process_even_when_the_block_raised`.
   - `test_owned_by_tags_tracked_processes_and_resets`: inside `with proc.owned_by(("p", 3))`, `live[fake] == ("p", 3)`; a process tracked after the block has owner `None`.
@@ -63,10 +63,10 @@ Commands: backend `cd backend && .venv/bin/python -m pytest <path> -v` (Windows:
   - `test_kill_owned_remembers_nothing`: `kill_owned(("p", 1))` with nothing live, then `with proc.owned_by(("p", 1)), proc.tracked(fake)`: no kill. (A recreated project reuses the key.)
   - `test_kill_live_skips_an_ended_process`.
   - `test_kill_owned_ends_a_real_process`: no mocks; start `[sys.executable, "-c", "import time; time.sleep(60)"]` with `**proc.NEW_GROUP`, track it under an owner, `kill_owned`, `assert p.wait(10) is not None`.
-- [ ] **Step 3: Run** `tests/core/test_proc.py`. Expected: the new tests FAIL.
-- [ ] **Step 4: Implement** as in Produces. Keep `kill_tree` as it is.
-- [ ] **Step 5: Run** the file, then the whole backend suite. Expected: all PASS. If another test's fake process (`test_agy_runner.py`, `test_extracting.py`) lacks `poll()`, fix the fake, not the code.
-- [ ] **Step 6: Commit** `feat: tag live processes by job and keep a running one tracked`.
+- [x] **Step 3: Run** `tests/core/test_proc.py`. Expected: the new tests FAIL.
+- [x] **Step 4: Implement** as in Produces. Keep `kill_tree` as it is.
+- [x] **Step 5: Run** the file, then the whole backend suite. Expected: all PASS. If another test's fake process (`test_agy_runner.py`, `test_extracting.py`) lacks `poll()`, fix the fake, not the code.
+- [x] **Step 6: Commit** `feat: tag live processes by job and keep a running one tracked`.
 
 ### Task 2: Stop kills the job's agy call
 
@@ -76,7 +76,7 @@ Commands: backend `cd backend && .venv/bin/python -m pytest <path> -v` (Windows:
 
 **Produces:** `_transition` (jobs.py): for the action `stop`, when the status update changed a row, call `procs.kill_owned((ctx.slug, job_id))` after the commit and before building the response. No kill when the update changed nothing, and none for pause or resume. In `pipeline.py`, `_work_file` runs its body inside `procs.owned_by((ctx.slug, run.job_id))`, and the naming call in `_name_speakers` runs inside `procs.owned_by((ctx.slug, job_id))`. In `_name_speakers`, on a `RunnerError`, the job is re-read first: if it is `cancelled`, return with no event; otherwise the existing "Could not name ..." message. `_call` re-reads the job (`db.refresh(job)`) before it calls the runner and raises `_Stopped()` when the job is `cancelled`; this covers every call site (first call, ladder steps, missing-id retry) and shrinks the window in which a Stop can slip between a worker's last check and its process start.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `test_jobs_api.py::test_stop_kills_the_jobs_processes_after_the_status_is_written`: patch `app.api.jobs.procs.kill_owned` to record its argument and the job's status read from the database at call time. After the Stop: `[((project_slug, jid), "cancelled")]`.
   - `test_pause_resume_and_a_refused_stop_kill_nothing`: pause, resume, stop, stop again: the second Stop is 409 with `cannot stop a job that is cancelled`, and `kill_owned` was called once. (Review Focus 5.)
   - `test_a_failing_kill_does_not_fail_the_stop`: a fake process of the job's owner in `proc._live`, `proc.kill_tree` patched to raise `OSError`. The Stop answers `cancelled`; the process is still in `_live`. (Review Focus 4.)
@@ -84,10 +84,10 @@ Commands: backend `cd backend && .venv/bin/python -m pytest <path> -v` (Windows:
   - `test_pipeline.py::test_a_kill_during_the_naming_call_ends_quietly`: the naming call sets the job `cancelled` and raises `RunnerError("agy exited with code -9", reason="failed")`. After `run_pipeline`: job `cancelled`, no event message starts with `Could not name`, no chunk request was made. (Review Focus 3.)
   - `test_pipeline.py::test_a_call_is_not_started_for_a_cancelled_job`: wrap `pipeline._announce` (it runs between a chunk's status check and its first call) so it also sets the job `cancelled`. After `run_job`: the outcome is `cancelled`, `runner.requests == []`, no `failed` event, the lines are untouched. (Review Focus 2.)
   - `test_pipeline.py::test_a_naming_error_without_a_stop_still_says_so`: the same raise with the job running: the `Could not name` info event is there and drafting goes on.
-- [ ] **Step 2: Run** the three files. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement** as in Produces.
-- [ ] **Step 4: Run** the three files, then the whole backend suite. Expected: all PASS.
-- [ ] **Step 5: Commit** `feat: Stop kills the agy call the job is running`.
+- [x] **Step 2: Run** the three files. Expected: the new tests FAIL.
+- [x] **Step 3: Implement** as in Produces.
+- [x] **Step 4: Run** the three files, then the whole backend suite. Expected: all PASS.
+- [x] **Step 5: Commit** `feat: Stop kills the agy call the job is running`.
 
 ### Task 3: A real Stop ends a real process
 
@@ -115,4 +115,4 @@ Commands: backend `cd backend && .venv/bin/python -m pytest <path> -v` (Windows:
 - [x] **Step 2: Master plan.** In the H1 section mark H1b done (field check pending) and H1 as a whole done. Keep it short. Set the spec's `Status` line to `Built (H1a, H1b)`.
 - [x] **Step 3: AGENTS.md.** "Where the plan stands": H1b joins Done (H1 complete) with the new test counts; Next becomes M2b. In "agy facts" replace "Stop is noticed only between chunks, so a running chunk finishes first" with: a Stop writes the status, then kills the job's agy process tree at once, and the worker ends the chunk quietly. In "Known limits" replace "Open agy follow-ups are listed under H1 in the master plan." with: the cause of the two chunks that stalled to the timeout in G1 was never found; the ladder rescues them.
 - [x] **Step 4: Commit** `docs: H1b in the master plan and AGENTS.md`.
-- [ ] **Step 5: Field check. The owner does this, not the agent: do not run it; stop and report instead.** It needs the desktop-started server and a signed-in agy. After a restart: discard the translation of about 16 lines of one file (`PATCH /lines/{id}` with `{translation:""}`, see `AGENTS.md`), draft that file from the Run screen, and click Stop while the first chunk is running. Expect: the job is `cancelled` within a few seconds, not after the chunk; the log ends `Stopped. Finished lines are kept; nothing was accepted.`; no `failed` or `retry` event after the Stop; no `agy` process left on the box (Task Manager, Details tab: `agy.exe` and its children). Then draft the file again to restore the lines. Optional: the same with Pause first, then Stop. Report what the log showed; do not merge before it passes.
+- [x] **Step 5: Field check. The owner does this, not the agent: do not run it; stop and report instead.** It needs the desktop-started server and a signed-in agy. After a restart: discard the translation of about 16 lines of one file (`PATCH /lines/{id}` with `{translation:""}`, see `AGENTS.md`), draft that file from the Run screen, and click Stop while the first chunk is running. Expect: the job is `cancelled` within a few seconds, not after the chunk; the log ends `Stopped. Finished lines are kept; nothing was accepted.`; no `failed` or `retry` event after the Stop; no `agy` process left on the box (Task Manager, Details tab: `agy.exe` and its children). Then draft the file again to restore the lines. Optional: the same with Pause first, then Stop. Report what the log showed; do not merge before it passes.
