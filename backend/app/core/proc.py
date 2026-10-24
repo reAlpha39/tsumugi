@@ -9,15 +9,19 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 
 # Its own process group, so kill_tree reaches every tool the process started.
 NEW_GROUP = (
     {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
 )
+Owner = tuple[str, int]
+current_owner: ContextVar[Owner | None] = ContextVar("current_owner", default=None)
+
 # The processes running now. In its own group, a process never gets the server's Ctrl+C, so the server kills them as
 # it exits.
 # ponytail: a server crash still leaves them running; storing the PID on the job and killing it at start would cover it.
-_live: set[subprocess.Popen] = set()
+_live: dict[subprocess.Popen, Owner | None] = {}
 logger = logging.getLogger(__name__)
 
 
@@ -34,19 +38,42 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 
 @contextmanager
-def tracked(proc: subprocess.Popen) -> Iterator[None]:
-    """Keeps the process in the live set, so the server kills it as it exits, until the block ends."""
-    _live.add(proc)
+def owned_by(owner: Owner) -> Iterator[None]:
+    """Sets the job that owns processes started in this block, for kill_owned."""
+    token = current_owner.set(owner)
     try:
         yield
     finally:
-        _live.discard(proc)
+        current_owner.reset(token)
+
+
+@contextmanager
+def tracked(proc: subprocess.Popen) -> Iterator[None]:
+    """Keeps the process in the live dict, so the server kills it as it exits, until the block ends."""
+    _live[proc] = current_owner.get()
+    try:
+        yield
+    finally:
+        if proc.poll() is not None:
+            _live.pop(proc, None)
+
+
+def kill_owned(owner: Owner) -> None:
+    """Kills every running process started by this job. Keeps no memory of the owner."""
+    for proc, proc_owner in list(_live.items()):
+        if proc_owner == owner and proc.poll() is None:
+            try:
+                kill_tree(proc)
+            except Exception:
+                logger.exception("could not stop the process (pid %s)", getattr(proc, "pid", None))
 
 
 def kill_live() -> None:
     """Run at exit: kills every tracked process still running. Never raises, so one failure does not spare the
     others."""
     for proc in list(_live):
+        if proc.poll() is not None:
+            continue
         try:
             kill_tree(proc)
         except Exception:

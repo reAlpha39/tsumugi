@@ -45,10 +45,14 @@ def test_kill_tree_failed_but_running_raises(taskkill):
 
 
 class FakeProc:
-    """Hashable, as a Popen is, so it can sit in the live set."""
+    """Hashable, as a Popen is, so it can sit in the live set/dict."""
 
-    def __init__(self, pid):
+    def __init__(self, pid, ended=False):
         self.pid = pid
+        self.ended = ended
+
+    def poll(self):
+        return 0 if self.ended else None
 
 
 @pytest.fixture
@@ -61,13 +65,13 @@ def kills(monkeypatch):
 
 def test_kill_live_kills_tracked_processes(kills, monkeypatch):
     first, second = FakeProc(1), FakeProc(2)
-    monkeypatch.setattr("app.core.proc._live", {first, second})
+    monkeypatch.setattr("app.core.proc._live", {first: None, second: None})
     proc.kill_live()
     assert sorted(kills, key=lambda p: p.pid) == [first, second]
 
 
 def test_kill_live_with_nothing_tracked_does_nothing(kills, monkeypatch):
-    monkeypatch.setattr("app.core.proc._live", set())
+    monkeypatch.setattr("app.core.proc._live", {})
     proc.kill_live()
     assert kills == []
 
@@ -81,19 +85,114 @@ def test_kill_live_one_failing_kill_does_not_stop_the_others(monkeypatch):
         raise OSError("Access is denied")
 
     monkeypatch.setattr("app.core.proc.kill_tree", failing_kill)
-    monkeypatch.setattr("app.core.proc._live", {first, second})
+    monkeypatch.setattr("app.core.proc._live", {first: None, second: None})
     proc.kill_live()  # never raises: the interpreter is exiting
     assert sorted(tried, key=lambda p: p.pid) == [first, second]
 
 
 def test_tracked_adds_and_discards(monkeypatch):
-    live = set()
+    live = {}
     monkeypatch.setattr("app.core.proc._live", live)
-    fake = FakeProc(1)
+    fake = FakeProc(1, ended=True)
     with proc.tracked(fake):
-        assert live == {fake}
-    assert live == set()
+        assert live == {fake: None}
+    assert live == {}
+
+
+def test_tracked_keeps_a_process_that_is_still_running_after_the_block(monkeypatch):
+    live = {}
+    monkeypatch.setattr("app.core.proc._live", live)
+    fake = FakeProc(1, ended=False)
+    with proc.tracked(fake):
+        assert live == {fake: None}
+    assert live == {fake: None}
+
+
+def test_tracked_drops_an_ended_process_even_when_the_block_raised(monkeypatch):
+    live = {}
+    monkeypatch.setattr("app.core.proc._live", live)
+    fake = FakeProc(1, ended=True)
     with pytest.raises(RuntimeError, match="boom"), proc.tracked(fake):
-        assert live == {fake}
+        assert live == {fake: None}
         raise RuntimeError("boom")
-    assert live == set()
+    assert live == {}
+
+
+def test_owned_by_tags_tracked_processes_and_resets(monkeypatch):
+    live = {}
+    monkeypatch.setattr("app.core.proc._live", live)
+    fake1 = FakeProc(1, ended=True)
+    fake2 = FakeProc(2, ended=True)
+    with proc.owned_by(("p", 3)):
+        with proc.tracked(fake1):
+            assert live[fake1] == ("p", 3)
+    with proc.tracked(fake2):
+        assert live[fake2] is None
+
+
+def test_kill_owned_kills_only_the_running_processes_of_that_job(kills, monkeypatch):
+    p1 = FakeProc(1, ended=False)  # ("a", 1) running
+    p2 = FakeProc(2, ended=True)   # ("a", 1) ended
+    p3 = FakeProc(3, ended=False)  # ("a", 2) running
+    p4 = FakeProc(4, ended=False)  # ("b", 1) running
+    live = {p1: ("a", 1), p2: ("a", 1), p3: ("a", 2), p4: ("b", 1)}
+    monkeypatch.setattr("app.core.proc._live", live)
+
+    proc.kill_owned(("a", 1))
+    assert kills == [p1]
+
+
+def test_kill_owned_failure_is_logged_and_spares_nobody_and_keeps_the_process(caplog, monkeypatch):
+    p1 = FakeProc(1, ended=False)
+    p2 = FakeProc(2, ended=False)
+    live = {p1: ("a", 1), p2: ("a", 1)}
+    monkeypatch.setattr("app.core.proc._live", live)
+
+    tried = []
+
+    def failing_first_kill(p):
+        tried.append(p)
+        if p == p1:
+            raise OSError("Access is denied")
+
+    monkeypatch.setattr("app.core.proc.kill_tree", failing_first_kill)
+
+    proc.kill_owned(("a", 1))
+
+    assert tried == [p1, p2]
+    assert "could not stop" in caplog.text
+    assert live == {p1: ("a", 1), p2: ("a", 1)}
+
+
+def test_kill_owned_remembers_nothing(kills, monkeypatch):
+    live = {}
+    monkeypatch.setattr("app.core.proc._live", live)
+    proc.kill_owned(("p", 1))
+    assert kills == []
+
+    fake = FakeProc(1, ended=True)
+    with proc.owned_by(("p", 1)), proc.tracked(fake):
+        assert live == {fake: ("p", 1)}
+    assert kills == []
+
+
+def test_kill_live_skips_an_ended_process(kills, monkeypatch):
+    running = FakeProc(1, ended=False)
+    ended = FakeProc(2, ended=True)
+    monkeypatch.setattr("app.core.proc._live", {running: None, ended: None})
+    proc.kill_live()
+    assert kills == [running]
+
+
+def test_kill_owned_ends_a_real_process():
+    import subprocess
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **proc.NEW_GROUP)
+    try:
+        with proc.owned_by(("test_proj", 42)), proc.tracked(p):
+            assert p.poll() is None
+            proc.kill_owned(("test_proj", 42))
+            assert p.wait(10) is not None
+    finally:
+        if p.poll() is None:
+            proc.kill_tree(p)
+            p.wait(5)

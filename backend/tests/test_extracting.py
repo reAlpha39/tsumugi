@@ -83,6 +83,7 @@ def kills(monkeypatch):
     monkeypatch.setattr("app.extracting.subprocess.Popen", refuse)
     monkeypatch.setattr("app.core.proc.kill_tree", kill)
     monkeypatch.setattr("app.extracting.POLL_S", 0.01)
+    monkeypatch.setattr("app.core.proc._live", {})
     return calls
 
 
@@ -305,7 +306,7 @@ def test_run_extract_timeout_and_stop(case, ctx, settings, agy, start, kills, mo
     run_extract(ctx, settings, job_id)
     job, events = _job(ctx, job_id)
     assert kills == [fake] and job.finished_at is not None and _extracted_dir(ctx) is None
-    assert procs._live == set()
+    assert procs._live == {}
     assert [e.message for e in events if e.kind == "output"] == ["working"]
     if case == "timeout":
         assert job.status == "failed"
@@ -335,7 +336,7 @@ def test_run_extract_error_stops_the_agent(kill_fails, ctx, settings, agy, start
     with pytest.raises(OperationalError) as raised:
         run_extract(ctx, settings, job_id)
     fake.kill()  # ends the fake's output when the kill above failed
-    assert raised.value is locked and kills == [fake] and procs._live == set()
+    assert raised.value is locked and kills == [fake] and procs._live == ({fake: None} if kill_fails else {})
     job, events = _job(ctx, job_id)
     assert job.status == "failed" and job.finished_at is not None
     not_stopped = [e.message for e in events if e.message.startswith("Could not stop the agent")]
@@ -348,13 +349,13 @@ def test_server_exit_kills_a_running_agent(ctx, settings, agy, start, kills):
     run = threading.Thread(target=run_extract, args=(ctx, settings, job_id), daemon=True)
     run.start()
     try:
-        assert fake.running.wait(5) and procs._live == {fake}
+        assert fake.running.wait(5) and procs._live == {fake: None}
         procs.kill_live()  # what atexit runs when the server exits
         run.join(5)
     finally:  # a failure above must not leave the run waiting out its 30 minutes
         fake.kill()
         run.join(5)
-    assert kills == [fake] and procs._live == set()
+    assert kills == [fake] and procs._live == {}
 
 
 def test_start_extract_refuses_while_a_job_is_active(ctx, settings, make_job_ctx):
