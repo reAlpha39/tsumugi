@@ -26,7 +26,7 @@ from app.dumping import SCRIPT_SUFFIXES, dump_dir, seed_dump_from
 from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
 from app.projects import ProjectContext, check_inputs
 from app.translation.events import record
-from app.translation.pipeline import _fails_job_on_error, _finish, _locked_job
+from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
 
 STAGE = "extract"
 EXTRACT_TIMEOUT_S = 1800
@@ -189,7 +189,7 @@ def run_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
         outcome = _run(ctx, settings, job_id, project) if status == "running" else "cancelled"
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a Stop cannot land between this read and the final status
-            _finish(db, job, "cancelled" if job.status == "cancelled" else outcome)
+            _finish_job(db, job, "cancelled" if job.status == "cancelled" else outcome)
 
 
 def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project) -> str:

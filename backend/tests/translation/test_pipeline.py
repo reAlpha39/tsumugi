@@ -679,3 +679,49 @@ def test_a_retry_of_the_naming_call_is_logged_while_it_waits(ctx_with_lines, mak
     with ctx.Session() as db:
         retry = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id).first()
         assert (retry.stage, retry.data) == ("draft", {"attempt": 1, "wait": 1, "reason": "429"})
+
+
+def test_the_context_event_states_the_prompt_length(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = FakeRunner()
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, runner)
+    with ctx.Session() as db:
+        event = db.query(JobEvent).filter_by(job_id=job_id, kind="context").one()
+        chars = runner.requests[0].prompt_chars
+        assert event.message.endswith(f"prompt {chars:,} characters")
+        assert event.data["prompt_chars"] == chars
+
+
+def test_the_missing_id_retry_is_logged_as_a_retry_event(ctx_with_lines, make_job_ctx):
+    from app.api.jobs import _stats
+    ctx, lines = ctx_with_lines
+    runner = FakeRunner(drop={lines[3].id})
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, runner)
+    with ctx.Session() as db:
+        retries = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").all()
+        assert len(retries) == 1
+        retry = retries[0]
+        assert retry.line_ids == [lines[3].id]
+        assert retry.message.startswith("fake left line #")
+        assert retry.message.endswith("characters")
+        assert retry.data["reason"] == "missing ids"
+        assert _stats(db, job_id)["retries"] == 1
+
+
+def test_a_failure_keeps_its_detail_in_the_event_not_the_job_log(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    class Failing(FakeRunner):
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            raise RunnerError("short", detail="d" * 2000)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, Failing())
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.log[0]["error"] == "Runner error: short"
+        assert "detail" not in job.log[0]
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.data["detail"] == "d" * 2000
+

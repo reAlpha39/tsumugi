@@ -50,11 +50,11 @@ Commands: backend `cd backend && .venv/bin/python -m pytest <path> -v` (Windows:
 
 **Produces:** `Reason = Literal["failed", "timeout", "too_long", "blocked"]`; `RunnerError(message: str = "", *, reason: Reason | None = None, detail: str | None = None)` with attributes `.reason`, `.detail`; `ChunkRequest.prompt_chars -> int` (`len(system) + 2 + len(user)`, what the agy 30,000 cap measures). `InvalidReply` and every existing `RunnerError("text")` call keep working.
 
-- [ ] **Step 1: Write the failing tests** `test_runner_error_defaults_to_no_reason` (`RunnerError("x")`: `str == "x"`, `.reason is None`, `.detail is None`), `test_runner_error_keeps_reason_and_detail` (`RunnerError("x", reason="blocked", detail="raw")`), `test_invalid_reply_is_still_a_runner_error_without_a_reason`, `test_prompt_chars_counts_the_joined_prompt` (`ChunkRequest("ab", "cde", (1,)).prompt_chars == 7`).
-- [ ] **Step 2: Run** `tests/translation/test_runners.py`. Expected: the four new tests FAIL.
-- [ ] **Step 3: Implement** as in Produces. `RunnerError.__init__` calls `super().__init__(message)`.
-- [ ] **Step 4: Run** the file, then the whole backend suite. Expected: all PASS.
-- [ ] **Step 5: Commit** `feat: runner errors carry a reason and a detail`.
+- [x] **Step 1: Write the failing tests** `test_runner_error_defaults_to_no_reason` (`RunnerError("x")`: `str == "x"`, `.reason is None`, `.detail is None`), `test_runner_error_keeps_reason_and_detail` (`RunnerError("x", reason="blocked", detail="raw")`), `test_invalid_reply_is_still_a_runner_error_without_a_reason`, `test_prompt_chars_counts_the_joined_prompt` (`ChunkRequest("ab", "cde", (1,)).prompt_chars == 7`).
+- [x] **Step 2: Run** `tests/translation/test_runners.py`. Expected: the four new tests FAIL.
+- [x] **Step 3: Implement** as in Produces. `RunnerError.__init__` calls `super().__init__(message)`.
+- [x] **Step 4: Run** the file, then the whole backend suite. Expected: all PASS.
+- [x] **Step 5: Commit** `feat: runner errors carry a reason and a detail`.
 
 ### Task 2: AgyRunner classifies its failures
 
@@ -77,17 +77,17 @@ Behaviour, by case:
 
 The blocked check applies only when no entry parsed, so a real translation that contains the phrase is never blocked.
 
-- [ ] **Step 1: Write failing tests**, all through the `agy` fixture:
+- [x] **Step 1: Write failing tests**, all through the `agy` fixture:
   - `test_a_hard_kill_has_the_timeout_reason`; `test_failures_have_the_failed_reason` (parametrize the four existing failure fakes; `.reason == "failed"`, `.detail` set, `PROMPT not in detail`); `test_a_failure_at_the_timeout_counts_as_a_timeout` (`runner(timeout_s=600, clock=iter([0.0, 600.0]).__next__)`, exit-code-1 fake, `.reason == "timeout"`); `test_a_failure_just_under_the_timeout_stays_failed` (`[0.0, 599.0]`).
   - `test_too_long_prompts_have_the_too_long_reason` (character check and command-line check); `test_a_missing_path_or_a_program_that_cannot_start_has_no_reason`.
   - `test_a_blocked_prompt_is_recognised`: response `"The prompt could not be submitted. The prompt contains sensitive words that violate Google's Generative AI Prohibited Use policy"` with zero usage; assert `.reason == "blocked"`, `str(error) == BLOCKED_MESSAGE`, `"sensitive words" in error.detail`.
   - `test_a_translation_containing_the_refusal_phrase_is_not_blocked` (Review Focus 4): response `{"1": "The prompt could not be submitted.", "2": "Bye"}` returns both replies.
   - `test_a_reply_with_no_usable_entry_is_a_failed_error_with_the_raw_text` (replaces `test_an_unparseable_reply_has_no_replies_but_keeps_the_usage`): `"I cannot help with that."` gives `.reason == "failed"`, message starts `agy reply had no usable entry`, `.detail == "I cannot help with that."`.
   - `test_detail_is_cut_to_2000_and_hides_the_prompt` (Review Focus 5): stderr `f"{PROMPT} {'x' * 5000}"`, exit 1; `len(detail) == 2000`, `PROMPT not in detail`, `len(str(error)) < 350`.
-- [ ] **Step 2: Run** the file. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement** in `agy_runner.py`. `translate` computes the reason from the elapsed time it already measures (no extra clock reads, since tests feed `iter([...])` clocks two values). Remove the `except InvalidReply: replies = {}` swallow: an empty `replies` after parsing goes to the two rows above.
-- [ ] **Step 4: Run** the file and the whole backend suite. Expected: PASS (the speaker-naming tests use `FakeRunner` and are unaffected).
-- [ ] **Step 5: Commit** `feat: agy runner classifies failures and keeps agy's text`.
+- [x] **Step 2: Run** the file. Expected: the new tests FAIL.
+- [x] **Step 3: Implement** in `agy_runner.py`. `translate` computes the reason from the elapsed time it already measures (no extra clock reads, since tests feed `iter([...])` clocks two values). Remove the `except InvalidReply: replies = {}` swallow: an empty `replies` after parsing goes to the two rows above.
+- [x] **Step 4: Run** the file and the whole backend suite. Expected: PASS (the speaker-naming tests use `FakeRunner` and are unaffected).
+- [x] **Step 5: Commit** `feat: agy runner classifies failures and keeps agy's text`.
 
 ### Task 3: Per-piece missing-id retry, prompt length and `detail` in the pipeline
 
@@ -106,14 +106,14 @@ Refactors `_translate` into the solver shape the ladder needs, without any ladde
 - `_announce` takes the built `request`; its `context` event message becomes `f"Context: {h} lines before, {p} after, style guide {style_guide}, prompt {n:,} characters"` with data `{"prompt_chars": n}`. `_chunk` builds the request before announcing.
 - `_save` writes `data={"note": error}` plus `"detail": detail` when present; the job log entry stays `{"line_ids", "error"}`.
 
-- [ ] **Step 1: Write failing tests.** `test_ladder.py`: `test_describe_lines` (the three shapes above). `test_pipeline.py`:
+- [x] **Step 1: Write failing tests.** `test_ladder.py`: `test_describe_lines` (the three shapes above). `test_pipeline.py`:
   - `test_the_context_event_states_the_prompt_length`: the `context` event's message ends `f"prompt {runner.requests[0].prompt_chars:,} characters"` and `data["prompt_chars"]` equals it.
   - `test_the_missing_id_retry_is_logged_as_a_retry_event`: `FakeRunner(drop={lines[3].id})`; one `retry` event with `line_ids == [lines[3].id]`, message starting `fake left line #` and ending `characters`, `data["reason"] == "missing ids"`; `_stats(db, job_id)["retries"] == 1` (`from app.api.jobs import _stats`).
   - `test_a_failure_keeps_its_detail_in_the_event_not_the_job_log` (Review Focus 5): a runner raising `RunnerError("short", detail="d" * 2000)` (no reason): the `failed` event has `data["detail"] == "d" * 2000`; `job.log[0]["error"] == "Runner error: short"` and `"detail" not in job.log[0]`.
-- [ ] **Step 2: Run** both files. Expected: new tests FAIL; existing ones still pass.
-- [ ] **Step 3: Implement** the Produces list. Existing tests that assert event kinds for flows with dropped ids may now see the extra `retry` event: update them to the new, intended sequence.
-- [ ] **Step 4: Run** `test_ladder.py`, `test_pipeline.py`, then the whole suite. Expected: PASS.
-- [ ] **Step 5: Commit** `refactor: per-piece solver, prompt length and error detail in the run log`.
+- [x] **Step 2: Run** both files. Expected: new tests FAIL; existing ones still pass.
+- [x] **Step 3: Implement** the Produces list. Existing tests that assert event kinds for flows with dropped ids may now see the extra `retry` event: update them to the new, intended sequence.
+- [x] **Step 4: Run** `test_ladder.py`, `test_pipeline.py`, then the whole suite. Expected: PASS.
+- [x] **Step 5: Commit** `refactor: per-piece solver, prompt length and error detail in the run log`.
 
 ### Task 4: Retry, split and stop-between-steps for `failed`, `timeout` and `too_long`
 

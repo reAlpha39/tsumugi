@@ -1,0 +1,14 @@
+"""The failure ladder: splits a failing chunk down to single lines and retries it."""
+
+from collections.abc import Sequence
+
+
+def describe_lines(ids: Sequence[int]) -> str:
+    count = len(ids)
+    if count == 1:
+        return f"line #{ids[0]}"
+    if count in (2, 3):
+        return f"lines {', '.join(f'#{i}' for i in ids)}"
+    if count > 3:
+        return f"{count} lines, #{ids[0]} to #{ids[-1]}"
+    return ""

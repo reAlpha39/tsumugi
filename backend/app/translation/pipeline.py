@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import groupby
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
@@ -38,6 +38,7 @@ from app.translation.chunker import (
     select_lines,
 )
 from app.translation.events import prune_old_runs, record
+from app.translation.ladder import describe_lines
 from app.translation.names import characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import (
@@ -53,7 +54,14 @@ from app.translation.runners import (
 from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
 
 Outcome = Literal["done", "done_with_errors", "cancelled"]
-Failure = tuple[list[int], str]  # a Job.log entry: line ids and error
+
+
+class Failure(NamedTuple):
+    line_ids: list[int]
+    error: str
+    detail: str | None = None
+
+
 FileChunks = list[tuple[int, list[Line]]]  # one file's chunks with their 1-based index in the job
 
 LOCKED = ("reviewed", "approved")
@@ -153,7 +161,15 @@ def _proceed(db: Session, job: Job, run: _Run) -> bool:
     return job.status == "running" and not run.crashed.is_set()
 
 
-def _announce(db: Session, run: _Run, project: Project, index: int, chunk: list[Line], context: ChunkContext) -> None:
+def _announce(
+    db: Session,
+    run: _Run,
+    project: Project,
+    index: int,
+    chunk: list[Line],
+    context: ChunkContext,
+    request: ChunkRequest,
+) -> None:
     first, last, runner = chunk[0], chunk[-1], run.runner
     path = run.paths[first.file_id]
     record(
@@ -173,8 +189,12 @@ def _announce(db: Session, run: _Run, project: Project, index: int, chunk: list[
         },
     )
     style_guide = "on" if project.style_guide.strip() else "off"
-    message = f"Context: {len(context.history)} lines before, {len(context.preview)} after, style guide {style_guide}"
-    record(db, run.job_id, run.stage, "context", message)
+    n = request.prompt_chars
+    message = (
+        f"Context: {len(context.history)} lines before, {len(context.preview)} after, "
+        f"style guide {style_guide}, prompt {n:,} characters"
+    )
+    record(db, run.job_id, run.stage, "context", message, data={"prompt_chars": n})
     db.commit()  # visible while the runner works
 
 
@@ -189,24 +209,77 @@ def _retry_hook(db: Session, job_id: int, stage: str, runner: Runner) -> RetryHo
     return on_retry
 
 
-def _translate(
-    db: Session, run: _Run, project: Project, chunk: list[Line], context: ChunkContext, config: ParserConfig
-) -> tuple[list[RunnerResult], list[Failure]]:
-    """The chunk, then one retry of the ids missing from its reply as a sub-chunk of only those lines."""
+def _call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> RunnerResult:
     on_retry = _retry_hook(db, run.job_id, run.stage, run.runner)
-    results: list[RunnerResult] = []
-    sent = chunk
+    return run.runner.translate(request, on_retry)
+
+
+def _note(
+    db: Session, run: _Run, ids: list[int], text: str, request: ChunkRequest, reason: str, attempt: int
+) -> None:
+    message = f"{text}, prompt {request.prompt_chars:,} characters"
+    data = {"attempt": attempt, "wait": 0, "reason": reason, "prompt_chars": request.prompt_chars}
+    record(db, run.job_id, run.stage, "retry", message, line_ids=ids, data=data)
+    db.commit()
+
+
+def _failure(piece: list[Line], error: RunnerError) -> Failure:
+    return Failure([line.id for line in piece], f"Runner error: {error}", error.detail)
+
+
+def _finish(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    config: ParserConfig,
+    piece: list[Line],
+    result: RunnerResult,
+) -> tuple[list[RunnerResult], list[Failure]]:
+    results = [result]
+    sent = [line for line in piece if line.id not in result.replies]
+    if sent:
+        ids = [line.id for line in sent]
+        retry_req = _request(db, project, sent, build_context(db, sent, config))
+        text = f"{run.runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
+        _note(db, run, ids, text, retry_req, "missing ids", 1)
+        try:
+            results.append(_call(db, run, job, retry_req))
+        except RunnerError as e:
+            return results, [_failure(sent, e)]
+    replied = {line_id for r in results for line_id in r.replies}
+    missing = [line.id for line in piece if line.id not in replied]
+    return results, [Failure(missing, MISSING_ERROR)] if missing else []
+
+
+def _solve(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    config: ParserConfig,
+    piece: list[Line],
+    context: ChunkContext,
+    request: ChunkRequest,
+) -> tuple[list[RunnerResult], list[Failure]]:
     try:
-        results.append(run.runner.translate(_request(db, project, chunk, context), on_retry))
-        sent = [line for line in chunk if line.id not in results[0].replies]
-        if sent:  # an unparseable reply has no replies, so every id is missing
-            retry = _request(db, project, sent, build_context(db, sent, config))
-            results.append(run.runner.translate(retry, on_retry))
-    except RunnerError as e:  # retries are exhausted
-        return results, [([line.id for line in sent], f"Runner error: {e}")]
-    replied = {line_id for result in results for line_id in result.replies}
-    missing = [line.id for line in chunk if line.id not in replied]
-    return results, [(missing, MISSING_ERROR)] if missing else []
+        result = _call(db, run, job, request)
+    except RunnerError as e:
+        return [], [_failure(piece, e)]
+    return _finish(db, run, job, project, config, piece, result)
+
+
+def _translate(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    chunk: list[Line],
+    context: ChunkContext,
+    config: ParserConfig,
+    request: ChunkRequest,
+) -> tuple[list[RunnerResult], list[Failure]]:
+    return _solve(db, run, job, project, config, chunk, context, request)
 
 
 def _writable(line: Line, job: Job) -> bool:
@@ -255,10 +328,13 @@ def _save(
         clean = sum(line.qc_status == "clean" for line in saved)
         message = f"Checked {len(saved)} lines: {clean} clean, {len(errors)} with errors"
         record(db, run.job_id, "qc", "qc", message + (f" ({_ids(errors)})" if errors else ""), line_ids=errors)
-    for line_ids, error in failures:
-        job.log = [*job.log, {"line_ids": line_ids, "error": error}]
-        message = f"Lines {_ids(line_ids)} failed: {error}"
-        record(db, run.job_id, run.stage, "failed", message, line_ids=line_ids, data={"note": error})
+    for failure in failures:
+        job.log = [*job.log, {"line_ids": failure.line_ids, "error": failure.error}]
+        message = f"Lines {_ids(failure.line_ids)} failed: {failure.error}"
+        data = {"note": failure.error}
+        if failure.detail is not None:
+            data["detail"] = failure.detail
+        record(db, run.job_id, run.stage, "failed", message, line_ids=failure.line_ids, data=data)
     db.commit()
 
 
@@ -268,10 +344,11 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
         context = build_context(db, chunk, config)
     except ParseError as e:  # a line of this chunk no longer parses
         error = reimport_message(e.reason)
-        _save(db, run, job, chunk, config, [], [([line.id for line in chunk], error)])
+        _save(db, run, job, chunk, config, [], [Failure([line.id for line in chunk], error)])
         return
-    _announce(db, run, project, index, chunk, context)
-    results, failures = _translate(db, run, project, chunk, context, config)
+    request = _request(db, project, chunk, context)
+    _announce(db, run, project, index, chunk, context, request)
+    results, failures = _translate(db, run, job, project, chunk, context, config, request)
     _save(db, run, job, chunk, config, results, failures)
 
 
@@ -327,7 +404,7 @@ def _locked_job(db: Session, job_id: int) -> Job:
     return db.get(Job, job_id, populate_existing=True)
 
 
-def _finish(db: Session, job: Job, status: str) -> None:
+def _finish_job(db: Session, job: Job, status: str) -> None:
     """The last write of a run: the live stream ends once finished_at is set."""
     job.status = status
     job.finished_at = datetime.now(UTC)
@@ -346,7 +423,7 @@ def _fails_job_on_error(ctx: ProjectContext, job_id: int) -> Iterator[None]:
             job = _locked_job(db, job_id)  # a Stop cannot land between this read and the final status
             job.log = [*job.log, {"line_ids": [], "error": error}]
             record(db, job_id, job.stage, "failed", f"Run failed: {error}", data={"note": error})
-            _finish(db, job, "cancelled" if job.status == "cancelled" else "failed")
+            _finish_job(db, job, "cancelled" if job.status == "cancelled" else "failed")
         raise
 
 
@@ -377,7 +454,7 @@ def run_job(
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             outcome = "cancelled" if job.status == "cancelled" else outcome  # never overwrite a Stop
-            _finish(db, job, outcome)
+            _finish_job(db, job, outcome)
     return outcome
 
 
@@ -469,4 +546,4 @@ def run_pipeline(
                 accepted = accept_clean(db, job.scope)
                 job.summary = {**job.summary, "accepted": accepted}
                 record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
-            _finish(db, job, outcome)
+            _finish_job(db, job, outcome)
