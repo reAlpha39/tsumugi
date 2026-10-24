@@ -37,9 +37,19 @@ Each part lists what it adds, what it needs first, and the observable result tha
 - **Spec:** `specs/2026-10-23-characters-glossary-design.md`. Phase A is the data, editors, prompt and export; phase B is VNDB.
 - **Done when:** a character added by hand with an English name appears in the next chunk's rendered prompt and as the speaker in the export; searching D.C.5 on VNDB (`v36687`, 18 characters) imports its characters, most of D.C.5's speaker tags resolve to one, the rest are listed, and an update keeps what you typed.
 
-### G1 Gate: the first full D.C.5 draft (not a part)
+### G1 Gate: the first full D.C.5 draft (not a part; done 2026-10-24)
 
-After M2a (done): the 121 first test lines are already discarded; two later test scenes (`dc5_pro19601020a6` and `dc5_pro19601021a1`, 138 lines) were drafted without a style guide, so discard or re-draft them once it exists (the 24 hand-reviewed lines in `dc5_pro19601020a1` stay). Write a short style guide (family-first names, honorifics, tone: the draft once wrote `Haruto Mukoujima` against `Mukoujima Haruto`), run the draft over all of D.C.5 on the real agy, and read a sample from three scenes. The result decides whether the next part is audit (M2b), quality (M3a) or cost (M2g). Do H1 first if Stop or the missing prompt length gets in the way.
+**Run.** A style guide (family-first names, honorifics kept, tone, ASCII punctuation, no manual line breaks) was set on `dc5`. Job 6 drafted all 30 files with `include_drafted`, so the 138 earlier test lines were re-drafted under it and the 24 hand-reviewed lines in `dc5_pro19601020a1` were left alone. It ran 84 minutes on `agy-gemini` at 2 parallel workers (698K tokens in, 859K out) and accepted 3,359 lines. 7 of its 132 chunks failed. Job 7 re-ran what was untranslated and did 90 more lines. Four chunks (107 lines) failed again in both jobs; retranslating them one line at a time did 106 of the 107. The one left, line #3399 (`dc5_pro19601021b`), failed alone with `Invalid reply`. Cause (reproduced on a local `agy`): Google's prompt filter. agy answers in about 3 s, 0 tokens, `status: SUCCESS`, with the text "The prompt could not be submitted. The prompt contains sensitive words that violate Google's Generative AI Prohibited Use policy". The runner reads that as an unparseable reply. It depends on context, not on the line: the line alone passes, its 26-line chunk passes with no history, and the block appears only when the prompt holds two or more character lines (any two) together with the 10 history lines, down to #3390 (a mild flirting joke). Dropping that history line, or using 8 lines of history, passes. Chunk #1538 failed the same way in the log (9 s, 0 tokens), but a rebuilt prompt for it was not blocked, so it is not reproduced. Other agy models (`low`, `high`) are blocked too. The two chunks that stalled to the timeout are a different failure, cause unknown. Mitigation applied 2026-10-24: a context note at the top of the style guide (the game is a fiction, a Japanese high-school visual novel, light-hearted banter, translate faithfully). With it the blocked chunk passed on a local agy and #3399 translated on the server; it is one test and the filter is opaque, so H1 still needs the retry-with-less-context item.
+
+**Result.** All 3,580 lines translated: 3,556 accepted, 24 reviewed, none left for the owner. QC is clean on all of them. A sweep of every translation found no residual Japanese, no non-ASCII punctuation, no given-name-first name and no "Mr" or "Miss". Honorifics are kept (`-chan` 126, `-nee` 115, `-san` 92, `-kun` 65, `-sama` 38, `-senpai` 23, `-sensei` 15). Three scenes read well: natural dialogue, voices distinct, names family-first.
+
+**What it found.**
+- **Terms drift.** `秤事` appears as `Hyouji` 11 times and `Hakarigoto` 11 times. `あたしちゃん様` is left as `Atashi-chan-sama` 22 times: consistent but stiff. Both are glossary problems (M2d proposes entries, M2e checks them), not review problems.
+- **Narration tense differs from scene to scene.** The style guide forbids switching inside a scene and says nothing across scenes. Decide one default when the guide is next edited.
+- **40 lines are longer than 138 characters**, so they may overflow a three-line box (M2e `BOX_OVERFLOW`).
+- **Failures were mostly the runner, not the lines.** 3 `status 'ERROR'` chunks passed on a re-run. 2 chunks stalled to the 600 s timeout in both jobs, and the lines in them translated alone in 17 to 106 s. Latency of successful replies: median 54 s, p99 166 s, max 214 s. `timeout_s` for `agy-gemini` was set to 300 on 2026-10-24.
+
+**Decision.** Audit comes next. 3,556 lines were accepted with nobody looking, and the v1 spec says auto-accepted lines must be auditable (M2b, then M2c). Cost is not a problem on agy (the whole game in about 90 minutes), so M2g stays last. The draft quality is good enough that the Review stage (M3a) can wait; the visible defects are glossary ones. Do H1 first, with the three items added to it below, because failures cost about 25 minutes of waiting and a manual rescue.
 
 ### M2b History and diff
 
@@ -111,8 +121,12 @@ After M2a (done): the 121 first test lines are already discarded; two later test
 ### H1 agy hardening (any time)
 
 - **Adds:** the prompt length of each chunk in the Run log; a Stop that also ends the in-flight agy chunk, or a new run refused while one is still finishing; the retranslate button showing the server's 409 text; a process that fails to die staying tracked for the exit handler.
+- **Added after G1 (2026-10-24):**
+  - a chunk that fails is retried once, then split into smaller pieces and finally single lines, before its lines are given up on (G1: 106 of 107 lines that failed as chunks went through alone). Today a `RunnerError` fails the whole chunk on the first call, with no retry;
+  - agy's "The prompt could not be submitted" answer recognised as a blocked prompt, not an invalid reply: logged with its text, never retried unchanged, and retried with less context (fewer history lines, then no characters block, then the line alone) before the lines are given up on. The raw text of any other unparseable reply, and agy's full text on a `status 'ERROR'`, kept (cut to a sensible size) in the failed event. Today the log cuts it to 300 characters or drops it;
+  - the missing-id retry shown in the log as a `retry` event, so the run's retry count is not 0 when one happened.
 - **Needs:** M4a.
-- **Done when:** each of the four is fixed with a test.
+- **Done when:** each of the seven is fixed with a test.
 
 ### R1 API key in the runner form (any time, before M3a)
 
@@ -133,7 +147,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a is done.) G1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. H1 any time, and before G1 if it gets in the way. R1 any time, and before M3a (the first stage that needs an API runner).
+(M2a and G1 are done.) H1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
@@ -144,3 +158,4 @@ Today a key is a second step: save the runners, then type the key into a separat
 - History and Spot-check (M2b, M2c) come before the extra LLM stages, because the v1 spec says auto-accepted lines must be auditable and the draft already auto-accepts.
 - Translation memory and Prompt Studio last: they save cost and help tuning, and nothing else depends on them. If G1 shows the draft prompt needs tuning, pull M3d forward.
 - H1 as its own part rather than folded into M4b.
+- After G1 (2026-10-24): H1 first, then M2b and M2c. H1 goes first because the full run lost about 25 minutes to stalled and failed chunks and needed a manual rescue, and the same code runs every later stage. M2d moves up in value because the drift found in G1 (`秤事`, `あたしちゃん様`) is a glossary problem. The owner may reorder.

@@ -12,10 +12,10 @@ A local tool that translates Japanese visual novels (Kirikiri engine) into Engli
 
 ## Where the plan stands
 
-- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming). All field-checked on D.C.5. Backend 824 and frontend 227 tests passed at the last code commit.
-- **Next: gate G1**, the first full D.C.5 draft on the real agy. Steps are in the master plan. Ask the owner before starting; offer to draft the style guide first (the project's style guide is empty).
-- **Then, in order:** M2b History and diff, M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. H1 (agy hardening) any time. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
-- The G1 result decides whether audit (M2b), quality (M3a) or cost (M2g) comes next, so re-read the master plan's order after G1.
+- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming), and gate G1 (the first full D.C.5 draft, 2026-10-24). All field-checked on D.C.5. Backend 824 and frontend 227 tests passed at the last code commit.
+- **Next: H1** (agy hardening, now seven items: G1 added retry then split a failed chunk, treat agy's "prompt could not be submitted" answer as a block and retry with less context, and log the missing-id retry), then M2b. The G1 result and the reasons are in the master plan. Ask the owner before starting; the owner may reorder.
+- **Then, in order:** M2b History and diff, M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
+- G1 chose audit (M2b, M2c) over quality (M3a) and cost (M2g): 3,556 lines were accepted unseen, the draft reads well, and the defects found are glossary ones (M2d, M2e).
 
 Source of truth, in this order:
 
@@ -94,7 +94,7 @@ The owner starts the real server on Windows with `start.bat` from the desktop se
 
 Server on the LAN at `192.168.1.2:8765`, game at `E:\tl_project\D.C.5`, repo at `D:\Code\oss\game-translator`. The owner gives a URL with `?token=...`; opening it sets the session cookie, after which same-origin `fetch` works (`POST /api/session` needs an `Origin` header matching the host). Install, Uninstall, Launch, dump and extract are host-only: the owner clicks those. Useful routes: `GET /api/projects/dc5/files`, `GET /api/projects/dc5/lines?file_id=N&limit=500`, `POST /api/projects/dc5/pipeline` with `{scope:{file_ids:[N]},options:{}}`, `POST /api/projects/dc5/jobs/{id}/stop`, `GET /api/projects/dc5/jobs/{id}` and `/log`, `PATCH /api/projects/dc5/lines/{id}` with `{translation:""}` to discard a translation. Settings screen: `/p/dc5/settings`.
 
-D.C.5 state now: 3,580 lines, 19 speaker tags, VNDB `v36687` imported. The 24 hand-reviewed lines in `dc5_pro19601020a1` are kept. The two later test scenes `dc5_pro19601020a6` and `dc5_pro19601021a1` (138 lines) were drafted without a style guide: discard or re-draft them in G1. Four speaker tags are still unplaced (`放送の杉並`, `落下ちゃん`, `あいか`, `杉並・悠斗・創眞`); a draft of their files names them, or type them by hand.
+D.C.5 state now: 3,580 lines, 19 speaker tags, VNDB `v36687` imported, a style guide set. All lines translated: 3,556 accepted, the 24 hand-reviewed lines in `dc5_pro19601020a1` kept. Google's prompt filter can block a prompt in context and agy reports it as `SUCCESS` with 0 tokens (see G1 in the master plan); the style guide now opens with a short fiction-context note to avoid it. The four speaker tags that had no character were named by the draft run. Runner `agy-gemini` is at 4 parallel workers and `timeout_s` 300; both are read when a job starts.
 
 ## Keeping this file true
 
