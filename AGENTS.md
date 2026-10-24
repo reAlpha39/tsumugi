@@ -12,8 +12,8 @@ A local tool that translates Japanese visual novels (Kirikiri engine) into Engli
 
 ## Where the plan stands
 
-- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming), and gate G1 (the first full D.C.5 draft, 2026-10-24). All field-checked on D.C.5. Backend 824 and frontend 227 tests passed at the last code commit.
-- **Next: H1** (agy hardening, now seven items: G1 added retry then split a failed chunk, treat agy's "prompt could not be submitted" answer as a block and retry with less context, and log the missing-id retry), then M2b. The G1 result and the reasons are in the master plan. Ask the owner before starting; the owner may reorder.
+- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming), gate G1 (the first full D.C.5 draft, 2026-10-24), and H1a (agy failure ladder: retry and split, reduced-context retry for blocked prompts, run-wide streak limits, prompt length and verbose failure detail in the Run log; field check pending). All earlier parts field-checked on D.C.5. Backend 874 and frontend 231 tests passed at the last code commit.
+- **Next: H1b** (Stop kills in-flight call, process tracking, 409 test), then M2b. The G1 result and the reasons are in the master plan. Ask the owner before starting; the owner may reorder.
 - **Then, in order:** M2b History and diff, M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
 - G1 chose audit (M2b, M2c) over quality (M3a) and cost (M2g): 3,556 lines were accepted unseen, the draft reads well, and the defects found are glossary ones (M2d, M2e).
 

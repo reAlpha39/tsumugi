@@ -199,15 +199,15 @@ for part in split(piece):                                        # in order
 - `_proceed` also returns `False` once `run.streaks.halted` is set, so no new chunk starts. In `_solve`, before each further call (retry, step, part), a halted run gives up the rest of the piece: `Failure(ids, f"Run stopped: {message}")`, no call.
 - Outcome `"failed"`: `_run` returns it when halted (job not cancelled), after recording a `failed` event `f"Run stopped: {message}"` (`data={"note": ...}`) and a job log entry `{"line_ids": [], "error": ...}`. `run_job` finishes the job as `failed`. `run_pipeline` skips `accept_clean` for `failed`, recording `info` `"The run stopped early. Finished lines are kept; nothing was accepted."`.
 
-- [ ] **Step 1: Write failing tests.** `test_ladder.py`: `test_a_reply_resets_both_streaks`, `test_failed_calls_halt_at_the_limit_with_the_last_error` (monkeypatch `FAILED_LIMIT = 3`), `test_a_blocked_call_resets_the_failed_streak`, `test_blocked_calls_halt_at_their_own_limit` (`BLOCKED_LIMIT = 3`; message starts `agy blocks every prompt:`), `test_the_first_halt_message_is_kept`, `test_threads_failing_together_halt_once` (Review Focus 3: 4 threads call `failed("x")` 10 times each with `FAILED_LIMIT = 15`; `halted.is_set()` and `message == "agy keeps failing: x"`). `test_pipeline.py` (monkeypatch the limit to 3, `FlakyRunner` always failing `"failed"`, `chunk_size=2`, via `run_pipeline`):
+- [x] **Step 1: Write failing tests.** `test_ladder.py`: `test_a_reply_resets_both_streaks`, `test_failed_calls_halt_at_the_limit_with_the_last_error` (monkeypatch `FAILED_LIMIT = 3`), `test_a_blocked_call_resets_the_failed_streak`, `test_blocked_calls_halt_at_their_own_limit` (`BLOCKED_LIMIT = 3`; message starts `agy blocks every prompt:`), `test_the_first_halt_message_is_kept`, `test_threads_failing_together_halt_once` (Review Focus 3: 4 threads call `failed("x")` 10 times each with `FAILED_LIMIT = 15`; `halted.is_set()` and `message == "agy keeps failing: x"`). `test_pipeline.py` (monkeypatch the limit to 3, `FlakyRunner` always failing `"failed"`, `chunk_size=2`, via `run_pipeline`):
   - `test_a_run_that_keeps_failing_stops_as_failed`: `job.status == "failed"`; chunk 3 never announced (no `chunk_sent` for it); the lines of the stopped chunk have failure entries starting `Run stopped: agy keeps failing: boom`; a `failed` event `Run stopped: agy keeps failing`; the lines are in `needs_you_filter`.
   - `test_a_stopped_run_accepts_nothing_and_keeps_finished_lines`: a runner that succeeds for chunk 1 then fails; chunk 1's lines stay `drafted`, not `accepted`; `summary` has no `accepted`.
   - `test_a_blocked_run_stops_at_the_blocked_limit` (`BLOCKED_LIMIT = 4`, always `"blocked"`): `failed` event starts `Run stopped: agy blocks every prompt`.
   - `test_a_run_that_recovers_is_not_halted`: failures interleaved with successes never reach the limit; `job.status == "done"`.
-- [ ] **Step 2: Run** both files. Expected: new tests FAIL.
-- [ ] **Step 3: Implement** per Produces. `Outcome` gains `"failed"`; check `frontend/src` still handles a `failed` job (it already does for crashes; no change expected).
-- [ ] **Step 4: Run** both files and the suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: stop a run that keeps failing or keeps being blocked`.
+- [x] **Step 2: Run** both files. Expected: new tests FAIL.
+- [x] **Step 3: Implement** per Produces. `Outcome` gains `"failed"`; check `frontend/src` still handles a `failed` job (it already does for crashes; no change expected).
+- [x] **Step 4: Run** both files and the suite. Expected: PASS.
+- [x] **Step 5: Commit** `feat: stop a run that keeps failing or keeps being blocked`.
 
 ### Task 7: The Verbose log shows the long failure text
 
@@ -215,18 +215,18 @@ for part in split(piece):                                        # in order
 
 **Produces:** a `Detail` component rendered by `Row` under a `failed` event whose `data.detail` is a string, only when the log view is `verbose`; `Row` receives `view`. Style as `Note` (left rule in the stage colour, `ml-36`, `pl-3`) with `whitespace-pre-wrap break-words text-muted`; no monospace, no cards.
 
-- [ ] **Step 1: Write failing tests:** `verbose view shows the detail under a failed event` (render with `view="verbose"`, event `ev({ kind: 'failed', decision: true, message: 'Lines #3 failed: x', data: { note: 'x', detail: 'agy said: no' } })`, `getByText('agy said: no')`); `decisions view hides the detail` (same event, `queryByText` is null while the `note` still shows); `a failed event without a detail renders as before`; `detail on another kind of event is not shown` (kind `retry`, verbose view).
-- [ ] **Step 2: Run** `npx vitest run src/components/run/ActivityLog.test.tsx`. Expected: the first test FAILS.
-- [ ] **Step 3: Implement** `Detail` and the `view` prop (keep `memo`; the existing "renders only the new row" test must still pass).
-- [ ] **Step 4: Run** the file, then `npm test`, `npm run lint`, `npm run build`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: show the long failure text in the Verbose log`.
+- [x] **Step 1: Write failing tests:** `verbose view shows the detail under a failed event` (render with `view="verbose"`, event `ev({ kind: 'failed', decision: true, message: 'Lines #3 failed: x', data: { note: 'x', detail: 'agy said: no' } })`, `getByText('agy said: no')`); `decisions view hides the detail` (same event, `queryByText` is null while the `note` still shows); `a failed event without a detail renders as before`; `detail on another kind of event is not shown` (kind `retry`, verbose view).
+- [x] **Step 2: Run** `npx vitest run src/components/run/ActivityLog.test.tsx`. Expected: the first test FAILS.
+- [x] **Step 3: Implement** `Detail` and the `view` prop (keep `memo`; the existing "renders only the new row" test must still pass).
+- [x] **Step 4: Run** the file, then `npm test`, `npm run lint`, `npm run build`. Expected: PASS.
+- [x] **Step 5: Commit** `feat: show the long failure text in the Verbose log`.
 
 ### Task 8: Docs and the field check
 
 **Files:** Modify `docs/superpowers/plans/2026-10-23-master-plan.md`, `AGENTS.md`.
 
-- [ ] **Step 1: Full verification.** Backend `cd backend && .venv/bin/python -m pytest`; frontend `npm test`, `npm run lint`, `npm run build`. Expected: all PASS. Record the new test counts.
-- [ ] **Step 2: Master plan.** In the H1 section state the split: H1a (this plan: the three items added after G1 plus prompt length and the `ActivityLog` text) and H1b (Stop kills the call, process tracking, the 409 test), with H1a's status. Keep it short.
-- [ ] **Step 3: AGENTS.md.** In "Where the plan stands": H1a joins Done with the new test counts; Next becomes H1b, then M2b; the agy-facts line stays (Stop behaviour changes only in H1b).
-- [ ] **Step 4: Commit** `docs: H1a in the master plan and AGENTS.md`.
+- [x] **Step 1: Full verification.** Backend `cd backend && .venv/bin/python -m pytest`; frontend `npm test`, `npm run lint`, `npm run build`. Expected: all PASS. Record the new test counts.
+- [x] **Step 2: Master plan.** In the H1 section state the split: H1a (this plan: the three items added after G1 plus prompt length and the `ActivityLog` text) and H1b (Stop kills the call, process tracking, the 409 test), with H1a's status. Keep it short.
+- [x] **Step 3: AGENTS.md.** In "Where the plan stands": H1a joins Done with the new test counts; Next becomes H1b, then M2b; the agy-facts line stays (Stop behaviour changes only in H1b).
+- [x] **Step 4: Commit** `docs: H1a in the master plan and AGENTS.md`.
 - [ ] **Step 5: Field check. The owner does this, not the agent: do not run it; stop and report instead.** It needs the desktop-started server and a signed-in agy. After a restart: (a) set `agy-gemini` `timeout_s` to 20 and draft one file: expect `retry` events saying `Splitting`, lines drafted, a `failed` event with agy's text under it in Verbose; (b) restore `timeout_s` to 300; (c) optional, only if you are willing to edit the style guide for a moment: re-run the file of #3399 (the chunk G1 had blocked) with the fiction-context note taken out, and expect `blocked the prompt` steps, or a `failed` line carrying the blocked text; then put the note back. Report what the log showed; do not merge before (a) passes.
