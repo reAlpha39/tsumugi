@@ -1,0 +1,251 @@
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as api from '../../services/api'
+import { ApiError } from '../../services/api'
+import { job } from '../../test/factories'
+import type { JobOut } from '../../types'
+import { runStatusOf, useRunStatus } from './useRunStatus'
+
+describe('runStatusOf', () => {
+  it('maps null to idle with empty stage and zero counts', () => {
+    expect(runStatusOf(null)).toEqual({
+      state: 'idle',
+      stage: '',
+      processed: 0,
+      total: 0,
+    })
+  })
+
+  it('maps queued and running to running', () => {
+    expect(runStatusOf(job({ status: 'running' })).state).toBe('running')
+    expect(runStatusOf(job({ status: 'queued' })).state).toBe('running')
+  })
+
+  it('maps paused to paused', () => {
+    expect(runStatusOf(job({ status: 'paused' })).state).toBe('paused')
+  })
+
+  it('maps done, done_with_errors, failed, and cancelled to idle', () => {
+    expect(runStatusOf(job({ status: 'done' })).state).toBe('idle')
+    expect(runStatusOf(job({ status: 'done_with_errors' })).state).toBe('idle')
+    expect(runStatusOf(job({ status: 'failed' })).state).toBe('idle')
+    expect(runStatusOf(job({ status: 'cancelled' })).state).toBe('idle')
+  })
+
+  it('sums total lines from job files', () => {
+    const res = runStatusOf(
+      job({
+        files: [
+          { path: 'a.ks', total: 1000, processed: 500 },
+          { path: 'b.ks', total: 2580, processed: 920 },
+        ],
+      }),
+    )
+    expect(res.total).toBe(3580)
+  })
+
+  it('gets processed lines from job stats and stage from job stage', () => {
+    const res = runStatusOf(
+      job({
+        stage: 'draft',
+        stats: {
+          lines_processed: 1420,
+          accepted: 1400,
+          retries: 2,
+          tokens_in: null,
+          tokens_out: null,
+          avg_latency_ms: null,
+        },
+      }),
+    )
+    expect(res.processed).toBe(1420)
+    expect(res.stage).toBe('draft')
+  })
+})
+
+describe('useRunStatus', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('starts unknown then running after the read resolves', async () => {
+    let resolveJob!: (j: JobOut) => void
+    const promise = new Promise<JobOut>((res) => {
+      resolveJob = res
+    })
+    vi.spyOn(api, 'getLatestJob').mockReturnValue(promise)
+
+    const { result } = renderHook(() => useRunStatus('s'))
+    expect(result.current).toEqual({
+      state: 'unknown',
+      stage: '',
+      processed: 0,
+      total: 0,
+    })
+
+    await act(async () => {
+      resolveJob(
+        job({
+          status: 'running',
+          stage: 'draft',
+          stats: {
+            lines_processed: 10,
+            accepted: 8,
+            retries: 0,
+            tokens_in: null,
+            tokens_out: null,
+            avg_latency_ms: null,
+          },
+          files: [{ path: 'f', total: 50, processed: 10 }],
+        }),
+      )
+    })
+
+    expect(result.current).toEqual({
+      state: 'running',
+      stage: 'draft',
+      processed: 10,
+      total: 50,
+    })
+  })
+
+  it('polls again after pollMs while running', async () => {
+    const spy = vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'running' }))
+
+    renderHook(() => useRunStatus('s', undefined, 3000))
+    await act(async () => {})
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(spy).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops polling once a read returns a done job', async () => {
+    const spy = vi
+      .spyOn(api, 'getLatestJob')
+      .mockResolvedValueOnce(job({ status: 'running' }))
+      .mockResolvedValueOnce(job({ status: 'done' }))
+
+    const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
+    await act(async () => {})
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(result.current.state).toBe('running')
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(result.current.state).toBe('idle')
+
+    await act(async () => {
+      vi.advanceTimersByTime(6000)
+    })
+    expect(spy).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives idle for a rejected 404 ApiError and does not poll', async () => {
+    const spy = vi.spyOn(api, 'getLatestJob').mockRejectedValue(new ApiError(404, null))
+
+    const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
+    await act(async () => {})
+    expect(result.current).toEqual({
+      state: 'idle',
+      stage: '',
+      processed: 0,
+      total: 0,
+    })
+
+    await act(async () => {
+      vi.advanceTimersByTime(6000)
+    })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives unknown for another rejection and does not poll', async () => {
+    const spy = vi.spyOn(api, 'getLatestJob').mockRejectedValue(new Error('Network failure'))
+
+    const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
+    await act(async () => {})
+    expect(result.current).toEqual({
+      state: 'unknown',
+      stage: '',
+      processed: 0,
+      total: 0,
+    })
+
+    await act(async () => {
+      vi.advanceTimersByTime(6000)
+    })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads again when key changes', async () => {
+    const spy = vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'done' }))
+
+    const { rerender } = renderHook(({ key }) => useRunStatus('s', key, 3000), {
+      initialProps: { key: 'a' },
+    })
+    await act(async () => {})
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    rerender({ key: 'b' })
+    await act(async () => {})
+    expect(spy).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores the late response of the old slug when slug changes', async () => {
+    let resolve1!: (j: JobOut) => void
+    let resolve2!: (j: JobOut) => void
+    const p1 = new Promise<JobOut>((r) => {
+      resolve1 = r
+    })
+    const p2 = new Promise<JobOut>((r) => {
+      resolve2 = r
+    })
+
+    const spy = vi.spyOn(api, 'getLatestJob').mockImplementation((slug) => {
+      if (slug === 's1') return p1
+      if (slug === 's2') return p2
+      return Promise.reject(new Error(`unexpected slug: ${slug}`))
+    })
+
+    const { result, rerender } = renderHook(({ slug }) => useRunStatus(slug), {
+      initialProps: { slug: 's1' },
+    })
+    expect(spy).toHaveBeenCalledWith('s1')
+
+    rerender({ slug: 's2' })
+    expect(spy).toHaveBeenCalledWith('s2')
+
+    // Resolve s1 late with an old stage
+    await act(async () => {
+      resolve1(job({ status: 'running', stage: 'old_stage' }))
+    })
+    expect(result.current.stage).not.toBe('old_stage')
+
+    // Resolve s2 with new stage
+    await act(async () => {
+      resolve2(job({ status: 'paused', stage: 'new_stage' }))
+    })
+    expect(result.current.state).toBe('paused')
+    expect(result.current.stage).toBe('new_stage')
+  })
+
+  it('leaves zero timers after unmount', async () => {
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'running' }))
+
+    const { unmount } = renderHook(() => useRunStatus('s', undefined, 3000))
+    await act(async () => {})
+    expect(vi.getTimerCount()).toBe(1)
+
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

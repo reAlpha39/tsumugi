@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react'
+import { ApiError, getLatestJob } from '../../services/api'
+import type { JobOut } from '../../types'
+
+export interface RunStatus {
+  state: 'idle' | 'running' | 'paused' | 'unknown'
+  stage: string
+  processed: number
+  total: number
+}
+
+export function runStatusOf(job: JobOut | null): RunStatus {
+  if (!job) {
+    return { state: 'idle', stage: '', processed: 0, total: 0 }
+  }
+
+  const total = job.files ? job.files.reduce((acc, f) => acc + (f.total || 0), 0) : 0
+  const processed = job.stats?.lines_processed ?? 0
+  const stage = job.stage || ''
+
+  let state: RunStatus['state']
+  if (job.status === 'running' || job.status === 'queued') {
+    state = 'running'
+  } else if (job.status === 'paused') {
+    state = 'paused'
+  } else {
+    state = 'idle'
+  }
+
+  return { state, stage, processed, total }
+}
+
+export function useRunStatus(slug: string, key?: string, pollMs = 3000): RunStatus {
+  const [prevSlug, setPrevSlug] = useState(slug)
+  const [status, setStatus] = useState<RunStatus>({
+    state: 'unknown',
+    stage: '',
+    processed: 0,
+    total: 0,
+  })
+
+  if (slug !== prevSlug) {
+    setPrevSlug(slug)
+    setStatus({ state: 'unknown', stage: '', processed: 0, total: 0 })
+  }
+
+  useEffect(() => {
+    if (!slug) return
+
+    let current = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+
+    async function poll() {
+      try {
+        const job = await getLatestJob(slug)
+        if (!current) return
+        const next = runStatusOf(job)
+        setStatus(next)
+        if (next.state === 'running' || next.state === 'paused') {
+          timer = setTimeout(poll, pollMs)
+        }
+      } catch (err) {
+        if (!current) return
+        if (err instanceof ApiError && err.status === 404) {
+          setStatus({ state: 'idle', stage: '', processed: 0, total: 0 })
+        } else {
+          setStatus({ state: 'unknown', stage: '', processed: 0, total: 0 })
+        }
+      }
+    }
+
+    void poll()
+
+    return () => {
+      current = false
+      if (timer !== null) {
+        clearTimeout(timer)
+      }
+    }
+  }, [slug, key, pollMs])
+
+  if (!slug) {
+    return { state: 'unknown', stage: '', processed: 0, total: 0 }
+  }
+
+  return status
+}
