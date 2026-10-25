@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
 import type { LineDetail, LineOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -38,6 +38,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const [reads, setReads] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const busyRef = useRef<string | null>(null)
   const textareaId = useId()
 
   useEffect(() => {
@@ -56,6 +57,8 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   }, [slug, lineId, reads])
 
   async function act(name: string, failure: string, run: () => Promise<void>) {
+    if (busyRef.current !== null) return
+    busyRef.current = name
     setBusy(name)
     setError(null)
     try {
@@ -64,12 +67,21 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       const detail = err instanceof ApiError ? err.detail : undefined
       setError(detail ? `${failure} ${detail}` : failure)
     } finally {
+      busyRef.current = null
       setBusy(null)
     }
   }
 
   const shownText = draft ?? data?.line.translation ?? ''
   const edited = draft !== null && draft !== (data?.line.translation ?? '')
+  const orphaned = data?.line.status === 'orphaned'
+  const canApprove =
+    data !== null &&
+    !orphaned &&
+    busy === null &&
+    shownText.trim().length > 0 &&
+    !(data.line.qc_status === 'error' && !edited)
+  const canRetranslate = data !== null && !orphaned && busy === null
 
   const approveAndNext = () =>
     act('approve', 'Could not approve the line.', async () => {
@@ -101,10 +113,47 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       onDone(lineId)
     })
 
+  const latestRef = useRef({
+    data,
+    canApprove,
+    canRetranslate,
+    approveAndNext,
+    retranslate,
+  })
+  useEffect(() => {
+    latestRef.current = {
+      data,
+      canApprove,
+      canRetranslate,
+      approveAndNext,
+      retranslate,
+    }
+  })
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const latest = latestRef.current
+      if (!latest.data) return
+
+      if (e.ctrlKey && e.code === 'Enter') {
+        e.preventDefault()
+        if (latest.canApprove && busyRef.current === null) {
+          latest.approveAndNext()
+        }
+      } else if (e.altKey && e.code === 'KeyR') {
+        e.preventDefault()
+        if (latest.canRetranslate && busyRef.current === null) {
+          latest.retranslate()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   if (loadFailed && !data) return <p className="p-6 text-body text-crimson">Could not load the line.</p>
   if (!data) return null
   const { line, before, after, reasons } = data
-  const orphaned = line.status === 'orphaned'
   const title = orphaned ? line.file_path : `${line.file_path}, line ${line.ordinal}`
   const lineTypeCap = line.line_type.charAt(0).toUpperCase() + line.line_type.slice(1)
   const subtitle = line.speaker_raw ? `${lineTypeCap}, ${line.speaker_raw}` : lineTypeCap
@@ -167,32 +216,37 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
             {error}
           </p>
         )}
-        <div className="flex items-center gap-2">
-          {orphaned ? (
-            <button type="button" className={primary} disabled={busy !== null} onClick={discard}>
-              Discard translation
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={primary}
-                disabled={busy !== null || !shownText.trim() || (line.qc_status === 'error' && !edited)}
-                onClick={approveAndNext}
-              >
-                Approve and next
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {orphaned ? (
+              <button type="button" className={primary} disabled={busy !== null} onClick={discard}>
+                Discard translation
               </button>
-              <button type="button" className={secondary} disabled={busy !== null} onClick={retranslate}>
-                Re-translate
-              </button>
-              {line.qc_status === 'error' && !edited && (
-                <span className="text-meta text-muted">
-                  Fix the QC errors to approve: until then it ships as Japanese
-                </span>
-              )}
-            </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={!canApprove}
+                  onClick={approveAndNext}
+                >
+                  Approve and next
+                </button>
+                <button type="button" className={secondary} disabled={!canRetranslate} onClick={retranslate}>
+                  Re-translate
+                </button>
+                {line.qc_status === 'error' && !edited && (
+                  <span className="text-meta text-muted">
+                    Fix the QC errors to approve: until then it ships as Japanese
+                  </span>
+                )}
+              </>
+            )}
+            {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
+          </div>
+          {!orphaned && (
+            <span className="text-meta text-muted">Ctrl+Enter approves, Alt+R re-translates</span>
           )}
-          {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
         </div>
       </div>
     </Card>

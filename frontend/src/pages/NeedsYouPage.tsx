@@ -185,7 +185,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
       <div>
         <h2 className="text-page font-semibold">Needs you</h2>
         <p className="text-body text-muted">
-          {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle.
+          {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.
         </p>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5">

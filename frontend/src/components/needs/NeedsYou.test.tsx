@@ -647,14 +647,14 @@ test('the header counts the whole queue while a chip filters', async () => {
   const { unmount } = page()
   const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
   await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
-  expect(await screen.findByText('24 lines the agents could not settle.')).toBeInTheDocument()
+  expect(await screen.findByText('24 lines the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.')).toBeInTheDocument()
   expect(screen.getByText('9 waiting')).toBeInTheDocument()
 
   unmount()
   countsSpy.mockResolvedValue(needsCounts(1))
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
   page()
-  expect(await screen.findByText('1 line the agents could not settle.')).toBeInTheDocument()
+  expect(await screen.findByText('1 line the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.')).toBeInTheDocument()
 })
 
 test('a reload keeps the queue scroll region', async () => {
@@ -766,5 +766,152 @@ describe('the detail card', () => {
     await waitFor(() => expect(api.retranslateLine).toHaveBeenCalled())
     const bodyAfter = within(pane).getByRole('region', { name: 'Detail body' })
     expect(bodyBefore).toBe(bodyAfter)
+  })
+})
+
+describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
+  test('Ctrl+Enter approves the selected line and moves on', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    const approve = vi.spyOn(api, 'approveLine').mockResolvedValue({ ...line(1), status: 'approved' })
+    page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(approve).toHaveBeenCalledWith('s', 1)
+    await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
+  })
+
+  test('Ctrl+Enter inside the editor saves the typed text, then approves', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    const edit = vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Hello' }))
+    const approve = vi.spyOn(api, 'approveLine').mockResolvedValue({ ...line(1), status: 'approved' })
+    page()
+    const box = await screen.findByRole('textbox', { name: 'Translation' })
+    await userEvent.clear(box)
+    await userEvent.type(box, 'Hello')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(edit).toHaveBeenCalledWith('s', 1, 'Hello')
+    expect(approve).toHaveBeenCalledWith('s', 1)
+  })
+
+  test('Alt+R re-translates the selected line', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    const retranslate = vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+    page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.keyboard('{Alt>}r{/Alt}')
+    expect(retranslate).toHaveBeenCalledWith('s', 1)
+    await waitFor(() => expect(api.getLineDetail).toHaveBeenCalledTimes(2))
+  })
+
+  test('Ctrl+Enter pressed twice approves once', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    let resolveApprove!: (val: any) => void
+    const pending = new Promise((resolve) => {
+      resolveApprove = resolve
+    })
+    const approve = vi.spyOn(api, 'approveLine').mockImplementation(() => pending as any)
+    page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.keyboard('{Control>}{Enter}{Enter}{/Control}')
+    expect(approve).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveApprove({ ...line(1), status: 'approved' })
+    })
+  })
+
+  test('the keys do nothing when the button is disabled, while busy, or for an orphan', async () => {
+    const approve = vi.spyOn(api, 'approveLine')
+    const edit = vi.spyOn(api, 'editLine')
+    const retranslate = vi.spyOn(api, 'retranslateLine')
+
+    // 1. Unedited QC error line
+    vi.spyOn(api, 'getLines').mockResolvedValue({
+      total: 1,
+      items: [line(1, { translation: 'Hi', qc_status: 'error', qc_issues: [{ code: 'c', message: 'err' }] })],
+    })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, {
+        line: line(1, { translation: 'Hi', qc_status: 'error', qc_issues: [{ code: 'c', message: 'err' }] }),
+      }),
+    )
+    const render1 = page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(approve).not.toHaveBeenCalled()
+    expect(edit).not.toHaveBeenCalled()
+    render1.unmount()
+
+    // 2. Line without translation
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(2, { translation: '' })] })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(2, { line: line(2, { translation: '' }) }))
+    const render2 = page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(approve).not.toHaveBeenCalled()
+    render2.unmount()
+
+    // 3. Orphan
+    const orphan = line(3, { status: 'orphaned', ordinal: -1, file_path: 'scenario/orphan.ks' })
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [orphan] })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(3, { line: orphan, reasons: [{ kind: 'orphaned', label: 'Orphaned', message: 'Disappeared' }] }),
+    )
+    const render3 = page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await userEvent.keyboard('{Alt>}r{/Alt}')
+    expect(approve).not.toHaveBeenCalled()
+    expect(retranslate).not.toHaveBeenCalled()
+    expect(edit).not.toHaveBeenCalled()
+    render3.unmount()
+
+    // 4. While re-translate is pending
+    let resolveRetranslate!: (val: any) => void
+    const retranslatePending = new Promise((resolve) => {
+      resolveRetranslate = resolve
+    })
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(4)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    retranslate.mockImplementation(() => retranslatePending as any)
+    page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.keyboard('{Alt>}r{/Alt}')
+    expect(retranslate).toHaveBeenCalledWith('s', 4)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(approve).not.toHaveBeenCalled()
+    await act(async () => {
+      resolveRetranslate(line(4))
+    })
+  })
+
+  test('the hint is in the bar and the header names the keys', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    const { unmount } = page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    const body = within(pane).getByRole('region', { name: 'Detail body' })
+
+    expect(
+      screen.getByText(/the agents could not settle\. Ctrl\+Enter approves and moves on, Alt\+R re-translates\./),
+    ).toBeInTheDocument()
+
+    const hintText = 'Ctrl+Enter approves, Alt+R re-translates'
+    expect(within(pane).getByText(hintText)).toBeInTheDocument()
+    expect(within(body).queryByText(hintText)).not.toBeInTheDocument()
+
+    unmount()
+
+    const orphan = line(3, { status: 'orphaned', ordinal: -1 })
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [orphan] })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(3, { line: orphan, reasons: [{ kind: 'orphaned', label: 'Orphaned', message: 'Disappeared' }] }),
+    )
+    page()
+    await screen.findByRole('region', { name: 'Line detail' })
+    expect(screen.queryByText(hintText)).not.toBeInTheDocument()
   })
 })
