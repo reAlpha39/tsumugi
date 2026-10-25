@@ -54,6 +54,8 @@ The `detail` endpoint stops returning `responses`: history replaces it, and `Nee
 
 ### 2.2 The diff
 
+The look of the diff (struck and underlined words) is replaced by a row diff in 2026-10-25-ui-redesign-design.md section 2.6; the tokenizer and the compare-with-the-older-text idea stay.
+
 The diff is computed in the browser, between an entry's `text` and the `text` of the nearest older entry that has one.
 
 - Tokens: runs of whitespace, `[[Tn]]` placeholders (kept whole), and runs of other characters. A word-level longest-common-subsequence over those tokens is enough; lines are short. No new dependency (`package.json` has none for this).
