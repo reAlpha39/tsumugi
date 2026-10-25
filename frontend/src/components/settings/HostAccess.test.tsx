@@ -72,3 +72,54 @@ test('a port outside 1 to 65535 is not sent', async () => {
   expect(put).not.toHaveBeenCalled()
   expect(screen.getByRole('alert')).toHaveTextContent(/port/i)
 })
+
+test('the field grid has the responsive classes and container wrapper', () => {
+  const { container } = render(<HostAccess host={host} />)
+  const wrapper = container.querySelector('.\\@container')
+  expect(wrapper).not.toBeNull()
+  const grid = wrapper?.querySelector('.grid')
+  expect(grid?.className).toContain('grid-cols-1')
+  expect(grid?.className).toContain('@min-[560px]:grid-cols-2')
+})
+
+test('onDirtyChange follows the six fields against what was last saved', async () => {
+  const onDirtyChange = vi.fn()
+  vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...host, port: 9000 })
+  render(<HostAccess host={host} onDirtyChange={onDirtyChange} />)
+
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.clear(screen.getByLabelText('Port'))
+  await userEvent.type(screen.getByLabelText('Port'), '9000')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
+  expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.type(screen.getByLabelText('Bind host'), '1')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.keyboard('{Backspace}')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.type(screen.getByLabelText('Workspace root'), '/sub')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.keyboard('{Backspace}{Backspace}{Backspace}{Backspace}')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.type(screen.getByLabelText('Locale Emulator'), 'LE')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.clear(screen.getByLabelText('Locale Emulator'))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.type(screen.getByLabelText('agy path'), 'agy')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.clear(screen.getByLabelText('agy path'))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.type(screen.getByLabelText('Extra tools folder'), 'tools')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.clear(screen.getByLabelText('Extra tools folder'))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+

@@ -128,3 +128,56 @@ test('a failed load says so', async () => {
   render(<GlossaryEditor slug="s" />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the glossary.')
 })
+
+test('onDirtyChange tracks changes against saved and empty rows', async () => {
+  const onDirtyChange = vi.fn()
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([sakura])
+  vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ ...sakura, target_term: 'sakura tree' })
+  render(<GlossaryEditor slug="s" onDirtyChange={onDirtyChange} />)
+
+  await screen.findByLabelText('Term 1 English')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.type(screen.getByLabelText('Term 1 English'), ' tree')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  await userEvent.clear(screen.getByLabelText('Term 1 English'))
+  await userEvent.type(screen.getByLabelText('Term 1 English'), 'cherry tree')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.clear(screen.getByLabelText('Term 1 English'))
+  await userEvent.type(screen.getByLabelText('Term 1 English'), 'sakura tree')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  await rowOf(1).findByRole('status')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Add term' }))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await userEvent.type(screen.getByLabelText('Term 2 Japanese'), '花')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+})
+
+test('onCountChange gets loaded count, then +1 after created term and -1 after delete', async () => {
+  const onCountChange = vi.fn()
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([school, sakura])
+  vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
+  vi.spyOn(api, 'deleteGlossaryEntry').mockResolvedValue(undefined)
+  render(<GlossaryEditor slug="s" onCountChange={onCountChange} />)
+
+  await screen.findByLabelText('Term 1 English')
+  expect(onCountChange).toHaveBeenLastCalledWith(2)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Add term' }))
+  await userEvent.type(screen.getByLabelText('Term 3 Japanese'), '部室')
+  await userEvent.type(screen.getByLabelText('Term 3 English'), 'club room')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 3' }))
+  await rowOf(3).findByRole('status')
+  expect(onCountChange).toHaveBeenLastCalledWith(3)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Delete term 1' }))
+  await waitFor(() => expect(screen.queryByDisplayValue('学園')).not.toBeInTheDocument())
+  expect(onCountChange).toHaveBeenLastCalledWith(2)
+})
+

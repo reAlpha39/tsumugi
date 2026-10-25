@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
-import { Outlet, useParams } from 'react-router'
+import { Outlet, useBlocker, useParams } from 'react-router'
 import { SettingsNav } from '../components/settings/SettingsNav'
+import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
 import type { CountKey } from '../components/settings/sections'
 import type { SettingsContext } from '../components/settings/settingsContext'
 import { useShellRefresh } from '../context'
@@ -9,6 +10,23 @@ import { getCharacters, getGlossary } from '../services/api'
 function SettingsLayout({ slug }: { slug: string }): JSX.Element {
   const shellRefresh = useShellRefresh()
   const [counts, setCounts] = useState<Partial<Record<CountKey, number>>>({})
+  const [dirty, setDirtyState] = useState(false)
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname,
+  )
+
+  useEffect(() => {
+    if (!dirty) return
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+    }
+  }, [dirty])
 
   useEffect(() => {
     let current = true
@@ -33,7 +51,9 @@ function SettingsLayout({ slug }: { slug: string }): JSX.Element {
     setCounts((prev) => (prev[key] === count ? prev : { ...prev, [key]: count }))
   }, [])
 
-  const setDirty = useCallback((_dirty: boolean) => {}, [])
+  const setDirty = useCallback((d: boolean) => {
+    setDirtyState(d)
+  }, [])
 
   const context = useMemo<SettingsContext>(
     () => ({
@@ -51,6 +71,9 @@ function SettingsLayout({ slug }: { slug: string }): JSX.Element {
         <SettingsNav slug={slug} counts={counts} />
         <Outlet context={context} />
       </div>
+      {blocker.state === 'blocked' && (
+        <UnsavedPrompt onStay={blocker.reset} onDiscard={blocker.proceed} />
+      )}
     </div>
   )
 }

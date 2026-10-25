@@ -6,6 +6,8 @@ import { fieldLabel, input } from '../../components/settings/fieldStyles'
 import { PartCard } from '../../components/settings/PartCard'
 import { SaveRow, useProjectSave } from '../../components/settings/projectSave'
 import { SectionPage } from '../../components/settings/SectionPage'
+import { useSettings } from '../../components/settings/settingsContext'
+import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
 import { IsHostContext, useShellRefresh } from '../../context'
 import { updateGame } from '../../services/api'
@@ -36,7 +38,13 @@ function Path({
 }
 
 /** Where the game and its scripts are. Host only: these are paths the server reads and runs. */
-function GameSection({ project }: { project: ProjectOut }) {
+function GameSection({
+  project,
+  onDirtyChange,
+}: {
+  project: ProjectOut
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const isHost = useContext(IsHostContext)
   const state = useProjectSave()
   const [gamePath, setGamePath] = useState(project.game_path)
@@ -45,10 +53,14 @@ function GameSection({ project }: { project: ProjectOut }) {
   const [current, setCurrent] = useState(project) // as last saved
   const [moved, setMoved] = useState(false)
 
+  const { dirty, markSaved } = useBaseline({ gamePath, extracted, exe })
+  useReportDirty(dirty, onDirtyChange)
+
   const onSave = async () => {
     const body = { game_path: gamePath.trim(), extracted_dir: extracted.trim() || null, game_exe: exe.trim() || null }
     const saved = await state.save(() => updateGame(project.id, body))
     if (!saved) return
+    markSaved({ gamePath, extracted, exe })
     setMoved(saved.game_path !== current.game_path || saved.extracted_dir !== current.extracted_dir)
     setCurrent(saved)
   }
@@ -114,6 +126,9 @@ export function GamePage(): JSX.Element {
   const { hash } = useLocation()
   const { data, failed, refreshProject } = useSettingsData(slug)
   const refreshShell = useShellRefresh()
+  const { setDirty: reportToSettings } = useSettings()
+  const [dirty, setDirty] = useState(false)
+  useReportDirty(dirty, reportToSettings)
 
   const onImported = () => {
     refreshShell()
@@ -135,7 +150,11 @@ export function GamePage(): JSX.Element {
     >
       {data && (
         <>
-          <GameSection key={data.project.extracted_dir ?? ''} project={data.project} />
+          <GameSection
+            key={data.project.extracted_dir ?? ''}
+            project={data.project}
+            onDirtyChange={setDirty}
+          />
           <ReimportSection slug={slug} onImported={onImported} />
           <GetScriptsSection slug={slug} onImported={onImported} />
         </>
@@ -143,3 +162,4 @@ export function GamePage(): JSX.Element {
     </SectionPage>
   )
 }
+

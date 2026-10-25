@@ -4,6 +4,8 @@ import { control, fieldLabel, textarea } from '../../components/settings/fieldSt
 import { PartCard } from '../../components/settings/PartCard'
 import { SaveRow, useProjectSave } from '../../components/settings/projectSave'
 import { SectionPage } from '../../components/settings/SectionPage'
+import { useSettings } from '../../components/settings/settingsContext'
+import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
 import { updateProject } from '../../services/api'
 import type { ProjectOut } from '../../types'
@@ -28,19 +30,31 @@ function regionChanges(before: Record<string, unknown>, after: Record<string, un
   return words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
 }
 
-function TextBoxSection({ project }: { project: ProjectOut }) {
+function TextBoxSection({
+  project,
+  onDirtyChange,
+}: {
+  project: ProjectOut
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const state = useProjectSave()
   const [chars, setChars] = useState(String(project.chars_per_line))
   const [lines, setLines] = useState(String(project.lines_per_box))
 
-  const onSave = () => {
+  const { dirty, markSaved } = useBaseline({ chars, lines })
+  useReportDirty(dirty, onDirtyChange)
+
+  const onSave = async () => {
     const chars_per_line = Number(chars)
     const lines_per_box = Number(lines)
     if (![chars_per_line, lines_per_box].every((n) => Number.isInteger(n) && n >= 1)) {
       state.fail('Both sizes must be whole numbers of at least 1.')
       return
     }
-    void state.save(() => updateProject(project.id, { chars_per_line, lines_per_box }))
+    const saved = await state.save(() => updateProject(project.id, { chars_per_line, lines_per_box }))
+    if (saved) {
+      markSaved({ chars, lines })
+    }
   }
 
   return (
@@ -60,11 +74,20 @@ function TextBoxSection({ project }: { project: ProjectOut }) {
   )
 }
 
-function ParserSection({ project }: { project: ProjectOut }) {
+function ParserSection({
+  project,
+  onDirtyChange,
+}: {
+  project: ProjectOut
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const state = useProjectSave()
   const [text, setText] = useState(JSON.stringify(project.parser_config, null, 2))
   const [current, setCurrent] = useState(project.parser_config) // as last saved
   const [reimport, setReimport] = useState<string | null>(null)
+
+  const { dirty, markSaved } = useBaseline(text)
+  useReportDirty(dirty, onDirtyChange)
 
   const onSave = async () => {
     let parsed: unknown
@@ -80,7 +103,9 @@ function ParserSection({ project }: { project: ProjectOut }) {
     }
     const saved = await state.save(() => updateProject(project.id, { parser_config: parsed as Record<string, unknown> }))
     if (!saved) return
-    setText(JSON.stringify(saved.parser_config, null, 2))
+    const normalized = JSON.stringify(saved.parser_config, null, 2)
+    setText(normalized)
+    markSaved(normalized)
     const changed = regionChanges(current, saved.parser_config)
     setReimport(changed && `Import again below to apply the new ${changed}.`)
     setCurrent(saved.parser_config)
@@ -108,6 +133,10 @@ function ParserSection({ project }: { project: ProjectOut }) {
 export function TextBoxPage(): JSX.Element {
   const { slug = '' } = useParams<{ slug: string }>()
   const { data, failed } = useSettingsData(slug)
+  const { setDirty } = useSettings()
+  const [boxDirty, setBoxDirty] = useState(false)
+  const [parserDirty, setParserDirty] = useState(false)
+  useReportDirty(boxDirty || parserDirty, setDirty)
 
   return (
     <SectionPage
@@ -117,8 +146,8 @@ export function TextBoxPage(): JSX.Element {
     >
       {data && (
         <>
-          <TextBoxSection project={data.project} />
-          <ParserSection project={data.project} />
+          <TextBoxSection project={data.project} onDirtyChange={setBoxDirty} />
+          <ParserSection project={data.project} onDirtyChange={setParserDirty} />
         </>
       )}
     </SectionPage>

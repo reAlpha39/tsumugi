@@ -3,8 +3,9 @@ import { putHostSettings, regenerateToken } from '../../services/api'
 import type { HostSettings } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
+import { fieldLabel, input } from './fieldStyles'
+import { useBaseline, useReportDirty } from './useDirty'
 
-const input = 'h-8 rounded-control border border-rule bg-surface px-2 text-body'
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
 
 /** The login link for this server as it runs now: the address this page came from, not the saved settings. */
@@ -16,7 +17,7 @@ function tokenLink(token: string, savedPort: number): string {
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-meta text-muted">{label}</span>
+      <span className={fieldLabel}>{label}</span>
       {children}
     </label>
   )
@@ -24,7 +25,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 /** Bind address, port, workspace, Locale Emulator and agy paths and the extra tools folder, plus the access token.
  * Shown to the host only. */
-export function HostAccess({ host }: { host: HostSettings }) {
+export function HostAccess({
+  host,
+  onDirtyChange,
+}: {
+  host: HostSettings
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const [bindHost, setBindHost] = useState(host.bind_host)
   const [port, setPort] = useState(String(host.port))
   const [workspace, setWorkspace] = useState(host.workspace_root)
@@ -36,6 +43,9 @@ export function HostAccess({ host }: { host: HostSettings }) {
   const [token, setToken] = useState<string | null>(null)
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  const { dirty, markSaved } = useBaseline([bindHost, port, workspace, emulator, agy, toolsDir])
+  useReportDirty(dirty, onDirtyChange)
 
   const save = async () => {
     setSaved(false)
@@ -61,6 +71,14 @@ export function HostAccess({ host }: { host: HostSettings }) {
       setEmulator(result.locale_emulator_path ?? '')
       setAgy(result.agy_path ?? '')
       setToolsDir(result.user_tools_dir ?? '')
+      markSaved([
+        result.bind_host,
+        String(result.port),
+        result.workspace_root,
+        result.locale_emulator_path ?? '',
+        result.agy_path ?? '',
+        result.user_tools_dir ?? '',
+      ])
       setSaved(true)
     } catch (err) {
       setSaveError(detailMessage(err, 'Could not save the host settings.'))
@@ -83,39 +101,47 @@ export function HostAccess({ host }: { host: HostSettings }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid max-w-xl grid-cols-2 gap-3">
-        <Field label="Bind host">
-          <input className={input} value={bindHost} onChange={(e) => setBindHost(e.target.value)} />
-        </Field>
-        <Field label="Port">
-          <input className={input} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
-        </Field>
-        <div className="col-span-2">
-          <Field label="Workspace root">
-            <input className={`${input} w-full`} value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
+      <div className="@container">
+        <div className="grid max-w-xl grid-cols-1 @min-[560px]:grid-cols-2 gap-3">
+          <Field label="Bind host">
+            <input className={input} value={bindHost} onChange={(e) => setBindHost(e.target.value)} />
           </Field>
-        </div>
-        <div className="col-span-2">
-          <Field label="Locale Emulator">
-            <input className={`${input} w-full`} value={emulator} onChange={(e) => setEmulator(e.target.value)} />
+          <Field label="Port">
+            <input className={input} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
           </Field>
-        </div>
-        <div className="col-span-2">
-          <Field label="agy path">
-            <input className={`${input} w-full`} value={agy} onChange={(e) => setAgy(e.target.value)} />
-          </Field>
-        </div>
-        <div className="col-span-2">
-          <Field label="Extra tools folder">
-            <input className={`${input} w-full`} value={toolsDir} onChange={(e) => setToolsDir(e.target.value)} />
-          </Field>
+          <div className="@min-[560px]:col-span-2">
+            <Field label="Workspace root">
+              <input className={input} value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
+            </Field>
+          </div>
+          <div className="@min-[560px]:col-span-2">
+            <Field label="Locale Emulator">
+              <input className={input} value={emulator} onChange={(e) => setEmulator(e.target.value)} />
+            </Field>
+          </div>
+          <div className="@min-[560px]:col-span-2">
+            <Field label="agy path">
+              <input className={input} value={agy} onChange={(e) => setAgy(e.target.value)} />
+            </Field>
+          </div>
+          <div className="@min-[560px]:col-span-2">
+            <Field label="Extra tools folder">
+              <input className={input} value={toolsDir} onChange={(e) => setToolsDir(e.target.value)} />
+            </Field>
+          </div>
         </div>
       </div>
       <div className="flex items-center gap-3">
         <button type="button" className={primaryButton} disabled={busy} onClick={() => void save()}>
           Save host settings
         </button>
-        <span className="text-muted">{saved ? 'Saved. Takes effect after restart.' : 'Takes effect after restart.'}</span>
+        {saved ? (
+          <span role="status" className="text-muted">
+            Saved. Takes effect after restart.
+          </span>
+        ) : (
+          <span className="text-muted">Takes effect after restart.</span>
+        )}
       </div>
       {saveError && (
         <p role="alert" className="text-crimson">

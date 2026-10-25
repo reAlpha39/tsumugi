@@ -3,8 +3,8 @@ import { createGlossaryEntry, deleteGlossaryEntry, getGlossary, updateGlossaryEn
 import type { GlossaryBody, GlossaryCategory, GlossaryOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
-
-const input = 'h-8 w-full rounded-control border border-rule bg-surface px-2 text-body'
+import { control, input } from './fieldStyles'
+import { useReportDirty } from './useDirty'
 
 const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other']
 
@@ -25,25 +25,66 @@ const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Ro
 
 const toBody = ({ source_term, target_term, category, notes }: Row): GlossaryBody => ({ source_term, target_term, category, notes })
 
+function isRowDirty(row: Row): boolean {
+  if (row.saved) {
+    const saved = fieldsOf(row.saved)
+    return (
+      row.source_term !== saved.source_term ||
+      row.target_term !== saved.target_term ||
+      row.category !== saved.category ||
+      row.notes !== saved.notes
+    )
+  }
+  return (
+    row.source_term !== EMPTY.source_term ||
+    row.target_term !== EMPTY.target_term ||
+    row.category !== EMPTY.category ||
+    row.notes !== EMPTY.notes
+  )
+}
+
 /**
  * The glossary of the project, one row per term. A row saves on its own and changes only itself, so what is typed
  * in the other rows stays; after a save it shows what the server kept.
  */
-export function GlossaryEditor({ slug }: { slug: string }) {
+export function GlossaryEditor({
+  slug,
+  onDirtyChange,
+  onCountChange,
+}: {
+  slug: string
+  onDirtyChange?: (dirty: boolean) => void
+  onCountChange?: (count: number) => void
+}) {
   const nextKey = useRef(0)
   const [rows, setRows] = useState<Row[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     let current = true
     getGlossary(slug).then(
-      (entries) => current && setRows(entries.map((e) => rowOf(nextKey.current++, fieldsOf(e), e))),
+      (entries) => {
+        if (!current) return
+        setRows(entries.map((e) => rowOf(nextKey.current++, fieldsOf(e), e)))
+        setLoaded(true)
+      },
       (err) => current && setLoadError(detailMessage(err, 'Could not load the glossary.')),
     )
     return () => {
       current = false
     }
   }, [slug])
+
+  const savedCount = rows.filter((r) => r.saved !== null).length
+  useEffect(() => {
+    if (loaded) {
+      onCountChange?.(savedCount)
+    }
+  }, [loaded, savedCount, onCountChange])
+
+  const dirty = rows.some(isRowDirty)
+  useReportDirty(dirty, onDirtyChange)
 
   const patchRow = (key: number, patch: Partial<Row>) => setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)))
   const edit = (key: number, patch: Partial<GlossaryBody>) => patchRow(key, { ...patch, justSaved: false })
@@ -106,7 +147,7 @@ export function GlossaryEditor({ slug }: { slug: string }) {
                 <td className="w-32 py-2 pr-2">
                   <select
                     aria-label={`Term ${n} category`}
-                    className={input}
+                    className={`${control} w-full`}
                     value={row.category}
                     onChange={(e) => edit(row.key, { category: e.target.value as GlossaryCategory })}
                   >

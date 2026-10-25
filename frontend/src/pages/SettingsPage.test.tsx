@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { IsHostContext } from '../context'
@@ -34,7 +34,13 @@ afterEach(() => {
 
 function renderSettings(
   path = 'game',
-  { isHost = false, dump, vndbId = null }: { isHost?: boolean; dump?: typeof idle; vndbId?: string | null } = {},
+  {
+    isHost = false,
+    dump,
+    vndbId = null,
+    entries,
+    initialIndex,
+  }: { isHost?: boolean; dump?: typeof idle; vndbId?: string | null; entries?: string[]; initialIndex?: number } = {},
 ) {
   if (dump) vi.spyOn(api, 'getDump').mockResolvedValue(dump)
   if (vndbId !== null) {
@@ -46,9 +52,12 @@ function renderSettings(
     <IsHostContext.Provider value={isHost}>
       <Routes>
         <Route path="/p/:slug">{settingsRoute}</Route>
+        <Route path="/p/:slug/run" element={<div>Run page</div>} />
+        <Route path="/p/:slug/needs-you" element={<div>Needs you page</div>} />
       </Routes>
     </IsHostContext.Provider>,
-    entry,
+    entries ?? entry,
+    initialIndex,
   )
 }
 
@@ -366,3 +375,250 @@ test('the style guide is saved', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save style guide' }))
   expect(upd).toHaveBeenCalledWith('s', { style_guide: 'Be terse. Keep honorifics.' })
 })
+
+describe('unsaved edits', () => {
+  const getField = (label: string) =>
+    screen.queryByRole('textbox', { name: label }) ??
+    screen.queryByRole('spinbutton', { name: label }) ??
+    screen.queryByLabelText(label)
+
+  const CASES = [
+    {
+      id: 'game',
+      fieldLabel: 'Extracted scripts folder',
+      originalValue: '',
+      typeText: 'D:/x',
+      saveButton: 'Save game',
+      leaveLink: 'Style guide',
+      targetHeading: 'Style guide',
+      returnLink: 'Game and scripts',
+      returnHeading: 'Game and scripts',
+      setupSave: () => vi.spyOn(api, 'updateGame').mockResolvedValue({ ...project(), extracted_dir: 'D:/x' }),
+    },
+    {
+      id: 'text-box',
+      fieldLabel: 'Characters per line',
+      originalValue: '60',
+      clearFirst: true,
+      typeText: '48',
+      saveButton: 'Save text box',
+      leaveLink: 'Style guide',
+      targetHeading: 'Style guide',
+      returnLink: 'Text box and parser',
+      returnHeading: 'Text box and parser',
+      setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), chars_per_line: 48 }),
+    },
+    {
+      id: 'text-box',
+      fieldLabel: 'Parser settings',
+      originalValue: JSON.stringify({ boundary_tags: ['p'] }, null, 2),
+      typeText: ' ',
+      saveButton: 'Save parser',
+      leaveLink: 'Style guide',
+      targetHeading: 'Style guide',
+      returnLink: 'Text box and parser',
+      returnHeading: 'Text box and parser',
+      setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] } }),
+    },
+    {
+      id: 'style-guide',
+      fieldLabel: 'Style guide',
+      originalValue: 'Be terse.',
+      typeText: 'x',
+      saveButton: 'Save style guide',
+      leaveLink: 'Game and scripts',
+      targetHeading: 'Game and scripts',
+      returnLink: 'Style guide',
+      returnHeading: 'Style guide',
+      setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), style_guide: 'Be terse.x' }),
+    },
+    {
+      id: 'glossary',
+      fieldLabel: 'Term 1 English',
+      originalValue: 'the academy',
+      stub: () => vi.spyOn(api, 'getGlossary').mockResolvedValue([{ id: 1, source_term: '学園', target_term: 'the academy', category: 'location', notes: '' }]),
+      typeText: 'x',
+      saveButton: 'Save term 1',
+      leaveLink: 'Style guide',
+      targetHeading: 'Style guide',
+      returnLink: 'Glossary 1',
+      returnHeading: 'Glossary',
+      setupSave: () => vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ id: 1, source_term: '学園', target_term: 'the academyx', category: 'location', notes: '' }),
+    },
+    {
+      id: 'access',
+      fieldLabel: 'Port',
+      originalValue: '8765',
+      clearFirst: true,
+      typeText: '9000',
+      saveButton: 'Save host settings',
+      leaveLink: 'Style guide',
+      targetHeading: 'Style guide',
+      returnLink: 'Host and access',
+      returnHeading: 'Host and access',
+      setupSave: () => vi.spyOn(api, 'putHostSettings').mockResolvedValue({ ...settings.host, port: 9000 }),
+    },
+  ]
+
+  test.each(CASES)('$id asks before leaving when dirty', async (c) => {
+    c.stub?.()
+    const { unmount } = renderSettings(c.id, { isHost: true })
+
+    // clean, clicking the link goes straight there (no dialog)
+    await userEvent.click(await screen.findByRole('link', { name: new RegExp(`^${c.leaveLink}`) }))
+    expect(await screen.findByRole('heading', { level: 2, name: c.targetHeading })).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    unmount()
+
+    c.stub?.()
+    const rendered = renderSettings(c.id, { isHost: true })
+    await screen.findByRole('heading', { level: 2, name: c.returnHeading })
+    await waitFor(() => expect(getField(c.fieldLabel)).not.toBeNull())
+    const input = getField(c.fieldLabel)!
+    if (c.clearFirst) await userEvent.clear(input)
+    await userEvent.type(input, c.typeText)
+
+    // dirty, clicking it shows the dialog and the route is unchanged
+    await userEvent.click(screen.getByRole('link', { name: new RegExp(`^${c.leaveLink}`) }))
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+    expect(rendered.router.state.location.pathname).toBe(`/p/s/settings/${c.id}`)
+
+    // Stay closes it and the typed text is still there
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(getField(c.fieldLabel)).toHaveDisplayValue(c.clearFirst ? c.typeText : `${c.originalValue}${c.typeText}`)
+
+    // Discard goes to the section and, coming back, the saved value is shown, not the draft
+    await userEvent.click(screen.getByRole('link', { name: new RegExp(`^${c.leaveLink}`) }))
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(await screen.findByRole('heading', { level: 2, name: c.targetHeading })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: new RegExp(`^${c.returnLink}`) }))
+    expect(await screen.findByRole('heading', { level: 2, name: c.returnHeading })).toBeInTheDocument()
+    await waitFor(() => expect(getField(c.fieldLabel)).not.toBeNull())
+    expect(getField(c.fieldLabel)).toHaveDisplayValue(c.originalValue)
+
+    // after a successful save (markSaved) the same click goes straight there
+    const freshInput = getField(c.fieldLabel)!
+    if (c.clearFirst) await userEvent.clear(freshInput)
+    await userEvent.type(freshInput, c.typeText)
+    c.setupSave()
+    await userEvent.click(screen.getByRole('button', { name: c.saveButton }))
+    expect(await screen.findByRole('status')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: new RegExp(`^${c.leaveLink}`) }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: c.targetHeading })).toBeInTheDocument()
+  })
+
+  test('two edited parts of one page both count', async () => {
+    renderSettings('text-box', { isHost: true })
+    const chars = await screen.findByLabelText('Characters per line')
+    const parser = screen.getByLabelText('Parser settings')
+
+    vi.spyOn(api, 'updateProject')
+      .mockResolvedValueOnce({ ...project(), chars_per_line: 48 })
+      .mockResolvedValueOnce({ ...project(), parser_config: { boundary_tags: ['p'] } })
+
+    await userEvent.clear(chars)
+    await userEvent.type(chars, '48')
+    await userEvent.type(parser, ' ')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved')
+
+    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+    await waitFor(() => {
+      const statuses = screen.getAllByRole('status')
+      expect(statuses.length).toBeGreaterThanOrEqual(1)
+      expect(statuses.some((s) => s.textContent === 'Saved')).toBe(true)
+    })
+
+    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Style guide' })).toBeInTheDocument()
+  })
+
+  test('a save the server refuses keeps the prompt', async () => {
+    renderSettings('text-box', { isHost: true })
+    const chars = await screen.findByLabelText('Characters per line')
+    vi.spyOn(api, 'updateProject').mockRejectedValueOnce(new api.ApiError(422, { detail: 'bad chars' }))
+
+    await userEvent.clear(chars)
+    await userEvent.type(chars, '48')
+    await userEvent.click(screen.getByRole('button', { name: 'Save text box' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('bad chars')
+
+    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+  })
+
+  test('back asks too', async () => {
+    const { router } = renderSettings('text-box', {
+      isHost: true,
+      entries: ['/p/s/needs-you', '/p/s/settings/text-box'],
+      initialIndex: 1,
+    })
+    const chars = await screen.findByLabelText('Characters per line')
+    await userEvent.clear(chars)
+    await userEvent.type(chars, '48')
+
+    await act(async () => {
+      await router.navigate(-1)
+    })
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+  })
+
+  test('a main-nav link asks too', async () => {
+    const { router } = renderSettings('text-box', { isHost: true })
+    const chars = await screen.findByLabelText('Characters per line')
+    await userEvent.clear(chars)
+    await userEvent.type(chars, '48')
+
+    await act(async () => {
+      await router.navigate('/p/s/run')
+    })
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+  })
+
+  test('a hash change inside the section is not held', async () => {
+    const { router } = renderSettings('game', { isHost: true })
+    const folder = await screen.findByLabelText('Extracted scripts folder')
+    await userEvent.type(folder, 'D:/x')
+
+    await act(async () => {
+      await router.navigate('/p/s/settings/game#reimport')
+    })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(router.state.location.hash).toBe('#reimport')
+  })
+
+  test('closing the tab warns only while dirty', async () => {
+    renderSettings('text-box', { isHost: true })
+    const chars = await screen.findByLabelText('Characters per line')
+
+    const cleanEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(cleanEvent)
+    expect(cleanEvent.defaultPrevented).toBe(false)
+
+    await userEvent.clear(chars)
+    await userEvent.type(chars, '48')
+
+    const dirtyEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(dirtyEvent)
+    expect(dirtyEvent.defaultPrevented).toBe(true)
+  })
+
+  test('leaving a clean page does not warn', async () => {
+    renderSettings('text-box', { isHost: true })
+    await screen.findByLabelText('Characters per line')
+
+    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Style guide' })).toBeInTheDocument()
+  })
+})
+

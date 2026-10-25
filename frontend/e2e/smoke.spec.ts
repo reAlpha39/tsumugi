@@ -13,6 +13,15 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
     page.waitForResponse((r) => r.url().endsWith('/api/projects/smoke') && r.request().method() === 'PATCH' && r.ok()),
     page.getByLabel(/draft runner/i).selectOption('fake'),
   ])
+  await page.getByRole('link', { name: 'Text box and parser' }).click()
+  await page.getByLabel('Characters per line').fill('123')
+  await page.getByRole('link', { name: 'Style guide' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Stay' }).click()
+  await expect(page.getByLabel('Characters per line')).toHaveValue('123')
+  await page.getByRole('link', { name: 'Style guide' }).click()
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(page).toHaveURL(/settings\/style-guide$/)
   await page.getByRole('link', { name: 'Run', exact: true }).click()
   await page.getByRole('button', { name: 'Run pipeline' }).click()
   await expect(page.getByRole('heading', { name: 'Live log' })).toBeVisible()
