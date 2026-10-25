@@ -91,6 +91,7 @@ The owner starts the real server on Windows with `start.bat` from the desktop se
 - The textbox preview (`MessageWindow`) never re-wraps the game-wrapped rows. In the 340px inspector pane the 46-character box is wider than the pane, so the box scrolls sideways and the right end of a long row is cut off until scrolled.
 - The line inspector's History shows a `cleared` entry as struck-through text only, with no "Cleared" label. Approvals are not in the history (`approve` writes no row).
 - The M2b field check could not exercise an orphaned line or the Needs you History section: D.C.5 has no orphans and Needs you is empty. Tests cover both.
+- The U1d1 field check on D.C.5 verified the live endpoints (counts, filtering, parameter validation) and the clean empty state; active queue triage could not be exercised on real game data because D.C.5 has all lines accepted. Unit and e2e tests cover queue interactions.
 - The Files list is placed on the running file once per run and does not follow it afterwards.
 - The All lines grid scrolls sideways below a window of about 1372px.
 - A typed but unset runner API key does not count as unsaved.
