@@ -1,0 +1,96 @@
+import type { PillTone } from '../common/Pill'
+import { compact, formatElapsed } from '../run/figures'
+import { stageOf } from '../run/stages'
+import type { JobOut, JobStats, RunListItem } from '../../types'
+
+export type LogsView = 'decisions' | 'failures' | 'verbose'
+
+export const startedOf = (run: { started_at: string | null; created_at: string }): string =>
+  run.started_at ?? run.created_at
+
+const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const DATE_SHORT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+
+export function formatStarted(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  const isSameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+
+  if (isSameDay) {
+    return `Today ${TIME.format(d)}`
+  }
+
+  if (d.getFullYear() === now.getFullYear()) {
+    return `${DATE_SHORT.format(d)} ${TIME.format(d)}`
+  }
+
+  return `${DATE_SHORT.format(d)} ${d.getFullYear()} ${TIME.format(d)}`
+}
+
+export function runTitle(run: Pick<RunListItem, 'stage' | 'files'>): string {
+  const { label } = stageOf(run.stage)
+  if (run.files === 0) return label
+  return `${label}, ${run.files} ${run.files === 1 ? 'file' : 'files'}`
+}
+
+export function runSummary(run: RunListItem): string {
+  const parts: string[] = []
+  parts.push(run.lines === 1 ? '1 line' : `${run.lines.toLocaleString('en-US')} lines`)
+  if (run.accepted !== null) {
+    parts.push(`${run.accepted.toLocaleString('en-US')} accepted`)
+  }
+  if (run.finished_at !== null) {
+    const startMs = new Date(startedOf(run)).getTime()
+    const finishMs = new Date(run.finished_at).getTime()
+    parts.push(formatElapsed(finishMs - startMs))
+  }
+  return parts.join(', ')
+}
+
+export interface RunPill {
+  tone: PillTone
+  label: string
+}
+
+export function runPill(run: Pick<RunListItem, 'status' | 'finished_at' | 'failed_chunks'>): RunPill {
+  switch (run.status) {
+    case 'queued':
+    case 'running':
+      return { tone: 'indigo', label: 'Running' }
+    case 'paused':
+      return { tone: 'ochre', label: 'Paused' }
+    case 'done':
+      return { tone: 'moss', label: 'Finished' }
+    case 'done_with_errors':
+      if (run.failed_chunks === 0) {
+        return { tone: 'ochre', label: 'Had failures' }
+      }
+      return {
+        tone: 'ochre',
+        label: `${run.failed_chunks} ${run.failed_chunks === 1 ? 'chunk failed' : 'chunks failed'}`,
+      }
+    case 'cancelled':
+      if (run.finished_at === null) {
+        return { tone: 'neutral', label: 'Stopping' }
+      }
+      return { tone: 'neutral', label: 'Stopped' }
+    case 'failed':
+      return { tone: 'crimson', label: 'Failed' }
+  }
+}
+
+export const replyText = (ms: number | null): string =>
+  ms === null ? 'n/a' : `${+(ms / 1000).toFixed(1)} s`
+
+export const tokensText = (stats: Pick<JobStats, 'tokens_in' | 'tokens_out'>): string =>
+  stats.tokens_in === null || stats.tokens_out === null
+    ? 'n/a'
+    : `${compact(stats.tokens_in)} in, ${compact(stats.tokens_out)} out`
+
+export const linesOf = (job: JobOut): number =>
+  job.files.reduce((sum, f) => sum + f.total, 0)
+
+export const isTrimmed = (job: JobOut): boolean =>
+  job.summary.trimmed === true
