@@ -1,6 +1,8 @@
 import { Check, Circle, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { Card } from '../components/common/Card'
+import { ThemeSwitch } from '../components/layout/ThemeSwitch'
 import { NewProjectFlow } from '../components/projects/NewProjectFlow'
 import { listProjects } from '../services/api'
 import type { JobStatus, ProjectOut } from '../types'
@@ -68,10 +70,13 @@ export function ProjectsPage() {
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8 p-6">
-      <section aria-labelledby="projects">
-        <h1 id="projects" className="text-page font-semibold">
-          Projects
-        </h1>
+      <Card as="section" aria-labelledby="projects" className="p-6">
+        <div className="flex items-center justify-between">
+          <h1 id="projects" className="text-page font-semibold">
+            Projects
+          </h1>
+          <ThemeSwitch />
+        </div>
         {failed && <p className="mt-3 text-crimson">Could not load the projects.</p>}
         {projects?.length === 0 && <p className="mt-3 text-muted">No projects yet. Create the first one below.</p>}
         {projects && projects.length > 0 && (
@@ -104,8 +109,10 @@ export function ProjectsPage() {
             </tbody>
           </table>
         )}
-      </section>
-      <NewProjectFlow />
+      </Card>
+      <Card className="p-6">
+        <NewProjectFlow />
+      </Card>
     </div>
   )
 }

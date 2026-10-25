@@ -1,6 +1,7 @@
 import { Check, CheckCheck, CircleAlert, Diamond, Flag, Minus, type LucideIcon } from 'lucide-react'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { Card } from '../components/common/Card'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
 import { IsHostContext } from '../context'
@@ -81,7 +82,7 @@ function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) 
   // The counts can overlap (a line with an error can also need you), so the bar is scaled to whichever is larger.
   const scale = Math.max(readiness.total, items.reduce((sum, item) => sum + item.count, 0))
   return (
-    <section aria-labelledby="what-ships" className="border-b border-rule px-6 py-4">
+    <Card as="section" aria-labelledby="what-ships" className="px-5 py-4">
       <h3 id="what-ships" className="mb-2 text-pane font-semibold">
         What ships
       </h3>
@@ -97,7 +98,7 @@ function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) 
         {scale > 0 &&
           items.map(({ key, count, bar }) => <div key={key} className={bar} style={{ width: `${(count / scale) * 100}%` }} />)}
       </div>
-    </section>
+    </Card>
   )
 }
 
@@ -146,12 +147,10 @@ function PatchScreen({ slug }: { slug: string }) {
   if (!readiness) return null
   const hostProps = { disabled: !isHost || busy, title: isHost ? undefined : HOST_ONLY }
   return (
-    <div className="h-full bg-surface">
-      <header className="border-b border-rule px-6 py-4">
-        <h2 className="text-page font-semibold">Patch</h2>
-      </header>
+    <div className="flex min-h-full flex-col gap-3 bg-paper p-5">
+      <h2 className="text-page font-semibold">Patch</h2>
       <WhatShips readiness={readiness} slug={slug} />
-      <section aria-labelledby="build-install" className="px-6 py-4">
+      <Card as="section" aria-labelledby="build-install" className="px-5 py-4">
         <h3 id="build-install" className="mb-2 text-pane font-semibold">
           Build and install
         </h3>
@@ -207,7 +206,7 @@ function PatchScreen({ slug }: { slug: string }) {
             {outcome.message}
           </p>
         )}
-      </section>
+      </Card>
     </div>
   )
 }

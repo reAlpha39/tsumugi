@@ -32,3 +32,16 @@ test('a last run that finished with errors says so, with the warning shape', asy
   const state = await screen.findByText(/Finished with errors, 21 Oct 2026/)
   expect(state.querySelector('svg')).toHaveClass('text-ochre-ink')
 })
+
+test('projects section is on a card and theme switch is present', async () => {
+  vi.spyOn(api, 'listProjects').mockResolvedValue([project()])
+  render(
+    <MemoryRouter>
+      <ProjectsPage />
+    </MemoryRouter>,
+  )
+  const section = await screen.findByRole('region', { name: 'Projects' })
+  expect(section).toHaveClass('rounded-card')
+  expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument()
+})
+

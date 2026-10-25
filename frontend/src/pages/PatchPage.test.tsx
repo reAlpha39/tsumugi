@@ -110,3 +110,13 @@ test('a LAN client is told why the host actions are unavailable', async () => {
   expect(await screen.findByText(/only on the machine that runs the server/i)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Install' })).toHaveAttribute('title', 'host only')
 })
+
+test('sections are wrapped in cards and page heading is outside cards', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  renderPatch(false)
+  const buildSection = await screen.findByRole('region', { name: 'Build and install' })
+  expect(buildSection).toHaveClass('rounded-card')
+  const heading = screen.getByRole('heading', { name: 'Patch', level: 2 })
+  expect(heading.closest('.rounded-card')).toBeNull()
+})
+
