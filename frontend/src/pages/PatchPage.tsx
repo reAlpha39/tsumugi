@@ -20,7 +20,7 @@ function buildError(err: unknown, slug: string): ReactNode {
     return (
       <>
         {`Settings changed since import: import again first.${where} `}
-        <Link to={`/p/${slug}/settings#reimport`} className={link}>
+        <Link to={`/p/${slug}/settings/game#reimport`} className={link}>
           Import again
         </Link>
       </>
@@ -37,7 +37,7 @@ function launchError(err: unknown, slug: string): ReactNode {
   return (
     <>
       {'Set the game executable first. '}
-      <Link to={`/p/${slug}/settings#game`} className={link}>
+      <Link to={`/p/${slug}/settings/game`} className={link}>
         Game settings
       </Link>
     </>

@@ -15,7 +15,7 @@ export function CharacterCard({
     <div className="border-t border-rule pt-4">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-pane font-semibold">{displayName}</h3>
-        <Link to={`/p/${slug}/settings`} className="text-meta text-indigo hover:underline">
+        <Link to={`/p/${slug}/settings/characters`} className="text-meta text-indigo hover:underline">
           Edit in Settings
         </Link>
       </div>

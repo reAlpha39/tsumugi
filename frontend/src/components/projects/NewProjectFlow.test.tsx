@@ -55,7 +55,7 @@ test('a failed import says the project exists and links to its game settings', a
   await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
   expect(screen.getByText(/The project was created, but its scripts were not imported/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Open its settings' })).toHaveAttribute('href', '/p/s/settings#game')
+  expect(screen.getByRole('link', { name: 'Open its settings' })).toHaveAttribute('href', '/p/s/settings/game')
 })
 
 test('a 422 on create shows the detail and stays on the form', async () => {

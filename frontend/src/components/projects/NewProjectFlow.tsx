@@ -145,7 +145,7 @@ export function NewProjectFlow() {
             {slug && importFailed && (
               <p>
                 {'The project was created, but its scripts were not imported. '}
-                <Link to={`/p/${slug}/settings#game`} className="text-indigo underline">
+                <Link to={`/p/${slug}/settings/game`} className="text-indigo underline">
                   Open its settings
                 </Link>
                 {' to change the game folders, then import again there.'}

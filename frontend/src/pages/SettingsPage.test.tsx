@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { IsHostContext } from '../context'
@@ -17,6 +17,7 @@ const idle = { running: false, started_at: null, scripts_seen: 0 }
 const running = { running: true, started_at: '2026-10-22T14:05:00+00:00', scripts_seen: 3 }
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn()
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null })
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), parser_config: { boundary_tags: ['p'] }, style_guide: 'Be terse.' })
@@ -24,6 +25,11 @@ beforeEach(() => {
   vi.spyOn(api, 'getCharacters').mockResolvedValue([])
   vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
   vi.spyOn(api, 'getGlossary').mockResolvedValue([])
+})
+
+afterEach(() => {
+  // @ts-expect-error jsdom has no scrollIntoView
+  delete Element.prototype.scrollIntoView
 })
 
 function renderSettings(
@@ -112,6 +118,62 @@ test('/settings redirects to game and keeps the hash', async () => {
   await screen.findByRole('heading', { level: 2, name: 'Game and scripts' })
   expect(router.state.location.pathname).toBe('/p/s/settings/game')
   expect(router.state.location.hash).toBe('#reimport')
+})
+
+test('#reimport at /p/s/settings/game#reimport scrolls the reimport element into view once', async () => {
+  renderSettings('game#reimport')
+  await screen.findByRole('heading', { level: 3, name: 'Re-import' })
+  const reimport = document.getElementById('reimport')
+  expect(reimport).not.toBeNull()
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0]).toBe(reimport)
+})
+
+test('the old link form /p/s/settings#get-scripts lands on game and scrolls the get-scripts element', async () => {
+  const { router } = renderSettings('#get-scripts')
+  await screen.findByRole('heading', { level: 3, name: 'Get the scripts' })
+  expect(router.state.location.pathname).toBe('/p/s/settings/game')
+  const getScripts = document.getElementById('get-scripts')
+  expect(getScripts).not.toBeNull()
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0]).toBe(getScripts)
+})
+
+test('the old link form /p/s/settings#game lands on game and scrolls the game element', async () => {
+  const { router } = renderSettings('#game')
+  await screen.findByRole('heading', { level: 3, name: 'Game' })
+  expect(router.state.location.pathname).toBe('/p/s/settings/game')
+  const game = document.getElementById('game')
+  expect(game).not.toBeNull()
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0]).toBe(game)
+})
+
+test('#nothing does not call scrollIntoView and does not throw', async () => {
+  expect(() => renderSettings('game#nothing')).not.toThrow()
+  await screen.findByRole('heading', { level: 3, name: 'Game' })
+  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+})
+
+test('no hash does not call scrollIntoView', async () => {
+  renderSettings('game')
+  await screen.findByRole('heading', { level: 3, name: 'Game' })
+  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+})
+
+test('going from #reimport to #get-scripts inside the page scrolls again', async () => {
+  const { router } = renderSettings('game#reimport')
+  await screen.findByRole('heading', { level: 3, name: 'Re-import' })
+  const reimport = document.getElementById('reimport')
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0]).toBe(reimport)
+
+  await act(async () => {
+    await router.navigate('/p/s/settings/game#get-scripts')
+  })
+  const getScripts = document.getElementById('get-scripts')
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(2)
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts[1]).toBe(getScripts)
 })
 
 test('an unknown section goes to game too', async () => {

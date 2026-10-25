@@ -6,12 +6,14 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
   await page.getByRole('button', { name: /create project and import/i }).click()
   await expect(page).toHaveURL(/\/p\/smoke\/run$/)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page).toHaveURL(/\/p\/smoke\/settings\/game$/)
+  await page.getByRole('link', { name: 'Pipeline and runners' }).click()
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/api/projects/smoke') && r.request().method() === 'PATCH' && r.ok()),
     page.getByLabel(/draft runner/i).selectOption('fake'),
   ])
-  await page.getByRole('link', { name: 'Run' }).click()
+  await page.getByRole('link', { name: 'Run', exact: true }).click()
   await page.getByRole('button', { name: 'Run pipeline' }).click()
   await expect(page.getByRole('heading', { name: 'Live log' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'File list' })).toBeVisible()

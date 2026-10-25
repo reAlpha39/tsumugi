@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type JSX } from 'react'
-import { useParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 import { GetScriptsPanel } from '../../components/projects/GetScriptsPanel'
 import { ImportPanel } from '../../components/projects/ImportPanel'
 import { fieldLabel, input } from '../../components/settings/fieldStyles'
@@ -111,6 +111,7 @@ function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () 
 
 export function GamePage(): JSX.Element {
   const { slug = '' } = useParams<{ slug: string }>()
+  const { hash } = useLocation()
   const { data, failed, refreshProject } = useSettingsData(slug)
   const refreshShell = useShellRefresh()
 
@@ -119,11 +120,12 @@ export function GamePage(): JSX.Element {
     refreshProject()
   }
 
+  const ready = Boolean(data)
   useEffect(() => {
-    if (data && location.hash) {
-      document.getElementById(location.hash.slice(1))?.scrollIntoView()
+    if (ready && hash) {
+      document.getElementById(hash.slice(1))?.scrollIntoView()
     }
-  }, [data])
+  }, [ready, hash])
 
   return (
     <SectionPage

@@ -36,7 +36,7 @@ test('shows name_en as the heading, Name box when speaker_en is set, Gender, Sty
   expect(screen.getByText('Sweet and gentle younger sister style')).toBeInTheDocument()
 
   const link = screen.getByRole('link', { name: 'Edit in Settings' })
-  expect(link).toHaveAttribute('href', '/p/s/settings')
+  expect(link).toHaveAttribute('href', '/p/s/settings/characters')
 })
 
 test('falls back to name_jp when name_en is empty, and omits unset fields', () => {
@@ -62,5 +62,5 @@ test('falls back to name_jp when name_en is empty, and omits unset fields', () =
   expect(screen.queryByText('Name box')).not.toBeInTheDocument()
   expect(screen.queryByText('Gender')).not.toBeInTheDocument()
   expect(screen.queryByText('Style')).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Edit in Settings' })).toHaveAttribute('href', '/p/s/settings')
+  expect(screen.getByRole('link', { name: 'Edit in Settings' })).toHaveAttribute('href', '/p/s/settings/characters')
 })

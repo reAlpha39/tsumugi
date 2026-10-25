@@ -69,7 +69,7 @@ test('a stale build links to the re-import in Settings', async () => {
   vi.spyOn(api, 'buildPatch').mockRejectedValue(new api.ApiError(409, { detail: 'stale', file: 'scenario/first.ks' }))
   renderPatch(false)
   await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
-  expect(await screen.findByRole('link', { name: 'Import again' })).toHaveAttribute('href', '/p/s/settings#reimport')
+  expect(await screen.findByRole('link', { name: 'Import again' })).toHaveAttribute('href', '/p/s/settings/game#reimport')
 })
 
 test('a launch without a game exe links to the game settings', async () => {
@@ -78,7 +78,7 @@ test('a launch without a game exe links to the game settings', async () => {
   renderPatch(true)
   await userEvent.click(await screen.findByRole('button', { name: 'Launch' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Set the game executable first.')
-  expect(screen.getByRole('link', { name: 'Game settings' })).toHaveAttribute('href', '/p/s/settings#game')
+  expect(screen.getByRole('link', { name: 'Game settings' })).toHaveAttribute('href', '/p/s/settings/game')
 })
 
 test('the host installs, and an install conflict shows the backend text', async () => {
