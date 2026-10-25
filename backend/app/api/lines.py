@@ -194,7 +194,6 @@ def detail(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
         live = db.query(Line).filter(Line.file_id == line.file_id, Line.status != ORPHANED)
         before = live.filter(Line.ordinal < line.ordinal).order_by(Line.ordinal.desc()).limit(2).all()[::-1]
         after = live.filter(Line.ordinal > line.ordinal).order_by(Line.ordinal).limit(1).all()
-        responses = db.query(AiResponse).filter_by(line_id=line.id).order_by(AiResponse.id.desc())
 
         def context(other: Line) -> dict:
             source, translation = _views(other, config)
@@ -204,10 +203,6 @@ def detail(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
             "line": line_outs(db, project, [line])[0],
             "before": [context(other) for other in before],
             "after": [context(other) for other in after],
-            "responses": [
-                {"stage": r.stage, "author": r.author, "action": r.action, "note": r.note, "created_at": r.created_at}
-                for r in responses
-            ],
             "reasons": _reasons(line, _failures(db)),
         }
 

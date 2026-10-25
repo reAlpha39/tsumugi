@@ -12,6 +12,10 @@ const page = () =>
     </MemoryRouter>,
   )
 
+beforeEach(() => {
+  vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+})
+
 const withTranslation = async (_slug: string, id: number) => detail(id, { line: line(id, { translation: 'Hi' }) })
 
 test('approve as is removes the line and selects the next', async () => {
@@ -147,25 +151,37 @@ test('an orphaned line can only be discarded, and its old translation stays visi
   expect(edit).toHaveBeenCalledWith('s', 1, '')
 })
 
-test("shows the agents' notes with stage, author and time", async () => {
+test('shows the history with stage, author and time', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
-  vi.spyOn(api, 'getLineDetail').mockResolvedValue(
-    detail(1, {
-      responses: [
-        {
-          stage: 'qc',
-          author: 'gpt-x',
-          action: 'flag',
-          note: 'Tone is too formal',
-          created_at: new Date(Date.now() - 3 * 60_000).toISOString(),
-        },
-      ],
-    }),
-  )
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'getLineHistory').mockResolvedValue({
+    entries: [
+      {
+        stage: 'draft',
+        author: 'gpt-x',
+        action: 'translated',
+        note: 'Tone is too formal',
+        text: 'Hi',
+        created_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+      },
+    ],
+  })
   page()
   const pane = await screen.findByRole('region', { name: 'Line detail' })
   expect(await within(pane).findByText('Tone is too formal')).toBeInTheDocument()
-  expect(within(pane).getByText('QC, gpt-x, 3 minutes ago')).toBeInTheDocument()
+  expect(within(pane).getByText('Draft, gpt-x, 3 minutes ago')).toBeInTheDocument()
+})
+
+test('re-translate fetches the history again', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+  const history = vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+  page()
+  await screen.findByRole('region', { name: 'Line detail' })
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
+  await waitFor(() => expect(history).toHaveBeenCalledTimes(2))
+  expect(history).toHaveBeenLastCalledWith('s', 1)
 })
 
 test('an action that fails says why', async () => {

@@ -82,5 +82,5 @@ export function line(id: number, overrides: Partial<LineOut> = {}): LineOut {
 }
 
 export function detail(id: number, overrides: Partial<LineDetail> = {}): LineDetail {
-  return { line: line(id), before: [], after: [], responses: [], reasons: [], ...overrides }
+  return { line: line(id), before: [], after: [], reasons: [], ...overrides }
 }

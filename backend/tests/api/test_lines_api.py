@@ -51,20 +51,19 @@ def test_preview_uses_wrap_and_box_size(client, project_slug, db_for):
     out = client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "The Holy Grail War begins tonight. There is no turning back."}).json()
     assert out["preview"] == {"lines": ["The Holy Grail War begins tonight. There is no turning back."], "fits": True, "chars_per_line": 60, "lines_per_box": 3}
 
-def test_detail_has_context_responses_and_reasons(client, project_slug, db_for):
+def test_detail_has_context_and_reasons(client, project_slug, db_for):
     items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
     target = items[2]
     with db_for(project_slug) as db:
         line = db.get(Line, target["id"])
         line.status, line.translation, line.qc_status = "drafted", "x", "error"
         line.qc_issues = [{"rule": "TAG_PRESERVATION", "message": 'Missing tag [voice storage="s01"]', "severity": "error"}]
-        db.add(AiResponse(line_id=line.id, stage="draft", author="api:m", action="translated", note="Kept 戦う as 'Fight'."))
         db.add(Job(stage="draft", status="done_with_errors", runner={}, scope={}, options={"pipeline": True},
                    log=[{"line_ids": [line.id], "error": "Runner error: HTTP 401: bad key"}]))
         db.commit()
     d = client.get(f"/api/projects/{project_slug}/lines/{target['id']}/detail").json()
     assert [b["id"] for b in d["before"]] == [items[0]["id"], items[1]["id"]] and [a["id"] for a in d["after"]] == [items[3]["id"]]
-    assert d["responses"][0]["note"] == "Kept 戦う as 'Fight'."
+    assert "responses" not in d
     assert d["reasons"] == [{"kind": "qc", "label": "Missing voice tag", "message": 'Missing tag [voice storage="s01"]'},
                             {"kind": "failed", "label": "Runner error", "message": "Runner error: HTTP 401: bad key"}]
 

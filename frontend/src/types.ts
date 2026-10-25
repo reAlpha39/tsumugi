@@ -115,19 +115,10 @@ export interface Reason {
   message: string
 }
 
-export interface AiResponseOut {
-  stage: string
-  author: string
-  action: string
-  note: string | null
-  created_at: string
-}
-
 export interface LineDetail {
   line: LineOut
   before: LineContext[]
   after: LineContext[]
-  responses: AiResponseOut[]
   reasons: Reason[]
 }
 

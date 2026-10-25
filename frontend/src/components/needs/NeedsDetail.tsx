@@ -1,11 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
-import type { AiResponseOut, LineContext, LineDetail, LineOut } from '../../types'
+import type { LineContext, LineDetail, LineOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
-import { relativeTime } from '../common/relativeTime'
+import { LineHistory } from '../lines/LineHistory'
 import { MessageWindow } from '../lines/MessageWindow'
-import { stageOf } from '../run/stages'
 
 function ContextLine({ line, current = false }: { line: LineContext; current?: boolean }) {
   return (
@@ -19,16 +18,6 @@ function ContextLine({ line, current = false }: { line: LineContext; current?: b
           <MaskedText text={line.translation} />
         </p>
       )}
-    </div>
-  )
-}
-
-function Note({ response }: { response: AiResponseOut }) {
-  const stage = stageOf(response.stage)
-  return (
-    <div className={`border-l-2 pl-3 ${stage.bar}`}>
-      <p>{response.note}</p>
-      <p className="text-meta text-muted">{`${stage.label}, ${response.author}, ${relativeTime(response.created_at)}`}</p>
     </div>
   )
 }
@@ -115,9 +104,8 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
 
   if (loadFailed && !data) return <p className="p-6 text-body text-crimson">Could not load the line.</p>
   if (!data) return null
-  const { line, before, after, responses, reasons } = data
+  const { line, before, after, reasons } = data
   const orphaned = line.status === 'orphaned'
-  const notes = responses.filter((response) => response.note)
   const where = [line.file_path, orphaned ? null : `line ${line.ordinal}`, line.line_type].filter(Boolean).join(', ')
 
   return (
@@ -148,13 +136,11 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
             </li>
           ))}
         </ul>
-        {notes.length > 0 && (
-          <div className="mt-3 flex flex-col gap-3">
-            {notes.map((response, i) => (
-              <Note key={i} response={response} />
-            ))}
-          </div>
-        )}
+      </div>
+
+      <div>
+        <Heading>History</Heading>
+        <LineHistory slug={slug} lineId={lineId} refresh={reads} />
       </div>
 
       {editing && (
