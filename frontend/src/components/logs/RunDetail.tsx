@@ -1,0 +1,308 @@
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { Link } from 'react-router'
+import { secondaryButton } from '../common/buttons'
+import { Card } from '../common/Card'
+import { copyText } from '../common/copyText'
+import { ScrollRegion } from '../common/ScrollRegion'
+import { EventRow } from '../run/EventRow'
+import { FailureCard } from './FailureCard'
+import { buildFailures } from './failures'
+import {
+  formatStarted,
+  isTrimmed,
+  linesOf,
+  replyText,
+  startedOf,
+  tokensText,
+  type LogsView,
+} from './format'
+import { logText } from './logText'
+import { useRunDetail } from './useRunDetail'
+
+export const COPY_STATUS_MS = 3000
+
+export interface RunDetailProps {
+  slug: string
+  runId: number
+  onRefresh?: () => void
+}
+
+export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Element {
+  const { job, events, status, refreshing, refresh } = useRunDetail(slug, runId)
+
+  const [picked, setPicked] = useState<LogsView | null>(null)
+  const [prevRunId, setPrevRunId] = useState(runId)
+  if (prevRunId !== runId) {
+    setPrevRunId(runId)
+    setPicked(null)
+  }
+
+  const [copyStatus, setCopyStatus] = useState<string | null>(null)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  const view: LogsView = picked ?? (job && job.log.length > 0 ? 'failures' : 'decisions')
+
+  const failures = useMemo(() => (job ? buildFailures(job.log, events) : []), [job, events])
+
+  const handleViewChange = (nextView: LogsView) => {
+    setPicked(nextView)
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+    setCopyStatus(null)
+  }
+
+  const handleRefresh = () => {
+    refresh()
+    onRefresh?.()
+  }
+
+  const handleCopy = async () => {
+    if (!job) return
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+    const text = logText({ job, view, events, failures })
+    const success = await copyText(text)
+    if (success) {
+      setCopyStatus('Copied')
+    } else {
+      setCopyStatus('Could not copy the log.')
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopyStatus(null)
+      copyTimerRef.current = null
+    }, COPY_STATUS_MS)
+  }
+
+  if (job === null) {
+    if (status === 'failed') {
+      return (
+        <Card as="section" aria-label="Run detail" className="@container flex min-h-0 flex-col overflow-hidden">
+          <div className="space-y-3 p-4">
+            <p role="alert" className="text-crimson">
+              Could not load this run.
+            </p>
+            <button type="button" onClick={handleRefresh} className={secondaryButton}>
+              Try again
+            </button>
+          </div>
+        </Card>
+      )
+    }
+
+    return (
+      <Card as="section" aria-label="Run detail" className="@container flex min-h-0 flex-col overflow-hidden">
+        <p className="p-4 text-meta text-muted">Loading the run.</p>
+      </Card>
+    )
+  }
+
+  let countText = ''
+  if (view === 'failures') {
+    const failed = failures.filter((f) => f.kind !== 'recovered').length
+    const recovered = failures.filter((f) => f.kind === 'recovered').length
+    countText =
+      job.chunks_total > 0
+        ? `${failed} of ${job.chunks_total} chunks failed`
+        : `${failed} failed`
+    if (recovered > 0) {
+      countText += `, ${recovered} recovered`
+    }
+  } else if (view === 'decisions') {
+    const n = events.filter((e) => e.decision).length
+    countText = `${n} ${n === 1 ? 'event' : 'events'}`
+  } else {
+    const n = events.length
+    countText = `${n} ${n === 1 ? 'event' : 'events'}`
+  }
+
+  const decisionEvents = events.filter((e) => e.decision)
+
+  return (
+    <Card as="section" aria-label="Run detail" className="@container flex min-h-0 flex-col overflow-hidden">
+      {/* Strip */}
+      <dl className="grid grid-cols-3 border-b border-rule @min-[560px]:grid-cols-5">
+        <div className="border-r border-b border-rule p-3 @min-[560px]:border-b-0">
+          <dt className="text-meta text-muted">Started</dt>
+          <dd className="text-pane font-semibold">{formatStarted(startedOf(job))}</dd>
+        </div>
+        <div className="border-r border-b border-rule p-3 @min-[560px]:border-b-0">
+          <dt className="text-meta text-muted">Runner</dt>
+          <dd className="text-pane font-semibold">{job.runner.name ?? 'n/a'}</dd>
+        </div>
+        <div className="border-b border-rule p-3 @min-[560px]:border-r @min-[560px]:border-b-0">
+          <dt className="text-meta text-muted">Lines</dt>
+          <dd className="text-pane font-semibold">{linesOf(job).toLocaleString('en-US')}</dd>
+        </div>
+        <div className="border-r border-rule p-3">
+          <dt className="text-meta text-muted">Failed chunks</dt>
+          <dd className={`text-pane font-semibold ${job.log.length > 0 ? 'text-crimson' : ''}`}>
+            {job.log.length}
+          </dd>
+        </div>
+        <div className="p-3">
+          <dt className="text-meta text-muted">Average reply</dt>
+          <dd className="text-pane font-semibold">
+            {replyText(job.stats.avg_latency_ms)}
+            <span className="block text-meta font-normal text-muted">
+              {tokensText(job.stats)}
+            </span>
+          </dd>
+        </div>
+      </dl>
+
+      {/* Bar */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
+        <div
+          role="group"
+          aria-label="View"
+          className="inline-flex rounded-control border border-rule bg-paper p-0.5 text-meta"
+        >
+          <button
+            type="button"
+            aria-pressed={view === 'decisions'}
+            className={`rounded px-2.5 py-0.5 transition-colors ${
+              view === 'decisions'
+                ? 'bg-surface font-medium text-ink'
+                : 'text-muted hover:text-ink'
+            }`}
+            onClick={() => handleViewChange('decisions')}
+          >
+            Decisions
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'failures'}
+            className={`rounded px-2.5 py-0.5 transition-colors ${
+              view === 'failures'
+                ? 'bg-surface font-medium text-ink'
+                : 'text-muted hover:text-ink'
+            }`}
+            onClick={() => handleViewChange('failures')}
+          >
+            Failures
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'verbose'}
+            className={`rounded px-2.5 py-0.5 transition-colors ${
+              view === 'verbose'
+                ? 'bg-surface font-medium text-ink'
+                : 'text-muted hover:text-ink'
+            }`}
+            onClick={() => handleViewChange('verbose')}
+          >
+            Verbose
+          </button>
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          <span className="text-meta text-muted">{countText}</span>
+          <button
+            type="button"
+            className={secondaryButton}
+            disabled={refreshing}
+            onClick={handleRefresh}
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            className={secondaryButton}
+            onClick={handleCopy}
+          >
+            Copy log
+          </button>
+          {copyStatus && (
+            <span role="status" className="text-meta text-muted">
+              {copyStatus}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {status === 'failed' && (
+        <div
+          role="alert"
+          className="border-b border-rule bg-bad-bg px-4 py-2 text-meta text-crimson"
+        >
+          Could not refresh the run. Showing the last snapshot.
+        </div>
+      )}
+
+      {/* Entries */}
+      <ScrollRegion label="Run entries" className="flex-1 px-4 py-3">
+        <div className="space-y-3">
+          {job.finished_at !== null && events.length === 0 && (
+            <p className="text-meta text-muted">Details of this run are no longer kept.</p>
+          )}
+          {job.finished_at === null && (
+            <p className="text-meta text-muted">
+              This run is still going, so this is a snapshot.{' '}
+              <Link to={`/p/${slug}/run`} className="underline hover:text-ink">
+                Run page
+              </Link>{' '}
+              shows it live.
+            </p>
+          )}
+          {view === 'verbose' && isTrimmed(job) && events.length > 0 && (
+            <p className="text-meta text-muted">
+              Chunk, context and reply events of this run are no longer kept. Decisions, retries and failures are.
+            </p>
+          )}
+
+          {view === 'failures' && (
+            failures.length === 0 ? (
+              <p className="text-meta text-muted">No failures in this run.</p>
+            ) : (
+              <ol className="space-y-3">
+                {failures.map((entry) => (
+                  <FailureCard key={entry.key} entry={entry} />
+                ))}
+              </ol>
+            )
+          )}
+
+          {view === 'decisions' && (
+            decisionEvents.length > 0 ? (
+              // ponytail: renders every event; virtualize if a run's Verbose view gets slow.
+              <ol>
+                {decisionEvents.map((ev) => (
+                  <EventRow key={ev.id} event={ev} view="decisions" />
+                ))}
+              </ol>
+            ) : events.length > 0 ? (
+              <p className="text-meta text-muted">
+                No decisions in this run. Switch to Verbose to see every step.
+              </p>
+            ) : null
+          )}
+
+          {view === 'verbose' && (
+            events.length > 0 ? (
+              // ponytail: renders every event; virtualize if a run's Verbose view gets slow.
+              <ol>
+                {events.map((ev) => (
+                  <EventRow key={ev.id} event={ev} view="verbose" />
+                ))}
+              </ol>
+            ) : job.finished_at === null ? (
+              <p className="text-meta text-muted">No events yet.</p>
+            ) : null
+          )}
+        </div>
+      </ScrollRegion>
+    </Card>
+  )
+}
