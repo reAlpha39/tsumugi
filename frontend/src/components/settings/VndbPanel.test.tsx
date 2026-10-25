@@ -71,8 +71,23 @@ test('after characters came from VNDB the button says Update from VNDB', () => {
 
 test('an unlinked project has no link and no import button', () => {
   renderPanel()
+  expect(screen.getByText('VNDB id')).toBeInTheDocument()
+  expect(screen.getByText('Not linked')).toBeInTheDocument()
   expect(screen.queryByRole('link')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Import characters' })).not.toBeInTheDocument()
+})
+
+test('a linked project shows the label VNDB id before the link', () => {
+  renderPanel({ vndbId: 'v36687' })
+  const label = screen.getByText('VNDB id')
+  const link = screen.getByRole('link', { name: 'v36687' })
+  expect(label).toBeInTheDocument()
+  expect(label.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('the search box has the placeholder Find another novel, title or v id', () => {
+  renderPanel()
+  expect(screen.getByPlaceholderText('Find another novel, title or v id')).toBeInTheDocument()
 })
 
 test('an id that is not v and digits is shown as plain text, never as a link', () => {

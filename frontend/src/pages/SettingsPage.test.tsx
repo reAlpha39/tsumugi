@@ -246,7 +246,7 @@ test('the characters section shows the novel the project is linked to', async ()
 
 test('the characters section loads this project\'s characters, and a closing sentence says new terms apply only to later drafts', async () => {
   renderSettings('characters', { isHost: false })
-  expect(await screen.findByRole('button', { name: 'Add character' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'New character' })).toBeInTheDocument()
   expect(api.getCharacters).toHaveBeenCalledWith('s')
   expect(
     screen.getByText(

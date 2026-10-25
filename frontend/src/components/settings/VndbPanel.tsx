@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, JSX } from 'react'
 import { importVndb, searchVndb } from '../../services/api'
 import type { VndbHit, VndbImportOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
+import { Card } from '../common/Card'
 import { detailMessage } from '../common/errors'
-
-const input = 'h-8 w-full rounded-control border border-rule bg-surface px-2 text-body'
+import * as fieldStyles from './fieldStyles'
 
 /** VNDB ids are `v` and digits; anything else is shown as text, never put into a link. */
 const VNDB_ID = /^v[0-9]+$/
@@ -16,7 +16,7 @@ const lines = (n: number) => (n === 1 ? '1 line now has' : `${n} lines now have`
 const summaryOf = (r: VndbImportOut) =>
   `Added ${r.added}, updated ${r.updated}, linked ${r.linked}, skipped ${r.skipped}, ${names(r.ambiguous_keys)} left out as ambiguous, ${lines(r.lines_resolved)} a character.`
 
-interface VndbPanelProps {
+export interface VndbPanelProps {
   slug: string
   /** The novel the project is linked to, if any. */
   vndbId: string | null
@@ -31,7 +31,7 @@ interface VndbPanelProps {
  * button that links the project to it and imports; once linked, the same import runs again from its own button.
  * VNDB's text is shown as plain text only.
  */
-export function VndbPanel({ slug, vndbId, hasImported, onImported }: VndbPanelProps) {
+export function VndbPanel({ slug, vndbId, hasImported, onImported }: VndbPanelProps): JSX.Element {
   const [text, setText] = useState('')
   const [hits, setHits] = useState<VndbHit[] | null>(null) // null until a search has answered
   const [searching, setSearching] = useState(false)
@@ -69,31 +69,53 @@ export function VndbPanel({ slug, vndbId, hasImported, onImported }: VndbPanelPr
   }
 
   return (
-    <div className="mb-4 border-b border-rule pb-4">
-      {vndbId && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-meta text-muted">VNDB novel</span>
-          {VNDB_ID.test(vndbId) ? (
-            <a href={`https://vndb.org/${vndbId}`} target="_blank" rel="noopener noreferrer" className="text-indigo underline">
+    <Card className="px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-meta text-muted">VNDB id</span>
+        {vndbId ? (
+          VNDB_ID.test(vndbId) ? (
+            <a
+              href={`https://vndb.org/${vndbId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-indigo underline"
+            >
               {vndbId}
             </a>
           ) : (
             <span>{vndbId}</span>
-          )}
-          <button type="button" className={primaryButton} disabled={importing} onClick={() => void runImport()}>
+          )
+        ) : (
+          <span className="text-muted">Not linked</span>
+        )}
+        {vndbId && (
+          <button
+            type="button"
+            className={primaryButton}
+            disabled={importing}
+            onClick={() => void runImport()}
+          >
             {hasImported ? 'Update from VNDB' : 'Import characters'}
           </button>
-        </div>
-      )}
-      <form className="flex items-end gap-2" onSubmit={(e) => void search(e)}>
-        <label className="flex max-w-sm flex-1 flex-col gap-1">
-          <span className="text-meta text-muted">Title or v&lt;id&gt;</span>
-          <input className={input} value={text} onChange={(e) => setText(e.target.value)} />
-        </label>
-        <button type="submit" className={secondaryButton} disabled={searching || !text.trim()}>
-          Search
-        </button>
-      </form>
+        )}
+        <div className="flex-1" />
+        <form className="flex items-center gap-2" onSubmit={(e) => void search(e)}>
+          <input
+            aria-label="Title or v<id>"
+            placeholder="Find another novel, title or v id"
+            className={`${fieldStyles.input} w-64`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button
+            type="submit"
+            className={secondaryButton}
+            disabled={searching || !text.trim()}
+          >
+            Search
+          </button>
+        </form>
+      </div>
       {hits?.length === 0 && <p className="mt-2 text-muted">No novel found.</p>}
       {hits && hits.length > 0 && (
         <ul className="mt-2 divide-y divide-rule border-y border-rule">
@@ -104,7 +126,12 @@ export function VndbPanel({ slug, vndbId, hasImported, onImported }: VndbPanelPr
                 {hit.alttitle && <span className="ml-2 text-muted">{hit.alttitle}</span>}
                 {hit.released && <span className="ml-2 text-meta text-muted">{hit.released}</span>}
               </div>
-              <button type="button" className={secondaryButton} disabled={importing} onClick={() => void runImport(hit.id)}>
+              <button
+                type="button"
+                className={secondaryButton}
+                disabled={importing}
+                onClick={() => void runImport(hit.id)}
+              >
                 {`Use this for ${hit.title}`}
               </button>
             </li>
@@ -121,6 +148,6 @@ export function VndbPanel({ slug, vndbId, hasImported, onImported }: VndbPanelPr
           {summary}
         </p>
       )}
-    </div>
+    </Card>
   )
 }
