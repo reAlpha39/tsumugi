@@ -22,7 +22,7 @@ from app.core.security import SESSION_COOKIE
 from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
-from app.queries import latest_pipeline_job
+from app.queries import PIPELINE_RUN, latest_pipeline_job
 from app.translation.events import event_figures
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 
@@ -106,6 +106,33 @@ def job_out(db: Session, job: Job) -> dict:
     }
 
 
+def run_item(row) -> dict:
+    get = (lambda k, d=None: row.get(k, d)) if isinstance(row, dict) else (lambda k, d=None: getattr(row, k, d))
+    runner_val = get("runner")
+    runner = runner_val if isinstance(runner_val, dict) else {}
+    summary_val = get("summary")
+    summary = summary_val if isinstance(summary_val, dict) else {}
+    files_val = summary.get("files")
+    files_map = files_val if isinstance(files_val, dict) else {}
+    failed_chunks = get("failed_chunks")
+    if failed_chunks is None:
+        log = get("log") or []
+        failed_chunks = len(log)
+    return {
+        "id": get("id"),
+        "stage": get("stage"),
+        "status": get("status"),
+        "created_at": get("created_at"),
+        "started_at": get("started_at"),
+        "finished_at": get("finished_at"),
+        "runner": runner.get("name"),
+        "files": len(files_map),
+        "lines": sum(files_map.values()),
+        "failed_chunks": int(failed_chunks),
+        "accepted": summary.get("accepted"),
+    }
+
+
 def event_out(event: JobEvent) -> dict:
     return {
         "id": event.id,
@@ -160,6 +187,36 @@ def start_pipeline(body: RunIn, request: Request, ctx: ProjectContext = Depends(
 @router.post("/jobs", status_code=201)
 def start_job(body: JobIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     return _start(request, ctx, body, pipeline=False)
+
+
+@router.get("/jobs")
+def list_jobs(
+    limit: int = Query(50, ge=1),
+    offset: int = Query(0, ge=0),
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    limit = min(limit, MAX_LIMIT)
+    with ctx.Session() as db:
+        total = db.scalar(select(func.count(Job.id)).where(PIPELINE_RUN)) or 0
+        stmt = (
+            select(
+                Job.id,
+                Job.stage,
+                Job.status,
+                Job.created_at,
+                Job.started_at,
+                Job.finished_at,
+                Job.runner,
+                Job.summary,
+                func.coalesce(func.json_array_length(Job.log), 0).label("failed_chunks"),
+            )
+            .where(PIPELINE_RUN)
+            .order_by(Job.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        rows = db.execute(stmt).all()
+        return {"items": [run_item(row) for row in rows], "total": total}
 
 
 @router.get("/jobs/latest")  # before /jobs/{job_id}, which would reject "latest" as an id

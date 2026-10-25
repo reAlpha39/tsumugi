@@ -271,3 +271,173 @@ def test_job_out_carries_the_runner(client, project_slug, ctx_for, make_job_ctx,
     assert blank_job["runner"] == {}
 
 
+def add_job(ctx, **fields) -> int:
+    data = {"stage": "draft", "runner": {}, "scope": {}, "options": {"pipeline": True}, "log": []}
+    data.update(fields)
+    with ctx.Session() as db:
+        job = Job(**data)
+        db.add(job)
+        db.commit()
+        return job.id
+
+
+def test_jobs_list_is_newest_first_and_only_pipeline_runs(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    j1 = add_job(ctx)
+    j2 = add_job(ctx)
+    add_job(ctx, options={"extract": True})
+    add_job(ctx, options={})
+    j5 = add_job(ctx)
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 3
+    assert [i["id"] for i in body["items"]] == [j5, j2, j1]
+
+
+def test_jobs_list_pages(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    jids = [add_job(ctx) for _ in range(5)]
+    r = client.get(f"/api/projects/{project_slug}/jobs", params={"limit": 2})
+    assert r.status_code == 200
+    assert r.json()["total"] == 5
+    assert [i["id"] for i in r.json()["items"]] == [jids[4], jids[3]]
+
+    r = client.get(f"/api/projects/{project_slug}/jobs", params={"limit": 2, "offset": 2})
+    assert r.status_code == 200
+    assert [i["id"] for i in r.json()["items"]] == [jids[2], jids[1]]
+
+    r = client.get(f"/api/projects/{project_slug}/jobs", params={"offset": 4})
+    assert r.status_code == 200
+    assert [i["id"] for i in r.json()["items"]] == [jids[0]]
+
+    r = client.get(f"/api/projects/{project_slug}/jobs", params={"offset": 10})
+    assert r.status_code == 200
+    assert r.json()["total"] == 5
+    assert r.json()["items"] == []
+
+    assert client.get(f"/api/projects/{project_slug}/jobs", params={"limit": 0}).status_code == 422
+    assert client.get(f"/api/projects/{project_slug}/jobs", params={"limit": -1}).status_code == 422
+    assert client.get(f"/api/projects/{project_slug}/jobs", params={"offset": -1}).status_code == 422
+
+    r = client.get(f"/api/projects/{project_slug}/jobs", params={"limit": 100000})
+    assert r.status_code == 200
+    assert [i["id"] for i in r.json()["items"]] == list(reversed(jids))
+
+
+def test_jobs_list_item_fields(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    created = datetime(2026, 10, 24, 12, 38, tzinfo=UTC)
+    started = datetime(2026, 10, 24, 12, 39, tzinfo=UTC)
+    finished = datetime(2026, 10, 24, 12, 45, tzinfo=UTC)
+    jid = add_job(
+        ctx,
+        runner={"name": "agy-gemini", "model": "m"},
+        status="done_with_errors",
+        summary={"files": {"a.ks": 10, "b.ks": 5}, "accepted": 12},
+        log=[{"line_ids": [1], "error": "e1"}, {"line_ids": [2], "error": "e2"}],
+        created_at=created,
+        started_at=started,
+        finished_at=finished,
+    )
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    items = res.json()["items"]
+    assert len(items) == 1
+    item = items[0]
+    assert item["runner"] == "agy-gemini"
+    assert item["files"] == 2
+    assert item["lines"] == 15
+    assert item["failed_chunks"] == 2
+    assert item["accepted"] == 12
+    assert item["status"] == "done_with_errors"
+    assert item["stage"] == "draft"
+    assert datetime.fromisoformat(item["created_at"]) == created
+    assert datetime.fromisoformat(item["started_at"]) == started
+    assert datetime.fromisoformat(item["finished_at"]) == finished
+    assert set(item.keys()) == {
+        "id",
+        "stage",
+        "status",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "runner",
+        "files",
+        "lines",
+        "failed_chunks",
+        "accepted",
+    }
+
+
+def test_a_job_that_never_started_lists_with_zeros_and_nulls(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    jid = add_job(ctx)
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    item = res.json()["items"][0]
+    assert item["id"] == jid
+    assert item["runner"] is None
+    assert item["files"] == 0
+    assert item["lines"] == 0
+    assert item["failed_chunks"] == 0
+    assert item["accepted"] is None
+    assert item["started_at"] is None
+    assert item["finished_at"] is None
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["queued", "running", "paused", "done", "done_with_errors", "failed", "cancelled"],
+)
+def test_jobs_list_passes_every_status_through(client, project_slug, ctx_for, status):
+    ctx = ctx_for(project_slug)
+    jid = add_job(ctx, status=status)
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    item = res.json()["items"][0]
+    assert item["id"] == jid
+    assert item["status"] == status
+
+
+def test_failed_chunks_counts_run_level_log_entries_too(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    add_job(
+        ctx,
+        log=[{"line_ids": [1, 2], "error": "x"}, {"line_ids": [], "error": "server restarted"}],
+    )
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    assert res.json()["items"][0]["failed_chunks"] == 2
+
+
+def test_the_list_does_not_run_the_per_job_statistics(client, project_slug, ctx_for, monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("per-job stats/files should not be called")
+
+    monkeypatch.setattr("app.api.jobs._stats", boom)
+    monkeypatch.setattr("app.api.jobs._files", boom)
+
+    ctx = ctx_for(project_slug)
+    add_job(ctx)
+    add_job(ctx)
+    big_log = [{"line_ids": [i], "error": f"err {i}"} for i in range(500)]
+    add_job(ctx, log=big_log)
+
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    assert res.json()["total"] == 3
+
+
+def test_jobs_list_of_an_empty_project(client, project_slug):
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    assert res.json() == {"items": [], "total": 0}
+
+
+def test_a_run_pruned_before_this_change_lists_without_error(client, project_slug, ctx_for):
+    ctx = ctx_for(project_slug)
+    add_job(ctx, status="done", log=[])
+    res = client.get(f"/api/projects/{project_slug}/jobs")
+    assert res.status_code == 200
+    assert res.json()["items"][0]["failed_chunks"] == 0
