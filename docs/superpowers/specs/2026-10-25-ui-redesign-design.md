@@ -28,7 +28,7 @@ The owner's references were three screens from a Stitch project (a run control r
 - New pipeline stages. The stage strip shows the stages that exist (Draft, QC); later stages join it when they are built.
 - Tablet or phone layouts. It is a desktop tool; the smallest supported window is about 1100px wide.
 - The reference's Laboratory, Toolbox, Terminal, Scene context, Text preserve and Text replacements pages.
-- Changing hotkeys or focus rules. Ctrl+Enter, Alt+R, Alt+Up and Alt+Down work as they do today.
+- Changing hotkeys or focus rules. Ctrl+Enter, Alt+R, Alt+Up and Alt+Down work as they do today; Needs you gains Ctrl+Enter and Alt+R, which it did not have, because its bar advertises them (2.5).
 - Spot-check (M2c).
 
 ### 1.3 Anti-goals
@@ -80,7 +80,7 @@ The owner's references were three screens from a Stitch project (a run control r
 
 - 208px, white `surface`. At the top the project name only: the line "Kirikiri, 3,580 lines" under it is removed.
 - Items, in order: Run, Needs you, All lines, Patch, Logs, Settings. Active item: rounded tint (`indigo-tint`, indigo text, 500 weight), no left bar. Needs you shows its count in an ochre pill and shows nothing at 0.
-- **Run card**, above the footer on every page except Run, and only while a run is running or paused: a dot and "Running" (or "Paused"), the stage on the right, a 6px progress bar, and "x of y lines". The whole card is a link to Run. It updates from the same job status the Run page uses. When the status is unavailable the card is hidden.
+- **Run card**, above the footer on every page except Run, and only while a run is running or paused: a dot and "Running" (or "Paused"), the stage on the right, a 6px progress bar, and "x of y lines". The whole card is a link to Run. It reads the latest run's status, the one the Run page shows, and reads it again every 3 seconds while a run is going, so it can lag the Run page by up to 3 seconds. When the status is unavailable the card is hidden.
 - Footer: "All projects", then the Light | Dark switch.
 
 ### 2.3 Run
@@ -98,7 +98,7 @@ The owner's references were three screens from a Stitch project (a run control r
 - State column: a status pill and, under it, a small Approve button (secondary style) on the rows that can be approved today: not orphaned, not approved, with a translation, and without a QC error (today's rule in `StateCell`; the grid's refusal to approve a QC-error line stays). The pills keep today's status icons, which are the cue besides colour: Circle untranslated, Triangle drafted, Square accepted, Diamond reviewed, CircleCheck approved, Hexagon orphaned. Colours: Untranslated and Orphaned are a paper pill with muted text; Drafted, Accepted and Reviewed are an indigo-tint pill; Approved is moss-tint with `moss-ink` text. The QC, flag and note icons stay beside the pill. The selected row has the `indigo-tint` background and a 3px indigo left bar. The row height stays the virtualiser's `ROW_HEIGHT` (64px) or the builder updates it everywhere it is used.
 - **Inspector pane** (M2b), now 360px (it was 340) and flat. The in-game message window shows its text at 11px mono so the game's 46-character row fits without scrolling sideways; the box keeps `overflow-x: auto` for projects with a wider text box. The window's width is `chars_per_line` characters.
 - **Caption under every message window** (the inspector and Needs you): "Fits in n of m lines, longest row a of b" in muted; when it overflows, "Overflows: n of m lines, longest row a of b" in crimson (as today's caption, plus the longest-row figure). `b` is `chars_per_line`, `a` the longest wrapped row.
-- The window width below which the grid scrolls sideways becomes about 1340px (208 + 360 + 770).
+- The window width below which the grid scrolls sideways becomes about 1370px (208 for the rail, 360 for the pane, 770 for the grid, plus the page padding and the card borders). The pane's side padding is 12px (not 16px) so the 46-character row, 303.6px at 11px mono, plus the box's own padding and border, fits the pane's content width.
 - The character card and the History in the pane are as in M2b, except for 2.6.
 
 ### 2.5 Needs you
@@ -110,6 +110,8 @@ The owner's references were three screens from a Stitch project (a run control r
   - Changing the chip keeps the selected line if it is still in the list, else selects the first. Approve moves to the next line of the filtered list.
 - **Detail card:** a fixed header (the line's file and number, type and speaker, the reason pill). A scrolling body: Why it's here (the reasons with their messages), Context (the lines around it, the selected one highlighted, Japanese and English side by side), then the message window and the Translation editor side by side, then History. A fixed bar at the bottom: Approve and next (primary), Re-translate, and a muted hint "Ctrl+Enter approves, Alt+R re-translates".
 - The queue and the detail scroll separately, and each keeps its scroll position when the other changes.
+- **The editor and Approve:** the Translation editor is always visible, replacing today's Edit, Save, Cancel and Approve as is buttons. Approve and next saves an edited text and approves it in one step (a line the owner edited here ends `approved`); an edit that still has QC errors is saved but not approved and stays in the queue with the alert. An orphaned line has no editor and only a Discard translation button. Ctrl+Enter and Alt+R work in Needs you (new there).
+- **Unsaved text:** what is typed in the editor is kept per line by the page until that line is approved, discarded or re-translated, or the page is left; picking another row or changing the chip does not drop it.
 - **Backend:** the queue request accepts a reason group and the page can read the counts for the whole queue. The reason groups come from the labels `_reasons` already produces in `backend/app/api/lines.py`.
 
 ### 2.6 History, git style
@@ -151,7 +153,7 @@ This replaces the look of M2b's History everywhere it appears (the inspector, Ne
 
 ### 2.8 Logs
 
-- A new nav item and page, `/p/:slug/logs`: the past runs of the project.
+- A new nav item and page, `/p/:slug/logs`: the past pipeline runs of the project (the same set `/jobs/latest` and the pruning use; extract jobs and direct draft jobs are not listed).
 - **Run list**, a 380px card built like the Needs you queue: filter chips at the top, rows, "n runs" at the bottom, the list scrolling on its own.
   - Chips with counts: All, Finished, Had failures, Stopped, Failed. They map from the job status: `done` is Finished, `done_with_errors` is Had failures, `cancelled` is Stopped, `failed` is Failed. A queued, running or paused job shows a Running or Paused pill and is in All only.
   - Row: a status pill (for Had failures, "n chunks failed", n from the job's log), the start date and time on the right, a title and a summary line (stage, scope, lines, accepted, duration). The title is "Draft, 1 file" style from the scope; the builder may name a run from its options. The selected row has the tint and the bar. The default selection is the newest run.
@@ -163,7 +165,7 @@ This replaces the look of M2b's History everywhere it appears (the inspector, Ne
 - **Retention (decided by the owner, option A):** today `prune_old_runs` (`backend/app/translation/events.py`, called when a pipeline run starts) deletes every `JobEvent` of every pipeline run but the 5 newest, so an older run, probably including the 24 Oct first full draft, has already lost its events. From now on:
   - Pruning a run older than the 5 newest deletes only its bulky per-chunk events, kinds `chunk_sent`, `context` and `reply`. Every other event of every run is kept for good: decisions, `failed`, `retry`, `info`, `qc`.
   - Every event written for a chunk gets `chunk_index` in its `data` (today only `chunk_sent` has it), so a failure can be tied to its retries and splits. Older events without it fall back to matching `line_ids`.
-  - The figures that come from `reply` events (tokens in and out, average reply time) and the retry count are written to `Job.summary` when a run finishes, and `job_out` reads them from there when the events are gone. A run whose events were already pruned before this change shows "n/a" for them.
+  - The figures that come from `reply` events (tokens in and out, average reply time) and the retry count are written to `Job.summary` when a run finishes, and `job_out` reads them from there when the events are gone. A run whose events were already pruned before this change shows "n/a" for the tokens and the average reply time; the retry count, which the Logs page does not show, stays a number (0) so the Run page's statistics type does not change.
   - Runs already pruned keep the fallback above (saved-log failures and the "no longer kept" note).
 - **Backend:** one new read-only route, `GET /api/projects/{slug}/jobs`, newest first, `limit` (default 50) and `offset`. Each item has the fields of the job the list needs: id, stage, status, created, started and finished times, the runner, the scope (files and lines), the number of failed chunks, the accepted count, and the totals the summary strip shows. The detail uses the existing `GET /jobs/{id}` and `GET /jobs/{id}/log`. The route does not compute the heavy per-job statistics for every row when a cheaper figure exists.
 
@@ -184,7 +186,7 @@ These were not decided by the owner; the owner may overrule them.
 - Logs sits between Patch and Settings in the nav.
 - The Characters editor is one card, so switching to another character with unsaved edits must not drop them: a muted bar "Unsaved changes. Save or discard." appears in the editor and the switch waits.
 - A "New character" button, and the "Most lines first" sort; the mock shows the sort, not the button.
-- The five parts and their order (section 5).
+- The seven plans and their order (section 5).
 - Today's Approve rules and status icons are kept; the mock's pills without icons and Approve on every row are dropped.
 - Leaving a Settings section with unsaved edits asks first (2.7).
 - The diff is a unified diff over rows (2.6).
@@ -197,17 +199,19 @@ File and component names; how the tokens are wired (CSS variables behind Tailwin
 
 ## 5. Parts
 
-The owner chose on 2026-10-25 to do this before M2c. It is split because it is too big for one plan; each part ships on its own.
+The owner chose on 2026-10-25 to do this before M2c. It is split because it is too big for one plan; each part ships on its own. When the plans were written U1d and U1e were each split in two, so there are seven plans.
 
 | Part | What | Needs |
 |---|---|---|
 | U1a Look and shell | Tokens, the dark set, the theme switch and its persistence, the nav rail (no subtitle, Logs item hidden until U1e, run card), cards and radii applied to every existing screen, contrast measured | |
 | U1b Run and All lines | "Live log", the separate scrolls, Files with "x of y", the State column with pill and Approve, the 360px inspector, the longest-row caption | U1a |
 | U1c Settings | The sub-navigation and routes, Characters as list and editor, runner cards, the section mapping and redirects | U1a |
-| U1d Needs you and History | The reason chips and counts (with the backend), the pinned bar and separate scrolls, git-style History (with the `id`) | U1a |
-| U1e Logs | The retention rule and `chunk_index` (backend), `GET /jobs`, the Logs page, the nav item | U1a |
+| U1d1 Needs you | The reason chips and counts (with the backend), the queue card, the detail card with the pinned bar and separate scrolls, Ctrl+Enter and Alt+R in Needs you | U1a, U1b |
+| U1d2 History | Git-style History (with the `id` on history entries), used in the inspector and in Needs you | U1a, U1d1 |
+| U1e1 Logs backend | The retention rule, `chunk_index` on chunk events, the run figures saved to the job summary, `runner` on the job, `GET /jobs` | |
+| U1e2 Logs page | The Logs page, its route and the nav item | U1a, U1d1, U1e1 |
 
-Order: U1a first (everything uses the tokens), then U1b, U1c, U1d, U1e. The owner checks on D.C.5 after U1a (both themes) and after U1e (everything).
+Order: U1a first (everything uses the tokens), then U1b, U1c, U1d1, U1d2, U1e1, U1e2. The owner checks on D.C.5 after U1a (both themes) and after U1e2 (everything). Only the last plan, U1e2, sets this document's status to Built.
 
 ## 6. Tests
 

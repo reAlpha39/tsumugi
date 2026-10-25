@@ -61,6 +61,21 @@ Each part lists what it adds, what it needs first, and the observable result tha
 - **Left over:** a `cleared` entry shows only struck-through text, with no "Cleared" label.
 - **Fixed after the check (2026-10-25):** the textbox preview in the 340px pane re-wrapped the game's 46-character rows, so a word could sit alone on a row and the caption disagreed with the rows. `MessageWindow` now keeps the rows as the game wrapped them and scrolls the box sideways when the container is narrower (checked on the live pane).
 
+### U1 UI redesign (Paper Soft)
+
+The owner put this ahead of M2c on 2026-10-25. Spec: `specs/2026-10-25-ui-redesign-design.md`, visual reference: `specs/2026-10-25-ui-redesign-mock.html`. Seven plans in `plans/` (`2026-10-25-ui-redesign-u1*.md`), run in order:
+
+- **U1a Tokens, theme and shell:** rounded controls and cards, the dark set, the Light and Dark switch, the new nav rail with the run card, `Card`, `Pill` and `ScrollRegion`.
+- **U1b Run and All lines:** the "Live log" heading, separate scrolls, Files with "x of y", pills with Approve, the 360px inspector, the longest-row caption.
+- **U1c Settings:** grouped sub-navigation with one section per page, Characters as list and editor, runner cards, the unsaved-edits prompt.
+- **U1d1 Needs you:** reason filter chips with counts (backend), the queue card, the detail card with the pinned Approve bar and separate scrolls, Ctrl+Enter and Alt+R.
+- **U1d2 History:** git-style History (history entries get an `id`), in the inspector and in Needs you.
+- **U1e1 Logs backend:** a retention rule that keeps every run's decision and failure events, `chunk_index` on chunk events, the run figures saved to the job summary, `GET /jobs`.
+- **U1e2 Logs page:** the Logs page, its route and the nav item.
+
+- **Needs:** M2b.
+- **Done when:** the spec's section 7 holds on D.C.5 in both themes. The owner checks after U1a (both themes) and after U1e2 (everything).
+
 ### M2c Spot-check
 
 - **Adds:** the Spot-check screen: 50 random accepted lines with the textbox preview and history, "Looks good" (approves) and "Send back" (back to `drafted` with a flag).
@@ -155,7 +170,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1 and M2b are done.) M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1 and M2b are done.) U1 (U1a, U1b, U1c, U1d1, U1d2, U1e1, U1e2: the UI redesign), M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
