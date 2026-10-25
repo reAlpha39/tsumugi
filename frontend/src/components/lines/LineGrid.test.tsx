@@ -298,12 +298,14 @@ test('a row with QC warning, flag and note keeps three marks, the pill and Appro
   expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
 })
 
-test("compact sets the grid's minimum width, the full grid does not", async () => {
+test("full and compact modes set their respective grid minimum widths for horizontal scroll", async () => {
   const { container: fullContainer, unmount } = await renderGrid([line(0)], { compact: false })
+  expect(fullContainer.querySelector('.min-w-\\[890px\\]')).not.toBeNull()
   expect(fullContainer.querySelector('.min-w-\\[770px\\]')).toBeNull()
   unmount()
 
   const { container: compactContainer } = await renderGrid([line(0)], { compact: true })
   expect(compactContainer.querySelector('.min-w-\\[770px\\]')).not.toBeNull()
+  expect(compactContainer.querySelector('.min-w-\\[890px\\]')).toBeNull()
 })
 

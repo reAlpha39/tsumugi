@@ -11,7 +11,7 @@ import { Pill, type PillTone } from '../common/Pill'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
-const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(0,1fr)_minmax(0,1fr)_170px] gap-x-4'
+const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4'
 const COLUMNS_COMPACT = 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4'
 
 const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; tone: PillTone }> = {
@@ -275,8 +275,8 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
         </p>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
-        {/* 208 rail + 360 pane + 32 page padding + 2 card border + 770 = 1372px */}
-        <div className={`flex min-h-0 flex-1 flex-col ${compact ? 'min-w-[770px]' : ''}`}>
+        {/* Compact: 208 rail + 360 pane + 32 page padding + 2 card border + 770 = 1372px. Full: 208 rail + 32 page padding + 2 card border + 890 = 1132px */}
+        <div className={`flex min-h-0 flex-1 flex-col ${compact ? 'min-w-[770px]' : 'min-w-[890px]'}`}>
           <div className={`${columns} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
             {!compact && <span>Line</span>}
             <span>Speaker</span>
