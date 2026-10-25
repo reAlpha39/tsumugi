@@ -1,0 +1,122 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, test, vi } from 'vitest'
+import { FilterChips, type Chip } from './FilterChips'
+
+const CHIPS: Chip[] = [
+  { key: 'all', label: 'All', count: 24 },
+  { key: 'flag', label: 'Flag', count: 9 },
+  { key: 'empty', label: 'Empty translation', count: 0 },
+]
+
+describe('FilterChips', () => {
+  test('renders one button per chip inside the labelled group, including zero count', () => {
+    render(
+      <FilterChips
+        chips={CHIPS}
+        active="flag"
+        onChange={vi.fn()}
+        label="Filter by reason"
+      />,
+    )
+
+    const group = screen.getByRole('group', { name: 'Filter by reason' })
+    expect(group).toBeInTheDocument()
+
+    const buttons = within(group).getAllByRole('button')
+    expect(buttons).toHaveLength(3)
+
+    expect(within(group).getByRole('button', { name: 'All 24' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: 'Flag 9' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: 'Empty translation 0' })).toBeInTheDocument()
+  })
+
+  test('aria-pressed is true on active chip and false on others, with correct tone classes', () => {
+    render(
+      <FilterChips
+        chips={CHIPS}
+        active="flag"
+        onChange={vi.fn()}
+        label="Filter by reason"
+      />,
+    )
+
+    const flagBtn = screen.getByRole('button', { name: 'Flag 9' })
+    const allBtn = screen.getByRole('button', { name: 'All 24' })
+    const emptyBtn = screen.getByRole('button', { name: 'Empty translation 0' })
+
+    expect(flagBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(flagBtn).toHaveClass('bg-indigo-tint')
+    expect(flagBtn).toHaveClass('text-indigo')
+
+    expect(allBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(allBtn).toHaveClass('text-muted')
+    expect(allBtn).not.toHaveClass('bg-indigo-tint')
+
+    expect(emptyBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(emptyBtn).toHaveClass('text-muted')
+    expect(emptyBtn).not.toHaveClass('bg-indigo-tint')
+  })
+
+  test('count is rendered in its own element with font-semibold class and formatted with thousands separator', () => {
+    const bigChips: Chip[] = [
+      { key: 'all', label: 'All', count: 3580 },
+    ]
+    render(
+      <FilterChips
+        chips={bigChips}
+        active="all"
+        onChange={vi.fn()}
+        label="Filter by reason"
+      />,
+    )
+
+    const button = screen.getByRole('button', { name: 'All 3,580' })
+    const countEl = within(button).getByText('3,580')
+    expect(countEl.tagName).toBe('SPAN')
+    expect(countEl).toHaveClass('font-semibold')
+  })
+
+  test('clicking inactive chip calls onChange with its key, and clicking active chip also calls onChange with its key', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <FilterChips
+        chips={CHIPS}
+        active="flag"
+        onChange={onChange}
+        label="Filter by reason"
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'All 24' }))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenLastCalledWith('all')
+
+    await user.click(screen.getByRole('button', { name: 'Flag 9' }))
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenLastCalledWith('flag')
+  })
+
+  test('focusing a chip and pressing Enter then Space calls onChange twice', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <FilterChips
+        chips={CHIPS}
+        active="flag"
+        onChange={onChange}
+        label="Filter by reason"
+      />,
+    )
+
+    const allBtn = screen.getByRole('button', { name: 'All 24' })
+    allBtn.focus()
+    await user.keyboard('{Enter}')
+    await user.keyboard(' ')
+
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenNthCalledWith(1, 'all')
+    expect(onChange).toHaveBeenNthCalledWith(2, 'all')
+  })
+})
