@@ -1,15 +1,139 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
-import { project } from '../../test/factories'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import * as api from '../../services/api'
+import { job, project } from '../../test/factories'
 import { NavRail } from './NavRail'
 
-test('nav rail shows needs-you count and marks active item', () => {
-  render(
-    <MemoryRouter initialEntries={['/p/s/needs-you']}>
-      <NavRail slug="s" project={project({ needs_you: 29 })} />
-    </MemoryRouter>,
-  )
-  expect(screen.getByRole('link', { name: /needs you/i })).toHaveAttribute('aria-current', 'page')
-  expect(screen.getByText('29')).toBeInTheDocument()
-  expect(screen.queryByText(/spot-check/i)).toBeNull()
+async function renderRail(ui: ReactElement) {
+  let res: ReturnType<typeof render>
+  await act(async () => {
+    res = render(ui)
+  })
+  return res!
+}
+
+describe('NavRail', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+  })
+
+  test('nav rail shows needs-you count and marks active item', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/needs-you']}>
+        <NavRail slug="s" project={project({ needs_you: 29 })} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: /needs you/i })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('29')).toBeInTheDocument()
+    expect(screen.queryByText(/spot-check/i)).toBeNull()
+  })
+
+  test('subtitle is gone', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={project({ needs_you: 0 })} />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByText(/Kirikiri|[\d,]+ lines/)).toBeNull()
+  })
+
+  test('count pill is absent when needs_you is 0 and present with 29', async () => {
+    const { unmount } = await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={project({ needs_you: 0 })} />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByText('0')).toBeNull()
+    unmount()
+
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={project({ needs_you: 29 })} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('29')).toBeInTheDocument()
+  })
+
+  test('order of links is Run, Needs you, All lines, Patch, Settings, then All projects', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={project({ needs_you: 0 })} />
+      </MemoryRouter>,
+    )
+    const links = screen.getAllByRole('link')
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Run',
+      'Needs you',
+      'All lines',
+      'Patch',
+      'Settings',
+      'All projects',
+    ])
+  })
+
+  test('active link has bg-indigo-tint and no left-border class', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/needs-you']}>
+        <NavRail slug="s" project={project({ needs_you: 0 })} />
+      </MemoryRouter>,
+    )
+    const activeLink = screen.getByRole('link', { name: /needs you/i })
+    expect(activeLink.className).toContain('bg-indigo-tint')
+    expect(activeLink.className).not.toMatch(/border-l/)
+  })
+
+  test('with getLatestJob resolving a running job and route /p/s/lines, progressbar is found', async () => {
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(
+      job({
+        status: 'running',
+        stage: 'draft',
+        stats: { lines_processed: 10, accepted: 0, retries: 0, tokens_in: null, tokens_out: null, avg_latency_ms: null },
+        files: [{ file_id: 1, path: 'a.ks', total: 100, processed: 10 }],
+      }),
+    )
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={project()} />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('progressbar', { name: 'Run progress' })).toBeInTheDocument()
+  })
+
+  test('on route /p/s/run, progressbar is not shown', async () => {
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(
+      job({
+        status: 'running',
+        stage: 'draft',
+        stats: { lines_processed: 10, accepted: 0, retries: 0, tokens_in: null, tokens_out: null, avg_latency_ms: null },
+        files: [{ file_id: 1, path: 'a.ks', total: 100, processed: 10 }],
+      }),
+    )
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/run']}>
+        <NavRail slug="s" project={project()} />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('progressbar', { name: 'Run progress' })).toBeNull()
+  })
+
+  test('with job done, progressbar is not shown', async () => {
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'done' }))
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={project()} />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('progressbar', { name: 'Run progress' })).toBeNull()
+  })
+
+  test('theme switch is present', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <NavRail slug="s" project={project()} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument()
+  })
 })

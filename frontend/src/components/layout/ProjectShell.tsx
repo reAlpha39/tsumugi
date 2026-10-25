@@ -47,7 +47,7 @@ export function ProjectShell() {
   return (
     <div className="flex h-screen">
       <NavRail slug={slug} project={project} />
-      <main className="min-w-0 flex-1 overflow-auto">
+      <main className="min-w-0 flex-1 overflow-auto bg-paper">
         <Outlet context={context} />
       </main>
     </div>

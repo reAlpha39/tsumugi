@@ -1,10 +1,15 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { useShellRefresh } from '../../context'
 import * as api from '../../services/api'
-import { project } from '../../test/factories'
+import { job, project } from '../../test/factories'
 import { ProjectShell } from './ProjectShell'
+
+beforeEach(() => {
+  vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+})
 
 function Page() {
   const refresh = useShellRefresh()
@@ -86,4 +91,26 @@ test('a 401 asks for the link from start.bat', async () => {
   vi.spyOn(api, 'getProject').mockRejectedValue(new api.ApiError(401, null))
   shell()
   expect(await screen.findByText(/Open the link printed by start.bat/)).toBeInTheDocument()
+})
+
+test('renders the run card when a job is running', async () => {
+  vi.spyOn(api, 'getProject').mockResolvedValue(project())
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(
+    job({
+      status: 'running',
+      stage: 'draft',
+      stats: { lines_processed: 10, accepted: 0, retries: 0, tokens_in: null, tokens_out: null, avg_latency_ms: null },
+      files: [{ file_id: 1, path: 'a.ks', total: 100, processed: 10 }],
+    }),
+  )
+  shell()
+  expect(await screen.findByRole('progressbar', { name: 'Run progress' })).toBeInTheDocument()
+})
+
+test('renders main with bg-paper', async () => {
+  vi.spyOn(api, 'getProject').mockResolvedValue(project())
+  const { container } = shell()
+  await screen.findByRole('button', { name: 'Refresh' })
+  const main = container.querySelector('main')
+  expect(main).toHaveClass('bg-paper')
 })
