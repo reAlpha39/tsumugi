@@ -1,148 +1,328 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { historyEntry } from '../../test/factories'
 import type { HistoryEntry } from '../../types'
 import { LineHistory } from './LineHistory'
-
-function makeEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
-  return historyEntry({
-    text: 'Some translation',
-    created_at: new Date().toISOString(),
-    ...overrides,
-  })
-}
 
 describe('LineHistory', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  test('an entry shows Draft, agy-gemini, 2 days ago and its note; the first li has class border-indigo, the others border-rule', async () => {
-    const twoDaysAgo = new Date(Date.now() - 2 * 86_400 * 1000).toISOString()
+  test('lists the entries in the order given, each with its title', async () => {
     const entries: HistoryEntry[] = [
-      makeEntry({
-        stage: 'draft',
-        author: 'agy-gemini',
-        note: 'Kept it simple',
-        created_at: twoDaysAgo,
-      }),
-      makeEntry({
-        stage: 'qc',
-        author: 'rule',
-        note: null,
-        created_at: twoDaysAgo,
-      }),
+      historyEntry({ id: '1', action: 'edited', text: 'Edit text' }),
+      historyEntry({ id: '2', action: 'translated', text: 'Trans text' }),
+      historyEntry({ id: '3', action: 'cleared', text: '' }),
     ]
-
-    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
-
-    render(<LineHistory slug="dc5" lineId={1} />)
-
-    expect(await screen.findByText('Draft, agy-gemini, 2 days ago')).toBeInTheDocument()
-    expect(screen.getByText('Kept it simple')).toBeInTheDocument()
-
-    const items = screen.getAllByRole('listitem')
-    expect(items).toHaveLength(2)
-    expect(items[0]).toHaveClass('border-indigo')
-    expect(items[1]).toHaveClass('border-rule')
-  })
-
-  test('diff: entries (newest first) with texts [[T0]]"Get out!" and [[T0]]"Get back!": the newest entry has a del element containing back!" and an ins element containing out!"; the oldest entry shows its text with no del or ins', async () => {
-    const entries: HistoryEntry[] = [
-      makeEntry({ text: '[[T0]]"Get out!"' }),
-      makeEntry({ text: '[[T0]]"Get back!"' }),
-    ]
-
     vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
 
     render(<LineHistory slug="dc5" lineId={1} />)
 
     const items = await screen.findAllByRole('listitem')
-    expect(items).toHaveLength(2)
-
-    const newest = items[0]
-    const oldest = items[1]
-
-    const del = newest.querySelector('del')
-    const ins = newest.querySelector('ins')
-
-    expect(del).not.toBeNull()
-    expect(del).toHaveTextContent('back!"')
-    expect(del).toHaveClass('text-crimson')
-
-    expect(ins).not.toBeNull()
-    expect(ins).toHaveTextContent('out!"')
-    expect(ins).toHaveClass('text-moss', 'underline', 'underline-offset-2')
-
-    expect(oldest.querySelector('del')).toBeNull()
-    expect(oldest.querySelector('ins')).toBeNull()
-    expect(oldest).toHaveTextContent('[[T0]]"Get back!"')
+    expect(items).toHaveLength(3)
+    expect(items[0]).toHaveTextContent(/^Edited/)
+    expect(items[1]).toHaveTextContent(/^Translated/)
+    expect(items[2]).toHaveTextContent(/^Cleared/)
   })
 
-  test('equal texts show plain text, no del or ins', async () => {
-    const entries: HistoryEntry[] = [
-      makeEntry({ text: 'Identical translation' }),
-      makeEntry({ text: 'Identical translation' }),
+  test('Current is on the newest entry that has text; a line whose text is empty now has no Current', async () => {
+    // 1) [kept (text null), draft 'A']: only the second item has Current
+    const entriesWithKept: HistoryEntry[] = [
+      historyEntry({ id: '1', action: 'kept', text: null }),
+      historyEntry({ id: '2', stage: 'draft', action: 'translated', text: 'A' }),
     ]
-
-    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
-
-    render(<LineHistory slug="dc5" lineId={1} />)
-
-    const items = await screen.findAllByRole('listitem')
-    expect(items).toHaveLength(2)
-
-    expect(items[0].querySelector('del')).toBeNull()
-    expect(items[0].querySelector('ins')).toBeNull()
-    expect(items[1].querySelector('del')).toBeNull()
-    expect(items[1].querySelector('ins')).toBeNull()
-  })
-
-  test('an entry with text: null, action: \'kept\', no note shows Kept as is and no note paragraph; flagged shows Flagged', async () => {
-    const entries: HistoryEntry[] = [
-      makeEntry({ text: null, action: 'kept', note: null }),
-      makeEntry({ text: null, action: 'flagged', note: null }),
-    ]
-
-    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
-
-    render(<LineHistory slug="dc5" lineId={1} />)
-
-    const items = await screen.findAllByRole('listitem')
-    expect(items).toHaveLength(2)
-
-    expect(items[0]).toHaveTextContent('Kept as is')
-    // No note paragraph: the only paragraphs should be header and action label
-    expect(items[0].querySelectorAll('p')).toHaveLength(2)
-
-    expect(items[1]).toHaveTextContent('Flagged')
-    expect(items[1].querySelectorAll('p')).toHaveLength(2)
-  })
-
-  test('text: \'\' after an older text shows that older text as del; with no older text it shows Translation cleared', async () => {
-    const withOlder: HistoryEntry[] = [
-      makeEntry({ text: '', action: 'cleared' }),
-      makeEntry({ text: 'Old translation' }),
-    ]
-
-    vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: withOlder })
+    vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: entriesWithKept })
 
     const { rerender } = render(<LineHistory slug="dc5" lineId={1} />)
 
     const items = await screen.findAllByRole('listitem')
-    const del = items[0].querySelector('del')
-    expect(del).not.toBeNull()
-    expect(del).toHaveTextContent('Old translation')
+    expect(items).toHaveLength(2)
+    expect(within(items[0]).queryByText('Current')).toBeNull()
+    expect(within(items[1]).getByText('Current')).toBeInTheDocument()
 
-    const withoutOlder: HistoryEntry[] = [
-      makeEntry({ text: '', action: 'cleared' }),
+    // 2) [cleared '', draft 'A']: queryByText('Current') is null
+    const entriesWithClear: HistoryEntry[] = [
+      historyEntry({ id: '3', action: 'cleared', text: '' }),
+      historyEntry({ id: '4', stage: 'draft', action: 'translated', text: 'A' }),
     ]
-
-    vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: withoutOlder })
+    vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: entriesWithClear })
 
     rerender(<LineHistory slug="dc5" lineId={2} />)
 
-    expect(await screen.findByText('Translation cleared')).toBeInTheDocument()
+    await screen.findAllByRole('listitem')
+    expect(screen.queryByText('Current')).toBeNull()
+  })
+
+  test('the newest entry is open and the others are collapsed', async () => {
+    const entries: HistoryEntry[] = [
+      historyEntry({ id: '1', note: 'n0', text: 'Text 0' }),
+      historyEntry({ id: '2', note: 'n1', text: 'Text 1' }),
+      historyEntry({ id: '3', note: 'n2', text: 'Text 2' }),
+    ]
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
+
+    render(<LineHistory slug="dc5" lineId={1} />)
+
+    const buttons = await screen.findAllByRole('button')
+    expect(buttons).toHaveLength(3)
+    expect(buttons[0]).toHaveAttribute('aria-expanded', 'true')
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false')
+    expect(buttons[2]).toHaveAttribute('aria-expanded', 'false')
+
+    expect(screen.getByText('n0')).toBeInTheDocument()
+    expect(screen.queryByText('n1')).toBeNull()
+    expect(screen.queryByText('n2')).toBeNull()
+  })
+
+  test('a click opens a collapsed entry and closes an open one', async () => {
+    const user = userEvent.setup()
+    const entries: HistoryEntry[] = [
+      historyEntry({ id: '1', note: 'Note 0' }),
+      historyEntry({ id: '2', note: 'Note 1' }),
+    ]
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
+
+    render(<LineHistory slug="dc5" lineId={1} />)
+
+    const buttons = await screen.findAllByRole('button')
+    expect(buttons[0]).toHaveAttribute('aria-expanded', 'true')
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText('Note 0')).toBeInTheDocument()
+    expect(screen.queryByText('Note 1')).toBeNull()
+
+    // Open collapsed entry
+    await user.click(buttons[1])
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Note 1')).toBeInTheDocument()
+
+    // Close open entry
+    await user.click(buttons[0])
+    expect(buttons[0]).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Note 0')).toBeNull()
+  })
+
+  test('Enter and Space toggle the header', async () => {
+    const user = userEvent.setup()
+    const entries: HistoryEntry[] = [
+      historyEntry({ id: '1', note: 'Note 0' }),
+      historyEntry({ id: '2', note: 'Note 1' }),
+    ]
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
+
+    render(<LineHistory slug="dc5" lineId={1} />)
+
+    const buttons = await screen.findAllByRole('button')
+    buttons[1].focus()
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false')
+
+    await user.keyboard('{Enter}')
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Note 1')).toBeInTheDocument()
+
+    await user.keyboard(' ')
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Note 1')).toBeNull()
+  })
+
+  test('the diff of an open entry', async () => {
+    const user = userEvent.setup()
+    const entries: HistoryEntry[] = [
+      historyEntry({ id: '1', text: '[[T0]]"Get out!"' }),
+      historyEntry({ id: '2', text: '[[T0]]"Get back!"' }),
+    ]
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
+
+    const { container } = render(<LineHistory slug="dc5" lineId={1} />)
+
+    const items = await screen.findAllByRole('listitem')
+    expect(items).toHaveLength(2)
+
+    // First item is open
+    const group0 = within(items[0]).getByRole('group', { name: 'Changes' })
+    const markDel = group0.querySelector('mark.bg-del-strong')
+    expect(markDel).not.toBeNull()
+    expect(markDel).toHaveTextContent('back!"')
+
+    const markAdd = group0.querySelector('mark.bg-add-strong')
+    expect(markAdd).not.toBeNull()
+    expect(markAdd).toHaveTextContent('out!"')
+
+    expect(within(group0).getAllByText('[[T0]]')).toHaveLength(2)
+    expect(within(items[0]).getByText('+1')).toBeInTheDocument()
+    expect(within(items[0]).getByText('−1')).toBeInTheDocument()
+
+    // No del or ins element anywhere
+    expect(container.querySelectorAll('del')).toHaveLength(0)
+    expect(container.querySelectorAll('ins')).toHaveLength(0)
+
+    // Older item is collapsed (no group)
+    expect(within(items[1]).queryByRole('group', { name: 'Changes' })).toBeNull()
+
+    // Once opened, shows one + row [[T0]]"Get back!"
+    const button1 = within(items[1]).getByRole('button')
+    await user.click(button1)
+    const group1 = within(items[1]).getByRole('group', { name: 'Changes' })
+    expect(group1).toHaveTextContent('+')
+    expect(group1).toHaveTextContent('[[T0]]"Get back!"')
+  })
+
+  test('a draft after a clear is compared with the draft before it (Review Focus 3)', async () => {
+    const user = userEvent.setup()
+    const entries: HistoryEntry[] = [
+      historyEntry({ id: '1', stage: 'draft', action: 'translated', text: 'Get out!' }),
+      historyEntry({ id: '2', stage: 'human', action: 'cleared', text: '' }),
+      historyEntry({ id: '3', stage: 'draft', action: 'translated', text: 'Get back!' }),
+    ]
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
+
+    render(<LineHistory slug="dc5" lineId={1} />)
+
+    const items = await screen.findAllByRole('listitem')
+    expect(items).toHaveLength(3)
+
+    // First item (open): group has a del row Get back!
+    const group0 = within(items[0]).getByRole('group', { name: 'Changes' })
+    expect(group0).toHaveTextContent('Get back!')
+
+    // Cleared item (index 1), once opened, shows −1, no group and no No change
+    const button1 = within(items[1]).getByRole('button')
+    await user.click(button1)
+    expect(within(items[1]).getByText('−1')).toBeInTheDocument()
+    expect(within(items[1]).queryByRole('group', { name: 'Changes' })).toBeNull()
+    expect(within(items[1]).queryByText('No change')).toBeNull()
+  })
+
+  test('an equal text shows No change and no diff (newest open) and a kept entry shows its note only', async () => {
+    // Equal text
+    const entriesEqual: HistoryEntry[] = [
+      historyEntry({ id: '1', text: 'Identical' }),
+      historyEntry({ id: '2', text: 'Identical' }),
+    ]
+    vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: entriesEqual })
+
+    const { rerender } = render(<LineHistory slug="dc5" lineId={1} />)
+
+    const items = await screen.findAllByRole('listitem')
+    expect(within(items[0]).getByText('No change')).toBeInTheDocument()
+    expect(within(items[0]).queryByRole('group', { name: 'Changes' })).toBeNull()
+
+    // Kept entry shows its note only
+    const entriesKept: HistoryEntry[] = [
+      historyEntry({ id: '3', action: 'kept', text: null, note: 'Kept note only' }),
+    ]
+    vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: entriesKept })
+
+    rerender(<LineHistory slug="dc5" lineId={2} />)
+
+    expect(await screen.findByText('Kept note only')).toBeInTheDocument()
+    const itemsKept = screen.getAllByRole('listitem')
+    expect(within(itemsKept[0]).queryByRole('group', { name: 'Changes' })).toBeNull()
+    expect(within(itemsKept[0]).queryByText('No change')).toBeNull()
+  })
+
+  test('choices survive a refetch of the same line (Review Focus 1)', async () => {
+    const user = userEvent.setup()
+    const e1 = historyEntry({ id: 'e1', note: 'Note 1', text: 'Text 1' })
+    const e0 = historyEntry({ id: 'e0', note: 'Note 0', text: 'Text 0' })
+    const e2 = historyEntry({ id: 'e2', note: 'Note 2', text: 'Text 2' })
+
+    const spy = vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: [e1, e0] })
+
+    const { rerender } = render(<LineHistory slug="dc5" lineId={1} refresh={0} />)
+
+    expect(await screen.findByText('Note 1')).toBeInTheDocument()
+    const buttonsBefore = screen.getAllByRole('button')
+    const headerE1 = buttonsBefore[0]
+    const headerE0 = buttonsBefore[1]
+
+    // User closes E1 and opens E0
+    await user.click(headerE1)
+    await user.click(headerE0)
+    expect(headerE1).toHaveAttribute('aria-expanded', 'false')
+    expect(headerE0).toHaveAttribute('aria-expanded', 'true')
+
+    // Focuses E0's header
+    headerE0.focus()
+    expect(document.activeElement).toBe(headerE0)
+
+    // Rerender with refresh={1} and [e2, e1, e0]
+    spy.mockResolvedValueOnce({ entries: [e2, e1, e0] })
+    rerender(<LineHistory slug="dc5" lineId={1} refresh={1} />)
+
+    expect(await screen.findByText('Note 2')).toBeInTheDocument()
+
+    const buttonsAfter = screen.getAllByRole('button')
+    const newHeaderE2 = buttonsAfter[0]
+    const newHeaderE1 = buttonsAfter[1]
+    const newHeaderE0 = buttonsAfter[2]
+
+    // E2 is open and the only one with Current
+    expect(newHeaderE2).toHaveAttribute('aria-expanded', 'true')
+    expect(within(newHeaderE2).getByText('Current')).toBeInTheDocument()
+    expect(screen.getAllByText('Current')).toHaveLength(1)
+
+    // E1 stays closed
+    expect(newHeaderE1).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Note 1')).toBeNull()
+
+    // E0 stays open
+    expect(newHeaderE0).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Note 0')).toBeInTheDocument()
+
+    // document.activeElement is still E0's header
+    expect(document.activeElement).toBe(newHeaderE0)
+  })
+
+  test('with no choices the new newest opens and the old newest collapses', async () => {
+    const e1 = historyEntry({ id: 'e1', note: 'Note 1', text: 'Text 1' })
+    const e0 = historyEntry({ id: 'e0', note: 'Note 0', text: 'Text 0' })
+    const e2 = historyEntry({ id: 'e2', note: 'Note 2', text: 'Text 2' })
+
+    const spy = vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: [e1, e0] })
+
+    const { rerender } = render(<LineHistory slug="dc5" lineId={1} refresh={0} />)
+
+    expect(await screen.findByText('Note 1')).toBeInTheDocument()
+
+    spy.mockResolvedValueOnce({ entries: [e2, e1, e0] })
+    rerender(<LineHistory slug="dc5" lineId={1} refresh={1} />)
+
+    expect(await screen.findByText('Note 2')).toBeInTheDocument()
+
+    const buttons = screen.getAllByRole('button')
+    expect(buttons[0]).toHaveAttribute('aria-expanded', 'true')
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Note 1')).toBeNull()
+  })
+
+  test('choices belong to their line', async () => {
+    const user = userEvent.setup()
+    const x1 = historyEntry({ id: 'x1', note: 'Note X1', text: 'Text X1' })
+    const x0 = historyEntry({ id: 'x0', note: 'Note X0', text: 'Text X0' })
+
+    const spy = vi.spyOn(api, 'getLineHistory').mockResolvedValueOnce({ entries: [x1, x0] })
+
+    const { rerender } = render(<LineHistory slug="dc5" lineId={1} />)
+
+    expect(await screen.findByText('Note X1')).toBeInTheDocument()
+    const buttonsLine1 = screen.getAllByRole('button')
+
+    // User opens x0
+    await user.click(buttonsLine1[1])
+    expect(buttonsLine1[1]).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Note X0')).toBeInTheDocument()
+
+    // Rerender with lineId={2}
+    spy.mockResolvedValueOnce({ entries: [x1, x0] })
+    rerender(<LineHistory slug="dc5" lineId={2} />)
+
+    const buttonsLine2 = await screen.findAllByRole('button')
+    expect(buttonsLine2[0]).toHaveAttribute('aria-expanded', 'true')
+    expect(buttonsLine2[1]).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText('Note X1')).toBeInTheDocument()
+    expect(screen.queryByText('Note X0')).toBeNull()
   })
 
   test('an empty list shows No history yet; a rejected request shows Could not load the history.', async () => {
@@ -197,26 +377,30 @@ describe('LineHistory', () => {
 
     // Resolve 2 first
     resolve2({
-      entries: [makeEntry({ text: 'Line 2 unique text' })],
+      entries: [historyEntry({ id: '2', text: 'Line 2 unique text', note: 'Line 2 note' })],
     })
 
-    expect(await screen.findByText('Line 2 unique text')).toBeInTheDocument()
+    expect(await screen.findByText('Line 2 note')).toBeInTheDocument()
 
     // Resolve 1 later
     resolve1({
-      entries: [makeEntry({ text: 'Line 1 stale text' })],
+      entries: [historyEntry({ id: '1', text: 'Line 1 stale text', note: 'Line 1 note' })],
     })
 
     // Wait a tick to ensure no late state update overrides line 2
     await new Promise((r) => setTimeout(r, 20))
 
-    expect(screen.queryByText('Line 1 stale text')).toBeNull()
-    expect(screen.getByText('Line 2 unique text')).toBeInTheDocument()
+    expect(screen.queryByText('Line 1 note')).toBeNull()
+    expect(screen.getByText('Line 2 note')).toBeInTheDocument()
   })
 
-  test('60 entries render 60 listitems (Review Focus 3)', async () => {
+  test('60 entries render 60 listitems and exactly one aria-expanded="true" header (Review Focus 3)', async () => {
     const entries: HistoryEntry[] = Array.from({ length: 60 }, (_, i) =>
-      makeEntry({ text: `Version ${i}`, created_at: new Date(Date.now() - i * 1000).toISOString() }),
+      historyEntry({
+        id: String(i + 1),
+        text: `Version ${i}`,
+        created_at: new Date(Date.now() - i * 1000).toISOString(),
+      }),
     )
 
     vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries })
@@ -225,5 +409,8 @@ describe('LineHistory', () => {
 
     const items = await screen.findAllByRole('listitem')
     expect(items).toHaveLength(60)
+
+    const expandedButtons = screen.getAllByRole('button', { expanded: true })
+    expect(expandedButtons).toHaveLength(1)
   })
 })

@@ -1,68 +1,8 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useMemo, useState, type JSX } from 'react'
 import { getLineHistory } from '../../services/api'
 import type { HistoryEntry } from '../../types'
-import { MaskedText } from '../common/MaskedText'
-import { relativeTime } from '../common/relativeTime'
-import { stageOf } from '../run/stages'
-import { diffWords } from './diffWords'
-
-function formatAction(action: string): string {
-  if (action === 'kept') return 'Kept as is'
-  if (action === 'flagged') return 'Flagged'
-  if (!action) return ''
-  return action.charAt(0).toUpperCase() + action.slice(1)
-}
-
-function findNearestOlderText(entries: HistoryEntry[], index: number): string | null {
-  for (let j = index + 1; j < entries.length; j++) {
-    const text = entries[j].text
-    if (text !== null) {
-      return text === '' ? null : text
-    }
-  }
-  return null
-}
-
-function renderEntryText(entry: HistoryEntry, olderText: string | null): JSX.Element {
-  if (entry.text === null) {
-    return <p className="text-body text-muted">{formatAction(entry.action)}</p>
-  }
-
-  if (entry.text === '' && !olderText) {
-    return <p className="text-body text-muted">Translation cleared</p>
-  }
-
-  if (!olderText || olderText === entry.text) {
-    return (
-      <p className="text-body">
-        <MaskedText text={entry.text} />
-      </p>
-    )
-  }
-
-  const parts = diffWords(olderText, entry.text)
-  return (
-    <p className="text-body">
-      {parts.map((part, idx) => {
-        if (part.kind === 'del') {
-          return (
-            <del key={idx} className="text-crimson">
-              <MaskedText text={part.text} />
-            </del>
-          )
-        }
-        if (part.kind === 'ins') {
-          return (
-            <ins key={idx} className="text-moss underline underline-offset-2">
-              <MaskedText text={part.text} />
-            </ins>
-          )
-        }
-        return <MaskedText key={idx} text={part.text} />
-      })}
-    </p>
-  )
-}
+import { HistoryEntryItem } from './HistoryEntryItem'
+import { describeHistory } from './historyModel'
 
 export function LineHistory({
   slug,
@@ -75,6 +15,15 @@ export function LineHistory({
 }): JSX.Element | null {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+
+  const scope = `${slug}:${lineId}`
+  const [toggled, setToggled] = useState({ scope, open: {} as Record<string, boolean> })
+  const choices = toggled.scope === scope ? toggled.open : {}
+  const isOpen = (id: string, index: number) => choices[id] ?? index === 0
+  const toggle = (id: string, index: number) =>
+    setToggled({ scope, open: { ...choices, [id]: !isOpen(id, index) } })
+
+  const views = useMemo(() => describeHistory(entries ?? []), [entries])
 
   useEffect(() => {
     let current = true
@@ -107,20 +56,15 @@ export function LineHistory({
   }
 
   return (
-    <ol aria-label="History" className="flex flex-col gap-3">
-      {entries.map((entry, i) => {
-        const olderText = findNearestOlderText(entries, i)
-        const stage = stageOf(entry.stage)
-        return (
-          <li key={i} className={`border-l-2 pl-3 ${i === 0 ? 'border-indigo' : 'border-rule'}`}>
-            <p className="text-meta text-muted">
-              {`${stage.label}, ${entry.author}, ${relativeTime(entry.created_at)}`}
-            </p>
-            {entry.note && <p className="text-body">{entry.note}</p>}
-            {renderEntryText(entry, olderText)}
-          </li>
-        )
-      })}
+    <ol aria-label="History" className="flex flex-col">
+      {views.map((view, i) => (
+        <HistoryEntryItem
+          key={view.entry.id}
+          view={view}
+          open={isOpen(view.entry.id, i)}
+          onToggle={() => toggle(view.entry.id, i)}
+        />
+      ))}
     </ol>
   )
 }
