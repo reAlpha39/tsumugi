@@ -4,6 +4,7 @@ import { ApiError } from '../../services/api'
 import type { JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { Pill, type PillTone } from '../common/Pill'
+import { formatElapsed } from './figures'
 
 const stopClass = 'h-8 rounded-control border border-crimson bg-surface px-4 text-body font-medium text-crimson disabled:opacity-50'
 
@@ -35,13 +36,6 @@ function runState(job: JobOut | null): { word: string; tone: PillTone; Icon?: Lu
     default:
       return { word: 'Finished', tone: 'moss' }
   }
-}
-
-function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  if (s < 60) return `${s} s`
-  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`
-  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
 }
 
 const formatClock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })

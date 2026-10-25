@@ -196,6 +196,11 @@ export interface JobLogEntry {
   error: string
 }
 
+export interface JobRunner {
+  name?: string
+  model?: string
+}
+
 export interface JobOut {
   id: number
   stage: string
@@ -209,6 +214,26 @@ export interface JobOut {
   summary: Record<string, unknown>
   stats: JobStats
   files: JobFile[]
+  runner: JobRunner
+}
+
+export interface RunListItem {
+  id: number
+  stage: string
+  status: JobStatus
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  runner: string | null
+  files: number
+  lines: number
+  failed_chunks: number
+  accepted: number | null
+}
+
+export interface RunListPage {
+  items: RunListItem[]
+  total: number
 }
 
 export interface EventOut {

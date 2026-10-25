@@ -1,60 +1,13 @@
-import { memo, useEffect, useRef, useState, type UIEvent } from 'react'
+import { useEffect, useRef, useState, type UIEvent } from 'react'
 import type { EventOut } from '../../types'
 import { Card } from '../common/Card'
 import { ScrollRegion } from '../common/ScrollRegion'
+import { EventRow, type LogView } from './EventRow'
 import { stageOf } from './stages'
 
-export type LogView = 'decisions' | 'verbose'
-
-const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre-ink', failed: 'text-crimson' }
+export type { LogView }
 
 const UNFOLLOW_PX = 40 // scrolling up this far from the bottom turns Follow live off
-
-// One shared formatter: building one per row (toLocaleTimeString) costs ~10x on long logs.
-const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-
-function Note({ event }: { event: EventOut }) {
-  const note = typeof event.data.note === 'string' ? event.data.note : null
-  const diff = event.data.diff as { before?: unknown; after?: unknown } | undefined
-  if (!note && !diff) return null
-  return (
-    <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
-      {note && <p>{note}</p>}
-      {diff && (
-        <>
-          <p className="text-crimson line-through">{String(diff.before ?? '')}</p>
-          <p className="text-moss">{String(diff.after ?? '')}</p>
-        </>
-      )}
-    </div>
-  )
-}
-
-function Detail({ event }: { event: EventOut }) {
-  const detail = typeof event.data.detail === 'string' ? event.data.detail : null
-  if (!detail) return null
-  return (
-    <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
-      <p className="whitespace-pre-wrap break-words text-muted">{detail}</p>
-    </div>
-  )
-}
-
-// Memoized: events keep their identity across appends, so a stream update renders only the new rows.
-const Row = memo(function Row({ event, view }: { event: EventOut; view: LogView }) {
-  const stage = stageOf(event.stage)
-  return (
-    <li className="py-1">
-      <div className="flex gap-3">
-        <span className="w-16 shrink-0 text-muted">{TIME.format(new Date(event.created_at))}</span>
-        <span className={`w-14 shrink-0 font-medium ${stage.text}`}>{stage.label}</span>
-        <span className={`min-w-0 ${MESSAGE_TEXT[event.kind] ?? ''}`}>{event.message}</span>
-      </div>
-      {event.decision && <Note event={event} />}
-      {view === 'verbose' && event.kind === 'failed' && <Detail event={event} />}
-    </li>
-  )
-})
 
 interface ActivityLogProps {
   events: EventOut[]
@@ -163,7 +116,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, class
         )}
         <ol>
           {shown.map((event) => (
-            <Row key={event.id} event={event} view={view} />
+            <EventRow key={event.id} event={event} view={view} />
           ))}
           {running && (
             <li className="flex items-center gap-3 py-1 text-muted">

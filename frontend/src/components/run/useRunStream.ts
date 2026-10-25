@@ -14,7 +14,7 @@ import type { EventOut, JobOut } from '../../types'
 
 const LOG_PAGE = 200 // the log route's default limit: a full page means there may be more
 
-async function fullLog(slug: string, id: number): Promise<EventOut[]> {
+export async function fullLog(slug: string, id: number): Promise<EventOut[]> {
   let events: EventOut[] = []
   for (;;) {
     const page = await getJobLog(slug, id, { after: events.at(-1)?.id ?? 0 })

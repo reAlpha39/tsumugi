@@ -1,5 +1,19 @@
 import { job } from '../test/factories'
-import { getLines, openJobStream, request } from './api'
+import { getLines, listJobs, openJobStream, request } from './api'
+
+test('listJobs fetches /api/projects/:slug/jobs with query params, keeping zero', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))
+  vi.stubGlobal('fetch', fetchMock)
+  await listJobs('s', { limit: 500, offset: 0 })
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/jobs?limit=500&offset=0')
+})
+
+test('listJobs fetches without query string when params are omitted', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))
+  vi.stubGlobal('fetch', fetchMock)
+  await listJobs('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/jobs')
+})
 
 test('getLines leaves out empty and undefined params', async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))

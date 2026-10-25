@@ -1,14 +1,9 @@
 import type { JobOut, Progress } from '../../types'
 import { Card } from '../common/Card'
+import { compact } from './figures'
 import { RunFiles } from './RunFiles'
 
 const DASH = '–'
-
-function compact(n: number): string {
-  if (n >= 1e6) return `${+(n / 1e6).toFixed(1)}M`
-  if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}k`
-  return String(n)
-}
 
 function tokens(job: JobOut | null): string {
   const tin = job?.stats.tokens_in

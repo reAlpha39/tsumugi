@@ -24,6 +24,7 @@ import type {
   Readiness,
   RunnerConfig,
   RunnerView,
+  RunListPage,
   RunScope,
   SettingsOut,
   SpeakerOut,
@@ -107,6 +108,8 @@ export const getNeedsCounts = (slug: string) =>
 // Runs
 export const runPipeline = (slug: string, scope: RunScope = {}) =>
   request<{ id: number }>('POST', `${base(slug)}/pipeline`, { scope })
+export const listJobs = (slug: string, params: { limit?: number; offset?: number } = {}) =>
+  request<RunListPage>('GET', `${base(slug)}/jobs${query({ ...params })}`)
 export const getLatestJob = (slug: string) => request<JobOut>('GET', `${base(slug)}/jobs/latest`)
 export const getJob = (slug: string, id: number) => request<JobOut>('GET', `${base(slug)}/jobs/${id}`)
 export const pauseJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/pause`)

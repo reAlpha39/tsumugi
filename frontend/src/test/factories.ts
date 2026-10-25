@@ -1,4 +1,15 @@
-import type { EventOut, HistoryEntry, JobOut, LineDetail, LineOut, NeedsCounts, NeedsGroup, Progress, ProjectOut } from '../types'
+import type {
+  EventOut,
+  HistoryEntry,
+  JobOut,
+  LineDetail,
+  LineOut,
+  NeedsCounts,
+  NeedsGroup,
+  Progress,
+  ProjectOut,
+  RunListItem,
+} from '../types'
 
 export function project(progress: Partial<Progress> = {}): ProjectOut {
   return {
@@ -42,6 +53,24 @@ export function job(overrides: Partial<JobOut> = {}): JobOut {
     summary: {},
     stats: { lines_processed: 0, accepted: 0, retries: 0, tokens_in: null, tokens_out: null, avg_latency_ms: null },
     files: [],
+    runner: {},
+    ...overrides,
+  }
+}
+
+export function runItem(overrides: Partial<RunListItem> = {}): RunListItem {
+  return {
+    id: 1,
+    stage: 'draft',
+    status: 'done',
+    created_at: '2026-10-22T00:00:00Z',
+    started_at: '2026-10-22T00:00:01Z',
+    finished_at: '2026-10-22T00:00:26Z',
+    runner: 'agy-gemini',
+    files: 1,
+    lines: 16,
+    failed_chunks: 0,
+    accepted: 16,
     ...overrides,
   }
 }
