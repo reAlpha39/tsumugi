@@ -3,8 +3,9 @@ import { createCharacter, updateCharacter } from '../../services/api'
 import type { CharacterOut, SpeakerOut } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
+import { control } from './fieldStyles'
 
-const input = 'h-8 w-48 rounded-control border border-rule bg-surface px-2 text-body'
+const input = `${control} w-48`
 
 interface SpeakerRowProps {
   slug: string

@@ -1,0 +1,143 @@
+import { useContext, useEffect, useState, type JSX } from 'react'
+import { useParams } from 'react-router'
+import { GetScriptsPanel } from '../../components/projects/GetScriptsPanel'
+import { ImportPanel } from '../../components/projects/ImportPanel'
+import { fieldLabel, input } from '../../components/settings/fieldStyles'
+import { PartCard } from '../../components/settings/PartCard'
+import { SaveRow, useProjectSave } from '../../components/settings/projectSave'
+import { SectionPage } from '../../components/settings/SectionPage'
+import { useSettingsData } from '../../components/settings/useSettingsData'
+import { IsHostContext, useShellRefresh } from '../../context'
+import { updateGame } from '../../services/api'
+import type { ProjectOut } from '../../types'
+
+function Path({
+  id,
+  label,
+  help,
+  value,
+  onChange,
+}: {
+  id: string
+  label: string
+  help?: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className={fieldLabel}>
+        {label}
+      </label>
+      <input id={id} className={input} value={value} onChange={(e) => onChange(e.target.value)} />
+      {help && <p className="text-meta text-muted">{help}</p>}
+    </div>
+  )
+}
+
+/** Where the game and its scripts are. Host only: these are paths the server reads and runs. */
+function GameSection({ project }: { project: ProjectOut }) {
+  const isHost = useContext(IsHostContext)
+  const state = useProjectSave()
+  const [gamePath, setGamePath] = useState(project.game_path)
+  const [extracted, setExtracted] = useState(project.extracted_dir ?? '')
+  const [exe, setExe] = useState(project.game_exe ?? '')
+  const [current, setCurrent] = useState(project) // as last saved
+  const [moved, setMoved] = useState(false)
+
+  const onSave = async () => {
+    const body = { game_path: gamePath.trim(), extracted_dir: extracted.trim() || null, game_exe: exe.trim() || null }
+    const saved = await state.save(() => updateGame(project.id, body))
+    if (!saved) return
+    setMoved(saved.game_path !== current.game_path || saved.extracted_dir !== current.extracted_dir)
+    setCurrent(saved)
+  }
+
+  return (
+    <PartCard id="game" title="Game">
+      {isHost ? (
+        <>
+          <div className="flex max-w-xl flex-col gap-3">
+            <Path id="game-path" label="Game folder" value={gamePath} onChange={setGamePath} />
+            <Path
+              id="extracted-dir"
+              label="Extracted scripts folder"
+              help="Only for encrypted games. Get the scripts first: dump by playing, or extract with GARbro or KrkrExtract."
+              value={extracted}
+              onChange={setExtracted}
+            />
+            <Path id="game-exe" label="Game exe" help="Inside the game folder. Launch starts it." value={exe} onChange={setExe} />
+          </div>
+          <SaveRow
+            label="Save game"
+            state={state}
+            onSave={() => void onSave()}
+            note={moved ? 'Import again below to read the scripts from the new folder.' : null}
+          />
+        </>
+      ) : (
+        <p className="text-muted">The game folders can be changed only on the machine that runs the server.</p>
+      )}
+    </PartCard>
+  )
+}
+
+/** The script import again, after the game folders or the parser settings changed. */
+function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+  return (
+    <PartCard id="reimport" title="Re-import">
+      <p className="mb-3 text-muted">Reads the game&apos;s scripts again with the folders and parser settings above.</p>
+      <ImportPanel slug={slug} onImported={onImported} />
+    </PartCard>
+  )
+}
+
+/** Gets the scripts of an encrypted game out of its archives, then imports them. Host only: it starts the game. */
+function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+  const isHost = useContext(IsHostContext)
+  return (
+    <PartCard id="get-scripts" title="Get the scripts">
+      {isHost ? (
+        <>
+          <p className="mb-3 text-muted">For encrypted games. The scripts are imported as soon as you have them.</p>
+          <GetScriptsPanel slug={slug} onImported={onImported} />
+        </>
+      ) : (
+        <p className="text-muted">Getting the scripts works only on the machine that runs the server.</p>
+      )}
+    </PartCard>
+  )
+}
+
+export function GamePage(): JSX.Element {
+  const { slug = '' } = useParams<{ slug: string }>()
+  const { data, failed, refreshProject } = useSettingsData(slug)
+  const refreshShell = useShellRefresh()
+
+  const onImported = () => {
+    refreshShell()
+    refreshProject()
+  }
+
+  useEffect(() => {
+    if (data && location.hash) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView()
+    }
+  }, [data])
+
+  return (
+    <SectionPage
+      title="Game and scripts"
+      help="Where the game and its scripts are, and how to read the scripts again."
+      failed={failed}
+    >
+      {data && (
+        <>
+          <GameSection key={data.project.extracted_dir ?? ''} project={data.project} />
+          <ReimportSection slug={slug} onImported={onImported} />
+          <GetScriptsSection slug={slug} onImported={onImported} />
+        </>
+      )}
+    </SectionPage>
+  )
+}

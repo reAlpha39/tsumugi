@@ -1,0 +1,55 @@
+export type SectionId =
+  | 'game'
+  | 'text-box'
+  | 'pipeline'
+  | 'style-guide'
+  | 'characters'
+  | 'glossary'
+  | 'speakers'
+  | 'access'
+
+export type CountKey = 'characters' | 'glossary'
+
+export interface SectionItem {
+  id: SectionId
+  label: string
+  count?: CountKey
+}
+
+export interface SectionGroup {
+  name: string
+  items: SectionItem[]
+}
+
+export const SECTION_GROUPS: SectionGroup[] = [
+  {
+    name: 'Project',
+    items: [
+      { id: 'game', label: 'Game and scripts' },
+      { id: 'text-box', label: 'Text box and parser' },
+    ],
+  },
+  {
+    name: 'Translation',
+    items: [
+      { id: 'pipeline', label: 'Pipeline and runners' },
+      { id: 'style-guide', label: 'Style guide' },
+    ],
+  },
+  {
+    name: 'Assistance',
+    items: [
+      { id: 'characters', label: 'Characters', count: 'characters' },
+      { id: 'glossary', label: 'Glossary', count: 'glossary' },
+      { id: 'speakers', label: 'Speaker names' },
+    ],
+  },
+  {
+    name: 'Access',
+    items: [
+      { id: 'access', label: 'Host and access' },
+    ],
+  },
+]
+
+export const DEFAULT_SECTION: SectionId = 'game'

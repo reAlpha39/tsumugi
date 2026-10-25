@@ -1,0 +1,59 @@
+import { useState } from 'react'
+import { primaryButton } from '../common/buttons'
+import { detailMessage } from '../common/errors'
+import type { ProjectOut } from '../../types'
+
+/** Saves a piece of the project. `save` reports the saved project; `fail` shows a reason the page itself found. */
+// oxlint-disable-next-line react/only-export-components
+export function useProjectSave() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+
+  const save = async (send: () => Promise<ProjectOut>): Promise<ProjectOut | null> => {
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      const project = await send()
+      setSaved(true)
+      return project
+    } catch (err) {
+      setError(detailMessage(err, 'Could not save.'))
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }
+  const fail = (message: string) => {
+    setError(message)
+    setSaved(false)
+  }
+  return { busy, error, saved, save, fail }
+}
+
+export interface SaveRowProps {
+  label: string
+  state: ReturnType<typeof useProjectSave>
+  onSave: () => void
+  /** Said after "Saved.", e.g. that a re-import is needed. */
+  note?: string | null
+}
+
+export function SaveRow({ label, state, onSave, note }: SaveRowProps) {
+  return (
+    <div className="mt-2">
+      <div className="flex items-center gap-3">
+        <button type="button" className={primaryButton} disabled={state.busy} onClick={onSave}>
+          {label}
+        </button>
+        {state.saved && <span role="status">{note ? `Saved. ${note}` : 'Saved'}</span>}
+      </div>
+      {state.error && (
+        <p role="alert" className="mt-2 text-crimson">
+          {state.error}
+        </p>
+      )}
+    </div>
+  )
+}
