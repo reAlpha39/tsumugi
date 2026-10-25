@@ -12,7 +12,7 @@ interface LineInspectorProps {
   onClose: () => void
 }
 
-/** The side pane on All lines showing the active line's location, message preview, and history timeline. */
+/** The 360px side pane on All lines showing the active line's location, message preview, and history timeline. */
 export function LineInspector({ slug, line, character, onClose }: LineInspectorProps): JSX.Element {
   const orphaned = line.status === 'orphaned'
   const where = [line.file_path, orphaned ? null : `line ${line.ordinal}`, line.line_type].filter(Boolean).join(', ')
@@ -20,7 +20,7 @@ export function LineInspector({ slug, line, character, onClose }: LineInspectorP
   return (
     <aside
       aria-label="Line inspector"
-      className="flex w-[340px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-rule p-4"
+      className="flex w-[360px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-rule bg-surface px-3 py-4"
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-meta text-muted">{where}</p>

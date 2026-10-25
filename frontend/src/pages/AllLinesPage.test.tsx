@@ -247,7 +247,7 @@ test('Review Focus 2: getLineHistory rejects, pane shows error, location, and pr
   expect(inspector).toHaveTextContent('scenario/first.ks, line 0, narration')
   expect(inspector).toHaveTextContent('Could not load the history.')
   expect(inspector).toHaveTextContent('Draft translation')
-  expect(inspector).toHaveTextContent('Fits in 1 of 3 lines')
+  expect(inspector).toHaveTextContent('Fits in 1 of 3 lines, longest row 17 of 60')
 })
 
 test('Review Focus 4: orphaned row is clicked, pane opens without line N or preview', async () => {
@@ -402,4 +402,38 @@ test('getCharacters is called once however many rows are activated', async () =>
   await userEvent.click(boxes[1])
   expect(getChars).toHaveBeenCalledTimes(1)
 })
+
+test('the inspector is 360px, flat, and its message window is the 11px pane size', async () => {
+  const testLine = line(0, {
+    translation: 'Draft translation',
+    preview: { lines: ['Draft translation'], fits: true, chars_per_line: 60, lines_per_box: 3 },
+  })
+  await renderPage([testLine])
+  const box = screen.getAllByRole('textbox')[0]
+  await userEvent.click(box)
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector.className).toContain('w-[360px]')
+  expect(inspector.className).not.toContain('w-[340px]')
+  const messageText = screen.getByTestId('message-text')
+  expect(messageText.parentElement?.className).toContain('text-[11px]')
+})
+
+test('the grid sits in the Lines card, the inspector beside it', async () => {
+  await renderPage([line(0), line(1)])
+  const card = screen.getByRole('region', { name: 'Lines' })
+  const heading = screen.getByRole('heading', { level: 2, name: 'All lines' })
+
+  expect(card).toContainElement(screen.getByText('Speaker'))
+  const box = screen.getAllByRole('textbox')[0]
+  expect(card).toContainElement(box)
+  expect(card).not.toContainElement(heading)
+
+  await userEvent.click(box)
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+
+  expect(card).not.toContainElement(inspector)
+  expect(inspector).not.toContainElement(heading)
+})
+
 

@@ -4,7 +4,7 @@ import type { FileOut } from '../../types'
 import type { LineFilters } from './useLinePages'
 
 const DEBOUNCE_MS = 300
-const control = 'h-8 rounded-control border border-rule bg-surface px-2 text-body'
+const control = 'h-8 rounded-control border border-rule bg-input px-2 text-body placeholder:text-muted'
 
 const STATUSES = [
   ['untranslated', 'Untranslated'],

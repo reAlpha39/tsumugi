@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Card } from '../components/common/Card'
 import { FilterBar } from '../components/lines/FilterBar'
 import { LineGrid } from '../components/lines/LineGrid'
 import { LineInspector } from '../components/lines/LineInspector'
@@ -47,16 +48,14 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     : undefined
 
   return (
-    <div className="flex h-full flex-col bg-surface">
-      <div className="flex flex-col gap-3 border-b border-rule px-4 py-4">
+    <div className="flex h-full min-h-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="text-page font-semibold">All lines</h2>
           <p className="text-meta text-muted">Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate</p>
         </div>
         <FilterBar slug={slug} filters={filters} onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))} />
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
+        <Card as="section" aria-label="Lines" className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <LineGrid
             slug={slug}
             filters={filters}
@@ -66,16 +65,16 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             onLineChange={onLineChange}
             initialRect={initialRect}
           />
-        </div>
-        {isInspectorOpen && (
-          <LineInspector
-            slug={slug}
-            line={active}
-            character={activeCharacter}
-            onClose={() => setOpen(false)}
-          />
-        )}
+        </Card>
       </div>
+      {isInspectorOpen && (
+        <LineInspector
+          slug={slug}
+          line={active}
+          character={activeCharacter}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </div>
   )
 }
