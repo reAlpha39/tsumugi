@@ -38,3 +38,22 @@ test('an agy runner is listed by name in the stage runner choices', () => {
   render(<PipelineStages slug="s" stageRunners={{}} runners={[local, agy]} />)
   expect(screen.getByRole('option', { name: 'gemini' })).toBeInTheDocument()
 })
+
+test('onChanged is called with the stage runners after a successful save and not after a rejection', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
+  const onChanged = vi.fn()
+  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} onChanged={onChanged} />)
+  await userEvent.selectOptions(screen.getByLabelText('Draft runner'), 'local')
+  expect(onChanged).toHaveBeenCalledWith({ draft: 'local' })
+
+  onChanged.mockClear()
+  upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
+  await userEvent.selectOptions(screen.getByLabelText('Draft runner'), 'local')
+  expect(onChanged).not.toHaveBeenCalled()
+})
+
+test('the automatic acceptance sentence is no longer inside the component', () => {
+  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
+  expect(screen.queryByText(/Lines that come through clean/)).not.toBeInTheDocument()
+})
+

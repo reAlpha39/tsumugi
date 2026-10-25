@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import type { RunnerView } from '../../types'
@@ -207,3 +207,103 @@ test('a saved API runner renders and saves unchanged', async () => {
   const { has_key: _hasKey, ...config } = local
   expect(put).toHaveBeenCalledWith([config])
 })
+
+test('each runner is a region named Runner 1, Runner 2 holding its fields', () => {
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
+  const r1 = screen.getByRole('region', { name: 'Runner 1' })
+  const r2 = screen.getByRole('region', { name: 'Runner 2' })
+  expect(within(r1).getByLabelText('Runner 1 name')).toHaveValue('local')
+  expect(within(r2).getByLabelText('Runner 2 name')).toHaveValue('gemini')
+})
+
+test('an API runner shows visible labels for all fields; an agy runner omits Endpoint and JSON mode', () => {
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
+  const r1 = screen.getByRole('region', { name: 'Runner 1' })
+  for (const label of ['Name', 'Kind', 'Model', 'Parallel', 'Timeout (s)', 'Endpoint', 'JSON mode']) {
+    expect(within(r1).getByText(label)).toBeInTheDocument()
+  }
+
+  const r2 = screen.getByRole('region', { name: 'Runner 2' })
+  for (const label of ['Name', 'Kind', 'Model', 'Parallel', 'Timeout (s)']) {
+    expect(within(r2).getByText(label)).toBeInTheDocument()
+  }
+  expect(within(r2).queryByText('Endpoint')).not.toBeInTheDocument()
+  expect(within(r2).queryByText('JSON mode')).not.toBeInTheDocument()
+})
+
+test('the heading Runners (level 3) and Add runner button are in the header row, and Save runners, status, and key footnote are below cards', () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  const heading = screen.getByRole('heading', { level: 3, name: 'Runners' })
+  const addBtn = screen.getByRole('button', { name: 'Add runner' })
+  expect(heading.parentElement).toBe(addBtn.parentElement)
+
+  expect(screen.getByRole('button', { name: 'Save runners' })).toBeInTheDocument()
+  expect(screen.getByText("Changing a runner's endpoint or kind, or removing it, deletes its stored key.")).toBeInTheDocument()
+})
+
+test('Remove runner button has the danger style', () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  expect(screen.getByRole('button', { name: 'Remove runner 1' })).toHaveClass('text-crimson')
+})
+
+test('no runners shows No runners yet.', () => {
+  render(<RunnerEditor runners={[]} onSaved={() => {}} />)
+  expect(screen.getByText('No runners yet.')).toBeInTheDocument()
+})
+
+test('usedByDraft puts Used by Draft pill on the matching saved runner only, and not on unsaved new row', async () => {
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} usedByDraft="local" />)
+  const r1 = screen.getByRole('region', { name: 'Runner 1' })
+  const r2 = screen.getByRole('region', { name: 'Runner 2' })
+  expect(within(r1).getByText('Used by Draft')).toBeInTheDocument()
+  expect(within(r2).queryByText('Used by Draft')).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  const r3 = screen.getByRole('region', { name: 'Runner 3' })
+  await userEvent.type(within(r3).getByLabelText('Runner 3 name'), 'local')
+  expect(within(r3).queryByText('Used by Draft')).not.toBeInTheDocument()
+})
+
+test('onDirtyChange reports dirty state for edits, adds, removes, restores, and saves', async () => {
+  const onDirtyChange = vi.fn()
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([{ ...local, name: 'renamed' }])
+  const { unmount } = render(<RunnerEditor runners={[local]} onSaved={() => {}} onDirtyChange={onDirtyChange} />)
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  // Edit
+  const nameInput = screen.getByLabelText('Runner 1 name')
+  await userEvent.type(nameInput, '-mod')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  // Restore
+  await userEvent.clear(nameInput)
+  await userEvent.type(nameInput, 'local')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  // Add row
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  // Remove added row
+  await userEvent.click(screen.getByRole('button', { name: 'Remove runner 2' }))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  // Remove row 1
+  await userEvent.click(screen.getByRole('button', { name: 'Remove runner 1' }))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  unmount()
+
+  // Fresh render for save
+  onDirtyChange.mockClear()
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} onDirtyChange={onDirtyChange} />)
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  const nameInput2 = screen.getByLabelText('Runner 1 name')
+  await userEvent.clear(nameInput2)
+  await userEvent.type(nameInput2, 'renamed')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put).toHaveBeenCalled()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+

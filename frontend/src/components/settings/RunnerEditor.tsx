@@ -2,10 +2,12 @@ import { Check, Minus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
 import type { RunnerConfig, RunnerView } from '../../types'
-import { primaryButton, secondaryButton } from '../common/buttons'
+import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
+import { Card } from '../common/Card'
 import { detailMessage } from '../common/errors'
-
-const input = 'h-8 w-full rounded-control border border-rule bg-surface px-2 text-body'
+import { Pill } from '../common/Pill'
+import { fieldLabel, input } from './fieldStyles'
+import { useBaseline, useReportDirty } from './useDirty'
 
 const API_TIMEOUT = '120'
 const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
@@ -22,6 +24,28 @@ interface Row {
   max_concurrency: string
   timeout_s: string
   saved: RunnerView | null
+}
+
+interface RowSnapshot {
+  name: string
+  type: RunnerConfig['type']
+  base_url: string
+  model: string
+  json_mode: boolean
+  max_concurrency: string
+  timeout_s: string
+}
+
+function toSnapshots(rows: Row[]): RowSnapshot[] {
+  return rows.map((r) => ({
+    name: r.name,
+    type: r.type,
+    base_url: r.base_url,
+    model: r.model,
+    json_mode: r.json_mode,
+    max_concurrency: r.max_concurrency,
+    timeout_s: r.timeout_s,
+  }))
 }
 
 function toRow(id: number, runner: RunnerView): Row {
@@ -145,15 +169,20 @@ interface RunnerEditorProps {
   runners: RunnerView[]
   /** The runners as the server saved them. */
   onSaved: (runners: RunnerView[]) => void
+  usedByDraft?: string
+  onDirtyChange?: (dirty: boolean) => void
 }
 
-/** The runner table with add, remove and save, and a key field for each saved runner. */
-export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
+/** The runner cards with add, remove and save, and a key field for each saved runner. */
+export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: RunnerEditorProps) {
   const nextId = useRef(runners.length)
   const [rows, setRows] = useState<Row[]>(() => runners.map((runner, i) => toRow(i, runner)))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+
+  const { dirty, markSaved } = useBaseline(toSnapshots(rows))
+  useReportDirty(dirty, onDirtyChange)
 
   const edit = (id: number, patch: Partial<Row>) => {
     setSaved(false)
@@ -186,7 +215,9 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
     setBusy(true)
     try {
       const views = await putRunners(configs)
-      setRows(views.map((runner) => toRow(nextId.current++, runner)))
+      const newRows = views.map((runner) => toRow(nextId.current++, runner))
+      setRows(newRows)
+      markSaved(toSnapshots(newRows))
       onSaved(views)
       setSaved(true)
     } catch (err) {
@@ -197,90 +228,149 @@ export function RunnerEditor({ runners, onSaved }: RunnerEditorProps) {
   }
 
   return (
-    <div>
-      <table className="w-full text-left">
-        <thead className="text-meta text-muted">
-          <tr>
-            <th className="py-1 pr-2 font-medium">Name</th>
-            <th className="py-1 pr-2 font-medium">Kind</th>
-            <th className="py-1 pr-2 font-medium">Endpoint</th>
-            <th className="py-1 pr-2 font-medium">Model</th>
-            <th className="py-1 pr-2 font-medium">JSON mode</th>
-            <th className="py-1 pr-2 font-medium">Parallel</th>
-            <th className="py-1 pr-2 font-medium">Timeout (s)</th>
-            <th />
-          </tr>
-        </thead>
-        {rows.map((row, i) => {
-          const n = i + 1
-          const isApi = row.type === 'api'
-          const modelHint = `runner-${row.id}-model-hint`
-          const keyable = row.saved && row.saved.name === row.name && row.saved.base_url === row.base_url ? row.saved : null
-          return (
-            <tbody key={row.id} className="border-t border-rule">
-              <tr>
-                <td className="py-2 pr-2">
-                  <input aria-label={`Runner ${n} name`} className={input} value={row.name} onChange={(e) => edit(row.id, { name: e.target.value })} />
-                </td>
-                <td className="py-2 pr-2">
-                  <select aria-label={`Runner ${n} kind`} className={input} value={row.type} onChange={(e) => setKind(row.id, e.target.value as Row['type'])}>
-                    <option value="api">API</option>
-                    <option value="agy">agy</option>
-                  </select>
-                </td>
-                <td className="py-2 pr-2">
-                  {isApi && <input aria-label={`Runner ${n} endpoint`} className={input} value={row.base_url} onChange={(e) => edit(row.id, { base_url: e.target.value })} />}
-                </td>
-                <td className="py-2 pr-2">
-                  <input aria-label={`Runner ${n} model`} aria-describedby={isApi ? undefined : modelHint} className={input} value={row.model} onChange={(e) => edit(row.id, { model: e.target.value })} />
-                  {!isApi && (
-                    <p id={modelHint} className="mt-1 text-meta text-muted">
-                      Copy the model id from the output of agy models.
-                    </p>
-                  )}
-                </td>
-                <td className="py-2 pr-2">
-                  {isApi && <input type="checkbox" aria-label={`Runner ${n} JSON mode`} checked={row.json_mode} onChange={(e) => edit(row.id, { json_mode: e.target.checked })} />}
-                </td>
-                <td className="w-20 py-2 pr-2">
-                  <input type="number" aria-label={`Runner ${n} parallel`} className={input} value={row.max_concurrency} onChange={(e) => edit(row.id, { max_concurrency: e.target.value })} />
-                </td>
-                <td className="w-24 py-2 pr-2">
-                  <input type="number" aria-label={`Runner ${n} timeout`} className={input} value={row.timeout_s} onChange={(e) => edit(row.id, { timeout_s: e.target.value })} />
-                </td>
-                <td className="py-2">
-                  <button type="button" className={secondaryButton} aria-label={`Remove runner ${n}`} onClick={() => remove(row.id)}>
-                    Remove
-                  </button>
-                </td>
-              </tr>
-              {isApi && (
-                <tr>
-                  <td colSpan={8} className="pb-3">
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h3 className="text-pane font-semibold">Runners</h3>
+        <button type="button" className={secondaryButton} onClick={add}>
+          Add runner
+        </button>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="text-muted">No runners yet.</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {rows.map((row, i) => {
+            const n = i + 1
+            const isApi = row.type === 'api'
+            const modelHint = `runner-${row.id}-model-hint`
+            const keyable = row.saved && row.saved.name === row.name && row.saved.base_url === row.base_url ? row.saved : null
+            const isUsedByDraft = Boolean(usedByDraft && row.saved && row.saved.name === usedByDraft)
+
+            return (
+              <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="flex flex-col gap-3 p-4">
+                <div className="flex flex-wrap items-start gap-3">
+                  <label className="flex w-44 flex-col gap-1">
+                    <span className={fieldLabel}>Name</span>
+                    <input
+                      aria-label={`Runner ${n} name`}
+                      className={input}
+                      value={row.name}
+                      onChange={(e) => edit(row.id, { name: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex w-24 flex-col gap-1">
+                    <span className={fieldLabel}>Kind</span>
+                    <select
+                      aria-label={`Runner ${n} kind`}
+                      className={input}
+                      value={row.type}
+                      onChange={(e) => setKind(row.id, e.target.value as Row['type'])}
+                    >
+                      <option value="api">API</option>
+                      <option value="agy">agy</option>
+                    </select>
+                  </label>
+                  <label className="flex min-w-48 flex-1 flex-col gap-1">
+                    <span className={fieldLabel}>Model</span>
+                    <input
+                      aria-label={`Runner ${n} model`}
+                      aria-describedby={isApi ? undefined : modelHint}
+                      className={input}
+                      value={row.model}
+                      onChange={(e) => edit(row.id, { model: e.target.value })}
+                    />
+                    {!isApi && (
+                      <p id={modelHint} className="text-meta text-muted">
+                        Copy the model id from the output of agy models.
+                      </p>
+                    )}
+                  </label>
+                  <label className="flex w-20 flex-col gap-1">
+                    <span className={fieldLabel}>Parallel</span>
+                    <input
+                      type="number"
+                      aria-label={`Runner ${n} parallel`}
+                      className={input}
+                      value={row.max_concurrency}
+                      onChange={(e) => edit(row.id, { max_concurrency: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex w-24 flex-col gap-1">
+                    <span className={fieldLabel}>Timeout (s)</span>
+                    <input
+                      type="number"
+                      aria-label={`Runner ${n} timeout`}
+                      className={input}
+                      value={row.timeout_s}
+                      onChange={(e) => edit(row.id, { timeout_s: e.target.value })}
+                    />
+                  </label>
+                  <div className="pt-[21px]">
+                    <button
+                      type="button"
+                      className={dangerButton}
+                      aria-label={`Remove runner ${n}`}
+                      onClick={() => remove(row.id)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+
+                {isApi && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex min-w-64 flex-1 flex-col gap-1">
+                      <span className={fieldLabel}>Endpoint</span>
+                      <input
+                        aria-label={`Runner ${n} endpoint`}
+                        className={input}
+                        value={row.base_url}
+                        onChange={(e) => edit(row.id, { base_url: e.target.value })}
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 pt-[21px]">
+                      <input
+                        type="checkbox"
+                        aria-label={`Runner ${n} JSON mode`}
+                        checked={row.json_mode}
+                        onChange={(e) => edit(row.id, { json_mode: e.target.checked })}
+                      />
+                      <span className={fieldLabel}>JSON mode</span>
+                    </label>
+                  </div>
+                )}
+
+                {isApi && (
+                  <div>
                     {keyable ? (
                       <KeyField runner={keyable} onHasKey={(hasKey) => edit(row.id, { saved: { ...keyable, has_key: hasKey } })} />
                     ) : (
                       <p className="text-meta text-muted">Save the runners first, then enter a key for this one.</p>
                     )}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          )
-        })}
-      </table>
-      <p className="mt-2 text-muted">Changing a runner's endpoint or kind, or removing it, deletes its stored key.</p>
-      <div className="mt-3 flex items-center gap-3">
-        <button type="button" className={secondaryButton} onClick={add}>
-          Add runner
-        </button>
+                  </div>
+                )}
+
+                {isUsedByDraft && (
+                  <div>
+                    <Pill tone="indigo">Used by Draft</Pill>
+                  </div>
+                )}
+              </Card>
+            )
+          })}
+        </div>
+      )}
+
+      <p className="text-muted">Changing a runner's endpoint or kind, or removing it, deletes its stored key.</p>
+      <div className="flex items-center gap-3">
         <button type="button" className={primaryButton} disabled={busy} onClick={() => void save()}>
           Save runners
         </button>
         {saved && <span role="status">Saved</span>}
       </div>
       {error && (
-        <p role="alert" className="mt-2 text-crimson">
+        <p role="alert" className="text-crimson">
           {error}
         </p>
       )}

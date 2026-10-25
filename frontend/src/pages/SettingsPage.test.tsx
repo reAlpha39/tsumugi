@@ -622,3 +622,36 @@ describe('unsaved edits', () => {
   })
 })
 
+describe('Pipeline and runners', () => {
+  test('Used by Draft pill tracks current draft runner and moves on select or stays on failed save', async () => {
+    const other = { name: 'other', type: 'api' as const, base_url: 'http://y/v1', model: 'm2', json_mode: true, max_concurrency: 2, timeout_s: 120, has_key: false }
+    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
+    vi.spyOn(api, 'getSettings').mockResolvedValue({
+      ...settings,
+      runners: [settings.runners[0], other],
+    })
+    const upd = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'other' } })
+
+    renderSettings('pipeline')
+    const select = await screen.findByLabelText('Draft runner')
+    const card1 = screen.getByRole('region', { name: 'Runner 1' })
+    const card2 = screen.getByRole('region', { name: 'Runner 2' })
+    expect(within(card1).getByText('Used by Draft')).toBeInTheDocument()
+    expect(within(card2).queryByText('Used by Draft')).not.toBeInTheDocument()
+
+    // Select other runner
+    await userEvent.selectOptions(select, 'other')
+    expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'other' } })
+    expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
+    expect(within(card1).queryByText('Used by Draft')).not.toBeInTheDocument()
+
+    // Failed save leaves it on other
+    upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
+    await userEvent.selectOptions(select, 'local')
+    expect(await screen.findByRole('alert')).toHaveTextContent('nope')
+    expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
+    expect(within(card1).queryByText('Used by Draft')).not.toBeInTheDocument()
+  })
+})
+
+

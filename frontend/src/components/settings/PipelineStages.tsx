@@ -9,10 +9,11 @@ interface PipelineStagesProps {
   /** The project's stage -> runner name map as loaded; the saved answer takes over after a change. */
   stageRunners: Record<string, string>
   runners: RunnerView[]
+  onChanged?: (stageRunners: Record<string, string>) => void
 }
 
 /** One row per stage the pipeline has; M1 has only the draft stage. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, runners }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -23,7 +24,9 @@ export function PipelineStages({ slug, stageRunners, runners }: PipelineStagesPr
     setBusy(true)
     setError(null)
     try {
-      setCurrent((await updateProject(slug, { stage_runners: { ...current, draft: name } })).stage_runners)
+      const updated = (await updateProject(slug, { stage_runners: { ...current, draft: name } })).stage_runners
+      setCurrent(updated)
+      onChanged?.(updated)
     } catch (err) {
       setError(detailMessage(err, 'Could not save the runner.'))
     } finally {
@@ -82,9 +85,6 @@ export function PipelineStages({ slug, stageRunners, runners }: PipelineStagesPr
           {error}
         </p>
       )}
-      <p className="mt-2 text-muted">
-        Lines that come through clean are accepted automatically. Every stage explains non-obvious choices in a short note.
-      </p>
     </div>
   )
 }
