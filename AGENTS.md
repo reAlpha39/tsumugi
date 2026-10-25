@@ -96,6 +96,7 @@ The owner starts the real server on Windows with `start.bat` from the desktop se
 - A collapsed entry hides its note.
 - The M2b field check could not exercise an orphaned line or the Needs you History section: D.C.5 has no orphans and Needs you is empty. Tests cover both.
 - The U1d1 field check on D.C.5 verified the live endpoints (counts, filtering, parameter validation) and the clean empty state; active queue triage could not be exercised on real game data because D.C.5 has all lines accepted. Unit and e2e tests cover queue interactions.
+- The U1d2 field check on D.C.5 verified the inspector pane in both Light and Dark themes (filled dot with Current tag, header with title, stat, #id, stage, author, exact-time tooltip, note, row diff block with + gutter indicator, accordion open and collapse); multiple revisions, clears, and Needs you History were not exercised on real game data because D.C.5 has single-entry draft revisions and an empty Needs you queue. Unit and e2e tests cover all three.
 - The Files list is placed on the running file once per run and does not follow it afterwards.
 - The All lines grid scrolls sideways below a window of about 1372px.
 - A typed but unset runner API key does not count as unsaved.
