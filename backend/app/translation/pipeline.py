@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import groupby
 from typing import Literal, NamedTuple
@@ -150,6 +150,7 @@ class _Run:
     sleep: Callable[[float], None]
     crashed: threading.Event = field(default_factory=threading.Event)  # set by a worker that raised
     streaks: Streaks = field(default_factory=Streaks)
+    chunk_index: int | None = None
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -199,16 +200,24 @@ def _announce(
         f"Context: {len(context.history)} lines before, {len(context.preview)} after, "
         f"style guide {style_guide}, prompt {n:,} characters"
     )
-    record(db, run.job_id, run.stage, "context", message, data={"prompt_chars": n})
+    record(db, run.job_id, run.stage, "context", message, data={"prompt_chars": n}, chunk_index=run.chunk_index)
     db.commit()  # visible while the runner works
 
 
-def _retry_hook(db: Session, job_id: int, stage: str, runner: Runner) -> RetryHook:
+def _retry_hook(db: Session, job_id: int, stage: str, runner: Runner, chunk_index: int | None = None) -> RetryHook:
     """What a runner calls before it waits to try again: the event is committed at once, so the log shows it."""
 
     def on_retry(attempt: int, wait: float, reason: str) -> None:
         message = f"{runner.name} returned {reason}. Retry {attempt} of {MAX_ATTEMPTS - 1} in {wait:g} s"
-        record(db, job_id, stage, "retry", message, data={"attempt": attempt, "wait": wait, "reason": reason})
+        record(
+            db,
+            job_id,
+            stage,
+            "retry",
+            message,
+            data={"attempt": attempt, "wait": wait, "reason": reason},
+            chunk_index=chunk_index,
+        )
         db.commit()
 
     return on_retry
@@ -223,7 +232,7 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> RunnerResu
     if job.status == "cancelled":
         raise _Stopped()
     # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
-    on_retry = _retry_hook(db, run.job_id, run.stage, run.runner)
+    on_retry = _retry_hook(db, run.job_id, run.stage, run.runner, chunk_index=run.chunk_index)
     try:
         result = run.runner.translate(request, on_retry)
         if result.replies:
@@ -245,7 +254,7 @@ def _note(
 ) -> None:
     message = f"{text}, prompt {request.prompt_chars:,} characters"
     data = {"attempt": attempt, "wait": 0, "reason": reason, "prompt_chars": request.prompt_chars}
-    record(db, run.job_id, run.stage, "retry", message, line_ids=ids, data=data)
+    record(db, run.job_id, run.stage, "retry", message, line_ids=ids, data=data, chunk_index=run.chunk_index)
     db.commit()
 
 
@@ -386,7 +395,7 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
         tokens = f", {result.tokens_in} tokens in, {result.tokens_out} out"
     data = {"latency_ms": result.latency_ms, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
     message = f"Reply in {result.latency_ms / 1000:.1f} s: {count} lines{tokens}"
-    record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count})
+    record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
 
 
 def _save(
@@ -413,22 +422,40 @@ def _save(
     for result in results:
         _record_reply(db, run, result)
     if saved:
-        record(db, run.job_id, run.stage, "info", f"Translated {len(saved)} lines")
+        record(db, run.job_id, run.stage, "info", f"Translated {len(saved)} lines", chunk_index=run.chunk_index)
         errors = [line.id for line in saved if line.qc_status == "error"]
         clean = sum(line.qc_status == "clean" for line in saved)
         message = f"Checked {len(saved)} lines: {clean} clean, {len(errors)} with errors"
-        record(db, run.job_id, "qc", "qc", message + (f" ({_ids(errors)})" if errors else ""), line_ids=errors)
+        record(
+            db,
+            run.job_id,
+            "qc",
+            "qc",
+            message + (f" ({_ids(errors)})" if errors else ""),
+            line_ids=errors,
+            chunk_index=run.chunk_index,
+        )
     for failure in failures:
         job.log = [*job.log, {"line_ids": failure.line_ids, "error": failure.error}]
         message = f"Lines {_ids(failure.line_ids)} failed: {failure.error}"
         data = {"note": failure.error}
         if failure.detail is not None:
             data["detail"] = failure.detail
-        record(db, run.job_id, run.stage, "failed", message, line_ids=failure.line_ids, data=data)
+        record(
+            db,
+            run.job_id,
+            run.stage,
+            "failed",
+            message,
+            line_ids=failure.line_ids,
+            data=data,
+            chunk_index=run.chunk_index,
+        )
     db.commit()
 
 
 def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk: list[Line]) -> None:
+    run = replace(run, chunk_index=index)
     config = parser_config(project)  # the current settings: they may have changed since selection
     try:
         context = build_context(db, chunk, config)

@@ -1106,5 +1106,118 @@ def test_a_naming_error_without_a_stop_still_says_so(ctx_with_lines, make_job_ct
     assert len(runner.requests) == 1
 
 
+def test_every_chunk_event_carries_its_chunk_index(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner(retries=1), chunk_size=2)
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+        actual = [(e.kind, e.data.get("chunk_index")) for e in events]
+        expected = [
+            (kind, i)
+            for i in (1, 2, 3)
+            for kind in ("chunk_sent", "context", "retry", "reply", "info", "qc")
+        ]
+        assert actual == expected
+
+
+def test_ladder_events_carry_the_chunk_index(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "failed" if len(req.line_ids) > 1 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, runner, chunk_size=3)
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+        chunks = {
+            e.data["chunk_index"]: (e.data["first_ordinal"], e.data["last_ordinal"])
+            for e in events
+            if e.kind == "chunk_sent"
+        }
+        assert chunks == {1: (1, 3), 2: (4, 6)}
+        line_ordinals = {l.id: l.ordinal for l in lines}
+        retries = [e for e in events if e.kind == "retry"]
+        assert retries
+        indexes_seen = set()
+        for e in retries:
+            ci = e.data.get("chunk_index")
+            indexes_seen.add(ci)
+            first_ord, last_ord = chunks[ci]
+            assert all(first_ord <= line_ordinals[lid] <= last_ord for lid in e.line_ids)
+        assert indexes_seen == {1, 2}
+
+
+def test_a_failed_chunk_and_its_retry_share_an_index(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner(drop={lines[3].id}), chunk_size=2)
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+        retry = [e for e in events if e.kind == "retry" and e.data.get("reason") == "missing ids"]
+        assert len(retry) == 1
+        assert retry[0].data.get("chunk_index") == 2
+        failed = [e for e in events if e.kind == "failed"]
+        assert len(failed) == 1
+        assert failed[0].data.get("chunk_index") == 2
+        reply_indexes = [e.data.get("chunk_index") for e in events if e.kind == "reply"]
+        assert reply_indexes == [1, 2, 2, 3]
+
+
+def test_a_chunk_that_no_longer_parses_fails_with_its_index(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={}, status="paused")
+
+    def change_settings(_):
+        with ctx.Session() as db:
+            db.query(Project).one().parser_config = {**SAMPLE_CONFIG.to_dict(), "skip_blocks": [["ruby", "endruby"]]}
+            db.get(Job, job_id).status = "running"
+            db.commit()
+
+    runner = FakeRunner()
+    run_job(ctx, job_id, runner, sleep=change_settings)
+    with ctx.Session() as db:
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.data.get("chunk_index") == 1
+        assert failed.data.get("note", "").startswith("Re-import needed:")
+
+
+def test_parallel_workers_never_mix_chunk_indexes(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    other = add_second_file(ctx)
+    barrier = threading.Barrier(2, timeout=5)
+
+    class Together(FakeRunner):
+        def translate(self, req, on_retry=None):
+            barrier.wait()
+            return super().translate(req, on_retry)
+
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, Together(drop={lines[3].id, other.id}))
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+        file_to_chunk = {e.data["file"]: e.data["chunk_index"] for e in events if e.kind == "chunk_sent"}
+        for e in events:
+            if e.kind in ("retry", "failed"):
+                target_file = "scenario/first.ks" if e.line_ids[0] == lines[3].id else "scenario/second.ks"
+                assert e.data.get("chunk_index") == file_to_chunk[target_file]
+        reply_indexes = [e.data.get("chunk_index") for e in events if e.kind == "reply"]
+        assert sorted(reply_indexes) == [1, 1, 2, 2]
+
+
+def test_run_level_events_carry_no_chunk_index(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter_by(job_id=job_id).all()
+        run_level = [
+            e for e in events
+            if e.message == "Run started" or e.message.startswith("Accepted ")
+        ]
+        assert run_level
+        for e in run_level:
+            assert "chunk_index" not in e.data
+
+
+
 
 
