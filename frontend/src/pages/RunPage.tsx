@@ -30,10 +30,10 @@ export function RunPage({ slug }: { slug: string }) {
   if (run.failed) return <p className="p-6 text-crimson">Could not load the run.</p>
   if (!run.loaded) return null
   return (
-    <div className="flex h-full flex-col bg-surface">
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
       <RunHeader job={run.job} onStart={run.start} onPause={run.pause} onResume={run.resume} onStop={run.stop} />
       <PipelineStrip job={run.job} progress={progress} />
-      <div className="flex min-h-0 flex-1">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)] gap-3">
         <ActivityLog
           events={run.events}
           view={view}

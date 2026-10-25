@@ -55,10 +55,39 @@ test('title shows elapsed time from start to finish', () => {
   expect(screen.getByText(/^4 min 12 s, started \d\d:\d\d$/)).toBeInTheDocument()
 })
 
+const TONES = ['bg-indigo-tint', 'bg-ochre-tint', 'bg-crimson-tint', 'bg-moss-tint', 'bg-paper'] as const
+
+test.each([
+  [job({ status: 'running', stage: 'draft' }), 'Running, draft stage', 'bg-indigo-tint'],
+  [job({ status: 'paused' }), 'Paused', 'bg-ochre-tint'],
+  [job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' }), 'Stopped', 'bg-paper'],
+  [job({ status: 'failed' }), 'Failed', 'bg-crimson-tint'],
+  [job({ status: 'done' }), 'Finished', 'bg-moss-tint'],
+  [null, 'Not run yet', 'bg-paper'],
+])('status pill shows correct tone class for state', (j, word, toneClass) => {
+  render(
+    <RunHeader
+      job={j}
+      onStart={vi.fn()}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  const pill = screen.getByText(word).closest('.rounded-full')
+  expect(pill).toHaveClass(toneClass)
+  for (const other of TONES) {
+    if (other !== toneClass) {
+      expect(pill).not.toHaveClass(other)
+    }
+  }
+})
+
 test('a run that finished with errors says so, with the warning shape', () => {
   const finished = job({ status: 'done_with_errors', finished_at: '2026-10-22T00:04:12Z' })
   render(<RunHeader job={finished} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
   const state = screen.getByText('Finished with errors')
-  expect(state.querySelector('svg')).toHaveClass('text-ochre-ink')
+  expect(state.querySelector('svg')).toBeInTheDocument()
   expect(state.querySelector('.rounded-full')).toBeNull()
+  expect(state.closest('.rounded-full')).toHaveClass('bg-ochre-tint')
 })
