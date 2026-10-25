@@ -12,16 +12,16 @@ A local tool that translates Japanese visual novels (Kirikiri engine) into Engli
 
 ## Where the plan stands
 
-- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming), gate G1 (the first full D.C.5 draft, 2026-10-24), and H1 (agy hardening complete: H1a failure ladder, retries for blocked prompts, streak limits, prompt length in log; H1b stop kills in-flight call, process tracking for exit handler, 409 re-translate test), field-checked on D.C.5 2026-10-25 (a Stop ended a running 16-line chunk within seconds; the blocked-prompt path and agy's own text under a failed line were not exercised live). All earlier parts field-checked on D.C.5. Backend 890 and frontend 233 tests passed at the last code commit.
-- **Next: M2b** (History and diff), then M2c. The G1 result and the reasons are in the master plan. Ask the owner before starting; the owner may reorder.
-- **Then, in order:** M2c Spot-check, M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
-- G1 chose audit (M2b, M2c) over quality (M3a) and cost (M2g): 3,556 lines were accepted unseen, the draft reads well, and the defects found are glossary ones (M2d, M2e).
+- **Done:** M0, M1 (vertical slice), PK (protected Kirikiri Z), M4a (agy runner for the draft stage), M2a (characters, glossary, VNDB import, speaker name, Family/Given parts, automatic speaker naming), gate G1 (the first full D.C.5 draft, 2026-10-24), and H1 (agy hardening complete: H1a failure ladder, retries for blocked prompts, streak limits, prompt length in log; H1b stop kills in-flight call, process tracking for exit handler, 409 re-translate test), field-checked on D.C.5 2026-10-25 (a Stop ended a running 16-line chunk within seconds; the blocked-prompt path and agy's own text under a failed line were not exercised live). All earlier parts field-checked on D.C.5. M2b (History and diff) is done and field-checked on D.C.5 2026-10-25: any line, accepted or not, shows its history (stage, author, time, action, note, word diff) in a line inspector pane on All lines and in Needs you, plus the speaker's character card on All lines. Backend 898 and frontend 271 tests passed at the last code commit.
+- **Next: M2c** (Spot-check; it reuses the inspector). The reasons are in the master plan. Ask the owner before starting; the owner may reorder.
+- **Then, in order:** M2d Prepare and Setup, M2e QC rules, M2f Auto-fix, M3a Review, M3b Fluency, M3c Escalate, M4b agy for the other stages, M2g Translation memory, M3d Prompt Studio. R1 (optional API key in the runner form, shown as read-only dots once saved) any time, before M3a. The "Name these speakers" button in Settings is deferred until all of those are done.
+- G1 chose audit (M2b, M2c) over quality (M3a) and cost (M2g): 3,556 lines were accepted unseen, the draft reads well, and the defects found are glossary ones (M2d, M2e). M2b made those lines auditable; M2c lets the owner sample them.
 
 Source of truth, in this order:
 
 1. `docs/superpowers/plans/2026-10-23-master-plan.md`: order, dependencies, done-when of every remaining part.
 2. `docs/superpowers/specs/2026-10-21-game-translator-design.md`: the v1 spec (section 10 has the re-cut table).
-3. `docs/superpowers/specs/` and `docs/superpowers/plans/`: one short spec and plan per finished part (characters/glossary, agy runner, protected Kirikiri Z, speaker name, name parts, name speakers).
+3. `docs/superpowers/specs/` and `docs/superpowers/plans/`: one short spec and plan per finished part (characters/glossary, agy runner, protected Kirikiri Z, speaker name, name parts, name speakers, agy hardening, history and diff).
 
 ## How each part is run
 
@@ -89,6 +89,9 @@ The owner starts the real server on Windows with `start.bat` from the desktop se
 - The 8-column Characters table is cramped below about 1000px.
 - The "Let an agent extract" trial (PK Task 10 step 6) was never run: it needs the desktop-started server and a signed-in agy.
 - The cause of the two chunks that stalled to the timeout in G1 was never found; the ladder rescues them.
+- The textbox preview in the line inspector (340px) wraps the game's 46-character lines, so a word can sit alone on a row and "Fits in N of 3 lines" can disagree with the rows shown.
+- The line inspector's History shows a `cleared` entry as struck-through text only, with no "Cleared" label. Approvals are not in the history (`approve` writes no row).
+- The M2b field check could not exercise an orphaned line or the Needs you History section: D.C.5 has no orphans and Needs you is empty. Tests cover both.
 
 ## Field-check access (owner's Windows box)
 

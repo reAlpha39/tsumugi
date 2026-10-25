@@ -51,11 +51,14 @@ Each part lists what it adds, what it needs first, and the observable result tha
 
 **Decision.** Audit comes next. 3,556 lines were accepted with nobody looking, and the v1 spec says auto-accepted lines must be auditable (M2b, then M2c). Cost is not a problem on agy (the whole game in about 90 minutes), so M2g stays last. The draft quality is good enough that the Review stage (M3a) can wait; the visible defects are glossary ones. Do H1 first, with the three items added to it below, because failures cost about 25 minutes of waiting and a manual rescue.
 
-### M2b History and diff
+### M2b History and diff (done, field-checked 2026-10-25)
 
 - **Adds:** the per-line History timeline in the inspector (stage, author, time, action, note, diff) from `Revision` and `AiResponse`, and the character card in the inspector.
 - **Needs:** M1; the card needs M2a.
 - **Done when:** any accepted line shows who wrote it, which stage changed it, and why.
+- **Built:** `GET /lines/{id}/history`; a 340px `LineInspector` pane on All lines (the Line column hides while it is open and a window under about 1320px scrolls the grid sideways); the same History list in Needs you, in place of the notes. The pane holds a frozen copy of the active line, so it survives a filter change. Spec: `specs/2026-10-25-history-and-diff-design.md`, plan: `plans/2026-10-25-history-and-diff.md`.
+- **Field check (D.C.5, 2026-10-25):** every one of the 3,580 lines has history, newest first, and its newest text matches the grid. Checked in a browser: a G1-accepted line, a re-drafted line with a word diff, a hand-reviewed line, a narration line (no card), Alt+Up and Alt+Down, a filter change that drops the active line, close and re-open, and a 1100px window. Not exercised: an orphaned line (D.C.5 has none) and the Needs you History section (Needs you is empty); both are covered by tests only.
+- **Left over:** the textbox preview in the pane wraps the game's 46-character lines at 340px, so a word can sit alone on a row and the caption can disagree with the rows shown. A `cleared` entry shows only struck-through text, with no "Cleared" label.
 
 ### M2c Spot-check
 
@@ -151,7 +154,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a and G1 are done.) H1, M2b, M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1 and M2b are done.) M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 

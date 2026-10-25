@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-25
-**Status:** Draft
+**Status:** Built (field-checked on D.C.5, 2026-10-25)
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`: Revision and AiResponse in section 3, All lines and Needs you in section 7). Everything not mentioned here stays as the v1 spec says. The part's place in the plan is M2b in `docs/superpowers/plans/2026-10-23-master-plan.md`; the reason it comes first is the G1 section there.
 
 ---
