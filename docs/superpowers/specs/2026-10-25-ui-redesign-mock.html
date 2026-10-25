@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Paper Soft, all screens</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600&family=IBM+Plex+Sans+JP:wght@400;500&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --page:#dfe3e9; --frame:#b9c0cc;
+    --paper:#eef1f4; --surface:#ffffff; --input:#ffffff; --ink:#1d2433; --muted:#5e6878; --faint:#5e6878; --rule:#d6dce4;
+    --indigo:#2f4a86; --indigo-solid:#2f4a86; --indigo-tint:#e6ebf5; --indigo-line:#aab8d6;
+    --moss:#4f7a43; --moss-ink:#47703c; --moss-tint:#e8f0e4;
+    --ochre:#b7862b; --ochre-ink:#85600f; --ochre-tint:#f7efdc; --need-bg:#fdfaf2; --need-line:#e4d3a8; --need-why:#fbf5e6;
+    --crimson:#b23a3a; --crimson-tint:#f8e9e9; --bad-bg:#fdf6f6; --bad-line:#ecc7c7; --bad-why:#fbefef; --danger-line:#e0b4b4;
+    --why:#f6f8fc; --textbox:#1f2638; --textbox-ink:#f2f4f8; --textbox-line:transparent; --step:#b0b8c5;
+    --r-control:6px; --r-card:10px; --r-window:8px;
+  }
+  [data-theme="dark"] {
+    --page:#0a0d12; --frame:#2a3344;
+    --paper:#11151c; --surface:#181e29; --input:#121821; --ink:#e7eaf0; --muted:#98a3b6; --faint:#98a3b6; --rule:#2a3344;
+    --indigo:#9db4ec; --indigo-solid:#3f5ea6; --indigo-tint:#202b47; --indigo-line:#3b4d79;
+    --moss:#8cc27a; --moss-ink:#8cc27a; --moss-tint:#1e2d1d;
+    --ochre:#d9a840; --ochre-ink:#e2b65c; --ochre-tint:#322910; --need-bg:#241f12; --need-line:#4a3d1c; --need-why:#2c2512;
+    --crimson:#e57f7f; --crimson-tint:#3b2123; --bad-bg:#261a1c; --bad-line:#4d2e30; --bad-why:#311f21; --danger-line:#5a3335;
+    --why:#1b2336; --textbox:#0a0d14; --textbox-ink:#e9edf5; --textbox-line:#2a3344; --step:#4a5468;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { background:var(--page); color:var(--ink); font:13px/20px "IBM Plex Sans","IBM Plex Sans JP",system-ui,sans-serif; font-variant-numeric:tabular-nums; padding:24px 24px 64px; }
+  .top { max-width:1296px; margin:0 auto 16px; display:flex; gap:24px; align-items:flex-start; }
+  .top p { margin:0; color:var(--muted); flex:1; }
+  .top b { color:var(--ink); font-weight:600; }
+  .cap { max-width:1296px; margin:28px auto 8px; font-weight:600; font-size:14px; color:var(--ink); }
+  .cap span { color:var(--muted); font-weight:400; margin-left:8px; }
+  .stage { width:1440px; zoom:.9; margin:0 auto; }
+  .app { display:grid; grid-template-columns:208px 1fr; height:900px; background:var(--paper); border:1px solid var(--frame); overflow:hidden; }
+  .app.three { grid-template-columns:208px 1fr 360px; }
+
+  /* rail */
+  .rail { background:var(--surface); border-right:1px solid var(--rule); display:flex; flex-direction:column; justify-content:space-between; padding:16px 8px 12px; }
+  .proj { padding:0 8px 16px; } .proj b { display:block; font-size:14px; font-weight:600; } .proj span { color:var(--muted); font-size:12px; }
+  .nav a { display:flex; align-items:center; gap:10px; height:34px; padding:0 10px; margin-bottom:2px; border-radius:var(--r-control); color:var(--muted); text-decoration:none; }
+  .nav a.on { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+  .nav svg, .ic { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .nav .count { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:999px; background:var(--ochre-tint); color:var(--ochre-ink); font-size:12px; font-weight:600; text-align:center; line-height:20px; }
+  .runcard { display:block; margin:0 0 10px; padding:10px 12px; border:1px solid var(--rule); border-radius:var(--r-card); background:var(--paper); text-decoration:none; color:var(--ink); }
+  .runcard .t { display:flex; align-items:center; gap:8px; font-weight:500; }
+  .runcard .t i { width:8px; height:8px; border-radius:50%; background:var(--indigo-solid); display:inline-block; }
+  .runcard .t span { margin-left:auto; color:var(--muted); font-size:12px; font-weight:400; }
+  .runcard .bar { height:6px; border-radius:999px; background:var(--rule); margin:8px 0 6px; overflow:hidden; }
+  .runcard .bar i { display:block; height:100%; border-radius:999px; background:var(--indigo-solid); }
+  .runcard .s { color:var(--muted); font-size:12px; }
+  .rail .foot { border-top:1px solid var(--rule); padding-top:8px; }
+  .rail .foot a { display:flex; align-items:center; gap:10px; height:34px; padding:0 10px; color:var(--muted); border-radius:var(--r-control); text-decoration:none; }
+  .theme { display:flex; align-items:center; justify-content:space-between; padding:2px 10px 0; color:var(--muted); font-size:12px; }
+  .seg { display:inline-flex; padding:2px; background:var(--paper); border:1px solid var(--rule); border-radius:var(--r-control); }
+  .seg span, .seg button { padding:2px 10px; border-radius:4px; color:var(--muted); font:400 12px/20px "IBM Plex Sans",sans-serif; background:transparent; border:0; cursor:pointer; }
+  .seg .on { background:var(--surface); color:var(--ink); font-weight:500; }
+
+  .main { padding:20px; overflow:hidden; min-width:0; display:flex; flex-direction:column; gap:14px; }
+  h1 { margin:0; font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.01em; }
+  h2 { margin:0; font-size:16px; line-height:22px; font-weight:600; }
+  h3 { margin:0; font-size:14px; line-height:20px; font-weight:600; }
+  .muted { color:var(--muted); }
+  .card { background:var(--surface); border:1px solid var(--rule); border-radius:var(--r-card); }
+  .btn { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border:1px solid var(--rule); border-radius:var(--r-control); background:var(--surface); color:var(--ink); font:500 13px/1 "IBM Plex Sans",sans-serif; cursor:pointer; white-space:nowrap; }
+  .btn.sm { height:26px; padding:0 10px; font-size:12px; }
+  .btn.primary { background:var(--indigo-solid); border-color:var(--indigo-solid); color:#fff; }
+  .btn.stop { border-color:var(--crimson); color:var(--crimson); }
+  .btn.danger { border-color:var(--danger-line); color:var(--crimson); }
+  .pill { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 10px; border-radius:999px; font-size:12px; font-weight:500; background:var(--paper); color:var(--ink); white-space:nowrap; }
+  .pill .dot { width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .pill.run, .pill.acc { background:var(--indigo-tint); color:var(--indigo); }
+  .pill.rev, .pill.ok { background:var(--moss-tint); color:var(--moss-ink); }
+  .pill.need { background:var(--ochre-tint); color:var(--ochre-ink); }
+  .pill.bad { background:var(--crimson-tint); color:var(--crimson); }
+  .pill.tag { height:20px; padding:0 8px; color:var(--muted); }
+  .segc { display:inline-flex; padding:2px; background:var(--paper); border:1px solid var(--rule); border-radius:var(--r-control); }
+  .segc span { padding:2px 10px; border-radius:4px; color:var(--muted); font-size:12px; }
+  .segc span.on { background:var(--surface); color:var(--ink); font-weight:500; }
+  .chips { display:inline-flex; gap:4px; }
+  .chips span { padding:1px 10px; border-radius:999px; font-size:12px; color:var(--muted); }
+  .chips span.on { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+  .check { display:inline-flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+  .check i { width:14px; height:14px; border-radius:3px; background:var(--indigo-solid); display:inline-block; position:relative; }
+  .check i:after { content:""; position:absolute; left:4px; top:1px; width:4px; height:8px; border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
+  .input, .select, .area { background:var(--input); border:1px solid var(--rule); border-radius:var(--r-control); color:var(--ink); }
+  .input, .select { height:34px; display:flex; align-items:center; padding:0 10px; }
+  .select { justify-content:space-between; gap:8px; } .select svg { width:14px; height:14px; fill:none; stroke:var(--muted); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .area { padding:8px 10px; min-height:84px; }
+  .ph { color:var(--faint); }
+  .lab { display:block; font-size:12px; line-height:16px; color:var(--muted); margin-bottom:4px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+  .jp { font-size:14px; line-height:22px; }
+
+  /* shared message window */
+  .win .tab { display:inline-block; background:var(--indigo-solid); color:#fff; font-size:12px; line-height:18px; padding:1px 10px; border-radius:6px 6px 0 0; font-weight:500; }
+  .win .box { background:var(--textbox); color:var(--textbox-ink); border:1px solid var(--textbox-line); border-radius:0 var(--r-window) var(--r-window) var(--r-window); padding:10px 12px; font:11px/18px "IBM Plex Mono",ui-monospace,monospace; overflow-x:auto; }
+  .win .box div { width:46ch; white-space:pre; }
+  .win .cap2 { margin-top:4px; color:var(--muted); font-size:12px; }
+  .win.big .box { font-size:12px; }
+
+  /* run */
+  .head { display:flex; align-items:center; gap:12px; }
+  .head .sp { margin-left:auto; display:flex; gap:8px; }
+  .strip { display:flex; align-items:center; gap:10px; padding:10px 16px; }
+  .strip .step { padding:3px 10px; border-radius:var(--r-control); color:var(--muted); }
+  .strip .step.on { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+  .strip .sep { color:var(--step); }
+  .strip .tot { margin-left:auto; display:flex; gap:16px; font-weight:500; }
+  .cols { display:grid; grid-template-columns:1fr 340px; gap:12px; flex:1; min-height:0; }
+  .log { display:flex; flex-direction:column; min-height:0; }
+  .log .bar { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--rule); }
+  .log .bar .r { margin-left:auto; display:flex; align-items:center; gap:14px; }
+  .items { padding:12px 16px 16px; display:flex; flex-direction:column; gap:10px; overflow:hidden; }
+  .item { border:1px solid var(--rule); border-radius:var(--r-window); padding:12px 14px; display:flex; flex-direction:column; gap:6px; }
+  .item.need { background:var(--need-bg); border-color:var(--need-line); }
+  .item .topl { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+  .why { border-left:3px solid var(--indigo-solid); background:var(--why); border-radius:0 6px 6px 0; padding:6px 10px; color:var(--muted); font-size:12px; line-height:18px; }
+  .why b { display:block; color:var(--ink); font-weight:500; font-size:13px; margin-top:2px; }
+  .item.need .why, .why.need { border-color:var(--ochre); background:var(--need-why); }
+  .acts { display:flex; gap:8px; padding-top:2px; }
+  .item.quiet { flex-direction:row; align-items:center; gap:10px; color:var(--muted); padding:10px 14px; }
+  .item.quiet i { width:8px; height:8px; border-radius:50%; background:var(--indigo-solid); display:inline-block; }
+  .side { display:flex; flex-direction:column; gap:12px; min-height:0; }
+  .side .card { padding:14px 16px; }
+  .side h3 { padding-bottom:8px; border-bottom:1px solid var(--rule); margin-bottom:6px; }
+  .kv { display:flex; justify-content:space-between; padding:4px 0; }
+  .kv span:first-child { color:var(--muted); } .kv b { font-weight:500; } .kv .m { color:var(--moss); } .kv .o { color:var(--ochre-ink); }
+  .file { padding:6px 0; }
+  .file .row { display:flex; justify-content:space-between; font-size:12px; } .file .row span:last-child { color:var(--muted); }
+  .file .bar2 { height:6px; border-radius:999px; background:var(--paper); margin-top:5px; overflow:hidden; }
+  .file .bar2 i { display:block; height:100%; border-radius:999px; background:var(--moss); }
+  .file.live .bar2 i { background:var(--indigo-solid); } .file.live .row span:last-child { color:var(--indigo); font-weight:500; } .file.done .row span:last-child { color:var(--moss); }
+
+  /* all lines */
+  .filters { display:flex; gap:8px; }
+  .field { height:32px; display:flex; align-items:center; padding:0 12px; background:var(--input); border:1px solid var(--rule); border-radius:var(--r-control); color:var(--faint); font-size:13px; }
+  .field.sel { color:var(--ink); padding-right:10px; gap:8px; justify-content:space-between; }
+  .field.sel svg { width:14px; height:14px; fill:none; stroke:var(--muted); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .field.grow { flex:1; }
+  .table { overflow:hidden; display:flex; flex-direction:column; }
+  .tr { display:grid; grid-template-columns:84px 1fr 1fr 128px; gap:12px; padding:0 16px; align-items:start; border-bottom:1px solid var(--rule); position:relative; }
+  .tr:last-child { border-bottom:0; }
+  .tr.th { height:36px; align-items:center; color:var(--muted); font-size:12px; font-weight:500; }
+  .tr.row { padding-top:10px; padding-bottom:10px; }
+  .tr.row.on { background:var(--indigo-tint); }
+  .tr.row.on:before, .cr.on:before, .qi.on:before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--indigo-solid); }
+  .spk { font-size:13px; padding-top:1px; }
+  .en { background:var(--input); border:1px solid var(--rule); border-radius:var(--r-control); padding:6px 10px; min-height:34px; }
+  .tr.row.on .en { border-color:var(--indigo-line); }
+  .state { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+  .state .l { display:flex; align-items:center; gap:6px; } .state .ic { width:15px; height:15px; color:var(--muted); }
+  .pane { background:var(--surface); border-left:1px solid var(--rule); padding:16px; display:flex; flex-direction:column; gap:18px; overflow:hidden; }
+  .pane .hd { display:flex; align-items:center; justify-content:space-between; color:var(--muted); font-size:12px; }
+  .pane .x { width:26px; height:26px; border-radius:var(--r-control); display:grid; place-items:center; color:var(--muted); }
+  .pane .x svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+  .hist { display:flex; flex-direction:column; gap:12px; margin-top:8px; }
+  .ev { border-left:2px solid var(--rule); padding-left:10px; } .ev.new { border-color:var(--indigo-solid); }
+  .ev .who { color:var(--muted); font-size:12px; line-height:16px; } .ev .who b { color:var(--ink); font-weight:600; } .ev p { margin:2px 0 0; }
+  del { color:var(--crimson); text-decoration:line-through; } ins { color:var(--moss); text-decoration:underline; text-underline-offset:2px; }
+  .chr .t { display:flex; justify-content:space-between; align-items:baseline; } .chr a { color:var(--indigo); font-size:12px; text-decoration:none; }
+  hr { border:0; border-top:1px solid var(--rule); margin:0; }
+
+  /* needs you */
+  .ngrid { display:grid; grid-template-columns:380px 1fr; gap:14px; flex:1; min-height:0; }
+  .queue { display:flex; flex-direction:column; overflow:hidden; min-height:0; }
+  .queue .fl { padding:12px; border-bottom:1px solid var(--rule); display:flex; flex-wrap:wrap; gap:6px; }
+  .fc { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:999px; border:1px solid var(--rule); color:var(--muted); font-size:12px; }
+  .fc b { font-weight:600; color:var(--ink); }
+  .fc.on { background:var(--indigo-tint); border-color:var(--indigo-line); color:var(--indigo); font-weight:500; } .fc.on b { color:var(--indigo); }
+  .qi { padding:10px 16px; border-bottom:1px solid var(--rule); position:relative; display:flex; flex-direction:column; gap:3px; }
+  .qi.on { background:var(--indigo-tint); }
+  .qi .a { display:flex; align-items:center; gap:8px; } .qi .a small { margin-left:auto; color:var(--muted); font-size:12px; }
+  .qi .j { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .qi .e { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .queue .ft { margin-top:auto; padding:10px 16px; border-top:1px solid var(--rule); color:var(--muted); font-size:12px; }
+  .ndetail { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .ndetail .hd { display:flex; align-items:center; gap:10px; padding:14px 20px; border-bottom:1px solid var(--rule); }
+  .ndetail .hd .t { flex:1; } .ndetail .hd .t span { color:var(--muted); font-size:12px; }
+  .ndetail .bd { padding:16px 20px; display:flex; flex-direction:column; gap:16px; overflow:hidden; }
+  .ctx { border:1px solid var(--rule); border-radius:var(--r-window); overflow:hidden; }
+  .ctx .r { display:grid; grid-template-columns:36px 64px 1fr 1fr; gap:12px; padding:7px 12px; border-bottom:1px solid var(--rule); font-size:13px; color:var(--muted); }
+  .ctx .r:last-child { border-bottom:0; }
+  .ctx .r.on { background:var(--indigo-tint); color:var(--ink); position:relative; }
+  .ctx .r.on:before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--indigo-solid); }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+
+  /* settings */
+  .sgrid { display:grid; grid-template-columns:232px 1fr; gap:20px; flex:1; min-height:0; }
+  .snav .grp { font-size:12px; font-weight:600; color:var(--muted); padding:0 10px; margin:18px 0 4px; } .snav .grp:first-child { margin-top:0; }
+  .snav a { display:flex; align-items:center; justify-content:space-between; height:32px; padding:0 10px; border-radius:var(--r-control); color:var(--ink); text-decoration:none; }
+  .snav a.on { background:var(--surface); border:1px solid var(--rule); padding:0 9px; font-weight:500; color:var(--indigo); }
+  .snav a .n { color:var(--muted); font-size:12px; } .snav a.on .n { color:var(--indigo); }
+  .page { display:flex; flex-direction:column; gap:14px; min-width:0; min-height:0; }
+  .page > .ph1 p { margin:2px 0 0; color:var(--muted); }
+  .vndb { display:flex; align-items:center; gap:12px; padding:12px 16px; } .vndb .sp { flex:1; } .vndb .input { width:260px; } .vndb a { color:var(--indigo); }
+  .split { display:grid; grid-template-columns:340px 1fr; gap:14px; flex:1; min-height:0; }
+  .clist { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .clist .tp { padding:12px; border-bottom:1px solid var(--rule); display:flex; flex-direction:column; gap:8px; }
+  .clist .gl { padding:8px 16px 4px; font-size:12px; font-weight:600; color:var(--muted); }
+  .cr { display:flex; align-items:center; justify-content:space-between; padding:8px 16px; position:relative; }
+  .cr .nm { display:flex; flex-direction:column; line-height:18px; } .cr .nm span { color:var(--muted); font-size:12px; } .cr .ln { color:var(--muted); font-size:12px; }
+  .cr.on { background:var(--indigo-tint); } .cr.on .ln { color:var(--indigo); font-weight:500; }
+  .editor { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .editor .hd { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--rule); }
+  .editor .hd .t { flex:1; } .editor .hd .t span { color:var(--muted); font-size:12px; }
+  .editor .bd { padding:18px 20px; display:grid; grid-template-columns:1fr 1fr; gap:14px 16px; } .editor .full { grid-column:1 / -1; }
+  .chipin { display:flex; align-items:center; gap:6px; min-height:34px; padding:3px 6px; flex-wrap:wrap; }
+  .chip { display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 4px 0 9px; border-radius:999px; background:var(--paper); font-size:13px; }
+  .chip svg { width:12px; height:12px; fill:none; stroke:var(--muted); stroke-width:2; stroke-linecap:round; }
+  .rcard { padding:14px 16px; display:grid; grid-template-columns:170px 96px 1fr 76px 88px auto; gap:12px; align-items:start; }
+  .rcard .tail { padding-top:20px; } .rcard .tag2 { grid-column:1 / -1; display:flex; gap:8px; align-items:center; margin-top:-2px; }
+  .stage-row { display:grid; grid-template-columns:160px 1fr 220px; gap:16px; align-items:center; padding:12px 16px; border-top:1px solid var(--rule); }
+  .stage-row.th { border-top:0; padding-top:10px; padding-bottom:6px; color:var(--muted); font-size:12px; font-weight:500; }
+  .cardhd { display:flex; align-items:center; gap:12px; padding:14px 16px 10px; } .cardhd .sp { flex:1; }
+
+  /* logs */
+  .lgrid { display:grid; grid-template-columns:380px 1fr; gap:14px; flex:1; min-height:0; }
+  .runs { display:flex; flex-direction:column; gap:8px; }
+  .run { padding:12px 14px; } .run.on { background:var(--indigo-tint); border-color:var(--indigo-line); }
+  .run .a { display:flex; align-items:center; gap:8px; } .run .a b { font-weight:600; } .run .a .r { margin-left:auto; }
+  .run .b { color:var(--muted); font-size:12px; margin-top:2px; }
+  .detail { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .dsum { display:grid; grid-template-columns:repeat(5,1fr); border-bottom:1px solid var(--rule); }
+  .dsum > div { padding:12px 16px; border-right:1px solid var(--rule); } .dsum > div:last-child { border-right:0; }
+  .dsum span { display:block; color:var(--muted); font-size:12px; } .dsum b { font-size:16px; font-weight:600; }
+  .dbar { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--rule); } .dbar .r { margin-left:auto; display:flex; gap:12px; align-items:center; }
+  .entries { padding:12px 16px; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  .ent { border:1px solid var(--rule); border-radius:var(--r-window); padding:10px 14px; }
+  .ent.bad { background:var(--bad-bg); border-color:var(--bad-line); }
+  .ent .topl { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; } .ent p { margin:4px 0 0; }
+  .ent .why2 { margin-top:6px; border-left:3px solid var(--indigo-solid); background:var(--why); border-radius:0 6px 6px 0; padding:5px 10px; color:var(--muted); font-size:12px; }
+  .ent.bad .why2 { border-color:var(--crimson); background:var(--bad-why); }
+
+  /* git-style history */
+  :root { --del-strong:#f0c3c3; --add-strong:#c6dfbd; }
+  [data-theme="dark"] { --del-strong:#6a2f33; --add-strong:#35552f; }
+  .gl { display:flex; flex-direction:column; margin-top:10px; }
+  .gc { position:relative; padding:0 0 14px 26px; }
+  .gc:last-child { padding-bottom:0; }
+  .gc:before { content:""; position:absolute; left:7px; top:16px; bottom:-3px; width:2px; background:var(--rule); }
+  .gc:last-child:before { display:none; }
+  .gc .dot { position:absolute; left:2px; top:5px; width:12px; height:12px; border-radius:50%; background:var(--surface); border:2px solid var(--indigo-solid); }
+  .gc.human .dot { border-color:var(--moss); }
+  .gc.cleared .dot { border-color:var(--crimson); }
+  .gc.cur .dot { background:var(--indigo-solid); outline:3px solid var(--indigo-tint); }
+  .gh { display:flex; align-items:center; gap:8px; min-height:22px; }
+  .gh b { font-weight:500; }
+  .gh .id { margin-left:auto; font:11px/1 "IBM Plex Mono",ui-monospace,monospace; color:var(--muted); }
+  .gh .cv { width:14px; height:14px; fill:none; stroke:var(--muted); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .gs { font-size:12px; font-weight:500; display:inline-flex; gap:6px; }
+  .gs .a { color:var(--moss); } .gs .d { color:var(--crimson); }
+  .gm { color:var(--muted); font-size:12px; line-height:16px; }
+  .gm b { color:var(--ink); font-weight:600; }
+  .gn { margin-top:4px; }
+  .df { margin-top:8px; border:1px solid var(--rule); border-radius:8px; overflow:hidden; font-size:13px; line-height:20px; }
+  .df .ln { display:grid; grid-template-columns:24px 1fr; padding:4px 10px 4px 0; }
+  .df .g { text-align:center; font-weight:600; color:var(--muted); }
+  .df .del { background:var(--crimson-tint); } .df .del .g { color:var(--crimson); }
+  .df .add { background:var(--moss-tint); } .df .add .g { color:var(--moss); }
+  .df .del mark { background:var(--del-strong); color:inherit; border-radius:3px; padding:0 1px; }
+  .df .add mark { background:var(--add-strong); color:inherit; border-radius:3px; padding:0 1px; }
+  .spec { width:1440px; zoom:.9; margin:0 auto; background:var(--paper); border:1px solid var(--frame); padding:28px; display:flex; gap:28px; justify-content:center; align-items:flex-start; }
+  .spt { color:var(--muted); font-size:12px; margin-bottom:8px; }
+  .spc { width:380px; background:var(--surface); border:1px solid var(--rule); border-radius:var(--r-card); padding:16px; }
+
+  /* run: separate scrolls */
+  .cols > * { min-height:0; }
+  .log { overflow:hidden; }
+  .items { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
+  .items::-webkit-scrollbar, .flist::-webkit-scrollbar { width:10px; }
+  .items::-webkit-scrollbar-thumb, .flist::-webkit-scrollbar-thumb { background:var(--rule); border-radius:999px; border:2px solid var(--surface); }
+  .side .files { padding:14px 0 8px; display:flex; flex-direction:column; flex:1; min-height:0; }
+  .files .fh { display:flex; align-items:baseline; justify-content:space-between; padding:0 16px 8px; border-bottom:1px solid var(--rule); }
+  .files .fh span { color:var(--muted); font-size:12px; }
+  .side .files h3 { border:0; padding:0; margin:0; }
+  .flist { overflow-y:auto; flex:1; min-height:0; padding:4px 16px 0; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
+  .file .row .nm { color:var(--ink); }
+  .file .row .xy { color:var(--muted); }
+  .file.done .row .xy { color:var(--moss); }
+  .file.live .row .xy { color:var(--indigo); font-weight:500; }
+  .file.live .row .nm { font-weight:500; }
+
+  /* needs you: separate scrolls */
+  .ngrid > * { min-height:0; }
+  .qlist { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
+  .qlist::-webkit-scrollbar, .ndetail .bd::-webkit-scrollbar { width:10px; }
+  .qlist::-webkit-scrollbar-thumb, .ndetail .bd::-webkit-scrollbar-thumb { background:var(--rule); border-radius:999px; border:2px solid var(--surface); }
+  .ndetail .bd { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
+  .ndetail .nf { display:flex; align-items:center; gap:8px; padding:12px 20px; border-top:1px solid var(--rule); background:var(--surface); }
+  .queue .ft { margin-top:0; }
+
+  /* logs: separate scrolls */
+  .lgrid > * { min-height:0; }
+  .rcol { display:flex; flex-direction:column; gap:8px; min-height:0; }
+  .rhead { display:flex; justify-content:space-between; align-items:baseline; padding:0 2px; }
+  .runs { flex:1; min-height:0; overflow-y:auto; padding-right:4px; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
+  .entries { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
+  .runs::-webkit-scrollbar, .entries::-webkit-scrollbar { width:10px; }
+  .runs::-webkit-scrollbar-thumb { background:var(--rule); border-radius:999px; border:2px solid var(--paper); }
+  .entries::-webkit-scrollbar-thumb { background:var(--rule); border-radius:999px; border:2px solid var(--surface); }
+  [data-rf] { cursor:pointer; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <p><b>Paper Soft, all screens.</b> Same palette, font and flat look as now, with soft corners: 6px on buttons and inputs, 10px on cards and panes, pills for status. New in this pass: a run card at the bottom of the nav rail (every page except Run), reason filter chips in Needs you, a "longest row" figure under the message window, and a dark theme. The theme switch is at the bottom of the nav rail, or use the one here. Real D.C.5 lines and notes; sample run numbers and sample Needs you queue.</p>
+  <div class="seg" id="topseg"><button data-t="light" class="on">Light</button><button data-t="dark">Dark</button></div>
+</div>
+
+<!-- ===== 1. Run ===== -->
+<div class="cap">Run <span>mid-run, draft stage. The run card is not repeated here</span></div>
+<div class="stage"><div class="app">
+  <aside class="rail" data-active="run"></aside>
+  <section class="main">
+    <div class="head">
+      <h1>Run</h1>
+      <span class="pill run"><span class="dot"></span>Running, draft stage</span>
+      <span class="muted">42 min, started 21:04</span>
+      <div class="sp">
+        <button class="btn"><svg class="ic" style="width:14px;height:14px" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>Pause</button>
+        <button class="btn stop"><svg class="ic" style="width:14px;height:14px" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Stop</button>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:-6px">Pause finishes the current chunk and waits. Stop ends the run; finished work is kept.</div>
+    <div class="card strip">
+      <span class="step on">Draft 1,420 of 3,580</span><span class="sep">›</span><span class="step">QC 1,404 checked</span>
+      <div class="tot"><span style="color:var(--moss)">1,376 accepted</span><span style="color:var(--ochre-ink)">24 need you</span></div>
+    </div>
+    <div class="cols">
+      <div class="card log">
+        <div class="bar">
+          <h3>Live log</h3>
+          <div class="segc"><span class="on">Decisions</span><span>Verbose</span></div>
+          <div class="r"><div class="chips"><span class="on">All</span><span>Draft</span><span>QC</span></div><span class="check"><i></i>Follow live</span></div>
+        </div>
+        <div class="items" id="logitems"></div>
+      </div>
+      <div class="side">
+        <div class="card"><h3>This run</h3>
+          <div class="kv"><span>Lines processed</span><b>1,420</b></div><div class="kv"><span>Accepted so far</span><b class="m">1,376</b></div>
+          <div class="kv"><span>Need you</span><b class="o">24</b></div><div class="kv"><span>Retries</span><b>2</b></div>
+          <div class="kv"><span>Tokens</span><b>245k in, 88k out</b></div><div class="kv"><span>Average reply</span><b>6.8 s</b></div></div>
+        <div class="card files"><div class="fh"><h3>Files</h3><span id="fcount"></span></div><div class="flist" id="flist"></div></div>
+      </div>
+    </div>
+  </section>
+</div></div>
+
+<!-- ===== 2. All lines ===== -->
+<div class="cap">All lines <span>inspector open on line 34. Run card in the rail; row length under the message window</span></div>
+<div class="stage"><div class="app three">
+  <aside class="rail" data-active="lines" data-run="1"></aside>
+  <section class="main" style="padding:16px">
+    <div class="head" style="align-items:baseline"><h1>All lines</h1><span class="muted" style="margin-left:auto;font-size:12px">Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate</span></div>
+    <div class="filters">
+      <div class="field sel" style="width:210px">dc5_pro19601021a1.ks.scn<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div>
+      <div class="field" style="width:120px">Speaker</div>
+      <div class="field sel" style="width:130px">All statuses<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div>
+      <div class="field sel" style="width:92px">All QC<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div>
+      <div class="field grow">Search</div>
+    </div>
+    <div class="card table">
+      <div class="tr th"><span>Speaker</span><span>Japanese</span><span>English</span><span>State</span></div>
+      <div class="tr row"><span class="spk"></span><span class="jp">　可子じゃないな。</span><div class="en">This isn't Kako.</div><div class="state"><div class="l"><span class="pill acc">Accepted</span></div><button class="btn sm">Approve</button></div></div>
+      <div class="tr row"><span class="spk"></span><span class="jp">　起きてみたら、やっぱりなヤツが部屋にいた。</span><div class="en">I sit up, and sure enough, the usual culprit is right there in my room.</div><div class="state"><div class="l"><span class="pill acc">Accepted</span></div><button class="btn sm">Approve</button></div></div>
+      <div class="tr row"><span class="spk">創眞</span><span class="jp">「愛乃亜かよ」</span><div class="en">"Menoa, of course."</div><div class="state"><div class="l"><span class="pill acc">Accepted</span></div><button class="btn sm">Approve</button></div></div>
+      <div class="tr row on"><span class="spk">愛乃亜</span><span class="jp">「どう？　可子だと思った？」</span><div class="en">"Well? Did you think I was Kako?"</div><div class="state"><div class="l"><span class="pill acc">Accepted</span></div><button class="btn sm">Approve</button></div></div>
+      <div class="tr row"><span class="spk">創眞</span><span class="jp">「少しだけ。可子にしてはバイオレンスすぎるなって思ったけどな」</span><div class="en">"A little. Though I did think it was way too violent for Kako."</div><div class="state"><div class="l"><span class="pill acc">Accepted</span></div><button class="btn sm">Approve</button></div></div>
+      <div class="tr row"><span class="spk">愛乃亜</span><span class="jp">「ふん。なかなか起きないのが悪いんじゃない。そのせいであたしちゃん様が頼まれたんだから。感謝しなさい！」</span><div class="en">"Hmph. It's your own fault for not getting up. Which is why the great Me-chan-sama was asked. You should be grateful!"</div><div class="state"><div class="l"><span class="pill acc">Accepted</span><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div><button class="btn sm">Approve</button></div></div>
+      <div class="tr row"><span class="spk">創眞</span><span class="jp">「ありがたいけど、もう少し普通に起こせないもんか？」</span><div class="en">"I appreciate it, but couldn't you wake me up a little more normally?"</div><div class="state"><div class="l"><span class="pill acc">Accepted</span></div><button class="btn sm">Approve</button></div></div>
+    </div>
+  </section>
+  <aside class="pane">
+    <div class="hd"><span>dc5_pro19601021a1.ks.scn, line 34, dialogue</span><span class="x"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></span></div>
+    <div class="win"><span class="tab">愛乃亜</span><div class="box"><div>"Well? Did you think I was Kako?"</div></div>
+      <div class="cap2">Fits in 1 of 3 lines, longest row 33 of 46</div></div>
+    <div><h3>History</h3><div class="hwrap" data-h="line34"></div></div>
+    <hr>
+    <div class="chr"><div class="t"><h3>Yasaka Menoa</h3><a href="#">Edit in Settings</a></div><div class="kv"><span>Gender</span><b>female</b></div></div>
+  </aside>
+</div></div>
+
+<!-- ===== 2b. History specimen ===== -->
+<div class="cap">History, git style <span>two real lines. Each entry is a commit: graph, message, author, time, id, and a line diff against the last text</span></div>
+<div class="stage"><div class="spec">
+  <div><div class="spt">Line 34 of dc5_pro19601021a1: two drafts</div><div class="spc"><h3>History</h3><div class="hwrap" data-h="line34"></div></div></div>
+  <div><div class="spt">Line 32 of dc5_com19601024d: nine entries, four discards</div><div class="spc"><h3>History</h3><div class="hwrap" data-h="line32"></div></div></div>
+</div></div>
+
+<!-- ===== 3. Needs you ===== -->
+<div class="cap">Needs you <span>reason chips with counts. The queue and the detail scroll separately, and Approve stays in view. Queue is sample; line 32, its context and its history are real</span></div>
+<div class="stage"><div class="app">
+  <aside class="rail" data-active="needs" data-run="1"></aside>
+  <section class="main">
+    <div style="display:flex;align-items:baseline;gap:12px"><h1>Needs you</h1><span class="muted">24 lines the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.</span></div>
+    <div class="ngrid">
+      <div class="card queue">
+        <div class="fl"><span class="fc on">All <b>24</b></span><span class="fc">Flag <b>9</b></span><span class="fc">Invalid reply <b>7</b></span><span class="fc">Tag problem <b>5</b></span><span class="fc">Empty translation <b>3</b></span></div>
+        <div class="qlist" id="qlist"></div>
+        <div class="ft">24 waiting</div>
+      </div>
+      <div class="card ndetail">
+        <div class="hd"><div class="t"><h3>dc5_com19601024d, line 32</h3><br><span>Dialogue, 愛乃亜</span></div><span class="pill need">Flag</span></div>
+        <div class="bd">
+          <div><h3 style="margin-bottom:6px">Why it's here</h3>
+            <div class="why need">The agent flagged this line.<b style="font-weight:400;color:var(--muted)">Discarded and re-drafted four times. Unsure whether "keep tabs on her" fits Menoa's voice; kept the literal reading.</b></div></div>
+          <div><h3 style="margin-bottom:6px">Context</h3>
+            <div class="ctx">
+              <div class="r"><span>30</span><span style="font-size:13px">愛乃亜</span><span>「あんた達一般人の尺度であたしを測るな！…」</span><span>"Don't measure me by normal people's standards! This isn't anything like that!"</span></div>
+              <div class="r"><span>31</span><span style="font-size:13px">創眞</span><span>「でもお前、授業中も瑞花の方をチラチラ見てたじゃ…」</span><span>"Come on, you kept glancing over at Mizuha during class too, didn't you?"</span></div>
+              <div class="r on"><span>32</span><span style="font-size:13px">愛乃亜</span><span>「そりゃそうよ。わざわざ杉並が同じクラスにしたんだから、…」</span><span>"Well, obviously. Suginami went out of his way to put us in the same class…"</span></div>
+              <div class="r"><span>33</span><span style="font-size:13px">創眞</span><span>「それもあるだろうが、俺が言いたいことは別だ」</span><span>"Maybe so, but that's not what I'm talking about."</span></div>
+              <div class="r"><span>34</span><span style="font-size:13px">愛乃亜</span><span>「何よ。言ってみなさい」</span><span>"What, then? Spit it out."</span></div>
+            </div></div>
+          <div class="two">
+            <div class="win big"><span class="tab">愛乃亜</span><div class="box"><div>"Well, obviously. Suginami went out of his way</div><div>to put us in the same class, so of course I'm</div><div>going to keep tabs on her."</div></div>
+              <div class="cap2">Fits in 3 of 3 lines, longest row 46 of 46</div></div>
+            <div><label class="lab">Translation</label>
+              <div class="area" style="min-height:92px">"Well, obviously. Suginami went out of his way to put us in the same class, so of course I'm going to keep tabs on her."</div></div>
+          </div>
+          <div><h3>History</h3><div class="hwrap" data-h="line32"></div></div>
+        </div>
+        <div class="nf"><button class="btn primary">Approve and next</button><button class="btn">Re-translate</button><span class="hint" style="margin:0 0 0 auto">Ctrl+Enter approves, Alt+R re-translates</span></div>
+      </div>
+    </div>
+  </section>
+</div></div>
+
+<!-- ===== 4. Settings, Characters ===== -->
+<div class="cap">Settings, Characters <span>one section per page</span></div>
+<div class="stage"><div class="app">
+  <aside class="rail" data-active="settings" data-run="1"></aside>
+  <section class="main">
+    <h1>Settings</h1>
+    <div class="sgrid">
+      <nav class="snav">
+        <div class="grp">Project</div><a href="#">Game and scripts</a><a href="#">Text box and parser</a>
+        <div class="grp">Translation</div><a href="#">Pipeline and runners</a><a href="#">Style guide</a>
+        <div class="grp">Assistance</div><a class="on" href="#">Characters <span class="n">24</span></a><a href="#">Glossary <span class="n">0</span></a><a href="#">Speaker names</a>
+        <div class="grp">Access</div><a href="#">Host and access</a>
+      </nav>
+      <div class="page">
+        <div class="ph1"><h2>Characters</h2><p>Characters and terms apply to chunks sent from now on. Lines already drafted keep their text until you draft them again.</p></div>
+        <div class="card vndb"><span class="muted">VNDB id</span><a href="#">v36687</a><button class="btn">Update from VNDB</button><span class="sp"></span><div class="input ph">Find another novel, title or v id</div><button class="btn">Search</button></div>
+        <div class="split">
+          <div class="card clist">
+            <div class="tp"><div class="input ph">Find a character</div><div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px"><span>24 characters</span><span>Most lines first</span></div></div>
+            <div class="gl">In this game</div>
+            <div class="cr on"><div class="nm"><b style="font-weight:500">Yasaka Menoa</b><span>八坂 愛乃亜</span></div><span class="ln">404 lines</span></div>
+            <div class="cr"><div class="nm"><b style="font-weight:500">Sakuragi Mizuha</b><span>桜来 瑞花</span></div><span class="ln">283 lines</span></div>
+            <div class="cr"><div class="nm"><b style="font-weight:500">Yasaka Kako</b><span>八坂 可子</span></div><span class="ln">243 lines</span></div>
+            <div class="cr"><div class="nm"><b style="font-weight:500">Shirakawa Akari</b><span>白河 灯莉</span></div><span class="ln">103 lines</span></div>
+            <div class="gl" style="padding-top:12px">No lines in this game</div>
+            <div class="cr"><div class="nm"><b style="font-weight:500">Aisia</b><span>アイシア</span></div><span class="ln">0</span></div>
+            <div class="cr"><div class="nm"><b style="font-weight:500">Charles Maroth</b><span>シャルル・マロース</span></div><span class="ln">0</span></div>
+            <div class="cr"><div class="nm"><b style="font-weight:500">Tokisaka Ichito</b><span>常坂 一登</span></div><span class="ln">0</span></div>
+            <div class="cr"><div class="nm"><b style="font-weight:500">Sagisawa Arisa</b><span>鷺澤 有里咲</span></div><span class="ln">0</span></div>
+          </div>
+          <div class="card editor">
+            <div class="hd"><div class="t"><h2 class="jp" style="font-size:16px">八坂 愛乃亜</h2><span>Yasaka Menoa, 404 lines, VNDB c113836</span></div><button class="btn danger">Delete</button><button class="btn primary">Save</button></div>
+            <div class="bd">
+              <div><label class="lab">Japanese name</label><div class="input jp">八坂 愛乃亜</div></div>
+              <div><label class="lab">Speaker name</label><div class="input ph">Menoa</div><div class="hint">Shown in the game's name box. Empty uses the given name.</div></div>
+              <div><label class="lab">Family name</label><div class="input">Yasaka</div></div>
+              <div><label class="lab">Given name</label><div class="input">Menoa</div></div>
+              <div><label class="lab">Gender</label><div class="select"><span>female</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div></div>
+              <div><label class="lab">Aliases</label><div class="input chipin"><span class="chip">愛乃亜<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></span><span class="chip">八坂愛乃亜<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></span></div></div>
+              <div class="full"><label class="lab">Notes</label><div class="area ph">Anything the translator should know about this character</div></div>
+              <div class="full"><label class="lab">Speaking style</label><div class="area ph">For example: playful, refers to herself in the third person</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div></div>
+
+<!-- ===== 5. Settings, Pipeline and runners ===== -->
+<div class="cap">Settings, Pipeline and runners <span>runners as cards</span></div>
+<div class="stage"><div class="app">
+  <aside class="rail" data-active="settings" data-run="1"></aside>
+  <section class="main">
+    <h1>Settings</h1>
+    <div class="sgrid">
+      <nav class="snav">
+        <div class="grp">Project</div><a href="#">Game and scripts</a><a href="#">Text box and parser</a>
+        <div class="grp">Translation</div><a class="on" href="#">Pipeline and runners</a><a href="#">Style guide</a>
+        <div class="grp">Assistance</div><a href="#">Characters <span class="n">24</span></a><a href="#">Glossary <span class="n">0</span></a><a href="#">Speaker names</a>
+        <div class="grp">Access</div><a href="#">Host and access</a>
+      </nav>
+      <div class="page">
+        <div class="ph1"><h2>Pipeline and runners</h2><p>Each stage uses one runner. Lines that come through clean are accepted automatically. Every stage explains non-obvious choices in a short note.</p></div>
+        <div class="card"><div class="cardhd"><h3>Pipeline</h3></div>
+          <div class="stage-row th"><span>Stage</span><span>What it does</span><span>Runner</span></div>
+          <div class="stage-row"><b style="font-weight:500">Draft</b><span>Translates every line from the Japanese</span><div class="select"><span>agy-gemini</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div></div></div>
+        <div class="cardhd" style="padding:6px 2px 0"><h3>Runners</h3><span class="sp"></span><button class="btn">Add runner</button></div>
+        <div class="card rcard"><div><label class="lab">Name</label><div class="input">agy-gemini</div></div><div><label class="lab">Kind</label><div class="select"><span>agy</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div></div><div><label class="lab">Model</label><div class="input">gemini-3.8-flash-medium</div></div><div><label class="lab">Parallel</label><div class="input">4</div></div><div><label class="lab">Timeout (s)</label><div class="input">300</div></div><div class="tail"><button class="btn sm danger">Remove</button></div>
+          <div class="tag2"><span class="pill run">Used by Draft</span><span class="hint" style="margin:0">Copy the model id from the output of agy models.</span></div></div>
+        <div class="card rcard"><div><label class="lab">Name</label><div class="input">agy-gemini-low</div></div><div><label class="lab">Kind</label><div class="select"><span>agy</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div></div><div><label class="lab">Model</label><div class="input">gemini-3.8-flash-low</div></div><div><label class="lab">Parallel</label><div class="input">4</div></div><div><label class="lab">Timeout (s)</label><div class="input">300</div></div><div class="tail"><button class="btn sm danger">Remove</button></div></div>
+        <div class="card rcard"><div><label class="lab">Name</label><div class="input">agy-gemini-high</div></div><div><label class="lab">Kind</label><div class="select"><span>agy</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div></div><div><label class="lab">Model</label><div class="input">gemini-3.8-flash-high</div></div><div><label class="lab">Parallel</label><div class="input">4</div></div><div><label class="lab">Timeout (s)</label><div class="input">600</div></div><div class="tail"><button class="btn sm danger">Remove</button></div></div>
+        <div style="display:flex;align-items:center;gap:12px"><button class="btn primary">Save runners</button><span class="hint" style="margin:0">Changing a runner's endpoint or kind, or removing it, deletes its stored key.</span></div>
+      </div>
+    </div>
+  </section>
+</div></div>
+
+<!-- ===== 6. Logs ===== -->
+<div class="cap">Logs <span>every past run, failures first. Filter chips like Needs you; the run list and the entries scroll separately. Needs a new backend route. Runs before 24 Oct are sample</span></div>
+<div class="stage"><div class="app">
+  <aside class="rail" data-active="logs" data-run="1"></aside>
+  <section class="main">
+    <div style="display:flex;align-items:baseline;gap:12px"><h1>Logs</h1><span class="muted">Past runs of this project. The Run page keeps showing the latest one live.</span></div>
+    <div class="lgrid">
+      <div class="card queue"><div class="fl" id="runfilters"></div><div class="qlist" id="runs"></div><div class="ft" id="runcount"></div></div>
+      <div class="card detail">
+        <div class="dsum"><div><span>Started</span><b>24 Oct, 12:38</b></div><div><span>Runner</span><b>agy-gemini</b></div><div><span>Lines</span><b>3,556</b></div><div><span>Failed chunks</span><b style="color:var(--crimson)">7</b></div><div><span>Average reply</span><b>54 s</b></div></div>
+        <div class="dbar"><div class="segc"><span>Decisions</span><span class="on">Failures</span><span>Verbose</span></div><div class="r"><span class="muted">7 of 132 chunks</span><button class="btn sm">Copy log</button></div></div>
+        <div class="entries" id="lentries"></div>
+      </div>
+    </div>
+  </section>
+</div></div>
+
+<script>
+  const ICONS = {
+    run:'<polygon points="6 3 20 12 6 21 6 3"/>',
+    needs:'<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>',
+    lines:'<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>',
+    patch:'<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+    logs:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    settings:'<circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>',
+    folder:'<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>'
+  };
+  const ITEMS = [['run','Run'],['needs','Needs you'],['lines','All lines'],['patch','Patch'],['logs','Logs'],['settings','Settings']];
+  document.querySelectorAll('aside.rail').forEach(r => {
+    const on = r.dataset.active, run = r.dataset.run === '1';
+    const links = ITEMS.map(([k, label]) =>
+      `<a class="${on === k ? 'on' : ''}" href="#"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${label}${k === 'needs' ? '<span class="count">24</span>' : ''}</a>`).join('');
+    const card = run ? `<a class="runcard" href="#"><div class="t"><i></i>Running<span>Draft</span></div><div class="bar"><i style="width:40%"></i></div><div class="s">1,420 of 3,580 lines</div></a>` : '';
+    r.innerHTML = `<div><div class="proj"><b>D.C.5</b></div><nav class="nav">${links}</nav></div>` +
+      `<div>${card}<div class="foot"><a href="#"><svg class="ic" viewBox="0 0 24 24">${ICONS.folder}</svg>All projects</a><div class="theme"><span>Theme</span><div class="seg"><button data-t="light">Light</button><button data-t="dark">Dark</button></div></div></div></div>`;
+  });
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t;
+    document.querySelectorAll('.seg button[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    try { localStorage.setItem('ps-theme', t); } catch (e) {}
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b) setTheme(b.dataset.t); });
+  let start = 'light';
+  try { start = localStorage.getItem('ps-theme') || 'light'; } catch (e) {}
+  setTheme(start);
+
+  /* git-style history: one commit per entry, newest first */
+  const CV_OPEN = '<svg class="cv" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
+  const CV_SHUT = '<svg class="cv" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
+  const AG = 'agy:gemini-3.8-flash-medium';
+  const BOTH = '<span class="a">+1</span><span class="d">−1</span>';
+  const D = (id, when, o = {}) => ({ kind:'draft', title:'Translated', who:`<b>Draft</b> · ${AG} · ${when}`, id, ...o });
+  const H = (id, when) => ({ kind:'human cleared', title:'Cleared', who:`<b>Human</b> · ${when}`, id, stat:'<span class="d">−1</span>', open:false });
+  const HIST = {
+    line34: [
+      D('#4521', '11 hours ago', { cur:true, open:true, stat:BOTH, diff:[
+        ['del', '<mark>“Well?</mark> Did you think I was <mark>Kako?”</mark>'],
+        ['add', '<mark>"Well?</mark> Did you think I was <mark>Kako?"</mark>']] }),
+      D('#3907', '2 days ago', { open:false, stat:'<span class="a">+1</span>' })
+    ],
+    line36: [
+      D('#4533', '11 hours ago', { cur:true, open:true, stat:'<span class="a">+1</span>',
+        note:"Kept the self-referential honorifics in 'Me-chan-sama' for あたしちゃん様.",
+        diff:[['add', `"Hmph. It's your own fault for not getting up. Which is why the great Me-chan-sama was asked. You should be grateful!"`]] })
+    ],
+    line32: [
+      D('#4701', '2 hours ago', { cur:true, open:true, stat:BOTH, diff:[
+        ['del', `"<mark>Well of course I did.</mark> Suginami went out of his way to put us in the same class, so <mark>why wouldn't I keep an eye on her?</mark>"`],
+        ['add', `"<mark>Well, obviously.</mark> Suginami went out of his way to put us in the same class, so <mark>of course I'm going to keep tabs on her.</mark>"`]] }),
+      H('#4698', '2 hours ago'),
+      D('#4655', '3 hours ago', { open:false, stat:BOTH }),
+      H('#4650', '3 hours ago'),
+      D('#4642', '3 hours ago', { open:false, stat:BOTH }),
+      H('#4640', '3 hours ago'),
+      D('#4301', '11 hours ago', { open:false, stat:BOTH }),
+      H('#4298', '2 days ago'),
+      D('#4012', '2 days ago', { open:false, stat:'<span class="a">+1</span>' })
+    ]
+  };
+  const diffHtml = d => '<div class="df">' + d.map(([t, h]) => `<div class="ln ${t}"><span class="g">${t === 'del' ? '−' : '+'}</span><span>${h}</span></div>`).join('') + '</div>';
+  const histHtml = es => '<div class="gl">' + es.map(e =>
+    `<div class="gc ${e.kind}${e.cur ? ' cur' : ''}"><span class="dot"></span>` +
+    `<div class="gh"><b>${e.title}</b>${e.cur ? '<span class="pill acc" style="height:18px;padding:0 8px">Current</span>' : ''}` +
+    `${e.stat ? `<span class="gs">${e.stat}</span>` : ''}<span class="id">${e.id}</span>${e.open === undefined ? '' : (e.open ? CV_OPEN : CV_SHUT)}</div>` +
+    `<div class="gm">${e.who}</div>${e.note ? `<div class="gn">${e.note}</div>` : ''}${e.open && e.diff ? diffHtml(e.diff) : ''}</div>`).join('') + '</div>';
+  document.querySelectorAll('.hwrap').forEach(el => { el.innerHTML = histHtml(HIST[el.dataset.h]); });
+  /* run screen: live log and files, real D.C.5 notes and file counts */
+  const draft = (t, line, note, text) => `<div class="item"><div class="topl">${t}<span class="pill tag">Draft</span>dc5_com19601024a2, line ${line}</div><div class="why">${note}<b>${text}</b></div></div>`;
+  const LOG = [
+    draft('21:40', 109, 'Kept the Japanese food term onigiri untranslated per the style guide.', '"After picking up some bread and onigiri at the school store, the tour began."'),
+    draft('21:40', 110, 'Kept bento untranslated as a Japanese food term.', `"Here's the cafeteria. For lunch, it's usually the school store, a bento, or here, so just decide based on what you feel like."`),
+    draft('21:41', 114, 'Elongated the vowel in English to match the drawn-out Japanese interjection.', `"He's a biiiiit eccentric, but he's got real skill. Just one warning: never use his family name. Real name's not advised either."`),
+    draft('21:41', 116, 'Attached the lowercase honorific -nee with a hyphen and preserved Japanese name order.', `"Touko-nee. His real name's Oikawa Tougo, but nobody calls him that except freshmen."`),
+    draft('21:42', 119, "Rendered Tougo's onee speech with natural elongation and hyphenated lowercase -chan.", '"Oh myyyy! Souma-chan and Menoa-chan!! How rare to see the two of you together!"'),
+    draft('21:42', 121, 'Adapted the bodybuilding slang "キレている" as shredded.', '"His muscles were looking shredded today, too."'),
+    `<div class="item"><div class="topl">21:43<span class="pill tag">QC</span></div><div>Checked 16 lines: 16 clean.</div></div>`,
+    draft('21:43', 126, "Kept Mizuha's polite combination of -nee and -san.", `"I'm Sakuragi Mizuha. Nice to meet you, Touko-nee-san."`),
+    draft('21:44', 139, 'Rendered "知恵熱" (fever from mental exertion) naturally in context as a stress fever.', `"It's like a stress fever. He's so hopeless at studying that reading a textbook seriously can actually make him sick."`),
+    draft('21:44', 145, 'Resolved the implicit subject as Mizuha.', '"She pointed to a corner of the rooftop."'),
+    draft('21:45', 149, 'Rendered "スカートを気にしている" with natural English phrasing matching her concern about moving in uniform.', '"As she said that, Mizuha looked down self-consciously at her skirt."'),
+    `<div class="item need"><div class="topl">21:46<span class="pill need">Needs you</span>dc5_com19601024a2, line 152</div><div class="why">The agent flagged this line.<b style="font-weight:400;color:var(--muted)">Unsure whether the speaker's tone is teasing or sincere; kept the literal reading.</b></div><div class="acts"><button class="btn sm primary">Open line</button><button class="btn sm">Re-translate</button></div></div>`,
+    draft('21:46', 160, "Kept -kun attached to Souma's nickname Sou.", '"Oh, Sou-kun? What\'s up?"'),
+    `<div class="item quiet"><i></i>Waiting for reply, 3 s elapsed</div>`
+  ];
+  const lg = document.getElementById('logitems');
+  if (lg) { lg.innerHTML = LOG.join(''); lg.scrollTop = lg.scrollHeight; }
+
+  const FILES = [['dc5_com19601022a1',85],['dc5_com19601022a2',256],['dc5_com19601022a3',208],['dc5_com19601022c',286],['dc5_com19601022d',78],['dc5_com19601023a',126],['dc5_com19601023b',152],['dc5_com19601024a1',69],['dc5_com19601024a2',247],['dc5_com19601024d',51],['dc5_com19601025c',138],['dc5_com19601026a',63],['dc5_com19601026c',84],['dc5_com19601027b',61],['dc5_com19601027c',60],['dc5_com19601027d',58],['dc5_com19601028a',56],['dc5_pro19601020a1',24],['dc5_pro19601020a2',81],['dc5_pro19601020a3',102],['dc5_pro19601020a4',269],['dc5_pro19601020a5',206],['dc5_pro19601020a6',70],['dc5_pro19601020b',125],['dc5_pro19601020c1',96],['dc5_pro19601020c2',76],['dc5_pro19601021a1',68],['dc5_pro19601021a2',143],['dc5_pro19601021b',86],['dc5_pro19601021c',156]];
+  const DONE = 1420; let cum = 0, doneFiles = 0, liveEl = null;
+  const fl = document.getElementById('flist');
+  if (fl) {
+    fl.innerHTML = FILES.map(([n, y], i) => {
+      const x = Math.max(0, Math.min(y, DONE - cum)); cum += y;
+      const st = x === y ? 'done' : (x > 0 ? 'live' : '');
+      if (st === 'done') doneFiles++;
+      return `<div class="file ${st}" data-i="${i}"><div class="row"><span class="nm">${n}.ks.scn</span><span class="xy">${x} of ${y}</span></div><div class="bar2"><i style="width:${Math.round(100 * x / y)}%"></i></div></div>`;
+    }).join('');
+    document.getElementById('fcount').textContent = `${doneFiles} of ${FILES.length} done`;
+    const live = fl.querySelector('.file.live'); if (live) fl.scrollTop = live.getBoundingClientRect().top - fl.getBoundingClientRect().top + fl.scrollTop - 110;
+  }
+  /* needs you queue: 24 sample entries built from real D.C.5 line text */
+  const POOL = [
+    ['「そりゃそうよ。わざわざ杉並が同じクラスにしたんだから、監視しない手はないでしょ」', '"Well, obviously. Suginami went out of his way to put us in the same class, so of course I\'m going to keep tabs on her."'],
+    ['「あんた達一般人の尺度であたしを測るな！これは別にそういうんじゃないし！」', '"Don\'t measure me by normal people\'s standards! This isn\'t anything like that!"'],
+    ['「でもお前、授業中も瑞花の方をチラチラ見てたじゃないか」', '"Come on, you kept glancing over at Mizuha during class too, didn\'t you?"'],
+    ['「それもあるだろうが、俺が言いたいことは別だ」', '"Maybe so, but that\'s not what I\'m talking about."'],
+    ['「何よ。言ってみなさい」', '"What, then? Spit it out."'],
+    ['「桐子ネエ、だな。本名は及川桐吾だが、新入生以外でその名を呼ぶ者はいない」', '"Touko-nee. His real name\'s Oikawa Tougo, but nobody calls him that except freshmen."'],
+    ['「桜来瑞花よ。よろしく、桐子ネエさん」', '"I\'m Sakuragi Mizuha. Nice to meet you, Touko-nee-san."'],
+    ['「あれ、創君？どうしたの？」', '"Oh, Sou-kun? What\'s up?"'],
+    ['「どう？可子だと思った？」', '"Well? Did you think I was Kako?"'],
+    ['「愛乃亜かよ」', '"Menoa, of course."'],
+    ['　可子じゃないな。', "This isn't Kako."],
+    ['「ありがたいけど、もう少し普通に起こせないもんか？」', '"I appreciate it, but couldn\'t you wake me up a little more normally?"']
+  ];
+  const REASONS = [].concat(Array(9).fill(['Flag','need']), Array(7).fill(['Invalid reply','bad']), Array(5).fill(['Missing [[T1]] tag','need']), Array(3).fill(['Empty translation','bad']));
+  const ORDER = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23].map(i => (i * 7) % 24);
+  const qrows = ORDER.map((r, i) => {
+    const [reason, cls] = REASONS[r], [jp, en] = POOL[(i * 5) % POOL.length];
+    const file = i === 0 ? 'dc5_com19601024d' : FILES[(i * 7 + 3) % 30][0];
+    const line = i === 0 ? 32 : 4 + ((i * 37) % 120);
+    const empty = reason === 'Invalid reply' ? 'Not translated yet' : (reason === 'Empty translation' ? '' : en);
+    const label = i === 0 ? 'Flag' : reason, c = i === 0 ? 'need' : cls;
+    return `<div class="qi${i === 0 ? ' on' : ''}"><div class="a"><span class="pill ${c}">${label}</span><small>${file}, line ${line}</small></div><div class="j">${jp}</div><div class="e">${empty}</div></div>`;
+  });
+  const ql = document.getElementById('qlist'); if (ql) ql.innerHTML = qrows.join('');
+  /* logs: 12 runs (first three days real, older sample) and the 7 failed chunks of the first full draft */
+  const RUNS = [
+    ['Finished', 'ok', 'finished', 'Today 06:44', 'Draft, 1 file', 'dc5_com19601024d, 16 lines, 25 s'],
+    ['Stopped', '', 'stopped', '25 Oct 06:12', 'Draft, stopped by you', '16 lines, stopped after 9 s'],
+    ['Finished', 'ok', 'finished', '25 Oct 05:58', 'Draft, 1 file', '16 lines, 41 s'],
+    ['1 line failed', 'need', 'failures', '24 Oct 17:20', 'Line by line', 'Re-translate, 107 lines from 4 failed chunks'],
+    ['4 chunks failed', 'need', 'failures', '24 Oct 15:45', 'Second pass', 'Draft, untranslated lines, 90 lines'],
+    ['7 chunks failed', 'need', 'failures', '24 Oct 12:38', 'First full draft', 'Draft, all 30 files, 3,359 accepted, 84 min', true],
+    ['Finished', 'ok', 'finished', '23 Oct 18:30', 'Draft, 1 file', 'dc5_pro19601021a1, 68 lines'],
+    ['Finished', 'ok', 'finished', '23 Oct 17:05', 'Draft, 3 files', '549 lines'],
+    ['Finished', 'ok', 'finished', '23 Oct 10:54', 'Draft, 1 file', 'dc5_pro19601021a1, 68 lines'],
+    ['Finished', 'ok', 'finished', '22 Oct 15:36', 'Draft, 1 file', 'dc5_pro19601020a1, 24 lines'],
+    ['Finished', 'ok', 'finished', '22 Oct 14:10', 'Draft, 1 file', '12 lines'],
+    ['Failed', 'bad', 'failed', '22 Oct 13:40', 'Draft, 1 file', '12 lines, runner error']
+  ];
+  const RUN_FILTERS = [['all', 'All'], ['finished', 'Finished'], ['failures', 'Had failures'], ['stopped', 'Stopped'], ['failed', 'Failed']];
+  let runFilter = 'all';
+  function drawRuns() {
+    const rows = RUNS.filter(r => runFilter === 'all' || r[2] === runFilter);
+    document.getElementById('runs').innerHTML = rows.map(([label, c, k, date, title, sum, on]) =>
+      `<div class="qi${on ? ' on' : ''}"><div class="a"><span class="pill ${c}">${label}</span><small>${date}</small></div><div class="j">${title}</div><div class="e">${sum}</div></div>`).join('');
+    document.getElementById('runcount').textContent = rows.length + (rows.length === 1 ? ' run' : ' runs');
+    document.getElementById('runfilters').innerHTML = RUN_FILTERS.map(([k, label]) => {
+      const n = k === 'all' ? RUNS.length : RUNS.filter(r => r[2] === k).length;
+      return `<span class="fc${runFilter === k ? ' on' : ''}" data-rf="${k}">${label} <b>${n}</b></span>`;
+    }).join('');
+  }
+  document.addEventListener('click', e => { const c = e.target.closest('[data-rf]'); if (c) { runFilter = c.dataset.rf; drawRuns(); } });
+  drawRuns();
+  const fail = (t, file, msg, why) => `<div class="ent bad"><div class="topl"><span class="pill bad">Failed</span>${t}, ${file}, chunk of 26 lines</div><p>${msg}</p><div class="why2">${why}</div></div>`;
+  const FAILS = [
+    fail('12:51', 'dc5_com19601022a2', "Runner error: the model returned status 'ERROR'.", 'Left for the second pass, where it translated.'),
+    fail('13:07', 'dc5_com19601024a1', "Runner error: the model returned status 'ERROR'.", 'Left for the second pass, where it translated.'),
+    fail('13:19', 'dc5_pro19601020a4', "Runner error: the model returned status 'ERROR'.", 'Left for the second pass, where it translated.'),
+    fail('13:34', 'dc5_pro19601020c1', 'No reply within 600 s.', 'Timed out. Left for the second pass, where it timed out again; translated line by line.'),
+    fail('13:48', 'dc5_pro19601020c1', 'No reply within 600 s.', 'Timed out. Left for the second pass, where it timed out again; translated line by line.'),
+    fail('13:55', 'dc5_pro19601021b', 'The prompt could not be submitted. The model answered in 9 s with no text.', "Google's prompt filter blocked the chunk. Left for the second pass, where it was blocked again."),
+    fail('14:01', 'dc5_pro19601021b', 'The prompt could not be submitted. The model answered in 3 s with no text.', "Blocked by the same filter. Translated line by line later: 106 of 107 lines, line 3399 failed alone.")
+  ];
+  const le = document.getElementById('lentries'); if (le) le.innerHTML = FAILS.join('');
+</script>
+</body>
+</html>
