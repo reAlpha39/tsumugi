@@ -39,7 +39,7 @@ from app.translation.chunker import (
     select_lines,
     with_history,
 )
-from app.translation.events import prune_old_runs, record
+from app.translation.events import event_figures, prune_old_runs, record
 from app.translation.ladder import BLOCKED_STEPS, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
@@ -524,6 +524,7 @@ def _locked_job(db: Session, job_id: int) -> Job:
 
 def _finish_job(db: Session, job: Job, status: str) -> None:
     """The last write of a run: the live stream ends once finished_at is set."""
+    job.summary = {**job.summary, "figures": event_figures(db, job.id)}
     job.status = status
     job.finished_at = datetime.now(UTC)
     db.commit()

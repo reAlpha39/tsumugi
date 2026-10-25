@@ -191,3 +191,83 @@ def test_a_failing_kill_does_not_fail_the_stop(client, project_slug, ctx_for, ma
     assert res.json()["status"] == "cancelled"
     assert fake in proc_mod._live
 
+
+def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, project_slug, db_for, monkeypatch):
+    from sqlalchemy import delete
+    from app.db.models import JobEvent
+    from app.translation.speakers import SYSTEM_PREFIX
+
+    class OnlyChunkRetries(FakeRunner):
+        def translate(self, req, on_retry=None):
+            naming = req.system.startswith(SYSTEM_PREFIX)
+            return super().translate(req, None if naming else on_retry)
+
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: OnlyChunkRetries(retries=2))
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    stream(client, project_slug, jid)
+    expected_stats = {
+        "lines_processed": 7,
+        "accepted": 6,
+        "retries": 2,
+        "tokens_in": 100,
+        "tokens_out": 20,
+        "avg_latency_ms": 5,
+    }
+    first = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    assert first["stats"] == expected_stats
+    with db_for(project_slug) as db:
+        db.execute(delete(JobEvent).where(JobEvent.job_id == jid, JobEvent.kind.in_(["reply", "retry"])))
+        db.commit()
+    again = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    assert again["stats"] == expected_stats
+    assert again["summary"]["figures"] == {
+        "retries": 2,
+        "tokens_in": 100,
+        "tokens_out": 20,
+        "avg_latency_ms": 5,
+    }
+
+
+def test_a_run_pruned_before_this_change_returns_null_figures(client, project_slug, ctx_for, make_job_ctx):
+    ctx = ctx_for(project_slug)
+    jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="done")
+    res = client.get(f"/api/projects/{project_slug}/jobs/{jid}")
+    assert res.status_code == 200
+    assert res.json()["stats"] == {
+        "lines_processed": 0,
+        "accepted": 0,
+        "retries": 0,
+        "tokens_in": None,
+        "tokens_out": None,
+        "avg_latency_ms": None,
+    }
+
+
+def test_a_running_run_still_reads_its_figures_from_the_events(client, project_slug, ctx_for, db_for, make_job_ctx):
+    from app.translation.events import record
+
+    ctx = ctx_for(project_slug)
+    jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="running")
+    with db_for(project_slug) as db:
+        record(db, jid, "draft", "reply", "reply", data={"latency_ms": 4000, "tokens_in": 7, "tokens_out": 3})
+        db.commit()
+    res = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    assert "figures" not in res["summary"]
+    assert res["stats"]["tokens_in"] == 7
+    assert res["stats"]["tokens_out"] == 3
+    assert res["stats"]["avg_latency_ms"] == 4000
+
+
+def test_job_out_carries_the_runner(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    stream(client, project_slug, jid)
+    job = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    assert job["runner"] == {"name": "fake", "model": "fake-model"}
+
+    ctx = ctx_for(project_slug)
+    blank_jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="done")
+    blank_job = client.get(f"/api/projects/{project_slug}/jobs/{blank_jid}").json()
+    assert blank_job["runner"] == {}
+
+

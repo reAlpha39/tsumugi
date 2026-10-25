@@ -62,13 +62,17 @@ def _job(db: Session, job_id: int) -> Job:
 
 
 def _stats(db: Session, job_id: int) -> dict:
+    job = db.get(Job, job_id)
+    figures = job.summary.get("figures") if job and job.summary else None
+    if figures is None:
+        figures = event_figures(db, job_id)
     processed = db.query(func.count(AiResponse.id)).filter(AiResponse.job_id == job_id).scalar()
     responded = select(AiResponse.line_id).where(AiResponse.job_id == job_id)
     accepted = db.query(func.count(Line.id)).filter(Line.status == "accepted", Line.id.in_(responded)).scalar()
     return {
         "lines_processed": processed,
         "accepted": accepted,
-        **event_figures(db, job_id),
+        **figures,
     }
 
 
@@ -96,6 +100,7 @@ def job_out(db: Session, job: Job) -> dict:
         "finished_at": job.finished_at,
         "log": job.log,
         "summary": job.summary,
+        "runner": job.runner or {},
         "stats": _stats(db, job.id),
         "files": _files(db, job),
     }

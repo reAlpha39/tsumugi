@@ -270,6 +270,7 @@ def test_unexpected_error_fails_the_job_and_stops_the_run(ctx_with_lines, make_j
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         assert job.status == "failed" and job.finished_at is not None
+        assert "figures" in job.summary
         assert job.log == [{"line_ids": [], "error": "Internal error: ValueError: boom"}]
         last = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first()
         assert (last.kind, last.decision, last.data) == ("failed", True, {"note": "Internal error: ValueError: boom"})
@@ -1218,6 +1219,31 @@ def test_run_level_events_carry_no_chunk_index(ctx_with_lines, make_job_ctx):
             assert "chunk_index" not in e.data
 
 
+def test_a_finished_run_saves_its_figures_in_the_summary(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, FakeRunner(retries=1))
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.summary["figures"] == {
+            "retries": 1,
+            "tokens_in": 100,
+            "tokens_out": 20,
+            "avg_latency_ms": 5,
+        }
 
 
+def test_a_run_that_stops_early_saves_its_figures_too(ctx_with_lines, make_job_ctx, monkeypatch):
+    from app.translation import ladder
+
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 3)
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, call_no: "failed")
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, runner, chunk_size=2)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed"
+        assert set(job.summary["figures"]) == {"retries", "tokens_in", "tokens_out", "avg_latency_ms"}
+        assert job.summary["figures"]["tokens_in"] is None
 
