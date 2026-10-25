@@ -41,9 +41,9 @@ function StateCell({ line, onApprove }: { line: LineOut; onApprove: () => void }
           <Icon aria-hidden="true" className="size-3.5" />
           {label}
         </span>
-        {line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${issues}`} color="text-ochre" />}
+        {line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${issues}`} color="text-ochre-ink" />}
         {line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${issues}`} color="text-crimson" />}
-        {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre" />}
+        {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre-ink" />}
         {line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}
       </div>
       {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && line.qc_status !== 'error' && (

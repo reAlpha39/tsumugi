@@ -1,0 +1,105 @@
+// @vitest-environment node
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+export const EXPECTED_VARIABLES = [
+  '--paper',
+  '--surface',
+  '--input',
+  '--ink',
+  '--muted',
+  '--rule',
+  '--indigo',
+  '--indigo-solid',
+  '--indigo-tint',
+  '--indigo-line',
+  '--moss',
+  '--moss-ink',
+  '--moss-tint',
+  '--ochre',
+  '--ochre-ink',
+  '--ochre-tint',
+  '--crimson',
+  '--crimson-tint',
+  '--danger-line',
+  '--why',
+  '--need-bg',
+  '--need-line',
+  '--need-why',
+  '--bad-bg',
+  '--bad-line',
+  '--bad-why',
+  '--textbox',
+  '--textbox-ink',
+  '--textbox-line',
+  '--step',
+  '--del-strong',
+  '--add-strong',
+];
+
+export function parseCssVariables(blockContent: string): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const line of blockContent.split('\n')) {
+    const trimmed = line.trim();
+    const match = trimmed.match(/^(--[a-z0-9-]+)\s*:\s*([^;]+);/);
+    if (match) {
+      vars[match[1]] = match[2].trim();
+    }
+  }
+  return vars;
+}
+
+export function parseCssBlocks(css: string): {
+  lightVars: Record<string, string>;
+  darkVars: Record<string, string>;
+  themeInlineBlock: string;
+  themeBlock: string;
+  darkBlock: string;
+} {
+  const lightMatch = css.match(/:root\s*(?!\[)\{([^}]+)\}/);
+  const darkMatch = css.match(/:root\[data-theme=['"]dark['"]\]\s*\{([^}]+)\}/);
+  const themeInlineMatch = css.match(/@theme\s+inline\s*\{([^}]+)\}/);
+  const themeMatch = css.match(/@theme\s*(?!inline)\{([^}]+)\}/);
+
+  return {
+    lightVars: lightMatch ? parseCssVariables(lightMatch[1]) : {},
+    darkVars: darkMatch ? parseCssVariables(darkMatch[1]) : {},
+    themeInlineBlock: themeInlineMatch ? themeInlineMatch[1] : '',
+    themeBlock: themeMatch ? themeMatch[1] : '',
+    darkBlock: darkMatch ? darkMatch[1] : '',
+  };
+}
+
+describe('tokens.css', () => {
+  const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const { lightVars, darkVars, themeInlineBlock, themeBlock, darkBlock } = parseCssBlocks(tokensCss);
+
+  it('defines the same variables in the light and the dark set', () => {
+    const lightKeys = Object.keys(lightVars).sort();
+    const darkKeys = Object.keys(darkVars).sort();
+    const expected = [...EXPECTED_VARIABLES].sort();
+
+    expect(lightKeys).toEqual(expected);
+    expect(darkKeys).toEqual(expected);
+    expect(lightKeys).toEqual(darkKeys);
+  });
+
+  it('maps every colour variable to a Tailwind colour', () => {
+    for (const varName of EXPECTED_VARIABLES) {
+      const colorName = varName.replace(/^--/, '');
+      const expectedLine = `--color-${colorName}: var(${varName});`;
+      expect(themeInlineBlock).toContain(expectedLine);
+    }
+  });
+
+  it('has the radii and the page title size', () => {
+    expect(themeBlock).toContain('--radius-control: 6px;');
+    expect(themeBlock).toContain('--radius-card: 10px;');
+    expect(themeBlock).toContain('--radius-window: 8px;');
+    expect(themeBlock).toContain('--text-page: 22px;');
+  });
+
+  it('declares the dark colour scheme', () => {
+    expect(darkBlock).toContain('color-scheme: dark');
+  });
+});

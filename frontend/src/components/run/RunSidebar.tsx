@@ -25,7 +25,7 @@ function FileRow({ file }: { file: JobFile }) {
         <span className="shrink-0 text-muted">{word}</span>
       </div>
       <div className="h-0.5 bg-rule">
-        <div className={`h-full ${complete ? 'bg-moss' : 'bg-indigo'}`} style={{ width: `${complete ? 100 : pct}%` }} />
+        <div className={`h-full ${complete ? 'bg-moss' : 'bg-indigo-solid'}`} style={{ width: `${complete ? 100 : pct}%` }} />
       </div>
     </li>
   )

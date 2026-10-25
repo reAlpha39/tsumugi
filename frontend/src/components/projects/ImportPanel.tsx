@@ -7,7 +7,7 @@ import { GetScriptsPanel } from './GetScriptsPanel'
 import { ImportResult } from './ImportResult'
 
 export const buttonClass =
-  'h-8 rounded-control border border-indigo bg-indigo px-4 text-body font-medium text-surface disabled:opacity-50'
+  'h-8 rounded-control border border-indigo-solid bg-indigo-solid px-4 text-body font-medium text-white disabled:opacity-50'
 
 type State =
   | { kind: 'idle' }

@@ -1,42 +1,119 @@
 @import "tailwindcss";
 
-/* "Supervisor" design system. No shadows except popovers, no gradients, sentence case.
+/* "Paper Soft" design system. No shadows except popovers, no gradients, sentence case.
    Monospace only in [[Tn]] chips and the message window. */
 :root {
+  color-scheme: light;
   --paper: #eef1f4;
   --surface: #ffffff;
+  --input: #ffffff;
   --ink: #1d2433;
   --muted: #5e6878;
   --rule: #d6dce4;
   --indigo: #2f4a86;
+  --indigo-solid: #2f4a86;
   --indigo-tint: #e6ebf5;
+  --indigo-line: #aab8d6;
   --moss: #4f7a43;
+  --moss-ink: #47703c;
+  --moss-tint: #e8f0e4;
   --ochre: #b7862b;
+  --ochre-ink: #85600f;
+  --ochre-tint: #f7efdc;
   --crimson: #b23a3a;
+  --crimson-tint: #f8e9e9;
+  --danger-line: #e0b4b4;
+  --why: #f6f8fc;
+  --need-bg: #fdfaf2;
+  --need-line: #e4d3a8;
+  --need-why: #fbf5e6;
+  --bad-bg: #fdf6f6;
+  --bad-line: #ecc7c7;
+  --bad-why: #fbefef;
   --textbox: #1f2638;
   --textbox-ink: #f2f4f8;
+  --textbox-line: transparent;
+  --step: #b0b8c5;
+  --del-strong: #f0c3c3;
+  --add-strong: #c6dfbd;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #11151c;
+  --surface: #181e29;
+  --input: #121821;
+  --ink: #e7eaf0;
+  --muted: #98a3b6;
+  --rule: #2a3344;
+  --indigo: #9db4ec;
+  --indigo-solid: #3f5ea6;
+  --indigo-tint: #202b47;
+  --indigo-line: #3b4d79;
+  --moss: #8cc27a;
+  --moss-ink: #8cc27a;
+  --moss-tint: #1e2d1d;
+  --ochre: #d9a840;
+  --ochre-ink: #e2b65c;
+  --ochre-tint: #322910;
+  --crimson: #e57f7f;
+  --crimson-tint: #3b2123;
+  --danger-line: #5a3335;
+  --why: #1b2336;
+  --need-bg: #241f12;
+  --need-line: #4a3d1c;
+  --need-why: #2c2512;
+  --bad-bg: #261a1c;
+  --bad-line: #4d2e30;
+  --bad-why: #311f21;
+  --textbox: #0a0d14;
+  --textbox-ink: #e9edf5;
+  --textbox-line: #2a3344;
+  --step: #4a5468;
+  --del-strong: #6a2f33;
+  --add-strong: #35552f;
 }
 
 @theme inline {
   --color-paper: var(--paper);
   --color-surface: var(--surface);
+  --color-input: var(--input);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-rule: var(--rule);
   --color-indigo: var(--indigo);
+  --color-indigo-solid: var(--indigo-solid);
   --color-indigo-tint: var(--indigo-tint);
+  --color-indigo-line: var(--indigo-line);
   --color-moss: var(--moss);
+  --color-moss-ink: var(--moss-ink);
+  --color-moss-tint: var(--moss-tint);
   --color-ochre: var(--ochre);
+  --color-ochre-ink: var(--ochre-ink);
+  --color-ochre-tint: var(--ochre-tint);
   --color-crimson: var(--crimson);
+  --color-crimson-tint: var(--crimson-tint);
+  --color-danger-line: var(--danger-line);
+  --color-why: var(--why);
+  --color-need-bg: var(--need-bg);
+  --color-need-line: var(--need-line);
+  --color-need-why: var(--need-why);
+  --color-bad-bg: var(--bad-bg);
+  --color-bad-line: var(--bad-line);
+  --color-bad-why: var(--bad-why);
   --color-textbox: var(--textbox);
   --color-textbox-ink: var(--textbox-ink);
+  --color-textbox-line: var(--textbox-line);
+  --color-step: var(--step);
+  --color-del-strong: var(--del-strong);
+  --color-add-strong: var(--add-strong);
 }
 
 @theme {
   --font-sans: "IBM Plex Sans", "IBM Plex Sans JP", sans-serif;
   --font-mono: "IBM Plex Mono", monospace;
 
-  /* body 13/20, Japanese 15/24, meta 12/16, pane title 14/20, page title 20/28 */
+  /* body 13/20, Japanese 15/24, meta 12/16, pane title 14/20, page title 22/28 */
   --text-body: 13px;
   --text-body--line-height: 20px;
   --text-jp: 15px;
@@ -45,11 +122,12 @@
   --text-meta--line-height: 16px;
   --text-pane: 14px;
   --text-pane--line-height: 20px;
-  --text-page: 20px;
+  --text-page: 22px;
   --text-page--line-height: 28px;
 
-  --radius-control: 4px;
-  --radius-window: 6px; /* the message window only */
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-window: 8px; /* the message window only */
 }
 
 @layer base {

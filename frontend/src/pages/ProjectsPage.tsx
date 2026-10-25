@@ -7,7 +7,7 @@ import type { JobStatus, ProjectOut } from '../types'
 
 const LAST_RUN: Record<JobStatus, { word: string; icon: LucideIcon; color?: string }> = {
   done: { word: 'Finished', icon: Check },
-  done_with_errors: { word: 'Finished with errors', icon: TriangleAlert, color: 'text-ochre' },
+  done_with_errors: { word: 'Finished with errors', icon: TriangleAlert, color: 'text-ochre-ink' },
   cancelled: { word: 'Stopped', icon: Square },
   failed: { word: 'Failed', icon: X },
   queued: { word: 'Queued', icon: Circle },
@@ -42,7 +42,7 @@ function Done({ project }: { project: ProjectOut }) {
         aria-valuenow={done}
         className="h-2 w-40 border border-rule bg-surface"
       >
-        <div className="h-full bg-indigo" style={{ width: total ? `${Math.min(100, (done / total) * 100)}%` : 0 }} />
+        <div className="h-full bg-indigo-solid" style={{ width: total ? `${Math.min(100, (done / total) * 100)}%` : 0 }} />
       </div>
       <span>
         {done} of {total} done
@@ -95,7 +95,7 @@ export function ProjectsPage() {
                   <td className="py-2 pr-4">
                     <Done project={project} />
                   </td>
-                  <td className="py-2 pr-4 font-semibold text-ochre">{project.progress.needs_you}</td>
+                  <td className="py-2 pr-4 font-semibold text-ochre-ink">{project.progress.needs_you}</td>
                   <td className="py-2">
                     <LastRun run={project.last_run} />
                   </td>

@@ -4,7 +4,7 @@ import { stageOf } from './stages'
 
 export type LogView = 'decisions' | 'verbose'
 
-const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre', failed: 'text-crimson' }
+const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre-ink', failed: 'text-crimson' }
 
 const UNFOLLOW_PX = 40 // scrolling up this far from the bottom turns Follow live off
 
@@ -146,7 +146,7 @@ export function ActivityLog({ events, view, onViewChange, running = false }: Act
           {running && (
             <li className="flex items-center gap-3 py-1 text-muted">
               <span className="flex w-16 shrink-0 justify-end pr-1">
-                <span className="size-2 rounded-full bg-indigo motion-safe:animate-pulse" aria-hidden="true" />
+                <span className="size-2 rounded-full bg-indigo-solid motion-safe:animate-pulse" aria-hidden="true" />
               </span>
               Waiting for reply
             </li>

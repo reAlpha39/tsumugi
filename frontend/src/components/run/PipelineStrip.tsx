@@ -21,7 +21,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
       {progress && (
         <span className="ml-auto flex gap-4">
           <span className="text-moss">{progress.accepted} accepted</span>
-          <span className="text-ochre">{progress.needs_you} need you</span>
+          <span className="text-ochre-ink">{progress.needs_you} need you</span>
         </span>
       )}
     </div>

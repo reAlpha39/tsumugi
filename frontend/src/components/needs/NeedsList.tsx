@@ -3,7 +3,7 @@ import type { LineOut } from '../../types'
 import { MaskedText } from '../common/MaskedText'
 
 function chipColor(reason: string): string {
-  if (reason === 'Flag') return 'text-ochre'
+  if (reason === 'Flag') return 'text-ochre-ink'
   if (reason === 'Orphaned') return 'text-muted'
   return 'text-crimson'
 }

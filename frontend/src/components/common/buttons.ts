@@ -1,4 +1,4 @@
 const buttonClass = 'h-8 rounded-control border px-3 text-body disabled:opacity-50'
 
 export const secondaryButton = `${buttonClass} border-rule bg-surface text-ink hover:bg-paper`
-export const primaryButton = `${buttonClass} border-indigo bg-indigo text-white`
+export const primaryButton = `${buttonClass} border-indigo-solid bg-indigo-solid text-white`

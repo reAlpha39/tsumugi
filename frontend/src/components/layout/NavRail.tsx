@@ -38,7 +38,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
           <NavLink key={to} to={to} className={itemClass}>
             <Icon size={16} aria-hidden="true" />
             <span className="flex-1">{label}</span>
-            {count ? <span className="text-meta font-semibold text-ochre">{count}</span> : null}
+            {count ? <span className="text-meta font-semibold text-ochre-ink">{count}</span> : null}
           </NavLink>
         ))}
       </div>

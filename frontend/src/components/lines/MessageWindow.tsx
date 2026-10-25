@@ -13,7 +13,7 @@ export function MessageWindow({ speaker, preview }: MessageWindowProps) {
     <div>
       <div className="w-fit max-w-full">
         {speaker && (
-          <span className="inline-block rounded-t-window bg-indigo px-3 text-meta font-medium text-white">
+          <span className="inline-block rounded-t-window bg-indigo-solid px-3 text-meta font-medium text-white">
             {speaker}
           </span>
         )}

@@ -30,5 +30,5 @@ test('a last run that finished with errors says so, with the warning shape', asy
     </MemoryRouter>,
   )
   const state = await screen.findByText(/Finished with errors, 21 Oct 2026/)
-  expect(state.querySelector('svg')).toHaveClass('text-ochre')
+  expect(state.querySelector('svg')).toHaveClass('text-ochre-ink')
 })

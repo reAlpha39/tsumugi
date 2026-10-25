@@ -55,8 +55,8 @@ function shares(readiness: Readiness, slug: string): Share[] {
   const { total, translated, accepted, reviewed, approved, needs_you, errors } = readiness
   return [
     { key: 'accepted', count: accepted, icon: Check, bar: 'bg-moss', text: `${accepted} accepted by the pipeline` },
-    { key: 'reviewed', count: reviewed, icon: Diamond, bar: 'bg-indigo/60', text: `${reviewed} edited by you` },
-    { key: 'approved', count: approved, icon: CheckCheck, bar: 'bg-indigo', text: `${approved} approved by you` },
+    { key: 'reviewed', count: reviewed, icon: Diamond, bar: 'bg-indigo-solid/60', text: `${reviewed} edited by you` },
+    { key: 'approved', count: approved, icon: CheckCheck, bar: 'bg-indigo-solid', text: `${approved} approved by you` },
     {
       key: 'needs',
       count: needs_you,

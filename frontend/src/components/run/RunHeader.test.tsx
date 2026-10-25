@@ -59,6 +59,6 @@ test('a run that finished with errors says so, with the warning shape', () => {
   const finished = job({ status: 'done_with_errors', finished_at: '2026-10-22T00:04:12Z' })
   render(<RunHeader job={finished} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
   const state = screen.getByText('Finished with errors')
-  expect(state.querySelector('svg')).toHaveClass('text-ochre')
+  expect(state.querySelector('svg')).toHaveClass('text-ochre-ink')
   expect(state.querySelector('.rounded-full')).toBeNull()
 })

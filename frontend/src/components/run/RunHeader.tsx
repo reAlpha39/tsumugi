@@ -23,7 +23,7 @@ function runState(job: JobOut | null): { word: string; dot: string; Icon?: Lucid
   switch (job.status) {
     case 'queued':
     case 'running':
-      return { word: `Running, ${job.stage} stage`, dot: 'bg-indigo' }
+      return { word: `Running, ${job.stage} stage`, dot: 'bg-indigo-solid' }
     case 'paused':
       return { word: 'Paused', dot: 'bg-ochre' }
     case 'cancelled':
@@ -31,7 +31,7 @@ function runState(job: JobOut | null): { word: string; dot: string; Icon?: Lucid
     case 'failed':
       return { word: 'Failed', dot: 'bg-crimson' }
     case 'done_with_errors':
-      return { word: 'Finished with errors', dot: 'text-ochre', Icon: TriangleAlert }
+      return { word: 'Finished with errors', dot: 'text-ochre-ink', Icon: TriangleAlert }
     default:
       return { word: 'Finished', dot: 'bg-moss' }
   }
