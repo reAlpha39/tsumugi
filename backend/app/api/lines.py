@@ -16,9 +16,10 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unmask
 from app.importer import ORPHANED
 from app.line_history import build_history
+from app.needs_reasons import GROUP_LABELS, group_counts, line_groups
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc
-from app.queries import latest_pipeline_job, needs_you_filter
+from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
 from app.translation.pipeline import build_request, runner_for, save_translation
 from app.translation.runners import RunnerError
 from app.wrap import wrap_lines
@@ -88,6 +89,11 @@ def _reasons(line: Line, failures: dict[int, list[str]]) -> list[dict]:
     if line.status == ORPHANED:
         reasons.append({"kind": "orphaned", "label": "Orphaned", "message": ORPHANED_MESSAGE})
     return reasons
+
+
+def queue_reasons(db: Session) -> dict[int, list[str]]:
+    failures = _failures(db)
+    return {line.id: [r["label"] for r in _reasons(line, failures)] for line in db.query(Line).filter(needs_you_filter(db))}
 
 
 def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bool = False) -> list[dict]:
@@ -161,13 +167,22 @@ def window(
     qc: str | None = None,
     q: str | None = None,
     needs_you: bool = False,
+    reason: str | None = None,
     ctx: ProjectContext = Depends(project_ctx),
 ) -> dict:
+    if reason is not None:
+        if not needs_you:
+            raise HTTPException(status_code=422, detail="reason needs needs_you")
+        if reason not in GROUP_LABELS:
+            raise HTTPException(status_code=422, detail="unknown reason")
     with ctx.Session() as db:
         project = _project(db, ctx)
         query = db.query(Line).join(ScriptFile, Line.file_id == ScriptFile.id)
         if needs_you:
             query = query.filter(needs_you_filter(db))
+            if reason is not None:
+                matching_ids = [id for id, labels in queue_reasons(db).items() if reason in line_groups(labels)]
+                query = query.filter(line_id_in(matching_ids, "reason_line_ids"))
         elif status != ORPHANED:  # orphans are part of Needs you
             query = query.filter(Line.status != ORPHANED)
         if file_id is not None:
@@ -184,6 +199,13 @@ def window(
             )
         page = query.order_by(ScriptFile.relative_path, Line.ordinal).offset(offset).limit(min(limit, MAX_LIMIT))
         return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
+
+
+@router.get("/needs-you/counts")
+def needs_you_counts(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        by_line = queue_reasons(db)
+        return {"total": len(by_line), "groups": group_counts(by_line)}
 
 
 @router.get("/lines/{line_id}/detail")

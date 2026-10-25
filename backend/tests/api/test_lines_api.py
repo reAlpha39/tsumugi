@@ -5,6 +5,7 @@ import pytest
 
 from app.db.models import AiResponse, Job, Line, Revision
 from app.qc.rules import reimport_message
+from app.queries import line_id_in
 from tests.fakes import FakeRunner
 
 
@@ -344,3 +345,123 @@ def test_lines_carry_character_id(client, project_slug, db_for):
     assert res[1]["character_id"] is None
 
 
+def seed_queue(client, slug, db_for) -> list[int]:
+    items = client.get(f"/api/projects/{slug}/lines").json()["items"]
+    ids = [i["id"] for i in items]
+    with db_for(slug) as db:
+        l0 = db.get(Line, ids[0])
+        l0.status, l0.translation, l0.qc_status = "drafted", "x", "error"
+        l0.qc_issues = [
+            {"rule": "TAG_PRESERVATION", "message": 'Missing tag [voice storage="s01"]', "severity": "error"},
+            {"rule": "TAG_PRESERVATION", "message": "Extra tag [l]", "severity": "error"},
+        ]
+        l1 = db.get(Line, ids[1])
+        l1.status, l1.translation, l1.qc_status = "drafted", "x", "error"
+        l1.qc_issues = [{"rule": "TAG_PRESERVATION", "message": "Malformed tag: unclosed tag", "severity": "error"}]
+        l1.flags = [{"stage": "review", "author": "m", "note": "n", "created_at": "t"}]
+        l2 = db.get(Line, ids[2])
+        l2.translation = None
+        l3 = db.get(Line, ids[3])
+        l3.translation = None
+        l4 = db.get(Line, ids[4])
+        l4.translation = None
+        l5 = db.get(Line, ids[5])
+        l5.status, l5.ordinal, l5.translation = "orphaned", -ids[5], "Old"
+        l6 = db.get(Line, ids[6])
+        l6.status, l6.translation, l6.qc_status = "drafted", "x", "error"
+        l6.qc_issues = [{"rule": "EMPTY_TRANSLATION", "message": "Translation is empty", "severity": "error"}]
+
+        db.add(
+            Job(
+                stage="draft",
+                status="done_with_errors",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[
+                    {"line_ids": [ids[2]], "error": "Runner error: HTTP 401: bad key"},
+                    {"line_ids": [ids[3]], "error": "Invalid reply: no line 2"},
+                    {"line_ids": [ids[4]], "error": reimport_message("unclosed ruby block")},
+                ],
+            )
+        )
+        db.commit()
+    return ids
+
+
+def test_needs_you_counts_count_each_group_once_per_line(client, project_slug, db_for):
+    seed_queue(client, project_slug, db_for)
+    res = client.get(f"/api/projects/{project_slug}/needs-you/counts")
+    assert res.status_code == 200
+    assert res.json() == {
+        "total": 7,
+        "groups": [
+            {"key": "tag-problem", "label": "Tag problem", "count": 2},
+            {"key": "flag", "label": "Flag", "count": 1},
+            {"key": "invalid-reply", "label": "Invalid reply", "count": 1},
+            {"key": "runner-error", "label": "Runner error", "count": 1},
+            {"key": "empty-translation", "label": "Empty translation", "count": 1},
+            {"key": "orphaned", "label": "Orphaned", "count": 1},
+            {"key": "reimport-needed", "label": "Re-import needed", "count": 1},
+        ],
+    }
+
+
+def test_reason_filter_lists_a_line_under_every_group_it_is_in(client, project_slug, db_for):
+    ids = seed_queue(client, project_slug, db_for)
+    expectations = {
+        "tag-problem": [ids[0], ids[1]],
+        "flag": [ids[1]],
+        "invalid-reply": [ids[3]],
+        "runner-error": [ids[2]],
+        "empty-translation": [ids[6]],
+        "orphaned": [ids[5]],
+        "reimport-needed": [ids[4]],
+    }
+    for key, expected_ids in expectations.items():
+        res = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": key})
+        assert res.status_code == 200
+        body = res.json()
+        assert [i["id"] for i in body["items"]] == expected_ids
+        assert body["total"] == len(expected_ids)
+        if key == "flag":
+            l1_item = body["items"][0]
+            assert l1_item["reasons"] == ["Malformed tag", "Flag"]
+
+
+def test_counts_agree_with_the_filter_and_the_project_progress(client, project_slug, db_for):
+    seed_queue(client, project_slug, db_for)
+    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    for group in counts["groups"]:
+        filtered = client.get(
+            f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": group["key"]}
+        ).json()
+        assert filtered["total"] == group["count"]
+    unfiltered = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()
+    assert counts["total"] == unfiltered["total"]
+    progress = client.get(f"/api/projects/{project_slug}").json()["progress"]
+    assert counts["total"] == progress["needs_you"]
+
+
+def test_counts_of_an_empty_queue(client, project_slug):
+    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    assert counts == {"total": 0, "groups": []}
+    filtered = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": "flag"}).json()
+    assert filtered == {"total": 0, "items": []}
+
+
+def test_reason_is_validated(client, project_slug):
+    res_bad_reason = client.get(
+        f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": "nope"}
+    )
+    assert res_bad_reason.status_code == 422
+    assert res_bad_reason.json()["detail"] == "unknown reason"
+
+    res_no_needs_you = client.get(f"/api/projects/{project_slug}/lines", params={"reason": "flag"})
+    assert res_no_needs_you.status_code == 422
+    assert res_no_needs_you.json()["detail"] == "reason needs needs_you"
+
+
+def test_line_id_in_survives_more_ids_than_sqlite_binds(db):
+    assert db.query(Line.id).filter(line_id_in(range(300_000), "ids")).all() == []
+    assert db.query(Line.id).filter(line_id_in([], "ids")).all() == []

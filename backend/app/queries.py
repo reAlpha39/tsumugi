@@ -1,5 +1,7 @@
 """The one home of the Needs you rule and the line counts (Tasks 13 and 18 import these)."""
 
+from collections.abc import Iterable
+
 from sqlalchemy import ColumnElement, Integer, and_, bindparam, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -24,15 +26,18 @@ def failed_line_ids(db: Session) -> set[int]:
     return {line_id for entry in job.log for line_id in entry["line_ids"]} if job else set()
 
 
+def line_id_in(ids: Iterable[int], name: str) -> ColumnElement[bool]:
+    """Line.id IN ids rendered as literals so a long list never exceeds SQLite's bound-variable limit."""
+    param = bindparam(name, sorted(ids), type_=Integer, expanding=True, literal_execute=True)
+    return Line.id.in_(param)
+
+
 def needs_you_filter(db: Session) -> ColumnElement[bool]:
-    # Rendered as literals: a run that failed every line would pass SQLite's bound-variable limit.
-    ids = sorted(failed_line_ids(db))
-    failed = bindparam("failed_line_ids", ids, type_=Integer, expanding=True, literal_execute=True)
     # An orphan leaves once its translation is discarded; a failure once the line gets a translation.
     return or_(
         and_(Line.status == "drafted", or_(Line.qc_status != "clean", func.json_array_length(Line.flags) > 0)),
         and_(Line.status == ORPHANED, Line.translation.is_not(None)),
-        and_(Line.id.in_(failed), Line.translation.is_(None)),
+        and_(line_id_in(failed_line_ids(db), "failed_line_ids"), Line.translation.is_(None)),
     )
 
 
