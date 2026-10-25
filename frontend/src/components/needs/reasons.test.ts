@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reasonTone } from './reasons'
+import { REASON_BAR, reasonTone } from './reasons'
 
 describe('reasonTone', () => {
   it('maps Flag to ochre', () => {
@@ -18,3 +18,18 @@ describe('reasonTone', () => {
     expect(reasonTone('Invalid reply')).toBe('crimson')
   })
 })
+
+describe('REASON_BAR', () => {
+  it('maps ochre to border-ochre bg-need-why', () => {
+    expect(REASON_BAR.ochre).toBe('border-ochre bg-need-why')
+  })
+
+  it('maps crimson to border-crimson bg-bad-why', () => {
+    expect(REASON_BAR.crimson).toBe('border-crimson bg-bad-why')
+  })
+
+  it('maps neutral to border-rule bg-why', () => {
+    expect(REASON_BAR.neutral).toBe('border-rule bg-why')
+  })
+})
+

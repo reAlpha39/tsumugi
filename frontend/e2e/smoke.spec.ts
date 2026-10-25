@@ -54,7 +54,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   // the page does not scroll; the log and the file list do
   expect(await page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
   await page.getByRole('link', { name: /needs you/i }).click()
-  await expect(page.getByRole('region', { name: 'Line detail' }).getByText(/Missing voice tag/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Line detail' }).getByText(/Missing voice tag: /)).toBeVisible()
   await page.getByRole('button', { name: 'Edit' }).click()
   await page.getByRole('textbox').fill('[[T0]]EN fixed')
   await page.getByRole('button', { name: 'Save' }).click()

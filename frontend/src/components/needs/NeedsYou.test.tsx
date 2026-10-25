@@ -506,3 +506,102 @@ test('a reload keeps the queue scroll region', async () => {
   const regionAfter = queue()
   expect(regionBefore).toBe(regionAfter)
 })
+
+describe('the detail card', () => {
+  test('header shows file_path, line ordinal and capitalized line_type, Dialogue with speaker, reason Pill, or orphan file only', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, {
+        line: line(1, { file_path: 'scenario/first.ks', ordinal: 1, line_type: 'narration' }),
+        reasons: [
+          { kind: 'flag', label: 'Flag', message: 'Flagged line' },
+          { kind: 'qc', label: 'Missing voice tag', message: 'Missing tag' },
+        ],
+      }),
+    )
+    const { unmount } = page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    expect(within(pane).getByRole('heading', { level: 3, name: 'scenario/first.ks, line 1' })).toBeInTheDocument()
+    expect(within(pane).getByText('Narration')).toBeInTheDocument()
+    const headerPill = within(pane).getByText('Flag')
+    expect(headerPill).toBeInTheDocument()
+    unmount()
+
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, {
+        line: line(1, { file_path: 'scenario/first.ks', ordinal: 1, line_type: 'dialogue', speaker_raw: '愛乃亜' }),
+        reasons: [],
+      }),
+    )
+    const render2 = page()
+    const pane2 = await screen.findByRole('region', { name: 'Line detail' })
+    expect(within(pane2).getByText('Dialogue, 愛乃亜')).toBeInTheDocument()
+    expect(within(pane2).queryByText('Flag')).not.toBeInTheDocument()
+    render2.unmount()
+
+    const orphan = line(1, { status: 'orphaned', ordinal: -1, file_path: 'scenario/orphan.ks' })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, {
+        line: orphan,
+        reasons: [{ kind: 'orphaned', label: 'Orphaned', message: 'Disappeared' }],
+      }),
+    )
+    page()
+    const pane3 = await screen.findByRole('region', { name: 'Line detail' })
+    expect(within(pane3).getByRole('heading', { level: 3, name: 'scenario/orphan.ks' })).toBeInTheDocument()
+  })
+
+  test('body region has tabindex="0", class @container, contains headings/groups, not buttons, and alert is in footer', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, {
+        line: line(1, { translation: 'Hi' }),
+        reasons: [
+          { kind: 'qc', label: 'Missing voice tag', message: 'Tag error' },
+          { kind: 'flag', label: 'Flag', message: 'Need check' },
+        ],
+      }),
+    )
+    vi.spyOn(api, 'retranslateLine').mockRejectedValue(new api.ApiError(500, { detail: 'Server exploded' }))
+
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    const body = within(pane).getByRole('region', { name: 'Detail body' })
+
+    expect(body).toHaveAttribute('tabindex', '0')
+    expect(body.className).toContain('@container')
+
+    expect(within(body).getByRole('heading', { name: "Why it's here" })).toBeInTheDocument()
+    expect(within(body).getByRole('group', { name: 'Context' })).toBeInTheDocument()
+    expect(within(body).getByRole('heading', { name: 'History' })).toBeInTheDocument()
+    expect(within(body).getByText('No history yet')).toBeInTheDocument()
+
+    expect(within(body).queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
+    expect(within(body).queryByRole('button', { name: 'Re-translate' })).not.toBeInTheDocument()
+
+    const voiceLi = within(body).getByText(/Missing voice tag: Tag error/).closest('li')
+    expect(voiceLi).toHaveClass('border-crimson')
+    const flagLi = within(body).getByText(/Flag: Need check/).closest('li')
+    expect(flagLi).toHaveClass('border-ochre')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Server exploded')
+    expect(body.contains(alert)).toBe(false)
+    expect(pane.contains(alert)).toBe(true)
+  })
+
+  test('a reload (re-translate) keeps the same body element (toBe)', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+    vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    const bodyBefore = within(pane).getByRole('region', { name: 'Detail body' })
+    await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+    await waitFor(() => expect(api.retranslateLine).toHaveBeenCalled())
+    const bodyAfter = within(pane).getByRole('region', { name: 'Detail body' })
+    expect(bodyBefore).toBe(bodyAfter)
+  })
+})

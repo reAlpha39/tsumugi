@@ -1,26 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
-import type { LineContext, LineDetail, LineOut } from '../../types'
+import type { LineDetail, LineOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
+import { Card } from '../common/Card'
 import { MaskedText } from '../common/MaskedText'
+import { Pill } from '../common/Pill'
+import { ScrollRegion } from '../common/ScrollRegion'
 import { LineHistory } from '../lines/LineHistory'
 import { MessageWindow } from '../lines/MessageWindow'
-
-function ContextLine({ line, current = false }: { line: LineContext; current?: boolean }) {
-  return (
-    <div className="py-1">
-      <p lang="ja" className={`text-jp ${current ? 'font-semibold' : ''}`}>
-        {line.speaker_raw && <span className="mr-2 text-meta font-normal text-muted">{line.speaker_raw}</span>}
-        <MaskedText text={line.source} />
-      </p>
-      {line.translation && (
-        <p className="text-body text-muted">
-          <MaskedText text={line.translation} />
-        </p>
-      )}
-    </div>
-  )
-}
+import { ContextGrid } from './ContextGrid'
+import { REASON_BAR, reasonTone } from './reasons'
 
 const primary = primaryButton
 const secondary = secondaryButton
@@ -106,104 +95,115 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
   if (!data) return null
   const { line, before, after, reasons } = data
   const orphaned = line.status === 'orphaned'
-  const where = [line.file_path, orphaned ? null : `line ${line.ordinal}`, line.line_type].filter(Boolean).join(', ')
+  const title = orphaned ? line.file_path : `${line.file_path}, line ${line.ordinal}`
+  const lineTypeCap = line.line_type.charAt(0).toUpperCase() + line.line_type.slice(1)
+  const subtitle = line.speaker_raw ? `${lineTypeCap}, ${line.speaker_raw}` : lineTypeCap
+  const firstReason = reasons[0]
 
   return (
-    <section aria-label="Line detail" className="flex flex-col gap-6 p-6">
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="text-meta text-muted">{where}</p>
-        <p className="shrink-0 text-meta text-muted">J / K next, previous</p>
-      </div>
-
-      <div>
-        {before.map((other) => (
-          <ContextLine key={other.id} line={other} />
-        ))}
-        <ContextLine current line={line} />
-        {after.map((other) => (
-          <ContextLine key={other.id} line={other} />
-        ))}
-      </div>
-
-      {!orphaned && <MessageWindow speaker={line.speaker_raw} preview={line.preview} />}
-
-      <div>
-        <Heading>Why it&apos;s here</Heading>
-        <ul className="flex flex-col gap-1">
-          {reasons.map((reason, i) => (
-            <li key={i}>
-              {reason.label}: <MaskedText text={reason.message} />
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div>
-        <Heading>History</Heading>
-        <LineHistory slug={slug} lineId={lineId} refresh={reads} />
-      </div>
-
-      {editing && (
-        <div className="flex flex-col gap-2">
-          <textarea
-            aria-label="Translation"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            rows={4}
-            className="w-full rounded-control border border-rule bg-surface p-2 text-body"
-          />
-          <div className="flex gap-2">
-            <button type="button" className={primary} disabled={busy !== null || !draft.trim()} onClick={() => save(draft)}>
-              Save
-            </button>
-            <button type="button" className={secondary} disabled={busy !== null} onClick={() => setEditing(false)}>
-              Cancel
-            </button>
-          </div>
+    <Card as="section" aria-label="Line detail" className="flex min-h-0 flex-col overflow-hidden">
+      <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
+        <div className="min-w-0">
+          <h3 className="truncate text-pane font-semibold">{title}</h3>
+          <p className="truncate text-meta text-muted">{subtitle}</p>
         </div>
-      )}
+        {firstReason && <Pill tone={reasonTone(firstReason.label)}>{firstReason.label}</Pill>}
+      </div>
 
-      {!editing && (
-        <div className="flex items-center gap-2">
-          {orphaned ? (
-            <button type="button" className={primary} disabled={busy !== null} onClick={() => save('')}>
-              Discard translation
-            </button>
-          ) : (
-            <>
-              {line.translation !== null && line.qc_status !== 'error' && (
-                <button type="button" className={primary} disabled={busy !== null} onClick={approve}>
-                  Approve as is
-                </button>
-              )}
+      <ScrollRegion label="Detail body" className="@container flex-1 flex flex-col gap-6 px-5 py-4">
+        <div>
+          <Heading>Why it&apos;s here</Heading>
+          <ul className="flex flex-col gap-1">
+            {reasons.map((reason, i) => (
+              <li
+                key={i}
+                className={`rounded-r-control border-l-[3px] px-2.5 py-1.5 ${REASON_BAR[reasonTone(reason.label)]}`}
+              >
+                {reason.label}: <MaskedText text={reason.message} />
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <ContextGrid before={before} line={line} after={after} />
+
+        {!orphaned && <MessageWindow speaker={line.speaker_raw} preview={line.preview} size="wide" />}
+
+        <div>
+          <Heading>History</Heading>
+          <LineHistory slug={slug} lineId={lineId} refresh={reads} />
+        </div>
+
+        {editing && (
+          <div className="flex flex-col gap-2">
+            <textarea
+              aria-label="Translation"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              rows={4}
+              className="w-full rounded-control border border-rule bg-surface p-2 text-body"
+            />
+            <div className="flex gap-2">
               <button
                 type="button"
-                className={secondary}
-                disabled={busy !== null}
-                onClick={() => {
-                  setDraft(line.translation ?? '')
-                  setEditing(true)
-                }}
+                className={primary}
+                disabled={busy !== null || !draft.trim()}
+                onClick={() => save(draft)}
               >
-                Edit
+                Save
               </button>
-              <button type="button" className={secondary} disabled={busy !== null} onClick={retranslate}>
-                Re-translate
+              <button type="button" className={secondary} disabled={busy !== null} onClick={() => setEditing(false)}>
+                Cancel
               </button>
-              {line.qc_status === 'error' && (
-                <span className="text-meta text-muted">Fix the QC errors to approve: until then it ships as Japanese</span>
-              )}
-            </>
-          )}
-          {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
-        </div>
-      )}
+            </div>
+          </div>
+        )}
+      </ScrollRegion>
 
-      {error && (
-        <p role="alert" className="text-body text-crimson">
-          {error}
-        </p>
-      )}
-    </section>
+      <div className="flex flex-col gap-2 border-t border-rule bg-surface px-5 py-3">
+        {error && (
+          <p role="alert" className="text-body text-crimson">
+            {error}
+          </p>
+        )}
+        {!editing && (
+          <div className="flex items-center gap-2">
+            {orphaned ? (
+              <button type="button" className={primary} disabled={busy !== null} onClick={() => save('')}>
+                Discard translation
+              </button>
+            ) : (
+              <>
+                {line.translation !== null && line.qc_status !== 'error' && (
+                  <button type="button" className={primary} disabled={busy !== null} onClick={approve}>
+                    Approve as is
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={secondary}
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setDraft(line.translation ?? '')
+                    setEditing(true)
+                  }}
+                >
+                  Edit
+                </button>
+                <button type="button" className={secondary} disabled={busy !== null} onClick={retranslate}>
+                  Re-translate
+                </button>
+                {line.qc_status === 'error' && (
+                  <span className="text-meta text-muted">
+                    Fix the QC errors to approve: until then it ships as Japanese
+                  </span>
+                )}
+              </>
+            )}
+            {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
+          </div>
+        )}
+      </div>
+    </Card>
   )
 }

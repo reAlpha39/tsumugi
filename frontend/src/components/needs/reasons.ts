@@ -1,5 +1,11 @@
 export type ReasonTone = 'ochre' | 'crimson' | 'neutral'
 
+export const REASON_BAR: Record<ReasonTone, string> = {
+  ochre: 'border-ochre bg-need-why',
+  crimson: 'border-crimson bg-bad-why',
+  neutral: 'border-rule bg-why',
+}
+
 export function reasonTone(label: string): ReasonTone {
   if (label === 'Flag') return 'ochre'
   if (label === 'Orphaned') return 'neutral'

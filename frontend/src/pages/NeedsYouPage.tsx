@@ -186,17 +186,15 @@ export function NeedsYouPage({ slug }: { slug: string }) {
           onFilter={setPicked}
           chipsNote={chipsNote}
         />
-        <div className="min-h-0 min-w-0 overflow-auto">
-          {queue.selected !== null && (
-            <NeedsDetail
-              key={queue.selected}
-              slug={slug}
-              lineId={queue.selected}
-              onDone={leaveQueue}
-              onRetranslated={retranslated}
-            />
-          )}
-        </div>
+        {queue.selected !== null ? (
+          <NeedsDetail
+            key={queue.selected}
+            slug={slug}
+            lineId={queue.selected}
+            onDone={leaveQueue}
+            onRetranslated={retranslated}
+          />
+        ) : null}
       </div>
     </div>
   )
