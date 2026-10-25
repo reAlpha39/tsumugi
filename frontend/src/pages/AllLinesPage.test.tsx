@@ -1,7 +1,56 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
+import { line } from '../test/factories'
+import { mockViewport } from '../test/viewport'
+import type { FileOut, LineOut } from '../types'
 import { AllLinesPage } from './AllLinesPage'
+
+async function renderPage(
+  lines: LineOut[] = [line(0), line(1)],
+  files: FileOut[] = [{ id: 1, relative_path: 'scenario/first.ks', lines: 2 }],
+  refresh: () => void = () => {},
+) {
+  mockViewport(1000, 800, 64)
+  vi.spyOn(api, 'getFiles').mockResolvedValue(files)
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: lines.length, items: lines })
+  if (!vi.isMockFunction(api.getLineHistory)) {
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({
+      entries: [
+        {
+          stage: 'draft',
+          author: 'agy-gemini',
+          action: 'translated',
+          created_at: '2026-10-25T01:00:00Z',
+          text: 'Initial draft',
+          note: null,
+        },
+      ],
+    })
+  }
+
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<Outlet context={{ refresh }} />}>
+          <Route
+            index
+            element={
+              <div style={{ height: 800 }}>
+                <AllLinesPage slug="s" initialRect={{ width: 1000, height: 800 }} />
+              </div>
+            }
+          />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  )
+  if (lines.length > 0) {
+    await screen.findAllByText(/原文|\[\[T/)
+  }
+  return view
+}
 
 test('the filters are sent to the lines window, and an unset one is left out', async () => {
   const get = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
@@ -14,4 +63,270 @@ test('the filters are sent to the lines window, and an unset one is left out', a
   await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { file_id: 7, status: 'orphaned', offset: 0, limit: 200 }))
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'File' }), 'All files')
   await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { status: 'orphaned', offset: 0, limit: 200 }))
+})
+
+test('no Line inspector until a row is focused; then shows location and history', async () => {
+  const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
+    entries: [
+      {
+        stage: 'draft',
+        author: 'agy-gemini',
+        action: 'translated',
+        created_at: '2026-10-25T01:00:00Z',
+        text: 'Initial draft',
+        note: null,
+      },
+    ],
+  })
+  await renderPage([line(0), line(1)])
+
+  expect(screen.queryByRole('complementary', { name: 'Line inspector' })).not.toBeInTheDocument()
+
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toBeInTheDocument()
+  expect(inspector).toHaveTextContent('scenario/first.ks, line 0, narration')
+  expect(inspector).toHaveTextContent('Initial draft')
+  expect(getHistory).toHaveBeenCalledWith('s', 0)
+})
+
+test('Alt+ArrowDown moves the pane to the next line', async () => {
+  const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
+    entries: [
+      {
+        stage: 'draft',
+        author: 'agy-gemini',
+        action: 'translated',
+        created_at: '2026-10-25T01:00:00Z',
+        text: 'Initial draft',
+        note: null,
+      },
+    ],
+  })
+  await renderPage([line(0), line(1)])
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+  expect(await screen.findByRole('complementary', { name: 'Line inspector' })).toHaveTextContent('line 0')
+
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+  await waitFor(() => {
+    expect(screen.getByRole('complementary', { name: 'Line inspector' })).toHaveTextContent('line 1')
+  })
+  expect(getHistory).toHaveBeenCalledWith('s', 1)
+})
+
+test('focusing the Search box keeps the pane on its line', async () => {
+  await renderPage([line(0), line(1)])
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+  expect(await screen.findByRole('complementary', { name: 'Line inspector' })).toHaveTextContent('line 0')
+
+  const searchBox = screen.getByRole('searchbox', { name: 'Search' })
+  await userEvent.click(searchBox)
+  expect(searchBox).toHaveFocus()
+
+  const inspector = screen.getByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toBeInTheDocument()
+  expect(inspector).toHaveTextContent('line 0')
+})
+
+test('the close button hides it; focusing a row opens it again', async () => {
+  await renderPage([line(0), line(1)])
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+  expect(await screen.findByRole('complementary', { name: 'Line inspector' })).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Close inspector' }))
+  expect(screen.queryByRole('complementary', { name: 'Line inspector' })).not.toBeInTheDocument()
+
+  await userEvent.click(boxes[1])
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toBeInTheDocument()
+  expect(inspector).toHaveTextContent('line 1')
+})
+
+test('the Line column header is gone while inspector is open and back after closing', async () => {
+  await renderPage([line(0), line(1)])
+  expect(screen.getByText('Line')).toBeInTheDocument()
+
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+  await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(screen.queryByText('Line')).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Close inspector' }))
+  expect(screen.getByText('Line')).toBeInTheDocument()
+})
+
+test('save and Alt+R trigger history refresh with a new copy', async () => {
+  const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
+    entries: [
+      {
+        stage: 'draft',
+        author: 'agy-gemini',
+        action: 'translated',
+        created_at: '2026-10-25T01:00:00Z',
+        text: 'Initial draft',
+        note: null,
+      },
+    ],
+  })
+  vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => ({ ...line(id), translation: t }))
+  vi.spyOn(api, 'retranslateLine').mockImplementation(async (_s, id) => ({ ...line(id), translation: 'Edited' }))
+
+  await renderPage([line(0)])
+  const box = screen.getAllByRole('textbox')[0]
+  await userEvent.click(box)
+  await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(getHistory).toHaveBeenCalledTimes(1)
+
+  // Type and blur
+  await userEvent.type(box, 'Edited')
+  await userEvent.click(document.body)
+  await waitFor(() => expect(getHistory).toHaveBeenCalledTimes(2))
+
+  // Alt+R with retranslateLine returning line with identical text 'Edited'
+  box.focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}')
+  await waitFor(() => expect(getHistory).toHaveBeenCalledTimes(3))
+})
+
+test('a filter change that makes getLines return nothing leaves the pane on its line with its history', async () => {
+  const getLines = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(0)] })
+  if (!vi.isMockFunction(api.getLineHistory)) {
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({
+      entries: [
+        {
+          stage: 'draft',
+          author: 'agy-gemini',
+          action: 'translated',
+          created_at: '2026-10-25T01:00:00Z',
+          text: 'Initial draft',
+          note: null,
+        },
+      ],
+    })
+  }
+
+  await renderPage([line(0)])
+  const box = screen.getAllByRole('textbox')[0]
+  await userEvent.click(box)
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toHaveTextContent('line 0')
+  expect(inspector).toHaveTextContent('Initial draft')
+
+  // Now change filter to one that returns 0 items
+  getLines.mockResolvedValueOnce({ total: 0, items: [] })
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Orphaned')
+
+  await screen.findByText('No lines match these filters.')
+  expect(screen.getByRole('complementary', { name: 'Line inspector' })).toBeInTheDocument()
+  expect(inspector).toHaveTextContent('line 0')
+  expect(inspector).toHaveTextContent('Initial draft')
+})
+
+test('Review Focus 2: getLineHistory rejects, pane shows error, location, and preview', async () => {
+  vi.spyOn(api, 'getLineHistory').mockRejectedValue(new Error('Network error'))
+  const testLine = line(0, {
+    translation: 'Draft translation',
+    preview: { lines: ['Draft translation'], fits: true, chars_per_line: 60, lines_per_box: 3 },
+  })
+  await renderPage([testLine])
+
+  const box = screen.getAllByRole('textbox')[0]
+  await userEvent.click(box)
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toBeInTheDocument()
+  expect(inspector).toHaveTextContent('scenario/first.ks, line 0, narration')
+  expect(inspector).toHaveTextContent('Could not load the history.')
+  expect(inspector).toHaveTextContent('Draft translation')
+  expect(inspector).toHaveTextContent('Fits in 1 of 3 lines')
+})
+
+test('Review Focus 4: orphaned row is clicked, pane opens without line N or preview', async () => {
+  const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
+    entries: [
+      {
+        stage: 'draft',
+        author: 'agy-gemini',
+        action: 'translated',
+        created_at: '2026-10-25T01:00:00Z',
+        text: 'Orphaned text',
+        note: null,
+      },
+    ],
+  })
+  const orphanedLine = line(42, {
+    status: 'orphaned',
+    ordinal: 42,
+    line_type: 'dialogue',
+    translation: 'Old text',
+    preview: { lines: ['Old text'], fits: true, chars_per_line: 60, lines_per_box: 3 },
+  })
+  await renderPage([orphanedLine])
+
+  // Orphaned row has no textarea, click the row (e.g. Japanese text)
+  await userEvent.click(screen.getByText('原文42'))
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toBeInTheDocument()
+  // Shows file and line_type, but NOT "line 42"
+  expect(inspector).toHaveTextContent('scenario/first.ks, dialogue')
+  expect(inspector).not.toHaveTextContent('line 42')
+  // No MessageWindow preview
+  expect(screen.queryByTestId('message-text')).not.toBeInTheDocument()
+  expect(inspector).not.toHaveTextContent('Fits in')
+  // History is requested
+  expect(getHistory).toHaveBeenCalledWith('s', 42)
+  expect(inspector).toHaveTextContent('Orphaned text')
+})
+
+test('Review Focus 5: row 0 unsaved text, clicking row 1 Approve activates row 1, row 0 save resolves without overwriting row 1 in inspector', async () => {
+  vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+  let resolveRow0Edit!: (val: LineOut) => void
+  const row0EditPromise = new Promise<LineOut>((resolve) => {
+    resolveRow0Edit = resolve
+  })
+
+  vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => {
+    if (id === 0) {
+      return row0EditPromise
+    }
+    return { ...line(id), translation: t }
+  })
+  vi.spyOn(api, 'approveLine').mockImplementation(async (_s, id) => ({
+    ...line(id),
+    status: 'approved',
+  }))
+
+  const row0 = line(0, { translation: 'Line 0 original' })
+  const row1 = line(1, { translation: 'Line 1 original' })
+  await renderPage([row0, row1])
+
+  const boxes = screen.getAllByRole('textbox')
+  // Focus row 0 to activate it
+  await userEvent.click(boxes[0])
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toHaveTextContent('line 0')
+
+  // Type unsaved text in row 0
+  await userEvent.type(boxes[0], ' changed')
+
+  // Click row 1's Approve button
+  const approveButtons = screen.getAllByRole('button', { name: 'Approve' })
+  // row 1 has Approve button
+  await userEvent.click(approveButtons[1])
+
+  // Clicking row 1 activates row 1
+  expect(inspector).toHaveTextContent('line 1')
+
+  // Now resolve row 0's editLine
+  resolveRow0Edit({ ...row0, translation: 'Line 0 original changed' })
+  await waitFor(() => {
+    // Inspector must STILL show row 1, not row 0!
+    expect(inspector).toHaveTextContent('line 1')
+  })
 })

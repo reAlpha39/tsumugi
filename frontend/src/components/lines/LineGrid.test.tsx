@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../../services/api'
 import { line } from '../../test/factories'
+import { mockViewport } from '../../test/viewport'
 import type { LineOut } from '../../types'
 import { LineGrid } from './LineGrid'
 
 const FILTERS = {}
-const RECT = { x: 0, y: 0, top: 0, left: 0, width: 1000, height: 800, right: 1000, bottom: 800, toJSON: () => ({}) } as DOMRect
 
 async function renderGrid(
   lines: LineOut[],
@@ -17,11 +17,7 @@ async function renderGrid(
   const refresh = typeof refreshOrProps === 'function' ? refreshOrProps : () => {}
   const gridProps = typeof refreshOrProps === 'function' ? extraProps : refreshOrProps
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: lines.length, items: lines })
-  // jsdom has no layout; the virtualizer reads the viewport from client sizes and a row's size from offsetHeight
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(RECT)
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64)
+  mockViewport(1000, 800, 64)
   const view = render(
     <MemoryRouter>
       <Routes>

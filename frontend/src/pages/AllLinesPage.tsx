@@ -1,11 +1,32 @@
 import { useState } from 'react'
 import { FilterBar } from '../components/lines/FilterBar'
 import { LineGrid } from '../components/lines/LineGrid'
+import { LineInspector } from '../components/lines/LineInspector'
 import type { LineFilters } from '../components/lines/useLinePages'
+import type { LineOut } from '../types'
+
+interface AllLinesPageProps {
+  slug: string
+  initialRect?: { width: number; height: number }
+}
 
 /** Every line of the project, for spot-checking and fixing by hand. */
-export function AllLinesPage({ slug }: { slug: string }) {
+export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [filters, setFilters] = useState<LineFilters>({})
+  const [active, setActive] = useState<LineOut | null>(null)
+  const [open, setOpen] = useState(false)
+
+  const onActivate = (line: LineOut) => {
+    setActive(line)
+    setOpen(true)
+  }
+
+  const onLineChange = (line: LineOut) => {
+    setActive((prev) => (prev?.id === line.id ? line : prev))
+  }
+
+  const isInspectorOpen = open && active !== null
+
   return (
     <div className="flex h-full flex-col bg-surface">
       <div className="flex flex-col gap-3 border-b border-rule px-4 py-4">
@@ -15,8 +36,21 @@ export function AllLinesPage({ slug }: { slug: string }) {
         </div>
         <FilterBar slug={slug} filters={filters} onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))} />
       </div>
-      <div className="min-h-0 flex-1">
-        <LineGrid slug={slug} filters={filters} />
+      <div className="flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1">
+          <LineGrid
+            slug={slug}
+            filters={filters}
+            activeId={open ? active?.id ?? null : null}
+            compact={isInspectorOpen}
+            onActivate={onActivate}
+            onLineChange={onLineChange}
+            initialRect={initialRect}
+          />
+        </div>
+        {isInspectorOpen && (
+          <LineInspector slug={slug} line={active} onClose={() => setOpen(false)} />
+        )}
       </div>
     </div>
   )
