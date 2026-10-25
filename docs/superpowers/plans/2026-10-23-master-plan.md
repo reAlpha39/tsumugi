@@ -58,7 +58,8 @@ Each part lists what it adds, what it needs first, and the observable result tha
 - **Done when:** any accepted line shows who wrote it, which stage changed it, and why.
 - **Built:** `GET /lines/{id}/history`; a 340px `LineInspector` pane on All lines (the Line column hides while it is open and a window under about 1320px scrolls the grid sideways); the same History list in Needs you, in place of the notes. The pane holds a frozen copy of the active line, so it survives a filter change. Spec: `specs/2026-10-25-history-and-diff-design.md`, plan: `plans/2026-10-25-history-and-diff.md`.
 - **Field check (D.C.5, 2026-10-25):** every one of the 3,580 lines has history, newest first, and its newest text matches the grid. Checked in a browser: a G1-accepted line, a re-drafted line with a word diff, a hand-reviewed line, a narration line (no card), Alt+Up and Alt+Down, a filter change that drops the active line, close and re-open, and a 1100px window. Not exercised: an orphaned line (D.C.5 has none) and the Needs you History section (Needs you is empty); both are covered by tests only.
-- **Left over:** the textbox preview in the pane wraps the game's 46-character lines at 340px, so a word can sit alone on a row and the caption can disagree with the rows shown. A `cleared` entry shows only struck-through text, with no "Cleared" label.
+- **Left over:** a `cleared` entry shows only struck-through text, with no "Cleared" label.
+- **Fixed after the check (2026-10-25):** the textbox preview in the 340px pane re-wrapped the game's 46-character rows, so a word could sit alone on a row and the caption disagreed with the rows. `MessageWindow` now keeps the rows as the game wrapped them and scrolls the box sideways when the container is narrower (checked on the live pane).
 
 ### M2c Spot-check
 
