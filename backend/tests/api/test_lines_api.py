@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 import threading
 
 import pytest
@@ -208,3 +209,127 @@ def test_an_import_that_orphans_the_line_mid_request_wins(client, project_slug, 
         line = db.get(Line, line_id)
         assert (line.status, line.ordinal, line.translation) == ("orphaned", -line_id, "Night")
         assert db.query(Revision).filter_by(line_id=line_id).count() == 0
+
+
+def test_history_merges_a_response_with_its_revision(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        rev = Revision(line_id=first["id"], stage="draft", author="api:m", text='[voice storage="s01"]"Get back!"')
+        db.add(rev)
+        db.flush()
+        db.add(AiResponse(line_id=first["id"], stage="draft", author="api:m", action="translated", note="Kept the tag.", revision_id=rev.id))
+        db.commit()
+    url = f"/api/projects/{project_slug}/lines/{first['id']}/history"
+    res = client.get(url)
+    assert res.status_code == 200
+    entries = res.json()["entries"]
+    assert len(entries) == 1
+    e = entries[0]
+    assert {k: e[k] for k in ["stage", "author", "action", "note", "text"]} == {
+        "stage": "draft",
+        "author": "api:m",
+        "action": "translated",
+        "note": "Kept the tag.",
+        "text": '[[T0]]"Get back!"',
+    }
+    assert e.get("created_at") is not None
+
+
+def test_history_response_without_revision_has_null_text(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    with db_for(project_slug) as db:
+        db.add(AiResponse(line_id=items[0]["id"], stage="review", author="api:m", action="kept", note="Fine."))
+        db.commit()
+    url0 = f"/api/projects/{project_slug}/lines/{items[0]['id']}/history"
+    entries0 = client.get(url0).json()["entries"]
+    assert len(entries0) == 1
+    assert entries0[0]["text"] is None
+    assert entries0[0]["action"] == "kept"
+    assert entries0[0]["note"] == "Fine."
+
+    url1 = f"/api/projects/{project_slug}/lines/{items[1]['id']}/history"
+    entries1 = client.get(url1).json()["entries"]
+    assert entries1 == []
+
+
+def test_history_human_edit_is_edited_and_discard_is_cleared(client, project_slug):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    patch_url = f"/api/projects/{project_slug}/lines/{first['id']}"
+    client.patch(patch_url, json={"translation": '[[T0]]"Back!"'})
+    client.patch(patch_url, json={"translation": " \n[r] "})
+    url = f"/api/projects/{project_slug}/lines/{first['id']}/history"
+    entries = client.get(url).json()["entries"]
+    assert len(entries) == 2
+    cleared, edited = entries[0], entries[1]
+    assert cleared["stage"] == "human" and cleared["author"] == "human" and cleared["action"] == "cleared"
+    assert cleared["note"] is None and cleared["text"] == ""
+    assert edited["stage"] == "human" and edited["author"] == "human" and edited["action"] == "edited"
+    assert edited["note"] is None and edited["text"] == '[[T0]]"Back!"'
+
+
+def test_history_is_newest_first_and_a_response_beats_a_revision_at_the_same_time(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        db.add(Revision(line_id=first["id"], stage="human", author="human", text="r1", created_at=datetime(2026, 10, 22, 10, tzinfo=UTC)))
+        db.add(Revision(line_id=first["id"], stage="human", author="human", text="r2", created_at=datetime(2026, 10, 22, 16, tzinfo=UTC)))
+        db.add(Revision(line_id=first["id"], stage="human", author="human", text="r3", created_at=datetime(2026, 10, 22, 12, tzinfo=UTC)))
+        db.commit()
+    url = f"/api/projects/{project_slug}/lines/{first['id']}/history"
+    entries = client.get(url).json()["entries"]
+    assert [e["text"] for e in entries] == ["r2", "r3", "r1"]
+
+    t_same = datetime(2026, 10, 22, 18, tzinfo=UTC)
+    with db_for(project_slug) as db:
+        db.add(Revision(line_id=first["id"], stage="human", author="human", text="rev_same", created_at=t_same))
+        db.add(AiResponse(line_id=first["id"], stage="review", author="api:m", action="kept", note="resp_same", created_at=t_same))
+        db.commit()
+    entries = client.get(url).json()["entries"]
+    assert entries[0]["action"] == "kept" and entries[0]["note"] == "resp_same"
+    assert entries[1]["action"] == "edited" and entries[1]["text"] == "rev_same"
+
+
+def test_history_text_is_raw_when_the_source_no_longer_parses(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        rev = Revision(line_id=first["id"], stage="draft", author="api:m", text='[voice storage="s01"]"Get back!"')
+        db.add(rev)
+        db.flush()
+        db.add(AiResponse(line_id=first["id"], stage="draft", author="api:m", action="translated", note="Kept the tag.", revision_id=rev.id))
+        db.commit()
+    config = client.get(f"/api/projects/{project_slug}").json()["parser_config"]
+    client.patch(f"/api/projects/{project_slug}", json={"parser_config": {**config, "skip_blocks": [["voice", "endvoice"]]}})
+    url = f"/api/projects/{project_slug}/lines/{first['id']}/history"
+    entries = client.get(url).json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["text"] == '[voice storage="s01"]"Get back!"'
+
+
+def test_history_of_a_missing_line_is_404(client, project_slug):
+    url = f"/api/projects/{project_slug}/lines/999999/history"
+    res = client.get(url)
+    assert res.status_code == 404
+    assert res.json()["detail"] == "line not found"
+
+
+def test_history_reads_only(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        rev = Revision(line_id=first["id"], stage="draft", author="api:m", text='[voice storage="s01"]"Get back!"')
+        db.add(rev)
+        db.flush()
+        db.add(AiResponse(line_id=first["id"], stage="draft", author="api:m", action="translated", note="Kept the tag.", revision_id=rev.id))
+        db.commit()
+        rev_count_before = db.query(Revision).count()
+        resp_count_before = db.query(AiResponse).count()
+        line_before = db.get(Line, first["id"])
+        trans_before, status_before = line_before.translation, line_before.status
+    url = f"/api/projects/{project_slug}/lines/{first['id']}/history"
+    res = client.get(url)
+    assert res.status_code == 200
+    with db_for(project_slug) as db:
+        assert db.query(Revision).count() == rev_count_before
+        assert db.query(AiResponse).count() == resp_count_before
+        line_after = db.get(Line, first["id"])
+        assert line_after.translation == trans_before
+        assert line_after.status == status_before
+

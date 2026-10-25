@@ -15,6 +15,7 @@ from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unmask
 from app.importer import ORPHANED
+from app.line_history import build_history
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc
 from app.queries import latest_pipeline_job, needs_you_filter
@@ -209,6 +210,17 @@ def detail(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
             ],
             "reasons": _reasons(line, _failures(db)),
         }
+
+
+@router.get("/lines/{line_id}/history")
+def history(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        config = parser_config(project)
+        line = _line(db, line_id)
+        masked = _masked(line, config)
+        view = (lambda t: t) if masked is None else (lambda t: mask_translation(t, masked))
+        return {"entries": build_history(db, line, view)}
 
 
 @router.patch("/lines/{line_id}")
