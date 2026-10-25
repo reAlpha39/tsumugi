@@ -22,6 +22,9 @@
 | PK | Protected Kirikiri Z: dump by playing, `.scn` import and export, override install. D.C.5 plays in English (2026-10-23). The "Let an agent extract" trial is the one item left. | `specs/2026-10-22-protected-kirikiri-z-design.md` |
 | M4a | The `agy` runner for the draft stage, field-checked on D.C.5 (2026-10-23). | `specs/2026-10-23-agy-runner-design.md` |
 | M2a | Characters, glossary and VNDB import, with the follow-ups the D.C.5 field check asked for: a separate speaker name, the English name as Family and Given parts, and automatic naming of speakers with no character when a draft run starts. Field-checked on D.C.5 (2026-10-23): VNDB `v36687` imported, English speaker names show in the game's name box, voices and the backlog still work. | `specs/2026-10-23-characters-glossary-design.md`, `plans/2026-10-23-characters-glossary.md`, `plans/2026-10-23-speaker-name.md`, `plans/2026-10-23-name-parts.md`, `plans/2026-10-23-name-speakers.md` |
+| H1 | agy hardening: failure ladder (H1a) and Stop kills in-flight call (H1b). Field-checked on D.C.5 (2026-10-25). | `plans/2026-10-24-agy-hardening-h1a.md`, `plans/2026-10-25-agy-hardening-h1b.md` |
+| M2b | History and diff: per-line history in inspector and Needs you, character card. Field-checked on D.C.5 (2026-10-25). | `specs/2026-10-25-history-and-diff-design.md`, `plans/2026-10-25-history-and-diff.md` |
+| U1 | UI redesign (Paper Soft): tokens, dark theme, nav rail, Run and All lines, Settings sections, Needs you filters & editor, git-style History, Logs backend & Logs page. Field-checked on D.C.5 in both themes (2026-10-25). | `specs/2026-10-25-ui-redesign-design.md`, `plans/2026-10-25-ui-redesign-u1*.md` |
 
 ## The parts
 
@@ -61,7 +64,7 @@ Each part lists what it adds, what it needs first, and the observable result tha
 - **Left over:** a `cleared` entry shows only struck-through text, with no "Cleared" label.
 - **Fixed after the check (2026-10-25):** the textbox preview in the 340px pane re-wrapped the game's 46-character rows, so a word could sit alone on a row and the caption disagreed with the rows. `MessageWindow` now keeps the rows as the game wrapped them and scrolls the box sideways when the container is narrower (checked on the live pane).
 
-### U1 UI redesign (Paper Soft)
+### U1 UI redesign (Paper Soft) (done, field-checked 2026-10-25)
 
 The owner put this ahead of M2c on 2026-10-25. Spec: `specs/2026-10-25-ui-redesign-design.md`, visual reference: `specs/2026-10-25-ui-redesign-mock.html`. Seven plans in `plans/` (`2026-10-25-ui-redesign-u1*.md`), run in order:
 
@@ -71,7 +74,9 @@ The owner put this ahead of M2c on 2026-10-25. Spec: `specs/2026-10-25-ui-redesi
 - **U1d1 Needs you (done, field-checked 2026-10-25):** reason filter chips with counts (backend), the queue card, the detail card with the pinned Approve bar and separate scrolls, Ctrl+Enter and Alt+R. Built: reason chips and counts with the backend, `FilterChips`, the card layout with separate scrolls, the editor and Approve and next, Ctrl+Enter and Alt+R. Field-checked on D.C.5 2026-10-25: live endpoints and empty state verified; live queue is empty with 3,556 lines accepted so active queue triage was not exercised on real game data. Plan: `plans/2026-10-25-ui-redesign-u1d1-needs-you.md`.
 - **U1d2 History, git style (done, field-checked 2026-10-25):** git-style History (history entries get an `id`), in the inspector and in Needs you. Built: graph and Current tag, row diff with word highlights, open and closed with kept choices, the entry `id`. Field-checked on D.C.5 2026-10-25: inspector pane verified in Light and Dark themes (commit dot, Current pill, row diff block with + gutter, author, note, open/collapse toggle); multiple revisions, clears, and Needs you History were not exercised on real data because D.C.5 lines currently have single-entry draft revisions and an empty Needs you queue. Plan: `plans/2026-10-25-ui-redesign-u1d2-history-git-style.md`.
 - **U1e1 Logs backend (done, field-checked 2026-10-25):** a retention rule that keeps every run's decision and failure events, `chunk_index` on chunk events, the run figures saved to the job summary, `GET /jobs`. Built: the retention rule, `chunk_index` on every chunk event, `figures` and `trimmed` in `Job.summary`, `runner` on `job_out`, `GET /jobs`. Field-checked on D.C.5 2026-10-25: live endpoints verified via Chrome DevTools MCP (13 pipeline runs listed, Job 6 first full draft with 7 failed chunks and null figures fallback, Job 14 with runner metadata and live token figures, parameter validation and pagination). Plan: `plans/2026-10-25-ui-redesign-u1e1-logs-backend.md`.
-- **U1e2 Logs page:** the Logs page, its route and the nav item.
+- **U1e2 Logs page (done 2026-10-25):** the Logs page, its route and the nav item. Built: the Logs page (`/p/:slug/logs`), its route, the nav item with `Clock` icon, status filter chips with counts, the Failures view linking retries to chunk errors, historical run fallback ("Details of this run are no longer kept"), Refresh, Copy log (with LAN HTTP fallback), independent scroll regions. Field-checked on D.C.5 2026-10-25 via Chrome DevTools MCP. Plan: `plans/2026-10-25-ui-redesign-u1e2-logs-page.md`.
+
+U1 as a whole is done and field-checked on D.C.5 in both themes.
 
 - **Needs:** M2b.
 - **Done when:** the spec's section 7 holds on D.C.5 in both themes. The owner checks after U1a (both themes) and after U1e2 (everything).

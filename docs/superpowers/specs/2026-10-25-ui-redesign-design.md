@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-25
-**Status:** Draft
+**Status:** Built
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`, section 7, the screens) and the M2b spec (`2026-10-25-history-and-diff-design.md`, the inspector and History). Everything not mentioned here stays as those say. The approved mock is `2026-10-25-ui-redesign-mock.html` in this folder: open it in a browser, it has a Light/Dark switch and six screens. Where this document and the mock disagree, this document wins. The part's place in the plan is in section 5.
 
 ---
@@ -168,6 +168,8 @@ This replaces the look of M2b's History everywhere it appears (the inspector, Ne
   - The figures that come from `reply` events (tokens in and out, average reply time) and the retry count are written to `Job.summary` when a run finishes, and `job_out` reads them from there when the events are gone. A run whose events were already pruned before this change shows "n/a" for the tokens and the average reply time; the retry count, which the Logs page does not show, stays a number (0) so the Run page's statistics type does not change.
   - Runs already pruned keep the fallback above (saved-log failures and the "no longer kept" note).
 - **Backend:** one new read-only route, `GET /api/projects/{slug}/jobs`, newest first, `limit` (default 50) and `offset`. Each item has the fields of the job the list needs: id, stage, status, created, started and finished times, the runner, the scope (files and lines), the number of failed chunks, the accepted count, and the totals the summary strip shows. The detail uses the existing `GET /jobs/{id}` and `GET /jobs/{id}/log`. The route does not compute the heavy per-job statistics for every row when a cheaper figure exists.
+
+**Built (2026-10-25):** The run list loads every run (pages of 500) so the chips count all runs; Refresh reloads the detail and the list; the count in the bar reads `n of m chunks failed` (and `, n recovered`); tokens sit under Average reply; a failed chunk shows its file and time only when its events are kept; the `Run stopped:` run-level entry is matched to its event by the event's message, not its note. Field-checked on D.C.5 in both themes.
 
 ---
 
