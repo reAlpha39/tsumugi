@@ -17,6 +17,18 @@ test("renders wrapped lines at the game's width", () => {
   expect(screen.getByText('Fits in 2 of 3 lines')).toBeInTheDocument()
 })
 
+test('never re-wraps the game-wrapped rows; a narrow container scrolls the box sideways', () => {
+  render(<MessageWindow speaker="Ren" preview={preview} />)
+  const text = screen.getByTestId('message-text')
+  // the rows are already wrapped at the game's width, so a narrow pane must not wrap them again
+  expect(text.getAttribute('style')).not.toContain('max-width')
+  text.querySelectorAll('p').forEach((row) => {
+    expect(row).toHaveClass('whitespace-pre')
+    expect(row).not.toHaveClass('whitespace-pre-wrap')
+  })
+  expect(text.parentElement).toHaveClass('overflow-x-auto')
+})
+
 test('overflow is called out', () => {
   render(
     <MessageWindow

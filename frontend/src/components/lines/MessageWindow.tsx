@@ -17,10 +17,11 @@ export function MessageWindow({ speaker, preview }: MessageWindowProps) {
             {speaker}
           </span>
         )}
-        <div className={`rounded-window ${speaker ? 'rounded-tl-none' : ''} bg-textbox px-4 py-3 font-mono text-body text-textbox-ink`}>
-          <div data-testid="message-text" style={{ width: `${chars_per_line}ch`, maxWidth: '100%' }}>
+        <div className={`overflow-x-auto rounded-window ${speaker ? 'rounded-tl-none' : ''} bg-textbox px-4 py-3 font-mono text-body text-textbox-ink`}>
+          {/* The rows are already wrapped at the game's width, so a narrow container scrolls the box instead of wrapping them again. */}
+          <div data-testid="message-text" style={{ width: `${chars_per_line}ch` }}>
             {lines.map((text, i) => (
-              <p key={i} className="min-h-5 whitespace-pre-wrap">
+              <p key={i} className="min-h-5 whitespace-pre">
                 {text}
               </p>
             ))}
