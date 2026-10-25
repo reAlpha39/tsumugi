@@ -1,18 +1,15 @@
 import { render, screen } from '@testing-library/react'
 import * as api from '../../services/api'
+import { historyEntry } from '../../test/factories'
 import type { HistoryEntry } from '../../types'
 import { LineHistory } from './LineHistory'
 
 function makeEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
-  return {
-    stage: 'draft',
-    author: 'agy-gemini',
-    action: 'translated',
-    note: null,
+  return historyEntry({
     text: 'Some translation',
     created_at: new Date().toISOString(),
     ...overrides,
-  }
+  })
 }
 
 describe('LineHistory', () => {

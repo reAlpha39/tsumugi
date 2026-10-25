@@ -323,6 +323,7 @@ export interface GlossaryOut extends GlossaryBody {
 }
 
 export interface HistoryEntry {
+  id: string
   stage: string
   author: string
   action: string

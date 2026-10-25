@@ -217,6 +217,7 @@ def test_history_merges_a_response_with_its_revision(client, project_slug, db_fo
         rev = Revision(line_id=first["id"], stage="draft", author="api:m", text='[voice storage="s01"]"Get back!"')
         db.add(rev)
         db.flush()
+        rev_id = rev.id
         db.add(AiResponse(line_id=first["id"], stage="draft", author="api:m", action="translated", note="Kept the tag.", revision_id=rev.id))
         db.commit()
     url = f"/api/projects/{project_slug}/lines/{first['id']}/history"
@@ -225,6 +226,8 @@ def test_history_merges_a_response_with_its_revision(client, project_slug, db_fo
     entries = res.json()["entries"]
     assert len(entries) == 1
     e = entries[0]
+    assert e["id"] == str(rev_id)
+    assert isinstance(e["id"], str)
     assert {k: e[k] for k in ["stage", "author", "action", "note", "text"]} == {
         "stage": "draft",
         "author": "api:m",
@@ -238,11 +241,14 @@ def test_history_merges_a_response_with_its_revision(client, project_slug, db_fo
 def test_history_response_without_revision_has_null_text(client, project_slug, db_for):
     items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
     with db_for(project_slug) as db:
-        db.add(AiResponse(line_id=items[0]["id"], stage="review", author="api:m", action="kept", note="Fine."))
+        resp = AiResponse(line_id=items[0]["id"], stage="review", author="api:m", action="kept", note="Fine.")
+        db.add(resp)
         db.commit()
+        resp_id = resp.id
     url0 = f"/api/projects/{project_slug}/lines/{items[0]['id']}/history"
     entries0 = client.get(url0).json()["entries"]
     assert len(entries0) == 1
+    assert entries0[0]["id"] == f"a{resp_id}"
     assert entries0[0]["text"] is None
     assert entries0[0]["action"] == "kept"
     assert entries0[0]["note"] == "Fine."
@@ -252,15 +258,19 @@ def test_history_response_without_revision_has_null_text(client, project_slug, d
     assert entries1 == []
 
 
-def test_history_human_edit_is_edited_and_discard_is_cleared(client, project_slug):
+def test_history_human_edit_is_edited_and_discard_is_cleared(client, project_slug, db_for):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
     patch_url = f"/api/projects/{project_slug}/lines/{first['id']}"
     client.patch(patch_url, json={"translation": '[[T0]]"Back!"'})
     client.patch(patch_url, json={"translation": " \n[r] "})
+    with db_for(project_slug) as db:
+        revs = db.query(Revision).filter(Revision.line_id == first["id"]).order_by(Revision.id).all()
     url = f"/api/projects/{project_slug}/lines/{first['id']}/history"
     entries = client.get(url).json()["entries"]
     assert len(entries) == 2
     cleared, edited = entries[0], entries[1]
+    assert cleared["id"] == str(revs[1].id)
+    assert edited["id"] == str(revs[0].id)
     assert cleared["stage"] == "human" and cleared["author"] == "human" and cleared["action"] == "cleared"
     assert cleared["note"] is None and cleared["text"] == ""
     assert edited["stage"] == "human" and edited["author"] == "human" and edited["action"] == "edited"
@@ -332,6 +342,59 @@ def test_history_reads_only(client, project_slug, db_for):
         line_after = db.get(Line, first["id"])
         assert line_after.translation == trans_before
         assert line_after.status == status_before
+
+
+def test_history_ids_are_distinct_strings_and_stable(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    line_id = first["id"]
+    with db_for(project_slug) as db:
+        draft_rev = Revision(line_id=line_id, stage="draft", author="api:m", text="Draft text", created_at=datetime(2026, 10, 22, 10, tzinfo=UTC))
+        db.add(draft_rev)
+        db.flush()
+        draft_rev_id = draft_rev.id
+        db.add(AiResponse(line_id=line_id, stage="draft", author="api:m", action="translated", note="Draft note", revision_id=draft_rev.id, created_at=datetime(2026, 10, 22, 10, tzinfo=UTC)))
+        kept = AiResponse(line_id=line_id, stage="review", author="api:m", action="kept", note="Kept note", created_at=datetime(2026, 10, 22, 11, tzinfo=UTC))
+        db.add(kept)
+        db.commit()
+        kept_id = kept.id
+
+    client.patch(f"/api/projects/{project_slug}/lines/{line_id}", json={"translation": "Human text"})
+    with db_for(project_slug) as db:
+        human_rev = db.query(Revision).filter(Revision.line_id == line_id, Revision.stage == "human").one()
+        human_rev_id = human_rev.id
+
+    url = f"/api/projects/{project_slug}/lines/{line_id}/history"
+    res1 = client.get(url).json()["entries"]
+    res2 = client.get(url).json()["entries"]
+    ids1 = [e["id"] for e in res1]
+    ids2 = [e["id"] for e in res2]
+    assert ids1 == ids2
+    expected_ids = {str(draft_rev_id), f"a{kept_id}", str(human_rev_id)}
+    assert set(ids1) == expected_ids
+    assert len(ids1) == 3
+    assert all(isinstance(x, str) for x in ids1)
+
+
+def test_history_ids_stay_distinct_when_two_responses_share_a_revision(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    line_id = first["id"]
+    with db_for(project_slug) as db:
+        rev = Revision(line_id=line_id, stage="draft", author="api:m", text='[voice storage="s01"]"Shared text"')
+        db.add(rev)
+        db.flush()
+        rev_id = rev.id
+        resp1 = AiResponse(line_id=line_id, stage="draft", author="api:m", action="translated", revision_id=rev.id, created_at=datetime(2026, 10, 22, 10, tzinfo=UTC))
+        resp2 = AiResponse(line_id=line_id, stage="review", author="api:m", action="flagged", revision_id=rev.id, created_at=datetime(2026, 10, 22, 11, tzinfo=UTC))
+        db.add(resp1)
+        db.add(resp2)
+        db.commit()
+        second_id = resp2.id
+
+    url = f"/api/projects/{project_slug}/lines/{line_id}/history"
+    entries = client.get(url).json()["entries"]
+    assert [e["id"] for e in entries] == [f"a{second_id}", str(rev_id)]
+    assert entries[0]["text"] == '[[T0]]"Shared text"'
+    assert entries[1]["text"] == '[[T0]]"Shared text"'
 
 
 def test_lines_carry_character_id(client, project_slug, db_for):

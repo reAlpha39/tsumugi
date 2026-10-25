@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { NeedsYouPage } from '../../pages/NeedsYouPage'
 import * as api from '../../services/api'
-import { detail, line, needsCounts, project } from '../../test/factories'
+import { detail, historyEntry, line, needsCounts, project } from '../../test/factories'
 
 const page = () =>
   render(
@@ -323,14 +323,14 @@ test('shows the history with stage, author and time', async () => {
   vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
   vi.spyOn(api, 'getLineHistory').mockResolvedValue({
     entries: [
-      {
+      historyEntry({
         stage: 'draft',
         author: 'gpt-x',
         action: 'translated',
         note: 'Tone is too formal',
         text: 'Hi',
         created_at: new Date(Date.now() - 3 * 60_000).toISOString(),
-      },
+      }),
     ],
   })
   page()

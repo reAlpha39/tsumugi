@@ -1,4 +1,4 @@
-import type { EventOut, JobOut, LineDetail, LineOut, NeedsCounts, NeedsGroup, Progress, ProjectOut } from '../types'
+import type { EventOut, HistoryEntry, JobOut, LineDetail, LineOut, NeedsCounts, NeedsGroup, Progress, ProjectOut } from '../types'
 
 export function project(progress: Partial<Progress> = {}): ProjectOut {
   return {
@@ -88,4 +88,19 @@ export function detail(id: number, overrides: Partial<LineDetail> = {}): LineDet
 
 export function needsCounts(total: number, groups: NeedsGroup[] = []): NeedsCounts {
   return { total, groups }
+}
+
+let historyCounter = 1
+
+export function historyEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
+  return {
+    id: String(historyCounter++),
+    stage: 'draft',
+    author: 'agy-gemini',
+    action: 'translated',
+    note: null,
+    text: 'Initial draft',
+    created_at: '2026-10-25T01:00:00Z',
+    ...overrides,
+  }
 }

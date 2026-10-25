@@ -15,21 +15,33 @@ def _format_text(raw_text: str | None, view: Callable[[str], str]) -> str | None
 
 
 def build_history(db: Session, line: Line, view: Callable[[str], str]) -> list[dict]:
-    """Merges Revision and AiResponse records into a unified chronological history, newest first."""
+    """Merges Revision and AiResponse records into a unified chronological history, newest first.
+
+    Every entry has a unique, stable string id: str(revision.id) for entries with an
+    unclaimed revision, or f"a{response.id}" for response-only entries or responses
+    referencing an already-claimed revision.
+    """
     revisions = db.query(Revision).filter(Revision.line_id == line.id).all()
-    responses = db.query(AiResponse).filter(AiResponse.line_id == line.id).all()
+    responses = db.query(AiResponse).filter(AiResponse.line_id == line.id).order_by(AiResponse.id).all()
 
     revs_by_id = {rev.id: rev for rev in revisions}
     referenced_rev_ids = {resp.revision_id for resp in responses if resp.revision_id is not None}
+    used_rev_ids: set[int] = set()
 
     items: list[tuple[datetime, int, int, dict]] = []
 
     for resp in responses:
         rev = revs_by_id.get(resp.revision_id) if resp.revision_id is not None else None
+        if rev is not None and rev.id not in used_rev_ids:
+            entry_id = str(rev.id)
+            used_rev_ids.add(rev.id)
+        else:
+            entry_id = f"a{resp.id}"
         stage = resp.stage or (rev.stage if rev else "") or ""
         author = resp.author or (rev.author if rev else "") or ""
         raw_text = rev.text if rev is not None else None
         entry = {
+            "id": entry_id,
             "stage": stage,
             "author": author,
             "action": resp.action,
@@ -47,6 +59,7 @@ def build_history(db: Session, line: Line, view: Callable[[str], str]) -> list[d
         else:
             action = "wrote"
         entry = {
+            "id": str(rev.id),
             "stage": rev.stage,
             "author": rev.author,
             "action": action,

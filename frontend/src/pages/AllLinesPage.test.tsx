@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
-import { line } from '../test/factories'
+import { historyEntry, line } from '../test/factories'
 import { mockViewport } from '../test/viewport'
 import type { CharacterOut, FileOut, LineOut } from '../types'
 import { AllLinesPage } from './AllLinesPage'
@@ -21,16 +21,7 @@ async function renderPage(
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: lines.length, items: lines })
   if (!vi.isMockFunction(api.getLineHistory)) {
     vi.spyOn(api, 'getLineHistory').mockResolvedValue({
-      entries: [
-        {
-          stage: 'draft',
-          author: 'agy-gemini',
-          action: 'translated',
-          created_at: '2026-10-25T01:00:00Z',
-          text: 'Initial draft',
-          note: null,
-        },
-      ],
+      entries: [historyEntry()],
     })
   }
 
@@ -71,16 +62,7 @@ test('the filters are sent to the lines window, and an unset one is left out', a
 
 test('no Line inspector until a row is focused; then shows location and history', async () => {
   const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
-    entries: [
-      {
-        stage: 'draft',
-        author: 'agy-gemini',
-        action: 'translated',
-        created_at: '2026-10-25T01:00:00Z',
-        text: 'Initial draft',
-        note: null,
-      },
-    ],
+    entries: [historyEntry()],
   })
   await renderPage([line(0), line(1)])
 
@@ -98,16 +80,7 @@ test('no Line inspector until a row is focused; then shows location and history'
 
 test('Alt+ArrowDown moves the pane to the next line', async () => {
   const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
-    entries: [
-      {
-        stage: 'draft',
-        author: 'agy-gemini',
-        action: 'translated',
-        created_at: '2026-10-25T01:00:00Z',
-        text: 'Initial draft',
-        note: null,
-      },
-    ],
+    entries: [historyEntry()],
   })
   await renderPage([line(0), line(1)])
   const boxes = screen.getAllByRole('textbox')
@@ -166,16 +139,7 @@ test('the Line column header is gone while inspector is open and back after clos
 
 test('save and Alt+R trigger history refresh with a new copy', async () => {
   const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
-    entries: [
-      {
-        stage: 'draft',
-        author: 'agy-gemini',
-        action: 'translated',
-        created_at: '2026-10-25T01:00:00Z',
-        text: 'Initial draft',
-        note: null,
-      },
-    ],
+    entries: [historyEntry()],
   })
   vi.spyOn(api, 'editLine').mockImplementation(async (_s, id, t) => ({ ...line(id), translation: t }))
   vi.spyOn(api, 'retranslateLine').mockImplementation(async (_s, id) => ({ ...line(id), translation: 'Edited' }))
@@ -201,16 +165,7 @@ test('a filter change that makes getLines return nothing leaves the pane on its 
   const getLines = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(0)] })
   if (!vi.isMockFunction(api.getLineHistory)) {
     vi.spyOn(api, 'getLineHistory').mockResolvedValue({
-      entries: [
-        {
-          stage: 'draft',
-          author: 'agy-gemini',
-          action: 'translated',
-          created_at: '2026-10-25T01:00:00Z',
-          text: 'Initial draft',
-          note: null,
-        },
-      ],
+      entries: [historyEntry()],
     })
   }
 
@@ -252,16 +207,7 @@ test('Review Focus 2: getLineHistory rejects, pane shows error, location, and pr
 
 test('Review Focus 4: orphaned row is clicked, pane opens without line N or preview', async () => {
   const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
-    entries: [
-      {
-        stage: 'draft',
-        author: 'agy-gemini',
-        action: 'translated',
-        created_at: '2026-10-25T01:00:00Z',
-        text: 'Orphaned text',
-        note: null,
-      },
-    ],
+    entries: [historyEntry({ text: 'Orphaned text' })],
   })
   const orphanedLine = line(42, {
     status: 'orphaned',
