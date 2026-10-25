@@ -65,7 +65,7 @@ Each part lists what it adds, what it needs first, and the observable result tha
 
 The owner put this ahead of M2c on 2026-10-25. Spec: `specs/2026-10-25-ui-redesign-design.md`, visual reference: `specs/2026-10-25-ui-redesign-mock.html`. Seven plans in `plans/` (`2026-10-25-ui-redesign-u1*.md`), run in order:
 
-- **U1a Tokens, theme and shell:** rounded controls and cards, the dark set, the Light and Dark switch, the new nav rail with the run card, `Card`, `Pill` and `ScrollRegion`.
+- **U1a Tokens, theme and shell (done 2026-10-25):** rounded controls and cards, the dark set, the Light and Dark switch, the new nav rail with the run card, `Card`, `Pill` and `ScrollRegion`. Plan: `plans/2026-10-25-ui-redesign-u1a-tokens-theme-shell.md`.
 - **U1b Run and All lines:** the "Live log" heading, separate scrolls, Files with "x of y", pills with Approve, the 360px inspector, the longest-row caption.
 - **U1c Settings:** grouped sub-navigation with one section per page, Characters as list and editor, runner cards, the unsaved-edits prompt.
 - **U1d1 Needs you:** reason filter chips with counts (backend), the queue card, the detail card with the pinned Approve bar and separate scrolls, Ctrl+Enter and Alt+R.
@@ -170,7 +170,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1 and M2b are done.) U1 (U1a, U1b, U1c, U1d1, U1d2, U1e1, U1e2: the UI redesign), M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b and U1a are done.) U1 (U1b, U1c, U1d1, U1d2, U1e1, U1e2: the UI redesign), M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
