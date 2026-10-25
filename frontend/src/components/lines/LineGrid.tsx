@@ -10,7 +10,8 @@ import { MaskedText } from '../common/MaskedText'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
-const COLUMNS = 'grid grid-cols-[120px_120px_minmax(0,1fr)_minmax(0,1fr)_170px] gap-x-4 px-4'
+const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(0,1fr)_minmax(0,1fr)_170px] gap-x-4'
+const COLUMNS_COMPACT = 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4'
 
 const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; color: string }> = {
   untranslated: { label: 'Untranslated', Icon: Circle, color: 'text-muted' },
@@ -56,12 +57,13 @@ function StateCell({ line, onApprove }: { line: LineOut; onApprove: () => void }
 
 interface RowCellsProps {
   line: LineOut
+  compact?: boolean
   onSave: (line: LineOut, text: string) => void
   onApprove: (line: LineOut, text: string) => void
   onDiscard: (line: LineOut) => void
 }
 
-function RowCells({ line, onSave, onApprove, onDiscard }: RowCellsProps) {
+function RowCells({ line, compact, onSave, onApprove, onDiscard }: RowCellsProps) {
   const value = line.translation ?? ''
   const [draft, setDraft] = useState(value)
   const [seen, setSeen] = useState(value)
@@ -85,12 +87,14 @@ function RowCells({ line, onSave, onApprove, onDiscard }: RowCellsProps) {
   )
   return (
     <>
-      <div className="min-w-0">
-        <p className="text-body">{orphaned ? 'Orphaned' : line.ordinal}</p>
-        <p title={line.file_path} className="truncate text-meta text-muted">
-          {line.file_path}
-        </p>
-      </div>
+      {!compact && (
+        <div className="min-w-0">
+          <p className="text-body">{orphaned ? 'Orphaned' : line.ordinal}</p>
+          <p title={line.file_path} className="truncate text-meta text-muted">
+            {line.file_path}
+          </p>
+        </div>
+      )}
       <p className="truncate text-body">{line.speaker_raw}</p>
       <p lang="ja" className="whitespace-pre-wrap text-jp">
         <MaskedText text={line.source} />
@@ -134,14 +138,23 @@ function failureMessage(failure: string, err: unknown): string {
 interface LineGridProps {
   slug: string
   filters: LineFilters
+  activeId?: number | null
+  compact?: boolean
+  onActivate?: (line: LineOut) => void
+  onLineChange?: (line: LineOut) => void
   /** Test hook: jsdom has no layout, so the viewport size is given here. */
   initialRect?: { width: number; height: number }
 }
 
 /** Every line of the project in a virtualised grid, with inline edit and approve. */
-export function LineGrid({ slug, filters, initialRect }: LineGridProps) {
+export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
   const { total, loaded, failed, rowAt, ensure, replace } = useLinePages(slug, filters)
+  const replaceLine = (line: LineOut) => {
+    replace(line)
+    onLineChange?.(line)
+  }
+  const columns = compact ? COLUMNS_COMPACT : COLUMNS_FULL
   const [error, setError] = useState<string | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   // The edit in flight per line: a blur that follows Ctrl+Enter or an Approve click waits for it instead of saving twice.
@@ -170,7 +183,7 @@ export function LineGrid({ slug, filters, initialRect }: LineGridProps) {
     const done: Promise<LineOut> = (flight ? flight.done.catch(() => undefined) : Promise.resolve())
       .then(() => editLine(slug, line.id, text))
       .then((updated) => {
-        flushSync(() => replace(updated)) // the row must show the saved text before the blur that may follow compares against it
+        flushSync(() => replaceLine(updated)) // the row must show the saved text before the blur that may follow compares against it
         refreshRail()
         return updated
       })
@@ -204,20 +217,20 @@ export function LineGrid({ slug, filters, initialRect }: LineGridProps) {
         return false
       }
       if (current.status !== 'approved') {
-        replace(await approveLine(slug, line.id))
+        replaceLine(await approveLine(slug, line.id))
         refreshRail()
       }
     })
 
   const discard = (line: LineOut) =>
     run('Could not discard the translation.', async () => {
-      replace(await editLine(slug, line.id, ''))
+      replaceLine(await editLine(slug, line.id, ''))
       refreshRail()
     })
 
   const retranslate = (line: LineOut) =>
     run('Could not re-translate the line.', async () => {
-      replace(await retranslateLine(slug, line.id))
+      replaceLine(await retranslateLine(slug, line.id))
       refreshRail()
     })
 
@@ -253,34 +266,57 @@ export function LineGrid({ slug, filters, initialRect }: LineGridProps) {
   if (loaded && total === 0) return <p className="p-6 text-body text-muted">No lines match these filters.</p>
   return (
     <div className="flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
-      <div className={`${COLUMNS} border-b border-rule py-2 text-meta font-medium text-muted`}>
-        <span>Line</span>
-        <span>Speaker</span>
-        <span>Japanese</span>
-        <span>English</span>
-        <span>State</span>
-      </div>
       {error && (
         <p role="alert" className="border-b border-rule px-4 py-2 text-body text-crimson">
           {error}
         </p>
       )}
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
-        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-          {items.map((item) => {
-            const line = rowAt(item.index)
-            return (
-              <div
-                key={item.key}
-                data-index={item.index}
-                ref={virtualizer.measureElement}
-                className={`${COLUMNS} absolute left-0 top-0 w-full items-start border-b border-rule py-2`}
-                style={{ transform: `translateY(${item.start}px)`, minHeight: ROW_HEIGHT }}
-              >
-                {line && <RowCells key={line.id} line={line} onSave={save} onApprove={saveAndApprove} onDiscard={discard} />}
-              </div>
-            )
-          })}
+      <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
+        <div className={`flex min-h-0 flex-1 flex-col ${compact ? 'min-w-[770px]' : ''}`}>
+          <div className={`${columns} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule py-2 text-meta font-medium text-muted`}>
+            {!compact && <span>Line</span>}
+            <span>Speaker</span>
+            <span>Japanese</span>
+            <span>English</span>
+            <span>State</span>
+          </div>
+          <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+            <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+              {items.map((item) => {
+                const line = rowAt(item.index)
+                const isActive = activeId != null && line?.id === activeId
+                return (
+                  <div
+                    key={item.key}
+                    data-index={item.index}
+                    ref={virtualizer.measureElement}
+                    aria-current={isActive ? 'true' : undefined}
+                    onFocusCapture={() => {
+                      if (line) onActivate?.(line)
+                    }}
+                    onClick={() => {
+                      if (line) onActivate?.(line)
+                    }}
+                    className={`${columns} absolute left-0 top-0 w-full items-start border-l-[3px] ${
+                      isActive ? 'border-l-indigo bg-indigo-tint' : 'border-l-transparent'
+                    } pl-[13px] pr-4 border-b border-rule py-2`}
+                    style={{ transform: `translateY(${item.start}px)`, minHeight: ROW_HEIGHT }}
+                  >
+                    {line && (
+                      <RowCells
+                        key={line.id}
+                        line={line}
+                        compact={compact}
+                        onSave={save}
+                        onApprove={saveAndApprove}
+                        onDiscard={discard}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         </div>
       </div>
     </div>

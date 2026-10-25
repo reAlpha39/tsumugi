@@ -9,7 +9,13 @@ import { LineGrid } from './LineGrid'
 const FILTERS = {}
 const RECT = { x: 0, y: 0, top: 0, left: 0, width: 1000, height: 800, right: 1000, bottom: 800, toJSON: () => ({}) } as DOMRect
 
-async function renderGrid(lines: LineOut[], refresh: () => void = () => {}) {
+async function renderGrid(
+  lines: LineOut[],
+  refreshOrProps: (() => void) | Partial<React.ComponentProps<typeof LineGrid>> = () => {},
+  extraProps: Partial<React.ComponentProps<typeof LineGrid>> = {},
+) {
+  const refresh = typeof refreshOrProps === 'function' ? refreshOrProps : () => {}
+  const gridProps = typeof refreshOrProps === 'function' ? extraProps : refreshOrProps
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: lines.length, items: lines })
   // jsdom has no layout; the virtualizer reads the viewport from client sizes and a row's size from offsetHeight
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(RECT)
@@ -24,7 +30,7 @@ async function renderGrid(lines: LineOut[], refresh: () => void = () => {}) {
             index
             element={
               <div style={{ height: 800 }}>
-                <LineGrid slug="s" filters={FILTERS} initialRect={{ width: 1000, height: 800 }} />
+                <LineGrid slug="s" filters={FILTERS} initialRect={{ width: 1000, height: 800 }} {...gridProps} />
               </div>
             }
           />
@@ -162,3 +168,73 @@ test('an untouched row that unmounts saves nothing', async () => {
   unmount()
   expect(edit).not.toHaveBeenCalled()
 })
+
+test('focusing a row or moving with Alt+ArrowDown calls onActivate', async () => {
+  const onActivate = vi.fn()
+  const l0 = line(0)
+  const l1 = line(1)
+  await renderGrid([l0, l1], { onActivate })
+  const [first, second] = boxes()
+  first.focus()
+  expect(onActivate).toHaveBeenCalledWith(l0)
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+  expect(second).toHaveFocus()
+  expect(onActivate).toHaveBeenCalledWith(l1)
+})
+
+test('clicking an orphaned row calls onActivate with that line', async () => {
+  const onActivate = vi.fn()
+  const orphaned = line(0, { status: 'orphaned' })
+  await renderGrid([orphaned], { onActivate })
+  await userEvent.click(screen.getByText('原文0'))
+  expect(onActivate).toHaveBeenCalledWith(orphaned)
+})
+
+test('activeId marks only that row with aria-current="true"', async () => {
+  const l0 = line(0)
+  const l1 = line(1)
+  const { container } = await renderGrid([l0, l1], { activeId: 1 })
+  const activeRows = container.querySelectorAll('[aria-current="true"]')
+  expect(activeRows).toHaveLength(1)
+  expect(activeRows[0]).toHaveAttribute('data-index', '1')
+  expect(activeRows[0].className).toContain('bg-indigo-tint')
+  expect(activeRows[0].className).toContain('border-l-indigo')
+})
+
+test('save and Alt+R call onLineChange with the updated line', async () => {
+  const savedLine = { ...line(0), translation: 'Edited' }
+  const retranslatedLine = { ...line(0), translation: 'Retranslated', status: 'drafted' as const }
+  vi.spyOn(api, 'editLine').mockResolvedValue(savedLine)
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue(retranslatedLine)
+  const onLineChange = vi.fn()
+
+  await renderGrid([line(0)], { onLineChange })
+  const [first] = boxes()
+  await userEvent.type(first, 'x')
+  await userEvent.tab()
+  expect(onLineChange).toHaveBeenCalledWith(savedLine)
+
+  onLineChange.mockClear()
+  first.focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}')
+  await screen.findByDisplayValue('Retranslated')
+  expect(onLineChange).toHaveBeenCalledWith(retranslatedLine)
+})
+
+test('compact mode hides the Line column header and row ordinal and file path cells', async () => {
+  const l0 = line(0, { file_path: 'scenario/first.ks' })
+  const { unmount } = await renderGrid([l0], { compact: false })
+  expect(screen.getByText('Line')).toBeInTheDocument()
+  expect(screen.getByText('scenario/first.ks')).toBeInTheDocument()
+  unmount()
+
+  // When compact is true, they are hidden
+  await renderGrid([l0], { compact: true })
+  expect(screen.queryByText('Line')).not.toBeInTheDocument()
+  expect(screen.queryByText('scenario/first.ks')).not.toBeInTheDocument()
+  expect(screen.getByText('Speaker')).toBeInTheDocument()
+  expect(screen.getByText('Japanese')).toBeInTheDocument()
+  expect(screen.getByText('English')).toBeInTheDocument()
+  expect(screen.getByText('State')).toBeInTheDocument()
+})
+
