@@ -332,3 +332,15 @@ def test_history_reads_only(client, project_slug, db_for):
         assert line_after.translation == trans_before
         assert line_after.status == status_before
 
+
+def test_lines_carry_character_id(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    with db_for(project_slug) as db:
+        line0 = db.get(Line, items[0]["id"])
+        line0.character_id = 42
+        db.commit()
+    res = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    assert res[0]["character_id"] == 42
+    assert res[1]["character_id"] is None
+
+

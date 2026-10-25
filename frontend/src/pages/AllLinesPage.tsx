@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FilterBar } from '../components/lines/FilterBar'
 import { LineGrid } from '../components/lines/LineGrid'
 import { LineInspector } from '../components/lines/LineInspector'
 import type { LineFilters } from '../components/lines/useLinePages'
-import type { LineOut } from '../types'
+import { getCharacters } from '../services/api'
+import type { CharacterOut, LineOut } from '../types'
 
 interface AllLinesPageProps {
   slug: string
@@ -15,6 +16,21 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [filters, setFilters] = useState<LineFilters>({})
   const [active, setActive] = useState<LineOut | null>(null)
   const [open, setOpen] = useState(false)
+  const [characters, setCharacters] = useState<CharacterOut[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    getCharacters(slug)
+      .then((chars) => {
+        if (!cancelled) setCharacters(chars)
+      })
+      .catch(() => {
+        if (!cancelled) setCharacters([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [slug])
 
   const onActivate = (line: LineOut) => {
     setActive(line)
@@ -26,6 +42,9 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   }
 
   const isInspectorOpen = open && active !== null
+  const activeCharacter = active?.character_id != null
+    ? characters.find((c) => c.id === active.character_id)
+    : undefined
 
   return (
     <div className="flex h-full flex-col bg-surface">
@@ -49,7 +68,12 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           />
         </div>
         {isInspectorOpen && (
-          <LineInspector slug={slug} line={active} onClose={() => setOpen(false)} />
+          <LineInspector
+            slug={slug}
+            line={active}
+            character={activeCharacter}
+            onClose={() => setOpen(false)}
+          />
         )}
       </div>
     </div>

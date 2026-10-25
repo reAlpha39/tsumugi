@@ -1,17 +1,19 @@
 import { X } from 'lucide-react'
 import type { JSX } from 'react'
-import type { LineOut } from '../../types'
+import type { CharacterOut, LineOut } from '../../types'
+import { CharacterCard } from './CharacterCard'
 import { LineHistory } from './LineHistory'
 import { MessageWindow } from './MessageWindow'
 
 interface LineInspectorProps {
   slug: string
   line: LineOut
+  character?: CharacterOut
   onClose: () => void
 }
 
 /** The side pane on All lines showing the active line's location, message preview, and history timeline. */
-export function LineInspector({ slug, line, onClose }: LineInspectorProps): JSX.Element {
+export function LineInspector({ slug, line, character, onClose }: LineInspectorProps): JSX.Element {
   const orphaned = line.status === 'orphaned'
   const where = [line.file_path, orphaned ? null : `line ${line.ordinal}`, line.line_type].filter(Boolean).join(', ')
 
@@ -38,6 +40,8 @@ export function LineInspector({ slug, line, onClose }: LineInspectorProps): JSX.
         <h3 className="mb-2 text-pane font-semibold">History</h3>
         <LineHistory slug={slug} lineId={line.id} refresh={line} />
       </div>
+
+      {character && <CharacterCard slug={slug} character={character} />}
     </aside>
   )
 }

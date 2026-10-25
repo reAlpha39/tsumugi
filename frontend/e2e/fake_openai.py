@@ -19,9 +19,12 @@ def health() -> dict:
 async def chat(request: Request) -> dict:
     body = await request.json()
     user = next(m["content"] for m in body["messages"] if m["role"] == "user")
-    start = user.index(LINES_MARKER) + len(LINES_MARKER)
-    lines, _ = json.JSONDecoder().raw_decode(user, start)
-    reply = {line["id"]: {"text": f"EN {line['id']}", "note": f"fake note {line['id']}"} for line in lines}
+    if LINES_MARKER in user:
+        start = user.index(LINES_MARKER) + len(LINES_MARKER)
+        lines, _ = json.JSONDecoder().raw_decode(user, start)
+        reply = {line["id"]: {"text": f"EN {line['id']}", "note": f"fake note {line['id']}"} for line in lines}
+    else:
+        reply = {"1": "Speaker"}
     return {
         "choices": [{"message": {"role": "assistant", "content": json.dumps(reply)}}],
         "usage": {"prompt_tokens": 100, "completion_tokens": 20},

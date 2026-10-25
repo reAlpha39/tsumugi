@@ -103,6 +103,7 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
         source, translation = _views(line, config)
         out.append({
             "id": line.id,
+            "character_id": line.character_id,
             "file_id": line.file_id,
             "file_path": paths[line.file_id],
             "ordinal": line.ordinal,

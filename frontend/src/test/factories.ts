@@ -63,6 +63,7 @@ export function ev(overrides: Partial<EventOut> = {}): EventOut {
 export function line(id: number, overrides: Partial<LineOut> = {}): LineOut {
   return {
     id,
+    character_id: null,
     file_id: 1,
     file_path: 'scenario/first.ks',
     ordinal: id,

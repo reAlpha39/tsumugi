@@ -4,8 +4,12 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
 import { line } from '../test/factories'
 import { mockViewport } from '../test/viewport'
-import type { FileOut, LineOut } from '../types'
+import type { CharacterOut, FileOut, LineOut } from '../types'
 import { AllLinesPage } from './AllLinesPage'
+
+beforeEach(() => {
+  vi.spyOn(api, 'getCharacters').mockResolvedValue([])
+})
 
 async function renderPage(
   lines: LineOut[] = [line(0), line(1)],
@@ -330,3 +334,72 @@ test('Review Focus 5: row 0 unsaved text, clicking row 1 Approve activates row 1
     expect(inspector).toHaveTextContent('line 1')
   })
 })
+
+const nemuChar: CharacterOut = {
+  id: 5,
+  name_jp: '朝倉音夢',
+  name_en: 'Asakura Nemu',
+  family_en: 'Asakura',
+  given_en: 'Nemu',
+  speaker_en: 'Nemu',
+  aliases: [],
+  gender: 'female',
+  notes: '',
+  personality_prompt: 'Sweet and gentle',
+  vndb_char_id: null,
+  user_edited_fields: [],
+  auto_named: false,
+  lines: 10,
+}
+
+test('a row with character_id: 5 shows that character card in the pane', async () => {
+  vi.spyOn(api, 'getCharacters').mockResolvedValue([nemuChar])
+  await renderPage([line(0, { character_id: 5 }), line(1)])
+
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toHaveTextContent('Asakura Nemu')
+  expect(inspector).toHaveTextContent('Edit in Settings')
+})
+
+test('a row with character_id: null shows no character card', async () => {
+  vi.spyOn(api, 'getCharacters').mockResolvedValue([nemuChar])
+  await renderPage([line(0, { character_id: null }), line(1)])
+
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toBeInTheDocument()
+  expect(inspector).not.toHaveTextContent('Asakura Nemu')
+  expect(inspector).not.toHaveTextContent('Edit in Settings')
+})
+
+test('getCharacters rejecting shows no card and the pane still works', async () => {
+  vi.spyOn(api, 'getCharacters').mockRejectedValue(new Error('Network error'))
+  await renderPage([line(0, { character_id: 5 }), line(1)])
+
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(inspector).toBeInTheDocument()
+  expect(inspector).toHaveTextContent('scenario/first.ks, line 0, narration')
+  expect(inspector).not.toHaveTextContent('Asakura Nemu')
+  expect(inspector).not.toHaveTextContent('Edit in Settings')
+})
+
+test('getCharacters is called once however many rows are activated', async () => {
+  const getChars = vi.spyOn(api, 'getCharacters').mockResolvedValue([nemuChar])
+  await renderPage([line(0, { character_id: 5 }), line(1, { character_id: 5 })])
+
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+  await screen.findByRole('complementary', { name: 'Line inspector' })
+
+  await userEvent.click(boxes[1])
+  expect(getChars).toHaveBeenCalledTimes(1)
+})
+
