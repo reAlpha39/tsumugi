@@ -194,7 +194,15 @@ test('activeId marks only that row with aria-current="true"', async () => {
   expect(activeRows).toHaveLength(1)
   expect(activeRows[0]).toHaveAttribute('data-index', '1')
   expect(activeRows[0].className).toContain('bg-indigo-tint')
-  expect(activeRows[0].className).toContain('border-l-indigo')
+  expect(activeRows[0].className).toContain('border-l-indigo-solid')
+})
+
+test("the active row's English box has the indigo-line border", async () => {
+  const l0 = line(0)
+  const l1 = line(1)
+  await renderGrid([l0, l1], { activeId: 1 })
+  expect(boxes()[1]).toHaveClass('border-indigo-line')
+  expect(boxes()[0]).toHaveClass('border-rule')
 })
 
 test('save and Alt+R call onLineChange with the updated line', async () => {
@@ -232,5 +240,70 @@ test('compact mode hides the Line column header and row ordinal and file path ce
   expect(screen.getByText('Japanese')).toBeInTheDocument()
   expect(screen.getByText('English')).toBeInTheDocument()
   expect(screen.getByText('State')).toBeInTheDocument()
+})
+
+test('each status shows its pill, icon and tone', async () => {
+  const cases = [
+    { status: 'untranslated' as const, label: 'Untranslated', iconClass: 'lucide-circle', toneClass: 'bg-paper' },
+    { status: 'drafted' as const, label: 'Drafted', iconClass: 'lucide-triangle', toneClass: 'bg-indigo-tint' },
+    { status: 'accepted' as const, label: 'Accepted', iconClass: 'lucide-square', toneClass: 'bg-indigo-tint' },
+    { status: 'reviewed' as const, label: 'Reviewed', iconClass: 'lucide-diamond', toneClass: 'bg-indigo-tint' },
+    { status: 'approved' as const, label: 'Approved', iconClass: 'lucide-circle-check', toneClass: 'bg-moss-tint' },
+    { status: 'orphaned' as const, label: 'Orphaned', iconClass: 'lucide-hexagon', toneClass: 'bg-paper' },
+  ]
+  const lines = cases.map((c, i) =>
+    line(i, {
+      status: c.status,
+      translation: c.status === 'orphaned' ? null : 'x',
+    }),
+  )
+  await renderGrid(lines, { compact: true })
+  for (const c of cases) {
+    const pill = screen.getByText(c.label).closest('.rounded-full')
+    expect(pill).not.toBeNull()
+    expect(pill).toHaveClass(c.toneClass)
+    const svg = pill?.querySelector('svg')
+    expect(svg).toHaveClass(c.iconClass)
+  }
+})
+
+test('Approve shows only on a row that can be approved', async () => {
+  const lines = [
+    line(0),
+    line(1, { translation: 'Hi', status: 'approved' }),
+    line(2, { translation: 'Hi', status: 'orphaned' }),
+    line(3, { translation: 'Hi', ...qcError }),
+    line(4, { translation: 'Hi', status: 'accepted' }),
+  ]
+  await renderGrid(lines)
+  const approveButtons = screen.getAllByRole('button', { name: 'Approve' })
+  expect(approveButtons).toHaveLength(1)
+  expect(approveButtons[0].closest('[data-index]')).toHaveAttribute('data-index', '4')
+})
+
+test('a row with QC warning, flag and note keeps three marks, the pill and Approve', async () => {
+  await renderGrid([
+    line(0, {
+      translation: 'Hi',
+      qc_status: 'warning',
+      qc_issues: [{ rule: 'R', message: 'Long row', severity: 'warning' }],
+      flags: [{ note: 'Check tone' }],
+      note: 'Kept honorific',
+    }),
+  ])
+  expect(screen.getByRole('img', { name: 'QC warning: Long row' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Flagged: Check tone' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Agent note: Kept honorific' })).toBeInTheDocument()
+  expect(screen.getByText('Drafted').closest('.rounded-full')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+})
+
+test("compact sets the grid's minimum width, the full grid does not", async () => {
+  const { container: fullContainer, unmount } = await renderGrid([line(0)], { compact: false })
+  expect(fullContainer.querySelector('.min-w-\\[770px\\]')).toBeNull()
+  unmount()
+
+  const { container: compactContainer } = await renderGrid([line(0)], { compact: true })
+  expect(compactContainer.querySelector('.min-w-\\[770px\\]')).not.toBeNull()
 })
 

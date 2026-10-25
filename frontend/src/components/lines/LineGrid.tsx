@@ -7,19 +7,20 @@ import { ApiError, approveLine, editLine, retranslateLine } from '../../services
 import type { LineOut, LineStatus } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
+import { Pill, type PillTone } from '../common/Pill'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
 const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(0,1fr)_minmax(0,1fr)_170px] gap-x-4'
 const COLUMNS_COMPACT = 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4'
 
-const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; color: string }> = {
-  untranslated: { label: 'Untranslated', Icon: Circle, color: 'text-muted' },
-  drafted: { label: 'Drafted', Icon: Triangle, color: 'text-indigo' },
-  accepted: { label: 'Accepted', Icon: Square, color: 'text-indigo' },
-  reviewed: { label: 'Reviewed', Icon: Diamond, color: 'text-indigo' },
-  approved: { label: 'Approved', Icon: CircleCheck, color: 'text-moss' },
-  orphaned: { label: 'Orphaned', Icon: Hexagon, color: 'text-muted' },
+const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; tone: PillTone }> = {
+  untranslated: { label: 'Untranslated', Icon: Circle, tone: 'neutral' },
+  drafted: { label: 'Drafted', Icon: Triangle, tone: 'indigo' },
+  accepted: { label: 'Accepted', Icon: Square, tone: 'indigo' },
+  reviewed: { label: 'Reviewed', Icon: Diamond, tone: 'indigo' },
+  approved: { label: 'Approved', Icon: CircleCheck, tone: 'moss' },
+  orphaned: { label: 'Orphaned', Icon: Hexagon, tone: 'neutral' },
 }
 
 function Mark({ Icon, label, color }: { Icon: LucideIcon; label: string; color: string }) {
@@ -31,16 +32,15 @@ function Mark({ Icon, label, color }: { Icon: LucideIcon; label: string; color: 
 }
 
 function StateCell({ line, onApprove }: { line: LineOut; onApprove: () => void }) {
-  const { label, Icon, color } = STATUS[line.status]
+  const { label, Icon, tone } = STATUS[line.status]
   const issues = line.qc_issues.map((issue) => issue.message).join('\n')
   const flags = line.flags.map((flag) => flag.note).join('\n')
   return (
-    <div className="flex flex-col items-start gap-1">
-      <div className="flex items-center gap-2">
-        <span className={`flex items-center gap-1.5 text-meta font-medium ${color}`}>
-          <Icon aria-hidden="true" className="size-3.5" />
+    <div className="flex flex-col items-start gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Pill tone={tone} icon={Icon}>
           {label}
-        </span>
+        </Pill>
         {line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${issues}`} color="text-ochre-ink" />}
         {line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${issues}`} color="text-crimson" />}
         {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre-ink" />}
@@ -57,13 +57,14 @@ function StateCell({ line, onApprove }: { line: LineOut; onApprove: () => void }
 
 interface RowCellsProps {
   line: LineOut
+  active?: boolean
   compact?: boolean
   onSave: (line: LineOut, text: string) => void
   onApprove: (line: LineOut, text: string) => void
   onDiscard: (line: LineOut) => void
 }
 
-function RowCells({ line, compact, onSave, onApprove, onDiscard }: RowCellsProps) {
+function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCellsProps) {
   const value = line.translation ?? ''
   const [draft, setDraft] = useState(value)
   const [seen, setSeen] = useState(value)
@@ -122,7 +123,9 @@ function RowCells({ line, compact, onSave, onApprove, onDiscard }: RowCellsProps
           }}
           onBlur={(e) => onSave(line, e.currentTarget.value)}
           rows={2}
-          className="field-sizing-content min-h-[52px] w-full resize-none rounded-control border border-rule bg-surface p-2 text-body"
+          className={`field-sizing-content min-h-[52px] w-full resize-none rounded-control border bg-input p-2 text-body ${
+            active ? 'border-indigo-line' : 'border-rule'
+          }`}
         />
       )}
       <StateCell line={line} onApprove={() => onApprove(line, draft)} />
@@ -265,15 +268,16 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   if (failed && !loaded) return <p className="p-6 text-body text-crimson">Could not load the lines.</p>
   if (loaded && total === 0) return <p className="p-6 text-body text-muted">No lines match these filters.</p>
   return (
-    <div className="flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
+    <div className="flex h-full min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {error && (
         <p role="alert" className="border-b border-rule px-4 py-2 text-body text-crimson">
           {error}
         </p>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
+        {/* 208 rail + 360 pane + 32 page padding + 2 card border + 770 = 1372px */}
         <div className={`flex min-h-0 flex-1 flex-col ${compact ? 'min-w-[770px]' : ''}`}>
-          <div className={`${columns} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule py-2 text-meta font-medium text-muted`}>
+          <div className={`${columns} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
             {!compact && <span>Line</span>}
             <span>Speaker</span>
             <span>Japanese</span>
@@ -298,7 +302,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
                       if (line) onActivate?.(line)
                     }}
                     className={`${columns} absolute left-0 top-0 w-full items-start border-l-[3px] ${
-                      isActive ? 'border-l-indigo bg-indigo-tint' : 'border-l-transparent'
+                      isActive ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'
                     } pl-[13px] pr-4 border-b border-rule py-2`}
                     style={{ transform: `translateY(${item.start}px)`, minHeight: ROW_HEIGHT }}
                   >
@@ -306,6 +310,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
                       <RowCells
                         key={line.id}
                         line={line}
+                        active={isActive}
                         compact={compact}
                         onSave={save}
                         onApprove={saveAndApprove}
