@@ -574,7 +574,7 @@ describe('the detail card', () => {
     expect(within(body).getByRole('heading', { name: "Why it's here" })).toBeInTheDocument()
     expect(within(body).getByRole('group', { name: 'Context' })).toBeInTheDocument()
     expect(within(body).getByRole('heading', { name: 'History' })).toBeInTheDocument()
-    expect(within(body).getByText('No history yet')).toBeInTheDocument()
+    expect(await within(body).findByText('No history yet')).toBeInTheDocument()
 
     expect(within(body).queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
     expect(within(body).queryByRole('button', { name: 'Re-translate' })).not.toBeInTheDocument()
