@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ev } from '../../test/factories'
 import { ActivityLog } from './ActivityLog'
@@ -108,3 +108,41 @@ test('detail on another kind of event is not shown', () => {
   render(<ActivityLog events={[event]} view="verbose" onViewChange={() => {}} />)
   expect(screen.queryByText('agy said: no')).toBeNull()
 })
+
+const log = () => screen.getByRole('region', { name: 'Live log entries' })
+
+test('the heading is Live log', () => {
+  render(<ActivityLog events={[]} view="decisions" onViewChange={() => {}} />)
+  expect(screen.getByRole('heading', { name: 'Live log' })).toBeInTheDocument()
+  expect(screen.queryByText('What the agents are doing')).toBeNull()
+})
+
+test('only the entries scroll', () => {
+  const events = [ev({ id: 1, message: 'First log line' })]
+  render(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />)
+  const region = log()
+  expect(region).toHaveAttribute('tabindex', '0')
+  expect(region).toHaveTextContent('First log line')
+  expect(region.contains(screen.getByRole('heading', { name: 'Live log' }))).toBe(false)
+  expect(region.contains(screen.getByRole('button', { name: 'Verbose' }))).toBe(false)
+  expect(region.contains(screen.getByRole('button', { name: 'All' }))).toBe(false)
+  expect(region.contains(screen.getByRole('switch', { name: 'Follow live' }))).toBe(false)
+})
+
+test('scrolling up 40px keeps Follow live on, 41px turns it off', () => {
+  render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
+  const region = log()
+  const scrolledTo = (d: number) => {
+    Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+    Object.defineProperty(region, 'clientHeight', { configurable: true, value: 400 })
+    region.scrollTop = 1000 - 400 - d
+    fireEvent.scroll(region)
+  }
+  const toggle = screen.getByRole('switch', { name: 'Follow live' })
+  expect(toggle).toBeChecked()
+  scrolledTo(40)
+  expect(toggle).toBeChecked()
+  scrolledTo(41)
+  expect(toggle).not.toBeChecked()
+})
+

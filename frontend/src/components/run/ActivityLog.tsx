@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, useState, type UIEvent } from 'react'
 import type { EventOut } from '../../types'
+import { Card } from '../common/Card'
+import { ScrollRegion } from '../common/ScrollRegion'
 import { stageOf } from './stages'
 
 export type LogView = 'decisions' | 'verbose'
@@ -10,9 +12,6 @@ const UNFOLLOW_PX = 40 // scrolling up this far from the bottom turns Follow liv
 
 // One shared formatter: building one per row (toLocaleTimeString) costs ~10x on long logs.
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-
-const toggleClass = (on: boolean) =>
-  `h-7 px-3 text-body ${on ? 'bg-indigo-tint font-medium text-indigo' : 'bg-surface text-ink hover:bg-paper'}`
 
 function Note({ event }: { event: EventOut }) {
   const note = typeof event.data.note === 'string' ? event.data.note : null
@@ -62,10 +61,11 @@ interface ActivityLogProps {
   view: LogView
   onViewChange: (view: LogView) => void
   running?: boolean // adds the "Waiting for reply" row
+  className?: string
 }
 
-/** "What the agents are doing": the run's events, Decisions or Verbose, filtered by stage. */
-export function ActivityLog({ events, view, onViewChange, running = false }: ActivityLogProps) {
+/** "Live log": the run's events, Decisions or Verbose, filtered by stage. */
+export function ActivityLog({ events, view, onViewChange, running = false, className }: ActivityLogProps) {
   const [stage, setStage] = useState('all')
   const [follow, setFollow] = useState(true)
   const end = useRef<HTMLDivElement>(null)
@@ -85,16 +85,24 @@ export function ActivityLog({ events, view, onViewChange, running = false }: Act
   }
 
   return (
-    <section aria-labelledby="activity" className="flex min-w-0 flex-1 flex-col">
-      <div className="flex items-center gap-4 border-b border-rule px-6 py-2">
-        <h2 id="activity" className="text-pane font-semibold">
-          What the agents are doing
+    <Card
+      as="section"
+      aria-labelledby="live-log"
+      className={['flex min-h-0 min-w-0 flex-1 flex-col', className].filter(Boolean).join(' ')}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
+        <h2 id="live-log" className="font-semibold text-pane">
+          Live log
         </h2>
-        <div className="flex overflow-hidden rounded-control border border-rule">
+        <div className="inline-flex rounded-control border border-rule bg-paper p-0.5 text-meta">
           <button
             type="button"
             aria-pressed={view === 'decisions'}
-            className={toggleClass(view === 'decisions')}
+            className={`rounded px-2.5 py-0.5 transition-colors ${
+              view === 'decisions'
+                ? 'bg-surface font-medium text-ink'
+                : 'text-muted hover:text-ink'
+            }`}
             onClick={() => onViewChange('decisions')}
           >
             Decisions
@@ -102,38 +110,52 @@ export function ActivityLog({ events, view, onViewChange, running = false }: Act
           <button
             type="button"
             aria-pressed={view === 'verbose'}
-            className={`border-l border-rule ${toggleClass(view === 'verbose')}`}
+            className={`rounded px-2.5 py-0.5 transition-colors ${
+              view === 'verbose'
+                ? 'bg-surface font-medium text-ink'
+                : 'text-muted hover:text-ink'
+            }`}
             onClick={() => onViewChange('verbose')}
           >
             Verbose
           </button>
         </div>
-        <label className="ml-auto flex items-center gap-2">
-          <input
-            type="checkbox"
-            role="switch"
-            className="accent-indigo"
-            checked={follow}
-            onChange={(e) => setFollow(e.target.checked)}
-          />
-          Follow live
-        </label>
-      </div>
-      <div className="flex gap-2 border-b border-rule px-6 py-2">
-        {['all', ...stages].map((key) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={stage === key}
-            className={`rounded-control border ${stage === key ? 'border-indigo' : 'border-rule'} ${toggleClass(stage === key)}`}
-            onClick={() => setStage(key)}
-          >
-            {key === 'all' ? 'All' : stageOf(key).label}
-          </button>
-        ))}
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-1">
+            {['all', ...stages].map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={stage === key}
+                className={`rounded-full px-2.5 py-0.5 text-meta transition-colors ${
+                  stage === key
+                    ? 'bg-indigo-tint font-medium text-indigo'
+                    : 'text-muted hover:text-ink'
+                }`}
+                onClick={() => setStage(key)}
+              >
+                {key === 'all' ? 'All' : stageOf(key).label}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-meta text-muted">
+            <input
+              type="checkbox"
+              role="switch"
+              className="accent-indigo-solid"
+              checked={follow}
+              onChange={(e) => setFollow(e.target.checked)}
+            />
+            Follow live
+          </label>
+        </div>
       </div>
       {/* ponytail: renders every event; virtualize (@tanstack/react-virtual) if long runs get slow */}
-      <div className="min-h-0 flex-1 overflow-auto px-6 py-2" onScroll={onScroll}>
+      <ScrollRegion
+        label="Live log entries"
+        className="flex-1 px-4 py-2"
+        onScroll={onScroll}
+      >
         {shown.length === 0 && (
           <p className="text-muted">
             {view === 'decisions' ? 'No decisions yet. Switch to Verbose to see every step.' : 'No activity yet.'}
@@ -153,7 +175,7 @@ export function ActivityLog({ events, view, onViewChange, running = false }: Act
           )}
         </ol>
         <div ref={end} />
-      </div>
-    </section>
+      </ScrollRegion>
+    </Card>
   )
 }
