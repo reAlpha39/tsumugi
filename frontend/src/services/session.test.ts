@@ -17,3 +17,16 @@ test('401 means not authenticated', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })))
   expect(await bootstrapSession()).toEqual({ ok: false })
 })
+
+test("keeps the history entry's state when it strips the token", async () => {
+  history.replaceState({ idx: 3 }, '', '/?token=abc')
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ is_host: true }))
+  vi.stubGlobal('fetch', fetchMock)
+  expect(await bootstrapSession()).toEqual({ ok: true, isHost: true })
+  expect(history.state).toEqual({ idx: 3 })
+  expect(location.search).toBe('')
+})
+

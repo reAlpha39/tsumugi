@@ -16,7 +16,7 @@ export async function bootstrapSession(): Promise<Session> {
       } finally {
         params.delete('token')
         const rest = params.toString()
-        history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash)
+        history.replaceState(history.state, '', location.pathname + (rest ? `?${rest}` : '') + location.hash)
       }
     }
     const { is_host } = await request<{ is_host: boolean }>('GET', '/api/session')
