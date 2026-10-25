@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react'
 import type { LineOut } from '../../types'
+import { Card } from '../common/Card'
+import { FilterChips, type Chip } from '../common/FilterChips'
 import { MaskedText } from '../common/MaskedText'
-
-function chipColor(reason: string): string {
-  if (reason === 'Flag') return 'text-ochre-ink'
-  if (reason === 'Orphaned') return 'text-muted'
-  return 'text-crimson'
-}
+import { Pill } from '../common/Pill'
+import { ScrollRegion } from '../common/ScrollRegion'
+import { reasonTone } from './reasons'
 
 function Row({ line, selected, onSelect }: { line: LineOut; selected: boolean; onSelect: (id: number) => void }) {
   const button = useRef<HTMLButtonElement>(null)
@@ -17,7 +16,11 @@ function Row({ line, selected, onSelect }: { line: LineOut; selected: boolean; o
   // An orphan's ordinal is parked at a negative number, so it has no line number to show.
   const where = line.status === 'orphaned' ? line.file_path : `${line.file_path}, line ${line.ordinal}`
   return (
-    <li className={`border-b border-rule border-l-[3px] ${selected ? 'border-l-indigo bg-indigo-tint' : 'border-l-transparent'}`}>
+    <li
+      className={`border-b border-rule border-l-[3px] ${
+        selected ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'
+      }`}
+    >
       <button
         ref={button}
         type="button"
@@ -25,43 +28,60 @@ function Row({ line, selected, onSelect }: { line: LineOut; selected: boolean; o
         onClick={() => onSelect(line.id)}
         className="flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-paper"
       >
-        <span className="truncate text-meta text-muted">{where}</span>
-        <span lang="ja" className="truncate text-jp">
+        <div className="flex w-full items-center gap-1.5">
+          {reason && <Pill tone={reasonTone(reason)}>{reason}</Pill>}
+          <span className="ml-auto truncate text-meta text-muted">{where}</span>
+        </div>
+        <span lang="ja" className="truncate text-body">
           <MaskedText text={line.source} />
         </span>
-        {reason && (
-          <span className={`flex items-center gap-1.5 text-meta font-medium ${chipColor(reason)}`}>
-            <span aria-hidden="true" className="size-1.5 shrink-0 bg-current" />
-            <span>{reason}</span>
-          </span>
-        )}
+        <span className="truncate text-meta text-muted">
+          {line.translation ? <MaskedText text={line.translation} /> : 'Not translated yet'}
+        </span>
       </button>
     </li>
   )
 }
 
-interface NeedsListProps {
+export interface NeedsListProps {
   items: LineOut[]
   total: number
   selectedId: number | null
   onSelect: (id: number) => void
+  chips: Chip[]
+  filter: string
+  onFilter: (key: string) => void
+  chipsNote?: string
 }
 
 /** The queue: lines the agents could not settle, each with the first reason it is here. */
-export function NeedsList({ items, total, selectedId, onSelect }: NeedsListProps) {
+export function NeedsList({
+  items,
+  total,
+  selectedId,
+  onSelect,
+  chips,
+  filter,
+  onFilter,
+  chipsNote,
+}: NeedsListProps) {
   return (
-    <div className="flex w-[360px] shrink-0 flex-col border-r border-rule bg-surface">
-      <div className="border-b border-rule px-4 py-4">
-        <h2 className="text-page font-semibold">Needs you</h2>
-        <p className="text-body text-muted">
-          {total} {total === 1 ? 'line' : 'lines'} the agents left for you
-        </p>
+    <Card className="flex min-h-0 flex-col overflow-hidden">
+      <div className="border-b border-rule p-3">
+        <FilterChips label="Filter by reason" chips={chips} active={filter} onChange={onFilter} />
+        {chipsNote && <p className="mt-2 text-meta text-muted">{chipsNote}</p>}
       </div>
-      <ul className="min-h-0 flex-1 overflow-auto">
-        {items.map((line) => (
-          <Row key={line.id} line={line} selected={line.id === selectedId} onSelect={onSelect} />
-        ))}
-      </ul>
-    </div>
+      <ScrollRegion label="Queue" className="flex-1">
+        <ul>
+          {items.map((line) => (
+            <Row key={line.id} line={line} selected={line.id === selectedId} onSelect={onSelect} />
+          ))}
+        </ul>
+      </ScrollRegion>
+      <div className="flex justify-between border-t border-rule px-4 py-2.5 text-meta text-muted">
+        <span>{total} waiting</span>
+        <span>J / K next, previous</span>
+      </div>
+    </Card>
   )
 }

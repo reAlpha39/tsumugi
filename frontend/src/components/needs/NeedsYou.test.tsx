@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { NeedsYouPage } from '../../pages/NeedsYouPage'
 import * as api from '../../services/api'
-import { detail, line, project } from '../../test/factories'
+import { detail, line, needsCounts, project } from '../../test/factories'
 
 const page = () =>
   render(
@@ -12,8 +12,11 @@ const page = () =>
     </MemoryRouter>,
   )
 
+const queue = () => screen.getByRole('region', { name: 'Queue' })
+
 beforeEach(() => {
   vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(needsCounts(2))
 })
 
 const withTranslation = async (_slug: string, id: number) => detail(id, { line: line(id, { translation: 'Hi' }) })
@@ -33,11 +36,11 @@ test('approve as is removes the line and selects the next', async () => {
   page()
   const pane = await screen.findByRole('region', { name: 'Line detail' })
   expect(await within(pane).findByText(/Missing voice tag: Missing tag/)).toBeInTheDocument()
-  expect(within(screen.getAllByRole('listitem')[0]).getByText('Missing voice tag')).toBeInTheDocument()
+  expect(within(within(queue()).getAllByRole('listitem')[0]).getByText('Missing voice tag')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
   expect(approve).toHaveBeenCalledWith('s', 1)
   await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
-  expect(screen.getByText('1 line the agents left for you')).toBeInTheDocument()
+  expect(screen.getByText('1 waiting')).toBeInTheDocument()
 })
 
 test('J and K move selection', async () => {
@@ -115,9 +118,10 @@ test('there is no Approve for a line without a translation', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1, { reasons: ['Translation is empty'] })] })
   vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id))
   page()
-  expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
-  expect(screen.getByText('Not translated yet')).toBeInTheDocument()
+  const pane = await screen.findByRole('region', { name: 'Line detail' })
+  expect(within(pane).getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(within(pane).queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
+  expect(within(pane).getByText('Not translated yet')).toBeInTheDocument()
 })
 
 test('re-translate reloads the detail and the queue', async () => {
@@ -218,10 +222,10 @@ test('actions that finish out of order leave neither line in the queue', async (
   await userEvent.click(await screen.findByRole('button', { name: 'Approve as is' })) // line 2
   await act(async () => finish.get(2)?.())
   await act(async () => finish.get(1)?.()) // the older request answers last
-  const rows = screen.getAllByRole('listitem')
+  const rows = within(queue()).getAllByRole('listitem')
   expect(rows).toHaveLength(1)
   expect(rows[0]).toHaveTextContent('原文3')
-  expect(screen.getByText('1 line the agents left for you')).toBeInTheDocument()
+  expect(screen.getByText('1 waiting')).toBeInTheDocument()
 })
 
 test('loads more when the window empties but lines remain', async () => {
@@ -245,5 +249,260 @@ test('placeholders in the source show as chips', async () => {
   page()
   const pane = await screen.findByRole('region', { name: 'Line detail' })
   expect(within(pane).getByText('[[T0]]')).toHaveClass('font-mono')
-  expect(within(screen.getAllByRole('listitem')[0]).getByText('[[T0]]')).toHaveClass('font-mono')
+  expect(within(within(queue()).getAllByRole('listitem')[0]).getByText('[[T0]]')).toHaveClass('font-mono')
+})
+
+test('shows All and a chip per group present, hiding a group at 0', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [
+      { key: 'flag', label: 'Flag', count: 9 },
+      { key: 'tag-problem', label: 'Tag problem', count: 5 },
+      { key: 'empty-translation', label: 'Empty translation', count: 0 },
+    ]),
+  )
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 24, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  page()
+  const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
+  const allBtn = within(chipsGroup).getByRole('button', { name: 'All 24' })
+  const flagBtn = within(chipsGroup).getByRole('button', { name: 'Flag 9' })
+  const tagBtn = within(chipsGroup).getByRole('button', { name: 'Tag problem 5' })
+  expect(allBtn).toHaveAttribute('aria-pressed', 'true')
+  expect(flagBtn).toHaveAttribute('aria-pressed', 'false')
+  expect(tagBtn).toHaveAttribute('aria-pressed', 'false')
+  expect(within(chipsGroup).queryByRole('button', { name: /Empty translation/ })).not.toBeInTheDocument()
+})
+
+test('a chip asks for its reason only', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [
+      { key: 'flag', label: 'Flag', count: 9 },
+      { key: 'tag-problem', label: 'Tag problem', count: 5 },
+      { key: 'empty-translation', label: 'Empty translation', count: 0 },
+    ]),
+  )
+  const getLines = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 24, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  page()
+  const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
+  const flagBtn = within(chipsGroup).getByRole('button', { name: 'Flag 9' })
+  await userEvent.click(flagBtn)
+  expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true, reason: 'flag' })
+  expect(flagBtn).toHaveAttribute('aria-pressed', 'true')
+  const allBtn = within(chipsGroup).getByRole('button', { name: 'All 24' })
+  await userEvent.click(allBtn)
+  expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true })
+})
+
+test('a chip change keeps the selected line when it is still listed', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [{ key: 'flag', label: 'Flag', count: 9 }]),
+  )
+  vi.spyOn(api, 'getLines')
+    .mockResolvedValueOnce({ total: 3, items: [line(1), line(2), line(3)] })
+    .mockResolvedValueOnce({ total: 2, items: [line(2), line(3)] })
+  const detailSpy = vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  page()
+  await screen.findByRole('region', { name: 'Line detail' })
+  await userEvent.keyboard('j')
+  await waitFor(() => expect(detailSpy).toHaveBeenLastCalledWith('s', 2))
+  detailSpy.mockClear()
+  const chipsGroup = screen.getByRole('group', { name: 'Filter by reason' })
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
+  await waitFor(() => {
+    const rows = within(queue()).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+  })
+  expect(detailSpy).not.toHaveBeenCalledWith('s', 1)
+  expect(detailSpy).not.toHaveBeenCalledWith('s', 3)
+  const rows = within(queue()).getAllByRole('listitem')
+  expect(within(rows[0]).getByRole('button')).toHaveAttribute('aria-current', 'true')
+})
+
+test('a chip change selects the first line when previous selection is not in the list', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [{ key: 'flag', label: 'Flag', count: 9 }]),
+  )
+  vi.spyOn(api, 'getLines')
+    .mockResolvedValueOnce({ total: 3, items: [line(1), line(2), line(3)] })
+    .mockResolvedValueOnce({ total: 1, items: [line(1)] })
+  const detailSpy = vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  page()
+  await screen.findByRole('region', { name: 'Line detail' })
+  await userEvent.keyboard('j')
+  await userEvent.keyboard('j')
+  await waitFor(() => expect(detailSpy).toHaveBeenLastCalledWith('s', 3))
+  const chipsGroup = screen.getByRole('group', { name: 'Filter by reason' })
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
+  await waitFor(() => expect(detailSpy).toHaveBeenLastCalledWith('s', 1))
+})
+
+test('Approve moves to the next line of the filtered list', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [{ key: 'flag', label: 'Flag', count: 2 }]),
+  )
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(2), line(3)] })
+  const detailSpy = vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'approveLine').mockResolvedValue(line(2))
+  page()
+  const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 2' }))
+  await screen.findByRole('region', { name: 'Line detail' })
+  await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
+  await waitFor(() => expect(detailSpy).toHaveBeenLastCalledWith('s', 3))
+  expect(screen.getByText('1 waiting')).toBeInTheDocument()
+})
+
+test('the counts are read again after a line leaves', async () => {
+  const countsSpy = vi.spyOn(api, 'getNeedsCounts')
+    .mockResolvedValueOnce(needsCounts(9, [{ key: 'flag', label: 'Flag', count: 9 }]))
+    .mockResolvedValueOnce(needsCounts(8, [{ key: 'flag', label: 'Flag', count: 8 }]))
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'approveLine').mockResolvedValue(line(1))
+  page()
+  await screen.findByRole('region', { name: 'Line detail' })
+  expect(await screen.findByRole('button', { name: 'Flag 9' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
+  expect(await screen.findByRole('button', { name: 'Flag 8' })).toBeInTheDocument()
+  expect(countsSpy).toHaveBeenCalledTimes(2)
+})
+
+test('the counts are read again after a re-translate', async () => {
+  const countsSpy = vi.spyOn(api, 'getNeedsCounts')
+    .mockResolvedValueOnce(needsCounts(9, [{ key: 'flag', label: 'Flag', count: 9 }]))
+    .mockResolvedValueOnce(needsCounts(8, [{ key: 'flag', label: 'Flag', count: 8 }]))
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+  page()
+  await screen.findByRole('region', { name: 'Line detail' })
+  expect(await screen.findByRole('button', { name: 'Flag 9' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+  expect(await screen.findByRole('button', { name: 'Flag 8' })).toBeInTheDocument()
+  expect(countsSpy).toHaveBeenCalledTimes(2)
+})
+
+test('a group that empties falls back to All, and stays there', async () => {
+  vi.spyOn(api, 'getNeedsCounts')
+    .mockResolvedValueOnce(needsCounts(1, [{ key: 'flag', label: 'Flag', count: 1 }]))
+    .mockResolvedValueOnce(needsCounts(5, [{ key: 'tag-problem', label: 'Tag problem', count: 5 }]))
+    .mockResolvedValueOnce(needsCounts(6, [{ key: 'flag', label: 'Flag', count: 1 }, { key: 'tag-problem', label: 'Tag problem', count: 5 }]))
+
+  const getLines = vi.spyOn(api, 'getLines').mockImplementation((_slug, params) => {
+    if (params.reason === 'flag') return Promise.resolve({ total: 1, items: [line(1, { reasons: ['Flag'] })] })
+    return Promise.resolve({ total: 5, items: [line(2)] })
+  })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'approveLine').mockResolvedValue(line(1))
+
+  page()
+  const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 1' }))
+  await screen.findByRole('region', { name: 'Line detail' })
+
+  // Approve last line in Flag group
+  await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
+
+  // Second counts has no Flag chip; falls back to All
+  await waitFor(() => {
+    expect(getLines).toHaveBeenLastCalledWith('s', { needs_you: true })
+  })
+  const allBtn = await screen.findByRole('button', { name: 'All 5' })
+  expect(allBtn).toHaveAttribute('aria-pressed', 'true')
+  expect(within(queue()).getByText('原文2')).toBeInTheDocument()
+  expect(screen.queryByText(/Nothing needs you/)).not.toBeInTheDocument()
+
+  // Trigger a third counts answer that has Flag again
+  // (e.g. re-translate line 2 bumps countReads)
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(2))
+  await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+  await screen.findByRole('button', { name: 'Flag 1' })
+  expect(screen.getByRole('button', { name: 'All 6' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('the slower reply of an earlier chip does not replace the later one', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [
+      { key: 'flag', label: 'Flag', count: 9 },
+      { key: 'tag-problem', label: 'Tag problem', count: 5 },
+    ]),
+  )
+  let resolveFlag!: (val: { total: number; items: any[] }) => void
+  let resolveTag!: (val: { total: number; items: any[] }) => void
+  const flagPromise = new Promise<{ total: number; items: any[] }>((res) => { resolveFlag = res })
+  const tagPromise = new Promise<{ total: number; items: any[] }>((res) => { resolveTag = res })
+
+  vi.spyOn(api, 'getLines').mockImplementation((_slug, params) => {
+    if (params.reason === 'flag') return flagPromise
+    if (params.reason === 'tag-problem') return tagPromise
+    return Promise.resolve({ total: 24, items: [line(1)] })
+  })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+
+  page()
+  const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Tag problem 5' }))
+
+  await act(async () => {
+    resolveTag({ total: 5, items: [line(20, { source: 'Tag line' })] })
+  })
+  await act(async () => {
+    resolveFlag({ total: 9, items: [line(10, { source: 'Flag line' })] })
+  })
+
+  expect(screen.getByText('Tag line')).toBeInTheDocument()
+  expect(screen.queryByText('Flag line')).not.toBeInTheDocument()
+})
+
+test('counts that fail leave All only and say so', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockRejectedValue(new Error('Network error'))
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+  const detailSpy = vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  page()
+  await screen.findByRole('region', { name: 'Queue' })
+  expect(screen.getByText('Could not load the reason counts.')).toBeInTheDocument()
+  const chipsGroup = screen.getByRole('group', { name: 'Filter by reason' })
+  const buttons = within(chipsGroup).getAllByRole('button')
+  expect(buttons).toHaveLength(1)
+  expect(buttons[0]).toHaveTextContent('All 2')
+  const rows = within(queue()).getAllByRole('listitem')
+  await userEvent.click(within(rows[1]).getByRole('button'))
+  await waitFor(() => expect(detailSpy).toHaveBeenLastCalledWith('s', 2))
+})
+
+test('the header counts the whole queue while a chip filters', async () => {
+  const countsSpy = vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [{ key: 'flag', label: 'Flag', count: 9 }]),
+  )
+  vi.spyOn(api, 'getLines').mockImplementation((_slug, params) => {
+    if (params.reason === 'flag') return Promise.resolve({ total: 9, items: [line(1)] })
+    return Promise.resolve({ total: 24, items: [line(1)] })
+  })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  const { unmount } = page()
+  const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
+  expect(await screen.findByText('24 lines the agents could not settle.')).toBeInTheDocument()
+  expect(screen.getByText('9 waiting')).toBeInTheDocument()
+
+  unmount()
+  countsSpy.mockResolvedValue(needsCounts(1))
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  page()
+  expect(await screen.findByText('1 line the agents could not settle.')).toBeInTheDocument()
+})
+
+test('a reload keeps the queue scroll region', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+  page()
+  await screen.findByRole('region', { name: 'Line detail' })
+  const regionBefore = queue()
+  await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+  await waitFor(() => expect(api.retranslateLine).toHaveBeenCalled())
+  const regionAfter = queue()
+  expect(regionBefore).toBe(regionAfter)
 })

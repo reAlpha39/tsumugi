@@ -1,4 +1,4 @@
-import type { EventOut, JobOut, LineDetail, LineOut, Progress, ProjectOut } from '../types'
+import type { EventOut, JobOut, LineDetail, LineOut, NeedsCounts, NeedsGroup, Progress, ProjectOut } from '../types'
 
 export function project(progress: Partial<Progress> = {}): ProjectOut {
   return {
@@ -84,4 +84,8 @@ export function line(id: number, overrides: Partial<LineOut> = {}): LineOut {
 
 export function detail(id: number, overrides: Partial<LineDetail> = {}): LineDetail {
   return { line: line(id), before: [], after: [], reasons: [], ...overrides }
+}
+
+export function needsCounts(total: number, groups: NeedsGroup[] = []): NeedsCounts {
+  return { total, groups }
 }

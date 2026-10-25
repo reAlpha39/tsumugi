@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import type { Chip } from '../components/common/FilterChips'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
 import { useShellRefresh } from '../context'
-import { getLines, getProject } from '../services/api'
-import type { LineOut } from '../types'
+import { getLines, getNeedsCounts, getProject } from '../services/api'
+import type { LineOut, LinesParams, NeedsCounts } from '../types'
 
 // The list and the selection live in one value, so every update (a load, a key, a finished action) is one
 // functional step on the latest state and overlapping actions cannot overwrite each other.
@@ -47,12 +48,18 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const [failed, setFailed] = useState(false)
   const [reads, setReads] = useState(0)
   const [accepted, setAccepted] = useState<number | null>(null)
-  const empty = queue?.total === 0
+  const [picked, setPicked] = useState('all')
+  const [counts, setCounts] = useState<NeedsCounts | null>(null)
+  const [countsFailed, setCountsFailed] = useState(false)
+  const [countReads, setCountReads] = useState(0)
+
+  const empty = picked === 'all' && queue?.total === 0
   const needsMore = queue !== null && queue.items.length === 0 && queue.total > 0 // the queue held more than one window
 
   useEffect(() => {
     let current = true
-    getLines(slug, { needs_you: true }).then(
+    const params: LinesParams = picked === 'all' ? { needs_you: true } : { needs_you: true, reason: picked }
+    getLines(slug, params).then(
       (page) => {
         if (!current) return
         setQueue((prev) => loaded(prev, page.items, page.total))
@@ -63,7 +70,30 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     return () => {
       current = false
     }
-  }, [slug, reads])
+  }, [slug, reads, picked])
+
+  useEffect(() => {
+    let current = true
+    getNeedsCounts(slug).then(
+      (data) => {
+        if (!current) return
+        setCounts(data)
+        setCountsFailed(false)
+        setPicked((prev) => {
+          if (prev === 'all') return prev
+          const hasGroup = data.groups.some((g) => g.key === prev && g.count > 0)
+          return hasGroup ? prev : 'all'
+        })
+      },
+      () => {
+        if (!current) return
+        setCountsFailed(true)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [slug, countReads])
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- reads the next window when the loaded one is used up
@@ -98,11 +128,13 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const leaveQueue = (lineId: number) => {
     refreshRail()
     setQueue((prev) => without(prev, lineId))
+    setCountReads((n) => n + 1)
   }
 
   const retranslated = () => {
     refreshRail()
     setReads((n) => n + 1)
+    setCountReads((n) => n + 1)
   }
 
   if (failed && !queue) return <p className="p-6 text-body text-crimson">Could not load the queue.</p>
@@ -123,19 +155,48 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     )
   }
   const select = (id: number) => setQueue((prev) => prev && { ...prev, selected: id })
+
+  const chips: Chip[] = [
+    { key: 'all', label: 'All', count: counts?.total ?? queue.total },
+    ...(counts?.groups.filter((g) => g.count > 0) ?? []).map((g) => ({
+      key: g.key,
+      label: g.label,
+      count: g.count,
+    })),
+  ]
+  const chipsNote = countsFailed && counts === null ? 'Could not load the reason counts.' : undefined
+  const totalCount = counts?.total ?? queue.total
+
   return (
-    <div className="flex h-full bg-surface">
-      <NeedsList items={queue.items} total={queue.total} selectedId={queue.selected} onSelect={select} />
-      <div className="min-w-0 flex-1 overflow-auto">
-        {queue.selected !== null && (
-          <NeedsDetail
-            key={queue.selected}
-            slug={slug}
-            lineId={queue.selected}
-            onDone={leaveQueue}
-            onRetranslated={retranslated}
-          />
-        )}
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
+      <div>
+        <h2 className="text-page font-semibold">Needs you</h2>
+        <p className="text-body text-muted">
+          {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle.
+        </p>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5">
+        <NeedsList
+          items={queue.items}
+          total={queue.total}
+          selectedId={queue.selected}
+          onSelect={select}
+          chips={chips}
+          filter={picked}
+          onFilter={setPicked}
+          chipsNote={chipsNote}
+        />
+        <div className="min-h-0 min-w-0 overflow-auto">
+          {queue.selected !== null && (
+            <NeedsDetail
+              key={queue.selected}
+              slug={slug}
+              lineId={queue.selected}
+              onDone={leaveQueue}
+              onRetranslated={retranslated}
+            />
+          )}
+        </div>
       </div>
     </div>
   )

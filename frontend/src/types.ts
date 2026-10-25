@@ -137,6 +137,18 @@ export interface LinesParams {
   qc?: string
   q?: string
   needs_you?: boolean
+  reason?: string
+}
+
+export interface NeedsGroup {
+  key: string
+  label: string
+  count: number
+}
+
+export interface NeedsCounts {
+  total: number
+  groups: NeedsGroup[]
 }
 
 export interface FileOut {

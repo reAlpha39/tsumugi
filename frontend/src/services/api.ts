@@ -16,6 +16,7 @@ import type {
   LineOut,
   LinesPage,
   LinesParams,
+  NeedsCounts,
   PatchBuilt,
   ProjectIn,
   ProjectOut,
@@ -100,6 +101,8 @@ export const retranslateLine = (slug: string, id: number) =>
   request<LineOut>('POST', `${base(slug)}/lines/${id}/retranslate`)
 export const getLineHistory = (slug: string, id: number) =>
   request<{ entries: HistoryEntry[] }>('GET', `${base(slug)}/lines/${id}/history`)
+export const getNeedsCounts = (slug: string) =>
+  request<NeedsCounts>('GET', `${base(slug)}/needs-you/counts`)
 
 // Runs
 export const runPipeline = (slug: string, scope: RunScope = {}) =>
