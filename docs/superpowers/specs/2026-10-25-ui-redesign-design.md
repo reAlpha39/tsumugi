@@ -205,7 +205,7 @@ The owner chose on 2026-10-25 to do this before M2c. It is split because it is t
 |---|---|---|
 | U1a Look and shell | Tokens, the dark set, the theme switch and its persistence, the nav rail (no subtitle, Logs item hidden until U1e, run card), cards and radii applied to every existing screen, contrast measured | |
 | U1b Run and All lines | "Live log", the separate scrolls, Files with "x of y", the State column with pill and Approve, the 360px inspector, the longest-row caption | U1a |
-| U1c Settings | The sub-navigation and routes, Characters as list and editor, runner cards, the section mapping and redirects | U1a |
+| U1c Settings | The sub-navigation and routes, Characters as list and editor, runner cards, the section mapping and redirects (built, 2026-10-25) | U1a |
 | U1d1 Needs you | The reason chips and counts (with the backend), the queue card, the detail card with the pinned bar and separate scrolls, Ctrl+Enter and Alt+R in Needs you | U1a, U1b |
 | U1d2 History | Git-style History (with the `id` on history entries), used in the inspector and in Needs you | U1a, U1d1 |
 | U1e1 Logs backend | The retention rule, `chunk_index` on chunk events, the run figures saved to the job summary, `runner` on the job, `GET /jobs` | |
