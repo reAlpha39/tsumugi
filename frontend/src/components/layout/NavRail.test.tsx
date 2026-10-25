@@ -56,7 +56,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Run, Needs you, All lines, Patch, Settings, then All projects', async () => {
+  test('order of links is Run, Needs you, All lines, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -68,9 +68,22 @@ describe('NavRail', () => {
       'Needs you',
       'All lines',
       'Patch',
+      'Logs',
       'Settings',
       'All projects',
     ])
+  })
+
+  test('the Logs link has href /p/s/logs and active styling on /p/s/logs', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/logs']}>
+        <NavRail slug="s" project={project({ needs_you: 0 })} />
+      </MemoryRouter>,
+    )
+    const logsLink = screen.getByRole('link', { name: 'Logs' })
+    expect(logsLink).toHaveAttribute('href', '/p/s/logs')
+    expect(logsLink).toHaveAttribute('aria-current', 'page')
+    expect(logsLink.className).toContain('bg-indigo-tint')
   })
 
   test('active link has bg-indigo-tint and no left-border class', async () => {

@@ -1,0 +1,76 @@
+import { useState, type JSX } from 'react'
+import { Link } from 'react-router'
+import { secondaryButton } from '../components/common/buttons'
+import { Card } from '../components/common/Card'
+import { filterRuns, pickRun, type RunFilter } from '../components/logs/filters'
+import { RunDetail } from '../components/logs/RunDetail'
+import { RunList } from '../components/logs/RunList'
+import { useRunList } from '../components/logs/useRunList'
+
+export function LogsPage({ slug }: { slug: string }): JSX.Element {
+  const { runs, status, reload } = useRunList(slug)
+  const [filter, setFilter] = useState<RunFilter>('all')
+  const [picked, setPicked] = useState<number | null>(null)
+
+  const [prevSlug, setPrevSlug] = useState(slug)
+  if (prevSlug !== slug) {
+    setPrevSlug(slug)
+    setPicked(null)
+    setFilter('all')
+  }
+
+  const visible = filterRuns(runs, filter)
+  const selectedId = pickRun(visible, picked)
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
+      <div>
+        <h1 className="text-page font-semibold">Logs</h1>
+        <p className="text-body text-muted">
+          Past runs of this project. The Run page keeps showing the latest one live.
+        </p>
+      </div>
+
+      {status === 'loading' && runs.length === 0 ? null : status === 'failed' && runs.length === 0 ? (
+        <div>
+          <p role="alert" className="text-body text-crimson">
+            Could not load the runs.
+          </p>
+          <button type="button" onClick={reload} className={`mt-2 ${secondaryButton}`}>
+            Try again
+          </button>
+        </div>
+      ) : runs.length === 0 ? (
+        <Card className="flex flex-col items-start gap-2 p-6">
+          <p className="text-body text-muted">No runs yet.</p>
+          <Link to={`/p/${slug}/run`} className="text-indigo underline">
+            Go to Run
+          </Link>
+        </Card>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[380px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3.5">
+          <RunList
+            runs={runs}
+            filter={filter}
+            onFilter={setFilter}
+            selectedId={selectedId}
+            onSelect={setPicked}
+            note={status === 'failed' ? 'Could not refresh the list.' : undefined}
+          />
+          {selectedId !== null ? (
+            <RunDetail
+              key={`${slug}:${selectedId}`}
+              slug={slug}
+              runId={selectedId}
+              onRefresh={reload}
+            />
+          ) : (
+            <Card className="flex h-full items-center justify-center p-6 text-meta text-muted">
+              No run selected.
+            </Card>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

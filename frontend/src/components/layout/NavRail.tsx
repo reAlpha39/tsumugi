@@ -1,4 +1,4 @@
-import { Flag, FolderOpen, List, Package, Play, Settings, type LucideIcon } from 'lucide-react'
+import { Clock, Flag, FolderOpen, List, Package, Play, Settings, type LucideIcon } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router'
 import type { ProjectOut } from '../../types'
 import { RunCard } from './RunCard'
@@ -27,6 +27,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
     { to: `/p/${slug}/needs-you`, label: 'Needs you', icon: Flag, count: needs_you },
     { to: `/p/${slug}/lines`, label: 'All lines', icon: List },
     { to: `/p/${slug}/patch`, label: 'Patch', icon: Package },
+    { to: `/p/${slug}/logs`, label: 'Logs', icon: Clock },
     { to: `/p/${slug}/settings`, label: 'Settings', icon: Settings },
   ]
 

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router'
 import { ProjectShell } from './components/layout/ProjectShell'
 import { IsHostContext } from './context'
 import { AllLinesPage } from './pages/AllLinesPage'
+import { LogsPage } from './pages/LogsPage'
 import { PatchPage } from './pages/PatchPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
@@ -39,6 +40,7 @@ export default function App() {
           <Route path="needs-you" element={<WithSlug page={NeedsYouPage} />} />
           <Route path="lines" element={<WithSlug page={AllLinesPage} />} />
           <Route path="patch" element={<WithSlug page={PatchPage} />} />
+          <Route path="logs" element={<WithSlug page={LogsPage} />} />
           {settingsRoute}
         </Route>
       </Routes>

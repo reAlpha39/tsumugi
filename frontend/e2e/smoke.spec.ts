@@ -63,6 +63,15 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   const pane = page.getByRole('complementary', { name: 'Line inspector' })
   await expect(pane).toBeVisible()
   expect((await pane.boundingBox())?.width).toBeCloseTo(360, 0)
+  await page.getByRole('link', { name: 'Logs' }).click()
+  await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible()
+  const runs = page.getByRole('region', { name: 'Run list' })
+  await expect(runs.getByRole('button', { name: /Draft, 1 file/ })).toContainText('Finished')
+  const detail = page.getByRole('region', { name: 'Run detail' })
+  await detail.getByRole('button', { name: 'Verbose' }).click()
+  await expect(detail.getByText(/Chunk 1 of 1 sent/)).toBeVisible()
+  // the page does not scroll; the run list and the entries do
+  expect(await page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
   await page.getByRole('link', { name: 'Patch' }).click()
   await expect(page.getByText(/5 accepted by the pipeline/)).toBeVisible()
   await expect(page.getByText('1 approved by you')).toBeVisible() // the line fixed in Needs you
