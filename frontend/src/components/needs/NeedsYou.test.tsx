@@ -21,7 +21,7 @@ beforeEach(() => {
 
 const withTranslation = async (_slug: string, id: number) => detail(id, { line: line(id, { translation: 'Hi' }) })
 
-test('approve as is removes the line and selects the next', async () => {
+test('Approve and next on an untouched line approves it and selects the next', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({
     total: 2,
     items: [line(1, { reasons: ['Missing voice tag'] }), line(2, { reasons: ['Flag'] })],
@@ -33,12 +33,14 @@ test('approve as is removes the line and selects the next', async () => {
     }),
   )
   const approve = vi.spyOn(api, 'approveLine').mockResolvedValue({ ...line(1), status: 'approved' })
+  const edit = vi.spyOn(api, 'editLine')
   page()
   const pane = await screen.findByRole('region', { name: 'Line detail' })
   expect(await within(pane).findByText(/Missing voice tag: Missing tag/)).toBeInTheDocument()
   expect(within(within(queue()).getAllByRole('listitem')[0]).getByText('Missing voice tag')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
   expect(approve).toHaveBeenCalledWith('s', 1)
+  expect(edit).not.toHaveBeenCalled()
   await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
   expect(screen.getByText('1 waiting')).toBeInTheDocument()
 })
@@ -54,12 +56,12 @@ test('J and K move selection', async () => {
   await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 1))
 })
 
-test('J and K are plain letters while typing in the edit box', async () => {
+test('J and K are plain letters while typing in the editor', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
   vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
   page()
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-  await userEvent.type(screen.getByRole('textbox', { name: 'Translation' }), 'jk')
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
+  await userEvent.type(box, 'jk')
   expect(api.getLineDetail).toHaveBeenCalledTimes(1)
 })
 
@@ -71,71 +73,111 @@ test('empty queue shows the plain message', async () => {
   expect(screen.getByRole('link', { name: 'Go to Run' })).toHaveAttribute('href', '/p/s/run')
 })
 
-test('edit saves the text, then moves on', async () => {
+test('the editor shows the saved translation beside the message window', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
+    detail(id, {
+      line: line(id, {
+        translation: 'Hi',
+        preview: { lines: ['Hi'], fits: true, chars_per_line: 60, lines_per_box: 3 },
+      }),
+    }),
+  )
+  page()
+  const pane = await screen.findByRole('region', { name: 'Line detail' })
+  const textbox = within(pane).getByRole('textbox', { name: 'Translation' })
+  expect(textbox).toHaveValue('Hi')
+  const row = textbox.closest('.grid')
+  expect(row).toHaveClass('@min-[560px]:grid-cols-2')
+  expect(row).toHaveClass('grid-cols-1')
+  const msg = within(pane).getByTestId('message-text')
+  expect(row).toContainElement(msg)
+})
+
+test('Approve and next saves an edited translation first, then approves', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
   vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
-  const edit = vi.spyOn(api, 'editLine').mockResolvedValue(line(1))
+  const edit = vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Hello there' }))
+  const approve = vi.spyOn(api, 'approveLine').mockResolvedValue(line(1, { status: 'approved' }))
   page()
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-  const box = screen.getByRole('textbox', { name: 'Translation' })
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
   expect(box).toHaveValue('Hi')
   await userEvent.clear(box)
   await userEvent.type(box, 'Hello there')
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
   expect(edit).toHaveBeenCalledWith('s', 1, 'Hello there')
+  expect(approve).toHaveBeenCalledWith('s', 1)
+  expect(edit.mock.invocationCallOrder[0]).toBeLessThan(approve.mock.invocationCallOrder[0])
   await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
 })
 
 const qcError = { qc_status: 'error' as const, qc_issues: [{ rule: 'TAG_PRESERVATION', message: 'Missing tag [l]', severity: 'error' as const }] }
 
-test('there is no Approve for a line with QC errors: it would ship as the original Japanese', async () => {
-  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
-  vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1, { line: line(1, { translation: 'Hi', ...qcError }) }))
-  page()
-  expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
-  expect(screen.getByText(/Fix the QC errors to approve/)).toBeInTheDocument()
-})
-
-test('a save that still has QC errors keeps the line and shows its issues', async () => {
+test('an edit that still has QC errors is saved but not approved', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
-  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id, { line: line(id, { translation: 'Hi', ...qcError }) }))
+  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
+    detail(id, { line: line(id, { translation: 'Hi', ...qcError }) }),
+  )
   const edit = vi.spyOn(api, 'editLine').mockResolvedValue(line(1, { translation: 'Hello', status: 'reviewed', ...qcError }))
+  const approve = vi.spyOn(api, 'approveLine')
   page()
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-  const box = screen.getByRole('textbox', { name: 'Translation' })
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
   await userEvent.clear(box)
   await userEvent.type(box, 'Hello')
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
   expect(edit).toHaveBeenCalledWith('s', 1, 'Hello')
+  expect(approve).not.toHaveBeenCalled()
   expect(await screen.findByRole('alert')).toHaveTextContent('ships as the original Japanese until fixed: Missing tag [l]')
   await waitFor(() => expect(api.getLineDetail).toHaveBeenCalledTimes(2)) // its issues read again
   expect(api.getLineDetail).not.toHaveBeenCalledWith('s', 2)
   expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hello')
 })
 
-test('there is no Approve for a line without a translation', async () => {
+test('Approve and next waits for the text to change on a QC-error line', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1, { line: line(1, { translation: 'Hi', ...qcError }) }))
+  page()
+  const btn = await screen.findByRole('button', { name: 'Approve and next' })
+  expect(btn).toBeDisabled()
+  expect(screen.getByText('Fix the QC errors to approve: until then it ships as Japanese')).toBeInTheDocument()
+  const box = screen.getByRole('textbox', { name: 'Translation' })
+  await userEvent.type(box, '!')
+  expect(btn).toBeEnabled()
+  expect(screen.queryByText('Fix the QC errors to approve: until then it ships as Japanese')).not.toBeInTheDocument()
+})
+
+test('Approve and next is disabled while the editor is blank', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1, { reasons: ['Translation is empty'] })] })
   vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id))
   page()
   const pane = await screen.findByRole('region', { name: 'Line detail' })
-  expect(within(pane).getByRole('button', { name: 'Edit' })).toBeInTheDocument()
-  expect(within(pane).queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
+  const btn = within(pane).getByRole('button', { name: 'Approve and next' })
+  expect(btn).toBeDisabled()
   expect(within(pane).getByText('Not translated yet')).toBeInTheDocument()
+  const box = within(pane).getByRole('textbox', { name: 'Translation' })
+  expect(box).toHaveValue('')
+  await userEvent.type(box, 'A')
+  expect(btn).toBeEnabled()
 })
 
-test('re-translate reloads the detail and the queue', async () => {
+test('Re-translate replaces what was typed', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
-  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
-  const retranslate = vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+  let callCount = 0
+  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => {
+    callCount++
+    return detail(id, { line: line(id, { translation: callCount > 1 ? 'Fresh' : 'Hi' }) })
+  })
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1, { translation: 'Fresh' }))
   page()
-  await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
-  expect(retranslate).toHaveBeenCalledWith('s', 1)
-  await waitFor(() => expect(api.getLineDetail).toHaveBeenCalledTimes(2))
-  await waitFor(() => expect(api.getLines).toHaveBeenCalledTimes(2))
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
+  expect(box).toHaveValue('Hi')
+  await userEvent.type(box, 'zzz')
+  expect(box).toHaveValue('Hizzz')
+  await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Fresh'))
 })
 
-test('an orphaned line can only be discarded, and its old translation stays visible', async () => {
+test('an orphaned line has no editor, Approve or Re-translate, and its old translation stays visible', async () => {
   const orphan = line(1, { status: 'orphaned', ordinal: -1, translation: 'Old words', reasons: ['Orphaned'] })
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [orphan] })
   vi.spyOn(api, 'getLineDetail').mockResolvedValue(
@@ -148,11 +190,132 @@ test('an orphaned line can only be discarded, and its old translation stays visi
   page()
   const pane = await screen.findByRole('region', { name: 'Line detail' })
   expect(await within(pane).findByText('Old words')).toBeInTheDocument()
-  for (const name of ['Approve as is', 'Edit', 'Re-translate']) {
+  for (const name of ['Approve and next', 'Re-translate']) {
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
   }
+  expect(within(pane).queryByRole('textbox', { name: 'Translation' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Discard translation' }))
   expect(edit).toHaveBeenCalledWith('s', 1, '')
+})
+
+test('a typed edit survives picking another row and coming back', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
+    detail(id, { line: line(id, { translation: id === 1 ? 'First' : 'Second' }) }),
+  )
+  const edit = vi.spyOn(api, 'editLine')
+  page()
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
+  expect(box).toHaveValue('First')
+  await userEvent.clear(box)
+  await userEvent.type(box, 'Hello')
+  expect(box).toHaveValue('Hello')
+
+  // Pick row 2
+  const rows = within(queue()).getAllByRole('listitem')
+  await userEvent.click(within(rows[1]).getByRole('button'))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Second'))
+
+  // Pick row 1 again
+  await userEvent.click(within(rows[0]).getByRole('button'))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hello'))
+  expect(edit).not.toHaveBeenCalled()
+})
+
+test('a typed edit survives a chip change that keeps the line', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(
+    needsCounts(24, [{ key: 'flag', label: 'Flag', count: 9 }]),
+  )
+  vi.spyOn(api, 'getLines').mockImplementation((_slug, params) => {
+    if (params.reason === 'flag') return Promise.resolve({ total: 9, items: [line(1)] })
+    return Promise.resolve({ total: 24, items: [line(1)] })
+  })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  page()
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
+  await userEvent.type(box, ' extra')
+  expect(box).toHaveValue('Hi extra')
+
+  const chipsGroup = screen.getByRole('group', { name: 'Filter by reason' })
+  await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
+  await waitFor(() => {
+    expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Hi extra')
+  })
+})
+
+test('a draft is dropped after Approve and next, Re-translate and Discard translation', async () => {
+  vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(needsCounts(3))
+  let line1Translation = 'Hi'
+  vi.spyOn(api, 'getLines').mockResolvedValue({
+    total: 3,
+    items: [line(1), line(2), line(3, { status: 'orphaned', translation: 'Orphan' })],
+  })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => {
+    if (id === 1) return detail(1, { line: line(1, { translation: line1Translation }) })
+    if (id === 2) return detail(2, { line: line(2, { translation: 'Two' }) })
+    return detail(3, { line: line(3, { status: 'orphaned', translation: 'Orphan' }) })
+  })
+  vi.spyOn(api, 'retranslateLine').mockImplementation(async () => {
+    line1Translation = 'Fresh1'
+    return line(1, { translation: 'Fresh1' })
+  })
+  vi.spyOn(api, 'approveLine').mockResolvedValue(line(2, { status: 'approved' }))
+  vi.spyOn(api, 'editLine').mockResolvedValue(line(3, { translation: '' }))
+
+  page()
+  // Re-translate line 1:
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
+  await userEvent.type(box, ' edited')
+  expect(box).toHaveValue('Hi edited')
+  await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Fresh1'))
+
+  // Switch to line 2, type edit, then Approve and next
+  const rows = within(queue()).getAllByRole('listitem')
+  await userEvent.click(within(rows[1]).getByRole('button'))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Two'))
+  const box2 = screen.getByRole('textbox', { name: 'Translation' })
+  await userEvent.type(box2, ' edited2')
+  expect(box2).toHaveValue('Two edited2')
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
+
+  // Switch to line 3 (orphan)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Discard translation' })).toBeInTheDocument())
+  await userEvent.click(screen.getByRole('button', { name: 'Discard translation' }))
+
+  // Selecting line 1 again shows server's Fresh1, not the old draft
+  const remainingRows = within(queue()).getAllByRole('listitem')
+  await userEvent.click(within(remainingRows[0]).getByRole('button'))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Translation' })).toHaveValue('Fresh1'))
+})
+
+test('a failed save inside Approve and next says why', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  const edit = vi.spyOn(api, 'editLine').mockRejectedValue(
+    new api.ApiError(409, { detail: 're-import needed: the source no longer parses with the parser settings' }),
+  )
+  const approve = vi.spyOn(api, 'approveLine')
+  page()
+  const box = await screen.findByRole('textbox', { name: 'Translation' })
+  await userEvent.type(box, ' changed')
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
+  expect(edit).toHaveBeenCalled()
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Could not approve the line.')
+  expect(alert).toHaveTextContent('re-import needed: the source no longer parses with the parser settings')
+  expect(approve).not.toHaveBeenCalled()
+})
+
+test('re-translate reloads the detail and the queue', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+  vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
+  const retranslate = vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1))
+  page()
+  await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
+  expect(retranslate).toHaveBeenCalledWith('s', 1)
+  await waitFor(() => expect(api.getLineDetail).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(api.getLines).toHaveBeenCalledTimes(2))
 })
 
 test('shows the history with stage, author and time', async () => {
@@ -216,10 +379,10 @@ test('actions that finish out of order leave neither line in the queue', async (
     (_s, id) => new Promise((resolve) => finish.set(id, () => resolve(line(id)))),
   )
   page()
-  await userEvent.click(await screen.findByRole('button', { name: 'Approve as is' })) // line 1, still in flight
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' })) // line 1, still in flight
   await userEvent.keyboard('j')
   await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
-  await userEvent.click(await screen.findByRole('button', { name: 'Approve as is' })) // line 2
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' })) // line 2
   await act(async () => finish.get(2)?.())
   await act(async () => finish.get(1)?.()) // the older request answers last
   const rows = within(queue()).getAllByRole('listitem')
@@ -236,7 +399,7 @@ test('loads more when the window empties but lines remain', async () => {
   vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
   vi.spyOn(api, 'approveLine').mockResolvedValue(line(1))
   page()
-  await userEvent.click(await screen.findByRole('button', { name: 'Approve as is' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve and next' }))
   await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
   expect(getLines).toHaveBeenCalledTimes(2)
 })
@@ -348,7 +511,7 @@ test('Approve moves to the next line of the filtered list', async () => {
   const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
   await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 2' }))
   await screen.findByRole('region', { name: 'Line detail' })
-  await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
   await waitFor(() => expect(detailSpy).toHaveBeenLastCalledWith('s', 3))
   expect(screen.getByText('1 waiting')).toBeInTheDocument()
 })
@@ -363,7 +526,7 @@ test('the counts are read again after a line leaves', async () => {
   page()
   await screen.findByRole('region', { name: 'Line detail' })
   expect(await screen.findByRole('button', { name: 'Flag 9' })).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
   expect(await screen.findByRole('button', { name: 'Flag 8' })).toBeInTheDocument()
   expect(countsSpy).toHaveBeenCalledTimes(2)
 })
@@ -402,7 +565,7 @@ test('a group that empties falls back to All, and stays there', async () => {
   await screen.findByRole('region', { name: 'Line detail' })
 
   // Approve last line in Flag group
-  await userEvent.click(screen.getByRole('button', { name: 'Approve as is' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and next' }))
 
   // Second counts has no Flag chip; falls back to All
   await waitFor(() => {
@@ -576,7 +739,7 @@ describe('the detail card', () => {
     expect(within(body).getByRole('heading', { name: 'History' })).toBeInTheDocument()
     expect(await within(body).findByText('No history yet')).toBeInTheDocument()
 
-    expect(within(body).queryByRole('button', { name: 'Approve as is' })).not.toBeInTheDocument()
+    expect(within(body).queryByRole('button', { name: 'Approve and next' })).not.toBeInTheDocument()
     expect(within(body).queryByRole('button', { name: 'Re-translate' })).not.toBeInTheDocument()
 
     const voiceLi = within(body).getByText(/Missing voice tag: Tag error/).closest('li')

@@ -55,9 +55,8 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   expect(await page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
   await page.getByRole('link', { name: /needs you/i }).click()
   await expect(page.getByRole('region', { name: 'Line detail' }).getByText(/Missing voice tag: /)).toBeVisible()
-  await page.getByRole('button', { name: 'Edit' }).click()
-  await page.getByRole('textbox').fill('[[T0]]EN fixed')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('textbox', { name: 'Translation' }).fill('[[T0]]EN fixed')
+  await page.getByRole('button', { name: 'Approve and next' }).click()
   await expect(page.getByText(/Nothing needs you/)).toBeVisible()
   await page.getByRole('link', { name: 'All lines' }).click()
   await page.getByRole('textbox', { name: /^English, line/ }).first().click()
@@ -66,7 +65,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   expect((await pane.boundingBox())?.width).toBeCloseTo(360, 0)
   await page.getByRole('link', { name: 'Patch' }).click()
   await expect(page.getByText(/5 accepted by the pipeline/)).toBeVisible()
-  await expect(page.getByText('1 edited by you')).toBeVisible() // the line fixed in Needs you
+  await expect(page.getByText('1 approved by you')).toBeVisible() // the line fixed in Needs you
   // Building needs Xp3Pack.exe from tools/, which only runs on Windows.
   if (process.platform === 'win32') {
     await page.getByRole('button', { name: 'Build' }).click()

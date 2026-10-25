@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
 import type { LineDetail, LineOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -27,17 +27,18 @@ interface NeedsDetailProps {
   onDone: (lineId: number) => void
   /** The line was re-translated; it may have left the queue or changed its reasons. */
   onRetranslated?: () => void
+  draft: string | null
+  onDraft: (text: string | null) => void
 }
 
 /** One queue line in full: context, the message window, why it is here, and what to do about it. */
-export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetailProps) {
+export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDraft }: NeedsDetailProps) {
   const [data, setData] = useState<LineDetail | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [reads, setReads] = useState(0)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const textareaId = useId()
 
   useEffect(() => {
     let current = true
@@ -67,28 +68,37 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
     }
   }
 
-  const approve = () =>
+  const shownText = draft ?? data?.line.translation ?? ''
+  const edited = draft !== null && draft !== (data?.line.translation ?? '')
+
+  const approveAndNext = () =>
     act('approve', 'Could not approve the line.', async () => {
-      await approveLine(slug, lineId)
-      onDone(lineId)
-    })
-  const save = (text: string) =>
-    act('save', 'Could not save the translation.', async () => {
-      const saved = await editLine(slug, lineId, text)
-      if (saved.qc_status === 'error') {
-        // Leaving the queue now would ship the Japanese without a word, so the line stays with its issues.
-        setReads((n) => n + 1)
-        setError(`Saved, but QC still finds errors, so it ships as the original Japanese until fixed: ${issues(saved)}`)
-        return
+      if (edited) {
+        const saved = await editLine(slug, lineId, shownText)
+        if (saved.qc_status === 'error') {
+          setReads((n) => n + 1)
+          setError(`Saved, but QC still finds errors, so it ships as the original Japanese until fixed: ${issues(saved)}`)
+          return
+        }
       }
+      await approveLine(slug, lineId)
+      onDraft(null)
       onDone(lineId)
     })
+
   const retranslate = () =>
     act('retranslate', 'Could not re-translate the line.', async () => {
       await retranslateLine(slug, lineId)
-      setEditing(false)
       setReads((n) => n + 1)
+      onDraft(null)
       onRetranslated?.()
+    })
+
+  const discard = () =>
+    act('discard', 'Could not discard the translation.', async () => {
+      await editLine(slug, lineId, '')
+      onDraft(null)
+      onDone(lineId)
     })
 
   if (loadFailed && !data) return <p className="p-6 text-body text-crimson">Could not load the line.</p>
@@ -127,37 +137,28 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
 
         <ContextGrid before={before} line={line} after={after} />
 
-        {!orphaned && <MessageWindow speaker={line.speaker_raw} preview={line.preview} size="wide" />}
+        {!orphaned && (
+          <div className="grid grid-cols-1 items-start gap-4 @min-[560px]:grid-cols-2">
+            <MessageWindow speaker={line.speaker_raw} preview={line.preview} size="wide" />
+            <div>
+              <label htmlFor={textareaId} className="mb-1 block text-meta text-muted">
+                Translation
+              </label>
+              <textarea
+                id={textareaId}
+                rows={4}
+                className="w-full rounded-control border border-rule bg-input p-2 text-body"
+                value={shownText}
+                onChange={(e) => onDraft(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
 
         <div>
           <Heading>History</Heading>
           <LineHistory slug={slug} lineId={lineId} refresh={reads} />
         </div>
-
-        {editing && (
-          <div className="flex flex-col gap-2">
-            <textarea
-              aria-label="Translation"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              rows={4}
-              className="w-full rounded-control border border-rule bg-surface p-2 text-body"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={primary}
-                disabled={busy !== null || !draft.trim()}
-                onClick={() => save(draft)}
-              >
-                Save
-              </button>
-              <button type="button" className={secondary} disabled={busy !== null} onClick={() => setEditing(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
       </ScrollRegion>
 
       <div className="flex flex-col gap-2 border-t border-rule bg-surface px-5 py-3">
@@ -166,43 +167,33 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated }: NeedsDetai
             {error}
           </p>
         )}
-        {!editing && (
-          <div className="flex items-center gap-2">
-            {orphaned ? (
-              <button type="button" className={primary} disabled={busy !== null} onClick={() => save('')}>
-                Discard translation
+        <div className="flex items-center gap-2">
+          {orphaned ? (
+            <button type="button" className={primary} disabled={busy !== null} onClick={discard}>
+              Discard translation
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={primary}
+                disabled={busy !== null || !shownText.trim() || (line.qc_status === 'error' && !edited)}
+                onClick={approveAndNext}
+              >
+                Approve and next
               </button>
-            ) : (
-              <>
-                {line.translation !== null && line.qc_status !== 'error' && (
-                  <button type="button" className={primary} disabled={busy !== null} onClick={approve}>
-                    Approve as is
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={secondary}
-                  disabled={busy !== null}
-                  onClick={() => {
-                    setDraft(line.translation ?? '')
-                    setEditing(true)
-                  }}
-                >
-                  Edit
-                </button>
-                <button type="button" className={secondary} disabled={busy !== null} onClick={retranslate}>
-                  Re-translate
-                </button>
-                {line.qc_status === 'error' && (
-                  <span className="text-meta text-muted">
-                    Fix the QC errors to approve: until then it ships as Japanese
-                  </span>
-                )}
-              </>
-            )}
-            {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
-          </div>
-        )}
+              <button type="button" className={secondary} disabled={busy !== null} onClick={retranslate}>
+                Re-translate
+              </button>
+              {line.qc_status === 'error' && !edited && (
+                <span className="text-meta text-muted">
+                  Fix the QC errors to approve: until then it ships as Japanese
+                </span>
+              )}
+            </>
+          )}
+          {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
+        </div>
       </div>
     </Card>
   )

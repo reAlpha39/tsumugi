@@ -52,6 +52,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const [counts, setCounts] = useState<NeedsCounts | null>(null)
   const [countsFailed, setCountsFailed] = useState(false)
   const [countReads, setCountReads] = useState(0)
+  const [drafts, setDrafts] = useState<Record<number, string>>({})
 
   const empty = picked === 'all' && queue?.total === 0
   const needsMore = queue !== null && queue.items.length === 0 && queue.total > 0 // the queue held more than one window
@@ -137,6 +138,18 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     setCountReads((n) => n + 1)
   }
 
+  const handleDraft = (lineId: number, text: string | null) => {
+    setDrafts((prev) => {
+      if (text === null) {
+        if (!(lineId in prev)) return prev
+        const next = { ...prev }
+        delete next[lineId]
+        return next
+      }
+      return { ...prev, [lineId]: text }
+    })
+  }
+
   if (failed && !queue) return <p className="p-6 text-body text-crimson">Could not load the queue.</p>
   if (!queue) return null
   if (empty) {
@@ -191,6 +204,8 @@ export function NeedsYouPage({ slug }: { slug: string }) {
             key={queue.selected}
             slug={slug}
             lineId={queue.selected}
+            draft={drafts[queue.selected] ?? null}
+            onDraft={(text) => handleDraft(queue.selected!, text)}
             onDone={leaveQueue}
             onRetranslated={retranslated}
           />
