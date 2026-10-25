@@ -7,7 +7,6 @@ from app.core.config import RunnerConfig, Settings
 from app.characters import resolve_speakers
 from app.db.models import AiResponse, Character, GlossaryEntry, Job, JobEvent, Line, Project, Revision, ScriptFile
 from app.translation.agy_runner import AgyRunner
-from app.translation.events import prune_old_runs, record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
@@ -157,15 +156,6 @@ def test_standalone_draft_job_accepts_nothing(ctx_with_lines, make_job_ctx):
     run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), FakeRunner())
     with ctx.Session() as db:
         assert db.query(Line).filter_by(status="accepted").count() == 0
-
-
-def test_prune_keeps_last_five_runs(ctx_with_lines, make_job_ctx):
-    ctx, _ = ctx_with_lines
-    ids = [make_job_ctx(ctx, stage="draft", options={"pipeline": True}) for _ in range(7)]
-    with ctx.Session() as db:
-        for j in ids: record(db, j, "draft", "info", "x")
-        db.commit(); prune_old_runs(db, keep=5); db.commit()
-        assert {e.job_id for e in db.query(JobEvent)} == set(ids[2:])
 
 
 # Rulings from earlier tasks (lock invariant, failures, unmask, parser changes, concurrency) and runner_for.

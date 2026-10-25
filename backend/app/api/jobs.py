@@ -23,6 +23,7 @@ from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
 from app.queries import latest_pipeline_job
+from app.translation.events import event_figures
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -64,24 +65,10 @@ def _stats(db: Session, job_id: int) -> dict:
     processed = db.query(func.count(AiResponse.id)).filter(AiResponse.job_id == job_id).scalar()
     responded = select(AiResponse.line_id).where(AiResponse.job_id == job_id)
     accepted = db.query(func.count(Line.id)).filter(Line.status == "accepted", Line.id.in_(responded)).scalar()
-    reply = JobEvent.kind == "reply"
-    retries, tokens_in, tokens_out, latency = (
-        db.query(
-            func.count().filter(JobEvent.kind == "retry"),
-            func.sum(JobEvent.data["tokens_in"].as_integer()).filter(reply),  # SUM and AVG skip nulls
-            func.sum(JobEvent.data["tokens_out"].as_integer()).filter(reply),
-            func.avg(JobEvent.data["latency_ms"].as_integer()).filter(reply),
-        )
-        .filter(JobEvent.job_id == job_id)
-        .one()
-    )
     return {
         "lines_processed": processed,
         "accepted": accepted,
-        "retries": retries,
-        "tokens_in": tokens_in,
-        "tokens_out": tokens_out,
-        "avg_latency_ms": None if latency is None else round(latency),
+        **event_figures(db, job_id),
     }
 
 

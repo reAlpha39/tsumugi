@@ -10,8 +10,11 @@ from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is
 from app.importer import ORPHANED
 
 
+PIPELINE_RUN = Job.options["pipeline"].as_boolean()
+
+
 def latest_pipeline_job(db: Session) -> Job | None:
-    query = select(Job).where(Job.options["pipeline"].as_boolean()).order_by(Job.id.desc()).limit(1)
+    query = select(Job).where(PIPELINE_RUN).order_by(Job.id.desc()).limit(1)
     return db.scalars(query).first()
 
 
