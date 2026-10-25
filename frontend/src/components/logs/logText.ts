@@ -1,0 +1,99 @@
+import type { EventOut, JobOut } from '../../types'
+import { formatTime } from '../run/figures'
+import { stageOf } from '../run/stages'
+import { type FailureEntry, lineIdsText } from './failures'
+import {
+  type LogsView,
+  formatStarted,
+  linesOf,
+  replyText,
+  runPill,
+  startedOf,
+  tokensText,
+} from './format'
+
+export function logText(input: {
+  job: JobOut
+  view: LogsView
+  events: EventOut[]
+  failures: FailureEntry[]
+}): string {
+  const { job, view, events, failures } = input
+
+  const pill = runPill({
+    status: job.status,
+    finished_at: job.finished_at,
+    failed_chunks: job.log.length,
+  })
+
+  const line1 = `Run #${job.id}, ${stageOf(job.stage).label}, ${job.runner.name ?? 'n/a'}, started ${formatStarted(startedOf(job))}, ${pill.label}`
+  const line2 = `Lines ${linesOf(job)}, failed chunks ${job.log.length}, average reply ${replyText(job.stats.avg_latency_ms)}, tokens ${tokensText(job.stats)}`
+
+  const bodyLines: string[] = []
+
+  if (view === 'failures') {
+    if (failures.length === 0) {
+      bodyLines.push('No failures in this run.')
+    } else {
+      const entryBlocks: string[] = []
+      for (const entry of failures) {
+        const lines: string[] = []
+
+        let label = 'Failed'
+        if (entry.kind === 'run') {
+          label = 'Run failed'
+        } else if (entry.kind === 'recovered') {
+          label = 'Recovered'
+        }
+
+        const chunk = entry.chunk !== null ? `, chunk ${entry.chunk}` : ''
+        const file = entry.file !== null ? `, ${entry.file}` : ''
+        const linesPart = entry.lineIds.length > 0 ? `, lines ${lineIdsText(entry.lineIds)}` : ''
+        const time = entry.at !== null ? ` at ${formatTime(entry.at)}` : ''
+
+        lines.push(`${label}${chunk}${file}${linesPart}${time}`)
+
+        if (entry.error) {
+          lines.push(`  ${entry.error}`)
+        }
+        if (typeof entry.detail === 'string' && entry.detail.length > 0) {
+          for (const dLine of entry.detail.split(/\r?\n/)) {
+            lines.push(`  ${dLine}`)
+          }
+        }
+        for (const step of entry.steps) {
+          lines.push(`  ${formatTime(step.created_at)} ${step.message}`)
+        }
+
+        entryBlocks.push(lines.join('\n'))
+      }
+      bodyLines.push(entryBlocks.join('\n\n'))
+    }
+  } else {
+    const filteredEvents = view === 'decisions' ? events.filter(e => e.decision) : events
+    if (filteredEvents.length === 0) {
+      bodyLines.push(
+        job.finished_at !== null ? 'Details of this run are no longer kept.' : 'No events yet.'
+      )
+    } else {
+      for (const ev of filteredEvents) {
+        bodyLines.push(`${formatTime(ev.created_at)} ${stageOf(ev.stage).label} ${ev.message}`)
+        if (ev.decision && typeof ev.data?.note === 'string' && ev.data.note.length > 0) {
+          bodyLines.push(`  ${ev.data.note}`)
+        }
+        if (
+          view === 'verbose' &&
+          ev.kind === 'failed' &&
+          typeof ev.data?.detail === 'string' &&
+          ev.data.detail.length > 0
+        ) {
+          for (const dLine of ev.data.detail.split(/\r?\n/)) {
+            bodyLines.push(`  ${dLine}`)
+          }
+        }
+      }
+    }
+  }
+
+  return [line1, line2, '', ...bodyLines].join('\n')
+}
