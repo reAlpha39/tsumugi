@@ -8,6 +8,7 @@ import type {
   GamePatch,
   GlossaryBody,
   GlossaryOut,
+  HistoryEntry,
   HostSettings,
   ImportSummary,
   JobOut,
@@ -97,6 +98,8 @@ export const editLine = (slug: string, id: number, translation: string) =>
 export const approveLine = (slug: string, id: number) => request<LineOut>('POST', `${base(slug)}/lines/${id}/approve`)
 export const retranslateLine = (slug: string, id: number) =>
   request<LineOut>('POST', `${base(slug)}/lines/${id}/retranslate`)
+export const getLineHistory = (slug: string, id: number) =>
+  request<{ entries: HistoryEntry[] }>('GET', `${base(slug)}/lines/${id}/history`)
 
 // Runs
 export const runPipeline = (slug: string, scope: RunScope = {}) =>

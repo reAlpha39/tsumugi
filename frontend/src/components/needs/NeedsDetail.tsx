@@ -3,23 +3,9 @@ import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from 
 import type { AiResponseOut, LineContext, LineDetail, LineOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
+import { relativeTime } from '../common/relativeTime'
 import { MessageWindow } from '../lines/MessageWindow'
 import { stageOf } from '../run/stages'
-
-const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'always' })
-const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ['day', 86_400],
-  ['hour', 3_600],
-  ['minute', 60],
-]
-
-function relativeTime(iso: string): string {
-  const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000)
-  for (const [unit, size] of UNITS) {
-    if (Math.abs(seconds) >= size) return RELATIVE.format(Math.round(seconds / size), unit)
-  }
-  return 'just now'
-}
 
 function ContextLine({ line, current = false }: { line: LineContext; current?: boolean }) {
   return (
