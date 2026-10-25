@@ -533,8 +533,8 @@ describe('unsaved edits', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
     await waitFor(() => {
       const statuses = screen.getAllByRole('status')
-      expect(statuses.length).toBeGreaterThanOrEqual(1)
-      expect(statuses.some((s) => s.textContent === 'Saved')).toBe(true)
+      expect(statuses).toHaveLength(2)
+      expect(statuses.every((s) => s.textContent === 'Saved')).toBe(true)
     })
 
     await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))

@@ -47,8 +47,6 @@ export function StyleGuidePage(): JSX.Element {
   const { slug = '' } = useParams<{ slug: string }>()
   const { data, failed } = useSettingsData(slug)
   const { setDirty: reportToSettings } = useSettings()
-  const [dirty, setDirty] = useState(false)
-  useReportDirty(dirty, reportToSettings)
 
   return (
     <SectionPage
@@ -56,7 +54,7 @@ export function StyleGuidePage(): JSX.Element {
       help="Sent with every chunk. Set the tone and say which cultural terms to keep, such as honorifics."
       failed={failed}
     >
-      {data && <StyleGuideSection project={data.project} onDirtyChange={setDirty} />}
+      {data && <StyleGuideSection project={data.project} onDirtyChange={reportToSettings} />}
     </SectionPage>
   )
 }

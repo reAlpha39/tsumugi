@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 export function useReportDirty(dirty: boolean, onDirtyChange?: (dirty: boolean) => void): void {
   const cbRef = useRef(onDirtyChange)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     cbRef.current = onDirtyChange
   })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     cbRef.current?.(dirty)
   }, [dirty])
 
