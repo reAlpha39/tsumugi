@@ -112,7 +112,7 @@ The owner's references were three screens from a Stitch project (a run control r
 - The queue and the detail scroll separately, and each keeps its scroll position when the other changes.
 - **The editor and Approve:** the Translation editor is always visible, replacing today's Edit, Save, Cancel and Approve as is buttons. Approve and next saves an edited text and approves it in one step (a line the owner edited here ends `approved`); an edit that still has QC errors is saved but not approved and stays in the queue with the alert. An orphaned line has no editor and only a Discard translation button. Ctrl+Enter and Alt+R work in Needs you (new there).
 - **Unsaved text:** what is typed in the editor is kept per line by the page until that line is approved, discarded or re-translated, or the page is left; picking another row or changing the chip does not drop it.
-- **Backend:** the queue request accepts a reason group and the page can read the counts for the whole queue. The reason groups come from the labels `_reasons` already produces in `backend/app/api/lines.py`.
+- **Backend:** `GET /api/projects/{slug}/needs-you/counts` (`total`, `groups` of `key`, `label`, `count`), `reason` on `GET /lines` (keys `flag`, `invalid-reply`, `runner-error`, `tag-problem`, `empty-translation`, `orphaned`, `reimport-needed`, grouped from the labels in `backend/app/needs_reasons.py`). Ctrl+Enter and Alt+R were added to Needs you in U1d1 (section 1.2 says they work "as they do today"; in Needs you they did not exist).
 
 ### 2.6 History, git style
 
