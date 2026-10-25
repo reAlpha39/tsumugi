@@ -66,7 +66,7 @@ Each part lists what it adds, what it needs first, and the observable result tha
 The owner put this ahead of M2c on 2026-10-25. Spec: `specs/2026-10-25-ui-redesign-design.md`, visual reference: `specs/2026-10-25-ui-redesign-mock.html`. Seven plans in `plans/` (`2026-10-25-ui-redesign-u1*.md`), run in order:
 
 - **U1a Tokens, theme and shell (done 2026-10-25):** rounded controls and cards, the dark set, the Light and Dark switch, the new nav rail with the run card, `Card`, `Pill` and `ScrollRegion`. Plan: `plans/2026-10-25-ui-redesign-u1a-tokens-theme-shell.md`.
-- **U1b Run and All lines:** the "Live log" heading, separate scrolls, Files with "x of y", pills with Approve, the 360px inspector, the longest-row caption.
+- **U1b Run and All lines (done 2026-10-25):** the "Live log" heading, separate scrolls, Files with "x of y", pills with Approve, the 360px inspector, the longest-row caption. Built: Live log, separate scrolls (log and Files each scroll, This run fixed), Files "x of y" and "n of N done", the State pill, the 360px inspector, the longest-row caption, `MessageWindow size`, the sideways-scroll threshold of about 1372px, and the e2e checks. Plan: `plans/2026-10-25-ui-redesign-u1b-run-and-all-lines.md`.
 - **U1c Settings:** grouped sub-navigation with one section per page, Characters as list and editor, runner cards, the unsaved-edits prompt.
 - **U1d1 Needs you:** reason filter chips with counts (backend), the queue card, the detail card with the pinned Approve bar and separate scrolls, Ctrl+Enter and Alt+R.
 - **U1d2 History:** git-style History (history entries get an `id`), in the inspector and in Needs you.
