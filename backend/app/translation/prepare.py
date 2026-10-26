@@ -18,6 +18,7 @@ from app.projects import ProjectContext, parser_config
 from app.proposals import CATEGORIES
 from app.translation.candidates import (
     Candidate,
+    SAMPLES_BLOCKED,
     Sample,
     find_candidates,
     form_evidence,
@@ -33,6 +34,21 @@ from app.translation.pipeline import (
     _locked_job,
     _retry_hook,
     runner_for,
+)
+from app.translation.prepare_characters import (
+    CHARACTER_BATCH,
+    SPEAKER_SAMPLES,
+    SpeakerCandidate,
+    character_request,
+    find_speaker_candidates,
+    parse_character_reply,
+)
+from app.translation.prepare_style import (
+    StyleAsk,
+    parse_style_reply,
+    style_ask,
+    style_guide_request,
+    style_samples,
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
@@ -207,6 +223,19 @@ class _Env:
 
 
 @dataclass(frozen=True)
+class _Batch:
+    kind: str
+    items: tuple[Candidate | SpeakerCandidate | StyleAsk, ...]
+
+
+def _halves(batch: _Batch) -> list[_Batch]:
+    if len(batch.items) <= 1:
+        return [batch]
+    mid = len(batch.items) // 2
+    return [_Batch(batch.kind, batch.items[:mid]), _Batch(batch.kind, batch.items[mid:])]
+
+
+@dataclass(frozen=True)
 class _Harvest:
     """What requests brought back: proposals to store, and whether any request answered at all."""
 
@@ -229,18 +258,41 @@ def _is_stopped(env: _Env) -> bool:
         return db.get(Job, env.job_id).status == "cancelled"
 
 
-def _execute_subbatch(
+def _request_for(
     env: _Env,
-    cand_subbatch: Sequence[Candidate],
+    batch: _Batch,
     *,
     blocked: bool,
-) -> tuple[RunnerResult | None, Exception | None, dict[str, list[Sample]]]:
-    samples_map: dict[str, list[Sample]] = {}
-    for c in cand_subbatch:
-        limit = sample_limit(c, env.by_id, blocked=blocked)
-        samples_map[c.term] = pick_samples(c, env.by_id, env.config, limit)
+) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
+    if batch.kind == "glossary":
+        samples_map: dict[str, list[Sample]] = {}
+        for c in batch.items:
+            limit = sample_limit(c, env.by_id, blocked=blocked)
+            samples_map[c.term] = pick_samples(c, env.by_id, env.config, limit)
+        req = glossary_request(env.project, env.characters, env.entries, batch.items, samples_map)
+        return req, samples_map
+    if batch.kind == "character":
+        samples_map = {}
+        limit = SAMPLES_BLOCKED if blocked else SPEAKER_SAMPLES
+        for c in batch.items:
+            samples_map[c.term] = pick_samples(c, env.by_id, env.config, limit)
+        req = character_request(env.project, batch.items, samples_map)
+        return req, samples_map
+    if batch.kind == "style_guide":
+        ask = batch.items[0]
+        samples_map = style_samples(ask, env.by_id, env.config, blocked=blocked)
+        req = style_guide_request(env.project, samples_map)
+        return req, samples_map
+    raise ValueError(f"unknown batch kind: {batch.kind}")
 
-    req = glossary_request(env.project, env.characters, env.entries, cand_subbatch, samples_map)
+
+def _execute_subbatch(
+    env: _Env,
+    batch: _Batch,
+    *,
+    blocked: bool,
+) -> tuple[RunnerResult | None, Exception | None, Mapping[str, Sequence[Sample]]]:
+    req, samples_map = _request_for(env, batch, blocked=blocked)
     with env.ctx.Session() as db:
         hook = _retry_hook(db, env.job_id, PREPARE_STAGE, env.runner)
         try:
@@ -265,21 +317,91 @@ def _proposal_for(
     return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=parsed.note, job_id=job_id)
 
 
-def _parse_and_collect(
+def _collect(
     env: _Env,
-    cand_subbatch: Sequence[Candidate],
+    batch: _Batch,
     res: RunnerResult,
-    samples_map: Mapping[str, Sequence[Sample]],
+    samples: Mapping[str, Sequence[Sample]],
 ) -> _Harvest:
-    proposals: list[Proposal] = []
-    for number, cand in enumerate(cand_subbatch, start=1):
-        parsed = parse_glossary_reply(res.replies.get(number))
+    if batch.kind == "glossary":
+        proposals: list[Proposal] = []
+        for number, cand in enumerate(batch.items, start=1):
+            parsed = parse_glossary_reply(res.replies.get(number))
+            if parsed is None:
+                continue
+            sample_line_ids = [s.line_id for s in samples.get(cand.term, ())]
+            proposals.append(_proposal_for(env.job_id, cand, parsed, sample_line_ids, env.by_id))
+        declined = sum(p.status == "declined" for p in proposals)
+        return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
+
+    if batch.kind == "character":
+        proposals = []
+        for number, cand in enumerate(batch.items, start=1):
+            parsed = parse_character_reply(res.replies.get(number), key=cand.term, is_new=cand.is_new)
+            if parsed is None:
+                continue
+            sample_line_ids = [s.line_id for s in samples.get(cand.term, ())]
+            if parsed.style is None:
+                prop = Proposal(
+                    kind="character",
+                    key=cand.term,
+                    payload={},
+                    status="declined",
+                    note=parsed.note,
+                    job_id=env.job_id,
+                )
+            else:
+                payload = {
+                    "name": parsed.name,
+                    "is_new": cand.is_new,
+                    "style": parsed.style,
+                    "held": {
+                        "name_en": cand.name_en if not cand.is_new else "",
+                        "gender": cand.gender if not cand.is_new else "",
+                        "notes": cand.notes if not cand.is_new else "",
+                    },
+                    "line_count": cand.count,
+                    "sample_line_ids": sample_line_ids,
+                }
+                prop = Proposal(
+                    kind="character",
+                    key=cand.term,
+                    payload=payload,
+                    status="pending",
+                    note=parsed.note,
+                    job_id=env.job_id,
+                )
+            proposals.append(prop)
+        declined = sum(p.status == "declined" for p in proposals)
+        return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
+
+    if batch.kind == "style_guide":
+        ask = batch.items[0]
+        parsed = parse_style_reply(
+            res.replies.get(1),
+            current=env.project.style_guide or "",
+            rejected_text=ask.rejected_text,
+        )
         if parsed is None:
-            continue
-        sample_line_ids = [s.line_id for s in samples_map.get(cand.term, ())]
-        proposals.append(_proposal_for(env.job_id, cand, parsed, sample_line_ids, env.by_id))
-    declined = sum(p.status == "declined" for p in proposals)
-    return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
+            return _Harvest((), 0, 0, usable=False)
+        if parsed.text is None:
+            return _Harvest((), 0, 0, usable=True)
+        payload = {
+            "text": parsed.text,
+            "based_on": env.project.style_guide or "",
+            "sample_line_ids": [],
+        }
+        prop = Proposal(
+            kind="style_guide",
+            key="style_guide",
+            payload=payload,
+            status="pending",
+            note=parsed.note,
+            job_id=env.job_id,
+        )
+        return _Harvest((prop,), 1, 0, usable=True)
+
+    raise ValueError(f"unknown batch kind: {batch.kind}")
 
 
 def _log_failed_request(env: _Env, error: Exception | None) -> None:
@@ -308,7 +430,7 @@ def _record_reply_event(env: _Env, res: RunnerResult) -> None:
 
 
 def _ask(
-    env: _Env, cands: Sequence[Candidate], *, blocked: bool = False
+    env: _Env, batch: _Batch, *, blocked: bool = False
 ) -> tuple[_Harvest | None, Exception | None]:
     """One runner request. (harvest, None) when it answered, (None, error) when it failed or came back empty.
 
@@ -317,16 +439,19 @@ def _ask(
     """
     if env.shared.halted.is_set() or env.shared.crashed.is_set():
         raise _Stopped
-    res, error, samples_map = _execute_subbatch(env, cands, blocked=blocked)
+    res, error, samples_map = _execute_subbatch(env, batch, blocked=blocked)
     if _is_stopped(env):
         raise _Stopped
     if res is None or not res.replies:
         return None, error
+    harvest = _collect(env, batch, res, samples_map)
+    if not harvest.usable:
+        return None, error or Exception("unusable reply")
     _record_reply_event(env, res)
-    return _parse_and_collect(env, cands, res, samples_map), None
+    return harvest, None
 
 
-def _retry(env: _Env, parts: Sequence[Sequence[Candidate]], *, blocked: bool) -> _Harvest:
+def _retry(env: _Env, parts: Sequence[_Batch], *, blocked: bool) -> _Harvest:
     """The retry of a failed batch: each request that fails last is logged."""
     total = _Harvest()
     for part in parts:
@@ -338,15 +463,14 @@ def _retry(env: _Env, parts: Sequence[Sequence[Candidate]], *, blocked: bool) ->
     return total
 
 
-def _run_batch(env: _Env, batch: Sequence[Candidate]) -> _Harvest:
+def _run_batch(env: _Env, batch: _Batch) -> _Harvest:
     """The first try; then one retry: a blocked prompt with fewer samples, anything else as two halves."""
     harvest, error = _ask(env, batch)
     if harvest is not None:
         return harvest
     if isinstance(error, RunnerError) and error.reason == "blocked":
         return _retry(env, [batch], blocked=True)
-    mid = len(batch) // 2
-    return _retry(env, [batch[:mid], batch[mid:]] if mid > 0 else [batch], blocked=False)
+    return _retry(env, _halves(batch), blocked=False)
 
 
 def _store_batch(env: _Env, harvest: _Harvest) -> None:
@@ -358,6 +482,8 @@ def _store_batch(env: _Env, harvest: _Harvest) -> None:
         shared.declined += harvest.declined
         shared.failed_in_a_row = 0 if harvest.usable else shared.failed_in_a_row + 1
         job = db.get(Job, env.job_id)
+        if any(p.kind == "style_guide" for p in harvest.proposals):
+            db.execute(delete(Proposal).where(Proposal.kind == "style_guide"))
         db.add_all(harvest.proposals)
         job.chunks_done += 1
         job.summary = {**job.summary, "proposed": shared.proposed, "declined": shared.declined}
@@ -366,7 +492,7 @@ def _store_batch(env: _Env, harvest: _Harvest) -> None:
             shared.halted.set()
 
 
-def _work_batch(env: _Env, batch: Sequence[Candidate]) -> None:
+def _work_batch(env: _Env, batch: _Batch) -> None:
     """One batch on a pool thread: asked, retried when it fails, stored. Does nothing once the run is over."""
     shared = env.shared
     with procs.owned_by((env.ctx.slug, env.job_id)):  # a ContextVar does not cross into a pool thread
@@ -381,7 +507,7 @@ def _work_batch(env: _Env, batch: Sequence[Candidate]) -> None:
             raise
 
 
-def _run_batches(env: _Env, batches: Sequence[Sequence[Candidate]]) -> bool:
+def _run_batches(env: _Env, batches: Sequence[_Batch]) -> bool:
     """Runs the batches, as many at once as the runner allows, started in order.
     True when FAILED_LIMIT batches failed one after the other; False when done or stopped."""
     workers = max(1, min(env.runner.max_concurrency, len(batches)))
@@ -403,16 +529,24 @@ def _claim(ctx: ProjectContext, job_id: int) -> bool:
         return False
 
 
+def _decided_keys(db: Session, kind: str, *, include_declined: bool) -> set[str]:
+    """The keys of that kind's pending, accepted, rejected rows, plus declined unless asked again."""
+    statuses = ["pending", "accepted", "rejected"] + ([] if include_declined else ["declined"])
+    rows = db.query(Proposal.key).filter(Proposal.kind == kind, Proposal.status.in_(statuses)).all()
+    return {key for (key,) in rows}
+
+
 def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry], *, include_declined: bool) -> set[str]:
     """Terms already in the glossary, and the keys an earlier run left pending, or the owner accepted or rejected,
     or the agent declined (unless the owner asked for declined terms again)."""
-    statuses = ["pending", "accepted", "rejected"] + ([] if include_declined else ["declined"])
-    asked = db.query(Proposal.key).filter(Proposal.kind == "glossary", Proposal.status.in_(statuses))
-    return {e.source_term for e in entries if e.source_term} | {key for (key,) in asked}
+    return {e.source_term for e in entries if e.source_term} | _decided_keys(
+        db, "glossary", include_declined=include_declined
+    )
 
 
-def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[list[Candidate]]]:
-    """Reads the project, drops the declined proposals when they are asked again, finds the candidates and sets the job's counts."""
+def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[_Batch]]:
+    """Reads the project, drops the declined proposals when they are asked again, finds candidates across
+    glossary, characters, and style guide, and sets the job's counts."""
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
@@ -423,11 +557,49 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
         job = db.get(Job, job_id)
         include_declined = job.options.get("include_declined") is True
         if include_declined:  # the unique (kind, key) would block writing a new answer for the same term
-            db.execute(delete(Proposal).where(Proposal.kind == "glossary", Proposal.status == "declined"))
+            db.execute(delete(Proposal).where(Proposal.status == "declined"))
+
+        # Glossary batches
         names = name_keys(characters)
         skip = _skipped_terms(db, entries, include_declined=include_declined)
         candidates, total_candidates = find_candidates(lines, config, names, skip)
-        batches = [candidates[i : i + BATCH] for i in range(0, len(candidates), BATCH)]
+        glossary_batches = [
+            _Batch("glossary", tuple(candidates[i : i + BATCH]))
+            for i in range(0, len(candidates), BATCH)
+        ]
+
+        # Character batches
+        char_skip = _decided_keys(db, "character", include_declined=include_declined)
+        speaker_cands = find_speaker_candidates(lines, characters, skip=char_skip)
+        char_batches = [
+            _Batch("character", tuple(speaker_cands[i : i + CHARACTER_BATCH]))
+            for i in range(0, len(speaker_cands), CHARACTER_BATCH)
+        ]
+
+        # Style guide batch
+        style_batches: list[_Batch] = []
+        has_pending_guide = (
+            db.query(Proposal.id)
+            .filter(Proposal.kind == "style_guide", Proposal.status == "pending")
+            .first()
+            is not None
+        )
+        if not has_pending_guide:
+            rejected_prop = (
+                db.query(Proposal)
+                .filter(Proposal.kind == "style_guide", Proposal.status == "rejected")
+                .first()
+            )
+            rejected_text = (
+                (rejected_prop.payload or {}).get("text")
+                if rejected_prop
+                else None
+            )
+            ask = style_ask(lines, rejected_text)
+            if ask is not None:
+                style_batches.append(_Batch("style_guide", (ask,)))
+
+        batches = [*glossary_batches, *char_batches, *style_batches]
 
         job.started_at = job.started_at or datetime.now(UTC)
         job.chunks_total = len(batches)

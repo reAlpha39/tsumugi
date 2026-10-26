@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.db.models import GlossaryEntry, Proposal
 
 CATEGORIES = ("location", "item", "concept", "other")
+KINDS = ("glossary", "character", "style_guide")
+STYLE_GUIDE_KEY = "style_guide"
 
 
 class ProposalConflict(Exception):

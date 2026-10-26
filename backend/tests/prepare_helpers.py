@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.characters import resolve_speakers
 from app.core import proc as procs
 from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES
@@ -76,10 +77,13 @@ def stop_running(ctx: ProjectContext) -> None:
         db.commit()
 
 
-def proposals(ctx: ProjectContext) -> dict[str, Proposal]:
-    """All proposals keyed by key."""
+def proposals(ctx: ProjectContext, kind: str | None = "glossary") -> dict[str, Proposal]:
+    """All proposals keyed by key, optionally filtered by kind."""
     with ctx.Session() as db:
-        props = db.query(Proposal).all()
+        q = db.query(Proposal)
+        if kind is not None:
+            q = q.filter(Proposal.kind == kind)
+        props = q.all()
         db.expunge_all()
         return {p.key: p for p in props}
 
@@ -87,6 +91,66 @@ def proposals(ctx: ProjectContext) -> dict[str, Proposal]:
 def propose_all(req: ChunkRequest) -> dict[int, Reply]:
     """Answers every candidate number with Reply(f"E{k}", f"why {k}", {"category": "concept"})."""
     return {k: Reply(f"E{k}", f"why {k}", {"category": "concept"}) for k in req.line_ids}
+
+
+def propose_characters(req: ChunkRequest) -> dict[int, Reply]:
+    """Answers every candidate number with Style and Name."""
+    return {k: Reply(f"Style {k}.", f"why {k}", {"name": f"Name{k}"}) for k in req.line_ids}
+
+
+def propose_style(req: ChunkRequest) -> dict[int, Reply]:
+    """Answers candidate 1 with a revised style guide."""
+    return {1: Reply("Revised guide.", "added a tense rule", {})}
+
+
+def by_kind(
+    *,
+    glossary: Any = propose_all,
+    character: Any = propose_characters,
+    style: Any = propose_style,
+) -> Any:
+    """A runner answer that picks by the request's system prefix."""
+
+    def answer(req: ChunkRequest) -> Any:
+        if req.system.startswith("You help set up a glossary"):
+            return glossary(req)
+        if req.system.startswith("You help set up the characters"):
+            return character(req)
+        if req.system.startswith("You review the style guide"):
+            return style(req)
+        raise ValueError(f"Unknown system prefix in by_kind: {req.system[:50]}")
+
+    return answer
+
+
+def request_kinds(runner: Any) -> list[str]:
+    """List of glossary, character or style_guide for each request, by system prefix."""
+    kinds: list[str] = []
+    for req in runner.requests:
+        if req.system.startswith("You help set up a glossary"):
+            kinds.append("glossary")
+        elif req.system.startswith("You help set up the characters"):
+            kinds.append("character")
+        elif req.system.startswith("You review the style guide"):
+            kinds.append("style_guide")
+        else:
+            kinds.append("unknown")
+    return kinds
+
+
+def set_style_guide(ctx: ProjectContext, text: str) -> None:
+    with ctx.Session() as db:
+        proj = db.get(Project, ctx.slug)
+        if proj:
+            proj.style_guide = text
+            db.commit()
+
+
+def seed_speakers(db: Session) -> None:
+    add_character(db, "愛乃亜", name_en="Menoa")
+    add_speaker_lines(db, "愛乃亜", 20)
+    add_speaker_lines(db, "少女", 3)
+    resolve_speakers(db)
 
 
 def set_status(ctx: ProjectContext, key: str, status: str) -> None:
@@ -108,6 +172,9 @@ def run_prepare_job(
     rows: Sequence[tuple[str, str, str | None]],
     runner: Any,
     options: dict | None = None,
+    *,
+    ask_style: bool = False,
+    setup: Any = None,
 ) -> Job:
     """Sets parser_config to SAMPLE_CONFIG.to_dict(), adds lines and commits only when the project has no lines yet,
     creates a queued job with `options` (default {"prepare": True}), calls run_prepare, returns the reloaded job."""
@@ -117,6 +184,22 @@ def run_prepare_job(
             proj.parser_config = SAMPLE_CONFIG.to_dict()
         if db.query(Line).count() == 0:
             add_lines(db, rows)
+            if setup is not None:
+                setup(db)
+        elif setup is not None:
+            setup(db)
+        if not ask_style:
+            has_guide = db.query(Proposal.id).filter(Proposal.kind == "style_guide").first() is not None
+            if not has_guide:
+                db.add(
+                    Proposal(
+                        kind="style_guide",
+                        key="style_guide",
+                        status="pending",
+                        payload={"text": "", "based_on": "", "sample_line_ids": []},
+                        note="ask_style=False seed",
+                    )
+                )
         job = Job(stage="prepare", options=options or {"prepare": True}, status="queued")
         db.add(job)
         db.commit()
