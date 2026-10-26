@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-26
-**Status:** M2d1 built and field-checked on D.C.5 2026-10-26 (1.5); M2d2 not built
+**Status:** M2d1 and M2d2 built and field-checked on D.C.5 2026-10-26 (1.5 and 1.6)
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`: section 5.3 "Project setup by agent", the Setup screen in section 7, the `Proposal` fields). Everything not mentioned here stays as the v1 spec says. The part's place in the plan is M2d in `docs/superpowers/plans/2026-10-23-master-plan.md`. It reuses the list-and-detail layout, filter chips and message window built in U1, M2b and M2c, and the characters, glossary and style guide built in M2a.
 
 ---
@@ -55,6 +55,10 @@ The agent's judgments vary between runs: `魔法使`, `先生` and `文化祭` w
 **Concurrent batches, verified afterwards.** A re-run of 38 candidates in 4 batches started all four at once (replies after 90, 94, 118 and 265 s) and finished in 4 min 25 s, against 9 min 27 s one after another, with no failed request and no database lock (92,329 tokens in, 65,499 out). The same run re-asked the 25 pending proposals and the agent declined 10 of them (`同志`, `放送室`, `本家`, `ショタ`, `下僕`, `腕章`, `商店街`, `職員室`, `購買`, `生徒会長`), which are then remembered as declined. So a re-run now keeps pending rows and an explicit option asks declined terms again (2.3).
 
 **Ask declined terms again, at full size.** 245 candidates, 200 asked in 20 batches, 4 at a time: the run took 5 min 55 s, where the 20 calls (24.9 s to 171.3 s, mean 58.4 s) add up to 19 min 29 s one after another, so about 3.3 times faster. No failed request and no database lock; 154,498 tokens in and 128,514 out. The 19 pending and 3 accepted proposals were untouched; 15 new proposals arrived and 185 terms were declined again. Seven of the ten proposals the earlier re-run had lost came back (`同志`, `放送室`, `ショタ`, `下僕`, `腕章`, `職員室`, `購買`); `本家`, `商店街` and `生徒会長` were declined again. The evidence line can read low when the agent proposes another letter case than the lines use (`astronomy club` 9 of 28, where 19 lines say `Astronomy Club`).
+
+### 1.6 What the D.C.5 field check showed for M2d2 (2026-10-26)
+
+One Run prepare again ran 9 batches (5 glossary of 45 undecided terms, 3 speaker batches of 5, 5 and 2, 1 style guide), 0 failures, 146,015 tokens in and 35,581 out, 43 s per call on average. It proposed 2 glossary terms and 11 speaker styles and declined `？？？`; the style guide came back with nothing to add, twice, because D.C.5's guide already says to keep the tense inside a scene and to match each character's speaking style. Only an empty guide gets a full draft (made by blanking the guide for 2 s; restored exactly). The plan's calls beyond this spec: 5 speakers per batch and at most 40 per run, a style of at most 300 characters because `names.py` cuts it there, a proposed guide of at most 8,000 characters (a longer current guide is not asked), a style guide asked on every run unless one is pending and never remembered as declined, and an Accept all that takes glossary and characters. Not seen on real data: Accept all, a successful style guide Accept, a label with no character, `Speaks like:` in the sent prompt. Sample lines are the first line of each file in turn, so some are near-empty.
 
 ## 2. What it does
 
