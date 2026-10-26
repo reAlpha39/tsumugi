@@ -15,7 +15,7 @@ from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.proposals import CATEGORIES
+from app.proposals import CATEGORIES, STYLE_GUIDE_KEY
 from app.translation.candidates import (
     Candidate,
     SAMPLES_BLOCKED,
@@ -44,6 +44,7 @@ from app.translation.prepare_characters import (
     parse_character_reply,
 )
 from app.translation.prepare_style import (
+    STYLE_GUIDE_CUT,
     StyleAsk,
     parse_style_reply,
     style_ask,
@@ -470,17 +471,29 @@ def _run_batch(env: _Env, batch: _Batch) -> _Harvest:
     return _retry(env, _halves(batch), blocked=False)
 
 
+def _without_stale_guide(db: Session, harvest: _Harvest) -> _Harvest:
+    """The harvest as it is to be stored. A style guide proposal replaces the old non-pending row; when a pending
+    row exists by now (the owner restored the rejected one during the run) that row wins and the proposal is dropped."""
+    guides = [p for p in harvest.proposals if p.kind == STYLE_GUIDE_KEY]
+    if not guides:
+        return harvest
+    if db.query(Proposal.id).filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "pending").first():
+        kept = tuple(p for p in harvest.proposals if p.kind != STYLE_GUIDE_KEY)
+        return _Harvest(kept, harvest.proposed - len(guides), harvest.declined, harvest.usable)
+    db.execute(delete(Proposal).where(Proposal.kind == STYLE_GUIDE_KEY))
+    return harvest
+
+
 def _store_batch(env: _Env, harvest: _Harvest) -> None:
     """Counts the batch, writes its proposals and the job's progress, and halts the run on the limit.
     One batch at a time: SQLite has one writer, and the counts and `chunks_done` are read and written back."""
     shared = env.shared
     with shared.lock, env.ctx.Session() as db:
+        harvest = _without_stale_guide(db, harvest)
         shared.proposed += harvest.proposed
         shared.declined += harvest.declined
         shared.failed_in_a_row = 0 if harvest.usable else shared.failed_in_a_row + 1
         job = db.get(Job, env.job_id)
-        if any(p.kind == "style_guide" for p in harvest.proposals):
-            db.execute(delete(Proposal).where(Proposal.kind == "style_guide"))
         db.add_all(harvest.proposals)
         job.chunks_done += 1
         job.summary = {**job.summary, "proposed": shared.proposed, "declined": shared.declined}
@@ -581,7 +594,13 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
             .first()
             is not None
         )
-        if not has_pending_guide:
+        if not has_pending_guide and len(project.style_guide or "") > STYLE_GUIDE_CUT:
+            # a reply is never shorter than the guide it extends, and parse_style_reply drops one over the cut
+            record(
+                db, job_id, PREPARE_STAGE, "info",
+                f"Style guide not asked: it is longer than {STYLE_GUIDE_CUT:,} characters.",
+            )
+        elif not has_pending_guide:
             rejected_prop = (
                 db.query(Proposal)
                 .filter(Proposal.kind == "style_guide", Proposal.status == "rejected")

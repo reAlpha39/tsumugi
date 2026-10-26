@@ -1,4 +1,6 @@
 from app.characters import resolve_speakers
+from app.db.models import JobEvent
+from app.translation.prepare_style import STYLE_GUIDE_CUT
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import (
@@ -169,3 +171,41 @@ def test_stop_during_a_character_batch_cancels_the_job_and_keeps_earlier_batches
         and term(0) in proposals(project_ctx)
         and proposals(project_ctx, "character") == {}
     )
+
+
+def info_messages(ctx, job_id):
+    with ctx.Session() as db:
+        return [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info").order_by(JobEvent.id)]
+
+
+def test_a_guide_over_the_cut_is_not_asked_and_one_info_event_says_so(project_ctx):
+    set_style_guide(project_ctx, "あ" * (STYLE_GUIDE_CUT + 1))
+    runner = PrepareRunner(by_kind())
+    job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
+    note = "Style guide not asked: it is longer than 8,000 characters."
+    assert (request_kinds(runner), job.status, job.chunks_total) == (["glossary"], "done", 1)
+    assert info_messages(project_ctx, job.id).count(note) == 1
+
+
+def test_a_guide_of_exactly_the_cut_is_still_asked(project_ctx):
+    set_style_guide(project_ctx, "あ" * STYLE_GUIDE_CUT)
+    runner = PrepareRunner(by_kind())
+    job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
+    assert request_kinds(runner) == ["glossary", "style_guide"] and job.status == "done"
+    assert not any("not asked" in m for m in info_messages(project_ctx, job.id))
+
+
+def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted(project_ctx):
+    run_prepare_job(
+        project_ctx, rows_for(1), PrepareRunner(by_kind(style=lambda req: {1: Reply("Guide A", "n", {})})), ask_style=True
+    )
+    set_status(project_ctx, "style_guide", "rejected")
+
+    def restored_meanwhile(req):
+        set_status(project_ctx, "style_guide", "pending")
+        return {1: Reply("Guide B", "newer", {})}
+
+    job = run_prepare_job(project_ctx, rows_for(1), PrepareRunner(by_kind(style=restored_meanwhile)), ask_style=True)
+    row = proposals(project_ctx, "style_guide")["style_guide"]
+    assert (job.status, job.chunks_done, job.summary["proposed"]) == ("done", 1, 0)
+    assert (row.status, row.payload["text"]) == ("pending", "Guide A")
