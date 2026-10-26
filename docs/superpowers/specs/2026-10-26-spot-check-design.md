@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-26
-**Status:** Draft, awaiting the owner's approval
+**Status:** Built (field check pending)
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`: the Spot-check screen in section 7, the sample size in section 10). Everything not mentioned here stays as the v1 spec says. The part's place in the plan is M2c in `docs/superpowers/plans/2026-10-23-master-plan.md`. It reuses the Needs you list, filter chips, context grid, message window and History built in the UI redesign (U1) and M2b.
 
 ---

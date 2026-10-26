@@ -81,11 +81,12 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Needs:** M2b.
 - **Done when:** the spec's section 7 holds on D.C.5 in both themes. The owner checks after U1a (both themes) and after U1e2 (everything).
 
-### M2c Spot-check
+### M2c Spot-check (built, field check pending)
 
 - **Adds:** the Spot-check screen: 50 random accepted lines with the textbox preview and history, "Looks good" (approves) and "Send back" (back to `drafted` with a flag).
 - **Needs:** M2b.
 - **Done when:** you can audit a sample of what a run accepted, which the v1 spec lists as a requirement for auto-acceptance.
+- **Built:** sample and verdict persistence (`SpotCheckSample`, `SpotCheckItem`), `spot_check.py` rules and `/api/projects/{slug}/spot-check` API, `Sent back` reason group in Needs you, `SpotCheckPage` with filter chips (`To check`, `Looks good`, `Sent back`), keyboard shortcuts (`G`, `S`, `J`, `K`), `Next 50` button and finished banner, and NavRail navigation item. Spec: `specs/2026-10-26-spot-check-design.md`, plan: `plans/2026-10-26-m2c-spot-check.md`.
 
 ### M2d Prepare and Setup
 
@@ -175,7 +176,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b and U1a are done.) U1 (U1b, U1c, U1d1, U1d2, U1e1, U1e2: the UI redesign), M2c, M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 and M2c are done; M2c field check pending.) M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
