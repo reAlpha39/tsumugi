@@ -27,7 +27,7 @@ describe('NavRail', () => {
     )
     expect(screen.getByRole('link', { name: /needs you/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('29')).toBeInTheDocument()
-    expect(screen.queryByText(/spot-check/i)).toBeNull()
+    expect(screen.getByRole('link', { name: /spot-check/i })).toHaveAttribute('href', '/p/s/spot-check')
   })
 
   test('subtitle is gone', async () => {
@@ -56,7 +56,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Run, Needs you, All lines, Patch, Logs, Settings, then All projects', async () => {
+  test('order of links is Run, Needs you, Spot-check, All lines, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -66,6 +66,7 @@ describe('NavRail', () => {
     expect(links.map((link) => link.textContent?.trim())).toEqual([
       'Run',
       'Needs you',
+      'Spot-check',
       'All lines',
       'Patch',
       'Logs',

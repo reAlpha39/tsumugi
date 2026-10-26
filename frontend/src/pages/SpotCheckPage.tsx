@@ -1,0 +1,313 @@
+import { useEffect, useState, type JSX } from 'react'
+import { primaryButton, secondaryButton } from '../components/common/buttons'
+import type { Chip } from '../components/common/FilterChips'
+import { isTyping } from '../components/common/isTyping'
+import type { PillTone } from '../components/common/Pill'
+import { NeedsList } from '../components/needs/NeedsList'
+import { SpotCheckDetail } from '../components/spot/SpotCheckDetail'
+import { useShellRefresh } from '../context'
+import { ApiError, getSpotCheck, judgeLine, startSpotSample } from '../services/api'
+import type { LineOut, SpotCounts, SpotItem, SpotSample, SpotVerdict } from '../types'
+
+type FilterKey = 'to_check' | 'good' | 'back'
+
+interface SpotState {
+  pool: number
+  sample: SpotSample | null
+  selectedId: number | null
+  filter: FilterKey
+}
+
+function findNextToCheck(items: SpotItem[], currentId: number): number {
+  const at = items.findIndex((i) => i.line.id === currentId)
+  if (at >= 0) {
+    for (let i = at + 1; i < items.length; i++) {
+      if (items[i].verdict === null) {
+        return items[i].line.id
+      }
+    }
+    for (let i = 0; i < at; i++) {
+      if (items[i].verdict === null) {
+        return items[i].line.id
+      }
+    }
+  }
+  return currentId
+}
+
+export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
+  const refreshRail = useShellRefresh()
+  const [state, setState] = useState<SpotState | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let current = true
+    getSpotCheck(slug).then(
+      (data) => {
+        if (!current) return
+        const selectedId =
+          data.sample?.items.find((i) => i.verdict === null)?.line.id ??
+          data.sample?.items[0]?.line.id ??
+          null
+        setState({
+          pool: data.pool,
+          sample: data.sample,
+          selectedId,
+          filter: 'to_check',
+        })
+        setFailed(false)
+      },
+      () => {
+        if (!current) return
+        setFailed(true)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [slug])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const step = e.key === 'j' || e.key === 'J' ? 1 : e.key === 'k' || e.key === 'K' ? -1 : 0
+      if (!step || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+
+      setState((prev) => {
+        if (!prev?.sample) return prev
+        const filtered = prev.sample.items.filter((i) => {
+          if (prev.filter === 'to_check') return i.verdict === null
+          if (prev.filter === 'good') return i.verdict === 'good'
+          if (prev.filter === 'back') return i.verdict === 'back'
+          return true
+        })
+        const at = filtered.findIndex((i) => i.line.id === prev.selectedId)
+        if (at < 0) return prev
+        const next = filtered[at + step]
+        return next ? { ...prev, selectedId: next.line.id } : prev
+      })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const handleStartSample = () => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    startSpotSample(slug).then(
+      (data) => {
+        setBusy(false)
+        const selectedId =
+          data.sample?.items.find((i) => i.verdict === null)?.line.id ??
+          data.sample?.items[0]?.line.id ??
+          null
+        setState({
+          pool: data.pool,
+          sample: data.sample,
+          selectedId,
+          filter: 'to_check',
+        })
+      },
+      () => {
+        setBusy(false)
+        setError('Could not start a sample.')
+      },
+    )
+  }
+
+  const handleFilterChange = (key: string) => {
+    const nextFilter = key as FilterKey
+    setError(null)
+    setState((prev) => {
+      if (!prev?.sample) return prev
+      const filtered = prev.sample.items.filter((i) => {
+        if (nextFilter === 'to_check') return i.verdict === null
+        if (nextFilter === 'good') return i.verdict === 'good'
+        if (nextFilter === 'back') return i.verdict === 'back'
+        return true
+      })
+      const isKept = filtered.some((i) => i.line.id === prev.selectedId)
+      const selectedId = isKept ? prev.selectedId : (filtered[0]?.line.id ?? prev.selectedId)
+      return {
+        ...prev,
+        filter: nextFilter,
+        selectedId,
+      }
+    })
+  }
+
+  const handleVerdict = (verdict: SpotVerdict, reason: string | null) => {
+    if (busy || state?.selectedId === null || !state?.sample) return
+    const lineId = state.selectedId
+    setBusy(true)
+    judgeLine(slug, lineId, verdict, reason).then(
+      (res) => {
+        setBusy(false)
+        setError(null)
+        refreshRail()
+        setState((prev) => {
+          if (!prev?.sample) return prev
+          const items = prev.sample.items.map((i) => (i.line.id === lineId ? res : i))
+          const counts: SpotCounts = {
+            good: items.filter((i) => i.verdict === 'good').length,
+            back: items.filter((i) => i.verdict === 'back').length,
+            to_check: items.filter((i) => i.verdict === null).length,
+          }
+          const nextId = findNextToCheck(items, lineId)
+          return {
+            ...prev,
+            sample: { ...prev.sample, items, counts },
+            selectedId: nextId,
+          }
+        })
+      },
+      (err: unknown) => {
+        setBusy(false)
+        const msg =
+          err instanceof ApiError && typeof err.detail === 'string'
+            ? err.detail
+            : err instanceof Error
+              ? err.message
+              : 'Could not save the verdict.'
+        setError(msg)
+        getSpotCheck(slug).then(
+          (data) => {
+            setState((prev) => {
+              if (!prev) return prev
+              const kept = data.sample?.items.some((i) => i.line.id === prev.selectedId)
+              const fallback =
+                data.sample?.items.find((i) => i.verdict === null)?.line.id ??
+                data.sample?.items[0]?.line.id ??
+                null
+              return {
+                ...prev,
+                pool: data.pool,
+                sample: data.sample,
+                selectedId: kept ? prev.selectedId : fallback,
+              }
+            })
+          },
+          () => {},
+        )
+      },
+    )
+  }
+
+  if (failed && !state) {
+    return <p className="p-6 text-body text-crimson">Could not load the spot-check.</p>
+  }
+  if (!state) return null
+
+  if (!state.sample) {
+    if (state.pool === 0) {
+      return (
+        <div className="p-6 text-body">
+          <h2 className="text-page font-semibold">Spot-check</h2>
+          <p className="mt-2 text-muted">Nothing to spot-check yet.</p>
+        </div>
+      )
+    }
+
+    return (
+      <div className="p-6 text-body">
+        <h2 className="text-page font-semibold">Spot-check</h2>
+        <p className="mt-2 text-muted">
+          {state.pool.toLocaleString('en-US')} {state.pool === 1 ? 'line' : 'lines'} waiting to be sampled.
+        </p>
+        <button
+          type="button"
+          className={`mt-4 ${primaryButton}`}
+          onClick={handleStartSample}
+          disabled={busy}
+        >
+          Start a sample
+        </button>
+      </div>
+    )
+  }
+
+  const sample = state.sample
+  const finished = sample.counts.to_check === 0
+  const chips: Chip[] = [
+    { key: 'to_check', label: 'To check', count: sample.counts.to_check },
+    { key: 'good', label: 'Looks good', count: sample.counts.good },
+    { key: 'back', label: 'Sent back', count: sample.counts.back },
+  ]
+
+  const filteredItems = sample.items.filter((item) => {
+    if (state.filter === 'to_check') return item.verdict === null
+    if (state.filter === 'good') return item.verdict === 'good'
+    if (state.filter === 'back') return item.verdict === 'back'
+    return true
+  })
+
+  const selectedItem = sample.items.find((i) => i.line.id === state.selectedId) ?? null
+
+  const badge = (line: LineOut) => {
+    const item = sample.items.find((i) => i.line.id === line.id)
+    if (!item || !item.verdict) return null
+    if (item.verdict === 'good') return { label: 'Looks good', tone: 'moss' as PillTone }
+    if (item.verdict === 'back') return { label: 'Sent back', tone: 'crimson' as PillTone }
+    return null
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-page font-semibold">Spot-check</h2>
+          <p className="text-body text-muted">Audit a random sample of auto-accepted lines.</p>
+        </div>
+        <button
+          type="button"
+          className={finished ? primaryButton : secondaryButton}
+          onClick={handleStartSample}
+          disabled={busy}
+        >
+          Next 50
+        </button>
+      </div>
+
+      {finished && (
+        <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">
+          All {sample.items.length} judged: {sample.counts.good} looks good, {sample.counts.back} sent back.
+        </div>
+      )}
+
+      <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5">
+        <NeedsList
+          items={filteredItems.map((item) => item.line)}
+          total={filteredItems.length}
+          selectedId={state.selectedId}
+          onSelect={(id) => {
+            setError(null)
+            setState((prev) => (prev ? { ...prev, selectedId: id } : prev))
+          }}
+          chips={chips}
+          filter={state.filter}
+          onFilter={handleFilterChange}
+          filterLabel="Filter by verdict"
+          badge={badge}
+          footer={
+            <div className="flex justify-between border-t border-rule px-4 py-2.5 text-meta text-muted">
+              <span>{sample.counts.to_check} left</span>
+              <span>J / K next, previous</span>
+            </div>
+          }
+        />
+        {selectedItem ? (
+          <SpotCheckDetail
+            key={selectedItem.line.id}
+            slug={slug}
+            item={selectedItem}
+            busy={busy}
+            error={error}
+            onVerdict={handleVerdict}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
+}
