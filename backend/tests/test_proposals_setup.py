@@ -123,6 +123,15 @@ def test_character_accept_refuses_when_the_data_changed_and_writes_nothing(db):
     assert [p.status for p in (p1, p2, p3)] == ["pending"] * 3 and styled.personality_prompt == "Gruff."
 
 
+def test_a_character_taken_between_the_check_and_the_write_is_refused_without_a_made_up_owner(db, monkeypatch):
+    p = character_proposal(db, "少女", is_new=True, name="Girl")
+    add_character(db, "少女")
+    monkeypatch.setattr("app.proposals.check_keys", lambda db, keys: None)  # the other write landed after the check
+    with pytest.raises(ProposalConflict, match='"少女" is already held by another character'):
+        accept(db, p)
+    assert p.status == "pending"
+
+
 def test_character_accept_refuses_unusable_edits(db):
     add_character(db, "蒼")
     p = character_proposal(db, "蒼")

@@ -125,7 +125,7 @@ def _accept_character(db: Session, proposal: Proposal, edits: Mapping[str, str] 
             db.add(c)
             db.flush()
     except IntegrityError as exc:
-        raise ProposalConflict(f'"{proposal.key}" is already held by {proposal.key}') from exc
+        raise ProposalConflict(f'"{proposal.key}" is already held by another character') from exc
 
     resolve_speakers(db)
     return {"name": name, "style": style}

@@ -174,4 +174,3 @@ def test_accept_all_takes_characters_and_leaves_the_style_guide(client, project_
 def test_reject_remaining_rejects_every_kind(client, project_slug, db_for):
     seed(db_for, project_slug, [("甲", "pending")]); seed_character(db_for, project_slug, "愛乃亜"); seed_style_guide(db_for, project_slug)
     assert client.post(f"/api/projects/{project_slug}/proposals/reject-remaining").json() == {"rejected": 3}
-

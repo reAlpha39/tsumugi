@@ -73,6 +73,15 @@ def test_request_carries_style_guide_held_facts_new_label_and_numbered_samples()
     assert "こんにちは |" not in req.user
 
 
+def test_the_holds_line_adds_no_period_of_its_own():
+    project = Project(id="p", title="t", game_path="g", source_lang="ja", target_lang="en")
+    held = SpeakerCandidate("愛乃亜", ("speaker",), (1,), character_id=7, name_en="Menoa", notes="Club leader.")
+    req = character_request(project, [held], {"愛乃亜": [Sample(1, "行くわよ", None)]})
+    assert "   Holds: English name Menoa; notes Club leader.\n" in req.user and "leader.." not in req.user
+    bare = SpeakerCandidate("蒼", ("speaker",), (2,), character_id=8)
+    assert "   Holds: English name none yet\n" in character_request(project, [bare], {"蒼": [Sample(2, "うん", None)]}).user
+
+
 def test_a_full_batch_fits_the_agy_limit():
     project = Project(id="p", title="t", game_path="g", style_guide="あ" * 8000)
     batch = [SpeakerCandidate(f"人{i}", ("speaker",), (i,), character_id=i, name_en="N", notes="x" * 400) for i in range(CHARACTER_BATCH)]

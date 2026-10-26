@@ -1,5 +1,4 @@
 import pytest
-from sqlalchemy.orm import Session
 
 import app.proposals as proposals_module
 from app.db.models import GlossaryEntry, Proposal

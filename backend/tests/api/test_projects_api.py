@@ -317,4 +317,3 @@ def test_the_project_reports_its_pending_proposals(client, project_slug, db_for)
     assert client.get(f"/api/projects/{project_slug}").json()["pending_proposals"] == 0
     seed_character(db_for, project_slug, "愛乃亜"); seed_style_guide(db_for, project_slug, "accepted")
     assert client.get(f"/api/projects/{project_slug}").json()["pending_proposals"] == 1
-

@@ -69,4 +69,3 @@ def progress(db: Session) -> dict[str, int]:
 def pending_proposal_count(db: Session) -> int:
     query = select(func.count()).select_from(Proposal).where(Proposal.status == "pending")
     return db.scalar(query) or 0
-

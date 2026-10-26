@@ -129,7 +129,7 @@ def character_request(
                 facts.append(f"gender {cand.gender.strip()}")
             if cand.notes.strip():
                 facts.append(f"notes {_flat(cand.notes)[:NOTES_CUT]}")
-            section_lines.append(f"   Holds: {'; '.join(facts)}.")
+            section_lines.append(f"   Holds: {'; '.join(facts)}")
         else:
             section_lines.append('   No character yet: also give its English name in "name".')
 

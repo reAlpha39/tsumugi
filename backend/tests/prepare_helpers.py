@@ -186,8 +186,6 @@ def run_prepare_job(
             add_lines(db, rows)
             if setup is not None:
                 setup(db)
-        elif setup is not None:
-            setup(db)
         if not ask_style:
             has_guide = db.query(Proposal.id).filter(Proposal.kind == "style_guide").first() is not None
             if not has_guide:
@@ -401,6 +399,3 @@ def glossary_proposal(db: Session, key: str, **payload: Any) -> Proposal:
     db.add(p)
     db.flush()
     return p
-
-
-

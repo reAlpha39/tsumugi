@@ -1,10 +1,11 @@
-"""Glossary preparation requests, reply parsing, and job runner (spec 2.1-2.3)."""
+"""Prepare: the glossary, character and style guide requests, reply parsing, and the job runner (spec 2.1-2.3)."""
 
 import threading
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import TypeVar
 
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
@@ -38,6 +39,7 @@ from app.translation.pipeline import (
 from app.translation.prepare_characters import (
     CHARACTER_BATCH,
     SPEAKER_SAMPLES,
+    CharacterReply,
     SpeakerCandidate,
     character_request,
     find_speaker_candidates,
@@ -220,6 +222,9 @@ class _Env:
     shared: _Shared = field(default_factory=_Shared)
 
 
+_Item = TypeVar("_Item")
+
+
 @dataclass(frozen=True)
 class _Batch:
     kind: str
@@ -256,6 +261,39 @@ def _is_stopped(env: _Env) -> bool:
         return db.get(Job, env.job_id).status == "cancelled"
 
 
+def _items(batch: _Batch, kind: type[_Item]) -> tuple[_Item, ...]:
+    """The batch's items as `kind`. A batch holding anything else is a bug, not something to skip."""
+    items = tuple(item for item in batch.items if isinstance(item, kind))
+    if len(items) != len(batch.items):
+        raise TypeError(f"a {batch.kind} batch holds items that are not {kind.__name__}")
+    return items
+
+
+def _request_glossary(
+    env: _Env, items: Sequence[Candidate], *, blocked: bool
+) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
+    samples: dict[str, list[Sample]] = {}
+    for cand in items:
+        limit = sample_limit(cand, env.by_id, blocked=blocked)
+        samples[cand.term] = pick_samples(cand, env.by_id, env.config, limit)
+    return glossary_request(env.project, env.characters, env.entries, items, samples), samples
+
+
+def _request_characters(
+    env: _Env, items: Sequence[SpeakerCandidate], *, blocked: bool
+) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
+    limit = SAMPLES_BLOCKED if blocked else SPEAKER_SAMPLES
+    samples = {cand.term: pick_samples(cand, env.by_id, env.config, limit) for cand in items}
+    return character_request(env.project, items, samples), samples
+
+
+def _request_style_guide(
+    env: _Env, ask: StyleAsk, *, blocked: bool
+) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
+    samples = style_samples(ask, env.by_id, env.config, blocked=blocked)
+    return style_guide_request(env.project, samples), samples
+
+
 def _request_for(
     env: _Env,
     batch: _Batch,
@@ -263,24 +301,12 @@ def _request_for(
     blocked: bool,
 ) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
     if batch.kind == "glossary":
-        samples_map: dict[str, list[Sample]] = {}
-        for c in batch.items:
-            limit = sample_limit(c, env.by_id, blocked=blocked)
-            samples_map[c.term] = pick_samples(c, env.by_id, env.config, limit)
-        req = glossary_request(env.project, env.characters, env.entries, batch.items, samples_map)
-        return req, samples_map
+        return _request_glossary(env, _items(batch, Candidate), blocked=blocked)
     if batch.kind == "character":
-        samples_map = {}
-        limit = SAMPLES_BLOCKED if blocked else SPEAKER_SAMPLES
-        for c in batch.items:
-            samples_map[c.term] = pick_samples(c, env.by_id, env.config, limit)
-        req = character_request(env.project, batch.items, samples_map)
-        return req, samples_map
-    if batch.kind == "style_guide":
-        ask = batch.items[0]
-        samples_map = style_samples(ask, env.by_id, env.config, blocked=blocked)
-        req = style_guide_request(env.project, samples_map)
-        return req, samples_map
+        return _request_characters(env, _items(batch, SpeakerCandidate), blocked=blocked)
+    if batch.kind == STYLE_GUIDE_KEY:
+        [ask] = _items(batch, StyleAsk)
+        return _request_style_guide(env, ask, blocked=blocked)
     raise ValueError(f"unknown batch kind: {batch.kind}")
 
 
@@ -299,7 +325,7 @@ def _execute_subbatch(
             return None, e, samples_map
 
 
-def _proposal_for(
+def _glossary_proposal(
     job_id: int, cand: Candidate, parsed: GlossaryReply, sample_line_ids: list[int], by_id: Mapping[int, Line]
 ) -> Proposal:
     if parsed.english is None:
@@ -315,6 +341,80 @@ def _proposal_for(
     return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=parsed.note, job_id=job_id)
 
 
+def _character_proposal(
+    job_id: int, cand: SpeakerCandidate, parsed: CharacterReply, sample_line_ids: list[int]
+) -> Proposal:
+    if parsed.style is None:
+        return Proposal(kind="character", key=cand.term, payload={}, status="declined", note=parsed.note, job_id=job_id)
+    payload = {
+        "name": parsed.name,
+        "is_new": cand.is_new,
+        "style": parsed.style,
+        "held": {
+            "name_en": cand.name_en if not cand.is_new else "",
+            "gender": cand.gender if not cand.is_new else "",
+            "notes": cand.notes if not cand.is_new else "",
+        },
+        "line_count": cand.count,
+        "sample_line_ids": sample_line_ids,
+    }
+    return Proposal(kind="character", key=cand.term, payload=payload, status="pending", note=parsed.note, job_id=job_id)
+
+
+def _harvest_of(proposals: Sequence[Proposal]) -> _Harvest:
+    """The harvest of a batch that answered, however many of its candidates had a usable reply."""
+    declined = sum(p.status == "declined" for p in proposals)
+    return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
+
+
+def _collect_glossary(
+    env: _Env, items: Sequence[Candidate], res: RunnerResult, samples: Mapping[str, Sequence[Sample]]
+) -> _Harvest:
+    proposals: list[Proposal] = []
+    for number, cand in enumerate(items, start=1):
+        parsed = parse_glossary_reply(res.replies.get(number))
+        if parsed is None:
+            continue
+        sample_line_ids = [s.line_id for s in samples.get(cand.term, ())]
+        proposals.append(_glossary_proposal(env.job_id, cand, parsed, sample_line_ids, env.by_id))
+    return _harvest_of(proposals)
+
+
+def _collect_characters(
+    env: _Env, items: Sequence[SpeakerCandidate], res: RunnerResult, samples: Mapping[str, Sequence[Sample]]
+) -> _Harvest:
+    proposals: list[Proposal] = []
+    for number, cand in enumerate(items, start=1):
+        parsed = parse_character_reply(res.replies.get(number), key=cand.term, is_new=cand.is_new)
+        if parsed is None:
+            continue
+        sample_line_ids = [s.line_id for s in samples.get(cand.term, ())]
+        proposals.append(_character_proposal(env.job_id, cand, parsed, sample_line_ids))
+    return _harvest_of(proposals)
+
+
+def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult) -> _Harvest:
+    parsed = parse_style_reply(
+        res.replies.get(1),
+        current=env.project.style_guide or "",
+        rejected_text=ask.rejected_text,
+    )
+    if parsed is None:
+        return _Harvest(usable=False)
+    if parsed.text is None:
+        return _Harvest(usable=True)
+    payload = {"text": parsed.text, "based_on": env.project.style_guide or "", "sample_line_ids": []}
+    guide = Proposal(
+        kind=STYLE_GUIDE_KEY,
+        key=STYLE_GUIDE_KEY,
+        payload=payload,
+        status="pending",
+        note=parsed.note,
+        job_id=env.job_id,
+    )
+    return _Harvest((guide,), 1, 0, usable=True)
+
+
 def _collect(
     env: _Env,
     batch: _Batch,
@@ -322,83 +422,12 @@ def _collect(
     samples: Mapping[str, Sequence[Sample]],
 ) -> _Harvest:
     if batch.kind == "glossary":
-        proposals: list[Proposal] = []
-        for number, cand in enumerate(batch.items, start=1):
-            parsed = parse_glossary_reply(res.replies.get(number))
-            if parsed is None:
-                continue
-            sample_line_ids = [s.line_id for s in samples.get(cand.term, ())]
-            proposals.append(_proposal_for(env.job_id, cand, parsed, sample_line_ids, env.by_id))
-        declined = sum(p.status == "declined" for p in proposals)
-        return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
-
+        return _collect_glossary(env, _items(batch, Candidate), res, samples)
     if batch.kind == "character":
-        proposals = []
-        for number, cand in enumerate(batch.items, start=1):
-            parsed = parse_character_reply(res.replies.get(number), key=cand.term, is_new=cand.is_new)
-            if parsed is None:
-                continue
-            sample_line_ids = [s.line_id for s in samples.get(cand.term, ())]
-            if parsed.style is None:
-                prop = Proposal(
-                    kind="character",
-                    key=cand.term,
-                    payload={},
-                    status="declined",
-                    note=parsed.note,
-                    job_id=env.job_id,
-                )
-            else:
-                payload = {
-                    "name": parsed.name,
-                    "is_new": cand.is_new,
-                    "style": parsed.style,
-                    "held": {
-                        "name_en": cand.name_en if not cand.is_new else "",
-                        "gender": cand.gender if not cand.is_new else "",
-                        "notes": cand.notes if not cand.is_new else "",
-                    },
-                    "line_count": cand.count,
-                    "sample_line_ids": sample_line_ids,
-                }
-                prop = Proposal(
-                    kind="character",
-                    key=cand.term,
-                    payload=payload,
-                    status="pending",
-                    note=parsed.note,
-                    job_id=env.job_id,
-                )
-            proposals.append(prop)
-        declined = sum(p.status == "declined" for p in proposals)
-        return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
-
-    if batch.kind == "style_guide":
-        ask = batch.items[0]
-        parsed = parse_style_reply(
-            res.replies.get(1),
-            current=env.project.style_guide or "",
-            rejected_text=ask.rejected_text,
-        )
-        if parsed is None:
-            return _Harvest((), 0, 0, usable=False)
-        if parsed.text is None:
-            return _Harvest((), 0, 0, usable=True)
-        payload = {
-            "text": parsed.text,
-            "based_on": env.project.style_guide or "",
-            "sample_line_ids": [],
-        }
-        prop = Proposal(
-            kind="style_guide",
-            key="style_guide",
-            payload=payload,
-            status="pending",
-            note=parsed.note,
-            job_id=env.job_id,
-        )
-        return _Harvest((prop,), 1, 0, usable=True)
-
+        return _collect_characters(env, _items(batch, SpeakerCandidate), res, samples)
+    if batch.kind == STYLE_GUIDE_KEY:
+        [ask] = _items(batch, StyleAsk)
+        return _collect_style_guide(env, ask, res)
     raise ValueError(f"unknown batch kind: {batch.kind}")
 
 
@@ -555,8 +584,9 @@ def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry], *, include_dec
 
 
 def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[_Batch]]:
-    """Reads the project, drops the declined proposals when they are asked again, finds candidates across
-    glossary, characters, and style guide, and sets the job's counts."""
+    """Reads the project, drops the declined proposals when they are asked again, finds the glossary terms and the
+    speakers to ask about, adds the style guide unless one is pending or it is over STYLE_GUIDE_CUT, and sets the
+    job's counts."""
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
@@ -590,7 +620,7 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
         style_batches: list[_Batch] = []
         has_pending_guide = (
             db.query(Proposal.id)
-            .filter(Proposal.kind == "style_guide", Proposal.status == "pending")
+            .filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "pending")
             .first()
             is not None
         )
@@ -603,7 +633,7 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
         elif not has_pending_guide:
             rejected_prop = (
                 db.query(Proposal)
-                .filter(Proposal.kind == "style_guide", Proposal.status == "rejected")
+                .filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "rejected")
                 .first()
             )
             rejected_text = (
@@ -613,7 +643,7 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
             )
             ask = style_ask(lines, rejected_text)
             if ask is not None:
-                style_batches.append(_Batch("style_guide", (ask,)))
+                style_batches.append(_Batch(STYLE_GUIDE_KEY, (ask,)))
 
         batches = [*glossary_batches, *char_batches, *style_batches]
 
@@ -647,7 +677,7 @@ def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
 
 
 def run_prepare(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
-    """Runs a glossary preparation job in batches (spec 2.1-2.3)."""
+    """Runs a prepare job: its glossary, character and style guide batches (spec 2.1-2.3)."""
     with _fails_job_on_error(ctx, job_id):
         if not _claim(ctx, job_id):
             return
