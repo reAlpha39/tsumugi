@@ -26,6 +26,14 @@ def test_a_draft_run_blocks_prepare(client, project_slug, db_for, monkeypatch):
     assert res.status_code == 409 and res.json()["detail"] == "a run is already active"
 
 
+def test_a_prepare_run_blocks_a_draft(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        db.add(Job(stage="prepare", status="running", options={"prepare": True}, runner={}, scope={}, log=[]))
+        db.commit()
+    res = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert res.status_code == 409 and res.json()["detail"] == "a run is already active"
+
+
 def test_get_proposals_lists_counts_samples_and_hides_declined(client, project_slug, db_for):
     seed(db_for, project_slug, [("甲", "pending"), ("乙", "accepted"), ("丙", "declined")])   # helper: rows with a payload and a sample line id
     body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()

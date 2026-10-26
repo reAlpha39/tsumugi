@@ -13,9 +13,8 @@ from app.translation.prepare import (
     glossary_request,
     parse_glossary_reply,
 )
-from app.translation.runners import Reply, RunnerError
+from app.translation.runners import Reply
 from app.translation.speakers import NAME_CUT
-from tests.fakes import PrepareRunner
 
 
 def test_request_carries_style_guide_names_entries_and_numbered_samples(db):
@@ -81,18 +80,3 @@ def test_a_reply_without_a_letter_or_a_placeholder_is_unusable(text):
 def test_the_agents_note_is_flattened_and_capped():
     assert len(parse_glossary_reply(Reply("term", "n" * 100_000, {})).note) <= NOTE_CUT
     assert parse_glossary_reply(Reply("term", " a\n b\r\n  c ", {})).note == "a b c"
-
-
-def test_prepare_runner_fake():
-    runner = PrepareRunner(lambda req: {1: Reply("EN1", "note")})
-    assert runner.author == "api:fake" and runner.name == "fake" and runner.model == "fake-model" and runner.max_concurrency == 1
-    res = runner.translate(glossary_request(Project(id="p", title="t", game_path="g"), [], [], [Candidate("t", ("k",), (1,))], {}))
-    assert res.tokens_in == 100 and res.tokens_out == 20 and len(runner.requests) == 1
-    assert res.replies[1].text == "EN1"
-
-    err_runner = PrepareRunner(lambda req: RunnerError("fail", reason="failed"))
-    try:
-        err_runner.translate(glossary_request(Project(id="p", title="t", game_path="g"), [], [], [Candidate("t", ("k",), (1,))], {}))
-        assert False, "should have raised RunnerError"
-    except RunnerError as e:
-        assert e.reason == "failed"

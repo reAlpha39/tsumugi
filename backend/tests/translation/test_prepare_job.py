@@ -1,5 +1,7 @@
 import pytest
+from sqlalchemy import event, update
 
+import app.core.proc as procs
 from app.core.config import RunnerConfig, Settings
 from app.db.models import Job, Project
 from app.queries import latest_prepare_job
@@ -138,6 +140,59 @@ def test_translated_lines_show_their_translation_in_the_samples(project_ctx):
     runner = PrepareRunner(propose_all)
     run(rows_for(1, translated=True), runner)
     assert " | T0" in runner.requests[0].user
+
+
+def test_a_usable_batch_resets_the_count_of_failed_ones(project_ctx):
+    def answer(req):  # five batches of ten: only the third (terms 20 to 29) is answered, so no three fail in a row
+        in_third = any(term(i) in req.user for i in range(20, 30))
+        return propose_all(req) if in_third else RunnerError("boom", reason="failed")
+
+    runner = PrepareRunner(answer)
+    job = run(rows_for(50), runner)
+    assert job.status == "done_with_errors" and job.chunks_done == 5
+    assert len(runner.requests) == 13  # four failed batches x (first try + two halves) + the good one
+
+
+def test_running_again_does_not_ask_a_declined_term_again(project_ctx):
+    run(rows_for(3), PrepareRunner(lambda req: {1: Reply("-", "ordinary"), 2: Reply("E", "w"), 3: Reply("F", "w")}))
+    assert proposals(project_ctx)[term(0)].status == "declined"
+    runner = PrepareRunner(propose_all)
+    run(rows_for(3), runner)
+    assert term(0) not in runner.requests[0].user and term(1) in runner.requests[0].user
+    assert proposals(project_ctx)[term(0)].status == "declined"
+
+
+def test_the_runner_call_runs_owned_by_the_job(project_ctx):
+    seen = []
+
+    def answer(req):
+        seen.append(procs.current_owner.get())
+        return propose_all(req)
+
+    job = run(rows_for(1), PrepareRunner(answer))
+    assert seen == [(project_ctx.slug, job.id)]
+
+
+def test_sample_rows_cut_both_the_source_and_the_translation_to_70_characters(project_ctx):
+    runner = PrepareRunner(propose_all)
+    run([("a.ks", "秤事" + "あ" * 98, "T" * 100)] * 5, runner)
+    rows = [row[len("   - ") :] for row in runner.requests[0].user.split("\n") if row.startswith("   - ")]
+    assert len(rows) == 5 and {tuple(len(part) for part in row.split(" | ")) for row in rows} == {(70, 70)}
+
+
+def test_a_stop_between_two_batches_keeps_the_first_and_asks_nothing_more(project_ctx):
+    def stop_with_batch_one(mapper, connection, job):  # the Stop lands in the very write that finishes batch 1
+        if job.chunks_done == 1:
+            connection.execute(update(Job.__table__).where(Job.__table__.c.id == job.id).values(status="cancelled"))
+
+    event.listen(Job, "before_update", stop_with_batch_one)
+    try:
+        runner = PrepareRunner(propose_all)
+        job = run(rows_for(20), runner)
+    finally:
+        event.remove(Job, "before_update", stop_with_batch_one)
+    assert job.status == "cancelled" and job.chunks_done == 1 and len(runner.requests) == 1
+    assert set(proposals(project_ctx)) == {term(i) for i in range(10)}
 
 
 def test_prepare_runner_for_picks_prepare_or_falls_back_to_draft():
