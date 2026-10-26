@@ -450,3 +450,40 @@ test('after an action the grid row and the inspector show the returned line', as
 })
 
 
+
+test('Dismiss in the inspector refreshes the nav rail', async () => {
+  const warned = line(0, {
+    translation: 'Hello。',
+    qc_status: 'warning',
+    qc_issues: [
+      { rule: 'JP_PUNCTUATION', message: 'Non-ASCII punctuation: 。', severity: 'warning' },
+      { rule: 'BOX_OVERFLOW', message: 'Wraps to 4 lines, the box holds 3', severity: 'warning' },
+    ],
+  })
+  vi.spyOn(api, 'fixPunctuation').mockResolvedValue({ ...warned, translation: 'Hello.' })
+  vi.spyOn(api, 'dismissQcIssue').mockResolvedValue({ ...warned, qc_issues: [] })
+  const refresh = vi.fn()
+  await renderPage([warned], undefined, refresh)
+  await userEvent.click(screen.getAllByRole('textbox')[0])
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(refresh).not.toHaveBeenCalled()
+
+  await userEvent.click(within(inspector).getByRole('button', { name: 'Dismiss: Wraps to 4 lines, the box holds 3' }))
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+})
+
+test('Fix punctuation in the inspector refreshes the nav rail', async () => {
+  const warned = line(0, {
+    translation: 'Hello。',
+    qc_status: 'warning',
+    qc_issues: [{ rule: 'JP_PUNCTUATION', message: 'Non-ASCII punctuation: 。', severity: 'warning' }],
+  })
+  vi.spyOn(api, 'fixPunctuation').mockResolvedValue({ ...warned, translation: 'Hello.', qc_status: 'clean', qc_issues: [] })
+  const refresh = vi.fn()
+  await renderPage([warned], undefined, refresh)
+  await userEvent.click(screen.getAllByRole('textbox')[0])
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+
+  await userEvent.click(within(inspector).getByRole('button', { name: 'Fix punctuation' }))
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+})

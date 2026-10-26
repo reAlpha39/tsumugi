@@ -4,6 +4,7 @@ import { FilterBar } from '../components/lines/FilterBar'
 import { LineGrid } from '../components/lines/LineGrid'
 import { LineInspector } from '../components/lines/LineInspector'
 import type { LineFilters } from '../components/lines/useLinePages'
+import { useShellRefresh } from '../context'
 import { getCharacters } from '../services/api'
 import type { CharacterOut, LineOut } from '../types'
 
@@ -14,6 +15,7 @@ interface AllLinesPageProps {
 
 /** Every line of the project, for spot-checking and fixing by hand. */
 export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
+  const refreshRail = useShellRefresh()
   const [filters, setFilters] = useState<LineFilters>({})
   const [active, setActive] = useState<LineOut | null>(null)
   const [updatedLine, setUpdatedLine] = useState<LineOut | null>(null)
@@ -42,6 +44,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const onInspectorLineChange = (line: LineOut) => {
     setActive((prev) => (prev?.id === line.id ? line : prev))
     setUpdatedLine(line)
+    refreshRail() // a Fix or Dismiss can move the line out of Needs you, like the grid's own edits
   }
 
   const onGridLineChange = (line: LineOut) => {
