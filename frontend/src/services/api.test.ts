@@ -1,11 +1,4 @@
-import {
-  job,
-  prepareJob,
-  proposal,
-  proposalsOut,
-  spotCheck,
-  spotItem,
-} from '../test/factories'
+import { job, spotCheck, spotItem } from '../test/factories'
 import {
   acceptAllProposals,
   acceptProposal,
@@ -231,28 +224,4 @@ test('reject, restore, accept-all and reject-remaining use their routes', async 
   expect(fetchMock.mock.calls[3][0]).toBe('/api/projects/s/proposals/reject-remaining')
   expect(fetchMock.mock.calls[3][1]?.method).toBe('POST')
   expect(rejectRes).toEqual({ rejected: 2 })
-})
-
-test('proposal, prepareJob and proposalsOut factories build items and compute counts', () => {
-  const p1 = proposal(1)
-  expect(p1.id).toBe(1)
-  expect(p1.key).toBe('秤事1')
-  expect(p1.status).toBe('pending')
-  expect(p1.payload.english).toBe('Hakarigoto')
-  expect(p1.payload.category).toBe('concept')
-  expect(p1.samples).toHaveLength(1)
-  expect(p1.samples[0].line_id).toBe(1)
-
-  const p2 = proposal(2, { status: 'accepted' })
-  const p3 = proposal(3, { status: 'rejected' })
-
-  const pj = prepareJob()
-  expect(pj.id).toBe(1)
-  expect(pj.status).toBe('done')
-  expect(pj.summary.proposed).toBe(1)
-
-  const out = proposalsOut([p1, p2, p3], { job: pj })
-  expect(out.job).toBe(pj)
-  expect(out.counts).toEqual({ pending: 1, accepted: 1, rejected: 1 })
-  expect(out.items).toHaveLength(3)
 })

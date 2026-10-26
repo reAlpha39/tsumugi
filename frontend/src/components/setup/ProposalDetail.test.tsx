@@ -293,4 +293,63 @@ describe('ProposalDetail', () => {
     rerender(renderItem('accepted'))
     expect(screen.queryByText(/in 11 of 37 lines/)).toBeNull()
   })
+
+  it('ProposalDetail ignores a and r while an action is busy', async () => {
+    const onAccept = vi.fn()
+    const onReject = vi.fn()
+    const item = proposal(1)
+    const renderDetail = (busy: boolean) => (
+      <ProposalDetail
+        item={item}
+        busy={busy}
+        error={null}
+        onAccept={onAccept}
+        onReject={onReject}
+        onRestore={vi.fn()}
+      />
+    )
+
+    const { rerender } = render(renderDetail(false))
+    rerender(renderDetail(true))
+
+    await userEvent.keyboard('ar')
+    expect(onAccept).not.toHaveBeenCalled()
+    expect(onReject).not.toHaveBeenCalled()
+
+    rerender(renderDetail(false))
+    await userEvent.keyboard('a')
+    expect(onAccept).toHaveBeenCalledTimes(1)
+  })
+
+  it('ProposalDetail ignores a and r on a proposal that is not pending', async () => {
+    const onAccept = vi.fn()
+    const onReject = vi.fn()
+
+    const { rerender } = render(
+      <ProposalDetail
+        item={proposal(1, { status: 'accepted' })}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={onReject}
+        onRestore={vi.fn()}
+      />,
+    )
+    await userEvent.keyboard('ar')
+
+    rerender(
+      <ProposalDetail
+        item={proposal(1, { status: 'rejected' })}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={onReject}
+        onRestore={vi.fn()}
+      />,
+    )
+    await userEvent.keyboard('ar')
+
+    expect(onAccept).not.toHaveBeenCalled()
+    expect(onReject).not.toHaveBeenCalled()
+  })
 })

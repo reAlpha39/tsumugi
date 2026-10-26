@@ -359,4 +359,68 @@ describe('SetupPage', () => {
     await userEvent.keyboard('k')
     expect(screen.getByRole('heading', { level: 3, name: 'Term2' })).toBeInTheDocument()
   })
+
+  it('a job that stays running is polled again after each poll', async () => {
+    vi.useFakeTimers()
+    const running = prepareJob({ id: 10, status: 'running', chunks_done: 1, chunks_total: 5 })
+    const get = vi
+      .spyOn(api, 'getProposals')
+      .mockResolvedValue(proposalsOut([proposal(1)], { job: running }))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(get).toHaveBeenCalledTimes(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(get).toHaveBeenCalledTimes(2)
+
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(get).toHaveBeenCalledTimes(3)
+  })
+
+  it('unmounting the page stops the polling', async () => {
+    vi.useFakeTimers()
+    const running = prepareJob({ id: 10, status: 'running', chunks_done: 1, chunks_total: 5 })
+    const get = vi
+      .spyOn(api, 'getProposals')
+      .mockResolvedValue(proposalsOut([proposal(1)], { job: running }))
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(get).toHaveBeenCalledTimes(1)
+
+    unmount()
+    await act(() => vi.advanceTimersByTimeAsync(4000))
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('J and K are ignored while typing in a field', async () => {
+    const p1 = proposal(1, { status: 'pending', key: 'Term1' })
+    const p2 = proposal(2, { status: 'pending', key: 'Term2' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([p1, p2]))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    const english = screen.getByLabelText('English')
+    await userEvent.click(english)
+    await userEvent.keyboard('jk')
+
+    expect(screen.getByRole('heading', { level: 3, name: 'Term1' })).toBeInTheDocument()
+    expect(english).toHaveValue('Hakarigotojk')
+  })
 })
