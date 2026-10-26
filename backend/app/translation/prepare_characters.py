@@ -10,7 +10,7 @@ from app.translation.candidates import Candidate, Sample
 from app.translation.names import NOTES_CUT, _flat
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply
-from app.translation.speakers import MAX_SPEAKERS, _ascii_marks, clean_speaker_name, unnamed_tags
+from app.translation.speakers import MAX_SPEAKERS, NAME_CUT, _ascii_marks, clean_speaker_name, is_placeholder, unnamed_tags
 
 MIN_SPEAKER_LINES = 20
 CHARACTER_BATCH = 5
@@ -156,37 +156,45 @@ class CharacterReply:
     name: str
 
 
+def _label_name(raw_name: object, key: str) -> str | None:
+    """The English name for a label with no character, or None when it is unusable: not text, longer than
+    NAME_CUT (never cut), the tag itself, or a placeholder. Question marks alone are a name: `？？？` gives `???`."""
+    if not isinstance(raw_name, str) or len(_flat(raw_name)) > NAME_CUT:
+        return None
+    name = _ascii_marks(clean_speaker_name(raw_name))
+    if not name or name == key or (name.strip("?") and is_placeholder(name)):
+        return None
+    return name
+
+
 def parse_character_reply(
     reply: Reply | None,
     *,
     key: str,
     is_new: bool,
 ) -> CharacterReply | None:
-    """Parses a runner reply for a character candidate. None means unusable."""
+    """Parses a runner reply for a character candidate. None means unusable.
+
+    A "-" is declined whatever the name; any other style needs a real sentence, and a label also a usable name."""
     if reply is None:
         return None
 
-    raw_text = (reply.text or "").strip()
-    is_declined = raw_text == "-"
-    if is_declined:
-        style: str | None = None
-    else:
-        flat_text = _flat(raw_text)
-        if not flat_text or len(flat_text) > STYLE_CUT:
-            return None
-        style = flat_text
-
     note = _flat(reply.note)[:STYLE_CUT] if isinstance(reply.note, str) else ""
 
-    extra = reply.extra if isinstance(reply.extra, dict) else {}
+    raw_text = (reply.text or "").strip()
+    if raw_text == "-":
+        return CharacterReply(style=None, note=note, name="")
+
+    style = _flat(raw_text)
+    if len(style) > STYLE_CUT or is_placeholder(style):
+        return None
+
+    name = ""
     if is_new:
-        raw_name = extra.get("name")
-        if not isinstance(raw_name, str):
+        extra = reply.extra if isinstance(reply.extra, dict) else {}
+        label_name = _label_name(extra.get("name"), key)
+        if label_name is None:
             return None
-        name = _ascii_marks(clean_speaker_name(raw_name))
-        if not name or name == key:
-            return None
-    else:
-        name = ""
+        name = label_name
 
     return CharacterReply(style=style, note=note, name=name)

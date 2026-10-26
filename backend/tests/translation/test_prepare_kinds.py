@@ -82,6 +82,16 @@ def test_a_declined_speaker_is_remembered_until_declined_terms_are_asked_again(p
     )
 
 
+def test_a_dash_for_a_label_with_no_name_is_declined_and_not_asked_again(project_ctx):
+    answer = by_kind(character=lambda req: {1: Reply("Calm.", "ok", {}), 2: Reply("-", "no voice", {})})
+    job = run_prepare_job(project_ctx, [], PrepareRunner(answer), setup=seed_speakers)
+    stored = proposals(project_ctx, "character")
+    assert (job.status, stored["少女"].status, stored["少女"].payload, stored["少女"].note) == ("done", "declined", {}, "no voice")
+    second = PrepareRunner(by_kind())
+    run_prepare_job(project_ctx, [], second)
+    assert request_kinds(second) == []
+
+
 def test_a_label_reply_without_a_name_is_dropped_and_the_run_goes_on(project_ctx):
     answer = by_kind(character=lambda req: {2: Reply("Calm.", "x", {})})
     job = run_prepare_job(project_ctx, [], PrepareRunner(answer), setup=seed_speakers)

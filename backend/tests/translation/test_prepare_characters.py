@@ -12,7 +12,10 @@ from app.translation.prepare_characters import (
     parse_character_reply,
     SPEAKER_SAMPLES,
 )
+import pytest
+
 from app.translation.runners import Reply
+from app.translation.speakers import NAME_CUT
 from tests.prepare_helpers import add_character, add_speaker_lines
 
 
@@ -95,3 +98,32 @@ def test_unusable_replies_are_dropped():
              (Reply("Calm.", "x", {"name": 7}), True)]                                          # wrong type
     for reply, is_new in cases:
         assert parse_character_reply(reply, key="少女", is_new=is_new) is None
+
+
+def test_a_dash_is_declined_for_a_label_whatever_the_name():
+    for extra in ({}, {"name": "Girl"}, {"name": 7}, {"name": ""}):
+        reply = parse_character_reply(Reply("-", "no voice", extra), key="少女", is_new=True)
+        assert reply == CharacterReply(None, "no voice", "")
+    assert parse_character_reply(Reply("-", "no voice", {}), key="蒼", is_new=False) == CharacterReply(None, "no voice", "")
+
+
+@pytest.mark.parametrize("name", ["-", "–", "N/A", "n/a", "None", "null", "TBD", "...", "[]", "?!"])
+def test_a_placeholder_label_name_is_unusable(name):
+    assert parse_character_reply(Reply("Calm.", "x", {"name": name}), key="少女", is_new=True) is None
+
+
+@pytest.mark.parametrize("style", ["N/A", "None", "–", "...", "tbd"])
+def test_a_placeholder_speaking_style_is_unusable(style):
+    for is_new in (True, False):
+        assert parse_character_reply(Reply(style, "x", {"name": "Girl"}), key="少女", is_new=is_new) is None
+
+
+def test_a_question_mark_name_stays_valid_and_a_bracketed_name_is_cleaned():
+    for raw, expected in (("？？？", "???"), ("???", "???"), ("？", "?"), ("[Girl]", "Girl")):
+        assert parse_character_reply(Reply("Calm.", "x", {"name": raw}), key="少女", is_new=True).name == expected
+
+
+def test_a_label_name_over_the_cut_is_dropped_not_truncated():
+    assert parse_character_reply(Reply("Calm.", "x", {"name": "a" * (NAME_CUT + 1)}), key="少女", is_new=True) is None
+    assert parse_character_reply(Reply("Calm.", "x", {"name": "a " * 21}), key="少女", is_new=True) is None  # 41 flat
+    assert parse_character_reply(Reply("Calm.", "x", {"name": "a" * NAME_CUT}), key="少女", is_new=True).name == "a" * NAME_CUT

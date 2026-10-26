@@ -52,14 +52,13 @@ from app.translation.prepare_style import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.speakers import KNOWN_NAMES, NAME_CUT, clean_speaker_name
+from app.translation.speakers import KNOWN_NAMES, NAME_CUT, clean_speaker_name, is_placeholder
 
 PREPARE_STAGE = "prepare"
 FAILED_LIMIT = 3
 SYSTEM_PREFIX = "You help set up a glossary"
 BATCH = 10
 ENTRY_NOTE_CUT = 300
-PLACEHOLDERS = frozenset({"n/a", "none", "null", "tbd"})
 NOTE_CUT = 300
 KNOWN_ENTRIES = 40
 
@@ -144,9 +143,7 @@ def _usable_english(raw_text: str) -> str | None:
     if len(_flat(raw_text)) > NAME_CUT:
         return None
     cleaned = clean_speaker_name(raw_text)
-    if not any(ch.isalnum() for ch in cleaned) or cleaned.lower() in PLACEHOLDERS:
-        return None
-    return cleaned
+    return None if is_placeholder(cleaned) else cleaned
 
 
 def parse_glossary_reply(reply: Reply | None) -> GlossaryReply | None:

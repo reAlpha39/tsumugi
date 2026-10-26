@@ -22,6 +22,7 @@ EXAMPLE_CUT = 60
 TAG_CUT = 80  # a tag in the request; the character keeps the whole tag
 KNOWN_NAMES = 40  # characters listed so `放送の杉並` can follow `杉並`; the ones a label mentions come first
 NAME_CUT = 40
+PLACEHOLDERS = frozenset({"n/a", "none", "null", "tbd"})
 
 SYSTEM_PREFIX = "You name the speakers of a visual novel for its translation."
 SYSTEM = f"""{SYSTEM_PREFIX}
@@ -96,6 +97,11 @@ def naming_request(
 def clean_speaker_name(text: str) -> str:
     """The reply without the characters a name may not hold (2.1), whitespace collapsed, at most NAME_CUT long."""
     return " ".join(text.translate(_FORBIDDEN).split())[:NAME_CUT].rstrip()
+
+
+def is_placeholder(text: str) -> bool:
+    """True for a reply that says nothing: no letter or digit at all, or n/a, none, null or tbd."""
+    return not any(ch.isalnum() for ch in text) or text.strip().lower() in PLACEHOLDERS
 
 
 def _ascii_marks(name: str) -> str:

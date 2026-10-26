@@ -11,6 +11,7 @@ from app.translation.speakers import (
     TAG_CUT,
     Naming,
     clean_speaker_name,
+    is_placeholder,
     name_speakers,
     naming_request,
     unnamed_tags,
@@ -133,6 +134,16 @@ def test_a_name_in_an_example_line_counts_as_a_mention(db, project):
 )
 def test_clean_speaker_name(text, expected):
     assert clean_speaker_name(text) == expected
+
+
+@pytest.mark.parametrize("text", ["", " ", "-", "–", "—", "...", "[]", "???", "N/A", "n/a", "None", "NULL", "TBD", " tbd ", "none\n"])
+def test_a_text_without_a_letter_or_digit_or_a_placeholder_word_is_a_placeholder(text):
+    assert is_placeholder(text)
+
+
+@pytest.mark.parametrize("text", ["Girl", "A", "7", "少女", "None of them", "Nana", "R2-D2"])
+def test_a_text_with_a_letter_or_digit_is_not_a_placeholder(text):
+    assert not is_placeholder(text)
 
 
 def test_name_speakers_creates_characters_and_resolves_lines(db, project):

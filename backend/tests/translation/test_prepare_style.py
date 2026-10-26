@@ -1,3 +1,5 @@
+import pytest
+
 from app.db.models import Project
 from app.importer import ORPHANED
 from app.translation.candidates import Sample
@@ -143,3 +145,9 @@ def test_note_is_flattened_and_cut_and_empty_reply_is_unusable():
     assert len(r.note) <= NOTES_CUT
 
     assert parse_style_reply(Reply("   ", "note", {}), current="Old", rejected_text=None) is None
+
+
+@pytest.mark.parametrize("text", ["N/A", "n/a", "None", "TBD", "–", "...", " null\n"])
+def test_a_placeholder_guide_is_unusable_and_only_a_dash_means_nothing_to_add(text):
+    assert parse_style_reply(Reply(text, "x", {}), current="Old", rejected_text=None) is None
+    assert parse_style_reply(Reply("-", "x", {}), current="Old", rejected_text=None).text is None

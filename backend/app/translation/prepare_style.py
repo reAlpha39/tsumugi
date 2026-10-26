@@ -10,6 +10,7 @@ from app.translation.candidates import Candidate, SAMPLES_BLOCKED, Sample, pick_
 from app.translation.names import NOTES_CUT, _flat
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply
+from app.translation.speakers import is_placeholder
 
 STYLE_SAMPLES = 10
 STYLE_GUIDE_CUT = 8000
@@ -136,7 +137,7 @@ def parse_style_reply(
         or (rejected_text is not None and raw_text == rejected_text.strip())
     ):
         text = None
-    elif not raw_text:
+    elif is_placeholder(raw_text):  # empty, no letter or digit, or n/a, none, null, tbd
         return None
     else:
         text = raw_text
