@@ -241,4 +241,46 @@ describe('SpotCheckPage', () => {
     await userEvent.keyboard('k')
     await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 1))
   })
+
+  it('switching to an empty filter clears selection so stale detail is not shown', async () => {
+    const sample = spotCheck([spotItem(1, null, { line: line(1, { source: 'Line 1' }) })])
+    vi.spyOn(api, 'getSpotCheck').mockResolvedValue(sample)
+
+    render(
+      <MemoryRouter>
+        <SpotCheckPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    const filterGroup = screen.getByRole('group', { name: 'Filter by verdict' })
+    await userEvent.click(within(filterGroup).getByRole('button', { name: /sent back/i }))
+
+    expect(screen.queryByRole('heading', { level: 2, name: /line 1/i })).not.toBeInTheDocument()
+  })
+
+  it('changing a verdict in Looks good moves selection to the next item in that filter', async () => {
+    const sample = spotCheck([
+      spotItem(1, 'good', { line: line(1, { source: 'Good line 1' }) }),
+      spotItem(2, 'good', { line: line(2, { source: 'Good line 2' }) }),
+    ])
+    vi.spyOn(api, 'getSpotCheck').mockResolvedValue(sample)
+    vi.spyOn(api, 'judgeLine').mockResolvedValue({
+      ...spotItem(1, 'back'),
+      line: line(1, { status: 'drafted' }),
+    })
+
+    render(
+      <MemoryRouter>
+        <SpotCheckPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const filterGroup = await screen.findByRole('group', { name: 'Filter by verdict' })
+    await userEvent.click(within(filterGroup).getByRole('button', { name: /looks good/i }))
+    await userEvent.click(screen.getByRole('button', { name: /good line 1/i }))
+
+    await userEvent.keyboard('s')
+    await waitFor(() => expect(api.getLineDetail).toHaveBeenLastCalledWith('s', 2))
+  })
 })

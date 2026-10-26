@@ -18,21 +18,41 @@ interface SpotState {
   filter: FilterKey
 }
 
-function findNextToCheck(items: SpotItem[], currentId: number): number {
-  const at = items.findIndex((i) => i.line.id === currentId)
-  if (at >= 0) {
-    for (let i = at + 1; i < items.length; i++) {
-      if (items[i].verdict === null) {
-        return items[i].line.id
+function nextSelection(
+  prevFilter: FilterKey,
+  prevItems: SpotItem[],
+  newItems: SpotItem[],
+  lineId: number,
+): number | null {
+  if (prevFilter === 'to_check') {
+    const at = prevItems.findIndex((i) => i.line.id === lineId)
+    if (at >= 0) {
+      for (let i = at + 1; i < newItems.length; i++) {
+        if (newItems[i].verdict === null) return newItems[i].line.id
+      }
+      for (let i = 0; i < at; i++) {
+        if (newItems[i].verdict === null) return newItems[i].line.id
       }
     }
-    for (let i = 0; i < at; i++) {
-      if (items[i].verdict === null) {
-        return items[i].line.id
-      }
-    }
+    return lineId
   }
-  return currentId
+
+  const prevFiltered = prevItems.filter((i) =>
+    prevFilter === 'good' ? i.verdict === 'good' : i.verdict === 'back',
+  )
+  const at = prevFiltered.findIndex((i) => i.line.id === lineId)
+  const newFiltered = newItems.filter((i) =>
+    prevFilter === 'good' ? i.verdict === 'good' : i.verdict === 'back',
+  )
+  if (newFiltered.length === 0) {
+    return null
+  }
+  const stillThere = newFiltered.find((i) => i.line.id === lineId)
+  if (stillThere) {
+    return lineId
+  }
+  const nextItem = newFiltered[Math.min(Math.max(0, at), newFiltered.length - 1)]
+  return nextItem?.line.id ?? null
 }
 
 export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
@@ -83,7 +103,9 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           return true
         })
         const at = filtered.findIndex((i) => i.line.id === prev.selectedId)
-        if (at < 0) return prev
+        if (at < 0) {
+          return filtered.length > 0 ? { ...prev, selectedId: filtered[0].line.id } : prev
+        }
         const next = filtered[at + step]
         return next ? { ...prev, selectedId: next.line.id } : prev
       })
@@ -129,7 +151,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
         return true
       })
       const isKept = filtered.some((i) => i.line.id === prev.selectedId)
-      const selectedId = isKept ? prev.selectedId : (filtered[0]?.line.id ?? prev.selectedId)
+      const selectedId = isKept ? prev.selectedId : (filtered[0]?.line.id ?? null)
       return {
         ...prev,
         filter: nextFilter,
@@ -155,7 +177,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
             back: items.filter((i) => i.verdict === 'back').length,
             to_check: items.filter((i) => i.verdict === null).length,
           }
-          const nextId = findNextToCheck(items, lineId)
+          const nextId = nextSelection(prev.filter, prev.sample.items, items, lineId)
           return {
             ...prev,
             sample: { ...prev.sample, items, counts },
