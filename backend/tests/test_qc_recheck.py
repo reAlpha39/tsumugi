@@ -391,3 +391,24 @@ def test_recheck_terms_skips_a_source_that_no_longer_parses(db):
 
     assert report.checked == 0
     assert line.status == "accepted"
+
+
+def test_preview_cuts_a_sample_translation_at_80_characters(db):
+    project = db.query(Project).one()
+    project.chars_per_line = 10
+    project.lines_per_box = 1
+    db.flush()
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+    long_text = " ".join(f"word{n:02d}" for n in range(30))  # 209 characters
+    short_text = "Too long for ten."
+    _make_line(db, sf.id, 1, source_raw="あ", translation=long_text, status="accepted")
+    _make_line(db, sf.id, 2, source_raw="い", translation=short_text, status="accepted")
+
+    report = preview(db)
+
+    by_line = {s["line_id"]: s["translation"] for s in report.samples}
+    assert len(by_line) == 2
+    assert sorted(by_line.values(), key=len) == [short_text, long_text[:80]]
+    assert len(long_text) > 80

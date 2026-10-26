@@ -1,6 +1,6 @@
 import pytest
 
-from app.db.models import Line
+from app.db.models import Line, Project
 
 
 def _url(slug, tail=""):
@@ -117,37 +117,41 @@ def test_create_sends_back_accepted_lines_lacking_the_term(client, project_slug,
 
 
 def test_edit_rechecks_the_old_and_the_new_term(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        grail_line = db.query(Line).filter(Line.source_raw.contains("聖杯")).first()
+        shirou_line = db.query(Line).filter(Line.source_raw.contains("シロウ")).first()
+        grail_line.translation = "The war begins."
+        grail_line.status = "accepted"
+        grail_line.qc_status = "clean"
+        shirou_line.translation = '[voice storage="s01"]Wait Shirou.'
+        shirou_line.status = "accepted"
+        shirou_line.qc_status = "clean"
+        db.commit()
+        grail_id, shirou_id = grail_line.id, shirou_line.id
+
+    # the old term flags the grail line (and sends it back) when the entry is created
     entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Holy Grail"}).json()
     with db_for(project_slug) as db:
-        line1 = db.query(Line).filter(Line.source_raw.contains("聖杯")).first()
-        line2 = db.query(Line).filter(Line.source_raw.contains("シロウ")).first()
-        line1.translation = "The war begins."
-        line1.status = "drafted"
-        line1.qc_status = "warning"
-        line2.translation = '[voice storage="s01"]Wait Shirou.'
-        line2.status = "accepted"
-        line2.qc_status = "clean"
-        db.commit()
-        id1, id2 = line1.id, line2.id
+        g, s = db.get(Line, grail_id), db.get(Line, shirou_id)
+        assert [i["key"] for i in g.qc_issues] == ["聖杯"]
+        assert (g.status, s.status, s.qc_status) == ("drafted", "accepted", "clean")
 
-    # Target change that makes line1 clean: it stays drafted with qc_status == "clean"
-    res = client.patch(_url(project_slug, f"/{entry['id']}"), json={"target_term": "war"})
+    # the rename drops the old term: its line is checked again and cleared (the old-term half);
+    # the new term's line lacks "Shirou-sama" and is sent back (the new-term half)
+    res = client.patch(_url(project_slug, f"/{entry['id']}"), json={"source_term": "シロウ", "target_term": "Shirou-sama"})
     assert res.status_code == 200
     with db_for(project_slug) as db:
-        l1 = db.get(Line, id1)
-        assert l1.status == "drafted"
-        assert l1.qc_status == "clean"
+        g, s = db.get(Line, grail_id), db.get(Line, shirou_id)
+        assert (g.status, g.qc_status, g.qc_issues) == ("drafted", "clean", [])
+        assert s.status == "drafted"
+        assert [i["key"] for i in s.qc_issues] == ["シロウ"]
 
-    # Rename source_term from 聖杯 to シロウ with target Shirou:
-    # line1 (聖杯) is rechecked and stays clean; line2 (シロウ) lacks Shirou-sama and is sent back
-    res2 = client.patch(_url(project_slug, f"/{entry['id']}"), json={"source_term": "シロウ", "target_term": "Shirou-sama"})
-    assert res2.status_code == 200
+    # a target change that makes the line clean: it stays drafted with qc_status == "clean"
+    res = client.patch(_url(project_slug, f"/{entry['id']}"), json={"target_term": "Shirou"})
+    assert res.status_code == 200
     with db_for(project_slug) as db:
-        l1 = db.get(Line, id1)
-        l2 = db.get(Line, id2)
-        assert l1.status == "drafted" and l1.qc_status == "clean"
-        assert l2.status == "drafted" and l2.qc_status == "warning"
-        assert any(i["rule"] == "GLOSSARY_CONSISTENCY" for i in l2.qc_issues)
+        s = db.get(Line, shirou_id)
+        assert (s.status, s.qc_status, s.qc_issues) == ("drafted", "clean", [])
 
 
 def test_delete_clears_the_issue(client, project_slug, db_for):
@@ -167,15 +171,22 @@ def test_delete_clears_the_issue(client, project_slug, db_for):
         assert l.qc_issues == []
 
 
-def test_duplicate_409_writes_no_record(client, project_slug):
-    client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Holy Grail"})
-    dup = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Cup"})
-    assert dup.status_code == 409
-    proj = client.get(f"/api/projects/{project_slug}").json()
-    # If a record was written from the first valid creation, its cause is "glossary entry".
-    # But trying to post a duplicate does not update/create a record for the duplicate.
-    # To be even stricter, let's test that duplicate on a fresh project or with known record writes nothing:
-    # Here, the first creation did not demote any line (no accepted lines had 聖杯 without Holy Grail).
-    # So last_qc_recheck is None!
-    assert proj.get("last_qc_recheck") is None
+def test_duplicate_409_writes_no_record(client, project_slug, db_for):
+    assert client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Holy Grail"}).status_code == 201
+    known_record = {"at": "2026-10-26T00:00:00+00:00", "cause": "Re-check QC", "checked": 3, "sent_back": 1, "by_reason": {}}
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.source_raw.contains("聖杯")).first()
+        line.translation = "The war begins."  # lacks both targets: a re-check would send it back
+        line.status = "accepted"
+        line.qc_status = "clean"
+        db.query(Project).one().last_qc_recheck = known_record
+        db.commit()
+        line_id = line.id
 
+    dup = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Cup"})
+
+    assert dup.status_code == 409
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).status == "accepted"
+        assert db.query(Project).one().last_qc_recheck == known_record
+    assert client.get(f"/api/projects/{project_slug}").json()["last_qc_recheck"] == known_record

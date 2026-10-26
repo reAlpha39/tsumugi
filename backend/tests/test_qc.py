@@ -131,7 +131,14 @@ def test_box_overflow():
         Issue("BOX_OVERFLOW", "Wraps to 3 lines, the box holds 2", "warning")
     ]
     assert run_qc("「あ」", "aaaa bbbb cccc", SAMPLE_CONFIG, [], env=env) == []
-    assert run_qc("「あ」", "a" * 100, SAMPLE_CONFIG, []) == []
+
+
+def test_box_overflow_counts_wrapped_lines_of_words_not_characters():
+    sentence = "The old lighthouse keeper climbed the spiral stairs each evening to light the lamp before the storm."
+    assert len(sentence) == 100
+    assert run_qc("「あ」", sentence, SAMPLE_CONFIG, []) == []  # two lines of the default 60 x 3 box
+    long_text = f"{sentence} {sentence}"  # 201 characters: four lines
+    assert [i.rule for i in run_qc("「あ」", long_text, SAMPLE_CONFIG, [])] == ["BOX_OVERFLOW"]
 
 
 def test_glossary_consistency():
@@ -161,6 +168,13 @@ def test_new_rules_honour_ignored():
 
     issues = run_qc(src, "Neither.", SAMPLE_CONFIG, ["GLOSSARY_CONSISTENCY"], env=env)
     assert not any(i.rule == "GLOSSARY_CONSISTENCY" for i in issues)
+
+    # every rule is dropped by its own name, and only by its own
+    every_rule = {"RESIDUAL_JAPANESE", "JP_PUNCTUATION", "BOX_OVERFLOW", "GLOSSARY_CONSISTENCY"}
+    assert {i.rule for i in run_qc(src, tl, SAMPLE_CONFIG, [], env=env)} == every_rule
+    for rule in sorted(every_rule):
+        issues = run_qc(src, tl, SAMPLE_CONFIG, [rule], env=env)
+        assert {i.rule for i in issues} == every_rule - {rule}, rule
 
 
 def test_unparseable_source_skips_the_glossary_rule():
@@ -207,12 +221,19 @@ def test_apply_qc_reads_box_and_glossary_from_the_project(imported_lines, db):
     project = db.query(Project).one()
     project.chars_per_line = 10
     project.lines_per_box = 1
-    db.add(GlossaryEntry(source_term="シロウ", target_term="Shirou"))
+    db.add(GlossaryEntry(source_term="聖杯", target_term="Holy Grail"))
     db.commit()
     line = imported_lines[1]
+    assert "聖杯" in line.source_raw
     line.translation = "This is a sentence that will wrap to multiple lines."
     apply_qc(line, SAMPLE_CONFIG)
-    assert any(i["rule"] == "BOX_OVERFLOW" for i in line.qc_issues)
+    rules = [i["rule"] for i in line.qc_issues]
+    assert "BOX_OVERFLOW" in rules
+    assert [i["key"] for i in line.qc_issues if i["rule"] == "GLOSSARY_CONSISTENCY"] == ["聖杯"]
+
+    line.translation = "The Holy Grail war."
+    apply_qc(line, SAMPLE_CONFIG)
+    assert [i["rule"] for i in line.qc_issues] == ["BOX_OVERFLOW"]  # the glossary entry is met now
 
 
 def test_qc_label_mapping():

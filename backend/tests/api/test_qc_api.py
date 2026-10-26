@@ -57,16 +57,11 @@ def test_preview_and_apply_routes(client, project_slug, db_for):
         assert p.last_qc_recheck["by_reason"] == {"Too long for box": 1}
 
 
-def test_both_routes_409_during_a_run(client, project_slug, db_for):
+@pytest.mark.parametrize("status", ["queued", "running", "paused"])
+def test_both_routes_409_during_a_run(client, project_slug, db_for, status):
     with db_for(project_slug) as db:
-        job = Job(
-            stage="draft",
-            options={"pipeline": True},
-            status="running",
-        )
-        db.add(job)
+        db.add(Job(stage="draft", options={"pipeline": True}, status=status))
         db.commit()
-        job_id = job.id
 
     res_prev = client.post(f"/api/projects/{project_slug}/qc/recheck/preview")
     assert res_prev.status_code == 409
@@ -76,26 +71,24 @@ def test_both_routes_409_during_a_run(client, project_slug, db_for):
     assert res_apply.status_code == 409
     assert res_apply.json()["detail"] == "a run is in progress; wait for it to finish"
 
-    # Same when paused
+
+def test_a_finished_run_does_not_refuse(client, project_slug, db_for):
     with db_for(project_slug) as db:
-        job = db.get(Job, job_id)
-        job.status = "paused"
+        db.add(Job(stage="draft", options={"pipeline": True}, status="done"))
         db.commit()
 
-    res_prev_paused = client.post(f"/api/projects/{project_slug}/qc/recheck/preview")
-    assert res_prev_paused.status_code == 409
+    assert client.post(f"/api/projects/{project_slug}/qc/recheck/preview").status_code == 200
+    assert client.post(f"/api/projects/{project_slug}/qc/recheck").status_code == 200
 
-    res_apply_paused = client.post(f"/api/projects/{project_slug}/qc/recheck")
-    assert res_apply_paused.status_code == 409
 
-    # 200 when completed
+@pytest.mark.parametrize("status", ["queued", "running", "paused"])
+def test_a_prepare_job_does_not_refuse(client, project_slug, db_for, status):
     with db_for(project_slug) as db:
-        job = db.get(Job, job_id)
-        job.status = "done"
+        db.add(Job(stage="prepare", options={"prepare": True}, status=status))
         db.commit()
 
-    res_prev_done = client.post(f"/api/projects/{project_slug}/qc/recheck/preview")
-    assert res_prev_done.status_code == 200
+    assert client.post(f"/api/projects/{project_slug}/qc/recheck/preview").status_code == 200
+    assert client.post(f"/api/projects/{project_slug}/qc/recheck").status_code == 200
 
 
 def test_project_exposes_the_record(client, project_slug, db_for):
@@ -218,6 +211,26 @@ def test_fix_keeps_tags(client, project_slug, db_for):
     assert res.status_code == 200
     data = res.json()
     assert data["translation"] == '[ruby text="あ。"]Hi.'
+
+
+def test_fix_keeps_an_escaped_bracket(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "Hi [[ok] there。"
+        apply_qc(line, config)
+        assert [i["rule"] for i in line.qc_issues] == ["JP_PUNCTUATION"]
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+
+    assert res.status_code == 200
+    assert res.json()["qc_status"] == "clean"
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).translation == "Hi [[ok] there."  # still escaped, not read as a tag
 
 
 def test_fix_writes_the_escaped_bracket_and_adds_no_tag_issue(client, project_slug, db_for):
