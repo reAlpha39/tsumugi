@@ -16,10 +16,21 @@ import {
   startPrepare,
   stopJob,
 } from '../services/api'
-import type { PrepareJob, Proposal, ProposalEdit, ProposalsOut, ProposalStatus } from '../types'
+import type {
+  PrepareJob,
+  Proposal,
+  ProposalEdit,
+  ProposalKind,
+  ProposalsOut,
+  ProposalStatus,
+} from '../types'
 
-const TABS = [{ key: 'glossary', label: 'Glossary' }] as const
-type TabKey = (typeof TABS)[number]['key']
+const TABS: { key: ProposalKind; label: string }[] = [
+  { key: 'glossary', label: 'Glossary' },
+  { key: 'character', label: 'Characters' },
+  { key: 'style_guide', label: 'Style guide' },
+]
+type TabKey = ProposalKind
 
 function nextSelection(
   prevFilter: string,
@@ -62,6 +73,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     accepted: 0,
     rejected: 0,
   })
+  const [pendingByKind, setPendingByKind] = useState<Record<ProposalKind, number>>({
+    glossary: 0,
+    character: 0,
+    style_guide: 0,
+  })
+  const [total, setTotal] = useState(0)
   const [items, setItems] = useState<Proposal[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [filter, setFilter] = useState<ProposalStatus>('pending')
@@ -86,6 +103,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const applyProposals = (data: ProposalsOut) => {
     setJob(data.job)
     setCounts(data.counts)
+    setPendingByKind(data.pending_by_kind)
+    setTotal(data.total)
     setItems(data.items)
     setSelectedId((prev) => {
       const currentFilter = filterRef.current
@@ -105,12 +124,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     getProposals(slug, activeTab).then(
       (data) => {
         if (!current) return
-        setJob(data.job)
-        setCounts(data.counts)
-        setItems(data.items)
-        const selected =
-          data.items.find((i) => i.status === 'pending')?.id ?? data.items[0]?.id ?? null
-        setSelectedId(selected)
+        applyProposals(data)
         setLoaded(true)
         setFailed(false)
       },
@@ -215,7 +229,9 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const prevItems = itemsRef.current
       const nextItems = prevItems.map((item) => (item.id === id ? updated : item))
       setItems(nextItems)
-      setCounts(countStatuses(nextItems))
+      const nextCounts = countStatuses(nextItems)
+      setCounts(nextCounts)
+      setPendingByKind((prev) => ({ ...prev, [activeTab]: nextCounts.pending }))
       setSelectedId(nextSelection(filter, prevItems, nextItems, id))
     } catch (err) {
       setError(errorMessage(err, fallback))
@@ -264,6 +280,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     }
   }
 
+  const handleTabClick = (nextTab: TabKey) => {
+    if (nextTab === activeTab) return
+    setActiveTab(nextTab)
+    setItems([])
+    setSelectedId(null)
+    setError(null)
+  }
+
   const handleFilterChange = (nextFilter: string) => {
     setError(null)
     const newFilter = nextFilter as ProposalStatus
@@ -278,7 +302,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   }
   if (!loaded) return null
 
-  if (items.length === 0 && !job) {
+  if (total === 0 && !job) {
     return (
       <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
         <div>
@@ -310,6 +334,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     { key: 'rejected', label: 'Rejected', count: counts.rejected },
   ]
 
+  const acceptAllCount = (pendingByKind.glossary ?? 0) + (pendingByKind.character ?? 0)
+  const pendingCount =
+    (pendingByKind.glossary ?? 0) +
+    (pendingByKind.character ?? 0) +
+    (pendingByKind.style_guide ?? 0)
+
   const filteredItems = items.filter((i) => i.status === filter)
   const selectedProposal = filteredItems.find((i) => i.id === selectedId) ?? null
 
@@ -317,9 +347,9 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
       <SetupHeader
         job={job}
-        pendingCount={counts.pending}
-        acceptAllCount={counts.pending}
-        hasProposals={items.length > 0}
+        pendingCount={pendingCount}
+        acceptAllCount={acceptAllCount}
+        hasProposals={total > 0}
         busy={busy}
         onRun={() => handleRun(false)}
         onRunDeclined={() => handleRun(true)}
@@ -343,7 +373,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       <div role="tablist" aria-label="Setup tabs" className="flex items-center gap-1 border-b border-rule">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.key
-          const pending = counts.pending
+          const pending = pendingByKind[tab.key] ?? 0
           return (
             <button
               key={tab.key}
@@ -355,7 +385,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
                   ? 'border-indigo-solid text-indigo'
                   : 'border-transparent text-muted hover:text-ink'
               }`}
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => handleTabClick(tab.key)}
             >
               <span>{tab.label}</span>
               <span

@@ -23,7 +23,10 @@ import type {
   StyleGuideProposal,
 } from '../types'
 
-export function project(progress: Partial<Progress> = {}): ProjectOut {
+export function project(
+  progress: Partial<Progress> = {},
+  overrides: Partial<ProjectOut> = {},
+): ProjectOut {
   return {
     id: 's',
     title: 'Sample',
@@ -49,6 +52,7 @@ export function project(progress: Partial<Progress> = {}): ProjectOut {
     progress: { total: 0, translated: 0, accepted: 0, reviewed: 0, approved: 0, needs_you: 0, errors: 0, warnings: 0, ...progress },
     last_run: null,
     pending_proposals: 0,
+    ...overrides,
   }
 }
 

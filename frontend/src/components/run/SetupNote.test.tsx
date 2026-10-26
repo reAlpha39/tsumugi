@@ -1,0 +1,49 @@
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { describe, expect, it } from 'vitest'
+import { SetupNote } from './SetupNote'
+
+describe('SetupNote', () => {
+  it('shows nothing for zero pending, singular and plural text, and a link to Setup', () => {
+    // Zero pending: nothing rendered
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <SetupNote slug="dc5" pending={0} />
+      </MemoryRouter>,
+    )
+    expect(container.firstChild).toBeNull()
+    expect(screen.queryByText(/Setup not reviewed yet/i)).toBeNull()
+
+    // Negative pending: nothing rendered
+    rerender(
+      <MemoryRouter>
+        <SetupNote slug="dc5" pending={-1} />
+      </MemoryRouter>,
+    )
+    expect(container.firstChild).toBeNull()
+
+    // 1 pending: singular "1 proposal"
+    rerender(
+      <MemoryRouter>
+        <SetupNote slug="dc5" pending={1} />
+      </MemoryRouter>,
+    )
+    expect(
+      screen.getByText('Setup not reviewed yet: 1 proposal waiting'),
+    ).toBeInTheDocument()
+    const link1 = screen.getByRole('link', { name: 'Review in Setup' })
+    expect(link1).toHaveAttribute('href', '/p/dc5/setup')
+
+    // 3 pending: plural "3 proposals"
+    rerender(
+      <MemoryRouter>
+        <SetupNote slug="dc5" pending={3} />
+      </MemoryRouter>,
+    )
+    expect(
+      screen.getByText('Setup not reviewed yet: 3 proposals waiting'),
+    ).toBeInTheDocument()
+    const link3 = screen.getByRole('link', { name: 'Review in Setup' })
+    expect(link3).toHaveAttribute('href', '/p/dc5/setup')
+  })
+})

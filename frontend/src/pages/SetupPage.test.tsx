@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../services/api'
 import { ApiError } from '../services/api'
-import { prepareJob, proposal, proposalsOut } from '../test/factories'
+import { characterProposal, prepareJob, proposal, proposalsOut, styleGuideProposal } from '../test/factories'
 import { SetupPage } from './SetupPage'
 
 describe('SetupPage', () => {
@@ -533,4 +533,305 @@ describe('SetupPage', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Term1' })).toBeInTheDocument()
     expect(english).toHaveValue('Hakarigotojk')
   })
+
+  it('shows the three tabs with their pending counts from pending_by_kind', async () => {
+    const p1 = proposal(1, { status: 'pending', key: 'Glossary1' })
+    const out = proposalsOut([p1], {
+      pending_by_kind: { glossary: 1, character: 3, style_guide: 2 },
+      total: 6,
+    })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(out)
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('region', { name: 'Queue' })).toBeInTheDocument()
+
+    const glossaryTab = screen.getByRole('tab', { name: /glossary/i })
+    expect(glossaryTab).toBeInTheDocument()
+    expect(within(glossaryTab).getByText('1')).toBeInTheDocument()
+
+    const charTab = screen.getByRole('tab', { name: /characters/i })
+    expect(charTab).toBeInTheDocument()
+    expect(within(charTab).getByText('3')).toBeInTheDocument()
+
+    const styleTab = screen.getByRole('tab', { name: /style guide/i })
+    expect(styleTab).toBeInTheDocument()
+    expect(within(styleTab).getByText('2')).toBeInTheDocument()
+  })
+
+  it('switching to Characters clears the old rows, loads that kind and lists its rows', async () => {
+    const p1 = proposal(1, { status: 'pending', key: 'Glossary1' })
+    const c1 = characterProposal(2, { status: 'pending', key: '愛乃亜' })
+    let resolveCharacters: (val: any) => void
+    const charactersPromise = new Promise((resolve) => {
+      resolveCharacters = resolve
+    })
+
+    vi.spyOn(api, 'getProposals').mockImplementation((slug, kind) => {
+      if (kind === 'character') {
+        return charactersPromise as any
+      }
+      return Promise.resolve(
+        proposalsOut([p1], {
+          pending_by_kind: { glossary: 1, character: 1, style_guide: 0 },
+          total: 2,
+        }),
+      )
+    })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const queue = await screen.findByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('Glossary1')).toBeInTheDocument()
+
+    const charTab = screen.getByRole('tab', { name: /characters/i })
+    fireEvent.click(charTab)
+
+    // Old glossary row is cleared immediately while characters are loading
+    expect(within(queue).queryByText('Glossary1')).toBeNull()
+    expect(within(queue).getByText('No proposals')).toBeInTheDocument()
+    expect(api.getProposals).toHaveBeenCalledWith('s', 'character')
+
+    // Resolve characters fetch
+    await act(async () => {
+      resolveCharacters!(
+        proposalsOut([c1], {
+          pending_by_kind: { glossary: 1, character: 1, style_guide: 0 },
+          total: 2,
+        }),
+      )
+    })
+
+    expect(within(queue).getByText('愛乃亜')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
+  })
+
+  it('accepting a character lowers the Characters badge only', async () => {
+    const c1 = characterProposal(1, { status: 'pending', key: '愛乃亜' })
+    vi.spyOn(api, 'getProposals').mockImplementation((slug, kind) => {
+      if (kind === 'character') {
+        return Promise.resolve(
+          proposalsOut([c1], {
+            pending_by_kind: { glossary: 2, character: 1, style_guide: 0 },
+            total: 3,
+          }),
+        )
+      }
+      return Promise.resolve(
+        proposalsOut([], {
+          pending_by_kind: { glossary: 2, character: 1, style_guide: 0 },
+          total: 3,
+        }),
+      )
+    })
+
+    vi.spyOn(api, 'acceptProposal').mockResolvedValue({
+      ...c1,
+      status: 'accepted',
+    })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const charTab = await screen.findByRole('tab', { name: /characters/i })
+    fireEvent.click(charTab)
+
+    expect(await screen.findByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
+
+    const glossaryTab = screen.getByRole('tab', { name: /glossary/i })
+    expect(within(glossaryTab).getByText('2')).toBeInTheDocument()
+    expect(within(charTab).getByText('1')).toBeInTheDocument()
+
+    const acceptBtn = screen.getByRole('button', { name: 'Accept' })
+    await userEvent.click(acceptBtn)
+
+    // Character badge decreased from 1 to 0; glossary badge unchanged at 2
+    expect(within(charTab).getByText('0')).toBeInTheDocument()
+    expect(within(glossaryTab).getByText('2')).toBeInTheDocument()
+  })
+
+  it('Accept all N counts glossary and characters, not the style guide', async () => {
+    const p1 = proposal(1, { status: 'pending', key: 'Glossary1' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(
+      proposalsOut([p1], {
+        pending_by_kind: { glossary: 3, character: 2, style_guide: 1 },
+        total: 6,
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('region', { name: 'Queue' })).toBeInTheDocument()
+
+    // Accept all should be 3 + 2 = 5, not including the 1 style guide
+    expect(screen.getByRole('button', { name: 'Accept all 5' })).toBeInTheDocument()
+    // Reject remaining uses all pending: 3 + 2 + 1 = 6
+    const rejectBtn = screen.getByRole('button', { name: 'Reject remaining' })
+    expect(rejectBtn).toBeEnabled()
+  })
+
+  it('a refused character accept shows the message and keeps the row pending', async () => {
+    const c1 = characterProposal(1, { status: 'pending', key: '愛乃亜' })
+    vi.spyOn(api, 'getProposals').mockImplementation((slug, kind) => {
+      if (kind === 'character') {
+        return Promise.resolve(
+          proposalsOut([c1], {
+            pending_by_kind: { glossary: 0, character: 1, style_guide: 0 },
+            total: 1,
+          }),
+        )
+      }
+      return Promise.resolve(
+        proposalsOut([], {
+          pending_by_kind: { glossary: 0, character: 1, style_guide: 0 },
+          total: 1,
+        }),
+      )
+    })
+
+    vi.spyOn(api, 'acceptProposal').mockRejectedValue(
+      new ApiError(409, { detail: '"愛乃亜" already has a speaking style' }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const charTab = await screen.findByRole('tab', { name: /characters/i })
+    fireEvent.click(charTab)
+
+    expect(await screen.findByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
+
+    const acceptBtn = screen.getByRole('button', { name: 'Accept' })
+    await userEvent.click(acceptBtn)
+
+    // Error is shown in the detail pane
+    expect(
+      screen.getByText('"愛乃亜" already has a speaking style'),
+    ).toBeInTheDocument()
+
+    // Row is still pending in the queue
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('愛乃亜')).toBeInTheDocument()
+    expect(within(charTab).getByText('1')).toBeInTheDocument()
+  })
+
+  it('shows the empty state only when no kind has proposals and there is no job', async () => {
+    // When total is 0 and no job: empty state shows
+    vi.spyOn(api, 'getProposals').mockResolvedValue(
+      proposalsOut([], {
+        total: 0,
+        job: null,
+      }),
+    )
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('No proposals yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run prepare' })).toBeInTheDocument()
+
+    unmount()
+
+    // When total is > 0 (e.g. active tab has 0 items but another kind has 1):
+    // Empty state is NOT shown; instead tabs and list's "No proposals" are rendered
+    vi.spyOn(api, 'getProposals').mockResolvedValue(
+      proposalsOut([], {
+        total: 1,
+        pending_by_kind: { glossary: 0, character: 1, style_guide: 0 },
+        job: null,
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('tablist', { name: 'Setup tabs' })).toBeInTheDocument()
+    expect(screen.queryByText('No proposals yet.')).toBeNull()
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('No proposals')).toBeInTheDocument()
+  })
+
+  it('a style guide row opens the guide detail and Accept sends the text', async () => {
+    const s1 = styleGuideProposal(1, {
+      status: 'pending',
+      payload: {
+        text: 'New proposed guide',
+        based_on: 'Current guide',
+        sample_line_ids: [],
+      },
+    })
+
+    vi.spyOn(api, 'getProposals').mockImplementation((slug, kind) => {
+      if (kind === 'style_guide') {
+        return Promise.resolve(
+          proposalsOut([s1], {
+            pending_by_kind: { glossary: 0, character: 0, style_guide: 1 },
+            total: 1,
+          }),
+        )
+      }
+      return Promise.resolve(
+        proposalsOut([], {
+          pending_by_kind: { glossary: 0, character: 0, style_guide: 1 },
+          total: 1,
+        }),
+      )
+    })
+
+    const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({
+      ...s1,
+      status: 'accepted',
+    })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const styleTab = await screen.findByRole('tab', { name: /style guide/i })
+    fireEvent.click(styleTab)
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'Style guide' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Current guide' })).toBeInTheDocument()
+
+    const proposedTextarea = screen.getByRole('textbox', { name: 'Proposed guide' })
+    expect(proposedTextarea).toHaveValue('New proposed guide')
+
+    // Edit the text
+    await userEvent.clear(proposedTextarea)
+    await userEvent.type(proposedTextarea, 'Updated guide text')
+
+    const acceptBtn = screen.getByRole('button', { name: 'Accept' })
+    await userEvent.click(acceptBtn)
+
+    expect(accept).toHaveBeenCalledWith('s', 1, {
+      text: 'Updated guide text',
+    })
+  })
 })
+

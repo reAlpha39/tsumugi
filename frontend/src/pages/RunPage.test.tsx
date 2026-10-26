@@ -67,3 +67,38 @@ test('no run yet shows Not run yet, Run pipeline button and empty files list', a
   expect(screen.getByText('No files yet.')).toBeInTheDocument()
   expect(getJobLogSpy).not.toHaveBeenCalled()
 })
+
+test('shows the Setup note while proposals are pending and not otherwise', async () => {
+  vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 1, status: 'done' }))
+  vi.spyOn(api, 'getJobLog').mockResolvedValue([])
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), pending_proposals: 3 })
+
+  const { unmount } = render(
+    <MemoryRouter>
+      <RunPage slug="dc5" />
+    </MemoryRouter>,
+  )
+
+  expect(
+    await screen.findByText('Setup not reviewed yet: 3 proposals waiting'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Review in Setup' })).toHaveAttribute(
+    'href',
+    '/p/dc5/setup',
+  )
+
+  unmount()
+
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), pending_proposals: 0 })
+  render(
+    <MemoryRouter>
+      <RunPage slug="dc5" />
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByText('Finished')).toBeInTheDocument()
+  expect(screen.queryByText(/Setup not reviewed yet/i)).toBeNull()
+})
+
