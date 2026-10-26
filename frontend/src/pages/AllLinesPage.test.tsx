@@ -449,8 +449,6 @@ test('after an action the grid row and the inspector show the returned line', as
   expect(screen.getAllByRole('textbox')[0]).toHaveValue('Hello.')
 })
 
-
-
 test('Dismiss in the inspector refreshes the nav rail', async () => {
   const warned = line(0, {
     translation: 'Hello。',
@@ -460,7 +458,6 @@ test('Dismiss in the inspector refreshes the nav rail', async () => {
       { rule: 'BOX_OVERFLOW', message: 'Wraps to 4 lines, the box holds 3', severity: 'warning' },
     ],
   })
-  vi.spyOn(api, 'fixPunctuation').mockResolvedValue({ ...warned, translation: 'Hello.' })
   vi.spyOn(api, 'dismissQcIssue').mockResolvedValue({ ...warned, qc_issues: [] })
   const refresh = vi.fn()
   await renderPage([warned], undefined, refresh)

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { NeedsYouPage } from '../../pages/NeedsYouPage'
 import * as api from '../../services/api'
 import { detail, historyEntry, line, needsCounts, project } from '../../test/factories'
-import type { LastRun } from '../../types'
+import type { LastRun, ProjectOut } from '../../types'
 
 const page = () =>
   render(
@@ -1130,6 +1130,32 @@ describe('the Re-check QC panel on the page', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  test('a project read that arrives after a change of project is ignored', async () => {
+    oneLine()
+    let resolveOld!: (value: ProjectOut) => void
+    vi.spyOn(api, 'getProject').mockImplementation((slug) =>
+      slug === 's'
+        ? new Promise((resolve) => {
+            resolveOld = resolve
+          })
+        : Promise.resolve(project({}, { last_run: lastRun('done') })),
+    )
+    const view = page()
+    await screen.findByRole('button', { name: 'Re-check QC' })
+
+    view.rerender(
+      <MemoryRouter>
+        <NeedsYouPage slug="t" />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('t'))
+    await act(async () => {
+      resolveOld(project({}, { last_run: lastRun('running') }))
+    })
+
+    expect(screen.getByRole('button', { name: 'Re-check QC' })).toBeEnabled()
   })
 
   test('a read that fails shows a muted line and leaves the button enabled', async () => {
