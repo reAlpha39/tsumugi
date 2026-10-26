@@ -22,6 +22,7 @@ from app.translation.candidates import (
     sample_limit,
 )
 from app.translation.events import record
+from app.translation.names import _flat
 from app.translation.pipeline import (
     _fails_job_on_error,
     _finish_job,
@@ -31,7 +32,7 @@ from app.translation.pipeline import (
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.speakers import KNOWN_NAMES, clean_speaker_name
+from app.translation.speakers import KNOWN_NAMES, NAME_CUT, clean_speaker_name
 
 PREPARE_STAGE = "prepare"
 FAILED_LIMIT = 3
@@ -39,6 +40,8 @@ SYSTEM_PREFIX = "You help set up a glossary"
 BATCH = 10
 CATEGORIES = ("location", "item", "concept", "other")
 ENTRY_NOTE_CUT = 300
+PLACEHOLDERS = frozenset({"n/a", "none", "null", "tbd"})
+NOTE_CUT = 300
 KNOWN_ENTRIES = 40
 
 SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
@@ -114,22 +117,30 @@ def glossary_request(
     )
 
 
+def _usable_english(raw_text: str) -> str | None:
+    """The cleaned reply, or None when it is too long to be a term, has no letter or digit, or is a placeholder.
+
+    A reply is never truncated: a cut sentence would be stored as a term the owner might accept.
+    """
+    if len(_flat(raw_text)) > NAME_CUT:
+        return None
+    cleaned = clean_speaker_name(raw_text)
+    if not any(ch.isalnum() for ch in cleaned) or cleaned.lower() in PLACEHOLDERS:
+        return None
+    return cleaned
+
+
 def parse_glossary_reply(reply: Reply | None) -> GlossaryReply | None:
     if reply is None:
         return None
 
     raw_text = (reply.text or "").strip()
     is_declined = raw_text == "-"
+    english = None if is_declined else _usable_english(raw_text)
+    if english is None and not is_declined:
+        return None
 
-    if is_declined:
-        english: str | None = None
-    else:
-        cleaned = clean_speaker_name(raw_text)
-        if not cleaned:
-            return None
-        english = cleaned
-
-    note = reply.note.strip() if isinstance(reply.note, str) else ""
+    note = _flat(reply.note)[:NOTE_CUT] if isinstance(reply.note, str) else ""
 
     extra = reply.extra if isinstance(reply.extra, dict) else {}
 

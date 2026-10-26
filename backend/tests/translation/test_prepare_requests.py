@@ -1,3 +1,5 @@
+import pytest
+
 from app.db.models import Character, GlossaryEntry, Project
 from app.translation.candidates import Candidate, Sample
 from app.translation.prepare import (
@@ -5,12 +7,14 @@ from app.translation.prepare import (
     CATEGORIES,
     ENTRY_NOTE_CUT,
     KNOWN_ENTRIES,
+    NOTE_CUT,
     SYSTEM_PREFIX,
     GlossaryReply,
     glossary_request,
     parse_glossary_reply,
 )
 from app.translation.runners import Reply, RunnerError
+from app.translation.speakers import NAME_CUT
 from tests.fakes import PrepareRunner
 
 
@@ -56,6 +60,27 @@ def test_entry_note_cut_and_marker_options():
     assert len(r.entry_note) == ENTRY_NOTE_CUT
     assert r.marker == "stiff"
     assert r.category == "location"
+
+
+def test_a_reply_longer_than_the_name_cut_is_unusable_not_truncated():
+    assert parse_glossary_reply(Reply("A" * 52, "x", {})) is None
+    assert parse_glossary_reply(Reply("A" * (NAME_CUT + 1), "x", {})) is None
+    assert parse_glossary_reply(Reply("A" * NAME_CUT, "x", {})).english == "A" * NAME_CUT
+
+
+def test_a_reply_of_29_characters_is_kept_as_is():
+    text = "the ever-blooming cherry tree"
+    assert len(text) == 29 and parse_glossary_reply(Reply(text, "x", {})).english == text
+
+
+@pytest.mark.parametrize("text", ["—", "...", "[]", "N/A", "n/a", "None", "NULL", "TBD", " tbd "])
+def test_a_reply_without_a_letter_or_a_placeholder_is_unusable(text):
+    assert parse_glossary_reply(Reply(text, "x", {})) is None
+
+
+def test_the_agents_note_is_flattened_and_capped():
+    assert len(parse_glossary_reply(Reply("term", "n" * 100_000, {})).note) <= NOTE_CUT
+    assert parse_glossary_reply(Reply("term", " a\n b\r\n  c ", {})).note == "a b c"
 
 
 def test_prepare_runner_fake():
