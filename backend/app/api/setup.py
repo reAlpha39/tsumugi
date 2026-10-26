@@ -37,6 +37,13 @@ class ProposalEditIn(BaseModel):
     entry_note: str | None = None
 
 
+def _frequency_order(prop: Proposal) -> tuple[int, int]:
+    """Most frequent term first, then the older row: batches finish in any order, so ids do not say which is common."""
+    evidence = prop.payload.get("evidence")
+    term_lines = evidence.get("term_lines") if isinstance(evidence, dict) else None
+    return -(term_lines or 0), prop.id
+
+
 def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> list[dict]:
     config = parser_config(project)
     all_sample_ids: set[int] = set()
@@ -153,10 +160,9 @@ def get_proposals(
         props = (
             db.query(Proposal)
             .filter(Proposal.kind == kind, Proposal.status.in_(NON_DECLINED_STATUSES))
-            .order_by(Proposal.id.asc())
             .all()
         )
-        items = _proposals_out(db, project, props)
+        items = _proposals_out(db, project, sorted(props, key=_frequency_order))
 
         return {
             "job": job_out,

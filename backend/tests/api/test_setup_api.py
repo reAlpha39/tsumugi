@@ -1,4 +1,4 @@
-from app.db.models import Job
+from app.db.models import Job, Proposal
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import add_glossary_entry, seed
 
@@ -40,6 +40,21 @@ def test_get_proposals_lists_counts_samples_and_hides_declined(client, project_s
     assert body["counts"] == {"pending": 1, "accepted": 1, "rejected": 0}
     assert [i["key"] for i in body["items"]] == ["甲", "乙"] and body["job"] is None
     assert body["items"][0]["samples"][0].keys() >= {"line_id", "file_path", "ordinal", "source", "translation"}
+
+
+def test_proposals_list_the_most_frequent_terms_first_and_the_older_row_among_equals(client, project_slug, db_for):
+    seed(db_for, project_slug, [("甲", "pending", 5), ("乙", "pending", 50), ("丙", "pending", 5)])
+    body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
+    assert [i["key"] for i in body["items"]] == ["乙", "甲", "丙"]
+
+
+def test_a_proposal_with_no_evidence_counts_as_no_lines(client, project_slug, db_for):
+    seed(db_for, project_slug, [("甲", "pending", 0), ("乙", "pending", 2)])
+    with db_for(project_slug) as db:
+        db.query(Proposal).filter_by(key="甲").one().payload = {"english": "x"}
+        db.commit()
+    body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
+    assert [i["key"] for i in body["items"]] == ["乙", "甲"]
 
 
 def test_accept_conflict_is_409_and_an_invalid_edit_is_422(client, project_slug, db_for):

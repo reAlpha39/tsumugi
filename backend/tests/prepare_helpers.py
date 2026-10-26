@@ -127,7 +127,8 @@ def run_prepare_job(ctx: ProjectContext, rows: Sequence[tuple[str, str, str | No
         return reloaded
 
 
-def seed(db_for: Any, slug: str, rows: Sequence[tuple[str, str]]) -> dict[str, int]:
+def seed(db_for: Any, slug: str, rows: Sequence[tuple[str, str] | tuple[str, str, int]]) -> dict[str, int]:
+    """Glossary proposals from (key, status) or (key, status, term_lines) rows, inserted in the order given."""
     with db_for(slug) as db:
         line = db.query(Line).first()
         if not line:
@@ -136,7 +137,7 @@ def seed(db_for: Any, slug: str, rows: Sequence[tuple[str, str]]) -> dict[str, i
         line_id = line.id
 
         ids: dict[str, int] = {}
-        for key, status in rows:
+        for key, status, *term_lines in rows:
             prop = Proposal(
                 kind="glossary",
                 key=key,
@@ -148,7 +149,7 @@ def seed(db_for: Any, slug: str, rows: Sequence[tuple[str, str]]) -> dict[str, i
                     "entry_note": f"Guidance for {key}",
                     "marker": "",
                     "evidence": {
-                        "term_lines": 1,
+                        "term_lines": term_lines[0] if term_lines else 1,
                         "form_lines": 1,
                     },
                     "sample_line_ids": [line_id],
