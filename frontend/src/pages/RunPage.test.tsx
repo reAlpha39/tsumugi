@@ -101,4 +101,3 @@ test('shows the Setup note while proposals are pending and not otherwise', async
   expect(await screen.findByText('Finished')).toBeInTheDocument()
   expect(screen.queryByText(/Setup not reviewed yet/i)).toBeNull()
 })
-
