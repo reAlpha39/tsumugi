@@ -1,0 +1,234 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { proposal } from '../../test/factories'
+import { ProposalDetail } from './ProposalDetail'
+
+describe('ProposalDetail', () => {
+  it('ProposalDetail shows the why, the evidence and the highlighted term', () => {
+    const item = proposal(1, {
+      key: '秤事',
+      note: 'Recurring term across several chapters.',
+      payload: {
+        english: 'Hakarigoto',
+        category: 'concept',
+        entry_note: 'A special concept.',
+        marker: 'drift',
+        evidence: { form_lines: 11, term_lines: 37 },
+        sample_line_ids: [1],
+      },
+      samples: [
+        {
+          line_id: 1,
+          file_path: 'scenario/first.ks',
+          ordinal: 10,
+          source: 'これは秤事の儀式だ',
+          translation: 'This is the ceremony of Hakarigoto.',
+        },
+      ],
+    })
+
+    const { container } = render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    // Region named "Proposal detail"
+    expect(screen.getByRole('region', { name: 'Proposal detail' })).toBeInTheDocument()
+
+    // Why box (the note)
+    expect(screen.getByText('Recurring term across several chapters.')).toBeInTheDocument()
+
+    // Evidence line
+    expect(screen.getByText('Hakarigoto in 11 of 37 lines')).toBeInTheDocument()
+
+    // Term highlighted in <mark>
+    expect(container.querySelector('mark')?.textContent).toBe('秤事')
+
+    // Translation beneath
+    expect(screen.getByText('This is the ceremony of Hakarigoto.')).toBeInTheDocument()
+
+    // Term lines count & marker pill
+    expect(screen.getByText('37 lines')).toBeInTheDocument()
+    expect(screen.getByText('Drift')).toBeInTheDocument()
+  })
+
+  it('ProposalDetail accepts with the owner edits', async () => {
+    const item = proposal(1, {
+      key: '秤事',
+      payload: {
+        english: 'Hakarigoto',
+        category: 'concept',
+        entry_note: 'Old note',
+        marker: '',
+        evidence: { form_lines: 1, term_lines: 1 },
+        sample_line_ids: [1],
+      },
+    })
+    const onAccept = vi.fn()
+
+    render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    const englishInput = screen.getByLabelText('English')
+    const categorySelect = screen.getByLabelText('Category')
+    const noteInput = screen.getByLabelText('Note')
+
+    await userEvent.clear(englishInput)
+    await userEvent.type(englishInput, 'Hyouji')
+    await userEvent.selectOptions(categorySelect, 'concept')
+    await userEvent.clear(noteInput)
+    await userEvent.type(noteInput, 'Custom note')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+
+    expect(onAccept).toHaveBeenCalledWith({
+      english: 'Hyouji',
+      category: 'concept',
+      entry_note: 'Custom note',
+    })
+  })
+
+  it('ProposalDetail shows an error and keeps the edits', async () => {
+    const item = proposal(1, {
+      payload: {
+        english: 'Initial',
+        category: 'concept',
+        entry_note: '',
+        marker: '',
+        evidence: { form_lines: 1, term_lines: 1 },
+        sample_line_ids: [1],
+      },
+    })
+
+    const { rerender } = render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    const englishInput = screen.getByLabelText('English')
+    await userEvent.clear(englishInput)
+    await userEvent.type(englishInput, 'Owner modified')
+
+    rerender(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={'"秤事" is already in the glossary'}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent('"秤事" is already in the glossary')
+    expect(screen.getByLabelText('English')).toHaveValue('Owner modified')
+  })
+
+  it('ProposalDetail offers Restore for a rejected proposal and nothing for an accepted one', async () => {
+    const onRestore = vi.fn()
+    const rejectedItem = proposal(1, { status: 'rejected' })
+
+    const { rerender } = render(
+      <ProposalDetail
+        item={rejectedItem}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={onRestore}
+      />,
+    )
+
+    const restoreBtn = screen.getByRole('button', { name: 'Restore' })
+    expect(restoreBtn).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+
+    await userEvent.click(restoreBtn)
+    expect(onRestore).toHaveBeenCalled()
+
+    const acceptedItem = proposal(1, { status: 'accepted' })
+    rerender(
+      <ProposalDetail
+        item={acceptedItem}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={onRestore}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+  })
+
+  it('ProposalDetail keys: a accepts, r rejects, and typing in a field does not', async () => {
+    const item = proposal(1, {
+      payload: {
+        english: 'Hakarigoto',
+        category: 'concept',
+        entry_note: '',
+        marker: '',
+        evidence: { form_lines: 1, term_lines: 1 },
+        sample_line_ids: [1],
+      },
+    })
+    const onAccept = vi.fn()
+    const onReject = vi.fn()
+
+    render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={onReject}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    // Press 'a' outside fields -> onAccept called
+    await userEvent.keyboard('a')
+    expect(onAccept).toHaveBeenCalledWith({
+      english: 'Hakarigoto',
+      category: 'concept',
+      entry_note: '',
+    })
+
+    // Press 'r' outside fields -> onReject called
+    await userEvent.keyboard('r')
+    expect(onReject).toHaveBeenCalled()
+
+    // Focus input and type 'a' & 'r' -> neither is called again
+    onAccept.mockClear()
+    onReject.mockClear()
+    const englishInput = screen.getByLabelText('English')
+    await userEvent.click(englishInput)
+    await userEvent.keyboard('ar')
+    expect(onAccept).not.toHaveBeenCalled()
+    expect(onReject).not.toHaveBeenCalled()
+  })
+})

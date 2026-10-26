@@ -1,0 +1,139 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { proposal } from '../../test/factories'
+import { ProposalList } from './ProposalList'
+
+describe('ProposalList', () => {
+  const chips = [
+    { key: 'pending', label: 'Pending', count: 3 },
+    { key: 'accepted', label: 'Accepted', count: 1 },
+    { key: 'rejected', label: 'Rejected', count: 1 },
+  ]
+
+  it('ProposalList shows the term, the English and the right pill', () => {
+    const p1 = proposal(1, {
+      key: '秤事',
+      payload: {
+        english: 'Hakarigoto',
+        category: 'concept',
+        entry_note: '',
+        marker: 'drift',
+        evidence: { form_lines: 11, term_lines: 37 },
+        sample_line_ids: [1],
+      },
+    })
+    const p2 = proposal(2, {
+      key: '聖杯',
+      status: 'accepted',
+      payload: {
+        english: 'Holy Grail',
+        category: 'item',
+        entry_note: '',
+        marker: '',
+        evidence: { form_lines: 5, term_lines: 5 },
+        sample_line_ids: [2],
+      },
+    })
+    const p3 = proposal(3, {
+      key: '概念',
+      status: 'pending',
+      payload: {
+        english: 'Concept',
+        category: 'concept',
+        entry_note: '',
+        marker: '',
+        evidence: { form_lines: 2, term_lines: 2 },
+        sample_line_ids: [3],
+      },
+    })
+    const p4 = proposal(4, {
+      key: '堅い',
+      status: 'pending',
+      payload: {
+        english: 'Stiff term',
+        category: 'other',
+        entry_note: '',
+        marker: 'stiff',
+        evidence: { form_lines: 3, term_lines: 3 },
+        sample_line_ids: [4],
+      },
+    })
+    const p5 = proposal(5, {
+      key: '却下',
+      status: 'rejected',
+      payload: {
+        english: 'Rejected term',
+        category: 'location',
+        entry_note: '',
+        marker: '',
+        evidence: { form_lines: 1, term_lines: 1 },
+        sample_line_ids: [5],
+      },
+    })
+
+    render(
+      <ProposalList
+        items={[p1, p2, p3, p4, p5]}
+        selectedId={1}
+        onSelect={vi.fn()}
+        chips={chips}
+        filter="pending"
+        onFilter={vi.fn()}
+      />,
+    )
+
+    const queue = screen.getByRole('region', { name: 'Queue' })
+
+    // Terms with lang="ja"
+    expect(within(queue).getByText('秤事')).toHaveAttribute('lang', 'ja')
+    expect(within(queue).getByText('聖杯')).toHaveAttribute('lang', 'ja')
+    expect(within(queue).getByText('概念')).toHaveAttribute('lang', 'ja')
+
+    // English renderings
+    expect(within(queue).getByText('Hakarigoto')).toBeInTheDocument()
+    expect(within(queue).getByText('Holy Grail')).toBeInTheDocument()
+    expect(within(queue).getByText('Concept')).toBeInTheDocument()
+
+    // Pills in queue
+    expect(within(queue).getByText('Drift')).toBeInTheDocument()
+    expect(within(queue).getByText('Accepted')).toBeInTheDocument()
+    expect(within(queue).getByText('concept')).toBeInTheDocument()
+    expect(within(queue).getByText('Stiff')).toBeInTheDocument()
+    expect(within(queue).getByText('Rejected')).toBeInTheDocument()
+  })
+
+  it('ProposalList calls onSelect and onFilter', async () => {
+    const p1 = proposal(1, { key: '秤事' })
+    const p2 = proposal(2, { key: '聖杯' })
+    const onSelect = vi.fn()
+    const onFilter = vi.fn()
+
+    render(
+      <ProposalList
+        items={[p1, p2]}
+        selectedId={1}
+        onSelect={onSelect}
+        chips={chips}
+        filter="pending"
+        onFilter={onFilter}
+      />,
+    )
+
+    const queue = screen.getByRole('region', { name: 'Queue' })
+
+    // Row selection and aria-current
+    const row1 = within(queue).getByText('秤事').closest('button')
+    const row2 = within(queue).getByText('聖杯').closest('button')
+    expect(row1).toHaveAttribute('aria-current', 'true')
+    expect(row2).not.toHaveAttribute('aria-current')
+
+    await userEvent.click(row2!)
+    expect(onSelect).toHaveBeenCalledWith(2)
+
+    // Filter chip click
+    const acceptedChip = screen.getByRole('button', { name: /^Accepted/ })
+    await userEvent.click(acceptedChip)
+    expect(onFilter).toHaveBeenCalledWith('accepted')
+  })
+})
