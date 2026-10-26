@@ -56,7 +56,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Run, Needs you, Spot-check, All lines, Patch, Logs, Settings, then All projects', async () => {
+  test('order of links is Run, Needs you, Spot-check, Setup, All lines, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -67,12 +67,24 @@ describe('NavRail', () => {
       'Run',
       'Needs you',
       'Spot-check',
+      'Setup',
       'All lines',
       'Patch',
       'Logs',
       'Settings',
       'All projects',
     ])
+  })
+
+  test('has a Setup link to /p/s/setup', async () => {
+    await renderRail(
+      <MemoryRouter initialEntries={['/p/s/setup']}>
+        <NavRail slug="s" project={project({ needs_you: 0 })} />
+      </MemoryRouter>,
+    )
+    const setupLink = screen.getByRole('link', { name: 'Setup' })
+    expect(setupLink).toHaveAttribute('href', '/p/s/setup')
+    expect(setupLink).toHaveAttribute('aria-current', 'page')
   })
 
   test('the Logs link has href /p/s/logs and active styling on /p/s/logs', async () => {

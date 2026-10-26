@@ -8,6 +8,7 @@ import { PatchPage } from './pages/PatchPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
 import { NeedsYouPage } from './pages/NeedsYouPage'
+import { SetupPage } from './pages/SetupPage'
 import { SpotCheckPage } from './pages/SpotCheckPage'
 import { settingsRoute } from './pages/settings/settingsRoute'
 import { bootstrapSession, OPEN_LINK_MESSAGE, type Session } from './services/session'
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="run" element={<WithSlug page={RunPage} />} />
           <Route path="needs-you" element={<WithSlug page={NeedsYouPage} />} />
           <Route path="spot-check" element={<WithSlug page={SpotCheckPage} />} />
+          <Route path="setup" element={<WithSlug page={SetupPage} />} />
           <Route path="lines" element={<WithSlug page={AllLinesPage} />} />
           <Route path="patch" element={<WithSlug page={PatchPage} />} />
           <Route path="logs" element={<WithSlug page={LogsPage} />} />

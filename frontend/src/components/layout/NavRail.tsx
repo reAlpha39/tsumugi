@@ -1,4 +1,15 @@
-import { ClipboardCheck, Clock, Flag, FolderOpen, List, Package, Play, Settings, type LucideIcon } from 'lucide-react'
+import {
+  ClipboardCheck,
+  Clock,
+  Flag,
+  FolderOpen,
+  List,
+  Package,
+  Play,
+  Settings,
+  SlidersHorizontal,
+  type LucideIcon,
+} from 'lucide-react'
 import { NavLink, useLocation } from 'react-router'
 import type { ProjectOut } from '../../types'
 import { RunCard } from './RunCard'
@@ -26,6 +37,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
     { to: `/p/${slug}/run`, label: 'Run', icon: Play },
     { to: `/p/${slug}/needs-you`, label: 'Needs you', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
+    { to: `/p/${slug}/setup`, label: 'Setup', icon: SlidersHorizontal },
     { to: `/p/${slug}/lines`, label: 'All lines', icon: List },
     { to: `/p/${slug}/patch`, label: 'Patch', icon: Package },
     { to: `/p/${slug}/logs`, label: 'Logs', icon: Clock },

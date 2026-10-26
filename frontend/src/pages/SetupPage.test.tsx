@@ -1,0 +1,240 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as api from '../services/api'
+import { ApiError } from '../services/api'
+import { prepareJob, proposal, proposalsOut } from '../test/factories'
+import { SetupPage } from './SetupPage'
+
+describe('SetupPage', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('lists pending proposals by default and the chips show counts', async () => {
+    const p1 = proposal(1, { status: 'pending', key: '秤事1' })
+    const p2 = proposal(2, { status: 'accepted', key: '秤事2' })
+    const p3 = proposal(3, { status: 'rejected', key: '秤事3' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([p1, p2, p3]))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('region', { name: 'Queue' })).toBeInTheDocument()
+    expect(api.getProposals).toHaveBeenCalledWith('s', 'glossary')
+
+    // Tab strip shows Glossary with pending count
+    const glossaryTab = screen.getByRole('tab', { name: /glossary/i })
+    expect(glossaryTab).toBeInTheDocument()
+    expect(within(glossaryTab).getByText('1')).toBeInTheDocument()
+
+    // Filter chips
+    const pendingChip = screen.getByRole('button', { name: /pending 1/i })
+    const acceptedChip = screen.getByRole('button', { name: /accepted 1/i })
+    const rejectedChip = screen.getByRole('button', { name: /rejected 1/i })
+    expect(pendingChip).toBeInTheDocument()
+    expect(acceptedChip).toBeInTheDocument()
+    expect(rejectedChip).toBeInTheDocument()
+
+    // Queue lists pending proposals by default
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('秤事1')).toBeInTheDocument()
+    expect(within(queue).queryByText('秤事2')).toBeNull()
+    expect(within(queue).queryByText('秤事3')).toBeNull()
+
+    // Detail pane shows the selected pending proposal
+    expect(screen.getByRole('region', { name: 'Proposal detail' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: '秤事1' })).toBeInTheDocument()
+  })
+
+  it('Run prepare starts the job and the page polls until it finishes', async () => {
+    vi.useFakeTimers()
+    const start = vi.spyOn(api, 'startPrepare').mockResolvedValue({ id: 10 })
+    const get = vi
+      .spyOn(api, 'getProposals')
+      .mockResolvedValueOnce(proposalsOut([], { job: null }))
+      .mockResolvedValueOnce(
+        proposalsOut([], {
+          job: prepareJob({ id: 10, status: 'running', chunks_done: 1, chunks_total: 2 }),
+        }),
+      )
+      .mockResolvedValueOnce(
+        proposalsOut([proposal(1)], {
+          job: prepareJob({ id: 10, status: 'done', chunks_done: 2, chunks_total: 2 }),
+        }),
+      )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByText('No proposals yet.')).toBeInTheDocument()
+
+    const runBtn = screen.getByRole('button', { name: 'Run prepare' })
+    fireEvent.click(runBtn)
+    expect(start).toHaveBeenCalledWith('s')
+
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Batch 1 of 2')).toBeInTheDocument()
+
+    // After 2000 ms, polls again
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(get).toHaveBeenCalledTimes(3)
+    expect(screen.getByRole('region', { name: 'Queue' })).toBeInTheDocument()
+
+    // Advanced another 2000 ms, job is done so polling has stopped
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(get).toHaveBeenCalledTimes(3)
+
+    vi.useRealTimers()
+  })
+
+  it('accepting a row moves it out of Pending and selects the next row', async () => {
+    const p1 = proposal(1, { status: 'pending', key: 'Term1' })
+    const p2 = proposal(2, { status: 'pending', key: 'Term2' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([p1, p2]))
+    const accept = vi
+      .spyOn(api, 'acceptProposal')
+      .mockResolvedValue({ ...p1, status: 'accepted' })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const queue = await screen.findByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('Term1')).toBeInTheDocument()
+    expect(within(queue).getByText('Term2')).toBeInTheDocument()
+
+    // Detail is showing Term1
+    expect(screen.getByRole('heading', { level: 3, name: 'Term1' })).toBeInTheDocument()
+
+    const acceptBtn = screen.getByRole('button', { name: 'Accept' })
+    await userEvent.click(acceptBtn)
+    expect(accept).toHaveBeenCalledWith('s', 1, expect.any(Object))
+
+    // Term1 moved out of Pending, Term2 is now selected
+    expect(within(queue).queryByText('Term1')).toBeNull()
+    expect(within(queue).getByText('Term2')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Term2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /accepted 1/i })).toBeInTheDocument()
+  })
+
+  it('an accept refused with 409 shows the message and keeps the row pending', async () => {
+    const p1 = proposal(1, { status: 'pending', key: '秤事' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([p1]))
+    vi.spyOn(api, 'acceptProposal').mockRejectedValue(
+      new ApiError(409, { detail: '"秤事" is already in the glossary' }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    const acceptBtn = screen.getByRole('button', { name: 'Accept' })
+    await userEvent.click(acceptBtn)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('"秤事" is already in the glossary')
+
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('秤事')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
+  })
+
+  it('Reject remaining and Accept all call the API and refresh; the skipped count is shown', async () => {
+    const p1 = proposal(1, { status: 'pending', key: 'Term1' })
+    const p2 = proposal(2, { status: 'pending', key: 'Term2' })
+    vi.spyOn(api, 'getProposals')
+      .mockResolvedValueOnce(proposalsOut([p1, p2]))
+      .mockResolvedValueOnce(
+        proposalsOut([
+          { ...p1, status: 'accepted' },
+          { ...p2, status: 'pending' },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        proposalsOut([
+          { ...p1, status: 'accepted' },
+          { ...p2, status: 'rejected' },
+        ]),
+      )
+
+    const acceptAll = vi
+      .spyOn(api, 'acceptAllProposals')
+      .mockResolvedValue({ accepted: 1, skipped: 1 })
+    const rejectRem = vi
+      .spyOn(api, 'rejectRemaining')
+      .mockResolvedValue({ rejected: 1 })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+
+    const acceptAllBtn = screen.getByRole('button', { name: 'Accept all 2' })
+    await userEvent.click(acceptAllBtn)
+    expect(acceptAll).toHaveBeenCalledWith('s')
+
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('1 accepted, 1 skipped')
+
+    const rejectRemBtn = screen.getByRole('button', { name: 'Reject remaining' })
+    await userEvent.click(rejectRemBtn)
+    expect(rejectRem).toHaveBeenCalledWith('s')
+  })
+
+  it('shows an empty state with Run prepare when there are no proposals', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([], { job: null }))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('No proposals yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run prepare' })).toBeInTheDocument()
+  })
+
+  it('J and K move the selection', async () => {
+    const p1 = proposal(1, { status: 'pending', key: 'Term1' })
+    const p2 = proposal(2, { status: 'pending', key: 'Term2' })
+    const p3 = proposal(3, { status: 'pending', key: 'Term3' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([p1, p2, p3]))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    expect(screen.getByRole('heading', { level: 3, name: 'Term1' })).toBeInTheDocument()
+
+    await userEvent.keyboard('j')
+    expect(screen.getByRole('heading', { level: 3, name: 'Term2' })).toBeInTheDocument()
+
+    await userEvent.keyboard('j')
+    expect(screen.getByRole('heading', { level: 3, name: 'Term3' })).toBeInTheDocument()
+
+    await userEvent.keyboard('k')
+    expect(screen.getByRole('heading', { level: 3, name: 'Term2' })).toBeInTheDocument()
+  })
+})
