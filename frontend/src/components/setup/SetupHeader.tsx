@@ -25,7 +25,7 @@ function lastRunText(job: PrepareJob): string | null {
   const counts = [
     proposed !== undefined ? `${proposed} proposed` : null,
     declined !== undefined ? `${declined} declined` : null,
-    asked !== undefined && candidates !== undefined ? `${asked} of ${candidates} terms checked` : null,
+    asked !== undefined && candidates ? `${asked} of ${candidates} terms checked` : null, // 0 or missing: nothing to count
   ].filter((part): part is string => part !== null)
   const at = job.finished_at ?? job.started_at
   if (at === null && counts.length === 0) return null

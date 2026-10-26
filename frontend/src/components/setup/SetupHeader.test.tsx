@@ -300,6 +300,20 @@ describe('SetupHeader', () => {
     expect(screen.queryByText(/terms checked/)).toBeNull()
   })
 
+  it('SetupHeader says nothing about terms checked when the run had no glossary candidates', () => {
+    const finished = '2026-10-26T14:02:00Z'
+    renderHeader(
+      prepareJob({
+        status: 'done',
+        finished_at: finished,
+        summary: { candidates: 0, asked: 0, proposed: 1, declined: 0 },
+      }),
+    )
+    // a run that only asked about speakers or the style guide has no terms to count
+    expect(screen.getByText(`Last run ${formatStarted(finished)}: 1 proposed, 0 declined`)).toBeInTheDocument()
+    expect(screen.queryByText(/terms checked/)).toBeNull()
+  })
+
   it('SetupHeader shows Starting instead of Batch 0 of 0 while the job has no batches yet', () => {
     const { unmount } = renderHeader(
       prepareJob({ status: 'queued', chunks_done: 0, chunks_total: 0 }),
