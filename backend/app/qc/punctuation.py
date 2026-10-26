@@ -6,6 +6,7 @@ _TYPOGRAPHIC = set("…—–‘’“”")
 
 _FIX_MAP: dict[str, str] = {
     "\u3000": " ",
+    "［": "[[",  # stored translations escape `[` as `[[`; a bare `[` would read as a tag
     "「": '"',
     "」": '"',
     "『": '"',

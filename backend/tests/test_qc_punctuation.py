@@ -25,6 +25,11 @@ def test_to_ascii_skips_tags():
     assert to_ascii('[ruby text="あ。"]x。') == ('[ruby text="あ。"]x.', ["。 to ."])
 
 
+def test_fullwidth_left_bracket_maps_to_the_escaped_form():
+    # stored translations escape `[` as `[[`, so a bare `[` would read as the start of a tag
+    assert to_ascii("［x］") == ("[[x]", ["［ to [[", "］ to ]"])
+
+
 def test_unmapped_character_reported_but_not_replaced():
     assert punctuation_chars("a〜b") == ["〜"]
     assert to_ascii("a〜b") == ("a〜b", [])

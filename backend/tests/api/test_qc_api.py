@@ -215,6 +215,28 @@ def test_fix_keeps_tags(client, project_slug, db_for):
     assert data["translation"] == '[ruby text="あ。"]Hi.'
 
 
+def test_fix_writes_the_escaped_bracket_and_adds_no_tag_issue(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "He said ［maybe］ no。"
+        apply_qc(line, config)
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["translation"] == "He said [maybe] no."  # the response is the grid view, `[[` shown as `[`
+    assert data["qc_status"] == "clean"
+    assert not [i for i in data["qc_issues"] if i["rule"] == "TAG_PRESERVATION"]
+
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).translation == "He said [[maybe] no."  # stored escaped
+
+
 def test_fix_twice_is_409_with_one_revision(client, project_slug, db_for):
     with db_for(project_slug) as db:
         project = db.query(Project).one()

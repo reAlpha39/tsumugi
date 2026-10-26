@@ -49,7 +49,7 @@ Notes that decide behaviour:
 
 - `GLOSSARY_CONSISTENCY` finds `source_term` in the same masked source text the draft prompt's glossary block uses (`names.glossary_block`), so a term the model was told about is a term QC checks.
 - The labels are new reason labels. `needs_reasons.py` gets four new reason groups, in the order above after `Tag problem`, and `_qc_label` in `api/lines.py` maps the issues to them. The frontend's reason tone map gets the four. (A label with no group counts only under All; this is the known limit in AGENTS.md.)
-- The punctuation fix table: full-width forms U+FF01 to U+FF5E map to ASCII by offset, U+3000 to a space, `「」『』` to `"`, `、` to `,`, `。` to `.`, `～` to `~`, `…` to `...`, curly quotes to straight, `—` and `–` to `-`. A character in the check set that the table does not map is reported and left alone; the fix never guesses.
+- The punctuation fix table: full-width forms U+FF01 to U+FF5E map to ASCII by offset, U+3000 to a space, `「」『』` to `"`, `、` to `,`, `。` to `.`, `～` to `~`, `…` to `...`, curly quotes to straight, `—` and `–` to `-`; `［` is the exception to the offset rule and maps to `[[`, the escaped form, because stored translations escape `[`. A character in the check set that the table does not map is reported and left alone; the fix never guesses.
 
 ## 3. When QC runs, and what it does to accepted lines
 
