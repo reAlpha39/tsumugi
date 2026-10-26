@@ -39,7 +39,9 @@ describe('CharacterFields', () => {
     expect(screen.getByText('The draft prompt uses the first 300 characters.')).toBeInTheDocument()
 
     await userEvent.type(styleInput, '!')
-    expect(onChange).toHaveBeenCalled()
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith({ style: 'Brisk and teasing.!' })
+    expect(onChange.mock.calls.some(([patch]) => 'name' in patch)).toBe(false)
   })
 
   it('CharacterFields asks for an English name when the speaker has no character', async () => {
@@ -70,10 +72,11 @@ describe('CharacterFields', () => {
     expect(nameInput).toHaveValue('Girl A')
 
     await userEvent.type(nameInput, '!')
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ name: expect.any(String) }))
+    expect(onChange).toHaveBeenLastCalledWith({ name: 'Girl A!' })
 
     const styleInput = screen.getByLabelText('Speaking style')
     await userEvent.type(styleInput, '!')
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ style: expect.any(String) }))
+    expect(onChange).toHaveBeenLastCalledWith({ style: 'Shy.!' })
+    expect(onChange).toHaveBeenCalledTimes(2)
   })
 })

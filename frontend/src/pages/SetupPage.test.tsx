@@ -718,7 +718,7 @@ describe('SetupPage', () => {
       )
     })
 
-    vi.spyOn(api, 'acceptProposal').mockRejectedValue(
+    const accept = vi.spyOn(api, 'acceptProposal').mockRejectedValue(
       new ApiError(409, { detail: '"愛乃亜" already has a speaking style' }),
     )
 
@@ -733,6 +733,8 @@ describe('SetupPage', () => {
 
     expect(await screen.findByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
 
+    await userEvent.type(screen.getByLabelText('Speaking style'), ' Edited.')
+
     const acceptBtn = screen.getByRole('button', { name: 'Accept' })
     await userEvent.click(acceptBtn)
 
@@ -740,6 +742,10 @@ describe('SetupPage', () => {
     expect(
       screen.getByText('"愛乃亜" already has a speaking style'),
     ).toBeInTheDocument()
+
+    // The owner's typed text is still in the field, and it is what was sent
+    expect(screen.getByLabelText('Speaking style')).toHaveValue('Brisk and teasing. Edited.')
+    expect(accept).toHaveBeenCalledWith('s', 1, { style: 'Brisk and teasing. Edited.' })
 
     // Row is still pending in the queue
     const queue = screen.getByRole('region', { name: 'Queue' })
@@ -1021,5 +1027,95 @@ describe('SetupPage', () => {
       slowCharacters.resolve(proposalsOut([characterProposal(4)]))
     })
     expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
+  })
+
+  it('the tab strip is a whole tablist: ids, aria-controls, roving tabindex and a labelled tabpanel', async () => {
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) =>
+      Promise.resolve(
+        kind === 'character'
+          ? proposalsOut([characterProposal(2)])
+          : proposalsOut([proposal(1)]),
+      ),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    const panel = screen.getByRole('tabpanel')
+    expect(panel).toHaveAttribute('id')
+    expect(within(panel).getByRole('region', { name: 'Queue' })).toBeInTheDocument()
+    expect(within(panel).getByRole('region', { name: 'Proposal detail' })).toBeInTheDocument()
+
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs).toHaveLength(3)
+    for (const tab of tabs) {
+      expect(tab).toHaveAttribute('id')
+      expect(tab).toHaveAttribute('aria-controls', panel.id)
+    }
+    const [glossaryTab, charactersTab] = tabs
+    expect(panel).toHaveAttribute('aria-labelledby', glossaryTab.id)
+    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
+
+    fireEvent.click(charactersTab)
+    await screen.findByRole('heading', { level: 3, name: '愛乃亜2' })
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', charactersTab.id)
+    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '0', '-1'])
+  })
+
+  it('arrow keys, Home and End move focus and selection between the tabs and load that kind', async () => {
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) =>
+      Promise.resolve(
+        kind === 'glossary'
+          ? proposalsOut([proposal(1, { key: 'Term1' }), proposal(2, { key: 'Term2' })])
+          : kind === 'character'
+            ? proposalsOut([characterProposal(3)])
+            : proposalsOut([styleGuideProposal(4)]),
+      ),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    const glossaryTab = screen.getByRole('tab', { name: /glossary/i })
+    const charactersTab = screen.getByRole('tab', { name: /characters/i })
+    const styleTab = screen.getByRole('tab', { name: /style guide/i })
+    act(() => glossaryTab.focus())
+
+    await userEvent.keyboard('{ArrowRight}')
+    expect(charactersTab).toHaveAttribute('aria-selected', 'true')
+    expect(charactersTab).toHaveFocus()
+    expect(await screen.findByRole('heading', { level: 3, name: '愛乃亜3' })).toBeInTheDocument()
+    expect(api.getProposals).toHaveBeenLastCalledWith('s', 'character')
+
+    await userEvent.keyboard('{ArrowRight}')
+    expect(styleTab).toHaveAttribute('aria-selected', 'true')
+    expect(styleTab).toHaveFocus()
+    expect(await screen.findByRole('heading', { level: 3, name: 'Style guide' })).toBeInTheDocument()
+
+    // the strip wraps around at both ends
+    await userEvent.keyboard('{ArrowRight}')
+    expect(glossaryTab).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(styleTab).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Home}')
+    expect(glossaryTab).toHaveAttribute('aria-selected', 'true')
+    expect(glossaryTab).toHaveFocus()
+    await userEvent.keyboard('{End}')
+    expect(styleTab).toHaveAttribute('aria-selected', 'true')
+    expect(styleTab).toHaveFocus()
+
+    // J and K still move the row selection from a focused tab
+    await userEvent.keyboard('{Home}')
+    expect(await screen.findByRole('heading', { level: 3, name: 'Term1' })).toBeInTheDocument()
+    await userEvent.keyboard('j')
+    expect(screen.getByRole('heading', { level: 3, name: 'Term2' })).toBeInTheDocument()
   })
 })

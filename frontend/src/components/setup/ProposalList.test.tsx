@@ -198,4 +198,53 @@ describe('ProposalList', () => {
       within(queue).getByText('Keep Kirikiri script formatting and title case.'),
     ).toBeInTheDocument()
   })
+
+  it('ProposalList shows no pill on a pending existing-character row or a pending style guide row', () => {
+    const existing = characterProposal(1, { key: '愛乃亜', status: 'pending' })
+    const sg = styleGuideProposal(2, { status: 'pending', note: 'Keep honorifics.' })
+
+    render(
+      <ProposalList
+        items={[existing, sg]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        chips={chips}
+        filter="pending"
+        onFilter={vi.fn()}
+      />,
+    )
+
+    const [characterRow, styleRow] = within(screen.getByRole('region', { name: 'Queue' })).getAllByRole(
+      'listitem',
+    )
+    // the row text is the title and the subtitle and nothing else
+    expect(characterRow.textContent).toBe('愛乃亜Brisk and teasing.')
+    expect(styleRow.textContent).toBe('Style guideKeep honorifics.')
+  })
+
+  it('ProposalList shows the Accepted and Rejected pills on character rows and style guide rows', () => {
+    const items = [
+      characterProposal(1, { key: '愛乃亜', status: 'accepted' }),
+      characterProposal(2, { key: '少女A', status: 'rejected' }),
+      styleGuideProposal(3, { status: 'accepted', note: 'Guide one.' }),
+      styleGuideProposal(4, { status: 'rejected', note: 'Guide two.' }),
+    ]
+
+    render(
+      <ProposalList
+        items={items}
+        selectedId={null}
+        onSelect={vi.fn()}
+        chips={chips}
+        filter="accepted"
+        onFilter={vi.fn()}
+      />,
+    )
+
+    const rows = within(screen.getByRole('region', { name: 'Queue' })).getAllByRole('listitem')
+    expect(within(rows[0]).getByText('Accepted')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Rejected')).toBeInTheDocument()
+    expect(within(rows[2]).getByText('Accepted')).toBeInTheDocument()
+    expect(within(rows[3]).getByText('Rejected')).toBeInTheDocument()
+  })
 })

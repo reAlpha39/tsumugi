@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
@@ -31,6 +31,9 @@ const TABS: { key: ProposalKind; label: string }[] = [
   { key: 'style_guide', label: 'Style guide' },
 ]
 type TabKey = ProposalKind
+
+const PANEL_ID = 'setup-tabpanel'
+const tabId = (key: TabKey) => `setup-tab-${key}`
 
 const NO_COUNTS: Record<ProposalStatus, number> = { pending: 0, accepted: 0, rejected: 0 }
 
@@ -293,6 +296,25 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setError(null)
   }
 
+  const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const last = TABS.length - 1
+    const target =
+      e.key === 'ArrowRight'
+        ? (index + 1) % TABS.length
+        : e.key === 'ArrowLeft'
+          ? (index + last) % TABS.length
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? last
+              : null
+    if (target === null) return
+    e.preventDefault()
+    handleTabClick(TABS[target].key)
+    document.getElementById(tabId(TABS[target].key))?.focus()
+  }
+
   const handleFilterChange = (nextFilter: string) => {
     setError(null)
     const newFilter = nextFilter as ProposalStatus
@@ -388,14 +410,17 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       )}
 
       <div role="tablist" aria-label="Setup tabs" className="flex items-center gap-1 border-b border-rule">
-        {TABS.map((tab) => {
+        {TABS.map((tab, index) => {
           const isActive = activeTab === tab.key
           const pending = pendingByKind[tab.key] ?? 0
           return (
             <button
               key={tab.key}
+              id={tabId(tab.key)}
               role="tab"
               aria-selected={isActive}
+              aria-controls={PANEL_ID}
+              tabIndex={isActive ? 0 : -1}
               type="button"
               className={`flex items-center gap-2 border-b-2 px-3 py-2 text-body font-medium ${
                 isActive
@@ -403,6 +428,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
                   : 'border-transparent text-muted hover:text-ink'
               }`}
               onClick={() => handleTabClick(tab.key)}
+              onKeyDown={(e) => handleTabKeyDown(e, index)}
             >
               <span>{tab.label}</span>
               <span
@@ -419,7 +445,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
 
       {loadAlert}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5">
+      <div
+        id={PANEL_ID}
+        role="tabpanel"
+        aria-labelledby={tabId(activeTab)}
+        className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5"
+      >
         <ProposalList
           items={filteredItems}
           selectedId={selectedId}

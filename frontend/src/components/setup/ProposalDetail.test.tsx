@@ -568,7 +568,7 @@ describe('ProposalDetail', () => {
     expect(container.querySelector('mark')).toBeNull()
   })
 
-  it('ProposalDetail keeps the owner edits per item and resets when the item changes', async () => {
+  it('ProposalDetail drops the owner edit when the item changes: the other item shows its own text and the first one is back to its original', async () => {
     const item1 = characterProposal(1, {
       payload: {
         name: 'Menoa',
@@ -589,46 +589,93 @@ describe('ProposalDetail', () => {
         sample_line_ids: [2],
       },
     })
-
-    const { rerender } = render(
+    const onAccept = vi.fn()
+    const renderItem = (item: typeof item1) => (
       <ProposalDetail
-        item={item1}
+        item={item}
         busy={false}
         error={null}
-        onAccept={vi.fn()}
+        onAccept={onAccept}
         onReject={vi.fn()}
         onRestore={vi.fn()}
-      />,
+      />
     )
 
-    const styleInput = screen.getByLabelText('Speaking style')
-    await userEvent.type(styleInput, ' edited')
-    expect(styleInput).toHaveValue('Style 1 edited')
+    const { rerender } = render(renderItem(item1))
+    await userEvent.type(screen.getByLabelText('Speaking style'), ' edited')
+    expect(screen.getByLabelText('Speaking style')).toHaveValue('Style 1 edited')
 
-    rerender(
-      <ProposalDetail
-        item={item2}
-        busy={false}
-        error={null}
-        onAccept={vi.fn()}
-        onReject={vi.fn()}
-        onRestore={vi.fn()}
-      />,
-    )
-
+    rerender(renderItem(item2))
     expect(screen.getByLabelText('Speaking style')).toHaveValue('Style 2')
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(onAccept).toHaveBeenLastCalledWith(2, { style: 'Style 2' })
 
-    rerender(
+    rerender(renderItem(item1))
+    expect(screen.getByLabelText('Speaking style')).toHaveValue('Style 1')
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(onAccept).toHaveBeenLastCalledWith(1, { style: 'Style 1' })
+  })
+
+  it('ProposalDetail character fields are editable while pending and read-only once accepted or rejected', async () => {
+    const payload = {
+      name: 'Girl A',
+      is_new: true,
+      style: 'Shy.',
+      held: { name_en: '', gender: '', notes: '' },
+      line_count: 5,
+      sample_line_ids: [1],
+    }
+    const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
       <ProposalDetail
-        item={item1}
+        item={characterProposal(1, { status, payload })}
         busy={false}
         error={null}
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
-      />,
+      />
     )
 
-    expect(screen.getByLabelText('Speaking style')).toHaveValue('Style 1')
+    const { rerender } = render(renderItem('pending'))
+    expect(screen.getByLabelText('English name')).not.toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Speaking style')).not.toHaveAttribute('readonly')
+
+    for (const status of ['accepted', 'rejected'] as const) {
+      rerender(renderItem(status))
+      const name = screen.getByLabelText('English name')
+      const style = screen.getByLabelText('Speaking style')
+      expect(name).toHaveAttribute('readonly')
+      expect(style).toHaveAttribute('readonly')
+
+      await userEvent.type(name, 'xyz')
+      await userEvent.type(style, 'xyz')
+      expect(name).toHaveValue('Girl A')
+      expect(style).toHaveValue('Shy.')
+    }
+  })
+
+  it('ProposalDetail style guide text is editable while pending and read-only once accepted or rejected', async () => {
+    const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
+      <ProposalDetail
+        item={styleGuideProposal(1, { status })}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />
+    )
+
+    const { rerender } = render(renderItem('pending'))
+    expect(screen.getByLabelText('Proposed guide')).not.toHaveAttribute('readonly')
+
+    for (const status of ['accepted', 'rejected'] as const) {
+      rerender(renderItem(status))
+      const proposed = screen.getByLabelText('Proposed guide')
+      expect(proposed).toHaveAttribute('readonly')
+
+      await userEvent.type(proposed, 'xyz')
+      expect(proposed).toHaveValue('Guide B')
+    }
   })
 })

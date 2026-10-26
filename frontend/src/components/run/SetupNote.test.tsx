@@ -46,4 +46,15 @@ describe('SetupNote', () => {
     const link3 = screen.getByRole('link', { name: 'Review in Setup' })
     expect(link3).toHaveAttribute('href', '/p/dc5/setup')
   })
+
+  it('is a plain note, not a live region', () => {
+    render(
+      <MemoryRouter>
+        <SetupNote slug="dc5" pending={2} />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Setup not reviewed yet: 2 proposals waiting')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
 })
