@@ -219,6 +219,52 @@ describe('SpotCheckPage', () => {
     expect(start).toHaveBeenCalledWith('s')
   })
 
+  it('says nothing is left to sample when Next 50 finds no accepted lines', async () => {
+    vi.spyOn(api, 'getSpotCheck').mockResolvedValue(spotCheck([spotItem(1, 'good'), spotItem(2, 'back')]))
+    vi.spyOn(api, 'startSpotSample').mockRejectedValue(new api.ApiError(409, { detail: 'no accepted lines to sample' }))
+
+    render(
+      <MemoryRouter>
+        <SpotCheckPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Next 50' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing left to sample')
+    expect(screen.getByText('All 2 judged: 1 looks good, 1 sent back.')).toBeInTheDocument()
+  })
+
+  it('keeps the generic message when starting a sample fails for another reason', async () => {
+    vi.spyOn(api, 'getSpotCheck').mockResolvedValue(spotCheck([spotItem(1, 'good')]))
+    vi.spyOn(api, 'startSpotSample').mockRejectedValue(new api.ApiError(500, { detail: 'boom' }))
+
+    render(
+      <MemoryRouter>
+        <SpotCheckPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Next 50' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not start a sample.')
+  })
+
+  it('shows the nothing-left message on the empty state when Start a sample is refused', async () => {
+    vi.spyOn(api, 'getSpotCheck').mockResolvedValue({ pool: 3, sample: null })
+    vi.spyOn(api, 'startSpotSample').mockRejectedValue(new api.ApiError(409, { detail: 'no accepted lines to sample' }))
+
+    render(
+      <MemoryRouter>
+        <SpotCheckPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a sample' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing left to sample')
+  })
+
   it('J and K move the selection', async () => {
     const sample = spotCheck([
       spotItem(1, null, { line: line(1, { source: 'Line 1' }) }),

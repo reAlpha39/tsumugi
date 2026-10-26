@@ -61,6 +61,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [startError, setStartError] = useState<string | null>(null)
 
   useEffect(() => {
     let current = true
@@ -118,6 +119,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     if (busy) return
     setBusy(true)
     setError(null)
+    setStartError(null)
     startSpotSample(slug).then(
       (data) => {
         setBusy(false)
@@ -132,9 +134,14 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           filter: 'to_check',
         })
       },
-      () => {
+      (err: unknown) => {
         setBusy(false)
-        setError('Could not start a sample.')
+        // the pool shown here goes stale as lines are judged, so the server's 409 is the only reliable "empty" signal
+        setStartError(
+          err instanceof ApiError && err.status === 409
+            ? 'Nothing left to sample: no accepted lines remain.'
+            : 'Could not start a sample.',
+        )
       },
     )
   }
@@ -246,6 +253,11 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
         >
           Start a sample
         </button>
+        {startError && (
+          <p role="alert" className="mt-3 text-body text-crimson">
+            {startError}
+          </p>
+        )}
       </div>
     )
   }
@@ -291,6 +303,12 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           Next 50
         </button>
       </div>
+
+      {startError && (
+        <p role="alert" className="text-body text-crimson">
+          {startError}
+        </p>
+      )}
 
       {finished && (
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">
