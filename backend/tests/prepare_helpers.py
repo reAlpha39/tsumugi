@@ -1,10 +1,16 @@
 from collections import defaultdict
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.db.models import Line, ScriptFile
+from app.core import proc as procs
+from app.db.models import GlossaryEntry, Job, Line, Project, Proposal, ScriptFile
+from app.db.session import INTERRUPTED_STATUSES
+from app.projects import ProjectContext
+from app.translation.runners import ChunkRequest, Reply
+from tests.fixtures import SAMPLE_CONFIG
 
 
 def add_lines(db: Session, rows: Sequence[tuple[str, str, str | None]]) -> list[Line]:
@@ -44,3 +50,79 @@ def add_lines(db: Session, rows: Sequence[tuple[str, str, str | None]]) -> list[
 
     db.flush()
     return lines
+
+
+def term(i: int) -> str:
+    """Two consecutive CJK characters from U+4E00 + 2*i."""
+    return chr(0x4E00 + 2 * i) + chr(0x4E00 + 2 * i + 1)
+
+
+def rows_for(n: int, translated: bool = False) -> list[tuple[str, str, str | None]]:
+    """Each of n terms in 5 lines of one file, source f"{term(i)}の話", translation f"T{i}" when translated."""
+    return [
+        ("file1.ks", f"{term(i)}の話", f"T{i}" if translated else None)
+        for i in range(n)
+        for _ in range(5)
+    ]
+
+
+def stop_running(ctx: ProjectContext) -> None:
+    """Sets every live job to cancelled in a new session, as the Stop route does."""
+    with ctx.Session() as db:
+        jobs = db.query(Job).filter(Job.status.in_(INTERRUPTED_STATUSES)).all()
+        for j in jobs:
+            j.status = "cancelled"
+            procs.kill_owned((ctx.slug, j.id))
+        db.commit()
+
+
+def proposals(ctx: ProjectContext) -> dict[str, Proposal]:
+    """All proposals keyed by key."""
+    with ctx.Session() as db:
+        props = db.query(Proposal).all()
+        db.expunge_all()
+        return {p.key: p for p in props}
+
+
+def propose_all(req: ChunkRequest) -> dict[int, Reply]:
+    """Answers every candidate number with Reply(f"E{k}", f"why {k}", {"category": "concept"})."""
+    return {k: Reply(f"E{k}", f"why {k}", {"category": "concept"}) for k in req.line_ids}
+
+
+def set_status(ctx: ProjectContext, key: str, status: str) -> None:
+    with ctx.Session() as db:
+        prop = db.query(Proposal).filter_by(key=key).first()
+        if prop:
+            prop.status = status
+            db.commit()
+
+
+def add_entry(ctx: ProjectContext, source_term: str, target_term: str = "") -> None:
+    with ctx.Session() as db:
+        db.add(GlossaryEntry(source_term=source_term, target_term=target_term))
+        db.commit()
+
+
+def run_prepare_job(ctx: ProjectContext, rows: Sequence[tuple[str, str, str | None]], runner: Any) -> Job:
+    """Sets parser_config to SAMPLE_CONFIG.to_dict(), adds lines and commits only when the project has no lines yet,
+    creates a queued job with options={"prepare": True}, calls run_prepare, returns the reloaded job."""
+    with ctx.Session() as db:
+        proj = db.get(Project, ctx.slug)
+        if proj:
+            proj.parser_config = SAMPLE_CONFIG.to_dict()
+        if db.query(Line).count() == 0:
+            add_lines(db, rows)
+        job = Job(stage="prepare", options={"prepare": True}, status="queued")
+        db.add(job)
+        db.commit()
+        job_id = job.id
+
+    from app.translation.prepare import run_prepare
+
+    run_prepare(ctx, job_id, runner)
+
+    with ctx.Session() as db:
+        reloaded = db.get(Job, job_id)
+        db.expunge_all()
+        return reloaded
+
