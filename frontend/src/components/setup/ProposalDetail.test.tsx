@@ -273,6 +273,49 @@ describe('ProposalDetail', () => {
     expect(onRestore).toHaveBeenCalledWith(11)
   })
 
+  it('ProposalDetail fields are editable on a pending proposal and read-only on a settled one', async () => {
+    const payload = {
+      english: 'Hakarigoto',
+      category: 'concept' as const,
+      entry_note: 'A note',
+      marker: '' as const,
+      evidence: { form_lines: 1, term_lines: 1 },
+      sample_line_ids: [1],
+    }
+    const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
+      <ProposalDetail
+        item={proposal(1, { status, payload })}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />
+    )
+
+    const { rerender } = render(renderItem('pending'))
+    expect(screen.getByLabelText('English')).not.toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Note')).not.toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Category')).toBeEnabled()
+
+    for (const status of ['accepted', 'rejected'] as const) {
+      rerender(renderItem(status))
+      const english = screen.getByLabelText('English')
+      const note = screen.getByLabelText('Note')
+      const category = screen.getByLabelText('Category')
+      expect(english).toHaveAttribute('readonly')
+      expect(note).toHaveAttribute('readonly')
+      expect(category).toBeDisabled()
+
+      await userEvent.type(english, 'xyz')
+      await userEvent.type(note, 'xyz')
+      await userEvent.selectOptions(category, 'item')
+      expect(english).toHaveValue('Hakarigoto')
+      expect(note).toHaveValue('A note')
+      expect(category).toHaveValue('concept')
+    }
+  })
+
   it('ProposalDetail shows the sample source in the normal text style, not monospace', () => {
     const item = proposal(1, {
       key: '秤事',

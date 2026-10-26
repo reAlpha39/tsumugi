@@ -8,6 +8,10 @@ import { ScrollRegion } from '../common/ScrollRegion'
 
 const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other']
 
+// A settled proposal's fields only show what was decided: muted like the app's other disabled controls.
+const FIELD_CLASS =
+  'w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body read-only:opacity-50 disabled:opacity-50'
+
 function highlightTerm(text: string, term: string): ReactNode {
   if (!term || !text.includes(term)) return text
   const parts = text.split(term)
@@ -90,6 +94,7 @@ export function ProposalDetail({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const isSettled = item.status !== 'pending'
   const termLines = item.payload.evidence.term_lines
   const marker = item.payload.marker
   const markerLabel = marker === 'drift' ? 'Drift' : marker === 'stiff' ? 'Stiff' : marker
@@ -132,7 +137,8 @@ export function ProposalDetail({
               type="text"
               value={english}
               onChange={(e) => setEnglish(e.target.value)}
-              className="w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body"
+              readOnly={isSettled}
+              className={FIELD_CLASS}
             />
           </div>
           <div>
@@ -143,7 +149,8 @@ export function ProposalDetail({
               id={categoryId}
               value={category}
               onChange={(e) => setCategory(e.target.value as GlossaryCategory)}
-              className="w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body"
+              disabled={isSettled}
+              className={FIELD_CLASS}
             >
               {CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -161,7 +168,8 @@ export function ProposalDetail({
               rows={2}
               value={entryNote}
               onChange={(e) => setEntryNote(e.target.value)}
-              className="w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body"
+              readOnly={isSettled}
+              className={FIELD_CLASS}
             />
           </div>
         </div>
