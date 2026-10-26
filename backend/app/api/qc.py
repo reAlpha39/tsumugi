@@ -7,13 +7,14 @@ from sqlalchemy.orm import Session
 
 from app.api.lines import _locked_line, line_outs
 from app.api.projects import _project, project_ctx
-from app.db.models import AiResponse, Job, Revision
+from app.db.models import AiResponse, Job, Project, Revision
 from app.db.session import INTERRUPTED_STATUSES
+from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.punctuation import to_ascii
 from app.qc.recheck import preview, recheck_lines, translated_lines
-from app.qc.rules import GLOSSARY_CONSISTENCY, apply_qc, qc_env
+from app.qc.rules import GLOSSARY_CONSISTENCY, QcEnv, apply_qc, qc_env
 from app.queries import PIPELINE_RUN
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -27,6 +28,11 @@ class QCIssueDismiss(BaseModel):
 def _refuse_if_pipeline_running(db: Session) -> None:
     if db.scalars(select(Job.id).where(PIPELINE_RUN, Job.status.in_(INTERRUPTED_STATUSES))).first():
         raise HTTPException(status_code=409, detail="a run is in progress; wait for it to finish")
+
+
+def _settings(db: Session, ctx: ProjectContext) -> tuple[Project, ParserConfig, QcEnv]:
+    project = _project(db, ctx)
+    return project, parser_config(project), qc_env(db)
 
 
 @router.post("/qc/recheck/preview")
@@ -58,10 +64,8 @@ def apply_qc_recheck(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 @router.post("/lines/{line_id}/qc/fix-punctuation")
 def fix_punctuation(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        project = _project(db, ctx)
-        config = parser_config(project)
-        env = qc_env(db)
         line = _locked_line(db, line_id)
+        project, config, env = _settings(db, ctx)  # read under the lock, so a save that landed first is seen
         if line.status == ORPHANED or line.file_id is None:
             raise HTTPException(status_code=409, detail="orphaned lines cannot be edited")
         if not line.translation:
@@ -97,10 +101,8 @@ def dismiss_issue(
     ctx: ProjectContext = Depends(project_ctx),
 ) -> dict:
     with ctx.Session() as db:
-        project = _project(db, ctx)
-        config = parser_config(project)
-        env = qc_env(db)
         line = _locked_line(db, line_id)
+        project, config, env = _settings(db, ctx)  # read under the lock, so a save that landed first is seen
         if line.status == ORPHANED or line.file_id is None:
             raise HTTPException(status_code=409, detail="orphaned lines cannot be modified")
         if body.rule == GLOSSARY_CONSISTENCY and not body.key:  # one entry at a time, so a later term still shows

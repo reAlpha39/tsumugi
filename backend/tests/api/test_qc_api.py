@@ -2,6 +2,7 @@ from dataclasses import asdict
 
 import pytest
 
+from app.api import qc as qc_api
 from app.db.models import AiResponse, GlossaryEntry, Job, Line, Project, Revision
 from app.projects import parser_config
 from app.qc.rules import apply_qc, qc_env, run_qc
@@ -500,3 +501,55 @@ def test_dismiss_unknown_issue_is_409(client, project_slug, db_for):
 
     res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "RESIDUAL_JAPANESE"})
     assert res.status_code == 409
+
+
+@pytest.fixture
+def box_resized_before_the_lock(monkeypatch, db_for, project_slug):
+    """Another session widens the box right before the route takes the line's write lock: the window in which
+    a glossary or box-size save can land. A route that read the settings earlier would judge by the old box."""
+    real = qc_api._locked_line
+
+    def locked_after_a_save(db, line_id):
+        with db_for(project_slug) as other:
+            other.query(Project).one().chars_per_line = 100
+            other.commit()
+        return real(db, line_id)
+
+    monkeypatch.setattr(qc_api, "_locked_line", locked_after_a_save)
+
+
+def _overflowing_punctuation_line(db_for, project_slug) -> int:
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.chars_per_line = 10
+        project.lines_per_box = 1
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "Overflowing long text。"
+        apply_qc(line, parser_config(project))
+        assert {i["rule"] for i in line.qc_issues} == {"BOX_OVERFLOW", "JP_PUNCTUATION"}
+        line_id = line.id
+        db.commit()
+    return line_id
+
+
+def test_fix_judges_by_the_settings_at_the_time_it_holds_the_lock(
+    client, project_slug, db_for, box_resized_before_the_lock
+):
+    line_id = _overflowing_punctuation_line(db_for, project_slug)
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+
+    assert res.status_code == 200
+    assert res.json()["qc_issues"] == []  # 100 characters a line: it fits
+
+
+def test_dismiss_judges_by_the_settings_at_the_time_it_holds_the_lock(
+    client, project_slug, db_for, box_resized_before_the_lock
+):
+    line_id = _overflowing_punctuation_line(db_for, project_slug)
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "JP_PUNCTUATION"})
+
+    assert res.status_code == 200
+    assert res.json()["qc_issues"] == []
