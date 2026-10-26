@@ -40,6 +40,7 @@ export function QcRecheck({
     setInFlight(true)
     setError(null)
     setResultText(null)
+    setPreview(null)
     try {
       const prev = await previewQcRecheck(slug)
       if (prev.would_send_back === 0) {
@@ -51,7 +52,7 @@ export function QcRecheck({
       }
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      setError(detail || 'Could not preview QC re-check.')
+      setError(detail || 'Could not complete QC re-check.')
     } finally {
       inFlightRef.current = false
       setInFlight(false)
@@ -134,7 +135,7 @@ export function QcRecheck({
             <button
               type="button"
               className={primaryButton}
-              disabled={inFlight}
+              disabled={inFlight || runActive}
               onClick={() => void handleApply()}
             >
               Send back {preview.would_send_back} {preview.would_send_back === 1 ? 'line' : 'lines'}

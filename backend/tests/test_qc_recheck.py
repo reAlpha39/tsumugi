@@ -222,8 +222,8 @@ def test_samples_are_spread_and_capped(db):
     db.add(sf)
     db.flush()
 
-    # Create 12 accepted lines: 6 box overflow, 6 glossary
-    for i in range(1, 7):
+    # Create 24 accepted lines: 12 box overflow, 12 glossary
+    for i in range(1, 13):
         _make_line(
             db,
             sf.id,
@@ -232,7 +232,7 @@ def test_samples_are_spread_and_capped(db):
             translation="This is an overflowing line for box testing",
             status="accepted",
         )
-    for i in range(7, 13):
+    for i in range(13, 25):
         _make_line(
             db,
             sf.id,
@@ -243,11 +243,13 @@ def test_samples_are_spread_and_capped(db):
         )
 
     report = preview(db)
-    assert report.checked == 12
-    assert report.sent_back == 12
+    assert report.checked == 24
+    assert report.sent_back == 24
     assert len(report.samples) == 10
-    labels = {s["label"] for s in report.samples}
-    assert "Too long for box" in labels
+    labels = [s["label"] for s in report.samples]
+    # Round-robin alternates between the two groups
+    assert labels.count("Too long for box") == 5
+    assert labels.count("Glossary") == 5
     assert "Glossary" in labels
     unique_ids = {s["line_id"] for s in report.samples}
     assert len(unique_ids) == 10

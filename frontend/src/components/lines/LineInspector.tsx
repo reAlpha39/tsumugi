@@ -44,7 +44,7 @@ export function LineInspector({ slug, line, character, onClose, onLineChange }: 
           <ul className="flex flex-col gap-2">
             {line.qc_issues.map((issue, idx) => (
               <li
-                key={idx}
+                key={issue.key ? `${issue.rule}:${issue.key}` : `${issue.rule}:${idx}`}
                 className="flex flex-col gap-1.5 rounded-control border border-rule bg-surface p-2 text-body"
               >
                 <span className="text-meta">{issue.message}</span>

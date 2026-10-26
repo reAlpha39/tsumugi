@@ -82,8 +82,7 @@ def preview(db: Session) -> RecheckReport:
                     samples.append(cand)
                     added = True
                     indices[g] = idx
-                    if len(samples) == SAMPLE_COUNT:
-                        break
+                    break
             indices[g] = idx
             if len(samples) == SAMPLE_COUNT:
                 break

@@ -176,7 +176,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
           <ul className="flex flex-col gap-1">
             {reasons.map((reason, i) => (
               <li
-                key={i}
+                key={reason.rule ? `${reason.rule}:${reason.key || i}` : `${reason.kind}-${i}`}
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-r-control border-l-[3px] px-2.5 py-1.5 ${REASON_BAR[reasonTone(reason.label)]}`}
               >
                 <div>
