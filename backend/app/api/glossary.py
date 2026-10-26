@@ -12,6 +12,7 @@ from app.api.characters import Required, Trimmed
 from app.api.projects import project_ctx
 from app.db.models import GlossaryEntry
 from app.projects import ProjectContext
+from app.qc.recheck import recheck_terms
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -57,9 +58,9 @@ def _entry(db: Session, entry_id: int) -> GlossaryEntry:
     return entry
 
 
-def _commit(db: Session, source_term: str) -> None:
+def _flush_unique(db: Session, source_term: str) -> None:
     try:
-        db.commit()
+        db.flush()
     except IntegrityError:  # the session closes unsaved, so nothing changed
         raise HTTPException(status_code=409, detail=f'"{source_term}" is already in the glossary') from None
 
@@ -75,7 +76,9 @@ def create_entry(body: GlossaryBody, ctx: ProjectContext = Depends(project_ctx))
     with ctx.Session() as db:
         entry = GlossaryEntry(**body.model_dump())
         db.add(entry)
-        _commit(db, entry.source_term)
+        _flush_unique(db, entry.source_term)
+        recheck_terms(db, [entry.source_term], "glossary entry")
+        db.commit()
         return _out(entry)
 
 
@@ -83,14 +86,21 @@ def create_entry(body: GlossaryBody, ctx: ProjectContext = Depends(project_ctx))
 def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         entry = _entry(db, entry_id)
+        old_source_term = entry.source_term
         for field, value in body.model_dump(exclude_unset=True).items():
             setattr(entry, field, value)
-        _commit(db, entry.source_term)
+        _flush_unique(db, entry.source_term)
+        recheck_terms(db, {old_source_term, entry.source_term}, "glossary entry")
+        db.commit()
         return _out(entry)
 
 
 @router.delete("/glossary/{entry_id}", status_code=204)
 def delete_entry(entry_id: int, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with ctx.Session() as db:
-        db.delete(_entry(db, entry_id))
+        entry = _entry(db, entry_id)
+        source_term = entry.source_term
+        db.delete(entry)
+        db.flush()
+        recheck_terms(db, [source_term], "glossary entry")
         db.commit()

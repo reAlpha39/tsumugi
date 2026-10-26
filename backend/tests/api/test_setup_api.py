@@ -1,4 +1,4 @@
-from app.db.models import Job, Proposal
+from app.db.models import Job, Line, Proposal
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import add_glossary_entry, seed, seed_character, seed_style_guide
 
@@ -174,3 +174,73 @@ def test_accept_all_takes_characters_and_leaves_the_style_guide(client, project_
 def test_reject_remaining_rejects_every_kind(client, project_slug, db_for):
     seed(db_for, project_slug, [("甲", "pending")]); seed_character(db_for, project_slug, "愛乃亜"); seed_style_guide(db_for, project_slug)
     assert client.post(f"/api/projects/{project_slug}/proposals/reject-remaining").json() == {"rejected": 3}
+
+
+def test_accept_glossary_proposal_rechecks(client, project_slug, db_for):
+    ids = seed(db_for, project_slug, [("聖杯", "pending")])
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.source_raw.contains("聖杯")).first()
+        line.translation = "The war begins."
+        line.status = "accepted"
+        line.qc_status = "clean"
+        db.commit()
+        lid = line.id
+
+    res = client.post(f"/api/projects/{project_slug}/proposals/{ids['聖杯']}/accept", json={"english": "Holy Grail"})
+    assert res.status_code == 200
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, lid)
+        assert l.status == "drafted"
+        assert l.qc_status == "warning"
+        assert any(i["rule"] == "GLOSSARY_CONSISTENCY" for i in l.qc_issues)
+
+    proj = client.get(f"/api/projects/{project_slug}").json()
+    rec = proj["last_qc_recheck"]
+    assert rec is not None
+    assert rec["cause"] == "glossary entry"
+    assert rec["sent_back"] == 1
+    assert rec["by_reason"] == {"Glossary": 1}
+
+
+def test_accept_all_writes_one_record_for_the_accepted_terms(client, project_slug, db_for):
+    seed(db_for, project_slug, [("聖杯", "pending"), ("シロウ", "pending")])
+    with db_for(project_slug) as db:
+        line1 = db.query(Line).filter(Line.source_raw.contains("聖杯")).first()
+        line2 = db.query(Line).filter(Line.source_raw.contains("シロウ")).first()
+        line1.translation = "The war begins."
+        line1.status = "accepted"
+        line1.qc_status = "clean"
+        line2.translation = '[voice storage="s01"]Wait.'
+        line2.status = "accepted"
+        line2.qc_status = "clean"
+        db.commit()
+        id1, id2 = line1.id, line2.id
+
+    res = client.post(f"/api/projects/{project_slug}/proposals/accept-all")
+    assert res.status_code == 200
+    assert res.json()["accepted"] == 2
+
+    with db_for(project_slug) as db:
+        assert db.get(Line, id1).status == "drafted"
+        assert db.get(Line, id2).status == "drafted"
+
+    proj = client.get(f"/api/projects/{project_slug}").json()
+    rec = proj["last_qc_recheck"]
+    assert rec is not None
+    assert rec["cause"] == "glossary entry"
+    assert rec["sent_back"] == 2
+    assert rec["by_reason"] == {"Glossary": 2}
+
+
+def test_accept_all_with_every_proposal_skipped_writes_no_record(client, project_slug, db_for):
+    seed(db_for, project_slug, [("聖杯", "pending")])
+    add_glossary_entry(db_for, project_slug, "聖杯")
+
+    res = client.post(f"/api/projects/{project_slug}/proposals/accept-all")
+    assert res.status_code == 200
+    assert res.json() == {"accepted": 0, "skipped": 1}
+
+    proj = client.get(f"/api/projects/{project_slug}").json()
+    assert proj.get("last_qc_recheck") is None
+

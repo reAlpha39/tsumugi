@@ -32,7 +32,7 @@ from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
-from app.qc.rules import apply_qc
+from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
 
 router = APIRouter(prefix="/api/projects")
@@ -162,10 +162,18 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
             raise HTTPException(status_code=422, detail=str(e)) from None
     with ctx.Session() as db:
         project = _project(db, ctx)
+        old_cpl = project.chars_per_line
+        old_lpb = project.lines_per_box
         for key, value in changes.items():
             setattr(project, key, value)
+        box_changed = (
+            ("chars_per_line" in changes and project.chars_per_line != old_cpl)
+            or ("lines_per_box" in changes and project.lines_per_box != old_lpb)
+        )
         if "parser_config" in changes:  # QC depends on the tag classes, and changing them needs no re-import
-            _recheck_qc(_translated_lines(db), project)
+            recheck_lines(db, translated_lines(db), "parser settings")
+        elif box_changed:
+            recheck_lines(db, translated_lines(db), "box settings")
         db.commit()
         return project_out(db, project)
 
@@ -279,21 +287,11 @@ def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None
 
 def _apply(db: Session, project: Project, result: ImportResult) -> ImportSummary:
     """Flushes, never commits. Translated lines whose source text changed get QC re-run, so qc_status stays current."""
-    translated = _translated_lines(db)
+    translated = translated_lines(db)
     old_source = {line.id: line.source_raw for line in translated}
     summary = apply_import(db, result)  # updates these same session objects in place
     resolve_speakers(db)  # a re-import can change speaker_raw, and new lines start with none
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
     changed = [line for line in translated if line.status != ORPHANED and line.source_raw != old_source[line.id]]
-    _recheck_qc(changed, project)
+    recheck_lines(db, changed, "re-import")
     return summary
-
-
-def _translated_lines(db: Session) -> list[Line]:
-    return db.query(Line).filter(Line.translation.is_not(None), Line.status != ORPHANED).all()
-
-
-def _recheck_qc(lines: list[Line], project: Project) -> None:
-    config = parser_config(project)
-    for line in lines:
-        apply_qc(line, config)

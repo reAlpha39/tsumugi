@@ -317,3 +317,101 @@ def test_the_project_reports_its_pending_proposals(client, project_slug, db_for)
     assert client.get(f"/api/projects/{project_slug}").json()["pending_proposals"] == 0
     seed_character(db_for, project_slug, "愛乃亜"); seed_style_guide(db_for, project_slug, "accepted")
     assert client.get(f"/api/projects/{project_slug}").json()["pending_proposals"] == 1
+
+
+def test_box_settings_save_rechecks_all_lines(client, project_slug):
+    with session_for(project_slug) as db:
+        l1 = db.query(Line).filter(Line.source_raw.contains("戻れない")).one()
+        l2 = db.query(Line).filter(Line.source_raw.contains("待ちなさい")).one()
+        l3 = db.query(Line).filter(Line.source_raw.contains("聖杯")).one()
+        l1.translation = "aaaa bbbb cccc dddd eeee"
+        l1.status = "accepted"
+        l1.qc_status = "clean"
+        l2.translation = "aaaa bbbb cccc dddd eeee"
+        l2.status = "reviewed"
+        l2.qc_status = "clean"
+        db.commit()
+        id1, id2, id3 = l1.id, l2.id, l3.id
+
+    res = client.patch(f"/api/projects/{project_slug}", json={"chars_per_line": 10, "lines_per_box": 2})
+    assert res.status_code == 200
+
+    with session_for(project_slug) as db:
+        line1 = db.get(Line, id1)
+        line2 = db.get(Line, id2)
+        assert line1.status == "drafted" and line1.qc_status == "warning"
+        assert any(i["rule"] == "BOX_OVERFLOW" for i in line1.qc_issues)
+        assert line2.status == "reviewed" and line2.qc_status == "warning"
+        assert any(i["rule"] == "BOX_OVERFLOW" for i in line2.qc_issues)
+
+    rec = client.get(f"/api/projects/{project_slug}").json()["last_qc_recheck"]
+    assert rec is not None
+    assert rec["cause"] == "box settings"
+    assert rec["sent_back"] == 1
+    assert rec["by_reason"] == {"Too long for box": 1}
+
+    # Saving the same values runs nothing
+    with session_for(project_slug) as db:
+        line3 = db.get(Line, id3)
+        line3.translation = "aaaa bbbb cccc dddd eeee"
+        line3.status = "accepted"
+        line3.qc_status = "clean"
+        db.commit()
+
+    res2 = client.patch(f"/api/projects/{project_slug}", json={"chars_per_line": 10, "lines_per_box": 2})
+    assert res2.status_code == 200
+
+    with session_for(project_slug) as db:
+        # Line 3 was untouched because re-check did not run
+        assert db.get(Line, id3).status == "accepted"
+
+
+def test_parser_settings_save_records_the_cause(client, project_slug):
+    with session_for(project_slug) as db:
+        line = db.query(Line).filter(Line.source_raw.contains("聖杯")).one()
+        line.translation = "The Holy Grail War begins tonight. No turning back."
+        line.status = "accepted"
+        line.qc_status = "clean"
+        db.commit()
+        lid = line.id
+
+    keep = [*SAMPLE_CONFIG.tag_classes["keep"], "r"]
+    config = {**SAMPLE_CONFIG.to_dict(), "tag_classes": {"keep": keep, "reflow": []}}
+    res = client.patch(f"/api/projects/{project_slug}", json={"parser_config": config})
+    assert res.status_code == 200
+
+    with session_for(project_slug) as db:
+        l = db.get(Line, lid)
+        assert l.status == "drafted"
+        assert l.qc_status == "error"
+
+    rec = client.get(f"/api/projects/{project_slug}").json()["last_qc_recheck"]
+    assert rec is not None
+    assert rec["cause"] == "parser settings"
+    assert rec["sent_back"] == 1
+
+
+def test_reimport_records_the_cause(client, project_slug):
+    with session_for(project_slug) as db:
+        first = db.query(Line).order_by(Line.ordinal).first()
+        first.source_raw = "old text"
+        first.translation = '"Get back!"'
+        first.status = "accepted"
+        first.qc_status = "clean"
+        db.commit()
+        fid = first.id
+
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).status_code == 200
+
+    with session_for(project_slug) as db:
+        l = db.get(Line, fid)
+        assert l.status == "drafted"
+        assert l.qc_status == "error"
+        assert l.qc_issues[0]["rule"] == "TAG_PRESERVATION"
+
+    rec = client.get(f"/api/projects/{project_slug}").json()["last_qc_recheck"]
+    assert rec is not None
+    assert rec["cause"] == "re-import"
+    assert rec["sent_back"] == 1
+    assert rec["by_reason"] == {"Tag problem": 1}
+

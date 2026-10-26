@@ -24,6 +24,7 @@ from app.proposals import (
     reject_remaining,
     restore,
 )
+from app.qc.recheck import recheck_terms
 from app.queries import latest_prepare_job
 from app.translation.candidates import plain_text
 from app.translation.prepare import prepare_runner_for, run_prepare
@@ -215,6 +216,8 @@ def accept_proposal(
             raise HTTPException(status_code=409, detail=str(e)) from None
         except ProposalInvalid as e:
             raise HTTPException(status_code=422, detail=str(e)) from None
+        if proposal.kind == "glossary":
+            recheck_terms(db, [proposal.key], "glossary entry")
         db.commit()
         return _proposal_out(db, project, proposal)
 
@@ -260,7 +263,22 @@ def accept_all_proposals(
     ctx: ProjectContext = Depends(project_ctx),
 ) -> dict:
     with ctx.Session() as db:
+        before_keys = {
+            p.key
+            for p in db.query(Proposal.key)
+            .filter(Proposal.kind == "glossary", Proposal.status == "accepted")
+            .all()
+        }
         accepted, skipped = accept_all(db)
+        after_keys = {
+            p.key
+            for p in db.query(Proposal.key)
+            .filter(Proposal.kind == "glossary", Proposal.status == "accepted")
+            .all()
+        }
+        newly_accepted = after_keys - before_keys
+        if newly_accepted:
+            recheck_terms(db, newly_accepted, "glossary entry")
         db.commit()
         return {"accepted": accepted, "skipped": skipped}
 
