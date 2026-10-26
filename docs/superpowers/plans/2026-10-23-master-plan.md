@@ -86,7 +86,7 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Adds:** the Spot-check screen: 50 random accepted lines with the textbox preview and history, "Looks good" (approves) and "Send back" (back to `drafted` with a flag).
 - **Needs:** M2b.
 - **Done when:** you can audit a sample of what a run accepted, which the v1 spec lists as a requirement for auto-acceptance.
-- **Built:** sample and verdict persistence (`SpotCheckSample`, `SpotCheckItem`), `spot_check.py` rules and `/api/projects/{slug}/spot-check` API, `Sent back` reason group in Needs you, `SpotCheckPage` with filter chips (`To check`, `Looks good`, `Sent back`), keyboard shortcuts (`G`, `S`, `J`, `K`), `Next 50` button and finished banner, and NavRail navigation item. Spec: `specs/2026-10-26-spot-check-design.md`, plan: `plans/2026-10-26-m2c-spot-check.md`.
+- **Built:** sample and verdict persistence (`SpotCheckSample`, `SpotCheckItem`), `spot_check.py` rules and `/api/projects/{slug}/spot-check` API, `Sent back` reason group in Needs you, `SpotCheckPage` with filter chips (`To check`, `Looks good`, `Sent back`), keyboard shortcuts (`G`, `S`, `J`, `K`), `Next sample` button and finished banner, and NavRail navigation item. Spec: `specs/2026-10-26-spot-check-design.md`, plan: `plans/2026-10-26-m2c-spot-check.md`.
 
 ### M2d Prepare and Setup
 

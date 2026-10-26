@@ -300,7 +300,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           onClick={handleStartSample}
           disabled={busy}
         >
-          Next 50
+          Next sample
         </button>
       </div>
 

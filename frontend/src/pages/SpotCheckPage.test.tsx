@@ -200,7 +200,7 @@ describe('SpotCheckPage', () => {
     expect(getCheck).toHaveBeenCalledTimes(2)
   })
 
-  it('shows the finished banner and Next 50 when nothing is left to check', async () => {
+  it('shows the finished banner and Next sample when nothing is left to check', async () => {
     const sample = spotCheck([spotItem(1, 'good'), spotItem(2, 'back')])
     vi.spyOn(api, 'getSpotCheck').mockResolvedValue(sample)
     const start = vi.spyOn(api, 'startSpotSample').mockResolvedValue(spotCheck([spotItem(3), spotItem(4)]))
@@ -212,14 +212,14 @@ describe('SpotCheckPage', () => {
     )
 
     expect(await screen.findByText('All 2 judged: 1 looks good, 1 sent back.')).toBeInTheDocument()
-    const nextBtn = screen.getByRole('button', { name: 'Next 50' })
+    const nextBtn = screen.getByRole('button', { name: 'Next sample' })
     expect(nextBtn.className).toContain('bg-indigo-solid')
 
     await userEvent.click(nextBtn)
     expect(start).toHaveBeenCalledWith('s')
   })
 
-  it('says nothing is left to sample when Next 50 finds no accepted lines', async () => {
+  it('says nothing is left to sample when Next sample finds no accepted lines', async () => {
     vi.spyOn(api, 'getSpotCheck').mockResolvedValue(spotCheck([spotItem(1, 'good'), spotItem(2, 'back')]))
     vi.spyOn(api, 'startSpotSample').mockRejectedValue(new api.ApiError(409, { detail: 'no accepted lines to sample' }))
 
@@ -229,7 +229,7 @@ describe('SpotCheckPage', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Next 50' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Next sample' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Nothing left to sample')
     expect(screen.getByText('All 2 judged: 1 looks good, 1 sent back.')).toBeInTheDocument()
@@ -245,7 +245,7 @@ describe('SpotCheckPage', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Next 50' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Next sample' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not start a sample.')
   })

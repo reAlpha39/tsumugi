@@ -37,8 +37,8 @@ A draft run auto-accepts every line whose QC is clean and that has no flag. On D
 
 - The sample is 50 lines chosen at random from lines whose status is `accepted` (orphaned lines are never `accepted`). If fewer than 50 exist, the sample is all of them.
 - A line the owner has judged stops being `accepted` (Looks good makes it `approved`, Send back makes it `drafted`), so it cannot be drawn again. No separate "already checked" marker is needed for that.
-- The sample persists. Reloading the page, restarting the server, or opening the screen on another device shows the same sample with the same verdicts. It stays until every line in it has a verdict or the owner asks for a new one ("Next 50"). The owner may ask for a new sample at any time; lines left unjudged in the old one go back into the pool.
-- Opening the screen never draws a sample. With no sample, it shows a "Start a sample" button, and the draw is an explicit action. When every line in the sample has a verdict, the screen shows a finished state with the tally and a "Next 50" button. This gives a sitting a visible end.
+- The sample persists. Reloading the page, restarting the server, or opening the screen on another device shows the same sample with the same verdicts. It stays until every line in it has a verdict or the owner asks for a new one ("Next sample"). The owner may ask for a new sample at any time; lines left unjudged in the old one go back into the pool.
+- Opening the screen never draws a sample. With no sample, it shows a "Start a sample" button, and the draw is an explicit action. When every line in the sample has a verdict, the screen shows a finished state with the tally and a "Next sample" button. This gives a sitting a visible end.
 - The tally covers the current sample only and starts again at zero with a new one. Verdicts of earlier samples stay in the lines' history but are not counted anywhere.
 - If something other than a verdict changes a line in the sample (a run re-drafted it, the owner edited, approved or re-translated it in All lines or Needs you, including a line the owner sent back and then resolved in Needs you), the line drops out of the sample. It is no longer to check or judged, and the tally stops counting it.
 - With no accepted lines, the screen says there is nothing to spot-check yet.
@@ -86,7 +86,7 @@ Layout A from the mockup session, 2026-10-26: the Needs you arrangement.
 4. Plain random sampling, no stratification.
 5. No count on the navigation item.
 6. A sample persists until finished or replaced, rather than being drawn fresh on every visit.
-7. A sample is drawn only by an explicit "Start a sample" or "Next 50", never by opening the page.
+7. A sample is drawn only by an explicit "Start a sample" or "Next sample", never by opening the page.
 8. The tally is per sample.
 9. A sent-back line counts only under "Sent back" in Needs you, not also under "Flag".
 
