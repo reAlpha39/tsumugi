@@ -1,10 +1,17 @@
 import pytest
 
-from app.db.models import Line, ScriptFile, SpotCheckItem, SpotCheckSample
+from app.db.models import AiResponse, Line, ScriptFile, SpotCheckItem, SpotCheckSample
+from app.line_history import build_history
 from app.spot_check import (
     EmptyPool,
+    LineChanged,
+    LineNotInSample,
+    REASON_MAX,
+    SENT_BACK_NOTE,
+    clean_reason,
     current_sample,
     draw_sample,
+    judge,
     line_state,
     live_items,
     pool_size,
@@ -155,4 +162,128 @@ def test_live_items_with_verdicts_and_multiple_files(db):
     assert len(live) == 3
     assert [line.id for _, line in live] == [l3.id, l1.id, l2.id]
     assert tally(live) == {"to_check": 1, "good": 1, "back": 1}
+
+
+def test_good_approves_and_records_history(db, imported_lines):
+    accept_all(db)
+    draw_sample(db)
+    line = db.query(Line).filter(Line.status == "accepted").first()
+    item = judge(db, line, "good", None)
+    assert line.status == "approved"
+    assert line.flags == []
+    assert item.verdict == "good"
+    assert item.judged_at is not None
+    resps = db.query(AiResponse).filter(AiResponse.line_id == line.id).all()
+    assert len(resps) == 1
+    resp = resps[0]
+    assert resp.stage == "spot-check"
+    assert resp.author == "human"
+    assert resp.action == "approved"
+    assert resp.revision_id is None
+    assert resp.note is None
+    hist = build_history(db, line, lambda t: t)
+    assert len(hist) >= 1
+    assert hist[0]["stage"] == "spot-check"
+    assert hist[0]["action"] == "approved"
+    assert hist[0]["text"] is None
+
+
+def test_back_flags_the_line(db, imported_lines):
+    accept_all(db)
+    draw_sample(db)
+    line = db.query(Line).filter(Line.status == "accepted").first()
+    item = judge(db, line, "back", "wrong name")
+    assert line.status == "drafted"
+    assert len(line.flags) == 1
+    flag = line.flags[0]
+    assert flag["stage"] == "spot-check"
+    assert flag["author"] == "human"
+    assert flag["note"] == "wrong name"
+    assert "created_at" in flag
+    resps = db.query(AiResponse).filter(AiResponse.line_id == line.id).all()
+    assert len(resps) == 1
+    assert resps[0].action == "sent_back"
+    assert resps[0].note == "wrong name"
+    assert line_state(line) == "back"
+
+
+def test_back_without_reason_uses_the_fixed_note(db, imported_lines):
+    accept_all(db)
+    draw_sample(db)
+    line = db.query(Line).filter(Line.status == "accepted").first()
+    item = judge(db, line, "back", None)
+    assert line.flags[0]["note"] == SENT_BACK_NOTE
+    resps = db.query(AiResponse).filter(AiResponse.line_id == line.id).all()
+    assert len(resps) == 1
+    assert resps[0].note is None
+    assert item.reason is None
+
+
+def test_verdict_can_change_both_ways(db, imported_lines):
+    accept_all(db)
+    sample = draw_sample(db)
+    line = db.query(Line).filter(Line.status == "accepted").first()
+    judge(db, line, "good", None)
+    judge(db, line, "back", "needs work")
+    judge(db, line, "good", None)
+    assert line.status == "approved"
+    assert line.flags == []
+    resps = db.query(AiResponse).filter(AiResponse.line_id == line.id).order_by(AiResponse.id).all()
+    assert len(resps) == 3
+    assert [r.action for r in resps] == ["approved", "sent_back", "approved"]
+    live = live_items(db, sample)
+    assert tally(live)["good"] == 1
+    assert tally(live)["back"] == 0
+
+
+def test_same_verdict_twice_changes_nothing(db, imported_lines):
+    accept_all(db)
+    draw_sample(db)
+    line = db.query(Line).filter(Line.status == "accepted").first()
+    item1 = judge(db, line, "good", None)
+    item2 = judge(db, line, "good", None)
+    assert item1.id == item2.id
+    resps = db.query(AiResponse).filter(AiResponse.line_id == line.id).all()
+    assert len(resps) == 1
+
+
+def test_line_outside_the_sample_is_refused(db, imported_lines, monkeypatch):
+    accept_all(db)
+    monkeypatch.setattr("app.spot_check.SAMPLE_SIZE", 3)
+    sample = draw_sample(db)
+    sampled_line_ids = {it.line_id for it in db.query(SpotCheckItem).filter_by(sample_id=sample.id).all()}
+    unsampled_line = db.query(Line).filter(~Line.id.in_(sampled_line_ids)).first()
+    with pytest.raises(LineNotInSample):
+        judge(db, unsampled_line, "good", None)
+
+
+def test_line_changed_since_the_draw_is_refused(db, imported_lines):
+    accept_all(db)
+    sample = draw_sample(db)
+    lines = db.query(Line).order_by(Line.ordinal).all()
+
+    # 1. after the draw set the line to reviewed; LineChanged
+    lines[0].status = "reviewed"
+    with pytest.raises(LineChanged):
+        judge(db, lines[0], "good", None)
+
+    # 2. same for an orphaned line
+    lines[1].status = "orphaned"
+    with pytest.raises(LineChanged):
+        judge(db, lines[1], "good", None)
+
+    # 3. and for an approved line judged after an outside edit to drafted
+    judge(db, lines[2], "good", None)
+    lines[2].status = "drafted"
+    lines[2].flags = []
+    with pytest.raises(LineChanged):
+        judge(db, lines[2], "back", "bad")
+
+
+def test_clean_reason():
+    assert clean_reason("  a\nb  ") == "a b"
+    assert clean_reason("   ") is None
+    assert clean_reason(None) is None
+    assert clean_reason("") is None
+
 
