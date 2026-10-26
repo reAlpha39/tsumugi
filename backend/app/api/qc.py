@@ -13,7 +13,7 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.punctuation import to_ascii
 from app.qc.recheck import preview, recheck_lines, translated_lines
-from app.qc.rules import apply_qc, qc_env
+from app.qc.rules import GLOSSARY_CONSISTENCY, apply_qc, qc_env
 from app.queries import PIPELINE_RUN
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -85,11 +85,7 @@ def fix_punctuation(line_id: int, ctx: ProjectContext = Depends(project_ctx)) ->
                 revision_id=rev.id,
             )
         )
-        status_before = line.status
-        flags_before = list(line.flags or [])
         apply_qc(line, config, env)
-        line.status = status_before
-        line.flags = flags_before
         db.commit()
         return line_outs(db, project, [line])[0]
 
@@ -107,6 +103,8 @@ def dismiss_issue(
         line = _locked_line(db, line_id)
         if line.status == ORPHANED or line.file_id is None:
             raise HTTPException(status_code=409, detail="orphaned lines cannot be modified")
+        if body.rule == GLOSSARY_CONSISTENCY and not body.key:  # one entry at a time, so a later term still shows
+            raise HTTPException(status_code=409, detail="a glossary issue is dismissed per entry: key is required")
         token = f"{body.rule}:{body.key}" if body.key else body.rule
         if token in (line.qc_ignored or []):
             raise HTTPException(status_code=409, detail="issue already dismissed")
@@ -121,10 +119,6 @@ def dismiss_issue(
             raise HTTPException(status_code=409, detail="cannot dismiss error issues")
 
         line.qc_ignored = list(line.qc_ignored or []) + [token]
-        status_before = line.status
-        flags_before = list(line.flags or [])
         apply_qc(line, config, env)
-        line.status = status_before
-        line.flags = flags_before
         db.commit()
         return line_outs(db, project, [line])[0]

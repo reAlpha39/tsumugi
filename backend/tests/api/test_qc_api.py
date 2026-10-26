@@ -1,6 +1,10 @@
+from dataclasses import asdict
+
+import pytest
+
 from app.db.models import AiResponse, GlossaryEntry, Job, Line, Project, Revision
 from app.projects import parser_config
-from app.qc.rules import apply_qc
+from app.qc.rules import apply_qc, qc_env, run_qc
 
 
 def test_preview_and_apply_routes(client, project_slug, db_for):
@@ -310,16 +314,18 @@ def test_fix_refused_on_orphaned_and_untranslated(client, project_slug, db_for):
     assert r3.status_code == 409
 
 
-def test_dismiss_a_warning_removes_the_issue_and_keeps_the_status(client, project_slug, db_for):
+@pytest.mark.parametrize("status", ["drafted", "reviewed"])
+def test_dismiss_a_warning_removes_the_issue_and_keeps_the_status(client, project_slug, db_for, status):
     with db_for(project_slug) as db:
         project = db.query(Project).one()
         project.chars_per_line = 5
         project.lines_per_box = 1
         config = parser_config(project)
         line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = status
         line.translation = "Long text overflow"
         apply_qc(line, config)
-        line.status = "accepted"
+        assert line.status == status
         assert line.qc_status == "warning"
         assert any(i["rule"] == "BOX_OVERFLOW" for i in line.qc_issues)
         line_id = line.id
@@ -328,16 +334,66 @@ def test_dismiss_a_warning_removes_the_issue_and_keeps_the_status(client, projec
     res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "BOX_OVERFLOW"})
     assert res.status_code == 200
     data = res.json()
-    assert data["status"] == "accepted"
+    assert data["status"] == status
     assert data["qc_status"] == "clean"
     assert data["qc_issues"] == []
 
     with db_for(project_slug) as db:
         l = db.get(Line, line_id)
-        assert l.status == "accepted"
+        assert l.status == status
         assert l.qc_ignored == ["BOX_OVERFLOW"]
         assert db.query(Revision).filter_by(line_id=line_id).count() == 0
         assert db.query(AiResponse).filter_by(line_id=line_id).count() == 0
+
+
+def test_dismiss_that_removes_the_only_issue_of_an_accepted_line_leaves_it_accepted(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.chars_per_line = 5
+        project.lines_per_box = 1
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "accepted"
+        line.translation = "Long text overflow"
+        # stale data: an accepted line that still carries its issue (apply_qc would have demoted it)
+        issues = run_qc(line.source_raw, line.translation, config, [], qc_env(db))
+        line.qc_issues = [asdict(i) for i in issues]
+        line.qc_status = "warning"
+        assert [i.rule for i in issues] == ["BOX_OVERFLOW"]
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "BOX_OVERFLOW"})
+    assert res.status_code == 200
+    assert res.json()["status"] == "accepted"
+    assert res.json()["qc_status"] == "clean"
+
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).status == "accepted"
+
+
+def test_fix_sends_an_accepted_line_with_a_stale_clean_status_back(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.chars_per_line = 10
+        project.lines_per_box = 1
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "accepted"
+        line.translation = "Overflowing long text。"
+        line.qc_status = "clean"  # stale: nobody ran QC on this line since the box shrank
+        line.qc_issues = []
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["translation"] == "Overflowing long text."
+    assert [i["rule"] for i in data["qc_issues"]] == ["BOX_OVERFLOW"]
+    assert data["status"] == "drafted"
+
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).status == "drafted"
 
 
 def test_dismiss_one_glossary_entry_keeps_the_other(client, project_slug, db_for):
@@ -367,6 +423,30 @@ def test_dismiss_one_glossary_entry_keeps_the_other(client, project_slug, db_for
     with db_for(project_slug) as db:
         l = db.get(Line, line_id)
         assert l.qc_ignored == ["GLOSSARY_CONSISTENCY:リンゴ"]
+
+
+def test_dismiss_a_glossary_issue_needs_its_key(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        db.add(GlossaryEntry(source_term="リンゴ", target_term="apple"))
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.source_raw = "リンゴ"
+        line.status = "drafted"
+        line.translation = "Fruit."
+        apply_qc(line, config)
+        assert [i["rule"] for i in line.qc_issues] == ["GLOSSARY_CONSISTENCY"]
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "GLOSSARY_CONSISTENCY"})
+    assert res.status_code == 409
+    assert "key" in res.json()["detail"]
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.qc_ignored == []
+        assert [i["rule"] for i in l.qc_issues] == ["GLOSSARY_CONSISTENCY"]
 
 
 def test_dismiss_twice_adds_one_entry(client, project_slug, db_for):
