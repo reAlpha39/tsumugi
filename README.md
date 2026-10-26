@@ -1,6 +1,6 @@
 # Tsumugi
 
-Tsumugi (紡ぎ, "spinning thread") is a local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It targets the Kirikiri engine and runs on Windows.
+Tsumugi is a local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It targets the Kirikiri engine and runs on Windows.
 
 It is built around agents. An agent drafts the lines, and lines that come through clean are accepted and shipped without per-line approval. You handle the exceptions: you approve the setup once, clear the "Needs you" queue, spot-check a sample, and play-test in the game.
 
