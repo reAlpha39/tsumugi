@@ -16,6 +16,7 @@ interface AllLinesPageProps {
 export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [filters, setFilters] = useState<LineFilters>({})
   const [active, setActive] = useState<LineOut | null>(null)
+  const [updatedLine, setUpdatedLine] = useState<LineOut | null>(null)
   const [open, setOpen] = useState(false)
   const [characters, setCharacters] = useState<CharacterOut[]>([])
 
@@ -38,7 +39,12 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     setOpen(true)
   }
 
-  const onLineChange = (line: LineOut) => {
+  const onInspectorLineChange = (line: LineOut) => {
+    setActive((prev) => (prev?.id === line.id ? line : prev))
+    setUpdatedLine(line)
+  }
+
+  const onGridLineChange = (line: LineOut) => {
     setActive((prev) => (prev?.id === line.id ? line : prev))
   }
 
@@ -62,7 +68,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             activeId={open ? active?.id ?? null : null}
             compact={isInspectorOpen}
             onActivate={onActivate}
-            onLineChange={onLineChange}
+            onLineChange={onGridLineChange}
+            updatedLine={updatedLine}
             initialRect={initialRect}
           />
         </Card>
@@ -73,6 +80,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           line={active}
           character={activeCharacter}
           onClose={() => setOpen(false)}
+          onLineChange={onInspectorLineChange}
         />
       )}
     </div>

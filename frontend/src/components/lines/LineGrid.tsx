@@ -145,18 +145,23 @@ interface LineGridProps {
   compact?: boolean
   onActivate?: (line: LineOut) => void
   onLineChange?: (line: LineOut) => void
+  updatedLine?: LineOut | null
   /** Test hook: jsdom has no layout, so the viewport size is given here. */
   initialRect?: { width: number; height: number }
 }
 
 /** Every line of the project in a virtualised grid, with inline edit and approve. */
-export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, initialRect }: LineGridProps) {
+export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, updatedLine, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
   const { total, loaded, failed, rowAt, ensure, replace } = useLinePages(slug, filters)
   const replaceLine = (line: LineOut) => {
     replace(line)
     onLineChange?.(line)
   }
+
+  useEffect(() => {
+    if (updatedLine) replace(updatedLine)
+  }, [updatedLine, replace])
   const columns = compact ? COLUMNS_COMPACT : COLUMNS_FULL
   const [error, setError] = useState<string | null>(null)
   const scroller = useRef<HTMLDivElement>(null)

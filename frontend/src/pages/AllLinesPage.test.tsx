@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
@@ -380,6 +380,73 @@ test('the grid sits in the Lines card, the inspector beside it', async () => {
 
   expect(card).not.toContainElement(inspector)
   expect(inspector).not.toContainElement(heading)
+})
+
+test('the inspector shows a QC section with messages and actions for a line with issues, and none for a clean line', async () => {
+  const cleanLine = line(0, {
+    translation: 'Clean translation',
+    qc_status: 'clean',
+    qc_issues: [],
+  })
+  const issueLine = line(1, {
+    translation: 'Hello。',
+    qc_status: 'warning',
+    qc_issues: [
+      {
+        rule: 'JP_PUNCTUATION',
+        message: 'Non-ASCII punctuation: 。',
+        severity: 'warning',
+      },
+    ],
+  })
+  await renderPage([cleanLine, issueLine])
+
+  const boxes = screen.getAllByRole('textbox')
+  await userEvent.click(boxes[0])
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  expect(within(inspector).queryByRole('heading', { name: 'QC' })).not.toBeInTheDocument()
+
+  await userEvent.click(boxes[1])
+  expect(await within(inspector).findByRole('heading', { name: 'QC' })).toBeInTheDocument()
+  expect(within(inspector).getByText('Non-ASCII punctuation: 。')).toBeInTheDocument()
+  expect(within(inspector).getByRole('button', { name: 'Fix punctuation' })).toBeInTheDocument()
+  expect(within(inspector).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
+})
+
+test('after an action the grid row and the inspector show the returned line', async () => {
+  const issueLine = line(0, {
+    translation: 'Hello。',
+    qc_status: 'warning',
+    qc_issues: [
+      {
+        rule: 'JP_PUNCTUATION',
+        message: 'Non-ASCII punctuation: 。',
+        severity: 'warning',
+      },
+    ],
+  })
+  const fixedLine: LineOut = {
+    ...issueLine,
+    translation: 'Hello.',
+    qc_status: 'clean',
+    qc_issues: [],
+  }
+  vi.spyOn(api, 'fixPunctuation').mockResolvedValue(fixedLine)
+
+  await renderPage([issueLine])
+  const box = screen.getAllByRole('textbox')[0]
+  await userEvent.click(box)
+
+  const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+  const fixBtn = await within(inspector).findByRole('button', { name: 'Fix punctuation' })
+
+  await userEvent.click(fixBtn)
+
+  await waitFor(() => {
+    expect(within(inspector).queryByRole('heading', { name: 'QC' })).not.toBeInTheDocument()
+  })
+
+  expect(screen.getAllByRole('textbox')[0]).toHaveValue('Hello.')
 })
 
 

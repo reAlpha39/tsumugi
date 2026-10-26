@@ -111,6 +111,10 @@ export const getLineHistory = (slug: string, id: number) =>
   request<{ entries: HistoryEntry[] }>('GET', `${base(slug)}/lines/${id}/history`)
 export const getNeedsCounts = (slug: string) =>
   request<NeedsCounts>('GET', `${base(slug)}/needs-you/counts`)
+export const fixPunctuation = (slug: string, lineId: number) =>
+  request<LineOut>('POST', `${base(slug)}/lines/${lineId}/qc/fix-punctuation`)
+export const dismissQcIssue = (slug: string, lineId: number, rule: string, key?: string) =>
+  request<LineOut>('POST', `${base(slug)}/lines/${lineId}/qc/dismiss`, { rule, key: key ?? '' })
 
 // Spot-check
 export const getSpotCheck = (slug: string) => request<SpotCheck>('GET', `${base(slug)}/spot-check`)

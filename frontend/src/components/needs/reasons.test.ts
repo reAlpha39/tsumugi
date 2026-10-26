@@ -10,6 +10,22 @@ describe('reasonTone', () => {
     expect(reasonTone('Sent back')).toBe('ochre')
   })
 
+  it('maps Japanese left to ochre', () => {
+    expect(reasonTone('Japanese left')).toBe('ochre')
+  })
+
+  it('maps Punctuation to ochre', () => {
+    expect(reasonTone('Punctuation')).toBe('ochre')
+  })
+
+  it('maps Too long for box to ochre', () => {
+    expect(reasonTone('Too long for box')).toBe('ochre')
+  })
+
+  it('maps Glossary to ochre', () => {
+    expect(reasonTone('Glossary')).toBe('ochre')
+  })
+
   it('maps Orphaned to neutral', () => {
     expect(reasonTone('Orphaned')).toBe('neutral')
   })

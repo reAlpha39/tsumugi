@@ -8,6 +8,7 @@ import { Pill } from '../common/Pill'
 import { ScrollRegion } from '../common/ScrollRegion'
 import { LineHistory } from '../lines/LineHistory'
 import { MessageWindow } from '../lines/MessageWindow'
+import { QcIssueActions } from '../lines/QcIssueActions'
 import { ContextGrid } from './ContextGrid'
 import { REASON_BAR, reasonTone } from './reasons'
 
@@ -176,9 +177,28 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
             {reasons.map((reason, i) => (
               <li
                 key={i}
-                className={`rounded-r-control border-l-[3px] px-2.5 py-1.5 ${REASON_BAR[reasonTone(reason.label)]}`}
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-r-control border-l-[3px] px-2.5 py-1.5 ${REASON_BAR[reasonTone(reason.label)]}`}
               >
-                {reason.label}: <MaskedText text={reason.message} />
+                <div>
+                  {reason.label}: <MaskedText text={reason.message} />
+                </div>
+                {reason.kind === 'qc' && reason.rule && (
+                  <QcIssueActions
+                    slug={slug}
+                    lineId={lineId}
+                    rule={reason.rule}
+                    issueKey={reason.key}
+                    severity={reason.severity ?? 'warning'}
+                    disabled={edited || busy !== null}
+                    onChanged={(_updated, action) => {
+                      setReads((n) => n + 1)
+                      onRetranslated?.()
+                      if (action === 'fix') {
+                        onDraft(null)
+                      }
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>

@@ -4,16 +4,18 @@ import type { CharacterOut, LineOut } from '../../types'
 import { CharacterCard } from './CharacterCard'
 import { LineHistory } from './LineHistory'
 import { MessageWindow } from './MessageWindow'
+import { QcIssueActions } from './QcIssueActions'
 
 interface LineInspectorProps {
   slug: string
   line: LineOut
   character?: CharacterOut
   onClose: () => void
+  onLineChange?: (line: LineOut) => void
 }
 
 /** The 360px side pane on All lines showing the active line's location, message preview, and history timeline. */
-export function LineInspector({ slug, line, character, onClose }: LineInspectorProps): JSX.Element {
+export function LineInspector({ slug, line, character, onClose, onLineChange }: LineInspectorProps): JSX.Element {
   const orphaned = line.status === 'orphaned'
   const where = [line.file_path, orphaned ? null : `line ${line.ordinal}`, line.line_type].filter(Boolean).join(', ')
 
@@ -35,6 +37,30 @@ export function LineInspector({ slug, line, character, onClose }: LineInspectorP
       </div>
 
       {!orphaned && <MessageWindow speaker={line.speaker_raw} preview={line.preview} />}
+
+      {line.qc_issues && line.qc_issues.length > 0 && (
+        <div>
+          <h3 className="mb-2 text-pane font-semibold">QC</h3>
+          <ul className="flex flex-col gap-2">
+            {line.qc_issues.map((issue, idx) => (
+              <li
+                key={idx}
+                className="flex flex-col gap-1.5 rounded-control border border-rule bg-surface p-2 text-body"
+              >
+                <span className="text-meta">{issue.message}</span>
+                <QcIssueActions
+                  slug={slug}
+                  lineId={line.id}
+                  rule={issue.rule}
+                  issueKey={issue.key}
+                  severity={issue.severity}
+                  onChanged={(updated) => onLineChange?.(updated)}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div>
         <h3 className="mb-2 text-pane font-semibold">History</h3>

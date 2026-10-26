@@ -76,6 +76,7 @@ export interface QcIssue {
   rule: string
   message: string
   severity: 'error' | 'warning'
+  key?: string
 }
 
 export interface Preview {
@@ -115,6 +116,9 @@ export interface Reason {
   kind: 'qc' | 'flag' | 'failed' | 'orphaned'
   label: string
   message: string
+  rule?: string
+  key?: string
+  severity?: 'error' | 'warning'
 }
 
 export interface LineDetail {

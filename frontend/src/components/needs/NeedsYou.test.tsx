@@ -915,4 +915,75 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
     await screen.findByRole('region', { name: 'Line detail' })
     expect(screen.queryByText(hintText)).not.toBeInTheDocument()
   })
+
+  test('a drafted line with a Too long for box reason shows Dismiss, clicking it calls dismissQcIssue and reads queue and counts again', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({
+      total: 1,
+      items: [line(1, { status: 'drafted', translation: 'Long line text' })],
+    })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
+      detail(id, {
+        line: line(id, { status: 'drafted', translation: 'Long line text', qc_status: 'warning' }),
+        reasons: [
+          {
+            kind: 'qc',
+            label: 'Too long for box',
+            message: 'Wraps to 4 lines, the box holds 3',
+            rule: 'BOX_OVERFLOW',
+            severity: 'warning',
+          },
+        ],
+      }),
+    )
+    const dismissSpy = vi.spyOn(api, 'dismissQcIssue').mockResolvedValue(
+      line(1, { status: 'drafted', translation: 'Long line text', qc_status: 'clean', qc_issues: [] }),
+    )
+
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    const dismissBtn = await within(pane).findByRole('button', { name: 'Dismiss' })
+    expect(dismissBtn).toBeInTheDocument()
+
+    const initialLinesCalls = vi.mocked(api.getLines).mock.calls.length
+    const initialCountsCalls = vi.mocked(api.getNeedsCounts).mock.calls.length
+
+    await userEvent.click(dismissBtn)
+
+    expect(dismissSpy).toHaveBeenCalledWith('s', 1, 'BOX_OVERFLOW', undefined)
+    await waitFor(() => {
+      expect(api.getLines).toHaveBeenCalledTimes(initialLinesCalls + 1)
+      expect(api.getNeedsCounts).toHaveBeenCalledTimes(initialCountsCalls + 1)
+    })
+  })
+
+  test('Fix is disabled while the editor holds unsaved text', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({
+      total: 1,
+      items: [line(1, { status: 'drafted', translation: 'Hello。' })],
+    })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
+      detail(id, {
+        line: line(id, { status: 'drafted', translation: 'Hello。', qc_status: 'warning' }),
+        reasons: [
+          {
+            kind: 'qc',
+            label: 'Punctuation',
+            message: 'Non-ASCII punctuation: 。',
+            rule: 'JP_PUNCTUATION',
+            severity: 'warning',
+          },
+        ],
+      }),
+    )
+
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    const fixBtn = await within(pane).findByRole('button', { name: 'Fix punctuation' })
+    expect(fixBtn).toBeEnabled()
+
+    const editor = within(pane).getByRole('textbox', { name: 'Translation' })
+    await userEvent.type(editor, ' unsaved edit')
+
+    expect(fixBtn).toBeDisabled()
+  })
 })

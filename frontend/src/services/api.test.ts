@@ -2,6 +2,8 @@ import { characterProposal, job, proposal, proposalsOut, spotCheck, spotItem, st
 import {
   acceptAllProposals,
   acceptProposal,
+  dismissQcIssue,
+  fixPunctuation,
   getLines,
   getProposals,
   getSpotCheck,
@@ -276,4 +278,29 @@ test('reject, restore, accept-all and reject-remaining use their routes', async 
   expect(fetchMock.mock.calls[3][0]).toBe('/api/projects/s/proposals/reject-remaining')
   expect(fetchMock.mock.calls[3][1]?.method).toBe('POST')
   expect(rejectRes).toEqual({ rejected: 2 })
+})
+
+test('fixPunctuation posts to /lines/:id/qc/fix-punctuation', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 42, translation: 'Fixed.' }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  const res = await fixPunctuation('s', 42)
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/lines/42/qc/fix-punctuation')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(res.id).toBe(42)
+})
+
+test('dismissQcIssue posts rule and key to /lines/:id/qc/dismiss', async () => {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ id: 42, qc_status: 'clean' })))
+  vi.stubGlobal('fetch', fetchMock)
+
+  await dismissQcIssue('s', 42, 'BOX_OVERFLOW')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/lines/42/qc/dismiss')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({ rule: 'BOX_OVERFLOW', key: '' })
+
+  await dismissQcIssue('s', 42, 'GLOSSARY_CONSISTENCY', 'term')
+  expect(fetchMock.mock.calls[1][0]).toBe('/api/projects/s/lines/42/qc/dismiss')
+  expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[1][1]?.body)).toEqual({ rule: 'GLOSSARY_CONSISTENCY', key: 'term' })
 })
