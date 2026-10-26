@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-26
-**Status:** Design (not built); the glossary prompt was spiked on D.C.5 (1.4)
+**Status:** M2d1 built and field-checked on D.C.5 2026-10-26 (1.5); M2d2 not built
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`: section 5.3 "Project setup by agent", the Setup screen in section 7, the `Proposal` fields). Everything not mentioned here stays as the v1 spec says. The part's place in the plan is M2d in `docs/superpowers/plans/2026-10-23-master-plan.md`. It reuses the list-and-detail layout, filter chips and message window built in U1, M2b and M2c, and the characters, glossary and style guide built in M2a.
 
 ---
@@ -46,6 +46,12 @@ A throwaway script pulled all 3,580 lines read-only, found candidates with the r
 - **One batch of 20 returned an empty reply** after 28.5k thinking tokens. Retried as two halves of 10, both succeeded (one used 21.9k thinking tokens). A batch costs 25k to 50k tokens and the 20-candidate prompts ran 18k to 23k characters, near agy's 30,000 limit.
 - **Game text has U+3000 inside words** at the game's own line breaks (`秤事と　も`), and ruby readings in `《》`. Candidate finding must remove both first or it splits terms.
 
+### 1.5 What the D.C.5 field check showed (2026-10-26)
+
+M2d1 ran on the real server. **Run 1:** 267 candidates, 200 asked in 20 batches; the first call took 170 s and calls averaged 113 s (84,579 tokens in and 77,678 out for 6 batches). A Stop at batch 6 ended the job `cancelled` within 3 s and kept the six batches (9 proposed, 51 declined). **Run 2:** 213 candidates, so the 54 decided terms were skipped; only the pending rows were deleted; 20 batches, calls averaged 46 s (164,008 in, 88,705 out), 25 proposed, 175 declined, no failures. `秤事` and `あたしちゃん様` were both proposed, `先生` came out as `-sensei` with the style guide in the prompt, and the evidence line read "Hyouji in 11 of 37 lines". Accepting `秤事` as `Hakarigoto` and re-translating line #1478 gave "...the Hakarigoto..." with the draft's note "Applied the glossary term".
+
+The agent's judgments vary between runs: `魔法使`, `先生` and `文化祭` were proposed in run 1 and declined in run 2, and a declined term is not asked again. Findings that changed the build: batches ran one at a time (now concurrent, 2.1); an agent note could contradict an edited English (now dropped, 2.4); one keypress acted on a row other than the one shown, not reproduced (actions now carry the shown row's id); settled rows showed editable fields (now read-only); the list was in arrival order (now most frequent first, 2.5). Not field-checked: the concurrent batches (unit and stress tested) and a failed or blocked batch.
+
 ## 2. What it does
 
 ### 2.1 The job
@@ -55,6 +61,7 @@ A throwaway script pulled all 3,580 lines read-only, found candidates with the r
 - The job is only ever started by a click (Setup's "Run prepare" or "Run prepare again"). It does not start by itself after the first import: v1 5.3 said it would, but the master plan's done-when for M2d is "one click after import", and an unasked agy job would also block drafting with a 409 while it ran.
 - The job asks the runner in three groups of calls, in this order: glossary, characters, style guide. The failure ladder built for draft runs is line-based and is not reused. Prepare has its own, smaller one (my call, starting values from the spike in 1.4): a batch holds 10 candidates; a batch that fails or comes back empty is retried once as two halves; a batch the prompt filter blocked is retried once with 3 sample lines per candidate; a batch that still fails is recorded in the job's log and skipped. Three failed batches in a row stop the job as `failed`. Proposals from batches that succeeded are always kept. The job ends `done_with_errors` if any batch failed. Stop works through the existing stop endpoint.
 - The prompts live in code next to the logic, as `speakers.py` keeps its naming prompt. They are not `PromptTemplate` rows.
+- Batches run concurrently, up to `runner.max_concurrency` at a time (4 for the owner's agy runner), submitted in candidate order (field check, 1.5: one at a time a run took 15 to 40 minutes). "Three failed batches in a row" is counted in completion order. A Stop or a halt keeps the proposals of batches that finished.
 - The reply form is the runners' numbered-id form (candidate k is id k, one reply object per number), as automatic speaker naming uses it. No new runner kind. Prepare needs more than `text` and `note` per reply (a category, a marker, a separate entry note), and `parse_reply` drops every other key, so `Reply` gains an optional `extra` dict holding the reply object's other keys (my call). The draft path never reads it, so its behaviour and tests do not change.
 - A candidate the agent judges needs no entry is answered with `"text": "-"` and a `note` that says why (my call). Prepare reads `-` as declined. This keeps the agy runner's rule that a reply with no usable entry fails the call from firing on a batch that is correctly all declined, and on a style guide with nothing to add.
 
@@ -91,6 +98,7 @@ A throwaway script pulled all 3,580 lines read-only, found candidates with the r
 - A proposal is refused with 409 and a message, and stays pending, when the data it would write changed since it was made: the glossary term now exists, the character now has a speaking style, a character now holds the tag, or the style guide differs from the text the proposal was based on. The owner rejects it, or runs prepare again.
 - A glossary Accept creates a `GlossaryEntry`. A character Accept sets `personality_prompt` (the "Speaking style" field), and for a tag with no character creates the character. A style guide Accept replaces `Project.style_guide`.
 - What the owner accepts counts as the owner's own writing (my call, because the anti-goal is never overwriting it). A character Accept lists the fields it wrote in `user_edited_fields` (the three English name fields, and `personality_prompt`), and a character it creates has `auto_named` false. Otherwise the next VNDB import would replace a name the owner accepted: `vndb_import._set_fields` overwrites the name group of any character whose name fields are not in `user_edited_fields`.
+- When the owner changes the English and leaves the note alone, the agent's note is dropped: it described the agent's English, and glossary notes are printed into every draft prompt.
 - **Reject** sets `rejected`, and changes nothing else. A rejected proposal can be restored to pending.
 - **Accept all** accepts every pending Glossary and Characters proposal. It leaves the Style guide alone, because accepting it replaces text. A row that would be refused stays pending and the screen reports "28 accepted, 3 skipped". **Reject remaining** rejects every pending proposal in every tab.
 
@@ -101,6 +109,7 @@ Layout A from the mockup session, 2026-10-26: list and detail pane.
 - A "Setup" item in the navigation rail, between Spot-check and All lines. No count on it.
 - Header: the last run's time and counts, how many candidates it checked ("200 of 640 terms checked", from the job summary, so the owner knows another run goes deeper), "Run prepare again", "Reject remaining", "Accept all N". While a prepare job runs, the header shows a progress line and Stop instead.
 - Tabs: Glossary, Characters, Style guide, each with its pending count. Filter chips under them: Pending, Accepted, Rejected, with counts, as Needs you and Spot-check have. The default is Pending.
+- The list is ordered by how many lines hold the term, most first, then by id.
 - List on the left: for glossary, the Japanese term, the proposed English and a pill (Drift or Stiff from the payload's marker, otherwise its category, Accepted when accepted). For characters, the speaker, the proposed name and style start. For the style guide, one row.
 - Detail on the right: the term or speaker with its line count, the agent's why, the editable fields, the sample lines (with the translation beneath when there is one, and the term highlighted), the code's evidence ("Hyouji in 11 of 37 lines") beside the agent's marker, and a pinned Accept and Reject bar. The style guide detail shows the current guide and the proposed text side by side.
 - Keys: A accept, R reject, J and K move; letters do nothing while typing in a field.
