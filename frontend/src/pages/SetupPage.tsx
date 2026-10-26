@@ -318,6 +318,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       <SetupHeader
         job={job}
         pendingCount={counts.pending}
+        acceptAllCount={counts.pending}
         hasProposals={items.length > 0}
         busy={busy}
         onRun={() => handleRun(false)}

@@ -1,16 +1,14 @@
-import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react'
-import type { GlossaryCategory, Proposal, ProposalEdit } from '../../types'
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import type { Proposal, ProposalEdit } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { isTyping } from '../common/isTyping'
 import { Pill } from '../common/Pill'
 import { ScrollRegion } from '../common/ScrollRegion'
-
-const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other']
-
-// A settled proposal's fields only show what was decided: muted like the app's other disabled controls.
-const FIELD_CLASS =
-  'w-full rounded-control border border-rule bg-input px-3 py-1.5 text-body read-only:opacity-50 disabled:opacity-50'
+import { CharacterFields } from './fields/CharacterFields'
+import { GlossaryFields } from './fields/GlossaryFields'
+import { StyleGuideFields } from './fields/StyleGuideFields'
+import { initialEdit } from './proposalEdit'
 
 function highlightTerm(text: string, term: string): ReactNode {
   if (!term || !text.includes(term)) return text
@@ -49,24 +47,20 @@ export function ProposalDetail({
   onRestore,
 }: ProposalDetailProps): JSX.Element {
   const [prevId, setPrevId] = useState(item.id)
-  const [english, setEnglish] = useState(item.payload.english)
-  const [category, setCategory] = useState<GlossaryCategory>(item.payload.category)
-  const [entryNote, setEntryNote] = useState(item.payload.entry_note)
+  const [edit, setEdit] = useState<ProposalEdit>(() => initialEdit(item))
 
   if (item.id !== prevId) {
     setPrevId(item.id)
-    setEnglish(item.payload.english)
-    setCategory(item.payload.category)
-    setEntryNote(item.payload.entry_note)
+    setEdit(initialEdit(item))
   }
 
-  const englishId = useId()
-  const categoryId = useId()
-  const noteId = useId()
+  const handlePatch = (patch: ProposalEdit) => {
+    setEdit((prev) => ({ ...prev, ...patch }))
+  }
 
-  const latestRef = useRef({ item, english, category, entryNote, busy, onAccept, onReject })
+  const latestRef = useRef({ item, edit, busy, onAccept, onReject })
   useEffect(() => {
-    latestRef.current = { item, english, category, entryNote, busy, onAccept, onReject }
+    latestRef.current = { item, edit, busy, onAccept, onReject }
   })
 
   useEffect(() => {
@@ -80,11 +74,7 @@ export function ProposalDetail({
       const key = e.key.toLowerCase()
       if (key === 'a') {
         e.preventDefault()
-        latest.onAccept(latest.item.id, {
-          english: latest.english,
-          category: latest.category,
-          entry_note: latest.entryNote,
-        })
+        latest.onAccept(latest.item.id, latest.edit)
       } else if (key === 'r') {
         e.preventDefault()
         latest.onReject(latest.item.id)
@@ -95,22 +85,59 @@ export function ProposalDetail({
   }, [])
 
   const isSettled = item.status !== 'pending'
-  const termLines = item.payload.evidence.term_lines
-  const marker = item.payload.marker
-  const markerLabel = marker === 'drift' ? 'Drift' : marker === 'stiff' ? 'Stiff' : marker
+
+  let titleElement: JSX.Element
+  let linesSubtitle: string | null = null
+  let headerPill: JSX.Element | null = null
+
+  if (item.kind === 'glossary') {
+    titleElement = (
+      <h3 className="truncate text-pane font-semibold" lang="ja">
+        {item.key}
+      </h3>
+    )
+    const lines = item.payload.evidence.term_lines
+    linesSubtitle = `${lines} ${lines === 1 ? 'line' : 'lines'}`
+    if (item.payload.marker) {
+      const markerLabel =
+        item.payload.marker === 'drift'
+          ? 'Drift'
+          : item.payload.marker === 'stiff'
+            ? 'Stiff'
+            : item.payload.marker
+      headerPill = <Pill tone="ochre">{markerLabel}</Pill>
+    }
+  } else if (item.kind === 'character') {
+    titleElement = (
+      <h3 className="truncate text-pane font-semibold" lang="ja">
+        {item.key}
+      </h3>
+    )
+    const lines = item.payload.line_count
+    linesSubtitle = `${lines} ${lines === 1 ? 'line' : 'lines'}`
+    if (item.payload.is_new) {
+      headerPill = <Pill tone="ochre">New speaker</Pill>
+    }
+  } else {
+    titleElement = (
+      <h3 className="truncate text-pane font-semibold">
+        Style guide
+      </h3>
+    )
+  }
 
   return (
     <Card as="section" aria-label="Proposal detail" className="flex min-h-0 flex-col overflow-hidden">
       <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
         <div className="min-w-0">
-          <h3 className="truncate text-pane font-semibold" lang="ja">
-            {item.key}
-          </h3>
-          <p className="truncate text-meta text-muted">
-            {termLines} {termLines === 1 ? 'line' : 'lines'}
-          </p>
+          {titleElement}
+          {linesSubtitle && (
+            <p className="truncate text-meta text-muted">
+              {linesSubtitle}
+            </p>
+          )}
         </div>
-        {marker && <Pill tone="ochre">{markerLabel}</Pill>}
+        {headerPill}
       </div>
 
       <ScrollRegion label="Proposal body" className="flex flex-1 flex-col gap-6 px-5 py-4">
@@ -121,58 +148,30 @@ export function ProposalDetail({
           </div>
         )}
 
-        {item.status !== 'accepted' && (
-          <p className="text-meta text-muted">
-            {item.payload.english} in {item.payload.evidence.form_lines} of {item.payload.evidence.term_lines} lines
-          </p>
+        {item.kind === 'glossary' && (
+          <GlossaryFields
+            item={item}
+            edit={edit}
+            readOnly={isSettled}
+            onChange={handlePatch}
+          />
         )}
-
-        <div className="flex flex-col gap-3">
-          <div>
-            <label htmlFor={englishId} className="mb-1 block text-meta text-muted">
-              English
-            </label>
-            <input
-              id={englishId}
-              type="text"
-              value={english}
-              onChange={(e) => setEnglish(e.target.value)}
-              readOnly={isSettled}
-              className={FIELD_CLASS}
-            />
-          </div>
-          <div>
-            <label htmlFor={categoryId} className="mb-1 block text-meta text-muted">
-              Category
-            </label>
-            <select
-              id={categoryId}
-              value={category}
-              onChange={(e) => setCategory(e.target.value as GlossaryCategory)}
-              disabled={isSettled}
-              className={FIELD_CLASS}
-            >
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor={noteId} className="mb-1 block text-meta text-muted">
-              Note
-            </label>
-            <textarea
-              id={noteId}
-              rows={2}
-              value={entryNote}
-              onChange={(e) => setEntryNote(e.target.value)}
-              readOnly={isSettled}
-              className={FIELD_CLASS}
-            />
-          </div>
-        </div>
+        {item.kind === 'character' && (
+          <CharacterFields
+            item={item}
+            edit={edit}
+            readOnly={isSettled}
+            onChange={handlePatch}
+          />
+        )}
+        {item.kind === 'style_guide' && (
+          <StyleGuideFields
+            item={item}
+            edit={edit}
+            readOnly={isSettled}
+            onChange={handlePatch}
+          />
+        )}
 
         {item.samples.length > 0 && (
           <div className="flex flex-col gap-2">
@@ -186,7 +185,9 @@ export function ProposalDetail({
                   {sample.file_path}, line {sample.ordinal}
                 </div>
                 <p lang="ja" className="text-body text-ink">
-                  {highlightTerm(sample.source, item.key)}
+                  {item.kind === 'glossary'
+                    ? highlightTerm(sample.source, item.key)
+                    : sample.source}
                 </p>
                 {sample.translation && (
                   <p className="mt-1 text-meta text-muted">{sample.translation}</p>
@@ -212,7 +213,7 @@ export function ProposalDetail({
               type="button"
               className={primaryButton}
               disabled={busy}
-              onClick={() => onAccept(item.id, { english, category, entry_note: entryNote })}
+              onClick={() => onAccept(item.id, edit)}
             >
               Accept
             </button>

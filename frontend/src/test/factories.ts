@@ -1,5 +1,7 @@
 import type {
+  CharacterProposal,
   EventOut,
+  GlossaryProposal,
   HistoryEntry,
   JobOut,
   LineDetail,
@@ -10,6 +12,7 @@ import type {
   Progress,
   ProjectOut,
   Proposal,
+  ProposalKind,
   ProposalsOut,
   ProposalStatus,
   RunListItem,
@@ -17,6 +20,7 @@ import type {
   SpotCounts,
   SpotItem,
   SpotVerdict,
+  StyleGuideProposal,
 } from '../types'
 
 export function project(progress: Partial<Progress> = {}): ProjectOut {
@@ -44,6 +48,7 @@ export function project(progress: Partial<Progress> = {}): ProjectOut {
     updated_at: '2026-10-22T00:00:00Z',
     progress: { total: 0, translated: 0, accepted: 0, reviewed: 0, approved: 0, needs_you: 0, errors: 0, warnings: 0, ...progress },
     last_run: null,
+    pending_proposals: 0,
   }
 }
 
@@ -172,7 +177,7 @@ export function spotCheck(items: SpotItem[], pool = items.length): SpotCheck {
   }
 }
 
-export function proposal(id: number, overrides: Partial<Proposal> = {}): Proposal {
+export function proposal(id: number, overrides: Partial<GlossaryProposal> = {}): GlossaryProposal {
   return {
     id,
     kind: 'glossary',
@@ -196,6 +201,61 @@ export function proposal(id: number, overrides: Partial<Proposal> = {}): Proposa
         translation: null,
       },
     ],
+    ...overrides,
+  }
+}
+
+export function characterProposal(
+  id: number,
+  overrides: Partial<CharacterProposal> = {},
+): CharacterProposal {
+  return {
+    id,
+    kind: 'character',
+    key: `愛乃亜${id}`,
+    status: 'pending',
+    note: null,
+    payload: {
+      name: 'Menoa',
+      is_new: false,
+      style: 'Brisk and teasing.',
+      held: {
+        name_en: 'Menoa',
+        gender: 'female',
+        notes: '',
+      },
+      line_count: 48,
+      sample_line_ids: [id],
+    },
+    samples: [
+      {
+        line_id: id,
+        file_path: 'scenario/first.ks',
+        ordinal: id,
+        source: `愛乃亜${id}`,
+        translation: null,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+export function styleGuideProposal(
+  id: number,
+  overrides: Partial<StyleGuideProposal> = {},
+): StyleGuideProposal {
+  return {
+    id,
+    kind: 'style_guide',
+    key: 'style_guide',
+    status: 'pending',
+    note: null,
+    payload: {
+      text: 'Guide B',
+      based_on: 'Guide A',
+      sample_line_ids: [],
+    },
+    samples: [],
     ...overrides,
   }
 }
@@ -224,9 +284,16 @@ export function proposalsOut(
     accepted: items.filter((p) => p.status === 'accepted').length,
     rejected: items.filter((p) => p.status === 'rejected').length,
   }
+  const pending_by_kind: Record<ProposalKind, number> = {
+    glossary: items.filter((p) => p.kind === 'glossary' && p.status === 'pending').length,
+    character: items.filter((p) => p.kind === 'character' && p.status === 'pending').length,
+    style_guide: items.filter((p) => p.kind === 'style_guide' && p.status === 'pending').length,
+  }
   return {
     job: null,
     counts,
+    pending_by_kind,
+    total: items.length,
     items,
     ...overrides,
   }

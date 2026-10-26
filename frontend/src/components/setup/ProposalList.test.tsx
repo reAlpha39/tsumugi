@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { proposal } from '../../test/factories'
+import { characterProposal, proposal, styleGuideProposal } from '../../test/factories'
 import { ProposalList } from './ProposalList'
 
 describe('ProposalList', () => {
@@ -135,5 +135,67 @@ describe('ProposalList', () => {
     const acceptedChip = screen.getByRole('button', { name: /^Accepted/ })
     await userEvent.click(acceptedChip)
     expect(onFilter).toHaveBeenCalledWith('accepted')
+  })
+
+  it('ProposalList shows a New speaker row with its proposed name, a style row with its start, and a Style guide row', () => {
+    const c1 = characterProposal(1, {
+      key: '少女A',
+      status: 'pending',
+      payload: {
+        name: 'Girl A',
+        is_new: true,
+        style: 'Shy.',
+        held: { name_en: '', gender: '', notes: '' },
+        line_count: 5,
+        sample_line_ids: [1],
+      },
+    })
+    const longStyle = 'Speaks with formal court Japanese, never using contractions. Extra context.'
+    const c2 = characterProposal(2, {
+      key: '愛乃亜',
+      status: 'pending',
+      payload: {
+        name: 'Menoa',
+        is_new: false,
+        style: longStyle,
+        held: { name_en: 'Menoa', gender: 'female', notes: '' },
+        line_count: 48,
+        sample_line_ids: [2],
+      },
+    })
+    const sg = styleGuideProposal(3, {
+      key: 'style_guide',
+      status: 'pending',
+      note: 'Keep Kirikiri script formatting and title case.',
+      payload: {
+        text: 'Guide B',
+        based_on: 'Guide A',
+        sample_line_ids: [],
+      },
+    })
+
+    render(
+      <ProposalList
+        items={[c1, c2, sg]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        chips={chips}
+        filter="pending"
+        onFilter={vi.fn()}
+      />,
+    )
+
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('少女A')).toBeInTheDocument()
+    expect(within(queue).getByText('Girl A')).toBeInTheDocument()
+    expect(within(queue).getByText('New speaker')).toBeInTheDocument()
+
+    expect(within(queue).getByText('愛乃亜')).toBeInTheDocument()
+    expect(within(queue).getByText(longStyle.slice(0, 60))).toBeInTheDocument()
+
+    expect(within(queue).getByText('Style guide')).toBeInTheDocument()
+    expect(
+      within(queue).getByText('Keep Kirikiri script formatting and title case.'),
+    ).toBeInTheDocument()
   })
 })

@@ -11,6 +11,7 @@ function renderHeader(job: PrepareJob | null) {
     <SetupHeader
       job={job}
       pendingCount={5}
+      acceptAllCount={5}
       hasProposals={true}
       busy={false}
       onRun={vi.fn()}
@@ -36,6 +37,7 @@ describe('SetupHeader', () => {
       <SetupHeader
         job={job}
         pendingCount={5}
+        acceptAllCount={5}
         hasProposals={false}
         busy={false}
         onRun={onRun}
@@ -78,6 +80,7 @@ describe('SetupHeader', () => {
       <SetupHeader
         job={job}
         pendingCount={5}
+        acceptAllCount={5}
         hasProposals={true}
         busy={false}
         onRun={onRun}
@@ -104,6 +107,7 @@ describe('SetupHeader', () => {
       <SetupHeader
         job={job}
         pendingCount={5}
+        acceptAllCount={5}
         hasProposals={true}
         busy={false}
         onRun={vi.fn()}
@@ -141,6 +145,7 @@ describe('SetupHeader', () => {
       <SetupHeader
         job={prepareJob({ status: 'done' })}
         pendingCount={5}
+        acceptAllCount={5}
         hasProposals={true}
         busy={false}
         onRun={onRun}
@@ -166,6 +171,7 @@ describe('SetupHeader', () => {
       <SetupHeader
         job={null}
         pendingCount={0}
+        acceptAllCount={0}
         hasProposals={false}
         busy={false}
         onRun={vi.fn()}
@@ -185,6 +191,7 @@ describe('SetupHeader', () => {
       <SetupHeader
         job={prepareJob({ status: 'done', summary: { candidates: 38, asked: 38, proposed: 0, declined: 38 } })}
         pendingCount={0}
+        acceptAllCount={0}
         hasProposals={false}
         busy={false}
         onRun={vi.fn()}
@@ -211,6 +218,7 @@ describe('SetupHeader', () => {
       <SetupHeader
         job={prepareJob({ status: 'done' })}
         pendingCount={5}
+        acceptAllCount={5}
         hasProposals={true}
         busy={true}
         onRun={vi.fn()}
@@ -302,5 +310,59 @@ describe('SetupHeader', () => {
 
     renderHeader(prepareJob({ status: 'running', chunks_done: 0, chunks_total: 0 }))
     expect(screen.getByText('Starting')).toBeInTheDocument()
+  })
+
+  it('SetupHeader labels Accept all with acceptAllCount and lets Reject remaining use pendingCount', () => {
+    const { rerender } = render(
+      <SetupHeader
+        job={null}
+        pendingCount={5}
+        acceptAllCount={3}
+        hasProposals={true}
+        busy={false}
+        onRun={vi.fn()}
+        onRunDeclined={vi.fn()}
+        onStop={vi.fn()}
+        onAcceptAll={vi.fn()}
+        onRejectRemaining={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Accept all 3' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Reject remaining' })).toBeEnabled()
+
+    rerender(
+      <SetupHeader
+        job={null}
+        pendingCount={5}
+        acceptAllCount={0}
+        hasProposals={true}
+        busy={false}
+        onRun={vi.fn()}
+        onRunDeclined={vi.fn()}
+        onStop={vi.fn()}
+        onAcceptAll={vi.fn()}
+        onRejectRemaining={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Accept all 0' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Reject remaining' })).toBeEnabled()
+
+    rerender(
+      <SetupHeader
+        job={null}
+        pendingCount={0}
+        acceptAllCount={0}
+        hasProposals={true}
+        busy={false}
+        onRun={vi.fn()}
+        onRunDeclined={vi.fn()}
+        onStop={vi.fn()}
+        onAcceptAll={vi.fn()}
+        onRejectRemaining={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Accept all 0' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Reject remaining' })).toBeDisabled()
   })
 })

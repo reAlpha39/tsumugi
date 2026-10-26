@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { proposal } from '../../test/factories'
+import { characterProposal, proposal, styleGuideProposal } from '../../test/factories'
 import { ProposalDetail } from './ProposalDetail'
 
 describe('ProposalDetail', () => {
@@ -435,5 +435,200 @@ describe('ProposalDetail', () => {
 
     expect(onAccept).not.toHaveBeenCalled()
     expect(onReject).not.toHaveBeenCalled()
+  })
+
+  it('ProposalDetail for an existing character accepts with {style}', async () => {
+    const onAccept = vi.fn()
+    const item = characterProposal(1, {
+      key: '愛乃亜',
+      payload: {
+        name: 'Menoa',
+        is_new: false,
+        style: 'Brisk.',
+        held: { name_en: 'Menoa', gender: 'female', notes: '' },
+        line_count: 48,
+        sample_line_ids: [1],
+      },
+    })
+
+    render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    const styleInput = screen.getByLabelText('Speaking style')
+    await userEvent.clear(styleInput)
+    await userEvent.type(styleInput, 'Calm and steady.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(onAccept).toHaveBeenCalledWith(1, { style: 'Calm and steady.' })
+  })
+
+  it('ProposalDetail for a label accepts with {name, style}', async () => {
+    const onAccept = vi.fn()
+    const item = characterProposal(2, {
+      key: '少女A',
+      payload: {
+        name: 'Girl A',
+        is_new: true,
+        style: 'Shy.',
+        held: { name_en: '', gender: '', notes: '' },
+        line_count: 5,
+        sample_line_ids: [2],
+      },
+    })
+
+    render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    const nameInput = screen.getByLabelText('English name')
+    await userEvent.clear(nameInput)
+    await userEvent.type(nameInput, 'Schoolgirl A')
+
+    const styleInput = screen.getByLabelText('Speaking style')
+    await userEvent.clear(styleInput)
+    await userEvent.type(styleInput, 'Timid.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(onAccept).toHaveBeenCalledWith(2, { name: 'Schoolgirl A', style: 'Timid.' })
+  })
+
+  it('ProposalDetail for the style guide accepts with {text} and shows no highlight or line count', async () => {
+    const onAccept = vi.fn()
+    const item = styleGuideProposal(3, {
+      payload: {
+        text: 'Guide B',
+        based_on: 'Guide A',
+        sample_line_ids: [],
+      },
+    })
+
+    const { container } = render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('Style guide')).toBeInTheDocument()
+    expect(screen.queryByText(/line/i)).toBeNull()
+    expect(container.querySelector('mark')).toBeNull()
+
+    const textInput = screen.getByLabelText('Proposed guide')
+    await userEvent.clear(textInput)
+    await userEvent.type(textInput, 'Guide C')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(onAccept).toHaveBeenCalledWith(3, { text: 'Guide C' })
+  })
+
+  it('ProposalDetail does not highlight the speaker name in a character sample', () => {
+    const item = characterProposal(4, {
+      key: '少女A',
+      samples: [
+        {
+          line_id: 1,
+          file_path: 'first.ks',
+          ordinal: 1,
+          source: '少女A: こんにちは',
+          translation: null,
+        },
+      ],
+    })
+
+    const { container } = render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector('mark')).toBeNull()
+  })
+
+  it('ProposalDetail keeps the owner edits per item and resets when the item changes', async () => {
+    const item1 = characterProposal(1, {
+      payload: {
+        name: 'Menoa',
+        is_new: false,
+        style: 'Style 1',
+        held: { name_en: 'Menoa', gender: 'female', notes: '' },
+        line_count: 10,
+        sample_line_ids: [1],
+      },
+    })
+    const item2 = characterProposal(2, {
+      payload: {
+        name: 'Sora',
+        is_new: false,
+        style: 'Style 2',
+        held: { name_en: 'Sora', gender: 'female', notes: '' },
+        line_count: 10,
+        sample_line_ids: [2],
+      },
+    })
+
+    const { rerender } = render(
+      <ProposalDetail
+        item={item1}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    const styleInput = screen.getByLabelText('Speaking style')
+    await userEvent.type(styleInput, ' edited')
+    expect(styleInput).toHaveValue('Style 1 edited')
+
+    rerender(
+      <ProposalDetail
+        item={item2}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByLabelText('Speaking style')).toHaveValue('Style 2')
+
+    rerender(
+      <ProposalDetail
+        item={item1}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByLabelText('Speaking style')).toHaveValue('Style 1')
   })
 })

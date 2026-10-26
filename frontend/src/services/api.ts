@@ -23,6 +23,7 @@ import type {
   ProjectPatch,
   Proposal,
   ProposalEdit,
+  ProposalKind,
   ProposalsOut,
   Readiness,
   RunnerConfig,
@@ -178,7 +179,7 @@ export const deleteGlossaryEntry = (slug: string, id: number) => request<void>('
 // Setup
 export const startPrepare = (slug: string, includeDeclined = false) =>
   request<{ id: number }>('POST', `${base(slug)}/prepare`, { include_declined: includeDeclined })
-export const getProposals = (slug: string, kind: 'glossary' = 'glossary') =>
+export const getProposals = (slug: string, kind: ProposalKind = 'glossary') =>
   request<ProposalsOut>('GET', `${base(slug)}/proposals${query({ kind })}`)
 export const acceptProposal = (slug: string, id: number, edit?: ProposalEdit) =>
   request<Proposal>('POST', `${base(slug)}/proposals/${id}/accept`, edit)

@@ -44,6 +44,7 @@ export interface ProjectOut {
   updated_at: string
   progress: Progress
   last_run: LastRun | null
+  pending_proposals: number
 }
 
 export interface ProjectIn {
@@ -384,6 +385,7 @@ export interface SpotCheck {
 }
 
 // Proposals and prepare
+export type ProposalKind = 'glossary' | 'character' | 'style_guide'
 export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
 
 export interface ProposalSample {
@@ -406,7 +408,26 @@ export interface GlossaryPayload {
   sample_line_ids: number[]
 }
 
-export interface Proposal {
+export interface CharacterPayload {
+  name: string
+  is_new: boolean
+  style: string
+  held: {
+    name_en: string
+    gender: string
+    notes: string
+  }
+  line_count: number
+  sample_line_ids: number[]
+}
+
+export interface StyleGuidePayload {
+  text: string
+  based_on: string
+  sample_line_ids: number[]
+}
+
+export interface GlossaryProposal {
   id: number
   kind: 'glossary'
   key: string
@@ -415,6 +436,28 @@ export interface Proposal {
   payload: GlossaryPayload
   samples: ProposalSample[]
 }
+
+export interface CharacterProposal {
+  id: number
+  kind: 'character'
+  key: string
+  status: ProposalStatus
+  note: string | null
+  payload: CharacterPayload
+  samples: ProposalSample[]
+}
+
+export interface StyleGuideProposal {
+  id: number
+  kind: 'style_guide'
+  key: string
+  status: ProposalStatus
+  note: string | null
+  payload: StyleGuidePayload
+  samples: ProposalSample[]
+}
+
+export type Proposal = GlossaryProposal | CharacterProposal | StyleGuideProposal
 
 export interface PrepareJob {
   id: number
@@ -436,6 +479,8 @@ export interface PrepareJob {
 export interface ProposalsOut {
   job: PrepareJob | null
   counts: Record<ProposalStatus, number>
+  pending_by_kind: Record<ProposalKind, number>
+  total: number
   items: Proposal[]
 }
 
@@ -443,5 +488,8 @@ export interface ProposalEdit {
   english?: string
   category?: GlossaryCategory
   entry_note?: string
+  name?: string
+  style?: string
+  text?: string
 }
 

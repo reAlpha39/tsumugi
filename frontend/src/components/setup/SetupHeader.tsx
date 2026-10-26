@@ -6,6 +6,7 @@ import { formatStarted } from '../logs/format'
 export interface SetupHeaderProps {
   job: PrepareJob | null
   pendingCount: number
+  acceptAllCount: number
   hasProposals: boolean
   busy: boolean
   onRun: () => void
@@ -42,6 +43,7 @@ function errorText(job: PrepareJob | null): string | null {
 export function SetupHeader({
   job,
   pendingCount,
+  acceptAllCount,
   hasProposals,
   busy,
   onRun,
@@ -106,10 +108,10 @@ export function SetupHeader({
           <button
             type="button"
             className={primaryButton}
-            disabled={busy || isRunning || pendingCount === 0}
+            disabled={busy || isRunning || acceptAllCount === 0}
             onClick={onAcceptAll}
           >
-            Accept all {pendingCount}
+            Accept all {acceptAllCount}
           </button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { job, spotCheck, spotItem } from '../test/factories'
+import { characterProposal, job, proposal, proposalsOut, spotCheck, spotItem, styleGuideProposal } from '../test/factories'
 import {
   acceptAllProposals,
   acceptProposal,
@@ -178,14 +178,55 @@ test('startPrepare sends include_declined true to ask declined terms again', asy
   expect(res).toEqual({ id: 2 })
 })
 
-test('getProposals asks for the glossary kind', async () => {
-  const fetchMock = vi.fn().mockResolvedValue(
-    Response.json({ job: null, counts: { pending: 0, accepted: 0, rejected: 0 }, items: [] }),
+test('getProposals asks for the kind it is given and defaults to glossary', async () => {
+  const fetchMock = vi.fn().mockImplementation(() =>
+    Promise.resolve(
+      Response.json({
+        job: null,
+        counts: { pending: 0, accepted: 0, rejected: 0 },
+        pending_by_kind: { glossary: 0, character: 0, style_guide: 0 },
+        total: 0,
+        items: [],
+      }),
+    ),
   )
   vi.stubGlobal('fetch', fetchMock)
-  await getProposals('s', 'glossary')
-  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/proposals?kind=glossary')
+  await getProposals('s', 'character')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/proposals?kind=character')
   expect(fetchMock.mock.calls[0][1]?.method ?? 'GET').toBe('GET')
+
+  await getProposals('s')
+  expect(fetchMock.mock.calls[1][0]).toBe('/api/projects/s/proposals?kind=glossary')
+})
+
+test('acceptProposal sends a character edit and a style guide edit as the body', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockImplementation(() =>
+      Promise.resolve(Response.json({ id: 1, key: 'k', status: 'accepted' })),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  await acceptProposal('s', 1, { style: 'Calm.' })
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({ style: 'Calm.' })
+
+  await acceptProposal('s', 2, { name: 'Girl', style: 'Shy.' })
+  expect(JSON.parse(fetchMock.mock.calls[1][1]?.body)).toEqual({ name: 'Girl', style: 'Shy.' })
+
+  await acceptProposal('s', 3, { text: 'Guide' })
+  expect(JSON.parse(fetchMock.mock.calls[2][1]?.body)).toEqual({ text: 'Guide' })
+})
+
+test('proposalsOut derives pending_by_kind and total from the items', () => {
+  const items = [
+    proposal(1, { status: 'pending' }),
+    characterProposal(2, { status: 'accepted' }),
+    styleGuideProposal(3, { status: 'pending' }),
+  ]
+  const out = proposalsOut(items)
+  expect(out.counts).toEqual({ pending: 2, accepted: 1, rejected: 0 })
+  expect(out.pending_by_kind).toEqual({ glossary: 1, character: 0, style_guide: 1 })
+  expect(out.total).toBe(3)
 })
 
 test('acceptProposal sends the edit as the body and throws ApiError with the 409 detail', async () => {
