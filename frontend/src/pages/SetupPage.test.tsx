@@ -155,6 +155,84 @@ describe('SetupPage', () => {
     expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
   })
 
+  it('a failed Run prepare shows its message in a page alert even with no proposals', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(
+      proposalsOut([], { job: prepareJob({ status: 'done' }) }),
+    )
+    vi.spyOn(api, 'startPrepare').mockRejectedValue(
+      new ApiError(409, { detail: 'no prepare runner' }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Run prepare' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('no prepare runner')
+  })
+
+  it('a failed header action shows in the page alert, not under the selected proposal', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)]))
+    vi.spyOn(api, 'acceptAllProposals').mockRejectedValue(
+      new ApiError(500, { detail: 'accept all broke' }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept all 1' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('accept all broke')
+    const detail = screen.getByRole('region', { name: 'Proposal detail' })
+    expect(within(detail).queryByRole('alert')).toBeNull()
+  })
+
+  it('a failed Accept shows in the detail pane and not in the page alert', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)]))
+    vi.spyOn(api, 'acceptProposal').mockRejectedValue(
+      new ApiError(409, { detail: 'term already exists' }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+
+    const detail = screen.getByRole('region', { name: 'Proposal detail' })
+    expect(await within(detail).findByRole('alert')).toHaveTextContent('term already exists')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('a header action error is cleared when the next header action starts', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)]))
+    vi.spyOn(api, 'startPrepare').mockRejectedValue(
+      new ApiError(409, { detail: 'no prepare runner' }),
+    )
+    vi.spyOn(api, 'acceptAllProposals').mockReturnValue(new Promise(() => {}))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Run prepare again' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('no prepare runner')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept all 1' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('Reject remaining and Accept all call the API and refresh; the skipped count is shown', async () => {
     const p1 = proposal(1, { status: 'pending', key: 'Term1' })
     const p2 = proposal(2, { status: 'pending', key: 'Term2' })

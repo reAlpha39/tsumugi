@@ -57,6 +57,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
   const filterRef = useRef(filter)
@@ -156,7 +157,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const handleRun = async () => {
     if (busy) return
     setBusy(true)
-    setError(null)
+    setActionError(null)
     try {
       await startPrepare(slug)
       const data = await getProposals(slug, activeTab)
@@ -168,7 +169,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
           : err instanceof Error
             ? err.message
             : 'Could not start prepare.'
-      setError(msg)
+      setActionError(msg)
     } finally {
       setBusy(false)
     }
@@ -177,6 +178,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const handleStop = async () => {
     if (busy || !job) return
     setBusy(true)
+    setActionError(null)
     try {
       await stopJob(slug, job.id)
       const data = await getProposals(slug, activeTab)
@@ -188,7 +190,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
           : err instanceof Error
             ? err.message
             : 'Could not stop prepare.'
-      setError(msg)
+      setActionError(msg)
     } finally {
       setBusy(false)
     }
@@ -287,7 +289,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const handleAcceptAll = async () => {
     if (busy) return
     setBusy(true)
-    setError(null)
+    setActionError(null)
     try {
       const res = await acceptAllProposals(slug)
       setStatusMessage(`${res.accepted} accepted, ${res.skipped} skipped`)
@@ -300,7 +302,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
           : err instanceof Error
             ? err.message
             : 'Could not accept all proposals.'
-      setError(msg)
+      setActionError(msg)
     } finally {
       setBusy(false)
     }
@@ -309,7 +311,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const handleRejectRemaining = async () => {
     if (busy) return
     setBusy(true)
-    setError(null)
+    setActionError(null)
     try {
       await rejectRemaining(slug)
       const data = await getProposals(slug, activeTab)
@@ -321,7 +323,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
           : err instanceof Error
             ? err.message
             : 'Could not reject remaining proposals.'
-      setError(msg)
+      setActionError(msg)
     } finally {
       setBusy(false)
     }
@@ -358,9 +360,9 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
             Run prepare
           </button>
         </div>
-        {error && (
+        {actionError && (
           <p role="alert" className="text-body text-crimson">
-            {error}
+            {actionError}
           </p>
         )}
       </div>
@@ -388,6 +390,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         onAcceptAll={handleAcceptAll}
         onRejectRemaining={handleRejectRemaining}
       />
+
+      {actionError && (
+        <p role="alert" className="text-body text-crimson">
+          {actionError}
+        </p>
+      )}
 
       {statusMessage && (
         <div role="status" className="rounded-control border border-rule bg-surface px-4 py-2 text-body">
