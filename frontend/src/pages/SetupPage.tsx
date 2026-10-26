@@ -41,6 +41,20 @@ function nextSelection(
   return null
 }
 
+function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.detail) return err.detail
+  if (err instanceof Error) return err.message
+  return fallback
+}
+
+function countStatuses(list: Proposal[]): Record<ProposalStatus, number> {
+  return {
+    pending: list.filter((i) => i.status === 'pending').length,
+    accepted: list.filter((i) => i.status === 'accepted').length,
+    rejected: list.filter((i) => i.status === 'rejected').length,
+  }
+}
+
 export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const [job, setJob] = useState<PrepareJob | null>(null)
   const [counts, setCounts] = useState<Record<ProposalStatus, number>>({
@@ -64,6 +78,10 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   useEffect(() => {
     filterRef.current = filter
   }, [filter])
+  const itemsRef = useRef(items)
+  useEffect(() => {
+    itemsRef.current = items
+  }, [items])
 
   const applyProposals = (data: ProposalsOut) => {
     setJob(data.job)
@@ -163,13 +181,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const data = await getProposals(slug, activeTab)
       applyProposals(data)
     } catch (err) {
-      const msg =
-        err instanceof ApiError && err.detail
-          ? err.detail
-          : err instanceof Error
-            ? err.message
-            : 'Could not start prepare.'
-      setActionError(msg)
+      setActionError(errorMessage(err, 'Could not start prepare.'))
     } finally {
       setBusy(false)
     }
@@ -184,107 +196,39 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const data = await getProposals(slug, activeTab)
       applyProposals(data)
     } catch (err) {
-      const msg =
-        err instanceof ApiError && err.detail
-          ? err.detail
-          : err instanceof Error
-            ? err.message
-            : 'Could not stop prepare.'
-      setActionError(msg)
+      setActionError(errorMessage(err, 'Could not stop prepare.'))
     } finally {
       setBusy(false)
     }
   }
 
-  const handleAccept = async (edit: ProposalEdit) => {
+  const changeProposal = async (call: (id: number) => Promise<Proposal>, fallback: string) => {
     if (busy || selectedId === null) return
     const id = selectedId
     setBusy(true)
     setError(null)
     try {
-      const updated = await acceptProposal(slug, id, edit)
-      setItems((prevItems) => {
-        const nextItems = prevItems.map((item) => (item.id === id ? updated : item))
-        const nextPending = nextItems.filter((i) => i.status === 'pending').length
-        const nextAccepted = nextItems.filter((i) => i.status === 'accepted').length
-        const nextRejected = nextItems.filter((i) => i.status === 'rejected').length
-        setCounts({ pending: nextPending, accepted: nextAccepted, rejected: nextRejected })
-        const nextId = nextSelection(filter, prevItems, nextItems, id)
-        setSelectedId(nextId)
-        return nextItems
-      })
+      const updated = await call(id)
+      const prevItems = itemsRef.current
+      const nextItems = prevItems.map((item) => (item.id === id ? updated : item))
+      setItems(nextItems)
+      setCounts(countStatuses(nextItems))
+      setSelectedId(nextSelection(filter, prevItems, nextItems, id))
     } catch (err) {
-      const msg =
-        err instanceof ApiError && err.detail
-          ? err.detail
-          : err instanceof Error
-            ? err.message
-            : 'Could not accept proposal.'
-      setError(msg)
+      setError(errorMessage(err, fallback))
     } finally {
       setBusy(false)
     }
   }
 
-  const handleReject = async () => {
-    if (busy || selectedId === null) return
-    const id = selectedId
-    setBusy(true)
-    setError(null)
-    try {
-      const updated = await rejectProposal(slug, id)
-      setItems((prevItems) => {
-        const nextItems = prevItems.map((item) => (item.id === id ? updated : item))
-        const nextPending = nextItems.filter((i) => i.status === 'pending').length
-        const nextAccepted = nextItems.filter((i) => i.status === 'accepted').length
-        const nextRejected = nextItems.filter((i) => i.status === 'rejected').length
-        setCounts({ pending: nextPending, accepted: nextAccepted, rejected: nextRejected })
-        const nextId = nextSelection(filter, prevItems, nextItems, id)
-        setSelectedId(nextId)
-        return nextItems
-      })
-    } catch (err) {
-      const msg =
-        err instanceof ApiError && err.detail
-          ? err.detail
-          : err instanceof Error
-            ? err.message
-            : 'Could not reject proposal.'
-      setError(msg)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const handleAccept = (edit: ProposalEdit) =>
+    changeProposal((id) => acceptProposal(slug, id, edit), 'Could not accept proposal.')
 
-  const handleRestore = async () => {
-    if (busy || selectedId === null) return
-    const id = selectedId
-    setBusy(true)
-    setError(null)
-    try {
-      const updated = await restoreProposal(slug, id)
-      setItems((prevItems) => {
-        const nextItems = prevItems.map((item) => (item.id === id ? updated : item))
-        const nextPending = nextItems.filter((i) => i.status === 'pending').length
-        const nextAccepted = nextItems.filter((i) => i.status === 'accepted').length
-        const nextRejected = nextItems.filter((i) => i.status === 'rejected').length
-        setCounts({ pending: nextPending, accepted: nextAccepted, rejected: nextRejected })
-        const nextId = nextSelection(filter, prevItems, nextItems, id)
-        setSelectedId(nextId)
-        return nextItems
-      })
-    } catch (err) {
-      const msg =
-        err instanceof ApiError && err.detail
-          ? err.detail
-          : err instanceof Error
-            ? err.message
-            : 'Could not restore proposal.'
-      setError(msg)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const handleReject = () =>
+    changeProposal((id) => rejectProposal(slug, id), 'Could not reject proposal.')
+
+  const handleRestore = () =>
+    changeProposal((id) => restoreProposal(slug, id), 'Could not restore proposal.')
 
   const handleAcceptAll = async () => {
     if (busy) return
@@ -296,13 +240,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const data = await getProposals(slug, activeTab)
       applyProposals(data)
     } catch (err) {
-      const msg =
-        err instanceof ApiError && err.detail
-          ? err.detail
-          : err instanceof Error
-            ? err.message
-            : 'Could not accept all proposals.'
-      setActionError(msg)
+      setActionError(errorMessage(err, 'Could not accept all proposals.'))
     } finally {
       setBusy(false)
     }
@@ -317,13 +255,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const data = await getProposals(slug, activeTab)
       applyProposals(data)
     } catch (err) {
-      const msg =
-        err instanceof ApiError && err.detail
-          ? err.detail
-          : err instanceof Error
-            ? err.message
-            : 'Could not reject remaining proposals.'
-      setActionError(msg)
+      setActionError(errorMessage(err, 'Could not reject remaining proposals.'))
     } finally {
       setBusy(false)
     }

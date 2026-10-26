@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../services/api'
 import { ApiError } from '../services/api'
 import { prepareJob, proposal, proposalsOut } from '../test/factories'
@@ -10,6 +10,10 @@ import { SetupPage } from './SetupPage'
 describe('SetupPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('lists pending proposals by default and the chips show counts', async () => {
@@ -127,6 +131,46 @@ describe('SetupPage', () => {
     expect(within(queue).getByText('Term2')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Term2' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /accepted 1/i })).toBeInTheDocument()
+  })
+
+  it('an accept that resolves after a poll keeps the rows the poll brought in', async () => {
+    vi.useFakeTimers()
+    const p1 = proposal(1, { status: 'pending', key: 'Term1' })
+    const p2 = proposal(2, { status: 'pending', key: 'Term2' })
+    const p3 = proposal(3, { status: 'pending', key: 'Term3' })
+    const running = prepareJob({ id: 10, status: 'running', chunks_done: 1, chunks_total: 5 })
+    vi.spyOn(api, 'getProposals')
+      .mockResolvedValueOnce(proposalsOut([p1, p2], { job: running }))
+      .mockResolvedValue(proposalsOut([p1, p2, p3], { job: running }))
+    let resolveAccept: (value: typeof p1) => void = () => {}
+    vi.spyOn(api, 'acceptProposal').mockReturnValue(
+      new Promise((resolve) => {
+        resolveAccept = resolve
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).queryByText('Term3')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(within(queue).getByText('Term3')).toBeInTheDocument()
+
+    await act(async () => {
+      resolveAccept({ ...p1, status: 'accepted' })
+    })
+
+    expect(within(queue).queryByText('Term1')).toBeNull()
+    expect(within(queue).getByText('Term2')).toBeInTheDocument()
+    expect(within(queue).getByText('Term3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /pending 2/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /accepted 1/i })).toBeInTheDocument()
   })
 
