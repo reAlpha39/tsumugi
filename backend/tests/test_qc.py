@@ -1,6 +1,7 @@
 from app.db.models import Line
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.qc.rules import Issue, apply_qc, qc_status, run_qc
+from app.qc.rules import GlossaryTerm, Issue, QcEnv, apply_qc, qc_status, run_qc
+from app.wrap import map_visible
 from tests.fixtures import SAMPLE_CONFIG
 
 SRC = '@voice storage="s01"\r\n「シロウ」'
@@ -73,7 +74,7 @@ def test_apply_qc_sets_status_and_issue_dicts():
     apply_qc(line, SAMPLE_CONFIG)
     assert line.qc_status == "error"
     assert line.qc_issues == [
-        {"rule": "TAG_PRESERVATION", "message": 'Missing tag [voice storage="s01"]', "severity": "error"}
+        {"rule": "TAG_PRESERVATION", "message": 'Missing tag [voice storage="s01"]', "severity": "error", "key": ""}
     ]
     line.translation = '[voice storage="s01"]"Shirou"'
     apply_qc(line, SAMPLE_CONFIG)
@@ -84,3 +85,78 @@ def test_apply_qc_honours_qc_ignored():
     line = Line(source_raw=SRC, translation='"Shirou"', qc_ignored=["TAG_PRESERVATION"])
     apply_qc(line, SAMPLE_CONFIG)
     assert (line.qc_status, line.qc_issues) == ("clean", [])
+
+
+def test_residual_japanese_is_a_warning():
+    assert run_qc("「あ」", "Hi あ", SAMPLE_CONFIG, []) == [
+        Issue("RESIDUAL_JAPANESE", "Japanese text left: あ", "warning")
+    ]
+
+
+def test_rules_skip_tag_text():
+    # Review Focus 1: source has @voice storage="あ。", translation has keep-tag with Japanese/punct in attributes
+    src = '@voice storage="あ。"\r\n「あ」'
+    tl = '[voice storage="あ。"]Hi'
+    assert run_qc(src, tl, SAMPLE_CONFIG, []) == []
+    assert map_visible("a。[x 。]b。", str.upper) == "A。[x 。]B。"
+
+
+def test_punctuation_is_a_warning():
+    assert run_qc("「あ」", "Hi。", SAMPLE_CONFIG, []) == [
+        Issue("JP_PUNCTUATION", "Non-ASCII punctuation: 。", "warning")
+    ]
+    assert run_qc("「あ」", "Hi...", SAMPLE_CONFIG, []) == []
+    assert run_qc("「あ」", "Hi…", SAMPLE_CONFIG, []) == [
+        Issue("JP_PUNCTUATION", "Non-ASCII punctuation: …", "warning")
+    ]
+    assert run_qc("「あ」", "Hi〜", SAMPLE_CONFIG, []) == [
+        Issue("JP_PUNCTUATION", "Non-ASCII punctuation: 〜", "warning")
+    ]
+
+
+def test_box_overflow():
+    env = QcEnv(chars_per_line=10, lines_per_box=2)
+    assert run_qc("「あ」", "aaaa bbbb cccc dddd eeee", SAMPLE_CONFIG, [], env=env) == [
+        Issue("BOX_OVERFLOW", "Wraps to 3 lines, the box holds 2", "warning")
+    ]
+    assert run_qc("「あ」", "aaaa bbbb cccc", SAMPLE_CONFIG, [], env=env) == []
+    assert run_qc("「あ」", "a" * 100, SAMPLE_CONFIG, []) == []
+
+
+def test_glossary_consistency():
+    env = QcEnv(glossary=(GlossaryTerm("秤事", "Hakarigoto"),))
+    assert run_qc("「秤事だ」", "A Hyouji.", SAMPLE_CONFIG, [], env=env) == [
+        Issue("GLOSSARY_CONSISTENCY", "Glossary: 秤事 should be Hakarigoto", "warning", key="秤事")
+    ]
+    assert run_qc("「秤事だ」", "a HAKARIGOTO", SAMPLE_CONFIG, [], env=env) == []
+    assert run_qc("「猫だ」", "A Hyouji.", SAMPLE_CONFIG, [], env=env) == []
+    empty_target_env = QcEnv(glossary=(GlossaryTerm("秤事", ""),))
+    assert run_qc("「秤事だ」", "A Hyouji.", SAMPLE_CONFIG, [], env=empty_target_env) == []
+
+
+def test_new_rules_honour_ignored():
+    env = QcEnv(
+        chars_per_line=10,
+        lines_per_box=2,
+        glossary=(GlossaryTerm("秤事", "Hakarigoto"), GlossaryTerm("猫", "Cat")),
+    )
+    src = "「秤事と猫」"
+    tl = "Hi あ。 aaaa bbbb cccc dddd eeee"
+    issues = run_qc(src, tl, SAMPLE_CONFIG, ["RESIDUAL_JAPANESE"], env=env)
+    assert not any(i.rule == "RESIDUAL_JAPANESE" for i in issues)
+
+    issues = run_qc(src, "Neither.", SAMPLE_CONFIG, ["GLOSSARY_CONSISTENCY:秤事"], env=env)
+    assert [i.key for i in issues if i.rule == "GLOSSARY_CONSISTENCY"] == ["猫"]
+
+    issues = run_qc(src, "Neither.", SAMPLE_CONFIG, ["GLOSSARY_CONSISTENCY"], env=env)
+    assert not any(i.rule == "GLOSSARY_CONSISTENCY" for i in issues)
+
+
+def test_unparseable_source_skips_the_glossary_rule():
+    config = ParserConfig.from_dict({"skip_blocks": [["voice", "endvoice"]]})
+    env = QcEnv(glossary=(GlossaryTerm("シロウ", "Shirou"),))
+    issues = run_qc(SRC, '"Other"', config, [], env=env)
+    assert len(issues) == 1
+    assert issues[0].rule == "TAG_PRESERVATION"
+    assert "Re-import needed" in issues[0].message
+

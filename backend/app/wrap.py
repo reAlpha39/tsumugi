@@ -1,5 +1,6 @@
 """Tag-aware word wrap for export: `[tag ...]` is zero width and `[[` (an escaped `[`) is one."""
 
+from collections.abc import Callable
 import re
 
 # `[[` first, so a tag cannot start at an escaped bracket.
@@ -8,8 +9,26 @@ _MARKUP = re.compile(_ATOM)
 _WORD = re.compile(rf"(?:{_ATOM}|[^ ])+")  # spaces inside a tag do not end a word
 
 
+def visible_text(s: str) -> str:
+    return _MARKUP.sub(lambda m: "[" if m.group(0) == "[[" else "", s)
+
+
 def visible_len(s: str) -> int:
-    return len(_MARKUP.sub(lambda m: "[" if m.group(0) == "[[" else "", s))
+    return len(visible_text(s))
+
+
+def map_visible(s: str, fn: Callable[[str], str]) -> str:
+    """Applies `fn` to each stretch between markup atoms, atoms untouched."""
+    parts: list[str] = []
+    last = 0
+    for m in _MARKUP.finditer(s):
+        if m.start() > last:
+            parts.append(fn(s[last : m.start()]))
+        parts.append(m.group(0))
+        last = m.end()
+    if last < len(s):
+        parts.append(fn(s[last:]))
+    return "".join(parts)
 
 
 def wrap_lines(text: str, width: int) -> list[str]:

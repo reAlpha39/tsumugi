@@ -1,17 +1,27 @@
-"""M1 QC rules: tag preservation and empty translation (spec 6)."""
+"""QC rules: tag preservation, empty translation, residual Japanese, punctuation, box overflow, glossary."""
 
 from dataclasses import asdict, dataclass
+import re
 from typing import Literal
 
 from app.db.models import Line
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
-from app.engines.kirikiri.tags import keep_tags, stray_placeholders
+from app.engines.kirikiri.tags import keep_tags, mask, stray_placeholders
+from app.qc.punctuation import punctuation_chars
+from app.translation.names import plain_source
+from app.wrap import visible_text, wrap_lines
 
 Severity = Literal["error", "warning"]
 
 TAG_PRESERVATION = "TAG_PRESERVATION"
 EMPTY_TRANSLATION = "EMPTY_TRANSLATION"
+RESIDUAL_JAPANESE = "RESIDUAL_JAPANESE"
+JP_PUNCTUATION = "JP_PUNCTUATION"
+BOX_OVERFLOW = "BOX_OVERFLOW"
+GLOSSARY_CONSISTENCY = "GLOSSARY_CONSISTENCY"
 REIMPORT_NEEDED = "Re-import needed"
+
+_RESIDUAL_JP = re.compile(r"[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]")
 
 
 def reimport_message(reason: str) -> str:
@@ -20,10 +30,24 @@ def reimport_message(reason: str) -> str:
 
 
 @dataclass(frozen=True)
+class GlossaryTerm:
+    source: str
+    target: str
+
+
+@dataclass(frozen=True)
+class QcEnv:
+    chars_per_line: int = 60
+    lines_per_box: int = 3
+    glossary: tuple[GlossaryTerm, ...] = ()
+
+
+@dataclass(frozen=True)
 class Issue:
     rule: str
     message: str
     severity: Severity
+    key: str = ""
 
 
 def _tag_issues(source_raw: str, translation: str, config: ParserConfig) -> list[Issue]:
@@ -45,7 +69,13 @@ def _tag_issues(source_raw: str, translation: str, config: ParserConfig) -> list
     ]
 
 
-def run_qc(source_raw: str, translation: str | None, config: ParserConfig, ignored: list[str]) -> list[Issue]:
+def run_qc(
+    source_raw: str,
+    translation: str | None,
+    config: ParserConfig,
+    ignored: list[str],
+    env: QcEnv = QcEnv(),
+) -> list[Issue]:
     if translation is None:
         return []
     issues: list[Issue] = []
@@ -53,6 +83,72 @@ def run_qc(source_raw: str, translation: str | None, config: ParserConfig, ignor
         issues += _tag_issues(source_raw, translation, config)
     if EMPTY_TRANSLATION not in ignored and not translation.strip():
         issues.append(Issue(EMPTY_TRANSLATION, "Translation is empty", "error"))
+
+    if not translation.strip():
+        return issues
+
+    if RESIDUAL_JAPANESE not in ignored:
+        vis = visible_text(translation)
+        seen_jp: set[str] = set()
+        distinct_jp: list[str] = []
+        for ch in _RESIDUAL_JP.findall(vis):
+            if ch not in seen_jp:
+                seen_jp.add(ch)
+                distinct_jp.append(ch)
+        if distinct_jp:
+            issues.append(
+                Issue(
+                    RESIDUAL_JAPANESE,
+                    f"Japanese text left: {''.join(distinct_jp[:5])}",
+                    "warning",
+                )
+            )
+
+    if JP_PUNCTUATION not in ignored:
+        punct = punctuation_chars(translation)
+        if punct:
+            issues.append(
+                Issue(
+                    JP_PUNCTUATION,
+                    f"Non-ASCII punctuation: {' '.join(punct)}",
+                    "warning",
+                )
+            )
+
+    if BOX_OVERFLOW not in ignored:
+        wrapped = wrap_lines(translation, env.chars_per_line)
+        if len(wrapped) > env.lines_per_box:
+            issues.append(
+                Issue(
+                    BOX_OVERFLOW,
+                    f"Wraps to {len(wrapped)} lines, the box holds {env.lines_per_box}",
+                    "warning",
+                )
+            )
+
+    if env.glossary and GLOSSARY_CONSISTENCY not in ignored:
+        try:
+            source_plain = plain_source(mask(source_raw, config).view)
+        except ParseError:
+            source_plain = None
+
+        if source_plain is not None:
+            vis_lower = visible_text(translation).casefold()
+            for term in env.glossary:
+                if not term.source or not term.target:
+                    continue
+                if f"{GLOSSARY_CONSISTENCY}:{term.source}" in ignored:
+                    continue
+                if term.source in source_plain and term.target.casefold() not in vis_lower:
+                    issues.append(
+                        Issue(
+                            GLOSSARY_CONSISTENCY,
+                            f"Glossary: {term.source} should be {term.target}",
+                            "warning",
+                            key=term.source,
+                        )
+                    )
+
     return issues
 
 

@@ -1,4 +1,4 @@
-from app.wrap import visible_len, wrap_for_export, wrap_lines
+from app.wrap import map_visible, visible_len, visible_text, wrap_for_export, wrap_lines
 
 
 def test_tags_zero_width():
@@ -28,3 +28,12 @@ def test_lone_tag_never_forces_a_break():
     assert wrap_lines("aaaa [l] bbbb", 4) == ["aaaa [l]", "bbbb"]
     assert wrap_lines("aaaa [l]", 4) == ["aaaa [l]"]
     assert wrap_lines("[l] supercalifragilistic", 5) == ["[l] supercalifragilistic"]
+
+
+def test_visible_text():
+    assert visible_text('[voice x="a"]Hi [[ok]') == "Hi [ok]"
+
+
+def test_map_visible():
+    assert map_visible("a。[x 。]b。", str.upper) == "A。[x 。]B。"
+
