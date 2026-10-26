@@ -231,4 +231,66 @@ describe('ProposalDetail', () => {
     expect(onAccept).not.toHaveBeenCalled()
     expect(onReject).not.toHaveBeenCalled()
   })
+
+  it('ProposalDetail shows the sample source in the normal text style, not monospace', () => {
+    const item = proposal(1, {
+      key: '秤事',
+      samples: [
+        {
+          line_id: 1,
+          file_path: 'scenario/first.ks',
+          ordinal: 10,
+          source: 'これは秤事の儀式だ',
+          translation: null,
+        },
+      ],
+    })
+
+    const { container } = render(
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    )
+
+    const source = container.querySelector('p[lang="ja"]')
+    expect(source).not.toBeNull()
+    expect(source?.textContent).toBe('これは秤事の儀式だ')
+    expect(source).not.toHaveClass('font-mono')
+    expect(container.querySelector('.font-mono')).toBeNull()
+  })
+
+  it('ProposalDetail hides the evidence line on an accepted proposal but not on pending or rejected ones', () => {
+    const payload = {
+      english: 'Hakarigoto',
+      category: 'concept' as const,
+      entry_note: '',
+      marker: '' as const,
+      evidence: { form_lines: 11, term_lines: 37 },
+      sample_line_ids: [1],
+    }
+    const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
+      <ProposalDetail
+        item={proposal(1, { status, payload })}
+        busy={false}
+        error={null}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onRestore={vi.fn()}
+      />
+    )
+
+    const { rerender } = render(renderItem('pending'))
+    expect(screen.getByText('Hakarigoto in 11 of 37 lines')).toBeInTheDocument()
+
+    rerender(renderItem('rejected'))
+    expect(screen.getByText('Hakarigoto in 11 of 37 lines')).toBeInTheDocument()
+
+    rerender(renderItem('accepted'))
+    expect(screen.queryByText(/in 11 of 37 lines/)).toBeNull()
+  })
 })

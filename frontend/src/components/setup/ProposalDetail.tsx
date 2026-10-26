@@ -116,9 +116,11 @@ export function ProposalDetail({
           </div>
         )}
 
-        <p className="text-meta text-muted">
-          {item.payload.english} in {item.payload.evidence.form_lines} of {item.payload.evidence.term_lines} lines
-        </p>
+        {item.status !== 'accepted' && (
+          <p className="text-meta text-muted">
+            {item.payload.english} in {item.payload.evidence.form_lines} of {item.payload.evidence.term_lines} lines
+          </p>
+        )}
 
         <div className="flex flex-col gap-3">
           <div>
@@ -175,7 +177,7 @@ export function ProposalDetail({
                 <div className="mb-1 text-meta text-muted">
                   {sample.file_path}, line {sample.ordinal}
                 </div>
-                <p lang="ja" className="font-mono text-body text-ink">
+                <p lang="ja" className="text-body text-ink">
                   {highlightTerm(sample.source, item.key)}
                 </p>
                 {sample.translation && (
