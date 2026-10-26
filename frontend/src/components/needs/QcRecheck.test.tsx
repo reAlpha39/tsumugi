@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import type { QcRecheckRecord, RecheckPreview, RecheckResult } from '../../types'
@@ -111,6 +111,19 @@ describe('QcRecheck', () => {
     expect(screen.queryByRole('button', { name: /Send back/ })).toBeNull()
   })
 
+  test('Re-check QC asks for one preview even when clicked twice before React re-renders', () => {
+    const prevSpy = vi.spyOn(api, 'previewQcRecheck').mockReturnValue(new Promise(() => {}))
+
+    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    const button = screen.getByRole('button', { name: 'Re-check QC' })
+    act(() => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+
+    expect(prevSpy).toHaveBeenCalledTimes(1)
+  })
+
   test('Send back calls apply once even on a double click and then onApplied', async () => {
     const preview: RecheckPreview = {
       checked: 10,
@@ -130,9 +143,12 @@ describe('QcRecheck', () => {
     render(<QcRecheck slug="s" record={null} runActive={false} onApplied={onApplied} />)
     await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
 
+    // Both clicks land before React re-renders, so only the ref guard (not `disabled`) can stop the second.
     const sendBackBtn = screen.getByRole('button', { name: /Send back 2 lines/ })
-    await userEvent.click(sendBackBtn)
-    await userEvent.click(sendBackBtn)
+    act(() => {
+      fireEvent.click(sendBackBtn)
+      fireEvent.click(sendBackBtn)
+    })
 
     expect(applySpy).toHaveBeenCalledTimes(1)
     expect(onApplied).not.toHaveBeenCalled()
@@ -143,6 +159,65 @@ describe('QcRecheck', () => {
 
     expect(onApplied).toHaveBeenCalledTimes(1)
     expect(screen.getByText(/sent back 2/)).toBeInTheDocument()
+  })
+
+  test('a preview of 0 followed by an apply that sent lines back says how many, not "none sent back"', async () => {
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({ checked: 10, would_send_back: 0, by_reason: {}, samples: [] })
+    vi.spyOn(api, 'applyQcRecheck').mockResolvedValue({ checked: 10, sent_back: 3, by_reason: { Glossary: 3 } })
+
+    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
+
+    expect(await screen.findByText('sent back 3')).toBeInTheDocument()
+    expect(screen.queryByText(/none sent back/)).toBeNull()
+  })
+
+  test('one line checked reads "1 line", not "1 lines"', async () => {
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({ checked: 1, would_send_back: 0, by_reason: {}, samples: [] })
+    vi.spyOn(api, 'applyQcRecheck').mockResolvedValue({ checked: 1, sent_back: 0, by_reason: {} })
+
+    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
+
+    expect(await screen.findByText('Re-checked 1 line: none sent back')).toBeInTheDocument()
+  })
+
+  test('a preview of 1 reads "1 line" in the heading and on the button', async () => {
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({
+      checked: 4,
+      would_send_back: 1,
+      by_reason: { Glossary: 1 },
+      samples: [],
+    })
+
+    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
+
+    expect(screen.getByText('Would send back 1 line')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send back 1 line' })).toBeInTheDocument()
+  })
+
+  test('the samples are a scroll region of limited height and the line id is not monospace', async () => {
+    const samples = Array.from({ length: 10 }, (_, i) => ({
+      line_id: i + 1,
+      label: 'Glossary',
+      message: 'Uses "brother" for 兄さん',
+      translation: `Line ${i + 1}`,
+    }))
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({
+      checked: 50,
+      would_send_back: 10,
+      by_reason: { Glossary: 10 },
+      samples,
+    })
+
+    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Re-check QC' }))
+
+    const region = screen.getByRole('region', { name: 'Sample lines' })
+    expect(region).toHaveClass('max-h-48', 'overflow-y-auto')
+    expect(within(region).getAllByRole('listitem')).toHaveLength(10)
+    expect(screen.getByText('#1')).not.toHaveClass('font-mono')
   })
 
   test('disabled while runActive', () => {

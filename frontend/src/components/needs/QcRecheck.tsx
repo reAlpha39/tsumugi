@@ -1,8 +1,14 @@
 import { useRef, useState, type JSX } from 'react'
 import { ApiError, applyQcRecheck, previewQcRecheck } from '../../services/api'
-import type { QcRecheckRecord, RecheckPreview } from '../../types'
+import type { QcRecheckRecord, RecheckPreview, RecheckResult } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { relativeTime } from '../common/relativeTime'
+import { ScrollRegion } from '../common/ScrollRegion'
+
+const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
+
+const describeResult = (res: RecheckResult) =>
+  res.sent_back === 0 ? `Re-checked ${lines(res.checked)}: none sent back` : `sent back ${res.sent_back}`
 
 export interface QcRecheckProps {
   slug: string
@@ -28,7 +34,7 @@ export function QcRecheck({
   const inFlightRef = useRef(false)
 
   const note = record
-    ? `QC sent ${record.sent_back} ${record.sent_back === 1 ? 'line' : 'lines'} back, ${relativeTime(record.at)}, after ${record.cause}${
+    ? `QC sent ${lines(record.sent_back)} back, ${relativeTime(record.at)}, after ${record.cause}${
         Object.keys(record.by_reason).length > 0
           ? `: ${Object.entries(record.by_reason)
               .map(([label, count]) => `${label} ${count}`)
@@ -48,7 +54,7 @@ export function QcRecheck({
       const prev = await previewQcRecheck(slug)
       if (prev.would_send_back === 0) {
         const res = await applyQcRecheck(slug)
-        setResultText(`Re-checked ${res.checked} lines: none sent back`)
+        setResultText(describeResult(res))
         onApplied()
       } else {
         setPreview(prev)
@@ -70,7 +76,7 @@ export function QcRecheck({
     try {
       const res = await applyQcRecheck(slug)
       setPreview(null)
-      setResultText(res.sent_back === 0 ? `Re-checked ${res.checked} lines: none sent back` : `sent back ${res.sent_back}`)
+      setResultText(describeResult(res))
       onApplied()
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
@@ -115,7 +121,7 @@ export function QcRecheck({
       {preview && preview.would_send_back > 0 ? (
         <div className="rounded-card border border-rule bg-surface p-4 text-body text-ink">
           <div className="mb-2 font-semibold">
-            Would send back {preview.would_send_back} {preview.would_send_back === 1 ? 'line' : 'lines'}
+            Would send back {lines(preview.would_send_back)}
           </div>
           <div className="mb-3 flex flex-wrap gap-3">
             {Object.entries(preview.by_reason).map(([label, count]) => (
@@ -126,18 +132,20 @@ export function QcRecheck({
           </div>
 
           {preview.samples.length > 0 ? (
-            <ul className="mb-4 space-y-2 border-t border-rule pt-3 text-meta">
-              {preview.samples.map((s) => (
-                <li key={s.line_id} className="flex flex-col gap-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-muted">#{s.line_id}</span>
-                    <span className="font-medium text-ink">{s.label}</span>
-                    <span className="text-muted">— {s.message}</span>
-                  </div>
-                  <p className="truncate text-muted">{s.translation}</p>
-                </li>
-              ))}
-            </ul>
+            <ScrollRegion label="Sample lines" className="mb-4 max-h-48 border-t border-rule pt-3">
+              <ul className="space-y-2 text-meta">
+                {preview.samples.map((s) => (
+                  <li key={s.line_id} className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted">#{s.line_id}</span>
+                      <span className="font-medium text-ink">{s.label}</span>
+                      <span className="text-muted">— {s.message}</span>
+                    </div>
+                    <p className="truncate text-muted">{s.translation}</p>
+                  </li>
+                ))}
+              </ul>
+            </ScrollRegion>
           ) : null}
 
           <div className="flex items-center gap-2">
@@ -147,7 +155,7 @@ export function QcRecheck({
               disabled={inFlight || runActive}
               onClick={() => void handleApply()}
             >
-              Send back {preview.would_send_back} {preview.would_send_back === 1 ? 'line' : 'lines'}
+              Send back {lines(preview.would_send_back)}
             </button>
             <button
               type="button"
