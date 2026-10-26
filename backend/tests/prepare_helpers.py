@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core import proc as procs
-from app.db.models import GlossaryEntry, Job, Line, Project, Proposal, ScriptFile
+from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext
 from app.translation.runners import ChunkRequest, Reply
@@ -186,5 +186,49 @@ def add_glossary_entry(
         db.commit()
         db.refresh(entry)
         return entry
+
+
+def add_speaker_lines(
+    db: Session,
+    tag: str | None,
+    n: int,
+    *,
+    translated: bool = False,
+) -> list[Line]:
+    script = db.query(ScriptFile).filter_by(relative_path="speakers.ks").first()
+    if not script:
+        script = ScriptFile(relative_path="speakers.ks", source_sha256="test")
+        db.add(script)
+        db.flush()
+
+    max_ord = db.query(func.max(Line.ordinal)).filter_by(file_id=script.id).scalar()
+    start_ord = (max_ord + 1) if max_ord is not None else 0
+
+    lines: list[Line] = []
+    for i in range(n):
+        ordinal = start_ord + i
+        line = Line(
+            file_id=script.id,
+            ordinal=ordinal,
+            line_type="narration" if tag is None else "dialogue",
+            speaker_raw=tag,
+            source_raw=f"はい{i}。",
+            source_hash=f"h_spk_{script.id}_{ordinal}_{i}",
+            translation=f"Yes {i}." if translated else None,
+            status="accepted" if translated else "untranslated",
+        )
+        lines.append(line)
+        db.add(line)
+
+    db.flush()
+    return lines
+
+
+def add_character(db: Session, name_jp: str, **fields: Any) -> Character:
+    char = Character(name_jp=name_jp, **fields)
+    db.add(char)
+    db.flush()
+    return char
+
 
 

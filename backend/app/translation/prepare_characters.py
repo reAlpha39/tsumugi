@@ -1,0 +1,192 @@
+"""Speaker candidates, character prompt and reply parsing for prepare (spec 2.2)."""
+
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from app.db.models import Character, Line, Project
+from app.importer import ORPHANED
+from app.translation.candidates import Candidate, Sample
+from app.translation.names import NOTES_CUT, _flat
+from app.translation.prompt import LANG_NAMES
+from app.translation.runners import ChunkRequest, Reply
+from app.translation.speakers import MAX_SPEAKERS, _ascii_marks, clean_speaker_name, unnamed_tags
+
+MIN_SPEAKER_LINES = 20
+CHARACTER_BATCH = 5
+SPEAKER_SAMPLES = 10
+STYLE_CUT = NOTES_CUT
+CHARACTERS_PREFIX = "You help set up the characters"
+
+SYSTEM = f"""{CHARACTERS_PREFIX} of a visual novel translation.
+Write how the speaker talks in one or two plain English sentences (register, rhythm, verbal habits, how they address others), at most 300 characters.
+Describe the voice, never translate lines. Do not contradict the style guide.
+For a label with no character, also give a short English name in "name" (one to three words, romanise a name, translate a description, ??? for question marks).
+Reply with "text": "-" when the samples show no distinct voice.
+Reply with only one JSON object from each number to:
+- "text": the speaking style, or "-" if no distinct voice.
+- "note": a short reason why you proposed this style or declined it.
+- "name": English name for a label with no character, or "" for an existing character.
+Write no other text.
+Example reply: {{"1": {{"text": "Brisk, teasing.", "note": "Plays pranks.", "name": ""}}, "2": {{"text": "Polite and formal.", "note": "Uses keigo consistently.", "name": "Girl"}}}}"""
+
+
+@dataclass(frozen=True)
+class SpeakerCandidate(Candidate):
+    character_id: int | None = None
+    name_en: str = ""
+    gender: str = ""
+    notes: str = ""
+
+    @property
+    def is_new(self) -> bool:
+        return self.character_id is None
+
+
+def find_speaker_candidates(
+    lines: Sequence[Line],
+    characters: Sequence[Character],
+    skip: set[str],
+    *,
+    cap: int = MAX_SPEAKERS,
+) -> list[SpeakerCandidate]:
+    """Finds existing characters needing a style (>= 20 lines) and unnamed speaker tags, ordered by line count."""
+    clean_lines = [
+        line
+        for line in lines
+        if line.status != ORPHANED
+        and line.line_type != "choice"
+        and line.line_type != "narration"
+        and bool((line.speaker_raw or "").strip(" \t　"))
+    ]
+
+    lines_by_char_id: dict[int, list[Line]] = defaultdict(list)
+    for line in clean_lines:
+        if line.character_id is not None:
+            lines_by_char_id[line.character_id].append(line)
+
+    candidates: list[SpeakerCandidate] = []
+    for character in characters:
+        if (character.personality_prompt or "").strip():
+            continue
+        if character.name_jp in skip:
+            continue
+        char_lines = lines_by_char_id.get(character.id, [])
+        if len(char_lines) < MIN_SPEAKER_LINES:
+            continue
+        candidates.append(
+            SpeakerCandidate(
+                term=character.name_jp,
+                kinds=("speaker",),
+                line_ids=tuple(line.id for line in char_lines),
+                character_id=character.id,
+                name_en=character.name_en or "",
+                gender=character.gender or "",
+                notes=character.notes or "",
+            )
+        )
+
+    for tag, tag_lines in unnamed_tags(clean_lines).items():
+        if tag in skip:
+            continue
+        candidates.append(
+            SpeakerCandidate(
+                term=tag,
+                kinds=("speaker",),
+                line_ids=tuple(line.id for line in tag_lines),
+                character_id=None,
+                name_en="",
+                gender="",
+                notes="",
+            )
+        )
+
+    candidates.sort(key=lambda c: (-c.count, c.term))
+    return candidates[:cap]
+
+
+def character_request(
+    project: Project,
+    batch: Sequence[SpeakerCandidate],
+    samples: Mapping[str, Sequence[Sample]],
+) -> ChunkRequest:
+    """Builds the character prompt for a batch of speaker candidates (candidate k is id k)."""
+    parts: list[str] = [
+        f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
+        f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
+    ]
+    if (project.style_guide or "").strip():
+        parts.append(f"Style guide:\n{project.style_guide.strip()}")
+
+    cand_sections: list[str] = []
+    for number, cand in enumerate(batch, start=1):
+        lines_label = f" (in {cand.count} lines)" if cand.count != 1 else " (in 1 line)"
+        section_lines = [f"{number}. {cand.term}{lines_label}"]
+        if not cand.is_new:
+            facts: list[str] = []
+            facts.append(f"English name {cand.name_en.strip() or 'none yet'}")
+            if cand.gender.strip():
+                facts.append(f"gender {cand.gender.strip()}")
+            if cand.notes.strip():
+                facts.append(f"notes {_flat(cand.notes)[:NOTES_CUT]}")
+            section_lines.append(f"   Holds: {'; '.join(facts)}.")
+        else:
+            section_lines.append('   No character yet: also give its English name in "name".')
+
+        for s in samples.get(cand.term, ()):
+            if s.translation and s.translation.strip():
+                section_lines.append(f"   - {s.source} | {s.translation}")
+            else:
+                section_lines.append(f"   - {s.source}")
+        cand_sections.append("\n".join(section_lines))
+
+    parts.append("Speakers to describe, each with sample lines:\n" + "\n".join(cand_sections))
+
+    return ChunkRequest(
+        system=SYSTEM,
+        user="\n\n".join(parts),
+        line_ids=tuple(range(1, len(batch) + 1)),
+    )
+
+
+@dataclass(frozen=True)
+class CharacterReply:
+    style: str | None
+    note: str
+    name: str
+
+
+def parse_character_reply(
+    reply: Reply | None,
+    *,
+    key: str,
+    is_new: bool,
+) -> CharacterReply | None:
+    """Parses a runner reply for a character candidate. None means unusable."""
+    if reply is None:
+        return None
+
+    raw_text = (reply.text or "").strip()
+    is_declined = raw_text == "-"
+    if is_declined:
+        style: str | None = None
+    else:
+        flat_text = _flat(raw_text)
+        if not flat_text or len(flat_text) > STYLE_CUT:
+            return None
+        style = flat_text
+
+    note = _flat(reply.note)[:STYLE_CUT] if isinstance(reply.note, str) else ""
+
+    extra = reply.extra if isinstance(reply.extra, dict) else {}
+    if is_new:
+        raw_name = extra.get("name")
+        if not isinstance(raw_name, str):
+            return None
+        name = _ascii_marks(clean_speaker_name(raw_name))
+        if not name or name == key:
+            return None
+    else:
+        name = ""
+
+    return CharacterReply(style=style, note=note, name=name)
