@@ -38,10 +38,42 @@ def glossary_proposal(db: Session, key: str, **payload) -> Proposal:
 
 def test_accept_writes_the_entry_with_the_owners_edits(db):
     p = glossary_proposal(db, "秤事", english="Hyouji", category="concept", entry_note="Keep.")
-    accept(db, p, {"english": " Hakarigoto ", "category": "location"})
+    accept(db, p, {"english": " Hakarigoto ", "category": "location", "entry_note": " Use it. "})
     entry = db.query(GlossaryEntry).one()
-    assert (entry.source_term, entry.target_term, entry.category, entry.notes) == ("秤事", "Hakarigoto", "location", "Keep.")
+    assert (entry.source_term, entry.target_term, entry.category, entry.notes) == ("秤事", "Hakarigoto", "location", "Use it.")
     assert p.status == "accepted" and p.payload["english"] == "Hakarigoto"
+
+
+def _accepted_note(db, edits):
+    """Accepts a proposal of "Hyouji" with the note "Keep Hyouji." and returns (entry notes, payload note)."""
+    p = glossary_proposal(db, "秤事", english="Hyouji", entry_note="Keep Hyouji.")
+    accept(db, p, edits)
+    return db.query(GlossaryEntry).one().notes, p.payload["entry_note"]
+
+
+def test_a_changed_english_drops_the_agents_note_when_the_owner_left_the_note_alone(db):
+    assert _accepted_note(db, {"english": "Hakarigoto", "entry_note": "Keep Hyouji."}) == ("", "")
+
+
+def test_a_changed_english_with_no_note_in_the_edit_drops_the_agents_note_too(db):
+    assert _accepted_note(db, {"english": "Hakarigoto"}) == ("", "")
+
+
+def test_a_changed_english_keeps_a_note_the_owner_edited(db):
+    edits = {"english": "Hakarigoto", "entry_note": "Use Hakarigoto."}
+    assert _accepted_note(db, edits) == ("Use Hakarigoto.", "Use Hakarigoto.")
+
+
+def test_an_unchanged_english_keeps_the_agents_note(db):
+    assert _accepted_note(db, {"english": "Hyouji", "entry_note": "Keep Hyouji."}) == ("Keep Hyouji.", "Keep Hyouji.")
+
+
+def test_an_accept_with_no_edits_keeps_the_agents_note(db):
+    assert _accepted_note(db, None) == ("Keep Hyouji.", "Keep Hyouji.")
+
+
+def test_english_that_differs_only_by_surrounding_whitespace_is_unchanged(db):
+    assert _accepted_note(db, {"english": "  Hyouji "}) == ("Keep Hyouji.", "Keep Hyouji.")
 
 
 def test_accept_refuses_an_empty_english_and_an_unknown_category(db):

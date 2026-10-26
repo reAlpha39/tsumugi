@@ -39,7 +39,15 @@ def _merged_fields(payload: Mapping[str, object], edits: Mapping[str, str | None
         raise ProposalInvalid(f"unknown category: {category}")
 
     raw_note = edits["entry_note"] if "entry_note" in edits else payload.get("entry_note")
-    return english, category, (raw_note or "").strip()
+    return english, category, _note_to_write(payload, english, (raw_note or "").strip())
+
+
+def _note_to_write(payload: Mapping[str, object], english: str, note: str) -> str:
+    """The agent's note was written for its own English: when the owner changed the English and left the note
+    alone, it would contradict the entry in every draft prompt, so it is dropped."""
+    english_changed = english != (payload.get("english") or "").strip()
+    note_untouched = note == (payload.get("entry_note") or "").strip()
+    return "" if english_changed and note_untouched else note
 
 
 def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = None) -> None:
