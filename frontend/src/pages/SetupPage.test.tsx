@@ -5,7 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../services/api'
 import { ApiError } from '../services/api'
 import { characterProposal, prepareJob, proposal, proposalsOut, styleGuideProposal } from '../test/factories'
+import type { ProposalsOut } from '../types'
 import { SetupPage } from './SetupPage'
+
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (value: T) => void
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
 
 describe('SetupPage', () => {
   beforeEach(() => {
@@ -833,5 +847,179 @@ describe('SetupPage', () => {
       text: 'Updated guide text',
     })
   })
-})
 
+  it('an Accept all that resolves after a switch to Characters shows the Characters response, never the Glossary rows', async () => {
+    const g1 = proposal(1, { key: 'Glossary1' })
+    const c1 = characterProposal(2, { key: '愛乃亜' })
+    const kinds = { glossary: 1, character: 1, style_guide: 0 }
+    const characterReplies = [
+      proposalsOut([c1], { pending_by_kind: kinds, total: 2 }),
+      proposalsOut([c1], { pending_by_kind: { ...kinds, glossary: 0 }, total: 2 }),
+    ]
+    let characterCalls = 0
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) => {
+      if (kind === 'character') {
+        return Promise.resolve(characterReplies[Math.min(characterCalls++, 1)])
+      }
+      return Promise.resolve(proposalsOut([g1], { pending_by_kind: kinds, total: 2 }))
+    })
+    const acceptAll = deferred<{ accepted: number; skipped: number }>()
+    vi.spyOn(api, 'acceptAllProposals').mockReturnValue(acceptAll.promise)
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept all 2' }))
+    fireEvent.click(screen.getByRole('tab', { name: /characters/i }))
+    expect(await screen.findByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
+
+    await act(async () => {
+      acceptAll.resolve({ accepted: 1, skipped: 0 })
+    })
+
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('愛乃亜')).toBeInTheDocument()
+    expect(within(queue).queryByText('Glossary1')).toBeNull()
+    // the badges come from the newest response, which says the Glossary is done
+    expect(within(screen.getByRole('tab', { name: /glossary/i })).getByText('0')).toBeInTheDocument()
+    expect(within(screen.getByRole('tab', { name: /characters/i })).getByText('1')).toBeInTheDocument()
+  })
+
+  it('an Accept on a glossary row that resolves after a switch to Characters leaves the Glossary badge at its real count', async () => {
+    const g1 = proposal(1, { key: 'Glossary1' })
+    const g2 = proposal(2, { key: 'Glossary2' })
+    const characters = [3, 4, 5].map((id) => characterProposal(id, { key: `愛乃亜${id}` }))
+    let characterCalls = 0
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) => {
+      if (kind === 'character') {
+        // the first reply predates the accept, the second follows it
+        const glossary = characterCalls++ === 0 ? 2 : 1
+        return Promise.resolve(
+          proposalsOut(characters, {
+            pending_by_kind: { glossary, character: 3, style_guide: 0 },
+            total: 5,
+          }),
+        )
+      }
+      return Promise.resolve(proposalsOut([g1, g2]))
+    })
+    const accept = deferred<typeof g1>()
+    vi.spyOn(api, 'acceptProposal').mockReturnValue(accept.promise)
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    fireEvent.click(screen.getByRole('tab', { name: /characters/i }))
+    expect(await screen.findByRole('heading', { level: 3, name: '愛乃亜3' })).toBeInTheDocument()
+
+    await act(async () => {
+      accept.resolve({ ...g1, status: 'accepted' })
+    })
+
+    expect(within(screen.getByRole('tab', { name: /glossary/i })).getByText('1')).toBeInTheDocument()
+    expect(within(screen.getByRole('tab', { name: /characters/i })).getByText('3')).toBeInTheDocument()
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('愛乃亜3')).toBeInTheDocument()
+    expect(within(queue).queryByText('Glossary2')).toBeNull()
+  })
+
+  it('a slow Characters response that arrives after the owner moved on to Style guide is ignored', async () => {
+    const g1 = proposal(1, { key: 'Glossary1' })
+    const c1 = characterProposal(2, { key: '愛乃亜' })
+    const s1 = styleGuideProposal(3)
+    const slowCharacters = deferred<ProposalsOut>()
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) => {
+      if (kind === 'character') return slowCharacters.promise
+      if (kind === 'style_guide') return Promise.resolve(proposalsOut([s1]))
+      return Promise.resolve(proposalsOut([g1]))
+    })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    fireEvent.click(screen.getByRole('tab', { name: /characters/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /style guide/i }))
+    expect(await screen.findByRole('heading', { level: 3, name: 'Style guide' })).toBeInTheDocument()
+
+    await act(async () => {
+      slowCharacters.resolve(proposalsOut([c1]))
+    })
+
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).queryByText('愛乃亜')).toBeNull()
+    expect(screen.getByRole('heading', { level: 3, name: 'Style guide' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /style guide/i })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('a failed load after a tab switch shows an alert, and Retry loads the active tab again', async () => {
+    const g1 = proposal(1, { key: 'Glossary1' })
+    const c1 = characterProposal(2, { key: '愛乃亜' })
+    let characterCalls = 0
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) => {
+      if (kind === 'character') {
+        return characterCalls++ === 0
+          ? Promise.reject(new Error('network down'))
+          : Promise.resolve(proposalsOut([c1]))
+      }
+      return Promise.resolve(proposalsOut([g1]))
+    })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: /characters/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load proposals.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('heading', { level: 3, name: '愛乃亜' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(api.getProposals).toHaveBeenLastCalledWith('s', 'character')
+  })
+
+  it('the filter chips never show the old tab counts while the new tab loads', async () => {
+    const glossary = [1, 2, 3].map((id) => proposal(id, { key: `Glossary${id}` }))
+    const slowCharacters = deferred<ProposalsOut>()
+    vi.spyOn(api, 'getProposals').mockImplementation((_slug, kind) =>
+      kind === 'character' ? slowCharacters.promise : Promise.resolve(proposalsOut(glossary)),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('region', { name: 'Queue' })
+    expect(screen.getByRole('button', { name: /pending 3/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /characters/i }))
+
+    expect(screen.queryByRole('button', { name: /pending 3/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /pending 0/i })).toBeInTheDocument()
+
+    await act(async () => {
+      slowCharacters.resolve(proposalsOut([characterProposal(4)]))
+    })
+    expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
+  })
+})

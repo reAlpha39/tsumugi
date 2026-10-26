@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
-import { primaryButton } from '../components/common/buttons'
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
 import { ProposalDetail } from '../components/setup/ProposalDetail'
@@ -31,6 +31,8 @@ const TABS: { key: ProposalKind; label: string }[] = [
   { key: 'style_guide', label: 'Style guide' },
 ]
 type TabKey = ProposalKind
+
+const NO_COUNTS: Record<ProposalStatus, number> = { pending: 0, accepted: 0, rejected: 0 }
 
 function nextSelection(
   prevFilter: string,
@@ -68,11 +70,7 @@ function countStatuses(list: Proposal[]): Record<ProposalStatus, number> {
 
 export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const [job, setJob] = useState<PrepareJob | null>(null)
-  const [counts, setCounts] = useState<Record<ProposalStatus, number>>({
-    pending: 0,
-    accepted: 0,
-    rejected: 0,
-  })
+  const [counts, setCounts] = useState<Record<ProposalStatus, number>>(NO_COUNTS)
   const [pendingByKind, setPendingByKind] = useState<Record<ProposalKind, number>>({
     glossary: 0,
     character: 0,
@@ -99,8 +97,11 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   useEffect(() => {
     itemsRef.current = items
   }, [items])
+  // The tab that is active right now, read by every request that comes back later.
+  const activeTabRef = useRef<TabKey>('glossary')
+  const loadSeq = useRef(0)
 
-  const applyProposals = (data: ProposalsOut) => {
+  const applyProposals = useCallback((data: ProposalsOut) => {
     setJob(data.job)
     setCounts(data.counts)
     setPendingByKind(data.pending_by_kind)
@@ -117,26 +118,33 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const first = data.items.find((i) => i.status === currentFilter)
       return first?.id ?? null
     })
-  }
+  }, [])
+
+  // Loads the tab that is active now. A reply is applied only when it is the newest
+  // request and still belongs to the active tab; otherwise it is dropped (null).
+  const reload = useCallback(async (): Promise<ProposalsOut | null> => {
+    const kind = activeTabRef.current
+    const seq = ++loadSeq.current
+    const isCurrent = () => seq === loadSeq.current && kind === activeTabRef.current
+    try {
+      const data = await getProposals(slug, kind)
+      if (!isCurrent()) return null
+      applyProposals(data)
+      setLoaded(true)
+      setFailed(false)
+      return data
+    } catch {
+      if (isCurrent()) setFailed(true)
+      return null
+    }
+  }, [slug, applyProposals])
 
   useEffect(() => {
-    let current = true
-    getProposals(slug, activeTab).then(
-      (data) => {
-        if (!current) return
-        applyProposals(data)
-        setLoaded(true)
-        setFailed(false)
-      },
-      () => {
-        if (!current) return
-        setFailed(true)
-      },
-    )
+    void reload()
     return () => {
-      current = false
+      loadSeq.current += 1
     }
-  }, [slug, activeTab])
+  }, [reload, activeTab])
 
   useEffect(() => {
     const isRunning = job?.status === 'queued' || job?.status === 'running'
@@ -146,17 +154,11 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     let cancelled = false
 
     const poll = async () => {
-      try {
-        const data = await getProposals(slug, activeTab)
-        if (cancelled) return
-        applyProposals(data)
-        if (data.job?.status === 'queued' || data.job?.status === 'running') {
-          timer = setTimeout(poll, 2000)
-        }
-      } catch {
-        if (!cancelled && (job?.status === 'queued' || job?.status === 'running')) {
-          timer = setTimeout(poll, 2000)
-        }
+      const data = await reload()
+      if (cancelled) return
+      // A dropped or failed reply says nothing about the job, so keep polling.
+      if (!data || data.job?.status === 'queued' || data.job?.status === 'running') {
+        timer = setTimeout(poll, 2000)
       }
     }
 
@@ -166,7 +168,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       cancelled = true
       if (timer) clearTimeout(timer)
     }
-  }, [slug, job?.status, activeTab])
+  }, [reload, job?.status, activeTab])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -192,8 +194,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setActionError(null)
     try {
       await startPrepare(slug, includeDeclined)
-      const data = await getProposals(slug, activeTab)
-      applyProposals(data)
+      await reload()
     } catch (err) {
       setActionError(errorMessage(err, 'Could not start prepare.'))
     } finally {
@@ -207,8 +208,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setActionError(null)
     try {
       await stopJob(slug, job.id)
-      const data = await getProposals(slug, activeTab)
-      applyProposals(data)
+      await reload()
     } catch (err) {
       setActionError(errorMessage(err, 'Could not stop prepare.'))
     } finally {
@@ -226,12 +226,17 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setError(null)
     try {
       const updated = await call(id)
+      if (updated.kind !== activeTabRef.current) {
+        // The owner moved to another tab; the rows on screen are not this proposal's list.
+        await reload()
+        return
+      }
       const prevItems = itemsRef.current
       const nextItems = prevItems.map((item) => (item.id === id ? updated : item))
       setItems(nextItems)
       const nextCounts = countStatuses(nextItems)
       setCounts(nextCounts)
-      setPendingByKind((prev) => ({ ...prev, [activeTab]: nextCounts.pending }))
+      setPendingByKind((prev) => ({ ...prev, [updated.kind]: nextCounts.pending }))
       setSelectedId(nextSelection(filter, prevItems, nextItems, id))
     } catch (err) {
       setError(errorMessage(err, fallback))
@@ -256,8 +261,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     try {
       const res = await acceptAllProposals(slug)
       setStatusMessage(`${res.accepted} accepted, ${res.skipped} skipped`)
-      const data = await getProposals(slug, activeTab)
-      applyProposals(data)
+      await reload()
     } catch (err) {
       setActionError(errorMessage(err, 'Could not accept all proposals.'))
     } finally {
@@ -271,8 +275,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setActionError(null)
     try {
       await rejectRemaining(slug)
-      const data = await getProposals(slug, activeTab)
-      applyProposals(data)
+      await reload()
     } catch (err) {
       setActionError(errorMessage(err, 'Could not reject remaining proposals.'))
     } finally {
@@ -281,9 +284,11 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   }
 
   const handleTabClick = (nextTab: TabKey) => {
-    if (nextTab === activeTab) return
+    if (nextTab === activeTabRef.current) return
+    activeTabRef.current = nextTab
     setActiveTab(nextTab)
     setItems([])
+    setCounts(NO_COUNTS)
     setSelectedId(null)
     setError(null)
   }
@@ -301,6 +306,17 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     return <p className="p-6 text-body text-crimson">Could not load proposals.</p>
   }
   if (!loaded) return null
+
+  const loadAlert = failed && (
+    <div className="flex items-center gap-3">
+      <p role="alert" className="text-body text-crimson">
+        Could not load proposals.
+      </p>
+      <button type="button" className={secondaryButton} onClick={() => void reload()}>
+        Retry
+      </button>
+    </div>
+  )
 
   if (total === 0 && !job) {
     return (
@@ -324,6 +340,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
             {actionError}
           </p>
         )}
+        {loadAlert}
       </div>
     )
   }
@@ -399,6 +416,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
           )
         })}
       </div>
+
+      {loadAlert}
 
       <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5">
         <ProposalList
