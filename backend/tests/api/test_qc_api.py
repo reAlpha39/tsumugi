@@ -1,4 +1,6 @@
-from app.db.models import Job, Line, Project
+from app.db.models import AiResponse, GlossaryEntry, Job, Line, Project, Revision
+from app.projects import parser_config
+from app.qc.rules import apply_qc
 
 
 def test_preview_and_apply_routes(client, project_slug, db_for):
@@ -145,3 +147,254 @@ def test_apply_reports_its_own_counts(client, project_slug, db_for):
     assert data["checked"] == 2
     assert data["sent_back"] == 2
     assert data["by_reason"] == {"Too long for box": 2}
+
+
+def test_fix_punctuation(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "「Hello」 world。"
+        apply_qc(line, config)
+        assert line.qc_status == "warning"
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["translation"] == '"Hello" world.'
+    assert data["status"] == "drafted"
+    assert data["qc_status"] == "clean"
+    assert data["qc_issues"] == []
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.translation == '"Hello" world.'
+        assert l.status == "drafted"
+
+        revs = db.query(Revision).filter_by(line_id=line_id).all()
+        assert len(revs) == 1
+        assert revs[0].stage == "qc"
+        assert revs[0].author == "rule"
+        assert revs[0].text == '"Hello" world.'
+
+        resps = db.query(AiResponse).filter_by(line_id=line_id).all()
+        assert len(resps) == 1
+        assert resps[0].stage == "qc"
+        assert resps[0].author == "rule"
+        assert resps[0].action == "fixed"
+        assert resps[0].revision_id == revs[0].id
+        assert resps[0].note == 'Fixed punctuation: 「 to ", 」 to ", 。 to .'
+
+    # Verify history
+    h_res = client.get(f"/api/projects/{project_slug}/lines/{line_id}/history")
+    assert h_res.status_code == 200
+    entries = h_res.json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["stage"] == "qc"
+    assert entries[0]["author"] == "rule"
+    assert "。 to ." in entries[0]["note"]
+
+
+def test_fix_keeps_tags(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = '[ruby text="あ。"]Hi。'
+        apply_qc(line, config)
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["translation"] == '[ruby text="あ。"]Hi.'
+
+
+def test_fix_twice_is_409_with_one_revision(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "Hello。"
+        apply_qc(line, config)
+        line_id = line.id
+        db.commit()
+
+    r1 = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert r1.status_code == 200
+
+    r2 = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert r2.status_code == 409
+
+    with db_for(project_slug) as db:
+        revs = db.query(Revision).filter_by(line_id=line_id, stage="qc").all()
+        assert len(revs) == 1
+
+
+def test_fix_with_only_an_unmapped_character_is_409(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "a〜b"
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert res.status_code == 409
+
+
+def test_fix_clears_qc_ignored(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "Hello。"
+        line.qc_ignored = ["BOX_OVERFLOW"]
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/fix-punctuation")
+    assert res.status_code == 200
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.qc_ignored == []
+
+
+def test_fix_refused_on_orphaned_and_untranslated(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        lines = db.query(Line).filter(Line.line_type == "narration").all()
+        lines[0].status = "orphaned"
+        lines[0].translation = "Hello。"
+        orphan_id = lines[0].id
+
+        lines[1].status = "untranslated"
+        lines[1].translation = None
+        untranslated_id = lines[1].id
+        db.commit()
+
+    r1 = client.post(f"/api/projects/{project_slug}/lines/{orphan_id}/qc/fix-punctuation")
+    assert r1.status_code == 409
+
+    r2 = client.post(f"/api/projects/{project_slug}/lines/{untranslated_id}/qc/fix-punctuation")
+    assert r2.status_code == 409
+
+    r3 = client.post(f"/api/projects/{project_slug}/lines/{orphan_id}/qc/dismiss", json={"rule": "BOX_OVERFLOW"})
+    assert r3.status_code == 409
+
+
+def test_dismiss_a_warning_removes_the_issue_and_keeps_the_status(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.chars_per_line = 5
+        project.lines_per_box = 1
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.translation = "Long text overflow"
+        apply_qc(line, config)
+        line.status = "accepted"
+        assert line.qc_status == "warning"
+        assert any(i["rule"] == "BOX_OVERFLOW" for i in line.qc_issues)
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "BOX_OVERFLOW"})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "accepted"
+    assert data["qc_status"] == "clean"
+    assert data["qc_issues"] == []
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.status == "accepted"
+        assert l.qc_ignored == ["BOX_OVERFLOW"]
+        assert db.query(Revision).filter_by(line_id=line_id).count() == 0
+        assert db.query(AiResponse).filter_by(line_id=line_id).count() == 0
+
+
+def test_dismiss_one_glossary_entry_keeps_the_other(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        db.add(GlossaryEntry(source_term="リンゴ", target_term="apple"))
+        db.add(GlossaryEntry(source_term="バナナ", target_term="banana"))
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.source_raw = "リンゴとバナナ"
+        line.translation = "Fruit and fruit."
+        apply_qc(line, config)
+        assert len(line.qc_issues) == 2
+        line_id = line.id
+        db.commit()
+
+    res = client.post(
+        f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss",
+        json={"rule": "GLOSSARY_CONSISTENCY", "key": "リンゴ"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["qc_issues"]) == 1
+    assert data["qc_issues"][0]["rule"] == "GLOSSARY_CONSISTENCY"
+    assert data["qc_issues"][0]["key"] == "バナナ"
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.qc_ignored == ["GLOSSARY_CONSISTENCY:リンゴ"]
+
+
+def test_dismiss_twice_adds_one_entry(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        project.chars_per_line = 5
+        project.lines_per_box = 1
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "Long text overflow"
+        apply_qc(line, config)
+        line_id = line.id
+        db.commit()
+
+    r1 = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "BOX_OVERFLOW"})
+    assert r1.status_code == 200
+
+    r2 = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "BOX_OVERFLOW"})
+    assert r2.status_code == 409
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.qc_ignored == ["BOX_OVERFLOW"]
+
+
+def test_dismiss_an_error_is_409(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        project = db.query(Project).one()
+        config = parser_config(project)
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.source_raw = '[voice storage="s01"]あ'
+        line.status = "drafted"
+        line.translation = "Ah"  # missing voice tag
+        apply_qc(line, config)
+        assert any(i["severity"] == "error" for i in line.qc_issues)
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "TAG_PRESERVATION"})
+    assert res.status_code == 409
+
+
+def test_dismiss_unknown_issue_is_409(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.line_type == "narration").first()
+        line.status = "drafted"
+        line.translation = "Plain text."
+        line_id = line.id
+        db.commit()
+
+    res = client.post(f"/api/projects/{project_slug}/lines/{line_id}/qc/dismiss", json={"rule": "RESIDUAL_JAPANESE"})
+    assert res.status_code == 409
