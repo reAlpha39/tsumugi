@@ -7,6 +7,8 @@ import { relativeTime } from '../common/relativeTime'
 export interface QcRecheckProps {
   slug: string
   record: QcRecheckRecord | null
+  /** The project could not be read, so the note and the run state are unknown; the server still refuses during a run. */
+  noteFailed?: boolean
   runActive: boolean
   onApplied: () => void
 }
@@ -15,6 +17,7 @@ export interface QcRecheckProps {
 export function QcRecheck({
   slug,
   record,
+  noteFailed = false,
   runActive,
   onApplied,
 }: QcRecheckProps): JSX.Element {
@@ -86,7 +89,13 @@ export function QcRecheck({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        {note ? <p className="text-body text-muted">{note}</p> : <div />}
+        {noteFailed ? (
+          <p className="text-body text-muted">Could not read the QC note.</p>
+        ) : note ? (
+          <p className="text-body text-muted">{note}</p>
+        ) : (
+          <div />
+        )}
         <div className="flex items-center gap-3">
           {resultText ? <span className="text-meta text-muted">{resultText}</span> : null}
           <button

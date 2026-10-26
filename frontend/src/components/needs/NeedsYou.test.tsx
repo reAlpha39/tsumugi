@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { NeedsYouPage } from '../../pages/NeedsYouPage'
 import * as api from '../../services/api'
 import { detail, historyEntry, line, needsCounts, project } from '../../test/factories'
+import type { LastRun } from '../../types'
 
 const page = () =>
   render(
@@ -931,6 +932,7 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
             label: 'Too long for box',
             message: 'Wraps to 4 lines, the box holds 3',
             rule: 'BOX_OVERFLOW',
+            key: '',
             severity: 'warning',
           },
         ],
@@ -950,7 +952,7 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
 
     await userEvent.click(dismissBtn)
 
-    expect(dismissSpy).toHaveBeenCalledWith('s', 1, 'BOX_OVERFLOW', undefined)
+    expect(dismissSpy).toHaveBeenCalledWith('s', 1, 'BOX_OVERFLOW', '')
     await waitFor(() => {
       expect(api.getLines).toHaveBeenCalledTimes(initialLinesCalls + 1)
       expect(api.getNeedsCounts).toHaveBeenCalledTimes(initialCountsCalls + 1)
@@ -971,6 +973,7 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
             label: 'Punctuation',
             message: 'Non-ASCII punctuation: 。',
             rule: 'JP_PUNCTUATION',
+            key: '',
             severity: 'warning',
           },
         ],
@@ -1036,5 +1039,127 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
       expect(api.getNeedsCounts).toHaveBeenCalledTimes(initialCountsCalls + 1)
       expect(api.getProject).toHaveBeenCalledTimes(initialProjectCalls + 1)
     })
+  })
+})
+
+describe('the Re-check QC panel on the page', () => {
+  const lastRun = (status: LastRun['status']): LastRun => ({
+    id: 1,
+    status,
+    created_at: '2026-10-22T00:00:00Z',
+    finished_at: null,
+  })
+  const oneLine = () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id))
+  }
+
+  test.each([
+    ['running', true],
+    ['queued', true],
+    ['paused', true],
+    ['done', false],
+  ] as const)('a last run that is %s makes the button disabled: %s', async (status, disabled) => {
+    oneLine()
+    vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { last_run: lastRun(status) }))
+    page()
+    const button = await screen.findByRole('button', { name: 'Re-check QC' })
+    await waitFor(() =>
+      disabled ? expect(button).toBeDisabled() : expect(api.getProject).toHaveBeenCalled(),
+    )
+    if (!disabled) expect(button).toBeEnabled()
+  })
+
+  test('no run at all leaves the button enabled', async () => {
+    oneLine()
+    page()
+    expect(await screen.findByRole('button', { name: 'Re-check QC' })).toBeEnabled()
+  })
+
+  test('while a run is active the project is read every 5 seconds and the button enables when the run ends', async () => {
+    vi.useFakeTimers()
+    try {
+      oneLine()
+      const read = vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { last_run: lastRun('running') }))
+      page()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      const button = screen.getByRole('button', { name: 'Re-check QC' })
+      expect(button).toBeDisabled()
+      const readsAtStart = read.mock.calls.length
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_900)
+      })
+      expect(read).toHaveBeenCalledTimes(readsAtStart)
+      expect(button).toBeDisabled()
+
+      read.mockResolvedValue(project({}, { last_run: lastRun('done') }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(read).toHaveBeenCalledTimes(readsAtStart + 1)
+      expect(button).toBeEnabled()
+
+      // The poll stops once the run is over.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000)
+      })
+      expect(read).toHaveBeenCalledTimes(readsAtStart + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('the poll stops when the page is left', async () => {
+    vi.useFakeTimers()
+    try {
+      oneLine()
+      const read = vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { last_run: lastRun('running') }))
+      const { unmount } = page()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      const readsAtUnmount = read.mock.calls.length
+      unmount()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000)
+      })
+      expect(read).toHaveBeenCalledTimes(readsAtUnmount)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('a read that fails shows a muted line and leaves the button enabled', async () => {
+    oneLine()
+    vi.spyOn(api, 'getProject').mockRejectedValue(new Error('network'))
+    page()
+    expect(await screen.findByText('Could not read the QC note.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Re-check QC' })).toBeEnabled()
+  })
+
+  test('a preview on screen does not survive a change of project', async () => {
+    oneLine()
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({
+      checked: 10,
+      would_send_back: 2,
+      by_reason: { Glossary: 2 },
+      samples: [],
+    })
+    const applySpy = vi.spyOn(api, 'applyQcRecheck')
+    const view = page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-check QC' }))
+    expect(await screen.findByRole('button', { name: 'Send back 2 lines' })).toBeInTheDocument()
+
+    view.rerender(
+      <MemoryRouter>
+        <NeedsYouPage slug="t" />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('t'))
+    expect(screen.queryByRole('button', { name: /Send back/ })).not.toBeInTheDocument()
+    expect(applySpy).not.toHaveBeenCalled()
   })
 })

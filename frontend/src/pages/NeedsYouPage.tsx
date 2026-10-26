@@ -38,6 +38,9 @@ function without(queue: Queue | null, lineId: number): Queue | null {
   return { items, total: Math.max(0, queue.total - 1), selected }
 }
 
+// A running pipeline can end while the page is open, so the project is read again until it has.
+const RUN_POLL_MS = 5_000
+
 /** The queue of lines the agents left for the person, and the one selected, side by side. */
 export function NeedsYouPage({ slug }: { slug: string }) {
   const refreshRail = useShellRefresh()
@@ -52,6 +55,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [project, setProject] = useState<ProjectOut | null>(null)
   const [projectReads, setProjectReads] = useState(0)
+  const [projectFailed, setProjectFailed] = useState(false)
 
   const empty = picked === 'all' && queue?.total === 0
   const needsMore = queue !== null && queue.items.length === 0 && queue.total > 0 // the queue held more than one window
@@ -107,13 +111,24 @@ export function NeedsYouPage({ slug }: { slug: string }) {
         if (!current) return
         setProject(data)
         setAccepted(data.progress.accepted)
+        setProjectFailed(false)
       },
-      () => {},
+      () => current && setProjectFailed(true),
     )
     return () => {
       current = false
     }
   }, [slug, projectReads])
+
+  const runActive = project?.last_run?.status
+    ? ['running', 'queued', 'paused'].includes(project.last_run.status)
+    : false
+
+  useEffect(() => {
+    if (!runActive) return
+    const timer = setInterval(() => setProjectReads((n) => n + 1), RUN_POLL_MS)
+    return () => clearInterval(timer)
+  }, [slug, runActive])
 
   const listening = queue !== null
   useEffect(() => {
@@ -151,10 +166,6 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     })
   }
 
-  const runActive = project?.last_run?.status
-    ? ['running', 'queued', 'paused'].includes(project.last_run.status)
-    : false
-
   const handleRecheckApplied = () => {
     refreshRail()
     setReads((n) => n + 1)
@@ -175,8 +186,10 @@ export function NeedsYouPage({ slug }: { slug: string }) {
         </p>
         <div className="mt-4">
           <QcRecheck
+            key={slug}
             slug={slug}
             record={project?.last_qc_recheck ?? null}
+            noteFailed={projectFailed}
             runActive={runActive}
             onApplied={handleRecheckApplied}
           />
@@ -208,8 +221,10 @@ export function NeedsYouPage({ slug }: { slug: string }) {
           {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.
         </p>
         <QcRecheck
+          key={slug}
           slug={slug}
           record={project?.last_qc_recheck ?? null}
+          noteFailed={projectFailed}
           runActive={runActive}
           onApplied={handleRecheckApplied}
         />
