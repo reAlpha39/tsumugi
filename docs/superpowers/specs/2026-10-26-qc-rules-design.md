@@ -57,7 +57,7 @@ Notes that decide behaviour:
 
 - **Per line, already automatic:** a pipeline write, a line edit, a re-translate. The new rules ride on `run_qc`.
 - **Batch, already calling `apply_qc`:** a re-import that changed some sources, and a save of the parser settings. Both now also send lines back (3.2), so both report (3.3).
-- **Batch, new and automatic:** saving a glossary entry (create, edit, delete, and Accept or Accept all of glossary proposals) re-checks the translated lines whose source contains the entry's old or new `source_term`. Saving `chars_per_line` or `lines_per_box` re-checks every translated line. These run when the save happens, with no preview, because the owner just made the change that causes them.
+- **Batch, new and automatic:** saving a glossary entry (create, edit, delete, and Accept or Accept all of glossary proposals) re-checks the translated lines whose source contains the entry's old or new `source_term`, read as the rule reads it (masked, ruby readings removed, so `杉《すぎ》並` contains `杉並`). Saving `chars_per_line` or `lines_per_box` re-checks every translated line. These run when the save happens, with no preview, because the owner just made the change that causes them.
 - **Batch, new and explicit:** a Re-check QC button re-checks every translated line. It exists because rules live in code: after a `git pull` and a restart, old lines have never met a new rule, and no data change says so. The first press on D.C.5 is the field check. It works in two steps (3.4).
 
 ### 3.2 Sending lines back
@@ -82,8 +82,8 @@ The record is a JSON value on the project (a column added the way earlier parts 
 
 ## 4. Acting on a warning
 
-- **Fix punctuation:** a button on a line that has a `JP_PUNCTUATION` issue, in the inspector of Needs you and All lines. It applies the fix table to the translation, saves a history entry (stage `qc`, author `rule`, the note listing what changed) and re-runs QC. It does not change the line's status. It is refused on an orphaned line, as an edit is.
-- **Dismiss:** a button on each warning in the same inspector. For a single-issue rule it adds the rule's name to `qc_ignored`. For `GLOSSARY_CONSISTENCY`, which gives one issue per entry, it adds `GLOSSARY_CONSISTENCY:<source_term>`, so dismissing one term hides neither another term on the line nor a term added later. The rule check skips an entry when either form is present. Dismiss re-runs QC and writes no history row. It is refused for an error rule.
+- **Fix punctuation:** a button on a line that has a `JP_PUNCTUATION` issue, in the inspector of Needs you and All lines. It applies the fix table to the translation, saves a history entry (stage `qc`, author `rule`, the note listing what changed) and re-runs QC. It does not move a line by itself: the status changes only through `apply_qc`'s rule, so an `accepted` line whose issue remains after the fix (a stale state from before the first re-check) goes back to `drafted`. It is refused on an orphaned line, as an edit is.
+- **Dismiss:** a button on each warning in the same inspector. For a single-issue rule it adds the rule's name to `qc_ignored`. For `GLOSSARY_CONSISTENCY`, which gives one issue per entry, it adds `GLOSSARY_CONSISTENCY:<source_term>`, so dismissing one term hides neither another term on the line nor a term added later; a glossary dismissal without its key is refused. The rule check skips an entry when either form is present. Dismiss re-runs QC and writes no history row. It is refused for an error rule.
 - **A dismissal belongs to the translation it was made on.** Any write of a new translation clears `qc_ignored` for that line: a draft, an edit, a re-translate, and Fix punctuation. So a `BOX_OVERFLOW` dismissed before `…` became `...` is judged again afterwards.
 - The inspector shows issues as a list with these buttons, not as the joined message string it shows now.
 
@@ -107,7 +107,7 @@ The record is a JSON value on the project (a column added the way earlier parts 
 1. The punctuation set includes the typographic characters and the fix table above; the v1 spec says only "other full-width forms".
 2. Errors cannot be dismissed.
 3. A dismissal is cleared when a new translation is written, Fix punctuation included; a glossary dismissal is per entry.
-4. Fix punctuation keeps the line's status and writes a `qc` / `rule` history entry.
+4. Fix punctuation and Dismiss leave the status to `apply_qc` (they never restore an old one) and Fix writes a `qc` / `rule` history entry.
 5. Re-check QC is a button with a preview step, and the automatic triggers (glossary, box settings, parser settings, re-import) run with no preview; there is no run at server start.
 6. No history row for a line QC sends back. The report is one stored record shown as a note on Needs you.
 7. The button lives on Needs you, not on Run or Setup, and is refused during a pipeline run.
