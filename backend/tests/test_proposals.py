@@ -12,28 +12,7 @@ from app.proposals import (
     reject_remaining,
     restore,
 )
-
-
-def glossary_proposal(db: Session, key: str, **payload) -> Proposal:
-    full_payload = {
-        "english": "Hyouji",
-        "category": "concept",
-        "entry_note": "",
-        "marker": "",
-        "evidence": {"term_lines": 1, "form_lines": 1},
-        "sample_line_ids": [],
-    }
-    full_payload.update(payload)
-    p = Proposal(
-        kind="glossary",
-        key=key,
-        payload=full_payload,
-        status="pending",
-        note="Agent note",
-    )
-    db.add(p)
-    db.flush()
-    return p
+from tests.prepare_helpers import glossary_proposal
 
 
 def test_accept_writes_the_entry_with_the_owners_edits(db):

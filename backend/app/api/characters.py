@@ -19,6 +19,7 @@ from app.characters import (
     KeyConflict,
     apply_english_name,
     check_keys,
+    mark_edited,
     resolve_speakers,
     unassigned_speakers,
 )
@@ -159,9 +160,7 @@ def edit_character(character_id: int, body: CharacterPatch, ctx: ProjectContext 
         apply_english_name(character, **{f: new[f] for f in ENGLISH_NAME_FIELDS if f in new})
         if changed & NAME_FIELDS:
             character.auto_named = False  # a name the owner changed is no longer a draft's
-        edited = {*character.user_edited_fields, *changed}  # the editor never removes a name
-        order = {f: i for i, f in enumerate(EDITABLE_FIELDS)}
-        character.user_edited_fields = sorted(edited, key=lambda f: (order.get(f, len(order)), f))
+        mark_edited(character, changed)
         resolve_speakers(db)
         db.commit()
         return _outs(db, [character])[0]

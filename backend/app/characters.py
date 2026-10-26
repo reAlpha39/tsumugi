@@ -1,5 +1,7 @@
 """Characters and the speaker resolve pass (spec 2.1, 2.2). Nothing here commits: the caller owns the transaction."""
 
+from collections.abc import Iterable
+
 from sqlalchemy import func, or_, update
 from sqlalchemy.orm import Session
 
@@ -41,6 +43,13 @@ def apply_english_name(
         family, given = derive_parts(name_en, character.name_jp)
         character.family_en, character.given_en = family, given
         character.name_en = join_name(family, given)  # one space, whatever separated the two words
+
+
+def mark_edited(character: Character, fields: Iterable[str]) -> None:
+    """Adds the fields to user_edited_fields, sorted in EDITABLE_FIELDS order, unknown names last."""
+    edited = {*(character.user_edited_fields or []), *fields}
+    order = {f: i for i, f in enumerate(EDITABLE_FIELDS)}
+    character.user_edited_fields = sorted(edited, key=lambda f: (order.get(f, len(order)), f))
 
 
 def fill_name_parts(db: Session) -> int:

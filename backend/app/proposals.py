@@ -1,11 +1,20 @@
 """Proposal rules: accept, reject, restore, accept-all and reject-remaining."""
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import GlossaryEntry, Proposal
+from app.characters import (
+    FORBIDDEN_IN_NAME,
+    KeyConflict,
+    apply_english_name,
+    check_keys,
+    mark_edited,
+    resolve_speakers,
+)
+from app.db.models import Character, GlossaryEntry, Project, Proposal
 
 CATEGORIES = ("location", "item", "concept", "other")
 KINDS = ("glossary", "character", "style_guide")
@@ -52,10 +61,7 @@ def _note_to_write(payload: Mapping[str, object], english: str, note: str) -> st
     return "" if english_changed and note_untouched else note
 
 
-def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = None) -> None:
-    if proposal.status != "pending":
-        raise ProposalConflict(f"proposal is already {proposal.status}")
-
+def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
     payload = dict(proposal.payload or {})
     english, category, entry_note = _merged_fields(payload, dict(edits or {}))
 
@@ -70,8 +76,95 @@ def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = No
     except IntegrityError as exc:
         raise _already_in_glossary(proposal.key) from exc
 
+    return {"english": english, "category": category, "entry_note": entry_note}
+
+
+def _accept_character(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
+    payload = dict(proposal.payload or {})
+    edits_map = dict(edits or {})
+
+    raw_style = edits_map["style"] if "style" in edits_map else payload.get("style")
+    style = (raw_style or "").strip()
+    if not style:
+        raise ProposalInvalid("speaking style must not be empty")
+
+    is_new = bool(payload.get("is_new"))
+    if not is_new:
+        c = db.query(Character).filter_by(name_jp=proposal.key).first()
+        if c is None:
+            raise ProposalConflict(f'"{proposal.key}" is no longer a character')
+        if (c.personality_prompt or "").strip():
+            raise ProposalConflict(f'"{proposal.key}" already has a speaking style')
+        c.personality_prompt = style
+        mark_edited(c, ["personality_prompt"])
+        return {"style": style}
+
+    raw_name = edits_map["name"] if "name" in edits_map else payload.get("name")
+    name = (raw_name or "").strip()
+    if not name:
+        raise ProposalInvalid("name must not be empty")
+    if any(ch in FORBIDDEN_IN_NAME for ch in name):
+        raise ProposalInvalid("name may not contain [, ], 【, 】 or a line break")
+
+    try:
+        check_keys(db, [proposal.key])
+    except KeyConflict as exc:
+        raise ProposalConflict(f'"{exc.key}" is already held by {exc.owner}') from exc
+
+    c = Character(
+        name_jp=proposal.key,
+        aliases=[],
+        auto_named=False,
+        personality_prompt=style,
+        user_edited_fields=[],
+    )
+    apply_english_name(c, name_en=name)
+    mark_edited(c, ["name_en", "family_en", "given_en", "personality_prompt"])
+    try:
+        with db.begin_nested():
+            db.add(c)
+            db.flush()
+    except IntegrityError as exc:
+        raise ProposalConflict(f'"{proposal.key}" is already held by {proposal.key}') from exc
+
+    resolve_speakers(db)
+    return {"name": name, "style": style}
+
+
+def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
+    payload = dict(proposal.payload or {})
+    edits_map = dict(edits or {})
+
+    project = db.query(Project).one()
+    based_on = payload.get("based_on", "")
+    if (project.style_guide or "") != (based_on or ""):
+        raise ProposalConflict("the style guide changed since this was proposed")
+
+    raw_text = edits_map["text"] if "text" in edits_map else payload.get("text")
+    text = (raw_text or "").strip()
+    if not text:
+        raise ProposalInvalid("style guide text must not be empty")
+
+    project.style_guide = text
+    return {"text": text}
+
+
+def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = None) -> None:
+    if proposal.status != "pending":
+        raise ProposalConflict(f"proposal is already {proposal.status}")
+
+    payload = dict(proposal.payload or {})
+    if proposal.kind == "glossary":
+        merged = _accept_glossary(db, proposal, edits)
+    elif proposal.kind == "character":
+        merged = _accept_character(db, proposal, edits)
+    elif proposal.kind == "style_guide":
+        merged = _accept_style_guide(db, proposal, edits)
+    else:
+        raise ProposalConflict(f"unknown proposal kind: {proposal.kind}")
+
     proposal.status = "accepted"
-    proposal.payload = {**payload, "english": english, "category": category, "entry_note": entry_note}
+    proposal.payload = {**payload, **merged}
     db.flush()
 
 
@@ -89,7 +182,7 @@ def restore(db: Session, proposal: Proposal) -> None:
     db.flush()
 
 
-def accept_all(db: Session, kinds: Sequence[str] = ("glossary",)) -> tuple[int, int]:
+def accept_all(db: Session, kinds: Sequence[str] = ("glossary", "character")) -> tuple[int, int]:
     props = (
         db.query(Proposal)
         .filter(Proposal.kind.in_(kinds), Proposal.status == "pending")

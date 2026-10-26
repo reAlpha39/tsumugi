@@ -314,4 +314,26 @@ def add_character(db: Session, name_jp: str, **fields: Any) -> Character:
     return char
 
 
+def glossary_proposal(db: Session, key: str, **payload: Any) -> Proposal:
+    full_payload = {
+        "english": "Hyouji",
+        "category": "concept",
+        "entry_note": "",
+        "marker": "",
+        "evidence": {"term_lines": 1, "form_lines": 1},
+        "sample_line_ids": [],
+    }
+    full_payload.update(payload)
+    p = Proposal(
+        kind="glossary",
+        key=key,
+        payload=full_payload,
+        status="pending",
+        note="Agent note",
+    )
+    db.add(p)
+    db.flush()
+    return p
+
+
 
