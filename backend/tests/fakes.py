@@ -61,6 +61,23 @@ class FlakyRunner(FakeRunner):
         return RunnerResult(replies, 100, 20, 5, "fake-model")
 
 
+class PrepareRunner:
+    """Test double for prepare jobs; returns answer(req) or raises if it returns a RunnerError."""
+
+    author, name, model, max_concurrency = "api:fake", "fake", "fake-model", 1
+
+    def __init__(self, answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError]):
+        self.answer = answer
+        self.requests: list[ChunkRequest] = []
+
+    def translate(self, req: ChunkRequest, on_retry=None) -> RunnerResult:
+        self.requests.append(req)
+        result = self.answer(req)
+        if isinstance(result, RunnerError):
+            raise result
+        return RunnerResult(result, 100, 20, 5, "fake-model")
+
+
 def fake_scn(entries: list[dict]) -> bytes:
     """A stand-in `.scn`: the magic, then the entries VNTextPatch would extract, as UTF-8 JSON."""
     return FAKE_SCN_MAGIC + json.dumps(entries, ensure_ascii=False).encode("utf-8")
