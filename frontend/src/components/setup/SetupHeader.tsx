@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import type { PrepareJob } from '../../types'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
+import { formatStarted } from '../logs/format'
 
 export interface SetupHeaderProps {
   job: PrepareJob | null
@@ -11,6 +12,30 @@ export interface SetupHeaderProps {
   onStop: () => void
   onAcceptAll: () => void
   onRejectRemaining: () => void
+}
+
+function progressText(job: PrepareJob): string {
+  return job.chunks_total === 0 ? 'Starting' : `Batch ${job.chunks_done} of ${job.chunks_total}`
+}
+
+function lastRunText(job: PrepareJob): string | null {
+  const { proposed, declined, asked, candidates } = job.summary
+  const counts = [
+    proposed !== undefined ? `${proposed} proposed` : null,
+    declined !== undefined ? `${declined} declined` : null,
+    asked !== undefined && candidates !== undefined ? `${asked} of ${candidates} terms checked` : null,
+  ].filter((part): part is string => part !== null)
+  const at = job.finished_at ?? job.started_at
+  if (at === null && counts.length === 0) return null
+  const label = at === null ? 'Last run' : `Last run ${formatStarted(at)}`
+  return counts.length === 0 ? label : `${label}: ${counts.join(', ')}`
+}
+
+function errorText(job: PrepareJob | null): string | null {
+  if (!job?.error) return null
+  if (job.status === 'failed' || job.status === 'cancelled') return `The last run stopped: ${job.error}`
+  if (job.status === 'done_with_errors') return `Some batches failed: ${job.error}`
+  return null
 }
 
 export function SetupHeader({
@@ -25,15 +50,8 @@ export function SetupHeader({
 }: SetupHeaderProps): JSX.Element {
   const isRunning = job?.status === 'queued' || job?.status === 'running'
 
-  let summaryText: string | null = null
-  if (isRunning) {
-    summaryText = `Batch ${job.chunks_done} of ${job.chunks_total}`
-  } else if (
-    job?.summary?.asked !== undefined &&
-    job?.summary?.candidates !== undefined
-  ) {
-    summaryText = `${job.summary.asked} of ${job.summary.candidates} terms checked`
-  }
+  const summaryText = job ? (isRunning ? progressText(job) : lastRunText(job)) : null
+  const errorLine = errorText(job)
 
   return (
     <header className="flex flex-col gap-1 border-b border-rule pb-4">
@@ -82,9 +100,9 @@ export function SetupHeader({
           </button>
         </div>
       </div>
-      {job?.error && (
+      {errorLine && (
         <p role="alert" className="mt-1 text-meta text-crimson">
-          The last run stopped: {job.error}
+          {errorLine}
         </p>
       )}
     </header>

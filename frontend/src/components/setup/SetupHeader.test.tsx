@@ -2,7 +2,24 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { prepareJob } from '../../test/factories'
+import type { PrepareJob } from '../../types'
+import { formatStarted } from '../logs/format'
 import { SetupHeader } from './SetupHeader'
+
+function renderHeader(job: PrepareJob | null) {
+  return render(
+    <SetupHeader
+      job={job}
+      pendingCount={5}
+      hasProposals={true}
+      busy={false}
+      onRun={vi.fn()}
+      onStop={vi.fn()}
+      onAcceptAll={vi.fn()}
+      onRejectRemaining={vi.fn()}
+    />,
+  )
+}
 
 describe('SetupHeader', () => {
   it('SetupHeader shows Run prepare when empty, the counts line, and Accept all N', async () => {
@@ -35,7 +52,7 @@ describe('SetupHeader', () => {
     expect(runBtn).toBeInTheDocument()
 
     // Counts line
-    expect(screen.getByText('200 of 640 terms checked')).toBeInTheDocument()
+    expect(screen.getByText(/: 200 of 640 terms checked$/)).toBeInTheDocument()
 
     // Accept all 5 button
     const acceptAllBtn = screen.getByRole('button', { name: 'Accept all 5' })
@@ -71,7 +88,7 @@ describe('SetupHeader', () => {
     expect(screen.queryByRole('button', { name: 'Run prepare' })).toBeNull()
   })
 
-  it('SetupHeader shows progress and Stop while the job runs, and the failure text', async () => {
+  it('SetupHeader shows progress and Stop while the job runs, and no failure text', async () => {
     const onStop = vi.fn()
     const job = prepareJob({
       status: 'running',
@@ -100,8 +117,10 @@ describe('SetupHeader', () => {
     const stopBtn = screen.getByRole('button', { name: 'Stop' })
     expect(stopBtn).toBeInTheDocument()
 
-    // Failure text
-    expect(screen.getByText('The last run stopped: Network timeout')).toBeInTheDocument()
+    // A running job shows no error line, even with a stale error set
+    expect(screen.queryByText(/stopped/)).toBeNull()
+    expect(screen.queryByText(/Network timeout/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
 
     // The other action buttons are disabled
     expect(screen.getByRole('button', { name: 'Reject remaining' })).toBeDisabled()
@@ -109,5 +128,86 @@ describe('SetupHeader', () => {
 
     await userEvent.click(stopBtn)
     expect(onStop).toHaveBeenCalled()
+  })
+
+  it('SetupHeader shows the stopped text for a failed or cancelled job', () => {
+    const { unmount } = renderHeader(prepareJob({ status: 'failed', error: 'Network timeout' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('The last run stopped: Network timeout')
+    unmount()
+
+    renderHeader(prepareJob({ status: 'cancelled', error: 'Stopped by the owner' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('The last run stopped: Stopped by the owner')
+  })
+
+  it('SetupHeader says some batches failed for a done_with_errors job', () => {
+    renderHeader(prepareJob({ status: 'done_with_errors', error: '2 batches failed' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Some batches failed: 2 batches failed')
+    expect(screen.queryByText(/stopped/)).toBeNull()
+  })
+
+  it('SetupHeader shows no error line for a queued job or a job without an error', () => {
+    const { unmount } = renderHeader(prepareJob({ status: 'queued', error: 'old' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    unmount()
+
+    renderHeader(prepareJob({ status: 'done', error: null }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('SetupHeader shows when the last run finished with its proposed, declined and checked counts', () => {
+    const finished = '2026-10-26T14:02:00Z'
+    renderHeader(
+      prepareJob({
+        status: 'done',
+        started_at: '2026-10-20T08:00:00Z',
+        finished_at: finished,
+        summary: { proposed: 22, declined: 158, asked: 200, candidates: 266 },
+      }),
+    )
+    expect(
+      screen.getByText(
+        `Last run ${formatStarted(finished)}: 22 proposed, 158 declined, 200 of 266 terms checked`,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('SetupHeader falls back to the start time when the last run has no finish time', () => {
+    const started = '2026-10-20T08:00:00Z'
+    renderHeader(
+      prepareJob({
+        status: 'failed',
+        started_at: started,
+        finished_at: null,
+        summary: { proposed: 3 },
+      }),
+    )
+    expect(screen.getByText(`Last run ${formatStarted(started)}: 3 proposed`)).toBeInTheDocument()
+  })
+
+  it('SetupHeader leaves out any count that is missing and keeps a zero', () => {
+    const finished = '2026-10-26T14:02:00Z'
+    renderHeader(
+      prepareJob({
+        status: 'done',
+        finished_at: finished,
+        summary: { proposed: 0, asked: 200 },
+      }),
+    )
+    // declined is missing, and "terms checked" needs both asked and candidates
+    expect(screen.getByText(`Last run ${formatStarted(finished)}: 0 proposed`)).toBeInTheDocument()
+    expect(screen.queryByText(/declined/)).toBeNull()
+    expect(screen.queryByText(/terms checked/)).toBeNull()
+  })
+
+  it('SetupHeader shows Starting instead of Batch 0 of 0 while the job has no batches yet', () => {
+    const { unmount } = renderHeader(
+      prepareJob({ status: 'queued', chunks_done: 0, chunks_total: 0 }),
+    )
+    expect(screen.getByText('Starting')).toBeInTheDocument()
+    expect(screen.queryByText(/Batch/)).toBeNull()
+    unmount()
+
+    renderHeader(prepareJob({ status: 'running', chunks_done: 0, chunks_total: 0 }))
+    expect(screen.getByText('Starting')).toBeInTheDocument()
   })
 })
