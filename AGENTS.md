@@ -4,7 +4,7 @@ Read this first when you resume work. It is the hand-off: what the project is, w
 
 ## What this is
 
-Tsumugi (named 2026-10-26; the repo, folder and config dir are still `game-translator` and `GameTranslator`, the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri engine) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
+Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local folders are still `game-translator`, the config dir is still `GameTranslator` and the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri engine) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
 
 - Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (Xp3Pack, KirikiriDescrambler, `version.dll`, VNTextPatch).
 - Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`.
@@ -61,7 +61,7 @@ The owner starts the real server on Windows with `start.bat` from the desktop se
 - **Own `.ks` parser in Python.** VNTextPatch handles `.scn` only.
 - **Ask before pushing.** Merges to `main` have been local; the owner has pushed themselves.
 - **Never store the access token or API keys** (not in memory, files, logs or commits). Ask for the token again each session.
-- Repo is private on GitHub (`reAlpha39/game-translator`). Branch `main`; the stale `design/game-translator` branch is fully merged and safe to delete.
+- Repo is private on GitHub (`reAlpha39/tsumugi`, renamed from `game-translator`). Branch `main`; the stale `design/game-translator` branch is fully merged and safe to delete.
 
 ## Code conventions that matter here
 
