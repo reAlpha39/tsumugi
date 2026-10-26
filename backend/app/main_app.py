@@ -13,6 +13,7 @@ from app.api import (
     lines,
     patch,
     projects,
+    qc as qc_api,
     session,
     settings as settings_api,
     setup,
@@ -34,6 +35,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(session.router)
     app.include_router(projects.router, dependencies=[Depends(require_session)])
     app.include_router(lines.router, dependencies=[Depends(require_session)])
+    app.include_router(qc_api.router, dependencies=[Depends(require_session)])
     app.include_router(spot_check.router, dependencies=[Depends(require_session)])
     app.include_router(setup.router, dependencies=[Depends(require_session)])
     app.include_router(characters.router, dependencies=[Depends(require_session)])

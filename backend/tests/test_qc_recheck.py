@@ -1,0 +1,342 @@
+from datetime import UTC, datetime
+
+from app.db.models import GlossaryEntry, Line, Project, ScriptFile
+from app.qc.recheck import (
+    SAMPLE_COUNT,
+    RecheckReport,
+    preview,
+    recheck_lines,
+    recheck_terms,
+    translated_lines,
+)
+
+
+def _make_line(
+    db,
+    file_id: int,
+    ordinal: int,
+    source_raw: str,
+    translation: str | None,
+    status: str = "accepted",
+) -> Line:
+    line = Line(
+        file_id=file_id,
+        ordinal=ordinal,
+        line_type="dialogue",
+        source_raw=source_raw,
+        source_hash="dummy",
+        translation=translation,
+        status=status,
+    )
+    db.add(line)
+    db.flush()
+    return line
+
+
+def test_preview_writes_nothing(db):
+    project = db.query(Project).one()
+    project.chars_per_line = 10
+    project.lines_per_box = 1
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    line = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw="あ",
+        translation="This is a very long line that clearly overflows",
+        status="accepted",
+    )
+
+    report = preview(db)
+    assert isinstance(report, RecheckReport)
+    assert report.checked == 1
+    assert report.sent_back == 1
+    assert report.by_reason == {"Too long for box": 1}
+    assert len(report.samples) == 1
+    sample = report.samples[0]
+    assert sample["line_id"] == line.id
+    assert sample["label"] == "Too long for box"
+    assert "Wraps to" in sample["message"]
+    assert sample["translation"] == line.translation[:80]
+
+    # Database objects must be completely untouched
+    db.refresh(line)
+    assert line.status == "accepted"
+    assert line.qc_status == "clean"
+    assert line.qc_issues == []
+    db.refresh(project)
+    assert project.last_qc_recheck is None
+
+
+def test_recheck_sends_back_and_records(db):
+    project = db.query(Project).one()
+    project.chars_per_line = 10
+    project.lines_per_box = 1
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    line1 = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw="あ",
+        translation="Long sentence one that overflows",
+        status="accepted",
+    )
+    line2 = _make_line(
+        db,
+        sf.id,
+        2,
+        source_raw="い",
+        translation="Long sentence two that overflows",
+        status="accepted",
+    )
+
+    lines = translated_lines(db)
+    report = recheck_lines(db, lines, cause="box settings")
+    assert report.checked == 2
+    assert report.sent_back == 2
+    assert report.by_reason == {"Too long for box": 2}
+    assert report.samples == []
+
+    assert line1.status == "drafted"
+    assert line1.qc_status == "warning"
+    assert line2.status == "drafted"
+    assert line2.qc_status == "warning"
+
+    record = project.last_qc_recheck
+    assert record is not None
+    assert record["cause"] == "box settings"
+    assert record["checked"] == 2
+    assert record["sent_back"] == 2
+    assert record["by_reason"] == {"Too long for box": 2}
+    assert "at" in record
+
+
+def test_no_record_when_nothing_moves(db):
+    project = db.query(Project).one()
+    old_record = {
+        "at": "2026-10-26T00:00:00+00:00",
+        "cause": "initial",
+        "checked": 1,
+        "sent_back": 1,
+        "by_reason": {"Too long for box": 1},
+    }
+    project.last_qc_recheck = old_record
+    project.chars_per_line = 60
+    project.lines_per_box = 3
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    _make_line(db, sf.id, 1, source_raw="あ", translation="Short clean text", status="accepted")
+
+    report = recheck_lines(db, translated_lines(db), cause="Re-check QC")
+    assert report.checked == 1
+    assert report.sent_back == 0
+    assert report.by_reason == {}
+
+    db.refresh(project)
+    assert project.last_qc_recheck == old_record
+
+
+def test_reviewed_line_gets_the_warning_but_keeps_its_status(db):
+    project = db.query(Project).one()
+    project.chars_per_line = 10
+    project.lines_per_box = 1
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    line = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw="あ",
+        translation="Long sentence that overflows",
+        status="reviewed",
+    )
+
+    report = recheck_lines(db, [line], cause="Re-check QC")
+    assert report.checked == 1
+    assert report.sent_back == 0
+    assert report.by_reason == {}
+
+    assert line.status == "reviewed"
+    assert line.qc_status == "warning"
+    assert len(line.qc_issues) == 1
+    assert project.last_qc_recheck is None
+
+
+def test_line_with_two_issues_counts_under_both_reasons(db):
+    project = db.query(Project).one()
+    project.chars_per_line = 10
+    project.lines_per_box = 1
+    db.flush()
+
+    db.add(GlossaryEntry(source_term="秤事", target_term="Hakarigoto"))
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    line = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw="「秤事だ」",
+        translation="A very long sentence that wraps and lacks term",
+        status="accepted",
+    )
+
+    report = recheck_lines(db, [line], cause="Re-check QC")
+    assert report.checked == 1
+    assert report.sent_back == 1
+    assert report.by_reason == {"Too long for box": 1, "Glossary": 1}
+
+
+def test_samples_are_spread_and_capped(db):
+    assert SAMPLE_COUNT == 10
+    project = db.query(Project).one()
+    project.chars_per_line = 10
+    project.lines_per_box = 1
+    db.flush()
+
+    db.add(GlossaryEntry(source_term="秤事", target_term="Hakarigoto"))
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    # Create 12 accepted lines: 6 box overflow, 6 glossary
+    for i in range(1, 7):
+        _make_line(
+            db,
+            sf.id,
+            i,
+            source_raw=f"Plain source {i}",
+            translation="This is an overflowing line for box testing",
+            status="accepted",
+        )
+    for i in range(7, 13):
+        _make_line(
+            db,
+            sf.id,
+            i,
+            source_raw="「秤事だ」",
+            translation="Short",
+            status="accepted",
+        )
+
+    report = preview(db)
+    assert report.checked == 12
+    assert report.sent_back == 12
+    assert len(report.samples) == 10
+    labels = {s["label"] for s in report.samples}
+    assert "Too long for box" in labels
+    assert "Glossary" in labels
+    unique_ids = {s["line_id"] for s in report.samples}
+    assert len(unique_ids) == 10
+
+    # Test with 3 lines
+    lines = db.query(Line).all()
+    for l in lines[3:]:
+        db.delete(l)
+    db.flush()
+
+    report_3 = preview(db)
+    assert report_3.checked == 3
+    assert report_3.sent_back == 3
+    assert len(report_3.samples) == 3
+
+
+def test_empty_project(db):
+    report = preview(db)
+    assert report.checked == 0
+    assert report.sent_back == 0
+    assert report.by_reason == {}
+    assert report.samples == []
+
+    report_recheck = recheck_lines(db, [], cause="Re-check QC")
+    assert report_recheck.checked == 0
+    assert report_recheck.sent_back == 0
+    assert report_recheck.by_reason == {}
+    assert report_recheck.samples == []
+
+
+def test_unparseable_source_does_not_crash(db):
+    project = db.query(Project).one()
+    project.parser_config = {"skip_blocks": [["voice", "endvoice"]]}
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    line = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw='@voice storage="s01"\r\n「シロウ」',
+        translation="Hello world",
+        status="accepted",
+    )
+
+    report_prev = preview(db)
+    assert report_prev.checked == 1
+    assert report_prev.sent_back == 1
+
+    report = recheck_lines(db, [line], cause="parser settings")
+    assert report.checked == 1
+    assert report.sent_back == 1
+    assert line.status == "drafted"
+    assert line.qc_status == "error"
+    assert any("Re-import needed" in iss["message"] for iss in line.qc_issues)
+
+
+def test_recheck_terms_only_touches_lines_containing_a_term(db):
+    db.add(GlossaryEntry(source_term="秤事", target_term="Hakarigoto"))
+    db.flush()
+
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+
+    line1 = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw="「秤事だ」",
+        translation="Hello",
+        status="accepted",
+    )
+    line2 = _make_line(
+        db,
+        sf.id,
+        2,
+        source_raw="「こんにちは」",
+        translation="Hello",
+        status="accepted",
+    )
+
+    report = recheck_terms(db, ["秤事", ""], cause="glossary entry")
+    assert report.checked == 1
+    assert report.sent_back == 1
+    assert report.by_reason == {"Glossary": 1}
+
+    assert line1.status == "drafted"
+    assert line2.status == "accepted"
