@@ -8,10 +8,21 @@ export interface QcIssueActionsProps {
   lineId: number
   rule: string
   issueKey?: string
+  /** The issue's own text; it names the Dismiss button, since a line can show several. */
+  message: string
   severity: 'error' | 'warning'
+  /** Disables both buttons. */
   disabled?: boolean
+  fixDisabled?: boolean
+  /** Why Fix is disabled, shown as its tooltip. */
+  fixTitle?: string
+  dismissDisabled?: boolean
+  /** True when a call starts and false when it settles, so a parent can hold its own actions meanwhile. */
+  onBusy?: (busy: boolean) => void
   onChanged: (line: LineOut, action?: 'fix' | 'dismiss') => void
 }
+
+const buttonStyle = `${secondaryButton} text-meta`
 
 /** Action buttons for QC warnings: Fix punctuation (for JP_PUNCTUATION) and Dismiss. */
 export function QcIssueActions({
@@ -19,8 +30,13 @@ export function QcIssueActions({
   lineId,
   rule,
   issueKey,
+  message,
   severity,
   disabled = false,
+  fixDisabled = false,
+  fixTitle,
+  dismissDisabled = false,
+  onBusy,
   onChanged,
 }: QcIssueActionsProps) {
   const [inFlight, setInFlight] = useState(false)
@@ -30,39 +46,24 @@ export function QcIssueActions({
   if (severity === 'error') return null
 
   const isPunctuation = rule === 'JP_PUNCTUATION'
-  const buttonStyle = `${secondaryButton} h-6 px-2 text-meta`
+  const fixBlocked = disabled || fixDisabled
+  const dismissBlocked = disabled || dismissDisabled
 
-  async function handleFix() {
-    if (inFlightRef.current || disabled) return
+  async function run(action: 'fix' | 'dismiss', blocked: boolean, call: () => Promise<LineOut>, failure: string) {
+    if (inFlightRef.current || blocked) return
     inFlightRef.current = true
     setInFlight(true)
+    onBusy?.(true)
     setError(null)
     try {
-      const updated = await fixPunctuation(slug, lineId)
-      onChanged(updated, 'fix')
+      onChanged(await call(), action)
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      setError(detail || 'Could not fix punctuation.')
+      setError(detail || failure)
     } finally {
       inFlightRef.current = false
       setInFlight(false)
-    }
-  }
-
-  async function handleDismiss() {
-    if (inFlightRef.current || disabled) return
-    inFlightRef.current = true
-    setInFlight(true)
-    setError(null)
-    try {
-      const updated = await dismissQcIssue(slug, lineId, rule, issueKey)
-      onChanged(updated, 'dismiss')
-    } catch (err) {
-      const detail = err instanceof ApiError ? err.detail : undefined
-      setError(detail || 'Could not dismiss issue.')
-    } finally {
-      inFlightRef.current = false
-      setInFlight(false)
+      onBusy?.(false)
     }
   }
 
@@ -73,8 +74,11 @@ export function QcIssueActions({
           <button
             type="button"
             className={buttonStyle}
-            disabled={disabled || inFlight}
-            onClick={handleFix}
+            disabled={fixBlocked || inFlight}
+            title={fixDisabled ? fixTitle : undefined}
+            onClick={() =>
+              void run('fix', fixBlocked, () => fixPunctuation(slug, lineId), 'Could not fix punctuation.')
+            }
           >
             Fix punctuation
           </button>
@@ -82,8 +86,16 @@ export function QcIssueActions({
         <button
           type="button"
           className={buttonStyle}
-          disabled={disabled || inFlight}
-          onClick={handleDismiss}
+          aria-label={`Dismiss: ${message}`}
+          disabled={dismissBlocked || inFlight}
+          onClick={() =>
+            void run(
+              'dismiss',
+              dismissBlocked,
+              () => dismissQcIssue(slug, lineId, rule, issueKey),
+              'Could not dismiss issue.',
+            )
+          }
         >
           Dismiss
         </button>

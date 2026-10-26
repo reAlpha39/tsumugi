@@ -38,6 +38,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const [loadFailed, setLoadFailed] = useState(false)
   const [reads, setReads] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
+  const [qcCalls, setQcCalls] = useState(0) // Fix and Dismiss calls in flight, which hold Approve and Re-translate too
   const [error, setError] = useState<string | null>(null)
   const busyRef = useRef<string | null>(null)
   const textareaId = useId()
@@ -76,13 +77,14 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const shownText = draft ?? data?.line.translation ?? ''
   const edited = draft !== null && draft !== (data?.line.translation ?? '')
   const orphaned = data?.line.status === 'orphaned'
+  const working = busy !== null || qcCalls > 0
   const canApprove =
     data !== null &&
     !orphaned &&
-    busy === null &&
+    !working &&
     shownText.trim().length > 0 &&
     !(data.line.qc_status === 'error' && !edited)
-  const canRetranslate = data !== null && !orphaned && busy === null
+  const canRetranslate = data !== null && !orphaned && !working
 
   const approveAndNext = () =>
     act('approve', 'Could not approve the line.', async () => {
@@ -182,14 +184,18 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                 <div>
                   {reason.label}: <MaskedText text={reason.message} />
                 </div>
-                {reason.kind === 'qc' && reason.rule && (
+                {reason.kind === 'qc' && reason.rule && !orphaned && (
                   <QcIssueActions
                     slug={slug}
                     lineId={lineId}
                     rule={reason.rule}
                     issueKey={reason.key}
+                    message={reason.message}
                     severity={reason.severity ?? 'warning'}
-                    disabled={edited || busy !== null}
+                    fixDisabled={edited || working}
+                    fixTitle={edited ? 'Save or discard your edit first' : undefined}
+                    dismissDisabled={working}
+                    onBusy={(isBusy) => setQcCalls((n) => n + (isBusy ? 1 : -1))}
                     onChanged={(_updated, action) => {
                       setReads((n) => n + 1)
                       onRetranslated?.()

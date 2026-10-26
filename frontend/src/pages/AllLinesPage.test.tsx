@@ -410,7 +410,7 @@ test('the inspector shows a QC section with messages and actions for a line with
   expect(await within(inspector).findByRole('heading', { name: 'QC' })).toBeInTheDocument()
   expect(within(inspector).getByText('Non-ASCII punctuation: 。')).toBeInTheDocument()
   expect(within(inspector).getByRole('button', { name: 'Fix punctuation' })).toBeInTheDocument()
-  expect(within(inspector).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
+  expect(within(inspector).getByRole('button', { name: 'Dismiss: Non-ASCII punctuation: 。' })).toBeInTheDocument()
 })
 
 test('after an action the grid row and the inspector show the returned line', async () => {

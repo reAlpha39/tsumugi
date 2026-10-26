@@ -944,7 +944,7 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
 
     page()
     const pane = await screen.findByRole('region', { name: 'Line detail' })
-    const dismissBtn = await within(pane).findByRole('button', { name: 'Dismiss' })
+    const dismissBtn = await within(pane).findByRole('button', { name: 'Dismiss: Wraps to 4 lines, the box holds 3' })
     expect(dismissBtn).toBeInTheDocument()
 
     const initialLinesCalls = vi.mocked(api.getLines).mock.calls.length
@@ -1161,5 +1161,131 @@ describe('the Re-check QC panel on the page', () => {
     await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('t'))
     expect(screen.queryByRole('button', { name: /Send back/ })).not.toBeInTheDocument()
     expect(applySpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('QC actions in the detail', () => {
+  const boxReason = {
+    kind: 'qc' as const,
+    label: 'Too long for box',
+    message: 'Wraps to 4 lines, the box holds 3',
+    rule: 'BOX_OVERFLOW',
+    key: '',
+    severity: 'warning' as const,
+  }
+  const punctuationReason = {
+    kind: 'qc' as const,
+    label: 'Punctuation',
+    message: 'Non-ASCII punctuation: 。',
+    rule: 'JP_PUNCTUATION',
+    key: '',
+    severity: 'warning' as const,
+  }
+  const glossaryReason = {
+    kind: 'qc' as const,
+    label: 'Glossary',
+    message: 'Uses "brother" for 兄さん',
+    rule: 'GLOSSARY_CONSISTENCY',
+    key: '兄さん',
+    severity: 'warning' as const,
+  }
+  const warnedLine = (id: number) => line(id, { status: 'drafted', translation: 'Hi', qc_status: 'warning' })
+  const showLines = (reasons: (typeof boxReason)[], overrides: Partial<ReturnType<typeof line>> = {}) => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) =>
+      detail(id, { line: { ...warnedLine(id), ...overrides }, reasons }),
+    )
+  }
+
+  test('while Dismiss is in flight Approve and Re-translate and both shortcuts do nothing', async () => {
+    showLines([boxReason])
+    let resolveDismiss!: (value: ReturnType<typeof line>) => void
+    vi.spyOn(api, 'dismissQcIssue').mockReturnValue(
+      new Promise((resolve) => {
+        resolveDismiss = resolve
+      }),
+    )
+    const approve = vi.spyOn(api, 'approveLine')
+    const retranslate = vi.spyOn(api, 'retranslateLine')
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+
+    await userEvent.click(await within(pane).findByRole('button', { name: /^Dismiss/ }))
+
+    expect(within(pane).getByRole('button', { name: 'Approve and next' })).toBeDisabled()
+    expect(within(pane).getByRole('button', { name: 'Re-translate' })).toBeDisabled()
+    await userEvent.keyboard('{Alt>}r{/Alt}')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(retranslate).not.toHaveBeenCalled()
+    expect(approve).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveDismiss(warnedLine(1))
+    })
+    await waitFor(() => expect(within(pane).getByRole('button', { name: 'Re-translate' })).toBeEnabled())
+  })
+
+  test('while Fix is in flight the other issue cannot be dismissed', async () => {
+    showLines([punctuationReason, boxReason])
+    vi.spyOn(api, 'fixPunctuation').mockReturnValue(new Promise(() => {}))
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+
+    await userEvent.click(await within(pane).findByRole('button', { name: 'Fix punctuation' }))
+
+    expect(within(pane).getByRole('button', { name: `Dismiss: ${boxReason.message}` })).toBeDisabled()
+    expect(within(pane).getByRole('button', { name: `Dismiss: ${punctuationReason.message}` })).toBeDisabled()
+  })
+
+  test('an unsaved edit disables Fix with a reason but leaves Dismiss working', async () => {
+    showLines([punctuationReason])
+    const dismiss = vi.spyOn(api, 'dismissQcIssue').mockResolvedValue(warnedLine(1))
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    await userEvent.type(await within(pane).findByRole('textbox', { name: 'Translation' }), ' more')
+
+    const fix = within(pane).getByRole('button', { name: 'Fix punctuation' })
+    expect(fix).toBeDisabled()
+    expect(fix).toHaveAttribute('title', 'Save or discard your edit first')
+    const dismissButton = within(pane).getByRole('button', { name: `Dismiss: ${punctuationReason.message}` })
+    expect(dismissButton).toBeEnabled()
+
+    await userEvent.click(dismissButton)
+    expect(dismiss).toHaveBeenCalledWith('s', 1, 'JP_PUNCTUATION', '')
+  })
+
+  test('Fix has no tooltip while it is enabled', async () => {
+    showLines([punctuationReason])
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    expect(await within(pane).findByRole('button', { name: 'Fix punctuation' })).not.toHaveAttribute('title')
+  })
+
+  test('each Dismiss is named after its issue and a glossary issue sends its key', async () => {
+    showLines([boxReason, glossaryReason])
+    const dismiss = vi.spyOn(api, 'dismissQcIssue').mockResolvedValue(warnedLine(1))
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+
+    expect(await within(pane).findAllByRole('button', { name: /^Dismiss/ })).toHaveLength(2)
+    await userEvent.click(within(pane).getByRole('button', { name: `Dismiss: ${glossaryReason.message}` }))
+
+    expect(dismiss).toHaveBeenCalledWith('s', 1, 'GLOSSARY_CONSISTENCY', '兄さん')
+  })
+
+  test('an orphaned line that kept QC issues shows no actions', async () => {
+    const orphan = line(3, { status: 'orphaned', ordinal: -1, translation: 'Hi', qc_status: 'warning' })
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [orphan] })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(3, {
+        line: orphan,
+        reasons: [{ kind: 'orphaned', label: 'Orphaned', message: 'Disappeared' }, punctuationReason, boxReason],
+      }),
+    )
+    page()
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    expect(await within(pane).findByText(/Wraps to 4 lines/)).toBeInTheDocument()
+    expect(within(pane).queryByRole('button', { name: /^Dismiss/ })).not.toBeInTheDocument()
+    expect(within(pane).queryByRole('button', { name: 'Fix punctuation' })).not.toBeInTheDocument()
   })
 })

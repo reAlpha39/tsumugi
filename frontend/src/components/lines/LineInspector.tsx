@@ -44,18 +44,21 @@ export function LineInspector({ slug, line, character, onClose, onLineChange }: 
           <ul className="flex flex-col gap-2">
             {line.qc_issues.map((issue, idx) => (
               <li
-                key={issue.key ? `${issue.rule}:${issue.key}` : `${issue.rule}:${idx}`}
+                key={`${line.id}:${issue.rule}:${issue.key || idx}`}
                 className="flex flex-col gap-1.5 rounded-control border border-rule bg-surface p-2 text-body"
               >
                 <span className="text-meta">{issue.message}</span>
-                <QcIssueActions
-                  slug={slug}
-                  lineId={line.id}
-                  rule={issue.rule}
-                  issueKey={issue.key}
-                  severity={issue.severity}
-                  onChanged={(updated) => onLineChange?.(updated)}
-                />
+                {!orphaned && (
+                  <QcIssueActions
+                    slug={slug}
+                    lineId={line.id}
+                    rule={issue.rule}
+                    issueKey={issue.key}
+                    message={issue.message}
+                    severity={issue.severity}
+                    onChanged={(updated) => onLineChange?.(updated)}
+                  />
+                )}
               </li>
             ))}
           </ul>
