@@ -4,7 +4,9 @@ from dataclasses import asdict, dataclass
 import re
 from typing import Literal
 
-from app.db.models import Line
+from sqlalchemy.orm import Session, object_session
+
+from app.db.models import GlossaryEntry, Line, Project
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import keep_tags, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
@@ -158,7 +160,47 @@ def qc_status(issues: list[Issue]) -> Literal["clean", "warning", "error"]:
     return "warning" if issues else "clean"
 
 
-def apply_qc(line: Line, config: ParserConfig) -> None:
-    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored)
+_TAG_ISSUE = re.compile(r"(Missing|Extra) tag \[([^\s\]]+)")
+_PREFIX_LABELS = ("Unknown placeholder", "Malformed tag", REIMPORT_NEEDED)
+
+
+def qc_label(issue: dict) -> str:
+    rule = issue.get("rule")
+    if rule == RESIDUAL_JAPANESE:
+        return "Japanese left"
+    if rule == JP_PUNCTUATION:
+        return "Punctuation"
+    if rule == BOX_OVERFLOW:
+        return "Too long for box"
+    if rule == GLOSSARY_CONSISTENCY:
+        return "Glossary"
+    if rule == EMPTY_TRANSLATION:
+        return "Empty translation"
+    if m := _TAG_ISSUE.match(issue.get("message", "")):
+        return f"{m[1]} {m[2]} tag"
+    msg = issue.get("message", "")
+    return next((p for p in _PREFIX_LABELS if msg.startswith(p)), msg)
+
+
+def qc_env(db: Session) -> QcEnv:
+    project = db.query(Project).one_or_none()
+    cpl = project.chars_per_line if project is not None else 60
+    lpb = project.lines_per_box if project is not None else 3
+    terms = tuple(
+        GlossaryTerm(e.source_term, e.target_term)
+        for e in db.query(GlossaryEntry).all()
+        if e.source_term and e.target_term
+    )
+    return QcEnv(chars_per_line=cpl, lines_per_box=lpb, glossary=terms)
+
+
+def apply_qc(line: Line, config: ParserConfig, env: QcEnv | None = None) -> None:
+    if env is None:
+        session = object_session(line)
+        env = qc_env(session) if session is not None else QcEnv()
+    issues = run_qc(line.source_raw, line.translation, config, line.qc_ignored, env=env)
     line.qc_status = qc_status(issues)
     line.qc_issues = [asdict(i) for i in issues]  # reassigned, so MutableList tracks it
+    if line.status == "accepted" and line.qc_issues:
+        line.status = "drafted"
+

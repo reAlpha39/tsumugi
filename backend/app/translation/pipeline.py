@@ -104,6 +104,7 @@ def save_translation(
     db.flush()  # for revision.id
     line.translation = text
     line.status = "drafted"
+    line.qc_ignored = []
     apply_qc(line, config)
     db.add(
         AiResponse(

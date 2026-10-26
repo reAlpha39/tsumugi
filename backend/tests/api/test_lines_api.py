@@ -65,7 +65,7 @@ def test_detail_has_context_and_reasons(client, project_slug, db_for):
     d = client.get(f"/api/projects/{project_slug}/lines/{target['id']}/detail").json()
     assert [b["id"] for b in d["before"]] == [items[0]["id"], items[1]["id"]] and [a["id"] for a in d["after"]] == [items[3]["id"]]
     assert "responses" not in d
-    assert d["reasons"] == [{"kind": "qc", "label": "Missing voice tag", "message": 'Missing tag [voice storage="s01"]'},
+    assert d["reasons"] == [{"kind": "qc", "label": "Missing voice tag", "message": 'Missing tag [voice storage="s01"]', "rule": "TAG_PRESERVATION", "key": "", "severity": "error"},
                             {"kind": "failed", "label": "Runner error", "message": "Runner error: HTTP 401: bad key"}]
 
 def test_needs_you_filter(client, project_slug, db_for):
@@ -558,3 +558,62 @@ def test_sent_back_flag_is_its_own_reason(client, project_slug, db_for):
 def test_line_id_in_survives_more_ids_than_sqlite_binds(db):
     assert db.query(Line.id).filter(line_id_in(range(300_000), "ids")).all() == []
     assert db.query(Line.id).filter(line_id_in([], "ids")).all() == []
+
+
+def test_qc_warnings_have_labels_and_groups(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    with db_for(project_slug) as db:
+        l1, l2, l3, l4 = (db.get(Line, items[i]["id"]) for i in range(4))
+        l1.status, l1.translation, l1.qc_status = "drafted", "あ", "warning"
+        l1.qc_issues = [{"rule": "RESIDUAL_JAPANESE", "message": "Japanese text left: あ", "severity": "warning", "key": ""}]
+        l2.status, l2.translation, l2.qc_status = "drafted", "。", "warning"
+        l2.qc_issues = [{"rule": "JP_PUNCTUATION", "message": "Non-ASCII punctuation: 。", "severity": "warning", "key": ""}]
+        l3.status, l3.translation, l3.qc_status = "drafted", "long text", "warning"
+        l3.qc_issues = [{"rule": "BOX_OVERFLOW", "message": "Wraps to 4 lines, the box holds 3", "severity": "warning", "key": ""}]
+        l4.status, l4.translation, l4.qc_status = "drafted", "text", "warning"
+        l4.qc_issues = [{"rule": "GLOSSARY_CONSISTENCY", "message": "Glossary: X should be Y", "severity": "warning", "key": "X"}]
+        db.commit()
+
+    got = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()
+    labels = {i["id"]: i["reasons"] for i in got["items"]}
+    assert labels[items[0]["id"]] == ["Japanese left"]
+    assert labels[items[1]["id"]] == ["Punctuation"]
+    assert labels[items[2]["id"]] == ["Too long for box"]
+    assert labels[items[3]["id"]] == ["Glossary"]
+
+    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    group_keys = [g["key"] for g in counts["groups"]]
+    assert "japanese-left" in group_keys
+    assert "punctuation" in group_keys
+    assert "too-long" in group_keys
+    assert "glossary" in group_keys
+
+    too_long = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": "too-long"}).json()
+    assert [i["id"] for i in too_long["items"]] == [items[2]["id"]]
+
+
+def test_edit_clears_qc_ignored(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        line = db.get(Line, first["id"])
+        line.qc_ignored = ["BOX_OVERFLOW"]
+        db.commit()
+    res = client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "Hello."})
+    assert res.status_code == 200
+    with db_for(project_slug) as db:
+        line = db.get(Line, first["id"])
+        assert line.qc_ignored == []
+
+
+def test_reviewed_line_with_warning_not_in_needs_you(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        line = db.get(Line, first["id"])
+        line.status = "reviewed"
+        line.translation = "Hi。"
+        line.qc_status = "warning"
+        line.qc_issues = [{"rule": "JP_PUNCTUATION", "message": "Non-ASCII punctuation: 。", "severity": "warning", "key": ""}]
+        db.commit()
+    res = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()
+    assert first["id"] not in [i["id"] for i in res["items"]]
+

@@ -7,7 +7,7 @@ from app.core.config import RunnerConfig, Settings
 from app.characters import resolve_speakers
 from app.db.models import AiResponse, Character, GlossaryEntry, Job, JobEvent, Line, Project, Revision, ScriptFile
 from app.translation.agy_runner import AgyRunner
-from app.translation.pipeline import run_job, run_pipeline, runner_for
+from app.translation.pipeline import run_job, run_pipeline, runner_for, save_translation
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
 from tests.fakes import FakeRunner, FlakyRunner
@@ -1246,4 +1246,19 @@ def test_a_run_that_stops_early_saves_its_figures_too(ctx_with_lines, make_job_c
         assert job.status == "failed"
         assert set(job.summary["figures"]) == {"retries", "tokens_in", "tokens_out", "avg_latency_ms"}
         assert job.summary["figures"]["tokens_in"] is None
+
+
+def test_save_translation_clears_qc_ignored(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.qc_ignored = ["JP_PUNCTUATION"]
+        db.commit()
+        config = SAMPLE_CONFIG
+        save_translation(
+            db, line, Reply(text="Hello", note="note"), stage="draft", author="fake", job_id=None, config=config
+        )
+        db.commit()
+        assert line.qc_ignored == []
+
 

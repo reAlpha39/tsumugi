@@ -18,7 +18,7 @@ from app.importer import ORPHANED
 from app.line_history import build_history
 from app.needs_reasons import GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_groups
 from app.projects import ProjectContext, parser_config
-from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc
+from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc, qc_label
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
 from app.translation.pipeline import build_request, runner_for, save_translation
 from app.translation.runners import RunnerError
@@ -29,8 +29,6 @@ router = APIRouter(prefix="/api/projects/{slug}")
 MAX_LIMIT = 500
 ORPHANED_MESSAGE = "Its source line disappeared on re-import."
 REIMPORT_DETAIL = "re-import needed: the source no longer parses with the parser settings"
-_TAG_ISSUE = re.compile(r"(Missing|Extra) tag \[([^\s\]]+)")
-_PREFIX_LABELS = ("Unknown placeholder", "Malformed tag", REIMPORT_NEEDED)
 _FAILURE_LABELS = ("Runner error", REIMPORT_NEEDED)  # Job.log error prefixes; anything else is an invalid reply
 _TAG = re.compile(r"(\[\[)|\[[^\]\r\n]*\]")  # app.wrap's atoms; an escaped `[[` is kept
 
@@ -62,14 +60,6 @@ def _preview(translation: str | None, project: Project) -> dict:
     return {"lines": lines, "fits": len(lines) <= lpb, "chars_per_line": cpl, "lines_per_box": lpb}
 
 
-def _qc_label(issue: dict) -> str:
-    if issue["rule"] == EMPTY_TRANSLATION:
-        return "Empty translation"
-    if m := _TAG_ISSUE.match(issue["message"]):
-        return f"{m[1]} {m[2]} tag"
-    return next((p for p in _PREFIX_LABELS if issue["message"].startswith(p)), issue["message"])
-
-
 def _failures(db: Session) -> dict[int, list[str]]:
     """Errors of the latest pipeline run, per line id."""
     job = latest_pipeline_job(db)
@@ -81,7 +71,17 @@ def _failures(db: Session) -> dict[int, list[str]]:
 
 
 def _reasons(line: Line, failures: dict[int, list[str]]) -> list[dict]:
-    reasons = [{"kind": "qc", "label": _qc_label(i), "message": i["message"]} for i in line.qc_issues]
+    reasons = [
+        {
+            "kind": "qc",
+            "label": qc_label(i),
+            "message": i["message"],
+            "rule": i["rule"],
+            "key": i.get("key", ""),
+            "severity": i.get("severity", "error"),
+        }
+        for i in line.qc_issues
+    ]
     reasons += [
         {
             "kind": "flag",
@@ -266,6 +266,7 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
             line.status = "reviewed" if text else "untranslated"
         line.translation = text or None
         line.flags = []
+        line.qc_ignored = []
         db.add(Revision(line_id=line.id, stage="human", author="human", text=text))
         apply_qc(line, config)
         db.commit()

@@ -1,6 +1,17 @@
-from app.db.models import Line
+import pytest
+
+from app.db.models import GlossaryEntry, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.qc.rules import GlossaryTerm, Issue, QcEnv, apply_qc, qc_status, run_qc
+from app.qc.rules import (
+    GlossaryTerm,
+    Issue,
+    QcEnv,
+    apply_qc,
+    qc_env,
+    qc_label,
+    qc_status,
+    run_qc,
+)
 from app.wrap import map_visible
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -159,4 +170,59 @@ def test_unparseable_source_skips_the_glossary_rule():
     assert len(issues) == 1
     assert issues[0].rule == "TAG_PRESERVATION"
     assert "Re-import needed" in issues[0].message
+
+
+def test_apply_qc_sends_an_accepted_line_back(imported_lines, db):
+    line = imported_lines[1]
+    line.status = "accepted"
+    line.translation = "Hi。"
+    db.commit()
+    apply_qc(line, SAMPLE_CONFIG)
+    assert line.status == "drafted"
+    assert line.qc_status == "warning"
+
+
+@pytest.mark.parametrize("status", ["reviewed", "approved", "untranslated", "orphaned", "drafted"])
+def test_apply_qc_never_moves_other_statuses(imported_lines, db, status):
+    line = imported_lines[1]
+    line.status = status
+    line.translation = "Hi。"
+    db.commit()
+    apply_qc(line, SAMPLE_CONFIG)
+    assert line.status == status
+    assert line.qc_status == "warning"
+
+
+def test_clean_accepted_line_stays_accepted(imported_lines, db):
+    line = imported_lines[1]
+    line.status = "accepted"
+    line.translation = "Hi."
+    db.commit()
+    apply_qc(line, SAMPLE_CONFIG)
+    assert line.status == "accepted"
+    assert line.qc_status == "clean"
+
+
+def test_apply_qc_reads_box_and_glossary_from_the_project(imported_lines, db):
+    project = db.query(Project).one()
+    project.chars_per_line = 10
+    project.lines_per_box = 1
+    db.add(GlossaryEntry(source_term="シロウ", target_term="Shirou"))
+    db.commit()
+    line = imported_lines[1]
+    line.translation = "This is a sentence that will wrap to multiple lines."
+    apply_qc(line, SAMPLE_CONFIG)
+    assert any(i["rule"] == "BOX_OVERFLOW" for i in line.qc_issues)
+
+
+def test_qc_label_mapping():
+    assert qc_label({"rule": "RESIDUAL_JAPANESE", "message": "Japanese text left: あ"}) == "Japanese left"
+    assert qc_label({"rule": "JP_PUNCTUATION", "message": "Non-ASCII punctuation: 。"}) == "Punctuation"
+    assert qc_label({"rule": "BOX_OVERFLOW", "message": "Wraps to 4 lines, the box holds 3"}) == "Too long for box"
+    assert qc_label({"rule": "GLOSSARY_CONSISTENCY", "message": "Glossary: 秤事 should be Hakarigoto"}) == "Glossary"
+    assert qc_label({"rule": "EMPTY_TRANSLATION", "message": "Translation is empty"}) == "Empty translation"
+    assert qc_label({"rule": "TAG_PRESERVATION", "message": 'Missing tag [voice storage="s01"]'}) == "Missing voice tag"
+    assert qc_label({"rule": "TAG_PRESERVATION", "message": "Unknown placeholder [[T3]]"}) == "Unknown placeholder"
+    assert qc_label({"rule": "TAG_PRESERVATION", "message": "Malformed tag: unclosed tag"}) == "Malformed tag"
+
 
