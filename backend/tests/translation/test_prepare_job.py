@@ -1,3 +1,6 @@
+import threading
+import time
+
 import pytest
 from sqlalchemy import event, update
 
@@ -221,3 +224,84 @@ def test_latest_prepare_job(project_ctx):
         db.commit()
         latest = latest_prepare_job(db)
         assert latest is not None and latest.id == j2.id
+
+
+# Concurrent batches: the runner declares max_concurrency, so prepare runs that many batches at once.
+
+
+def concurrent(answer, workers=3):
+    return PrepareRunner(answer, max_concurrency=workers)
+
+
+def test_batches_run_at_once_up_to_the_runners_concurrency(project_ctx):
+    barrier = threading.Barrier(3, timeout=5)  # a sequential run never gets three calls waiting together
+
+    def answer(req):
+        barrier.wait()
+        return propose_all(req)
+
+    job = run(rows_for(30), concurrent(answer))
+    assert job.status == "done" and len(proposals(project_ctx)) == 30
+
+
+def test_concurrent_batches_lose_no_update(project_ctx):
+    def answer(req):
+        time.sleep(0.005)
+        return propose_all(req)
+
+    for _ in range(3):
+        runner = concurrent(answer)
+        job = run(rows_for(60), runner)
+        assert len(proposals(project_ctx)) == 60 and len(runner.requests) == 6
+        assert job.chunks_done == job.chunks_total == 6 and job.summary["proposed"] == 60
+
+
+def test_every_concurrent_call_runs_owned_by_the_job(project_ctx):
+    seen = []
+
+    def answer(req):
+        seen.append(procs.current_owner.get())
+        return propose_all(req)
+
+    job = run(rows_for(40), concurrent(answer))
+    assert len(seen) == 4 and set(seen) == {(project_ctx.slug, job.id)}
+
+
+def test_three_failed_batches_in_a_row_stop_concurrent_batches_too(project_ctx):
+    runner = concurrent(lambda req: RunnerError("boom", reason="failed"))
+    job = run(rows_for(100), runner)
+    # three failed batches of three requests each, plus the batches in flight when the third one failed
+    assert job.status == "failed" and len(runner.requests) <= 18
+
+
+def test_a_stop_inside_one_concurrent_answer_cancels_the_run(project_ctx):
+    barrier = threading.Barrier(3, timeout=5)
+    stopped = threading.Event()
+
+    def answer(req):
+        barrier.wait()  # all three batches are in flight
+        if term(0) in req.user:
+            stop_running(project_ctx)
+            stopped.set()
+        else:
+            assert stopped.wait(5)
+        return propose_all(req)
+
+    runner = concurrent(answer)
+    job = run(rows_for(60), runner)
+    assert job.status == "cancelled" and len(runner.requests) <= 3 and proposals(project_ctx) == {}
+
+
+def test_an_error_in_one_concurrent_batch_fails_the_job_and_stops_the_others(project_ctx):
+    def answer(req):
+        if term(0) in req.user:
+            raise ValueError("boom")
+        time.sleep(0.3)  # still running when the first batch raises
+        return propose_all(req)
+
+    runner = concurrent(answer)
+    with pytest.raises(ValueError, match="boom"):
+        run(rows_for(60), runner)
+    with project_ctx.Session() as db:
+        job = db.query(Job).one()
+    assert job.status == "failed" and "boom" in job.log[-1]["error"] and len(runner.requests) <= 3

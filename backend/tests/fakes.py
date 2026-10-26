@@ -64,10 +64,11 @@ class FlakyRunner(FakeRunner):
 class PrepareRunner:
     """Test double for prepare jobs; returns answer(req) or raises if it returns a RunnerError."""
 
-    author, name, model, max_concurrency = "api:fake", "fake", "fake-model", 1
+    author, name, model = "api:fake", "fake", "fake-model"
 
-    def __init__(self, answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError]):
+    def __init__(self, answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError], max_concurrency: int = 1):
         self.answer = answer
+        self.max_concurrency = max_concurrency
         self.requests: list[ChunkRequest] = []
 
     def translate(self, req: ChunkRequest, on_retry=None) -> RunnerResult:

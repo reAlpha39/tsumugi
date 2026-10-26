@@ -1,7 +1,9 @@
 """Glossary preparation requests, reply parsing, and job runner (spec 2.1-2.3)."""
 
+import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, update
@@ -177,6 +179,18 @@ class _Stopped(Exception):
     """The owner pressed Stop during a batch: nothing of that batch is written."""
 
 
+@dataclass
+class _Shared:
+    """What the batches of one run write together. `lock` guards the counts and every write to the job."""
+
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    halted: threading.Event = field(default_factory=threading.Event)  # FAILED_LIMIT batches in a row failed
+    crashed: threading.Event = field(default_factory=threading.Event)  # a worker raised
+    proposed: int = 0
+    declined: int = 0
+    failed_in_a_row: int = 0
+
+
 @dataclass(frozen=True)
 class _Env:
     """What every request of one prepare run reads."""
@@ -189,6 +203,7 @@ class _Env:
     entries: Sequence[GlossaryEntry]
     by_id: Mapping[int, Line]
     config: ParserConfig
+    shared: _Shared = field(default_factory=_Shared)
 
 
 @dataclass(frozen=True)
@@ -269,7 +284,7 @@ def _parse_and_collect(
 
 def _log_failed_request(env: _Env, error: Exception | None) -> None:
     error_msg = str(error) if error is not None else "empty reply"
-    with env.ctx.Session() as db:
+    with env.shared.lock, env.ctx.Session() as db:  # the log is read, extended and written back
         job = db.get(Job, env.job_id)
         job.log = [*job.log, {"line_ids": [], "error": error_msg}]
         data: dict[str, str] = {"note": error_msg}
@@ -297,8 +312,11 @@ def _ask(
 ) -> tuple[_Harvest | None, Exception | None]:
     """One runner request. (harvest, None) when it answered, (None, error) when it failed or came back empty.
 
-    Raises _Stopped, writing nothing, when the job was stopped while the call ran.
+    Raises _Stopped, writing nothing, when the run is halted or another worker crashed before the call, or
+    when the job was stopped while it ran.
     """
+    if env.shared.halted.is_set() or env.shared.crashed.is_set():
+        raise _Stopped
     res, error, samples_map = _execute_subbatch(env, cands, blocked=blocked)
     if _is_stopped(env):
         raise _Stopped
@@ -331,32 +349,47 @@ def _run_batch(env: _Env, batch: Sequence[Candidate]) -> _Harvest:
     return _retry(env, [batch[:mid], batch[mid:]] if mid > 0 else [batch], blocked=False)
 
 
-def _store_batch(env: _Env, harvest: _Harvest, proposed: int, declined: int) -> None:
-    with env.ctx.Session() as db:
+def _store_batch(env: _Env, harvest: _Harvest) -> None:
+    """Counts the batch, writes its proposals and the job's progress, and halts the run on the limit.
+    One batch at a time: SQLite has one writer, and the counts and `chunks_done` are read and written back."""
+    shared = env.shared
+    with shared.lock, env.ctx.Session() as db:
+        shared.proposed += harvest.proposed
+        shared.declined += harvest.declined
+        shared.failed_in_a_row = 0 if harvest.usable else shared.failed_in_a_row + 1
         job = db.get(Job, env.job_id)
         db.add_all(harvest.proposals)
         job.chunks_done += 1
-        job.summary = {**job.summary, "proposed": proposed, "declined": declined}
+        job.summary = {**job.summary, "proposed": shared.proposed, "declined": shared.declined}
         db.commit()
+        if shared.failed_in_a_row >= FAILED_LIMIT:
+            shared.halted.set()
+
+
+def _work_batch(env: _Env, batch: Sequence[Candidate]) -> None:
+    """One batch on a pool thread: asked, retried when it fails, stored. Does nothing once the run is over."""
+    shared = env.shared
+    with procs.owned_by((env.ctx.slug, env.job_id)):  # a ContextVar does not cross into a pool thread
+        try:
+            if shared.halted.is_set() or shared.crashed.is_set() or _is_stopped(env):
+                return
+            _store_batch(env, _run_batch(env, batch))
+        except _Stopped:
+            return
+        except Exception:
+            shared.crashed.set()  # the job fails, so the other workers stop asking
+            raise
 
 
 def _run_batches(env: _Env, batches: Sequence[Sequence[Candidate]]) -> bool:
-    """Runs the batches in order. True when FAILED_LIMIT batches in a row failed; False when done or stopped."""
-    proposed = declined = failed_in_a_row = 0
-    with procs.owned_by((env.ctx.slug, env.job_id)):
-        for batch in batches:
-            if _is_stopped(env):
-                return False
-            try:
-                harvest = _run_batch(env, batch)
-            except _Stopped:
-                return False
-            proposed, declined = proposed + harvest.proposed, declined + harvest.declined
-            _store_batch(env, harvest, proposed, declined)
-            failed_in_a_row = 0 if harvest.usable else failed_in_a_row + 1
-            if failed_in_a_row >= FAILED_LIMIT:
-                return True
-    return False
+    """Runs the batches, as many at once as the runner allows, started in order.
+    True when FAILED_LIMIT batches failed one after the other; False when done or stopped."""
+    workers = max(1, min(env.runner.max_concurrency, len(batches)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_work_batch, env, batch) for batch in batches]
+        for future in futures:
+            future.result()  # re-raises a worker's error
+    return env.shared.halted.is_set()
 
 
 def _claim(ctx: ProjectContext, job_id: int) -> bool:
