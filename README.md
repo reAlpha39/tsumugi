@@ -28,6 +28,8 @@ Status: in active development, used end to end on one game (D.C.5). The draft st
 
 Double-click `start.bat` from the desktop session. It creates the virtualenv, installs the backend requirements, builds the frontend if needed and starts the server. The console prints a local URL and LAN URLs, each with an access token. Open one in a browser; it sets a session cookie.
 
+On macOS or Linux, run `./start.sh` instead. It does the same steps and passes its arguments to the server, so `./start.sh --no-browser` works. Only the Windows tools (Install, Uninstall, Launch, dump and extract) are unavailable there.
+
 Start the server from the desktop session, not over ssh, because it launches the game. After a `git pull`, restart it. Windows Firewall may ask for access: allow Private networks only.
 
 Install, Uninstall, Launch, dump and extract only work from the host machine.
