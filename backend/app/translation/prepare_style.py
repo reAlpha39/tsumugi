@@ -1,0 +1,145 @@
+"""Style guide preparation request and reply parsing (spec 2.2)."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from app.db.models import Line, Project
+from app.engines.kirikiri.ks_parser import ParserConfig
+from app.importer import ORPHANED
+from app.translation.candidates import Candidate, SAMPLES_BLOCKED, Sample, pick_samples
+from app.translation.names import NOTES_CUT, _flat
+from app.translation.prompt import LANG_NAMES
+from app.translation.runners import ChunkRequest, Reply
+
+STYLE_SAMPLES = 10
+STYLE_GUIDE_CUT = 8000
+STYLE_PREFIX = "You review the style guide"
+
+SYSTEM = f"""{STYLE_PREFIX} of a visual novel translation.
+Propose a revised guide only when something important for consistent translation is missing (the default narration tense, how to render sound effects, how to write inner thoughts, and the like).
+Keep the owner's wording and every existing rule, add and do not rewrite.
+For an empty guide write a complete draft.
+Reply with only one JSON object:
+{{"1": {{"text": "<the complete revised guide>", "note": "<what you added, one sentence>"}}}}
+Or reply with "text": "-" when nothing is missing.
+Write no other text."""
+
+
+@dataclass(frozen=True)
+class StyleAsk:
+    dialogue: Candidate
+    narration: Candidate
+    rejected_text: str | None = None
+
+
+def style_ask(
+    lines: Sequence[Line],
+    rejected_text: str | None = None,
+) -> StyleAsk | None:
+    """Groups non-orphaned dialogue and narration lines for style guide review."""
+    dialogue_ids: list[int] = []
+    narration_ids: list[int] = []
+    for line in lines:
+        if line.status == ORPHANED or line.line_type == "choice":
+            continue
+        if line.line_type == "dialogue":
+            dialogue_ids.append(line.id)
+        elif line.line_type == "narration":
+            narration_ids.append(line.id)
+        elif (line.speaker_raw or "").strip():
+            dialogue_ids.append(line.id)
+        else:
+            narration_ids.append(line.id)
+
+    if not dialogue_ids and not narration_ids:
+        return None
+
+    return StyleAsk(
+        dialogue=Candidate("dialogue", ("style",), tuple(dialogue_ids)),
+        narration=Candidate("narration", ("style",), tuple(narration_ids)),
+        rejected_text=rejected_text,
+    )
+
+
+def style_samples(
+    ask: StyleAsk,
+    by_id: Mapping[int, Line],
+    config: ParserConfig,
+    *,
+    blocked: bool = False,
+) -> dict[str, list[Sample]]:
+    """Picks dialogue and narration samples (10 each, or 3 when blocked)."""
+    limit = SAMPLES_BLOCKED if blocked else STYLE_SAMPLES
+    return {
+        "dialogue": pick_samples(ask.dialogue, by_id, config, limit),
+        "narration": pick_samples(ask.narration, by_id, config, limit),
+    }
+
+
+def style_guide_request(
+    project: Project,
+    samples: Mapping[str, Sequence[Sample]],
+) -> ChunkRequest:
+    """Builds the prompt asking the runner to review and improve the style guide."""
+    parts: list[str] = [
+        f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
+        f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
+    ]
+
+    guide_text = (project.style_guide or "").strip()
+    if guide_text:
+        parts.append(f"Current style guide:\n{guide_text}")
+    else:
+        parts.append("The style guide is empty: write a full draft.")
+
+    for kind, heading in (("dialogue", "Dialogue samples:"), ("narration", "Narration samples:")):
+        kind_samples = samples.get(kind, ())
+        if kind_samples:
+            lines = [heading]
+            for s in kind_samples:
+                if s.translation and s.translation.strip():
+                    lines.append(f"- {s.source} | {s.translation}")
+                else:
+                    lines.append(f"- {s.source}")
+            parts.append("\n".join(lines))
+
+    return ChunkRequest(
+        system=SYSTEM,
+        user="\n\n".join(parts),
+        line_ids=(1,),
+    )
+
+
+@dataclass(frozen=True)
+class StyleReply:
+    text: str | None
+    note: str
+
+
+def parse_style_reply(
+    reply: Reply | None,
+    *,
+    current: str,
+    rejected_text: str | None,
+) -> StyleReply | None:
+    """Parses a runner reply for style guide review. None means unusable."""
+    if reply is None:
+        return None
+
+    raw_text = (reply.text or "").strip()
+    if len(raw_text) > STYLE_GUIDE_CUT:
+        return None
+
+    if (
+        raw_text == "-"
+        or raw_text == current.strip()
+        or (rejected_text is not None and raw_text == rejected_text.strip())
+    ):
+        text = None
+    elif not raw_text:
+        return None
+    else:
+        text = raw_text
+
+    note = _flat(reply.note)[:NOTES_CUT] if isinstance(reply.note, str) else ""
+    return StyleReply(text=text, note=note)
