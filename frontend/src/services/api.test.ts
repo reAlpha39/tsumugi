@@ -158,13 +158,24 @@ test('spotItem and spotCheck factories build items and compute counts', () => {
   expect(emptyCheck.sample?.counts).toEqual({ to_check: 0, good: 0, back: 0 })
 })
 
-test('startPrepare posts to /prepare', async () => {
+test('startPrepare posts to /prepare without asking declined terms again by default', async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 1 }, { status: 201 }))
   vi.stubGlobal('fetch', fetchMock)
   const res = await startPrepare('s')
   expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/prepare')
   expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ include_declined: false })
   expect(res).toEqual({ id: 1 })
+})
+
+test('startPrepare sends include_declined true to ask declined terms again', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 2 }, { status: 201 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const res = await startPrepare('s', true)
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/prepare')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ include_declined: true })
+  expect(res).toEqual({ id: 2 })
 })
 
 test('getProposals asks for the glossary kind', async () => {
