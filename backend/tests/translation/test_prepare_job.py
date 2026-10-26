@@ -2,11 +2,11 @@ import threading
 import time
 
 import pytest
-from sqlalchemy import event, update
+from sqlalchemy import delete, event, update
 
 import app.core.proc as procs
 from app.core.config import RunnerConfig, Settings
-from app.db.models import Job, Project
+from app.db.models import Job, Project, Proposal
 from app.queries import latest_prepare_job
 from app.translation.prepare import prepare_runner_for
 from app.translation.runners import Reply, RunnerError
@@ -62,19 +62,42 @@ def test_a_run_with_no_candidates_makes_no_call(project_ctx):
     assert runner.requests == [] and job.status == "done" and job.summary["candidates"] == 0
 
 
-def test_running_again_replaces_pending_rows_and_skips_every_decided_key(project_ctx):
-    run(rows_for(4), PrepareRunner(propose_all))
+def first_four(req):  # answers only the first four candidates: the others stay never asked-and-answered
+    return {k: r for k, r in propose_all(req).items() if k <= 4}
+
+
+def ids_by_key(ctx):
+    return {k: p.id for k, p in proposals(ctx).items()}
+
+
+def test_running_again_keeps_pending_rows_and_skips_every_decided_key(project_ctx):
+    run(rows_for(6), PrepareRunner(first_four))
     set_status(project_ctx, term(0), "accepted")
     set_status(project_ctx, term(1), "rejected")
+    before = ids_by_key(project_ctx)
+    assert set(before) == {term(i) for i in range(4)}
     runner = PrepareRunner(propose_all)
-    run(rows_for(4), runner)
-    assert [term(2), term(3)] == [t for t in (term(i) for i in range(4)) if t in runner.requests[0].user]
-    assert {k: p.status for k, p in proposals(project_ctx).items()} == {
+    run(rows_for(6), runner)
+    assert [term(4), term(5)] == [t for t in (term(i) for i in range(6)) if t in runner.requests[0].user]
+    after = proposals(project_ctx)
+    assert {k: p.status for k, p in after.items()} == {
         term(0): "accepted",
         term(1): "rejected",
         term(2): "pending",
         term(3): "pending",
+        term(4): "pending",
+        term(5): "pending",
     }
+    assert {k: after[k].id for k in before} == before  # the pending rows were not recreated
+
+
+def test_a_run_with_only_decided_or_pending_candidates_makes_no_call(project_ctx):
+    run(rows_for(4), PrepareRunner(propose_all))
+    set_status(project_ctx, term(0), "accepted")
+    set_status(project_ctx, term(1), "rejected")
+    runner = PrepareRunner(propose_all)
+    job = run(rows_for(4), runner)
+    assert runner.requests == [] and job.status == "done" and job.summary["candidates"] == 0
 
 
 def test_a_term_already_in_the_glossary_is_not_asked(project_ctx):
@@ -157,11 +180,11 @@ def test_a_usable_batch_resets_the_count_of_failed_ones(project_ctx):
 
 
 def test_running_again_does_not_ask_a_declined_term_again(project_ctx):
-    run(rows_for(3), PrepareRunner(lambda req: {1: Reply("-", "ordinary"), 2: Reply("E", "w"), 3: Reply("F", "w")}))
+    run(rows_for(4), PrepareRunner(lambda req: {1: Reply("-", "ordinary"), 2: Reply("E", "w"), 3: Reply("F", "w")}))
     assert proposals(project_ctx)[term(0)].status == "declined"
     runner = PrepareRunner(propose_all)
-    run(rows_for(3), runner)
-    assert term(0) not in runner.requests[0].user and term(1) in runner.requests[0].user
+    run(rows_for(4), runner)
+    assert term(0) not in runner.requests[0].user and term(3) in runner.requests[0].user
     assert proposals(project_ctx)[term(0)].status == "declined"
 
 
@@ -250,6 +273,9 @@ def test_concurrent_batches_lose_no_update(project_ctx):
         return propose_all(req)
 
     for _ in range(3):
+        with project_ctx.Session() as db:  # a run keeps pending rows and does not ask them again
+            db.execute(delete(Proposal))
+            db.commit()
         runner = concurrent(answer)
         job = run(rows_for(60), runner)
         assert len(proposals(project_ctx)) == 60 and len(runner.requests) == 6

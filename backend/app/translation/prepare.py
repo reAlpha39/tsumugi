@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, update
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core import proc as procs
@@ -404,16 +404,16 @@ def _claim(ctx: ProjectContext, job_id: int) -> bool:
 
 
 def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry]) -> set[str]:
-    """Terms already in the glossary, and the keys an earlier run accepted, rejected or declined."""
-    decided = db.query(Proposal.key).filter(
+    """Terms already in the glossary, and the keys an earlier run left pending, or the owner accepted or rejected, or the agent declined."""
+    asked = db.query(Proposal.key).filter(
         Proposal.kind == "glossary",
-        Proposal.status.in_(["accepted", "rejected", "declined"]),
+        Proposal.status.in_(["pending", "accepted", "rejected", "declined"]),
     )
-    return {e.source_term for e in entries if e.source_term} | {key for (key,) in decided}
+    return {e.source_term for e in entries if e.source_term} | {key for (key,) in asked}
 
 
 def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[list[Candidate]]]:
-    """Reads the project, drops the pending proposals, finds the candidates and sets the job's counts."""
+    """Reads the project, finds the candidates and sets the job's counts."""
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
@@ -421,7 +421,6 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
         characters = db.query(Character).all()
         entries = db.query(GlossaryEntry).all()
 
-        db.execute(delete(Proposal).where(Proposal.kind == "glossary", Proposal.status == "pending"))
         names = name_keys(characters)
         candidates, total_candidates = find_candidates(lines, config, names, _skipped_terms(db, entries))
         batches = [candidates[i : i + BATCH] for i in range(0, len(candidates), BATCH)]
