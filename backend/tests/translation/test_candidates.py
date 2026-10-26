@@ -55,6 +55,7 @@ def test_samples_spread_across_files_and_carry_the_translation(db):
     picked = pick_samples(cand, by_id, SAMPLE_CONFIG, 3)
     assert sorted(by_id[s.line_id].file_id for s in picked) == sorted({l.file_id for l in lines})  # one from each file
     assert all(len(s.source) <= 70 for s in picked)
+    assert all(s.translation is None or len(s.translation) <= 70 for s in picked)
 
 
 def test_no_translations_means_five_samples_and_none_attached(db):

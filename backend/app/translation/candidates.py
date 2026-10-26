@@ -87,7 +87,7 @@ def find_candidates(
 
     Returns (capped_candidates, total_before_cap).
     """
-    clean_names = {name for name in names if name}
+    clean_names = {name for name in names if len(name) >= MIN_MENTION_KEY}
     lines_by_term: dict[str, list[int]] = defaultdict(list)
     kinds_by_term: dict[str, set[str]] = defaultdict(set)
 
@@ -169,7 +169,7 @@ def pick_samples(
         Sample(
             line_id=line.id,
             source=plain_text(line, config)[:SAMPLE_CUT],
-            translation=line.translation or None,
+            translation=(line.translation[:SAMPLE_CUT] if line.translation else None),
         )
         for line in picked_lines
     ]
