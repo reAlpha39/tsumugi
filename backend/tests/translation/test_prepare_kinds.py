@@ -1,3 +1,5 @@
+import time
+
 from app.characters import resolve_speakers
 from app.db.models import JobEvent
 from app.translation.prepare_style import STYLE_GUIDE_CUT
@@ -8,6 +10,7 @@ from tests.prepare_helpers import (
     add_speaker_lines,
     by_kind,
     proposals,
+    propose_all,
     propose_characters,
     propose_style,
     request_kinds,
@@ -209,3 +212,30 @@ def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted
     row = proposals(project_ctx, "style_guide")["style_guide"]
     assert (job.status, job.chunks_done, job.summary["proposed"]) == ("done", 1, 0)
     assert (row.status, row.payload["text"]) == ("pending", "Guide A")
+
+
+def test_mixed_batches_run_at_once_and_a_second_run_asks_nothing(project_ctx):
+    def slowly(answer):
+        def wrapped(req):
+            time.sleep(0.01)  # lets the workers overlap
+            return answer(req)
+
+        return wrapped
+
+    def eight_speakers(db):
+        for i in range(8):
+            add_character(db, f"人{i}")
+            add_speaker_lines(db, f"人{i}", 20)
+        resolve_speakers(db)
+
+    answer = by_kind(glossary=slowly(propose_all), character=slowly(propose_characters), style=slowly(propose_style))
+    runner = PrepareRunner(answer, max_concurrency=4)
+    job = run_prepare_job(project_ctx, rows_for(25), runner, ask_style=True, setup=eight_speakers)
+    assert sorted(request_kinds(runner)) == ["character"] * 2 + ["glossary"] * 3 + ["style_guide"]
+    assert (job.status, job.chunks_done, job.chunks_total) == ("done", 6, 6)
+    assert (len(proposals(project_ctx)), len(proposals(project_ctx, "character"))) == (25, 8)
+    assert list(proposals(project_ctx, "style_guide")) == ["style_guide"] and job.summary["proposed"] == 34
+
+    second = PrepareRunner(answer, max_concurrency=4)
+    again = run_prepare_job(project_ctx, rows_for(25), second, ask_style=True)
+    assert (request_kinds(second), again.status, again.chunks_total) == ([], "done", 0)
