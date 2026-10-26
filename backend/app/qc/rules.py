@@ -71,6 +71,14 @@ def _tag_issues(source_raw: str, translation: str, config: ParserConfig) -> list
     ]
 
 
+def glossary_source(source_raw: str, config: ParserConfig) -> str | None:
+    """The source text glossary terms are matched in (the draft prompt's), or None when it no longer parses."""
+    try:
+        return plain_source(mask(source_raw, config).view)
+    except ParseError:
+        return None
+
+
 def run_qc(
     source_raw: str,
     translation: str | None,
@@ -129,11 +137,7 @@ def run_qc(
             )
 
     if env.glossary and GLOSSARY_CONSISTENCY not in ignored:
-        try:
-            source_plain = plain_source(mask(source_raw, config).view)
-        except ParseError:
-            source_plain = None
-
+        source_plain = glossary_source(source_raw, config)
         if source_plain is not None:
             vis_lower = visible_text(translation).casefold()
             for term in env.glossary:

@@ -12,7 +12,7 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.needs_reasons import GROUP_LABELS, line_groups, reason_group
 from app.projects import parser_config
-from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
+from app.qc.rules import apply_qc, glossary_source, qc_env, qc_label, run_qc
 
 SAMPLE_COUNT = 10
 
@@ -138,13 +138,16 @@ def recheck_lines(db: Session, lines: list[Line], cause: str) -> RecheckReport:
 
 
 def recheck_terms(db: Session, terms: Iterable[str], cause: str) -> RecheckReport:
-    """Re-check translated lines whose source_raw contains any non-empty term in terms."""
+    """Re-check translated lines whose masked plain source (what the glossary rule matches) contains any non-empty term."""
     clean_terms = [t for t in terms if t]
     if not clean_terms:
         return RecheckReport(checked=0, sent_back=0, by_reason={}, samples=[])
 
-    matching_lines = [
-        line for line in translated_lines(db)
-        if any(term in line.source_raw for term in clean_terms)
-    ]
-    return recheck_lines(db, matching_lines, cause)
+    project = db.query(Project).one_or_none()
+    config = parser_config(project) if project is not None else ParserConfig()
+
+    def matches(line: Line) -> bool:
+        source = glossary_source(line.source_raw, config)  # the text the glossary rule matches in
+        return source is not None and any(term in source for term in clean_terms)
+
+    return recheck_lines(db, [line for line in translated_lines(db) if matches(line)], cause)

@@ -342,3 +342,52 @@ def test_recheck_terms_only_touches_lines_containing_a_term(db):
 
     assert line1.status == "drafted"
     assert line2.status == "accepted"
+
+
+def test_recheck_terms_matches_the_masked_source_the_rule_uses(db):
+    db.add(GlossaryEntry(source_term="杉並", target_term="Suginami"))
+    db.flush()
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+    # the raw source never holds 杉並 in a row; the masked plain source does
+    line = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw='「[ruby text="すぎ"]杉[ruby text="なみ"]並の話」',
+        translation="Hello",
+        status="accepted",
+    )
+    assert "杉並" not in line.source_raw
+
+    report = recheck_terms(db, ["杉並"], cause="glossary entry")
+
+    assert report.checked == 1
+    assert report.sent_back == 1
+    assert report.by_reason == {"Glossary": 1}
+    assert line.status == "drafted"
+    assert db.query(Project).one().last_qc_recheck["sent_back"] == 1
+
+
+def test_recheck_terms_skips_a_source_that_no_longer_parses(db):
+    project = db.query(Project).one()
+    project.parser_config = {"skip_blocks": [["voice", "endvoice"]]}
+    db.add(GlossaryEntry(source_term="シロウ", target_term="Shirou"))
+    db.flush()
+    sf = ScriptFile(relative_path="test.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+    line = _make_line(
+        db,
+        sf.id,
+        1,
+        source_raw='@voice storage="s01"\r\n「シロウ」',
+        translation="Hello",
+        status="accepted",
+    )
+
+    report = recheck_terms(db, ["シロウ"], cause="glossary entry")
+
+    assert report.checked == 0
+    assert line.status == "accepted"
