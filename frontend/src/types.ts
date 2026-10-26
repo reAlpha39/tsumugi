@@ -383,4 +383,65 @@ export interface SpotCheck {
   sample: SpotSample | null
 }
 
+// Proposals and prepare
+export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
+
+export interface ProposalSample {
+  line_id: number
+  file_path: string
+  ordinal: number
+  source: string
+  translation: string | null
+}
+
+export interface GlossaryPayload {
+  english: string
+  category: GlossaryCategory
+  entry_note: string
+  marker: 'drift' | 'stiff' | ''
+  evidence: {
+    form_lines: number
+    term_lines: number
+  }
+  sample_line_ids: number[]
+}
+
+export interface Proposal {
+  id: number
+  kind: 'glossary'
+  key: string
+  status: ProposalStatus
+  note: string | null
+  payload: GlossaryPayload
+  samples: ProposalSample[]
+}
+
+export interface PrepareJob {
+  id: number
+  status: string
+  chunks_done: number
+  chunks_total: number
+  started_at: string | null
+  finished_at: string | null
+  summary: {
+    candidates?: number
+    asked?: number
+    proposed?: number
+    declined?: number
+  }
+  errors: number
+  error: string | null
+}
+
+export interface ProposalsOut {
+  job: PrepareJob | null
+  counts: Record<ProposalStatus, number>
+  items: Proposal[]
+}
+
+export interface ProposalEdit {
+  english?: string
+  category?: GlossaryCategory
+  entry_note?: string
+}
 

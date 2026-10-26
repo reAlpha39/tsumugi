@@ -1,11 +1,25 @@
-import { job, spotCheck, spotItem } from '../test/factories'
 import {
+  job,
+  prepareJob,
+  proposal,
+  proposalsOut,
+  spotCheck,
+  spotItem,
+} from '../test/factories'
+import {
+  acceptAllProposals,
+  acceptProposal,
   getLines,
+  getProposals,
   getSpotCheck,
   judgeLine,
   listJobs,
   openJobStream,
+  rejectProposal,
+  rejectRemaining,
   request,
+  restoreProposal,
+  startPrepare,
   startSpotSample,
 } from './api'
 
@@ -149,4 +163,96 @@ test('spotItem and spotCheck factories build items and compute counts', () => {
   const emptyCheck = spotCheck([], 10)
   expect(emptyCheck.pool).toBe(10)
   expect(emptyCheck.sample?.counts).toEqual({ to_check: 0, good: 0, back: 0 })
+})
+
+test('startPrepare posts to /prepare', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 1 }, { status: 201 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const res = await startPrepare('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/prepare')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(res).toEqual({ id: 1 })
+})
+
+test('getProposals asks for the glossary kind', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    Response.json({ job: null, counts: { pending: 0, accepted: 0, rejected: 0 }, items: [] }),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  await getProposals('s', 'glossary')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/proposals?kind=glossary')
+  expect(fetchMock.mock.calls[0][1]?.method ?? 'GET').toBe('GET')
+})
+
+test('acceptProposal sends the edit as the body and throws ApiError with the 409 detail', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ id: 1, key: '秤事', status: 'accepted' }))
+    .mockResolvedValueOnce(
+      Response.json({ detail: '"秤事" is already in the glossary' }, { status: 409 }),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+
+  const res = await acceptProposal('s', 1, { english: 'Hakarigoto' })
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/proposals/1/accept')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({ english: 'Hakarigoto' })
+  expect(res.status).toBe('accepted')
+
+  await expect(acceptProposal('s', 1)).rejects.toMatchObject({
+    status: 409,
+    detail: '"秤事" is already in the glossary',
+  })
+})
+
+test('reject, restore, accept-all and reject-remaining use their routes', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ id: 1, status: 'rejected' }))
+    .mockResolvedValueOnce(Response.json({ id: 1, status: 'pending' }))
+    .mockResolvedValueOnce(Response.json({ accepted: 3, skipped: 1 }))
+    .mockResolvedValueOnce(Response.json({ rejected: 2 }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  await rejectProposal('s', 1)
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/proposals/1/reject')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+
+  await restoreProposal('s', 1)
+  expect(fetchMock.mock.calls[1][0]).toBe('/api/projects/s/proposals/1/restore')
+  expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
+
+  const acceptRes = await acceptAllProposals('s')
+  expect(fetchMock.mock.calls[2][0]).toBe('/api/projects/s/proposals/accept-all')
+  expect(fetchMock.mock.calls[2][1]?.method).toBe('POST')
+  expect(acceptRes).toEqual({ accepted: 3, skipped: 1 })
+
+  const rejectRes = await rejectRemaining('s')
+  expect(fetchMock.mock.calls[3][0]).toBe('/api/projects/s/proposals/reject-remaining')
+  expect(fetchMock.mock.calls[3][1]?.method).toBe('POST')
+  expect(rejectRes).toEqual({ rejected: 2 })
+})
+
+test('proposal, prepareJob and proposalsOut factories build items and compute counts', () => {
+  const p1 = proposal(1)
+  expect(p1.id).toBe(1)
+  expect(p1.key).toBe('秤事1')
+  expect(p1.status).toBe('pending')
+  expect(p1.payload.english).toBe('Hakarigoto')
+  expect(p1.payload.category).toBe('concept')
+  expect(p1.samples).toHaveLength(1)
+  expect(p1.samples[0].line_id).toBe(1)
+
+  const p2 = proposal(2, { status: 'accepted' })
+  const p3 = proposal(3, { status: 'rejected' })
+
+  const pj = prepareJob()
+  expect(pj.id).toBe(1)
+  expect(pj.status).toBe('done')
+  expect(pj.summary.proposed).toBe(1)
+
+  const out = proposalsOut([p1, p2, p3], { job: pj })
+  expect(out.job).toBe(pj)
+  expect(out.counts).toEqual({ pending: 1, accepted: 1, rejected: 1 })
+  expect(out.items).toHaveLength(3)
 })

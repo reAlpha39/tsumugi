@@ -21,6 +21,9 @@ import type {
   ProjectIn,
   ProjectOut,
   ProjectPatch,
+  Proposal,
+  ProposalEdit,
+  ProposalsOut,
   Readiness,
   RunnerConfig,
   RunnerView,
@@ -171,6 +174,21 @@ export const createGlossaryEntry = (slug: string, body: GlossaryBody) => request
 export const updateGlossaryEntry = (slug: string, id: number, body: Partial<GlossaryBody>) =>
   request<GlossaryOut>('PATCH', `${base(slug)}/glossary/${id}`, body)
 export const deleteGlossaryEntry = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/glossary/${id}`)
+
+// Setup
+export const startPrepare = (slug: string) => request<{ id: number }>('POST', `${base(slug)}/prepare`)
+export const getProposals = (slug: string, kind: 'glossary' = 'glossary') =>
+  request<ProposalsOut>('GET', `${base(slug)}/proposals${query({ kind })}`)
+export const acceptProposal = (slug: string, id: number, edit?: ProposalEdit) =>
+  request<Proposal>('POST', `${base(slug)}/proposals/${id}/accept`, edit)
+export const rejectProposal = (slug: string, id: number) =>
+  request<Proposal>('POST', `${base(slug)}/proposals/${id}/reject`)
+export const restoreProposal = (slug: string, id: number) =>
+  request<Proposal>('POST', `${base(slug)}/proposals/${id}/restore`)
+export const acceptAllProposals = (slug: string) =>
+  request<{ accepted: number; skipped: number }>('POST', `${base(slug)}/proposals/accept-all`)
+export const rejectRemaining = (slug: string) =>
+  request<{ rejected: number }>('POST', `${base(slug)}/proposals/reject-remaining`)
 
 // Patch
 export const getReadiness = (slug: string) => request<Readiness>('GET', `${base(slug)}/patch/readiness`)

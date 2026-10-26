@@ -6,8 +6,12 @@ import type {
   LineOut,
   NeedsCounts,
   NeedsGroup,
+  PrepareJob,
   Progress,
   ProjectOut,
+  Proposal,
+  ProposalsOut,
+  ProposalStatus,
   RunListItem,
   SpotCheck,
   SpotCounts,
@@ -165,6 +169,66 @@ export function spotCheck(items: SpotItem[], pool = items.length): SpotCheck {
       counts,
       items,
     },
+  }
+}
+
+export function proposal(id: number, overrides: Partial<Proposal> = {}): Proposal {
+  return {
+    id,
+    kind: 'glossary',
+    key: `秤事${id}`,
+    status: 'pending',
+    note: null,
+    payload: {
+      english: 'Hakarigoto',
+      category: 'concept',
+      entry_note: '',
+      marker: '',
+      evidence: { form_lines: 1, term_lines: 1 },
+      sample_line_ids: [id],
+    },
+    samples: [
+      {
+        line_id: id,
+        file_path: 'scenario/first.ks',
+        ordinal: id,
+        source: `秤事${id}`,
+        translation: null,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+export function prepareJob(overrides: Partial<PrepareJob> = {}): PrepareJob {
+  return {
+    id: 1,
+    status: 'done',
+    chunks_done: 1,
+    chunks_total: 1,
+    started_at: '2026-10-26T00:00:00Z',
+    finished_at: '2026-10-26T00:00:05Z',
+    summary: { candidates: 1, asked: 1, proposed: 1, declined: 0 },
+    errors: 0,
+    error: null,
+    ...overrides,
+  }
+}
+
+export function proposalsOut(
+  items: Proposal[],
+  overrides: Partial<ProposalsOut> = {},
+): ProposalsOut {
+  const counts: Record<ProposalStatus, number> = {
+    pending: items.filter((p) => p.status === 'pending').length,
+    accepted: items.filter((p) => p.status === 'accepted').length,
+    rejected: items.filter((p) => p.status === 'rejected').length,
+  }
+  return {
+    job: null,
+    counts,
+    items,
+    ...overrides,
   }
 }
 
