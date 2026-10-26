@@ -90,11 +90,14 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Field check (D.C.5, 2026-10-26, dark and light):** the nav item and the empty state (opening draws nothing), a draw of 50 that survives a reload, G and S with J and K, a reason on Send back, the History entry (`spot-check`, author `human`, `approved` or `sent_back`) and a flag carrying the reason, the tally and the three chips, the sent-back line in Needs you under its `Sent back` chip with its reason in "Why it's here", Next sample (a new sample that holds none of the judged lines), and a 404 "line is not in the sample" for a verdict on a line outside the sample. Three lines were judged after reading their context: #30 and #460 approved, #1478 sent back for `秤事` rendered Hyouji. Not exercised: a verdict change in both directions (it needs a verdict the owner does not mean), the finished banner (needs all 50 judged), a line dropping out of its sample, a Send back with no reason, an empty pool. Tests cover those.
 - **Left over:** the `Sent back` pill is crimson on Spot-check and ochre in Needs you; a Spot-check `Sent back` entry in History shows the hollow green dot, which reads as positive.
 
-### M2d Prepare and Setup
+### M2d Prepare and Setup (spec written, split in two 2026-10-26)
 
 - **Adds:** the `prepare` job (candidates found by code, proposals by an LLM, VNDB data used when present), the `Proposal` table and the Setup screen (Glossary, Characters, Style guide) with Accept, Edit, Reject and Accept all. VNDB gives names but no speaking style, so this is where speaking styles come from.
 - **Needs:** M2a.
 - **Done when:** one click after import produces proposals you can accept, and accepted ones reach the draft prompt.
+- **Spec:** `specs/2026-10-26-prepare-and-setup-design.md`. The glossary prompt was spiked on D.C.5 (a throwaway script, local agy): 266 candidates, both `秤事` and `あたしちゃん様` found in the top 30, 22 of 180 answered proposed and the rest declined as ordinary words, one batch of 20 returned empty and recovered when halved. Section 1.4 of the spec has the numbers.
+- **M2d1, glossary end to end:** the job, glossary candidates, `Reply.extra`, prepare's batch ladder, the `Proposal` table, Accept, Reject, Restore and Accept all for glossary rows, code evidence, the Setup screen with the Glossary tab and its nav item. Done when one click on D.C.5 proposes entries that include `秤事` and `あたしちゃん様`, accepting `秤事` writes a glossary entry, and re-translating line #1478 puts it in the draft prompt.
+- **M2d2, Characters and Style guide:** the speaking style and style guide requests, their Accept rules, the two other tabs and the Run screen note.
 
 ### M2e QC rules
 
@@ -178,7 +181,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 and M2c are done and field-checked.) M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 and M2c are done and field-checked.) M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
