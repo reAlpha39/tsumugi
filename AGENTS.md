@@ -1,10 +1,10 @@
-# Game Translator: agent instructions
+# Tsumugi: agent instructions
 
 Read this first when you resume work. It is the hand-off: what the project is, where the plan stands, how to run and test it, and the rules the owner has set. Update it when a part finishes (see "Keeping this file true").
 
 ## What this is
 
-A local tool that translates Japanese visual novels (Kirikiri engine) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
+Tsumugi (named 2026-10-26; the repo, folder and config dir are still `game-translator` and `GameTranslator`, the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri engine) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
 
 - Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (Xp3Pack, KirikiriDescrambler, `version.dll`, VNTextPatch).
 - Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`.
