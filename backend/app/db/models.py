@@ -139,6 +139,20 @@ class GlossaryEntry(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
 
 
+class Proposal(Base):
+    __tablename__ = "proposal"
+    __table_args__ = (UniqueConstraint("kind", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String)
+    key: Mapped[str] = mapped_column(String)
+    payload: Mapped[dict] = mapped_column(JsonObject, default=dict)
+    status: Mapped[str] = mapped_column(String, default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+
 class Job(Base):
     __tablename__ = "job"
 

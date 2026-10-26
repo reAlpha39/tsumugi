@@ -30,6 +30,12 @@ def test_parse_reply_object_form_with_note():
     assert parse_reply(content, (1, 2, 3)) == {1: Reply("Ren-senpai!", "Kept -senpai per style guide."), 2: Reply("Yes.", None)}
 
 
+def test_parse_reply_keeps_extra_keys():  # test_runners.py
+    replies = parse_reply('{"1": {"text": "A", "note": "n", "category": "location"}, "2": "B"}', [1, 2])
+    assert replies[1].extra == {"category": "location"} and replies[1].note == "n"
+    assert replies[2].extra == {} and replies[2] == Reply("B", None)
+
+
 def test_parse_reply_keeps_newlines_and_reflow_tags_for_downstream_unmask():
     assert parse_reply('{"1": "a\\nb[r]c"}', (1,)) == {1: Reply("a\nb[r]c", None)}
 

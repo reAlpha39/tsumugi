@@ -4,7 +4,7 @@ import json
 import math
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 import httpx
@@ -32,6 +32,7 @@ class ChunkRequest:
 class Reply:
     text: str
     note: str | None
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -84,12 +85,14 @@ def _first_object(content: str) -> dict:
 
 def _reply(value: object) -> Reply | None:
     note = None
+    extra: dict = {}
     if isinstance(value, dict):
         raw_note = value.get("note")
         note = raw_note.strip() or None if isinstance(raw_note, str) else None
+        extra = {k: v for k, v in value.items() if k not in ("text", "note")}
         value = value.get("text")
     if isinstance(value, str) and value.strip():
-        return Reply(value, note)
+        return Reply(value, note, extra)
     return None
 
 
