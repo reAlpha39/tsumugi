@@ -172,12 +172,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     return () => window.removeEventListener('keydown', onKey)
   }, [items, filter, selectedId])
 
-  const handleRun = async () => {
+  const handleRun = async (includeDeclined = false) => {
     if (busy) return
     setBusy(true)
     setActionError(null)
     try {
-      await startPrepare(slug)
+      await startPrepare(slug, includeDeclined)
       const data = await getProposals(slug, activeTab)
       applyProposals(data)
     } catch (err) {
@@ -289,7 +289,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
           <button
             type="button"
             className={primaryButton}
-            onClick={handleRun}
+            onClick={() => handleRun(false)}
             disabled={busy}
           >
             Run prepare
@@ -320,7 +320,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         pendingCount={counts.pending}
         hasProposals={items.length > 0}
         busy={busy}
-        onRun={handleRun}
+        onRun={() => handleRun(false)}
+        onRunDeclined={() => handleRun(true)}
         onStop={handleStop}
         onAcceptAll={handleAcceptAll}
         onRejectRemaining={handleRejectRemaining}

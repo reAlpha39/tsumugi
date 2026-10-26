@@ -14,6 +14,7 @@ function renderHeader(job: PrepareJob | null) {
       hasProposals={true}
       busy={false}
       onRun={vi.fn()}
+      onRunDeclined={vi.fn()}
       onStop={vi.fn()}
       onAcceptAll={vi.fn()}
       onRejectRemaining={vi.fn()}
@@ -38,6 +39,7 @@ describe('SetupHeader', () => {
         hasProposals={false}
         busy={false}
         onRun={onRun}
+        onRunDeclined={vi.fn()}
         onStop={vi.fn()}
         onAcceptAll={onAcceptAll}
         onRejectRemaining={onRejectRemaining}
@@ -79,6 +81,7 @@ describe('SetupHeader', () => {
         hasProposals={true}
         busy={false}
         onRun={onRun}
+        onRunDeclined={vi.fn()}
         onStop={vi.fn()}
         onAcceptAll={onAcceptAll}
         onRejectRemaining={onRejectRemaining}
@@ -104,6 +107,7 @@ describe('SetupHeader', () => {
         hasProposals={true}
         busy={false}
         onRun={vi.fn()}
+        onRunDeclined={vi.fn()}
         onStop={onStop}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
@@ -128,6 +132,77 @@ describe('SetupHeader', () => {
 
     await userEvent.click(stopBtn)
     expect(onStop).toHaveBeenCalled()
+  })
+
+  it('SetupHeader offers Ask declined terms again next to Run prepare again, and it does not start a plain run', async () => {
+    const onRun = vi.fn()
+    const onRunDeclined = vi.fn()
+    render(
+      <SetupHeader
+        job={prepareJob({ status: 'done' })}
+        pendingCount={5}
+        hasProposals={true}
+        busy={false}
+        onRun={onRun}
+        onRunDeclined={onRunDeclined}
+        onStop={vi.fn()}
+        onAcceptAll={vi.fn()}
+        onRejectRemaining={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Run prepare again' })).toBeEnabled()
+    const declinedBtn = screen.getByRole('button', { name: 'Ask declined terms again' })
+    expect(declinedBtn).toBeEnabled()
+    expect(declinedBtn).toHaveAttribute('title', 'Ask about terms the agent declined before')
+
+    await userEvent.click(declinedBtn)
+    expect(onRunDeclined).toHaveBeenCalledTimes(1)
+    expect(onRun).not.toHaveBeenCalled()
+  })
+
+  it('SetupHeader leaves out Ask declined terms again on the empty state', () => {
+    render(
+      <SetupHeader
+        job={null}
+        pendingCount={0}
+        hasProposals={false}
+        busy={false}
+        onRun={vi.fn()}
+        onRunDeclined={vi.fn()}
+        onStop={vi.fn()}
+        onAcceptAll={vi.fn()}
+        onRejectRemaining={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Run prepare' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ask declined terms again' })).toBeNull()
+  })
+
+  it('SetupHeader disables Ask declined terms again while a job is queued or running, or while busy', () => {
+    const { unmount } = renderHeader(prepareJob({ status: 'queued' }))
+    expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
+    unmount()
+
+    const { unmount: unmountRunning } = renderHeader(prepareJob({ status: 'running' }))
+    expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
+    unmountRunning()
+
+    render(
+      <SetupHeader
+        job={prepareJob({ status: 'done' })}
+        pendingCount={5}
+        hasProposals={true}
+        busy={true}
+        onRun={vi.fn()}
+        onRunDeclined={vi.fn()}
+        onStop={vi.fn()}
+        onAcceptAll={vi.fn()}
+        onRejectRemaining={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
   })
 
   it('SetupHeader shows the stopped text for a failed or cancelled job', () => {
@@ -195,7 +270,7 @@ describe('SetupHeader', () => {
     )
     // declined is missing, and "terms checked" needs both asked and candidates
     expect(screen.getByText(`Last run ${formatStarted(finished)}: 0 proposed`)).toBeInTheDocument()
-    expect(screen.queryByText(/declined/)).toBeNull()
+    expect(screen.queryByText(/\d+ declined/)).toBeNull()
     expect(screen.queryByText(/terms checked/)).toBeNull()
   })
 

@@ -9,6 +9,7 @@ export interface SetupHeaderProps {
   hasProposals: boolean
   busy: boolean
   onRun: () => void
+  onRunDeclined: () => void
   onStop: () => void
   onAcceptAll: () => void
   onRejectRemaining: () => void
@@ -44,6 +45,7 @@ export function SetupHeader({
   hasProposals,
   busy,
   onRun,
+  onRunDeclined,
   onStop,
   onAcceptAll,
   onRejectRemaining,
@@ -80,6 +82,17 @@ export function SetupHeader({
               onClick={onRun}
             >
               {hasProposals ? 'Run prepare again' : 'Run prepare'}
+            </button>
+          )}
+          {hasProposals && (
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={busy || isRunning}
+              title="Ask about terms the agent declined before"
+              onClick={onRunDeclined}
+            >
+              Ask declined terms again
             </button>
           )}
           <button

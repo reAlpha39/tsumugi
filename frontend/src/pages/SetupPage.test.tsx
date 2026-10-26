@@ -83,7 +83,7 @@ describe('SetupPage', () => {
 
     const runBtn = screen.getByRole('button', { name: 'Run prepare' })
     fireEvent.click(runBtn)
-    expect(start).toHaveBeenCalledWith('s')
+    expect(start).toHaveBeenCalledWith('s', false)
 
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(get).toHaveBeenCalledTimes(2)
@@ -282,6 +282,50 @@ describe('SetupPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Run prepare' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('no prepare runner')
+  })
+
+  it('Run prepare again asks the API without declined terms, Ask declined terms again asks with them', async () => {
+    const get = vi
+      .spyOn(api, 'getProposals')
+      .mockResolvedValue(proposalsOut([proposal(1)], { job: prepareJob({ status: 'done' }) }))
+    const start = vi.spyOn(api, 'startPrepare').mockResolvedValue({ id: 11 })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Run prepare again' }))
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenLastCalledWith('s', false)
+    // the page refreshes after the start, as it does for a plain run
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ask declined terms again' }))
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(start).toHaveBeenLastCalledWith('s', true)
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3))
+  })
+
+  it('a failed Ask declined terms again shows its message in the page alert', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(
+      proposalsOut([proposal(1)], { job: prepareJob({ status: 'done' }) }),
+    )
+    vi.spyOn(api, 'startPrepare').mockRejectedValue(
+      new ApiError(409, { detail: 'no prepare runner' }),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask declined terms again' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('no prepare runner')
+    expect(api.startPrepare).toHaveBeenCalledWith('s', true)
   })
 
   it('a failed header action shows in the page alert, not under the selected proposal', async () => {
