@@ -4,7 +4,7 @@ import threading
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,10 @@ from app.translation.prepare import prepare_runner_for, run_prepare
 router = APIRouter(prefix="/api/projects/{slug}")
 
 NON_DECLINED_STATUSES = ("pending", "accepted", "rejected")
+
+
+class PrepareIn(BaseModel):
+    include_declined: StrictBool = False  # strict: pydantic's lax bool would read "yes" as true
 
 
 class ProposalEditIn(BaseModel):
@@ -92,7 +96,11 @@ def _proposal_out(db: Session, project: Project, prop: Proposal) -> dict:
 
 
 @router.post("/prepare", status_code=201)
-def start_prepare(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+def start_prepare(
+    request: Request,
+    body: PrepareIn | None = None,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
     lock = _import_lock(ctx.dir)
     if not lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail=BUSY)
@@ -112,7 +120,7 @@ def start_prepare(request: Request, ctx: ProjectContext = Depends(project_ctx)) 
                 stage="prepare",
                 runner={"name": getattr(runner, "name", "unknown"), "model": getattr(runner, "model", "unknown")},
                 scope={},
-                options={"prepare": True},
+                options={"prepare": True, "include_declined": body.include_declined if body else False},
                 log=[],
             )
             db.add(job)

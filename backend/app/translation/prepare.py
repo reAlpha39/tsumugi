@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
 from app.core import proc as procs
@@ -403,17 +403,16 @@ def _claim(ctx: ProjectContext, job_id: int) -> bool:
         return False
 
 
-def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry]) -> set[str]:
-    """Terms already in the glossary, and the keys an earlier run left pending, or the owner accepted or rejected, or the agent declined."""
-    asked = db.query(Proposal.key).filter(
-        Proposal.kind == "glossary",
-        Proposal.status.in_(["pending", "accepted", "rejected", "declined"]),
-    )
+def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry], *, include_declined: bool) -> set[str]:
+    """Terms already in the glossary, and the keys an earlier run left pending, or the owner accepted or rejected,
+    or the agent declined (unless the owner asked for declined terms again)."""
+    statuses = ["pending", "accepted", "rejected"] + ([] if include_declined else ["declined"])
+    asked = db.query(Proposal.key).filter(Proposal.kind == "glossary", Proposal.status.in_(statuses))
     return {e.source_term for e in entries if e.source_term} | {key for (key,) in asked}
 
 
 def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[list[Candidate]]]:
-    """Reads the project, finds the candidates and sets the job's counts."""
+    """Reads the project, drops the declined proposals when they are asked again, finds the candidates and sets the job's counts."""
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
@@ -421,11 +420,15 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
         characters = db.query(Character).all()
         entries = db.query(GlossaryEntry).all()
 
+        job = db.get(Job, job_id)
+        include_declined = job.options.get("include_declined") is True
+        if include_declined:  # the unique (kind, key) would block writing a new answer for the same term
+            db.execute(delete(Proposal).where(Proposal.kind == "glossary", Proposal.status == "declined"))
         names = name_keys(characters)
-        candidates, total_candidates = find_candidates(lines, config, names, _skipped_terms(db, entries))
+        skip = _skipped_terms(db, entries, include_declined=include_declined)
+        candidates, total_candidates = find_candidates(lines, config, names, skip)
         batches = [candidates[i : i + BATCH] for i in range(0, len(candidates), BATCH)]
 
-        job = db.get(Job, job_id)
         job.started_at = job.started_at or datetime.now(UTC)
         job.chunks_total = len(batches)
         job.chunks_done = 0

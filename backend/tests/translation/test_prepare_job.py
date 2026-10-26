@@ -1,3 +1,4 @@
+import re
 import threading
 import time
 
@@ -33,8 +34,8 @@ def _set_ctx(project_ctx):
     _current_ctx = None
 
 
-def run(rows, runner):
-    return run_prepare_job(_current_ctx, rows, runner)
+def run(rows, runner, options=None):
+    return run_prepare_job(_current_ctx, rows, runner, options)
 
 
 def test_proposals_declines_and_unusable_replies_are_stored_apart(project_ctx):
@@ -98,6 +99,63 @@ def test_a_run_with_only_decided_or_pending_candidates_makes_no_call(project_ctx
     runner = PrepareRunner(propose_all)
     job = run(rows_for(4), runner)
     assert runner.requests == [] and job.status == "done" and job.summary["candidates"] == 0
+
+
+# "Ask declined terms again": include_declined in the job's options.
+
+ASK_AGAIN = {"prepare": True, "include_declined": True}
+
+
+def asked(runner):
+    """The candidate terms the runner's requests listed, in order."""
+    return [t for req in runner.requests for t in re.findall(r"^\d+\. (\S+) \(in \d+ lines?\)$", req.user, re.M)]
+
+
+def decline_some(ctx):
+    """Seven terms, term(6) in the glossary. First run: term 0, 3, 5 declined; 1, 2, 4 proposed, then 1 is
+    accepted and 2 rejected. Returns the declined rows' ids."""
+    add_entry(ctx, term(6))
+    declined = {1, 4, 6}  # reply numbers
+    run(rows_for(7), PrepareRunner(lambda req: {k: Reply("-" if k in declined else f"E{k}", "w") for k in req.line_ids}))
+    set_status(ctx, term(1), "accepted")
+    set_status(ctx, term(2), "rejected")
+    stored = proposals(ctx)
+    assert {k: p.status for k, p in stored.items()} == {
+        term(0): "declined", term(1): "accepted", term(2): "rejected",
+        term(3): "declined", term(4): "pending", term(5): "declined",
+    }
+    return {k: p.id for k, p in stored.items() if p.status == "declined"}
+
+
+def test_asking_declined_terms_again_asks_only_those(project_ctx):
+    decline_some(project_ctx)
+    runner = PrepareRunner(propose_all)
+    job = run(rows_for(7), runner, ASK_AGAIN)
+    assert asked(runner) == [term(0), term(3), term(5)] and job.summary["candidates"] == 3
+
+
+def test_asked_again_terms_replace_their_declined_rows_with_the_new_answers(project_ctx):
+    decline_some(project_ctx)
+    answers = {1: Reply("New0", "now needed"), 2: Reply("-", "still ordinary"), 3: Reply("New5", "now needed")}
+    job = run(rows_for(7), PrepareRunner(lambda req: answers), ASK_AGAIN)
+    after = proposals(project_ctx)
+    assert job.status == "done" and {k: p.status for k, p in after.items()} == {
+        term(0): "pending", term(1): "accepted", term(2): "rejected",
+        term(3): "declined", term(4): "pending", term(5): "pending",
+    }
+    assert after[term(0)].payload["english"] == "New0" and after[term(0)].note == "now needed"
+    assert after[term(3)].note == "still ordinary" and after[term(3)].payload == {}
+
+
+def test_a_run_without_the_flag_still_skips_declined_terms(project_ctx):
+    before = decline_some(project_ctx)
+    for options in (None, {"prepare": True, "include_declined": False}):
+        runner = PrepareRunner(propose_all)
+        job = run(rows_for(7), runner, options)
+        assert runner.requests == [] and job.summary["candidates"] == 0
+        stored = proposals(project_ctx)
+        assert {k: stored[k].id for k in before} == before
+        assert {stored[k].status for k in before} == {"declined"}
 
 
 def test_a_term_already_in_the_glossary_is_not_asked(project_ctx):

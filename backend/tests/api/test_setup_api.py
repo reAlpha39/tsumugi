@@ -12,6 +12,40 @@ def test_prepare_starts_a_job_and_a_second_start_is_refused(client, project_slug
     assert second.status_code == 409 and second.json()["detail"] == "a run is already active"
 
 
+def start_prepare_options(client, slug, db_for, monkeypatch, **post):
+    """Starts a prepare job that stays queued and returns the options it was created with."""
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)   # the job stays queued
+    res = client.post(f"/api/projects/{slug}/prepare", **post)
+    assert res.status_code == 201
+    with db_for(slug) as db:
+        return db.get(Job, res.json()["id"]).options
+
+
+def test_prepare_stores_include_declined_in_the_job_options(client, project_slug, db_for, monkeypatch):
+    options = start_prepare_options(client, project_slug, db_for, monkeypatch, json={"include_declined": True})
+    assert options == {"prepare": True, "include_declined": True}
+
+
+def test_prepare_without_a_body_stores_include_declined_false(client, project_slug, db_for, monkeypatch):
+    assert start_prepare_options(client, project_slug, db_for, monkeypatch) == {"prepare": True, "include_declined": False}
+
+
+def test_prepare_with_an_empty_object_stores_include_declined_false(client, project_slug, db_for, monkeypatch):
+    options = start_prepare_options(client, project_slug, db_for, monkeypatch, json={})
+    assert options == {"prepare": True, "include_declined": False}
+
+
+def test_prepare_refuses_a_non_boolean_include_declined(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)
+    for bad in ("yes", "true", 1, None):
+        res = client.post(f"/api/projects/{project_slug}/prepare", json={"include_declined": bad})
+        assert res.status_code == 422, bad
+    with db_for(project_slug) as db:
+        assert db.query(Job).count() == 0
+
+
 def test_prepare_without_a_runner_is_409(client, project_slug):
     res = client.post(f"/api/projects/{project_slug}/prepare")
     assert res.status_code == 409 and res.json()["detail"] == "no prepare runner"

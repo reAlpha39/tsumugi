@@ -103,16 +103,21 @@ def add_entry(ctx: ProjectContext, source_term: str, target_term: str = "") -> N
         db.commit()
 
 
-def run_prepare_job(ctx: ProjectContext, rows: Sequence[tuple[str, str, str | None]], runner: Any) -> Job:
+def run_prepare_job(
+    ctx: ProjectContext,
+    rows: Sequence[tuple[str, str, str | None]],
+    runner: Any,
+    options: dict | None = None,
+) -> Job:
     """Sets parser_config to SAMPLE_CONFIG.to_dict(), adds lines and commits only when the project has no lines yet,
-    creates a queued job with options={"prepare": True}, calls run_prepare, returns the reloaded job."""
+    creates a queued job with `options` (default {"prepare": True}), calls run_prepare, returns the reloaded job."""
     with ctx.Session() as db:
         proj = db.get(Project, ctx.slug)
         if proj:
             proj.parser_config = SAMPLE_CONFIG.to_dict()
         if db.query(Line).count() == 0:
             add_lines(db, rows)
-        job = Job(stage="prepare", options={"prepare": True}, status="queued")
+        job = Job(stage="prepare", options=options or {"prepare": True}, status="queued")
         db.add(job)
         db.commit()
         job_id = job.id
