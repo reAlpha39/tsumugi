@@ -81,12 +81,14 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Needs:** M2b.
 - **Done when:** the spec's section 7 holds on D.C.5 in both themes. The owner checks after U1a (both themes) and after U1e2 (everything).
 
-### M2c Spot-check (built, field check pending)
+### M2c Spot-check (done, field-checked 2026-10-26)
 
 - **Adds:** the Spot-check screen: 50 random accepted lines with the textbox preview and history, "Looks good" (approves) and "Send back" (back to `drafted` with a flag).
 - **Needs:** M2b.
 - **Done when:** you can audit a sample of what a run accepted, which the v1 spec lists as a requirement for auto-acceptance.
 - **Built:** sample and verdict persistence (`SpotCheckSample`, `SpotCheckItem`), `spot_check.py` rules and `/api/projects/{slug}/spot-check` API, `Sent back` reason group in Needs you, `SpotCheckPage` with filter chips (`To check`, `Looks good`, `Sent back`), keyboard shortcuts (`G`, `S`, `J`, `K`), `Next sample` button and finished banner, and NavRail navigation item. Spec: `specs/2026-10-26-spot-check-design.md`, plan: `plans/2026-10-26-m2c-spot-check.md`.
+- **Field check (D.C.5, 2026-10-26, dark and light):** the nav item and the empty state (opening draws nothing), a draw of 50 that survives a reload, G and S with J and K, a reason on Send back, the History entry (`spot-check`, author `human`, `approved` or `sent_back`) and a flag carrying the reason, the tally and the three chips, the sent-back line in Needs you under its `Sent back` chip with its reason in "Why it's here", Next sample (a new sample that holds none of the judged lines), and a 404 "line is not in the sample" for a verdict on a line outside the sample. Three lines were judged after reading their context: #30 and #460 approved, #1478 sent back for `秤事` rendered Hyouji. Not exercised: a verdict change in both directions (it needs a verdict the owner does not mean), the finished banner (needs all 50 judged), a line dropping out of its sample, a Send back with no reason, an empty pool. Tests cover those.
+- **Left over:** the `Sent back` pill is crimson on Spot-check and ochre in Needs you; a Spot-check `Sent back` entry in History shows the hollow green dot, which reads as positive.
 
 ### M2d Prepare and Setup
 
@@ -176,7 +178,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 and M2c are done; M2c field check pending.) M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 and M2c are done and field-checked.) M2d, M2e, M2f, M3a, M3b, M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
