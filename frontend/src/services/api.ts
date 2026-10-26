@@ -26,6 +26,8 @@ import type {
   ProposalKind,
   ProposalsOut,
   Readiness,
+  RecheckPreview,
+  RecheckResult,
   RunnerConfig,
   RunnerView,
   RunListPage,
@@ -115,6 +117,10 @@ export const fixPunctuation = (slug: string, lineId: number) =>
   request<LineOut>('POST', `${base(slug)}/lines/${lineId}/qc/fix-punctuation`)
 export const dismissQcIssue = (slug: string, lineId: number, rule: string, key?: string) =>
   request<LineOut>('POST', `${base(slug)}/lines/${lineId}/qc/dismiss`, { rule, key: key ?? '' })
+export const previewQcRecheck = (slug: string) =>
+  request<RecheckPreview>('POST', `${base(slug)}/qc/recheck/preview`)
+export const applyQcRecheck = (slug: string) =>
+  request<RecheckResult>('POST', `${base(slug)}/qc/recheck`)
 
 // Spot-check
 export const getSpotCheck = (slug: string) => request<SpotCheck>('GET', `${base(slug)}/spot-check`)

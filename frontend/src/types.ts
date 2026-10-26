@@ -45,6 +45,7 @@ export interface ProjectOut {
   progress: Progress
   last_run: LastRun | null
   pending_proposals: number
+  last_qc_recheck: QcRecheckRecord | null
 }
 
 export interface ProjectIn {
@@ -71,6 +72,27 @@ export interface GamePatch {
 
 export type LineStatus = 'untranslated' | 'drafted' | 'accepted' | 'reviewed' | 'approved' | 'orphaned'
 export type QcStatus = 'clean' | 'warning' | 'error'
+
+export interface QcRecheckRecord {
+  at: string
+  cause: string
+  checked: number
+  sent_back: number
+  by_reason: Record<string, number>
+}
+
+export interface RecheckPreview {
+  checked: number
+  would_send_back: number
+  by_reason: Record<string, number>
+  samples: { line_id: number; label: string; message: string; translation: string }[]
+}
+
+export interface RecheckResult {
+  checked: number
+  sent_back: number
+  by_reason: Record<string, number>
+}
 
 export interface QcIssue {
   rule: string

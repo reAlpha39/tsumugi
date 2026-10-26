@@ -4,9 +4,10 @@ import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
+import { QcRecheck } from '../components/needs/QcRecheck'
 import { useShellRefresh } from '../context'
 import { getLines, getNeedsCounts, getProject } from '../services/api'
-import type { LineOut, LinesParams, NeedsCounts } from '../types'
+import type { LineOut, LinesParams, NeedsCounts, ProjectOut } from '../types'
 
 // The list and the selection live in one value, so every update (a load, a key, a finished action) is one
 // functional step on the latest state and overlapping actions cannot overwrite each other.
@@ -49,6 +50,8 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const [countsFailed, setCountsFailed] = useState(false)
   const [countReads, setCountReads] = useState(0)
   const [drafts, setDrafts] = useState<Record<number, string>>({})
+  const [project, setProject] = useState<ProjectOut | null>(null)
+  const [projectReads, setProjectReads] = useState(0)
 
   const empty = picked === 'all' && queue?.total === 0
   const needsMore = queue !== null && queue.items.length === 0 && queue.total > 0 // the queue held more than one window
@@ -97,18 +100,20 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     if (needsMore) setReads((n) => n + 1)
   }, [needsMore])
 
-  // The accepted total is only shown once the queue is empty.
   useEffect(() => {
-    if (!empty) return
     let current = true
     getProject(slug).then(
-      (project) => current && setAccepted(project.progress.accepted),
-      () => {}, // without the number the message just omits it
+      (data) => {
+        if (!current) return
+        setProject(data)
+        setAccepted(data.progress.accepted)
+      },
+      () => {},
     )
     return () => {
       current = false
     }
-  }, [slug, empty])
+  }, [slug, projectReads])
 
   const listening = queue !== null
   useEffect(() => {
@@ -146,6 +151,17 @@ export function NeedsYouPage({ slug }: { slug: string }) {
     })
   }
 
+  const runActive = project?.last_run?.status
+    ? ['running', 'queued', 'paused'].includes(project.last_run.status)
+    : false
+
+  const handleRecheckApplied = () => {
+    refreshRail()
+    setReads((n) => n + 1)
+    setCountReads((n) => n + 1)
+    setProjectReads((n) => n + 1)
+  }
+
   if (failed && !queue) return <p className="p-6 text-body text-crimson">Could not load the queue.</p>
   if (!queue) return null
   if (empty) {
@@ -157,7 +173,15 @@ export function NeedsYouPage({ slug }: { slug: string }) {
             ? 'Nothing needs you.'
             : `Nothing needs you. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
         </p>
-        <Link to={`/p/${slug}/run`} className="mt-2 inline-block text-indigo underline">
+        <div className="mt-4">
+          <QcRecheck
+            slug={slug}
+            record={project?.last_qc_recheck ?? null}
+            runActive={runActive}
+            onApplied={handleRecheckApplied}
+          />
+        </div>
+        <Link to={`/p/${slug}/run`} className="mt-4 inline-block text-indigo underline">
           Go to Run
         </Link>
       </div>
@@ -178,11 +202,17 @@ export function NeedsYouPage({ slug }: { slug: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-      <div>
+      <div className="flex flex-col gap-2">
         <h2 className="text-page font-semibold">Needs you</h2>
         <p className="text-body text-muted">
           {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.
         </p>
+        <QcRecheck
+          slug={slug}
+          record={project?.last_qc_recheck ?? null}
+          runActive={runActive}
+          onApplied={handleRecheckApplied}
+        />
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5">
         <NeedsList

@@ -17,6 +17,7 @@ const queue = () => screen.getByRole('region', { name: 'Queue' })
 beforeEach(() => {
   vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
   vi.spyOn(api, 'getNeedsCounts').mockResolvedValue(needsCounts(2))
+  vi.spyOn(api, 'getProject').mockResolvedValue(project())
 })
 
 const withTranslation = async (_slug: string, id: number) => detail(id, { line: line(id, { translation: 'Hi' }) })
@@ -985,5 +986,55 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
     await userEvent.type(editor, ' unsaved edit')
 
     expect(fixBtn).toBeDisabled()
+  })
+
+  test('the panel is present when the queue is empty and when it is not', async () => {
+    // 1. Not empty
+    vi.spyOn(api, 'getLines').mockResolvedValue({
+      total: 1,
+      items: [line(1, { status: 'drafted', translation: 'Hello' })],
+    })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id))
+    const { unmount } = page()
+    expect(await screen.findByRole('button', { name: 'Re-check QC' })).toBeInTheDocument()
+    unmount()
+
+    // 2. Empty
+    vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
+    page()
+    expect(await screen.findByRole('button', { name: 'Re-check QC' })).toBeInTheDocument()
+  })
+
+  test('after apply the queue is read again', async () => {
+    vi.spyOn(api, 'getLines').mockResolvedValue({
+      total: 1,
+      items: [line(1, { status: 'drafted', translation: 'Hello' })],
+    })
+    vi.spyOn(api, 'getLineDetail').mockImplementation(async (_s, id) => detail(id))
+    vi.spyOn(api, 'previewQcRecheck').mockResolvedValue({
+      checked: 10,
+      would_send_back: 0,
+      by_reason: {},
+      samples: [],
+    })
+    vi.spyOn(api, 'applyQcRecheck').mockResolvedValue({
+      checked: 10,
+      sent_back: 0,
+      by_reason: {},
+    })
+
+    page()
+    const recheckBtn = await screen.findByRole('button', { name: 'Re-check QC' })
+    const initialLinesCalls = vi.mocked(api.getLines).mock.calls.length
+    const initialCountsCalls = vi.mocked(api.getNeedsCounts).mock.calls.length
+    const initialProjectCalls = vi.mocked(api.getProject).mock.calls.length
+
+    await userEvent.click(recheckBtn)
+
+    await waitFor(() => {
+      expect(api.getLines).toHaveBeenCalledTimes(initialLinesCalls + 1)
+      expect(api.getNeedsCounts).toHaveBeenCalledTimes(initialCountsCalls + 1)
+      expect(api.getProject).toHaveBeenCalledTimes(initialProjectCalls + 1)
+    })
   })
 })

@@ -2,6 +2,7 @@ import { characterProposal, job, proposal, proposalsOut, spotCheck, spotItem, st
 import {
   acceptAllProposals,
   acceptProposal,
+  applyQcRecheck,
   dismissQcIssue,
   fixPunctuation,
   getLines,
@@ -10,6 +11,7 @@ import {
   judgeLine,
   listJobs,
   openJobStream,
+  previewQcRecheck,
   rejectProposal,
   rejectRemaining,
   request,
@@ -304,3 +306,24 @@ test('dismissQcIssue posts rule and key to /lines/:id/qc/dismiss', async () => {
   expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
   expect(JSON.parse(fetchMock.mock.calls[1][1]?.body)).toEqual({ rule: 'GLOSSARY_CONSISTENCY', key: 'term' })
 })
+
+test('previewQcRecheck posts to /qc/recheck/preview', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ checked: 10, would_send_back: 0, by_reason: {}, samples: [] }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  const res = await previewQcRecheck('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/qc/recheck/preview')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(res.checked).toBe(10)
+})
+
+test('applyQcRecheck posts to /qc/recheck', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ checked: 10, sent_back: 1, by_reason: { Glossary: 1 } }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  const res = await applyQcRecheck('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/qc/recheck')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(res.sent_back).toBe(1)
+})
+
