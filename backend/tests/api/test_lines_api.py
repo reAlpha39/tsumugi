@@ -525,6 +525,36 @@ def test_reason_is_validated(client, project_slug):
     assert res_no_needs_you.json()["detail"] == "reason needs needs_you"
 
 
+def test_sent_back_flag_is_its_own_reason(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    ids = [i["id"] for i in items]
+    with db_for(project_slug) as db:
+        l0 = db.get(Line, ids[0])
+        l0.status, l0.translation = "drafted", "x"
+        l0.flags = [{"stage": "spot-check", "author": "human", "note": "wrong name", "created_at": "2026-10-26T00:00:00Z"}]
+        l1 = db.get(Line, ids[1])
+        l1.status, l1.translation = "drafted", "x"
+        l1.flags = [{"stage": "review", "author": "human", "note": "wrong name", "created_at": "2026-10-26T00:00:00Z"}]
+        db.commit()
+
+    res = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()
+    items_by_id = {item["id"]: item for item in res["items"]}
+    assert items_by_id[ids[0]]["reasons"] == ["Sent back"]
+    assert items_by_id[ids[1]]["reasons"] == ["Flag"]
+
+    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    assert counts["groups"] == [
+        {"key": "flag", "label": "Flag", "count": 1},
+        {"key": "sent-back", "label": "Sent back", "count": 1},
+    ]
+
+    filtered = client.get(
+        f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": "sent-back"}
+    ).json()
+    assert filtered["total"] == 1
+    assert [item["id"] for item in filtered["items"]] == [ids[0]]
+
+
 def test_line_id_in_survives_more_ids_than_sqlite_binds(db):
     assert db.query(Line.id).filter(line_id_in(range(300_000), "ids")).all() == []
     assert db.query(Line.id).filter(line_id_in([], "ids")).all() == []

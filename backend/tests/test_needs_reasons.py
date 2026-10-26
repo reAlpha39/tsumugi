@@ -13,6 +13,7 @@ from app.needs_reasons import (
     ("label", "expected"),
     [
         ("Flag", "flag"),
+        ("Sent back", "sent-back"),
         ("Invalid reply", "invalid-reply"),
         ("Runner error", "runner-error"),
         ("Missing voice tag", "tag-problem"),
@@ -54,6 +55,7 @@ def test_group_counts():
 def test_reason_groups_order_and_labels():
     expected_keys = [
         "flag",
+        "sent-back",
         "invalid-reply",
         "runner-error",
         "tag-problem",

@@ -16,7 +16,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unmask
 from app.importer import ORPHANED
 from app.line_history import build_history
-from app.needs_reasons import GROUP_LABELS, group_counts, line_groups
+from app.needs_reasons import GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_groups
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
@@ -82,7 +82,14 @@ def _failures(db: Session) -> dict[int, list[str]]:
 
 def _reasons(line: Line, failures: dict[int, list[str]]) -> list[dict]:
     reasons = [{"kind": "qc", "label": _qc_label(i), "message": i["message"]} for i in line.qc_issues]
-    reasons += [{"kind": "flag", "label": "Flag", "message": f["note"]} for f in line.flags]
+    reasons += [
+        {
+            "kind": "flag",
+            "label": "Sent back" if f.get("stage") == SENT_BACK_STAGE else "Flag",
+            "message": f["note"],
+        }
+        for f in line.flags
+    ]
     for error in failures.get(line.id, []):
         label = next((p for p in _FAILURE_LABELS if error.startswith(f"{p}:")), "Invalid reply")
         reasons.append({"kind": "failed", "label": label, "message": error})

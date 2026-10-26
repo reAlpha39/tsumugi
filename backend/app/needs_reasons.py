@@ -4,8 +4,11 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 import re
 
+SENT_BACK_STAGE = "spot-check"
+
 REASON_GROUPS: tuple[tuple[str, str], ...] = (
     ("flag", "Flag"),
+    ("sent-back", "Sent back"),
     ("invalid-reply", "Invalid reply"),
     ("runner-error", "Runner error"),
     ("tag-problem", "Tag problem"),
