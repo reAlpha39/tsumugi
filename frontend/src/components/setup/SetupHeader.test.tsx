@@ -180,6 +180,24 @@ describe('SetupHeader', () => {
     expect(screen.queryByRole('button', { name: 'Ask declined terms again' })).toBeNull()
   })
 
+  it('SetupHeader offers Ask declined terms again after a run that proposed nothing', () => {
+    render(
+      <SetupHeader
+        job={prepareJob({ status: 'done', summary: { candidates: 38, asked: 38, proposed: 0, declined: 38 } })}
+        pendingCount={0}
+        hasProposals={false}
+        busy={false}
+        onRun={vi.fn()}
+        onRunDeclined={vi.fn()}
+        onStop={vi.fn()}
+        onAcceptAll={vi.fn()}
+        onRejectRemaining={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeEnabled()
+  })
+
   it('SetupHeader disables Ask declined terms again while a job is queued or running, or while busy', () => {
     const { unmount } = renderHeader(prepareJob({ status: 'queued' }))
     expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()

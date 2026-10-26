@@ -84,7 +84,7 @@ export function SetupHeader({
               {hasProposals ? 'Run prepare again' : 'Run prepare'}
             </button>
           )}
-          {hasProposals && (
+          {(hasProposals || job !== null) && (
             <button
               type="button"
               className={secondaryButton}
