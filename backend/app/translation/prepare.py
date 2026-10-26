@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, update
+from sqlalchemy.orm import Session
 
 from app.core import proc as procs
 from app.core.config import Settings
@@ -172,304 +173,261 @@ def prepare_runner_for(settings: Settings, project: Project) -> Runner:
     return runner_for(settings, project, stage)
 
 
+class _Stopped(Exception):
+    """The owner pressed Stop during a batch: nothing of that batch is written."""
+
+
+@dataclass(frozen=True)
+class _Env:
+    """What every request of one prepare run reads."""
+
+    ctx: ProjectContext
+    job_id: int
+    runner: Runner
+    project: Project
+    characters: Sequence[Character]
+    entries: Sequence[GlossaryEntry]
+    by_id: Mapping[int, Line]
+    config: ParserConfig
+
+
+@dataclass(frozen=True)
+class _Harvest:
+    """What requests brought back: proposals to store, and whether any request answered at all."""
+
+    proposals: tuple[Proposal, ...] = ()
+    proposed: int = 0
+    declined: int = 0
+    usable: bool = False
+
+    def __add__(self, other: "_Harvest") -> "_Harvest":
+        return _Harvest(
+            self.proposals + other.proposals,
+            self.proposed + other.proposed,
+            self.declined + other.declined,
+            self.usable or other.usable,
+        )
+
+
+def _is_stopped(env: _Env) -> bool:
+    with env.ctx.Session() as db:
+        return db.get(Job, env.job_id).status == "cancelled"
+
+
 def _execute_subbatch(
+    env: _Env,
     cand_subbatch: Sequence[Candidate],
     *,
     blocked: bool,
-    project: Project,
-    characters: Sequence[Character],
-    entries: Sequence[GlossaryEntry],
-    by_id: Mapping[int, Line],
-    config: ParserConfig,
-    runner: Runner,
-    ctx: ProjectContext,
-    job_id: int,
 ) -> tuple[RunnerResult | None, Exception | None, dict[str, list[Sample]]]:
     samples_map: dict[str, list[Sample]] = {}
     for c in cand_subbatch:
-        limit = sample_limit(c, by_id, blocked=blocked)
-        samples_map[c.term] = pick_samples(c, by_id, config, limit)
+        limit = sample_limit(c, env.by_id, blocked=blocked)
+        samples_map[c.term] = pick_samples(c, env.by_id, env.config, limit)
 
-    req = glossary_request(project, characters, entries, cand_subbatch, samples_map)
-    with ctx.Session() as db:
-        hook = _retry_hook(db, job_id, PREPARE_STAGE, runner)
+    req = glossary_request(env.project, env.characters, env.entries, cand_subbatch, samples_map)
+    with env.ctx.Session() as db:
+        hook = _retry_hook(db, env.job_id, PREPARE_STAGE, env.runner)
         try:
-            res = runner.translate(req, on_retry=hook)
-            return res, None, samples_map
+            return env.runner.translate(req, on_retry=hook), None, samples_map
         except RunnerError as e:
             return None, e, samples_map
 
 
+def _proposal_for(
+    job_id: int, cand: Candidate, parsed: GlossaryReply, sample_line_ids: list[int], by_id: Mapping[int, Line]
+) -> Proposal:
+    if parsed.english is None:
+        return Proposal(kind="glossary", key=cand.term, payload={}, status="declined", note=parsed.note, job_id=job_id)
+    payload = {
+        "english": parsed.english,
+        "category": parsed.category,
+        "entry_note": parsed.entry_note,
+        "marker": parsed.marker,
+        "evidence": form_evidence(cand, parsed.english, by_id),
+        "sample_line_ids": sample_line_ids,
+    }
+    return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=parsed.note, job_id=job_id)
+
+
 def _parse_and_collect(
+    env: _Env,
     cand_subbatch: Sequence[Candidate],
     res: RunnerResult,
     samples_map: Mapping[str, Sequence[Sample]],
-    by_id: Mapping[int, Line],
-    job_id: int,
-) -> tuple[list[Proposal], int, int]:
-    props: list[Proposal] = []
-    proposed = 0
-    declined = 0
-    for idx, cand in enumerate(cand_subbatch):
-        num = idx + 1
-        if num not in res.replies:
-            continue
-        reply = res.replies[num]
-        parsed = parse_glossary_reply(reply)
+) -> _Harvest:
+    proposals: list[Proposal] = []
+    for number, cand in enumerate(cand_subbatch, start=1):
+        parsed = parse_glossary_reply(res.replies.get(number))
         if parsed is None:
             continue
-        if parsed.english is None:
-            props.append(
-                Proposal(
-                    kind="glossary",
-                    key=cand.term,
-                    payload={},
-                    status="declined",
-                    note=parsed.note,
-                    job_id=job_id,
-                )
-            )
-            declined += 1
-        else:
-            evidence = form_evidence(cand, parsed.english, by_id)
-            sample_line_ids = [s.line_id for s in samples_map.get(cand.term, ())]
-            payload = {
-                "english": parsed.english,
-                "category": parsed.category,
-                "entry_note": parsed.entry_note,
-                "marker": parsed.marker,
-                "evidence": evidence,
-                "sample_line_ids": sample_line_ids,
-            }
-            props.append(
-                Proposal(
-                    kind="glossary",
-                    key=cand.term,
-                    payload=payload,
-                    status="pending",
-                    note=parsed.note,
-                    job_id=job_id,
-                )
-            )
-            proposed += 1
-    return props, proposed, declined
+        sample_line_ids = [s.line_id for s in samples_map.get(cand.term, ())]
+        proposals.append(_proposal_for(env.job_id, cand, parsed, sample_line_ids, env.by_id))
+    declined = sum(p.status == "declined" for p in proposals)
+    return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
 
 
-def _log_failed_request(
-    ctx: ProjectContext,
-    job_id: int,
-    error: Exception | None,
-) -> None:
+def _log_failed_request(env: _Env, error: Exception | None) -> None:
     error_msg = str(error) if error is not None else "empty reply"
-    with ctx.Session() as db:
-        job = db.get(Job, job_id)
+    with env.ctx.Session() as db:
+        job = db.get(Job, env.job_id)
         job.log = [*job.log, {"line_ids": [], "error": error_msg}]
         data: dict[str, str] = {"note": error_msg}
         if getattr(error, "detail", None):
             data["detail"] = error.detail
-        record(db, job_id, PREPARE_STAGE, "failed", f"Request failed: {error_msg}", data=data)
+        record(db, env.job_id, PREPARE_STAGE, "failed", f"Request failed: {error_msg}", data=data)
         db.commit()
 
 
-def _record_reply_event(
-    ctx: ProjectContext,
-    job_id: int,
-    res: RunnerResult,
-) -> None:
-    with ctx.Session() as db:
+def _record_reply_event(env: _Env, res: RunnerResult) -> None:
+    with env.ctx.Session() as db:
         record(
             db,
-            job_id,
+            env.job_id,
             PREPARE_STAGE,
             "reply",
             f"Reply in {res.latency_ms / 1000:.1f} s",
-            data={
-                "tokens_in": res.tokens_in,
-                "tokens_out": res.tokens_out,
-                "latency_ms": res.latency_ms,
-            },
+            data={"tokens_in": res.tokens_in, "tokens_out": res.tokens_out, "latency_ms": res.latency_ms},
         )
         db.commit()
+
+
+def _ask(
+    env: _Env, cands: Sequence[Candidate], *, blocked: bool = False
+) -> tuple[_Harvest | None, Exception | None]:
+    """One runner request. (harvest, None) when it answered, (None, error) when it failed or came back empty.
+
+    Raises _Stopped, writing nothing, when the job was stopped while the call ran.
+    """
+    res, error, samples_map = _execute_subbatch(env, cands, blocked=blocked)
+    if _is_stopped(env):
+        raise _Stopped
+    if res is None or not res.replies:
+        return None, error
+    _record_reply_event(env, res)
+    return _parse_and_collect(env, cands, res, samples_map), None
+
+
+def _retry(env: _Env, parts: Sequence[Sequence[Candidate]], *, blocked: bool) -> _Harvest:
+    """The retry of a failed batch: each request that fails last is logged."""
+    total = _Harvest()
+    for part in parts:
+        harvest, error = _ask(env, part, blocked=blocked)
+        if harvest is None:
+            _log_failed_request(env, error)
+        else:
+            total = total + harvest
+    return total
+
+
+def _run_batch(env: _Env, batch: Sequence[Candidate]) -> _Harvest:
+    """The first try; then one retry: a blocked prompt with fewer samples, anything else as two halves."""
+    harvest, error = _ask(env, batch)
+    if harvest is not None:
+        return harvest
+    if isinstance(error, RunnerError) and error.reason == "blocked":
+        return _retry(env, [batch], blocked=True)
+    mid = len(batch) // 2
+    return _retry(env, [batch[:mid], batch[mid:]] if mid > 0 else [batch], blocked=False)
+
+
+def _store_batch(env: _Env, harvest: _Harvest, proposed: int, declined: int) -> None:
+    with env.ctx.Session() as db:
+        job = db.get(Job, env.job_id)
+        db.add_all(harvest.proposals)
+        job.chunks_done += 1
+        job.summary = {**job.summary, "proposed": proposed, "declined": declined}
+        db.commit()
+
+
+def _run_batches(env: _Env, batches: Sequence[Sequence[Candidate]]) -> bool:
+    """Runs the batches in order. True when FAILED_LIMIT batches in a row failed; False when done or stopped."""
+    proposed = declined = failed_in_a_row = 0
+    with procs.owned_by((env.ctx.slug, env.job_id)):
+        for batch in batches:
+            if _is_stopped(env):
+                return False
+            try:
+                harvest = _run_batch(env, batch)
+            except _Stopped:
+                return False
+            proposed, declined = proposed + harvest.proposed, declined + harvest.declined
+            _store_batch(env, harvest, proposed, declined)
+            failed_in_a_row = 0 if harvest.usable else failed_in_a_row + 1
+            if failed_in_a_row >= FAILED_LIMIT:
+                return True
+    return False
+
+
+def _claim(ctx: ProjectContext, job_id: int) -> bool:
+    """Marks a queued job running. False, with the job ended cancelled, when a Stop came before the thread did."""
+    with ctx.Session() as db:
+        db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
+        db.commit()
+        if db.get(Job, job_id).status != "cancelled":
+            return True
+        _finish_job(db, _locked_job(db, job_id), "cancelled")
+        return False
+
+
+def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry]) -> set[str]:
+    """Terms already in the glossary, and the keys an earlier run accepted, rejected or declined."""
+    decided = db.query(Proposal.key).filter(
+        Proposal.kind == "glossary",
+        Proposal.status.in_(["accepted", "rejected", "declined"]),
+    )
+    return {e.source_term for e in entries if e.source_term} | {key for (key,) in decided}
+
+
+def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[list[Candidate]]]:
+    """Reads the project, drops the pending proposals, finds the candidates and sets the job's counts."""
+    with ctx.Session() as db:
+        project = db.get(Project, ctx.slug)
+        config = parser_config(project)
+        lines = db.query(Line).filter(Line.status != ORPHANED).all()
+        characters = db.query(Character).all()
+        entries = db.query(GlossaryEntry).all()
+
+        db.execute(delete(Proposal).where(Proposal.kind == "glossary", Proposal.status == "pending"))
+        names = name_keys(characters)
+        candidates, total_candidates = find_candidates(lines, config, names, _skipped_terms(db, entries))
+        batches = [candidates[i : i + BATCH] for i in range(0, len(candidates), BATCH)]
+
+        job = db.get(Job, job_id)
+        job.started_at = job.started_at or datetime.now(UTC)
+        job.chunks_total = len(batches)
+        job.chunks_done = 0
+        job.summary = {
+            **job.summary,
+            "candidates": total_candidates,
+            "asked": len(candidates),
+            "proposed": 0,
+            "declined": 0,
+        }
+        record(db, job_id, PREPARE_STAGE, "info", "Prepare started")
+        db.commit()
+
+    by_id = {line.id: line for line in lines}
+    return _Env(ctx, job_id, runner, project, characters, entries, by_id, config), batches
+
+
+def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
+    with ctx.Session() as db:
+        job = _locked_job(db, job_id)
+        if job.status == "cancelled":
+            outcome = "cancelled"
+        elif hit_failed_limit:
+            outcome = "failed"
+        else:
+            outcome = "done_with_errors" if job.log else "done"
+        _finish_job(db, job, outcome)
 
 
 def run_prepare(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
     """Runs a glossary preparation job in batches (spec 2.1-2.3)."""
     with _fails_job_on_error(ctx, job_id):
-        with ctx.Session() as db:
-            db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
-            db.commit()
-            job = db.get(Job, job_id)
-            if job.status == "cancelled":
-                locked = _locked_job(db, job_id)
-                _finish_job(db, locked, "cancelled")
-                return
-
-            project = db.get(Project, ctx.slug)
-            config = parser_config(project)
-            lines = db.query(Line).filter(Line.status != ORPHANED).all()
-            characters = db.query(Character).all()
-            entries = db.query(GlossaryEntry).all()
-
-            db.execute(delete(Proposal).where(Proposal.kind == "glossary", Proposal.status == "pending"))
-
-            existing_terms = {e.source_term for e in entries if e.source_term}
-            decided_proposals = db.query(Proposal.key).filter(
-                Proposal.kind == "glossary",
-                Proposal.status.in_(["accepted", "rejected", "declined"]),
-            ).all()
-            skip = existing_terms | {p[0] for p in decided_proposals}
-
-            names = name_keys(characters)
-            candidates, total_candidates = find_candidates(lines, config, names, skip)
-
-            batches = [candidates[i : i + BATCH] for i in range(0, len(candidates), BATCH)]
-
-            job.started_at = job.started_at or datetime.now(UTC)
-            job.chunks_total = len(batches)
-            job.chunks_done = 0
-            job.summary = {
-                **job.summary,
-                "candidates": total_candidates,
-                "asked": len(candidates),
-                "proposed": 0,
-                "declined": 0,
-            }
-            record(db, job_id, PREPARE_STAGE, "info", "Prepare started")
-            db.commit()
-
-        by_id = {line.id: line for line in lines}
-        proposed_count = 0
-        declined_count = 0
-        consecutive_failed = 0
-        stopped_early_failed = False
-
-        with procs.owned_by((ctx.slug, job_id)):
-            for batch in batches:
-                with ctx.Session() as db:
-                    job = db.get(Job, job_id)
-                    if job.status == "cancelled":
-                        break
-
-                res, err, samples_map = _execute_subbatch(
-                    batch,
-                    blocked=False,
-                    project=project,
-                    characters=characters,
-                    entries=entries,
-                    by_id=by_id,
-                    config=config,
-                    runner=runner,
-                    ctx=ctx,
-                    job_id=job_id,
-                )
-
-                with ctx.Session() as db:
-                    job = db.get(Job, job_id)
-                    if job.status == "cancelled":
-                        break
-
-                batch_proposals: list[Proposal] = []
-                batch_produced_usable = False
-
-                if res is not None and bool(res.replies):
-                    batch_produced_usable = True
-                    _record_reply_event(ctx, job_id, res)
-                    props, p_count, d_count = _parse_and_collect(batch, res, samples_map, by_id, job_id)
-                    batch_proposals.extend(props)
-                    proposed_count += p_count
-                    declined_count += d_count
-                else:
-                    is_blocked = isinstance(err, RunnerError) and err.reason == "blocked"
-                    if is_blocked:
-                        res2, err2, samples_map2 = _execute_subbatch(
-                            batch,
-                            blocked=True,
-                            project=project,
-                            characters=characters,
-                            entries=entries,
-                            by_id=by_id,
-                            config=config,
-                            runner=runner,
-                            ctx=ctx,
-                            job_id=job_id,
-                        )
-                        with ctx.Session() as db:
-                            job = db.get(Job, job_id)
-                            if job.status == "cancelled":
-                                break
-                        if res2 is not None and bool(res2.replies):
-                            batch_produced_usable = True
-                            _record_reply_event(ctx, job_id, res2)
-                            props, p_count, d_count = _parse_and_collect(
-                                batch, res2, samples_map2, by_id, job_id
-                            )
-                            batch_proposals.extend(props)
-                            proposed_count += p_count
-                            declined_count += d_count
-                        else:
-                            _log_failed_request(ctx, job_id, err2)
-                    else:
-                        mid = len(batch) // 2
-                        halves = [batch[:mid], batch[mid:]] if mid > 0 else [batch]
-                        for half in halves:
-                            res_half, err_half, samples_map_half = _execute_subbatch(
-                                half,
-                                blocked=False,
-                                project=project,
-                                characters=characters,
-                                entries=entries,
-                                by_id=by_id,
-                                config=config,
-                                runner=runner,
-                                ctx=ctx,
-                                job_id=job_id,
-                            )
-                            with ctx.Session() as db:
-                                job = db.get(Job, job_id)
-                                if job.status == "cancelled":
-                                    break
-                            if res_half is not None and bool(res_half.replies):
-                                batch_produced_usable = True
-                                _record_reply_event(ctx, job_id, res_half)
-                                props, p_count, d_count = _parse_and_collect(
-                                    half, res_half, samples_map_half, by_id, job_id
-                                )
-                                batch_proposals.extend(props)
-                                proposed_count += p_count
-                                declined_count += d_count
-                            else:
-                                _log_failed_request(ctx, job_id, err_half)
-
-                with ctx.Session() as db:
-                    job = db.get(Job, job_id)
-                    if job.status == "cancelled":
-                        break
-
-                    for prop in batch_proposals:
-                        db.add(prop)
-                    job.chunks_done += 1
-                    job.summary = {
-                        **job.summary,
-                        "proposed": proposed_count,
-                        "declined": declined_count,
-                    }
-                    db.commit()
-
-                if batch_produced_usable:
-                    consecutive_failed = 0
-                else:
-                    consecutive_failed += 1
-                    if consecutive_failed >= FAILED_LIMIT:
-                        stopped_early_failed = True
-                        break
-
-        with ctx.Session() as db:
-            job = _locked_job(db, job_id)
-            if job.status == "cancelled":
-                outcome = "cancelled"
-            elif stopped_early_failed:
-                outcome = "failed"
-            else:
-                outcome = "done_with_errors" if job.log else "done"
-            _finish_job(db, job, outcome)
-
+        if not _claim(ctx, job_id):
+            return
+        env, batches = _plan(ctx, job_id, runner)
+        hit_failed_limit = _run_batches(env, batches)
+        _finish(ctx, job_id, hit_failed_limit)
