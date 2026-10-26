@@ -1,0 +1,84 @@
+from app.characters import Character
+from app.translation.candidates import (
+    Candidate,
+    Sample,
+    find_candidates,
+    form_evidence,
+    name_keys,
+    pick_samples,
+    plain_text,
+    sample_limit,
+)
+from tests.fixtures import SAMPLE_CONFIG
+from tests.prepare_helpers import add_lines
+
+
+def test_a_term_in_five_lines_is_a_candidate_and_in_four_is_not(db):
+    lines = add_lines(db, [("a.ks", "秤事の話", None)] * 5 + [("a.ks", "別件の話", None)] * 4)
+    found, total = find_candidates(lines, SAMPLE_CONFIG, set(), set())
+    assert [c.term for c in found] == ["秤事"] and found[0].count == 5 and total == 1
+
+
+def test_u3000_and_ruby_are_removed_before_matching(db):
+    lines = add_lines(db, [("a.ks", "秤事と　も言う", None)] * 3 + [("a.ks", "秤《はかり》事です", None)] * 2)
+    found, _ = find_candidates(lines, SAMPLE_CONFIG, set(), set())
+    assert found[0].term == "秤事" and found[0].count == 5
+
+
+def test_katakana_runs_of_three_and_forms_of_address(db):
+    lines = add_lines(db, [("a.ks", "カツカレーだ。あたしちゃん様！", None)] * 5)
+    terms = {c.term: c.kinds for c in find_candidates(lines, SAMPLE_CONFIG, set(), set())[0]}
+    assert "katakana" in terms["カツカレー"] and "address" in terms["あたしちゃん様"]
+
+
+def test_names_skipped_terms_choices_and_orphans_are_left_out(db):
+    lines = add_lines(db, [("a.ks", "愛乃亜ちゃんと秤事と学園", None)] * 5)
+    lines[0].line_type = "choice"; lines[1].status = "orphaned"   # three lines remain: below the floor
+    assert find_candidates(lines, SAMPLE_CONFIG, set(), set())[0] == []
+    lines[0].line_type = "dialogue"; lines[1].status = "accepted"
+    found, _ = find_candidates(lines, SAMPLE_CONFIG, {"愛乃亜"}, {"学園"})
+    assert {c.term for c in found} == {"秤事"}                    # 愛乃亜ちゃん holds a name; 学園 is skipped
+
+
+def test_cap_orders_by_count_then_term_and_reports_the_total(db):
+    rows = [("a.ks", f"{t}の話", None) for t, n in (("春夏", 7), ("秋冬", 5), ("昼夜", 6)) for _ in range(n)]
+    found, total = find_candidates(add_lines(db, rows), SAMPLE_CONFIG, set(), set(), cap=2)
+    assert [c.term for c in found] == ["春夏", "昼夜"] and total == 3
+
+
+def test_samples_spread_across_files_and_carry_the_translation(db):
+    rows = [("a.ks", "秤事だ", None)] * 2 + [("b.ks", "秤事だ", "Hyouji")] * 3 + [("c.ks", "秤事だ", None)] * 4
+    lines = add_lines(db, rows)
+    cand = find_candidates(lines, SAMPLE_CONFIG, set(), set())[0][0]
+    by_id = {l.id: l for l in lines}
+    assert sample_limit(cand, by_id) == 8 and sample_limit(cand, by_id, blocked=True) == 3
+    picked = pick_samples(cand, by_id, SAMPLE_CONFIG, 3)
+    assert sorted(by_id[s.line_id].file_id for s in picked) == sorted({l.file_id for l in lines})  # one from each file
+    assert all(len(s.source) <= 70 for s in picked)
+
+
+def test_no_translations_means_five_samples_and_none_attached(db):
+    lines = add_lines(db, [("a.ks", "秤事だ", None)] * 6)
+    cand = find_candidates(lines, SAMPLE_CONFIG, set(), set())[0][0]
+    by_id = {l.id: l for l in lines}
+    assert sample_limit(cand, by_id) == 5
+    assert all(s.translation is None for s in pick_samples(cand, by_id, SAMPLE_CONFIG, 5))
+
+
+def test_form_evidence_counts_lines_holding_the_english(db):
+    lines = add_lines(db, [("a.ks", "秤事", "A Hyouji"), ("a.ks", "秤事", "Hakarigoto")] * 3)
+    cand = find_candidates(lines, SAMPLE_CONFIG, set(), set())[0][0]
+    assert form_evidence(cand, "Hyouji", {l.id: l for l in lines}) == {"form_lines": 3, "term_lines": 6}
+
+
+def test_name_keys_splits_and_filters_by_min_length():
+    c1 = Character(name_jp="白河　ことり", aliases=["ことり", "白 河"])
+    c2 = Character(name_jp="凛", aliases=[])
+    keys = name_keys([c1, c2])
+    assert keys == {"白河", "ことり", "白河ことり"}
+
+
+def test_line_with_parse_error_is_skipped(db):
+    lines = add_lines(db, [("a.ks", "秤事の話", None)] * 4 + [("a.ks", "[invalid tag秤事", None)])
+    found, total = find_candidates(lines, SAMPLE_CONFIG, set(), set())
+    assert found == [] and total == 0
