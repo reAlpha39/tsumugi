@@ -145,4 +145,75 @@ describe('NeedsList', () => {
 
     expect(screen.getByText('Could not load the reason counts.')).toBeInTheDocument()
   })
+
+  it('replaces the pill text when badge prop is provided, or omits pill when badge returns null', () => {
+    const items = [
+      line(1, { reasons: ['Missing voice tag'] }),
+      line(2, { reasons: ['Missing voice tag'] }),
+    ]
+
+    const customBadge = (l: (typeof items)[number]) =>
+      l.id === 1 ? { label: 'Looks good', tone: 'moss' as const } : null
+
+    render(
+      <NeedsList
+        items={items}
+        total={2}
+        selectedId={1}
+        onSelect={vi.fn()}
+        chips={sampleChips}
+        filter="all"
+        onFilter={vi.fn()}
+        badge={customBadge}
+      />,
+    )
+
+    expect(screen.getByText('Looks good')).toBeInTheDocument()
+    expect(screen.queryByText('Missing voice tag')).not.toBeInTheDocument()
+    const listItems = screen.getAllByRole('listitem')
+    // Row 2 should have no pill rendered
+    expect(within(listItems[1]).queryByText('Looks good')).not.toBeInTheDocument()
+    expect(within(listItems[1]).queryByText('Missing voice tag')).not.toBeInTheDocument()
+  })
+
+  it('renders custom footer when provided', () => {
+    const items = [line(1)]
+
+    render(
+      <NeedsList
+        items={items}
+        total={1}
+        selectedId={1}
+        onSelect={vi.fn()}
+        chips={sampleChips}
+        filter="all"
+        onFilter={vi.fn()}
+        footer={<div data-testid="custom-footer">10 left</div>}
+      />,
+    )
+
+    expect(screen.getByTestId('custom-footer')).toBeInTheDocument()
+    expect(screen.getByText('10 left')).toBeInTheDocument()
+    expect(screen.queryByText(/waiting/)).not.toBeInTheDocument()
+  })
+
+  it('uses filterLabel to name the chip group', () => {
+    const items = [line(1)]
+
+    render(
+      <NeedsList
+        items={items}
+        total={1}
+        selectedId={1}
+        onSelect={vi.fn()}
+        chips={sampleChips}
+        filter="all"
+        onFilter={vi.fn()}
+        filterLabel="Filter by verdict"
+      />,
+    )
+
+    expect(screen.getByRole('group', { name: 'Filter by verdict' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Filter by reason' })).not.toBeInTheDocument()
+  })
 })

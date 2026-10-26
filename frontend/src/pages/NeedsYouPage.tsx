@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import type { Chip } from '../components/common/FilterChips'
+import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
 import { useShellRefresh } from '../context'
@@ -13,11 +14,6 @@ interface Queue {
   items: LineOut[]
   total: number
   selected: number | null
-}
-
-/** J and K are plain letters inside a text box. */
-function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ['TEXTAREA', 'INPUT', 'SELECT'].includes(target.tagName))
 }
 
 function loaded(prev: Queue | null, items: LineOut[], total: number): Queue {
