@@ -202,9 +202,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     }
   }
 
-  const changeProposal = async (call: (id: number) => Promise<Proposal>, fallback: string) => {
-    if (busy || selectedId === null) return
-    const id = selectedId
+  const changeProposal = async (
+    id: number,
+    call: (id: number) => Promise<Proposal>,
+    fallback: string,
+  ) => {
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
@@ -221,14 +224,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     }
   }
 
-  const handleAccept = (edit: ProposalEdit) =>
-    changeProposal((id) => acceptProposal(slug, id, edit), 'Could not accept proposal.')
+  const handleAccept = (id: number, edit: ProposalEdit) =>
+    changeProposal(id, (i) => acceptProposal(slug, i, edit), 'Could not accept proposal.')
 
-  const handleReject = () =>
-    changeProposal((id) => rejectProposal(slug, id), 'Could not reject proposal.')
+  const handleReject = (id: number) =>
+    changeProposal(id, (i) => rejectProposal(slug, i), 'Could not reject proposal.')
 
-  const handleRestore = () =>
-    changeProposal((id) => restoreProposal(slug, id), 'Could not restore proposal.')
+  const handleRestore = (id: number) =>
+    changeProposal(id, (i) => restoreProposal(slug, i), 'Could not restore proposal.')
 
   const handleAcceptAll = async () => {
     if (busy) return

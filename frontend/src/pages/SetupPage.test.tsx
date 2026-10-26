@@ -134,6 +134,72 @@ describe('SetupPage', () => {
     expect(screen.getByRole('button', { name: /accepted 1/i })).toBeInTheDocument()
   })
 
+  it('A then R act on the proposal shown: accept the first, the pane shows the second, R rejects the second', async () => {
+    const a = proposal(1, { key: 'TermA' })
+    const b = proposal(2, { key: 'TermB' })
+    const c = proposal(3, { key: 'TermC' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([a, b, c]))
+    const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...a, status: 'accepted' })
+    const reject = vi.spyOn(api, 'rejectProposal').mockResolvedValue({ ...b, status: 'rejected' })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const queue = await screen.findByRole('region', { name: 'Queue' })
+    await userEvent.click(within(queue).getByText('TermA'))
+    await userEvent.keyboard('a')
+    expect(accept).toHaveBeenCalledTimes(1)
+    expect(accept).toHaveBeenCalledWith('s', 1, expect.any(Object))
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'TermB' })).toBeInTheDocument()
+    await userEvent.keyboard('r')
+
+    expect(reject).toHaveBeenCalledTimes(1)
+    expect(reject).toHaveBeenCalledWith('s', 2)
+    expect(reject).not.toHaveBeenCalledWith('s', 1)
+  })
+
+  it('A then R still act on the shown proposal when a poll replaces the items in between', async () => {
+    vi.useFakeTimers()
+    const a = proposal(1, { key: 'TermA' })
+    const b = proposal(2, { key: 'TermB' })
+    const c = proposal(3, { key: 'TermC' })
+    const d = proposal(4, { key: 'TermD' })
+    const running = prepareJob({ id: 10, status: 'running', chunks_done: 1, chunks_total: 5 })
+    vi.spyOn(api, 'getProposals')
+      .mockResolvedValueOnce(proposalsOut([a, b, c], { job: running }))
+      .mockResolvedValue(proposalsOut([d, { ...a, status: 'accepted' }, b, c], { job: running }))
+    const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...a, status: 'accepted' })
+    const reject = vi.spyOn(api, 'rejectProposal').mockResolvedValue({ ...b, status: 'rejected' })
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    fireEvent.click(within(queue).getByText('TermA'))
+    fireEvent.keyDown(document.body, { key: 'a' })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(accept).toHaveBeenCalledWith('s', 1, expect.any(Object))
+    expect(screen.getByRole('heading', { level: 3, name: 'TermB' })).toBeInTheDocument()
+
+    // The poll puts a new first row (TermD) in the queue; the pane still shows TermB.
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(within(queue).getByText('TermD')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'TermB' })).toBeInTheDocument()
+
+    fireEvent.keyDown(document.body, { key: 'r' })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(reject).toHaveBeenCalledTimes(1)
+    expect(reject).toHaveBeenCalledWith('s', 2)
+  })
+
   it('an accept that resolves after a poll keeps the rows the poll brought in', async () => {
     vi.useFakeTimers()
     const p1 = proposal(1, { status: 'pending', key: 'Term1' })

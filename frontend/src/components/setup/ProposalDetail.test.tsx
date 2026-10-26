@@ -96,7 +96,7 @@ describe('ProposalDetail', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
 
-    expect(onAccept).toHaveBeenCalledWith({
+    expect(onAccept).toHaveBeenCalledWith(1, {
       english: 'Hyouji',
       category: 'concept',
       entry_note: 'Custom note',
@@ -166,7 +166,7 @@ describe('ProposalDetail', () => {
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
 
     await userEvent.click(restoreBtn)
-    expect(onRestore).toHaveBeenCalled()
+    expect(onRestore).toHaveBeenCalledWith(1)
 
     const acceptedItem = proposal(1, { status: 'accepted' })
     rerender(
@@ -212,7 +212,7 @@ describe('ProposalDetail', () => {
 
     // Press 'a' outside fields -> onAccept called
     await userEvent.keyboard('a')
-    expect(onAccept).toHaveBeenCalledWith({
+    expect(onAccept).toHaveBeenCalledWith(1, {
       english: 'Hakarigoto',
       category: 'concept',
       entry_note: '',
@@ -220,7 +220,7 @@ describe('ProposalDetail', () => {
 
     // Press 'r' outside fields -> onReject called
     await userEvent.keyboard('r')
-    expect(onReject).toHaveBeenCalled()
+    expect(onReject).toHaveBeenCalledWith(1)
 
     // Focus input and type 'a' & 'r' -> neither is called again
     onAccept.mockClear()
@@ -230,6 +230,47 @@ describe('ProposalDetail', () => {
     await userEvent.keyboard('ar')
     expect(onAccept).not.toHaveBeenCalled()
     expect(onReject).not.toHaveBeenCalled()
+  })
+
+  it('ProposalDetail passes the shown proposal id to Accept, Reject and Restore and to the A and R keys', async () => {
+    const onAccept = vi.fn()
+    const onReject = vi.fn()
+    const onRestore = vi.fn()
+    const edit = { english: 'Hakarigoto', category: 'concept', entry_note: '' }
+    const renderItem = (item: ReturnType<typeof proposal>) => (
+      <ProposalDetail
+        item={item}
+        busy={false}
+        error={null}
+        onAccept={onAccept}
+        onReject={onReject}
+        onRestore={onRestore}
+      />
+    )
+
+    const { rerender } = render(renderItem(proposal(7)))
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    expect(onAccept).toHaveBeenLastCalledWith(7, edit)
+    expect(onReject).toHaveBeenLastCalledWith(7)
+
+    await userEvent.keyboard('a')
+    await userEvent.keyboard('r')
+    expect(onAccept).toHaveBeenLastCalledWith(7, edit)
+    expect(onReject).toHaveBeenLastCalledWith(7)
+    expect(onAccept).toHaveBeenCalledTimes(2)
+    expect(onReject).toHaveBeenCalledTimes(2)
+
+    // The pane now shows another proposal: the keys follow it, not the first one.
+    rerender(renderItem(proposal(9)))
+    await userEvent.keyboard('a')
+    await userEvent.keyboard('r')
+    expect(onAccept).toHaveBeenLastCalledWith(9, edit)
+    expect(onReject).toHaveBeenLastCalledWith(9)
+
+    rerender(renderItem(proposal(11, { status: 'rejected' })))
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(onRestore).toHaveBeenCalledWith(11)
   })
 
   it('ProposalDetail shows the sample source in the normal text style, not monospace', () => {

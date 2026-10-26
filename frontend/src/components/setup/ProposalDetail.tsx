@@ -31,9 +31,9 @@ export interface ProposalDetailProps {
   item: Proposal
   busy: boolean
   error: string | null
-  onAccept: (edit: ProposalEdit) => void
-  onReject: () => void
-  onRestore: () => void
+  onAccept: (id: number, edit: ProposalEdit) => void
+  onReject: (id: number) => void
+  onRestore: (id: number) => void
 }
 
 export function ProposalDetail({
@@ -76,14 +76,14 @@ export function ProposalDetail({
       const key = e.key.toLowerCase()
       if (key === 'a') {
         e.preventDefault()
-        latest.onAccept({
+        latest.onAccept(latest.item.id, {
           english: latest.english,
           category: latest.category,
           entry_note: latest.entryNote,
         })
       } else if (key === 'r') {
         e.preventDefault()
-        latest.onReject()
+        latest.onReject(latest.item.id)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -204,7 +204,7 @@ export function ProposalDetail({
               type="button"
               className={primaryButton}
               disabled={busy}
-              onClick={() => onAccept({ english, category, entry_note: entryNote })}
+              onClick={() => onAccept(item.id, { english, category, entry_note: entryNote })}
             >
               Accept
             </button>
@@ -212,7 +212,7 @@ export function ProposalDetail({
               type="button"
               className={secondaryButton}
               disabled={busy}
-              onClick={onReject}
+              onClick={() => onReject(item.id)}
             >
               Reject
             </button>
@@ -227,7 +227,7 @@ export function ProposalDetail({
             type="button"
             className={secondaryButton}
             disabled={busy}
-            onClick={onRestore}
+            onClick={() => onRestore(item.id)}
           >
             Restore
           </button>
