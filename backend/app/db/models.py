@@ -171,6 +171,25 @@ class Revision(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
 
+class SpotCheckSample(Base):
+    __tablename__ = "spot_check_sample"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+
+class SpotCheckItem(Base):
+    __tablename__ = "spot_check_item"
+    __table_args__ = (UniqueConstraint("sample_id", "line_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sample_id: Mapped[int] = mapped_column(ForeignKey("spot_check_sample.id"), index=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("line.id"))
+    verdict: Mapped[str | None] = mapped_column(String, default=None)
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
+    judged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+
 class PromptTemplate(Base):
     __tablename__ = "prompt_template"
 
