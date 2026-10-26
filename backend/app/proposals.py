@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import GlossaryEntry, Proposal
@@ -17,62 +18,50 @@ class ProposalInvalid(ValueError):
     """The owner's edit is unusable; message is the 422 text."""
 
 
+def _already_in_glossary(term: str) -> ProposalConflict:
+    return ProposalConflict(f'"{term}" is already in the glossary')
+
+
+def _merged_fields(payload: Mapping[str, object], edits: Mapping[str, str | None]) -> tuple[str, str, str]:
+    """The (english, category, entry_note) to write: the owner's edit over the proposal's payload."""
+    raw_english = edits["english"] if "english" in edits else payload.get("english")
+    english = (raw_english or "").strip()
+    if not english:
+        raise ProposalInvalid("english must not be empty")
+
+    if "category" in edits:
+        if edits["category"] is None:
+            raise ProposalInvalid("category must not be empty")
+        category = edits["category"].strip()
+    else:
+        category = (payload.get("category", "other") or "").strip() or "other"
+    if category not in CATEGORIES:
+        raise ProposalInvalid(f"unknown category: {category}")
+
+    raw_note = edits["entry_note"] if "entry_note" in edits else payload.get("entry_note")
+    return english, category, (raw_note or "").strip()
+
+
 def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = None) -> None:
     if proposal.status != "pending":
         raise ProposalConflict(f"proposal is already {proposal.status}")
 
     payload = dict(proposal.payload or {})
-    edits_map = dict(edits or {})
-
-    if "english" in edits_map:
-        raw_en = edits_map["english"]
-        if raw_en is None:
-            raise ProposalInvalid("english must not be empty")
-        english = raw_en.strip()
-        if not english:
-            raise ProposalInvalid("english must not be empty")
-    else:
-        raw_en = payload.get("english")
-        english = (raw_en or "").strip()
-        if not english:
-            raise ProposalInvalid("english must not be empty")
-
-    if "category" in edits_map:
-        cat = edits_map["category"]
-        if cat is None:
-            raise ProposalInvalid("category must not be empty")
-        category = cat.strip()
-        if category not in CATEGORIES:
-            raise ProposalInvalid(f"unknown category: {category}")
-    else:
-        cat = payload.get("category", "other")
-        category = (cat or "").strip() or "other"
-        if category not in CATEGORIES:
-            raise ProposalInvalid(f"unknown category: {category}")
-
-    if "entry_note" in edits_map:
-        raw_note = edits_map["entry_note"]
-        entry_note = (raw_note or "").strip()
-    else:
-        entry_note = (payload.get("entry_note") or "").strip()
+    english, category, entry_note = _merged_fields(payload, dict(edits or {}))
 
     if db.query(GlossaryEntry.id).filter_by(source_term=proposal.key).first():
-        raise ProposalConflict(f'"{proposal.key}" is already in the glossary')
+        raise _already_in_glossary(proposal.key)
 
-    entry = GlossaryEntry(
-        source_term=proposal.key,
-        target_term=english,
-        category=category,
-        notes=entry_note,
-    )
-    db.add(entry)
+    entry = GlossaryEntry(source_term=proposal.key, target_term=english, category=category, notes=entry_note)
+    try:
+        with db.begin_nested():  # a Settings POST of the same term can land after the check above
+            db.add(entry)
+            db.flush()
+    except IntegrityError as exc:
+        raise _already_in_glossary(proposal.key) from exc
+
     proposal.status = "accepted"
-    proposal.payload = {
-        **payload,
-        "english": english,
-        "category": category,
-        "entry_note": entry_note,
-    }
+    proposal.payload = {**payload, "english": english, "category": category, "entry_note": entry_note}
     db.flush()
 
 
@@ -109,12 +98,9 @@ def accept_all(db: Session, kinds: Sequence[str] = ("glossary",)) -> tuple[int, 
     return accepted, skipped
 
 
-def reject_remaining(db: Session, kinds: Sequence[str] = ("glossary",)) -> int:
-    props = (
-        db.query(Proposal)
-        .filter(Proposal.kind.in_(kinds), Proposal.status == "pending")
-        .all()
-    )
+def reject_remaining(db: Session) -> int:
+    """Rejects every pending proposal of every kind."""
+    props = db.query(Proposal).filter(Proposal.status == "pending").all()
     for p in props:
         reject(db, p)
     return len(props)

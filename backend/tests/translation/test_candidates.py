@@ -115,3 +115,23 @@ def test_the_honorifics_are_exactly_the_seven_the_spec_lists():
 def test_a_one_character_kanji_prefix_is_kept_whole(db):
     found, _ = find_candidates(add_lines(db, [("a.ks", "「兄さん」", None)] * 5), SAMPLE_CONFIG, set(), set())
     assert [c.term for c in found] == ["兄さん"]
+
+
+def test_a_translation_with_a_line_break_is_flattened_before_it_is_cut(db):
+    translation = "First half of the line\n   - not a sample row\r\n" + "x" * 100
+    lines = add_lines(db, [("a.ks", "秤事だ", translation)] * 5)
+    cand = find_candidates(lines, SAMPLE_CONFIG, set(), set())[0][0]
+    (sample, *_) = pick_samples(cand, {l.id: l for l in lines}, SAMPLE_CONFIG, 1)
+    assert sample.translation == ("First half of the line - not a sample row " + "x" * 100)[:70]
+
+
+def test_form_evidence_compares_case_sensitively(db):
+    lines = add_lines(db, [("a.ks", "水鏡湖", "To water mirror lake"), ("a.ks", "水鏡湖", "At Water Mirror Lake")] * 3)
+    cand = find_candidates(lines, SAMPLE_CONFIG, set(), set())[0][0]
+    assert form_evidence(cand, "Water Mirror Lake", {l.id: l for l in lines}) == {"form_lines": 3, "term_lines": 6}
+
+
+def test_form_evidence_reads_a_translation_with_a_line_break_as_one_line(db):
+    lines = add_lines(db, [("a.ks", "水鏡湖", "Water Mirror\nLake")] * 5)
+    cand = find_candidates(lines, SAMPLE_CONFIG, set(), set())[0][0]
+    assert form_evidence(cand, "Water Mirror Lake", {l.id: l for l in lines})["form_lines"] == 5

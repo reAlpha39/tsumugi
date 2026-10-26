@@ -12,6 +12,7 @@ from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
+from app.proposals import CATEGORIES
 from app.translation.candidates import (
     Candidate,
     Sample,
@@ -38,7 +39,6 @@ PREPARE_STAGE = "prepare"
 FAILED_LIMIT = 3
 SYSTEM_PREFIX = "You help set up a glossary"
 BATCH = 10
-CATEGORIES = ("location", "item", "concept", "other")
 ENTRY_NOTE_CUT = 300
 PLACEHOLDERS = frozenset({"n/a", "none", "null", "tbd"})
 NOTE_CUT = 300

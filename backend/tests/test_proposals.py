@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy.orm import Session
 
+import app.proposals as proposals_module
 from app.db.models import GlossaryEntry, Proposal
 from app.proposals import (
     ProposalConflict,
@@ -87,3 +88,41 @@ def test_reject_remaining_rejects_every_pending_row_and_leaves_decided_ones(db):
     accept(db, glossary_proposal(db, "丙"))
     assert reject_remaining(db) == 2 and (a.status, b.status) == ("rejected", "rejected")
     assert db.query(Proposal).filter_by(key="丙").one().status == "accepted"
+
+
+def test_reject_remaining_rejects_pending_rows_of_every_kind(db):
+    glossary_proposal(db, "甲")
+    db.add_all(
+        [
+            Proposal(kind="character", key="あゆ", payload={}, status="pending", note=""),
+            Proposal(kind="style_guide", key="style_guide", payload={}, status="pending", note=""),
+        ]
+    )
+    db.flush()
+    assert reject_remaining(db) == 3
+    assert {p.status for p in db.query(Proposal)} == {"rejected"}
+
+
+def test_accept_turns_a_term_added_by_another_session_into_a_conflict(db, project_ctx, monkeypatch):
+    p = glossary_proposal(db, "秤事")
+    db.commit()
+    real_flush = db.flush
+
+    def flush_after_a_rival(*args, **kwargs):  # the Settings POST lands after the check, before the entry is written
+        if any(isinstance(obj, GlossaryEntry) for obj in db.new):
+            monkeypatch.setattr(db, "flush", real_flush)
+            with project_ctx.Session() as other:
+                other.add(GlossaryEntry(source_term="秤事", target_term="rival"))
+                other.commit()
+        return real_flush(*args, **kwargs)
+
+    monkeypatch.setattr(db, "flush", flush_after_a_rival)
+    with pytest.raises(ProposalConflict, match='^"秤事" is already in the glossary$'):
+        accept(db, p)
+    assert p.status == "pending" and [e.target_term for e in db.query(GlossaryEntry)] == ["rival"]
+
+
+def test_the_category_names_are_defined_once():
+    from app.translation import prepare
+
+    assert prepare.CATEGORIES is proposals_module.CATEGORIES

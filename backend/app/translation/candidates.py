@@ -10,7 +10,7 @@ from app.db.models import Character, Line
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import mask
 from app.importer import ORPHANED
-from app.translation.names import MIN_MENTION_KEY, plain_source
+from app.translation.names import MIN_MENTION_KEY, _flat, plain_source
 
 MIN_LINES = 5
 CAP = 200
@@ -197,7 +197,7 @@ def pick_samples(
         Sample(
             line_id=line.id,
             source=plain_text(line, config)[:SAMPLE_CUT],
-            translation=(line.translation[:SAMPLE_CUT] if line.translation else None),
+            translation=(_flat(line.translation)[:SAMPLE_CUT] if line.translation else None),
         )
         for line in picked_lines
     ]
@@ -206,7 +206,7 @@ def pick_samples(
 def _word_pattern(term: str) -> re.Pattern[str]:
     prefix = r"\b" if term and term[0].isalnum() else ""
     suffix = r"\b" if term and term[-1].isalnum() else ""
-    return re.compile(rf"(?i){prefix}{re.escape(term)}{suffix}")
+    return re.compile(rf"{prefix}{re.escape(term)}{suffix}")
 
 
 def form_evidence(candidate: Candidate, english: str, by_id: Mapping[int, Line]) -> dict[str, int]:
@@ -219,6 +219,6 @@ def form_evidence(candidate: Candidate, english: str, by_id: Mapping[int, Line])
         for lid in candidate.line_ids
         if (line := by_id.get(lid))
         and line.translation
-        and pattern.search(line.translation)
+        and pattern.search(_flat(line.translation))
     )
     return {"form_lines": matched, "term_lines": candidate.count}
