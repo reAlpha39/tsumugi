@@ -357,3 +357,30 @@ export interface HistoryEntry {
   created_at: string
 }
 
+export type SpotVerdict = 'good' | 'back'
+
+export interface SpotItem {
+  verdict: SpotVerdict | null
+  reason: string | null
+  line: LineOut
+}
+
+export interface SpotCounts {
+  to_check: number
+  good: number
+  back: number
+}
+
+export interface SpotSample {
+  id: number
+  created_at: string
+  counts: SpotCounts
+  items: SpotItem[]
+}
+
+export interface SpotCheck {
+  pool: number
+  sample: SpotSample | null
+}
+
+

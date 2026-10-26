@@ -7,7 +7,7 @@ export const REASON_BAR: Record<ReasonTone, string> = {
 }
 
 export function reasonTone(label: string): ReasonTone {
-  if (label === 'Flag') return 'ochre'
+  if (label === 'Flag' || label === 'Sent back') return 'ochre'
   if (label === 'Orphaned') return 'neutral'
   return 'crimson'
 }

@@ -17,6 +17,8 @@ describe('entryTitle', () => {
     expect(entryTitle('flagged')).toBe('Flagged');
     expect(entryTitle('rewrote')).toBe('Rewrote');
     expect(entryTitle('fixed')).toBe('Fixed');
+    expect(entryTitle('approved')).toBe('Approved');
+    expect(entryTitle('sent_back')).toBe('Sent back');
     expect(entryTitle('')).toBe('');
     expect(entryTitle('custom_action')).toBe('Custom_action');
   });
@@ -33,6 +35,7 @@ describe('describeHistory - tone', () => {
       e({ stage: 'human', text: '' }),
       e({ stage: 'draft', text: '' }),
       e({ stage: 'review', action: 'kept', text: null }),
+      e({ stage: 'spot-check', author: 'human', text: null }),
     ]);
 
     expect(views.map((v) => v.tone)).toEqual([
@@ -42,6 +45,7 @@ describe('describeHistory - tone', () => {
       'clear',
       'clear',
       'agent',
+      'human',
     ]);
   });
 });

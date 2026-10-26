@@ -26,6 +26,8 @@ const ACTION_TITLES: Record<string, string> = {
   flagged: 'Flagged',
   rewrote: 'Rewrote',
   fixed: 'Fixed',
+  approved: 'Approved',
+  sent_back: 'Sent back',
 };
 
 export function entryTitle(action: string): string {
@@ -69,7 +71,7 @@ export function describeHistory(entries: HistoryEntry[]): EntryView[] {
   return entries.map((entry, i) => ({
     entry,
     title: entryTitle(entry.action),
-    tone: entry.text === '' ? 'clear' : entry.stage === 'human' ? 'human' : 'agent',
+    tone: entry.text === '' ? 'clear' : entry.stage === 'human' || entry.author === 'human' ? 'human' : 'agent',
     isCurrent: currentValid && i === newestWithTextIndex,
     change: changes[i],
   }));

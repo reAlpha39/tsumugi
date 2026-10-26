@@ -9,6 +9,10 @@ import type {
   Progress,
   ProjectOut,
   RunListItem,
+  SpotCheck,
+  SpotCounts,
+  SpotItem,
+  SpotVerdict,
 } from '../types'
 
 export function project(progress: Partial<Progress> = {}): ProjectOut {
@@ -133,3 +137,34 @@ export function historyEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntr
     ...overrides,
   }
 }
+
+export function spotItem(
+  id: number,
+  verdict: SpotVerdict | null = null,
+  overrides: Partial<SpotItem> = {},
+): SpotItem {
+  return {
+    verdict,
+    reason: null,
+    line: line(id, { status: 'accepted', translation: 'Hi' }),
+    ...overrides,
+  }
+}
+
+export function spotCheck(items: SpotItem[], pool = items.length): SpotCheck {
+  const counts: SpotCounts = {
+    good: items.filter((i) => i.verdict === 'good').length,
+    back: items.filter((i) => i.verdict === 'back').length,
+    to_check: items.filter((i) => i.verdict === null).length,
+  }
+  return {
+    pool,
+    sample: {
+      id: 1,
+      created_at: '2026-10-26T00:00:00Z',
+      counts,
+      items,
+    },
+  }
+}
+

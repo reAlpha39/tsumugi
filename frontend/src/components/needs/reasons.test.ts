@@ -6,6 +6,10 @@ describe('reasonTone', () => {
     expect(reasonTone('Flag')).toBe('ochre')
   })
 
+  it('maps Sent back to ochre', () => {
+    expect(reasonTone('Sent back')).toBe('ochre')
+  })
+
   it('maps Orphaned to neutral', () => {
     expect(reasonTone('Orphaned')).toBe('neutral')
   })

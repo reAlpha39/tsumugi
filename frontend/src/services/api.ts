@@ -28,6 +28,9 @@ import type {
   RunScope,
   SettingsOut,
   SpeakerOut,
+  SpotCheck,
+  SpotItem,
+  SpotVerdict,
   VndbHit,
   VndbImportOut,
 } from '../types'
@@ -104,6 +107,12 @@ export const getLineHistory = (slug: string, id: number) =>
   request<{ entries: HistoryEntry[] }>('GET', `${base(slug)}/lines/${id}/history`)
 export const getNeedsCounts = (slug: string) =>
   request<NeedsCounts>('GET', `${base(slug)}/needs-you/counts`)
+
+// Spot-check
+export const getSpotCheck = (slug: string) => request<SpotCheck>('GET', `${base(slug)}/spot-check`)
+export const startSpotSample = (slug: string) => request<SpotCheck>('POST', `${base(slug)}/spot-check/sample`)
+export const judgeLine = (slug: string, lineId: number, verdict: SpotVerdict, reason: string | null) =>
+  request<SpotItem>('POST', `${base(slug)}/spot-check/lines/${lineId}/verdict`, { verdict, reason })
 
 // Runs
 export const runPipeline = (slug: string, scope: RunScope = {}) =>

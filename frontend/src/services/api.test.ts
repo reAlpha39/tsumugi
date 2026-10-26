@@ -1,5 +1,13 @@
-import { job } from '../test/factories'
-import { getLines, listJobs, openJobStream, request } from './api'
+import { job, spotCheck, spotItem } from '../test/factories'
+import {
+  getLines,
+  getSpotCheck,
+  judgeLine,
+  listJobs,
+  openJobStream,
+  request,
+  startSpotSample,
+} from './api'
 
 test('listJobs fetches /api/projects/:slug/jobs with query params, keeping zero', async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))
@@ -90,4 +98,55 @@ test('a refused stream whose job cannot be read reports why', async () => {
   sources[0].readyState = FakeSource.CLOSED
   sources[0].listeners.error({ data: '' })
   await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 401 })))
+})
+
+test('getSpotCheck fetches /api/projects/:slug/spot-check', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ pool: 0, sample: null }))
+  vi.stubGlobal('fetch', fetchMock)
+  await getSpotCheck('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/spot-check')
+  expect(fetchMock.mock.calls[0][1]?.method ?? 'GET').toBe('GET')
+})
+
+test('startSpotSample posts to /api/projects/:slug/spot-check/sample', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ pool: 0, sample: null }))
+  vi.stubGlobal('fetch', fetchMock)
+  await startSpotSample('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/spot-check/sample')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+})
+
+test('judgeLine posts verdict and reason to /api/projects/:slug/spot-check/lines/:id/verdict', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ verdict: 'back', reason: 'wrong name', line: {} }))
+  vi.stubGlobal('fetch', fetchMock)
+  await judgeLine('s', 4, 'back', 'wrong name')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/spot-check/lines/4/verdict')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({ verdict: 'back', reason: 'wrong name' })
+})
+
+test('spotItem and spotCheck factories build items and compute counts', () => {
+  const item1 = spotItem(1)
+  expect(item1.verdict).toBeNull()
+  expect(item1.reason).toBeNull()
+  expect(item1.line.id).toBe(1)
+  expect(item1.line.status).toBe('accepted')
+  expect(item1.line.translation).toBe('Hi')
+
+  const item2 = spotItem(2, 'good')
+  expect(item2.verdict).toBe('good')
+
+  const item3 = spotItem(3, 'back', { reason: 'bad translation' })
+  expect(item3.verdict).toBe('back')
+  expect(item3.reason).toBe('bad translation')
+
+  const check = spotCheck([item1, item2, item3])
+  expect(check.pool).toBe(3)
+  expect(check.sample).not.toBeNull()
+  expect(check.sample?.counts).toEqual({ to_check: 1, good: 1, back: 1 })
+  expect(check.sample?.items).toHaveLength(3)
+
+  const emptyCheck = spotCheck([], 10)
+  expect(emptyCheck.pool).toBe(10)
+  expect(emptyCheck.sample?.counts).toEqual({ to_check: 0, good: 0, back: 0 })
 })
