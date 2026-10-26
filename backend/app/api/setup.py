@@ -1,0 +1,243 @@
+"""Setup and proposal routes: prepare job, proposal lists and triage actions."""
+
+import threading
+from collections.abc import Sequence
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.api.projects import BUSY, _import_lock, _project, project_ctx
+from app.core.agy import AgyPathError
+from app.db.models import Job, Line, Project, Proposal, ScriptFile
+from app.db.session import INTERRUPTED_STATUSES
+from app.projects import ProjectContext, parser_config
+from app.proposals import (
+    ProposalConflict,
+    ProposalInvalid,
+    accept,
+    accept_all,
+    reject,
+    reject_remaining,
+    restore,
+)
+from app.queries import latest_prepare_job
+from app.translation.candidates import plain_text
+from app.translation.prepare import prepare_runner_for, run_prepare
+
+router = APIRouter(prefix="/api/projects/{slug}")
+
+NON_DECLINED_STATUSES = ("pending", "accepted", "rejected")
+
+
+class ProposalEditIn(BaseModel):
+    english: str | None = None
+    category: str | None = None
+    entry_note: str | None = None
+
+
+def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> list[dict]:
+    config = parser_config(project)
+    all_sample_ids: set[int] = set()
+    for prop in props:
+        for lid in prop.payload.get("sample_line_ids") or []:
+            all_sample_ids.add(lid)
+
+    by_id: dict[int, tuple[Line, str]] = {}
+    if all_sample_ids:
+        rows = (
+            db.query(Line, ScriptFile.relative_path)
+            .join(ScriptFile, Line.file_id == ScriptFile.id)
+            .filter(Line.id.in_(all_sample_ids))
+            .all()
+        )
+        by_id = {line.id: (line, rel_path) for line, rel_path in rows}
+
+    outs: list[dict] = []
+    for prop in props:
+        sample_ids = prop.payload.get("sample_line_ids") or []
+        samples = []
+        for lid in sample_ids:
+            if lid in by_id:
+                line, rel_path = by_id[lid]
+                samples.append({
+                    "line_id": line.id,
+                    "file_path": rel_path,
+                    "ordinal": line.ordinal,
+                    "source": plain_text(line, config),
+                    "translation": line.translation,
+                })
+        outs.append({
+            "id": prop.id,
+            "kind": prop.kind,
+            "key": prop.key,
+            "status": prop.status,
+            "note": prop.note,
+            "payload": prop.payload,
+            "samples": samples,
+        })
+    return outs
+
+
+def _proposal_out(db: Session, project: Project, prop: Proposal) -> dict:
+    return _proposals_out(db, project, [prop])[0]
+
+
+@router.post("/prepare", status_code=201)
+def start_prepare(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    lock = _import_lock(ctx.dir)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail=BUSY)
+    try:
+        with ctx.Session() as db:
+            project = _project(db, ctx)
+            if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+                raise HTTPException(status_code=409, detail="a run is already active")
+            try:
+                runner = prepare_runner_for(request.app.state.settings, project)
+            except AgyPathError as e:
+                raise HTTPException(status_code=409, detail=str(e)) from None
+            except LookupError:
+                raise HTTPException(status_code=409, detail="no prepare runner") from None
+
+            job = Job(
+                stage="prepare",
+                runner={"name": getattr(runner, "name", "unknown"), "model": getattr(runner, "model", "unknown")},
+                scope={},
+                options={"prepare": True},
+                log=[],
+            )
+            db.add(job)
+            db.commit()
+            job_id = job.id
+    finally:
+        lock.release()
+
+    threading.Thread(target=run_prepare, args=(ctx, job_id, runner), daemon=True).start()
+    return {"id": job_id}
+
+
+@router.get("/proposals")
+def get_proposals(
+    kind: str = Query(default="glossary"),
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        job = latest_prepare_job(db)
+        job_out = None
+        if job is not None:
+            log = job.log or []
+            job_out = {
+                "id": job.id,
+                "status": job.status,
+                "chunks_done": job.chunks_done,
+                "chunks_total": job.chunks_total,
+                "started_at": job.started_at,
+                "finished_at": job.finished_at,
+                "summary": job.summary or {},
+                "errors": len(log),
+                "error": log[-1].get("error") if log else None,
+            }
+
+        counts = {"pending": 0, "accepted": 0, "rejected": 0}
+        for status, count in (
+            db.query(Proposal.status, func.count(Proposal.id))
+            .filter(Proposal.kind == kind, Proposal.status.in_(NON_DECLINED_STATUSES))
+            .group_by(Proposal.status)
+            .all()
+        ):
+            counts[status] = count
+
+        props = (
+            db.query(Proposal)
+            .filter(Proposal.kind == kind, Proposal.status.in_(NON_DECLINED_STATUSES))
+            .order_by(Proposal.id.asc())
+            .all()
+        )
+        items = _proposals_out(db, project, props)
+
+        return {
+            "job": job_out,
+            "counts": counts,
+            "items": items,
+        }
+
+
+@router.post("/proposals/{proposal_id}/accept")
+def accept_proposal(
+    proposal_id: int,
+    body: ProposalEditIn | None = None,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        proposal = db.get(Proposal, proposal_id)
+        if proposal is None:
+            raise HTTPException(status_code=404, detail="proposal not found")
+        edits = body.model_dump(exclude_unset=True) if body is not None else None
+        try:
+            accept(db, proposal, edits)
+        except ProposalConflict as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        except ProposalInvalid as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+        db.commit()
+        return _proposal_out(db, project, proposal)
+
+
+@router.post("/proposals/{proposal_id}/reject")
+def reject_proposal(
+    proposal_id: int,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        proposal = db.get(Proposal, proposal_id)
+        if proposal is None:
+            raise HTTPException(status_code=404, detail="proposal not found")
+        try:
+            reject(db, proposal)
+        except ProposalConflict as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        db.commit()
+        return _proposal_out(db, project, proposal)
+
+
+@router.post("/proposals/{proposal_id}/restore")
+def restore_proposal(
+    proposal_id: int,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        proposal = db.get(Proposal, proposal_id)
+        if proposal is None:
+            raise HTTPException(status_code=404, detail="proposal not found")
+        try:
+            restore(db, proposal)
+        except ProposalConflict as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        db.commit()
+        return _proposal_out(db, project, proposal)
+
+
+@router.post("/proposals/accept-all")
+def accept_all_proposals(
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        accepted, skipped = accept_all(db)
+        db.commit()
+        return {"accepted": accepted, "skipped": skipped}
+
+
+@router.post("/proposals/reject-remaining")
+def reject_remaining_proposals(
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        rejected = reject_remaining(db)
+        db.commit()
+        return {"rejected": rejected}

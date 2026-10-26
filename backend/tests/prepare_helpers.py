@@ -126,3 +126,59 @@ def run_prepare_job(ctx: ProjectContext, rows: Sequence[tuple[str, str, str | No
         db.expunge_all()
         return reloaded
 
+
+def seed(db_for: Any, slug: str, rows: Sequence[tuple[str, str]]) -> dict[str, int]:
+    with db_for(slug) as db:
+        line = db.query(Line).first()
+        if not line:
+            lines = add_lines(db, [("file1.ks", "甲の話", "A story of Kou.")])
+            line = lines[0]
+        line_id = line.id
+
+        ids: dict[str, int] = {}
+        for key, status in rows:
+            prop = Proposal(
+                kind="glossary",
+                key=key,
+                status=status,
+                note=f"Note for {key}",
+                payload={
+                    "english": f"English_{key}",
+                    "category": "concept",
+                    "entry_note": f"Guidance for {key}",
+                    "marker": "",
+                    "evidence": {
+                        "term_lines": 1,
+                        "form_lines": 1,
+                    },
+                    "sample_line_ids": [line_id],
+                },
+            )
+            db.add(prop)
+            db.flush()
+            ids[key] = prop.id
+        db.commit()
+        return ids
+
+
+def add_glossary_entry(
+    db_for: Any,
+    slug: str,
+    source_term: str,
+    target_term: str = "x",
+    category: str = "concept",
+    notes: str = "",
+) -> GlossaryEntry:
+    with db_for(slug) as db:
+        entry = GlossaryEntry(
+            source_term=source_term,
+            target_term=target_term,
+            category=category,
+            notes=notes,
+        )
+        db.add(entry)
+        db.commit()
+        db.refresh(entry)
+        return entry
+
+
