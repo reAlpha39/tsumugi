@@ -19,17 +19,13 @@ SAMPLES = 5
 SAMPLES_TRANSLATED = 8
 SAMPLES_BLOCKED = 3
 SAMPLE_CUT = 70
+MIN_ADDRESS_PREFIX = 2
 
 _KATAKANA = re.compile(r"[ァ-ヴー]{3,}")
 _KANJI = re.compile(r"[一-鿿々]{2,}")
-_HONORIFICS_REGEX = "|".join(re.escape(h) for h in ("ちゃん", "さん", "くん", "君", "様", "先輩", "先生"))
+_HONORIFICS_REGEX = "|".join(re.escape(h) for h in HONORIFICS)
 _ADDRESS = re.compile(rf"([ぁ-ゖー]{{2,5}}|[ァ-ヴー]{{2,6}}|[一-鿿々]{{1,4}})((?:{_HONORIFICS_REGEX})+)")
-
-_PATTERNS = (
-    ("katakana", _KATAKANA),
-    ("kanji", _KANJI),
-    ("address", _ADDRESS),
-)
+_KINDS = ("katakana", "kanji", "address")
 
 
 @dataclass(frozen=True)
@@ -75,6 +71,49 @@ def name_keys(characters: Iterable[Character]) -> set[str]:
     return keys
 
 
+def _address_variants(match: re.Match[str]) -> set[str]:
+    """Every tail of the match's prefix of MIN_ADDRESS_PREFIX or more characters, with its honorifics.
+
+    The regex takes up to 5 hiragana, so a left particle can sit inside the prefix; counting each tail lets
+    the true term be told from the particle (see `_unshadowed`). A shorter prefix, as in 兄さん, stays whole.
+    """
+    prefix, suffix = match.group(1), match.group(2)
+    return {prefix[i:] + suffix for i in range(max(len(prefix) - MIN_ADDRESS_PREFIX + 1, 1))}
+
+
+def _unshadowed(lines_by_variant: Mapping[str, list[int]]) -> dict[str, list[int]]:
+    """Drops a variant when a longer one that ends with it holds the same number of lines: it is only that tail."""
+    shadowed = {
+        variant[i:]
+        for variant, ids in lines_by_variant.items()
+        for i in range(1, len(variant))
+        if len(lines_by_variant.get(variant[i:], ())) == len(ids)
+    }
+    return {variant: ids for variant, ids in lines_by_variant.items() if variant not in shadowed}
+
+
+def _collect_terms(lines: Sequence[Line], config: ParserConfig) -> dict[str, dict[str, list[int]]]:
+    """For each kind, every term with the distinct line ids that hold it, in line order."""
+    by_kind: dict[str, dict[str, list[int]]] = {kind: defaultdict(list) for kind in _KINDS}
+    for line in lines:
+        if line.status == ORPHANED or line.line_type == "choice":
+            continue
+        try:
+            text = plain_text(line, config)
+        except ParseError:
+            continue
+        in_line = {
+            "katakana": set(_KATAKANA.findall(text)),
+            "kanji": set(_KANJI.findall(text)),
+            "address": {v for m in _ADDRESS.finditer(text) for v in _address_variants(m)},
+        }
+        for kind, terms in in_line.items():
+            for term in terms:
+                by_kind[kind][term].append(line.id)
+    by_kind["address"] = _unshadowed(by_kind["address"])
+    return by_kind
+
+
 def find_candidates(
     lines: Sequence[Line],
     config: ParserConfig,
@@ -88,28 +127,17 @@ def find_candidates(
     Returns (capped_candidates, total_before_cap).
     """
     clean_names = {name for name in names if len(name) >= MIN_MENTION_KEY}
-    lines_by_term: dict[str, list[int]] = defaultdict(list)
+    position = {line.id: i for i, line in enumerate(lines)}
+    ids_by_term: dict[str, list[int]] = {}
     kinds_by_term: dict[str, set[str]] = defaultdict(set)
-
-    for line in lines:
-        if line.status == ORPHANED or line.line_type == "choice":
-            continue
-        try:
-            text = plain_text(line, config)
-        except ParseError:
-            continue
-
-        seen_in_line: set[str] = set()
-        for kind, pattern in _PATTERNS:
-            for match in pattern.finditer(text):
-                term = match.group(0)
-                kinds_by_term[term].add(kind)
-                if term not in seen_in_line:
-                    seen_in_line.add(term)
-                    lines_by_term[term].append(line.id)
+    for kind, by_term in _collect_terms(lines, config).items():
+        for term, ids in by_term.items():
+            kinds_by_term[term].add(kind)
+            union = set(ids_by_term.get(term, ())) | set(ids)
+            ids_by_term[term] = sorted(union, key=position.__getitem__)
 
     candidates: list[Candidate] = []
-    for term, line_ids in lines_by_term.items():
+    for term, line_ids in ids_by_term.items():
         if len(line_ids) < MIN_LINES:
             continue
         if term in skip:
@@ -119,7 +147,7 @@ def find_candidates(
         if any(name in term for name in clean_names):
             continue
 
-        kinds = tuple(k for k in ("katakana", "kanji", "address") if k in kinds_by_term[term])
+        kinds = tuple(k for k in _KINDS if k in kinds_by_term[term])
         candidates.append(Candidate(term=term, kinds=kinds, line_ids=tuple(line_ids)))
 
     candidates.sort(key=lambda c: (-c.count, c.term))

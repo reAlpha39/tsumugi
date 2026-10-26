@@ -1,5 +1,6 @@
 from app.characters import Character
 from app.translation.candidates import (
+    HONORIFICS,
     Candidate,
     Sample,
     find_candidates,
@@ -83,3 +84,34 @@ def test_line_with_parse_error_is_skipped(db):
     lines = add_lines(db, [("a.ks", "秤事の話", None)] * 4 + [("a.ks", "[invalid tag秤事", None)])
     found, total = find_candidates(lines, SAMPLE_CONFIG, set(), set())
     assert found == [] and total == 0
+
+
+def test_a_term_with_a_left_particle_is_counted_once_as_its_longest_common_form(db):
+    rows = (
+        [("a.ks", "あたしちゃん様！", None)] * 3
+        + [("a.ks", "だからあたしちゃん様が", None)] * 2
+        + [("a.ks", "それはあたしちゃん様の", None)]
+    )
+    found, _ = find_candidates(add_lines(db, rows), SAMPLE_CONFIG, set(), set())
+    assert [(c.term, c.kinds, c.count) for c in found] == [("あたしちゃん様", ("address",), 6)]
+
+
+def test_five_lines_that_hold_only_the_bare_form_give_that_form(db):
+    found, _ = find_candidates(add_lines(db, [("a.ks", "「あたしちゃん様」", None)] * 5), SAMPLE_CONFIG, set(), set())
+    assert [c.term for c in found] == ["あたしちゃん様"]
+
+
+def test_every_honorific_makes_a_form_of_address(db):
+    for honorific in HONORIFICS:
+        lines = add_lines(db, [("a.ks", f"「こころ{honorific}」", None)] * 5)
+        found, _ = find_candidates(lines, SAMPLE_CONFIG, set(), set())
+        assert any(f"こころ{honorific}" in c.term and "address" in c.kinds for c in found), honorific
+
+
+def test_the_honorifics_are_exactly_the_seven_the_spec_lists():
+    assert set(HONORIFICS) == {"様", "ちゃん", "さん", "くん", "君", "先輩", "先生"}
+
+
+def test_a_one_character_kanji_prefix_is_kept_whole(db):
+    found, _ = find_candidates(add_lines(db, [("a.ks", "「兄さん」", None)] * 5), SAMPLE_CONFIG, set(), set())
+    assert [c.term for c in found] == ["兄さん"]
