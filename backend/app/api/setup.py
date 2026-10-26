@@ -2,6 +2,7 @@
 
 import threading
 from collections.abc import Sequence
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, StrictBool
@@ -14,6 +15,7 @@ from app.db.models import Job, Line, Project, Proposal, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
+    KINDS,
     ProposalConflict,
     ProposalInvalid,
     accept,
@@ -29,6 +31,7 @@ from app.translation.prepare import prepare_runner_for, run_prepare
 router = APIRouter(prefix="/api/projects/{slug}")
 
 NON_DECLINED_STATUSES = ("pending", "accepted", "rejected")
+Kind = Literal["glossary", "character", "style_guide"]
 
 
 class PrepareIn(BaseModel):
@@ -39,13 +42,18 @@ class ProposalEditIn(BaseModel):
     english: str | None = None
     category: str | None = None
     entry_note: str | None = None
+    name: str | None = None
+    style: str | None = None
+    text: str | None = None
 
 
 def _frequency_order(prop: Proposal) -> tuple[int, int]:
     """Most frequent term first, then the older row: batches finish in any order, so ids do not say which is common."""
-    evidence = prop.payload.get("evidence")
+    payload = prop.payload or {}
+    evidence = payload.get("evidence")
     term_lines = evidence.get("term_lines") if isinstance(evidence, dict) else None
-    return -(term_lines or 0), prop.id
+    count = term_lines if term_lines is not None else payload.get("line_count")
+    return -(count or 0), prop.id
 
 
 def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> list[dict]:
@@ -135,7 +143,7 @@ def start_prepare(
 
 @router.get("/proposals")
 def get_proposals(
-    kind: str = Query(default="glossary"),
+    kind: Kind = Query(default="glossary"),
     ctx: ProjectContext = Depends(project_ctx),
 ) -> dict:
     with ctx.Session() as db:
@@ -156,14 +164,22 @@ def get_proposals(
                 "error": log[-1].get("error") if log else None,
             }
 
-        counts = {"pending": 0, "accepted": 0, "rejected": 0}
-        for status, count in (
-            db.query(Proposal.status, func.count(Proposal.id))
-            .filter(Proposal.kind == kind, Proposal.status.in_(NON_DECLINED_STATUSES))
-            .group_by(Proposal.status)
+        grouped = (
+            db.query(Proposal.kind, Proposal.status, func.count(Proposal.id))
+            .filter(Proposal.status.in_(NON_DECLINED_STATUSES))
+            .group_by(Proposal.kind, Proposal.status)
             .all()
-        ):
-            counts[status] = count
+        )
+
+        counts = {"pending": 0, "accepted": 0, "rejected": 0}
+        pending_by_kind = {k: 0 for k in KINDS}
+        total = 0
+        for k, status, count in grouped:
+            total += count
+            if k == kind and status in counts:
+                counts[status] = count
+            if status == "pending" and k in pending_by_kind:
+                pending_by_kind[k] = count
 
         props = (
             db.query(Proposal)
@@ -175,6 +191,8 @@ def get_proposals(
         return {
             "job": job_out,
             "counts": counts,
+            "pending_by_kind": pending_by_kind,
+            "total": total,
             "items": items,
         }
 

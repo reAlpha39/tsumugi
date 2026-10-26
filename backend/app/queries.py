@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from sqlalchemy import ColumnElement, Integer, and_, bindparam, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Job, Line
+from app.db.models import Job, Line, Proposal
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.importer import ORPHANED
 
@@ -64,3 +64,9 @@ def progress(db: Session) -> dict[str, int]:
     }
     counts = db.execute(select(*(func.count().filter(c) for c in conditions.values())).select_from(Line)).one()
     return dict(zip(conditions, counts))
+
+
+def pending_proposal_count(db: Session) -> int:
+    query = select(func.count()).select_from(Proposal).where(Proposal.status == "pending")
+    return db.scalar(query) or 0
+

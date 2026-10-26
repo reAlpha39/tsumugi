@@ -250,6 +250,73 @@ def seed(db_for: Any, slug: str, rows: Sequence[tuple[str, str] | tuple[str, str
         return ids
 
 
+def seed_character(
+    db_for: Any,
+    slug: str,
+    key: str,
+    status: str = "pending",
+    *,
+    is_new: bool = False,
+    name: str = "",
+    style: str = "Brisk.",
+    line_count: int = 1,
+) -> int:
+    """Inserts a character proposal with Task 3 payload (including sample_line_ids) and returns its id."""
+    with db_for(slug) as db:
+        line = db.query(Line).first()
+        if not line:
+            lines = add_lines(db, [("file1.ks", f"{key}の話", f"A story of {key}.")])
+            line = lines[0]
+        line_id = line.id
+
+        prop = Proposal(
+            kind="character",
+            key=key,
+            status=status,
+            note=f"Note for character {key}",
+            payload={
+                "name": name,
+                "is_new": is_new,
+                "style": style,
+                "held": {
+                    "name_en": "",
+                    "gender": "",
+                    "notes": "",
+                },
+                "line_count": line_count,
+                "sample_line_ids": [line_id],
+            },
+        )
+        db.add(prop)
+        db.commit()
+        return prop.id
+
+
+def seed_style_guide(
+    db_for: Any,
+    slug: str,
+    status: str = "pending",
+    text: str = "Guide B",
+    based_on: str = "",
+) -> int:
+    """Inserts a style guide proposal with Task 3 payload and returns its id."""
+    with db_for(slug) as db:
+        prop = Proposal(
+            kind="style_guide",
+            key="style_guide",
+            status=status,
+            note="Note for style guide",
+            payload={
+                "text": text,
+                "based_on": based_on,
+                "sample_line_ids": [],
+            },
+        )
+        db.add(prop)
+        db.commit()
+        return prop.id
+
+
 def add_glossary_entry(
     db_for: Any,
     slug: str,

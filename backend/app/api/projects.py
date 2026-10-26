@@ -33,7 +33,7 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.rules import apply_qc
-from app.queries import latest_pipeline_job, progress
+from app.queries import latest_pipeline_job, pending_proposal_count, progress
 
 router = APIRouter(prefix="/api/projects")
 
@@ -102,7 +102,12 @@ def project_out(db: Session, project: Project) -> dict:
     last_run = None
     if job:
         last_run = {"id": job.id, "status": job.status, "created_at": job.created_at, "finished_at": job.finished_at}
-    return {**columns, "progress": progress(db), "last_run": last_run}
+    return {
+        **columns,
+        "progress": progress(db),
+        "last_run": last_run,
+        "pending_proposals": pending_proposal_count(db),
+    }
 
 
 def _checked_adapter(

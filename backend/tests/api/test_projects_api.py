@@ -10,6 +10,7 @@ from app.importer import apply_import as real_apply_import
 from app.projects import open_project
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
+from tests.prepare_helpers import seed_character, seed_style_guide
 
 
 def session_for(slug):
@@ -310,3 +311,10 @@ def test_file_errors_are_reported_not_500(client, project_slug, monkeypatch):
     monkeypatch.setattr(KirikiriAdapter, "import_scripts", denied)
     r = client.post(f"/api/projects/{project_slug}/import", json={})
     assert r.status_code == 422 and "Permission denied" in r.json()["detail"]
+
+
+def test_the_project_reports_its_pending_proposals(client, project_slug, db_for):
+    assert client.get(f"/api/projects/{project_slug}").json()["pending_proposals"] == 0
+    seed_character(db_for, project_slug, "愛乃亜"); seed_style_guide(db_for, project_slug, "accepted")
+    assert client.get(f"/api/projects/{project_slug}").json()["pending_proposals"] == 1
+
