@@ -54,6 +54,8 @@ The agent's judgments vary between runs: `魔法使`, `先生` and `文化祭` w
 
 **Concurrent batches, verified afterwards.** A re-run of 38 candidates in 4 batches started all four at once (replies after 90, 94, 118 and 265 s) and finished in 4 min 25 s, against 9 min 27 s one after another, with no failed request and no database lock (92,329 tokens in, 65,499 out). The same run re-asked the 25 pending proposals and the agent declined 10 of them (`同志`, `放送室`, `本家`, `ショタ`, `下僕`, `腕章`, `商店街`, `職員室`, `購買`, `生徒会長`), which are then remembered as declined. So a re-run now keeps pending rows and an explicit option asks declined terms again (2.3).
 
+**Ask declined terms again, at full size.** 245 candidates, 200 asked in 20 batches, 4 at a time: the run took 5 min 55 s, where the 20 calls (24.9 s to 171.3 s, mean 58.4 s) add up to 19 min 29 s one after another, so about 3.3 times faster. No failed request and no database lock; 154,498 tokens in and 128,514 out. The 19 pending and 3 accepted proposals were untouched; 15 new proposals arrived and 185 terms were declined again. Seven of the ten proposals the earlier re-run had lost came back (`同志`, `放送室`, `ショタ`, `下僕`, `腕章`, `職員室`, `購買`); `本家`, `商店街` and `生徒会長` were declined again. The evidence line can read low when the agent proposes another letter case than the lines use (`astronomy club` 9 of 28, where 19 lines say `Astronomy Club`).
+
 ## 2. What it does
 
 ### 2.1 The job
