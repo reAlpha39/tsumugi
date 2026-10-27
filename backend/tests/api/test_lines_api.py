@@ -758,3 +758,26 @@ def test_a_review_keep_with_a_note_shows_the_newer_note(client, project_slug, db
         db.commit()
     items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
     assert items[0]["note"] == "Matches the Japanese"
+
+
+def test_review_failed_shows_only_lines_that_still_need_review(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    reviewed_id, waiting_id = items[0]["id"], items[1]["id"]
+    error = "Review failed: Invalid reply: no valid entry after one retry"
+    with db_for(project_slug) as db:
+        for line_id in (reviewed_id, waiting_id):
+            line = db.get(Line, line_id)
+            line.status, line.translation, line.qc_status, line.qc_issues, line.flags = "drafted", "Drafted", "clean", [], []
+            db.add(Revision(line_id=line_id, stage="draft", author="api:m", text="Drafted", created_at=datetime(2026, 10, 22, 10, tzinfo=UTC)))
+        # the first line was reviewed after its newest draft revision, the second was not
+        db.add(_response(reviewed_id, "review", "kept", None, 11))
+        db.add(Job(stage="draft", status="done_with_errors", runner={}, scope={}, options={"pipeline": True},
+                   log=[{"line_ids": [reviewed_id, waiting_id], "error": error}]))
+        db.commit()
+
+    url = f"/api/projects/{project_slug}/lines"
+    queue = client.get(url, params={"needs_you": "true"}).json()
+    assert [i["id"] for i in queue["items"]] == [waiting_id]
+    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["groups"] == [
+        {"key": "review-failed", "label": "Review failed", "count": 1}
+    ]

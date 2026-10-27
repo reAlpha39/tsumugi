@@ -59,7 +59,11 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
     # An orphan leaves once its translation is discarded; a failure once the line gets a translation.
     return or_(
         and_(Line.status == "drafted", or_(Line.qc_status != "clean", func.json_array_length(Line.flags) > 0)),
-        and_(Line.status == "drafted", line_id_in(review_failed_line_ids(db), "review_failed_line_ids")),
+        and_(
+            Line.status == "drafted",
+            line_id_in(review_failed_line_ids(db), "review_failed_line_ids"),
+            needs_review_filter(),
+        ),
         and_(Line.status == ORPHANED, Line.translation.is_not(None)),
         and_(line_id_in(failed_line_ids(db), "failed_line_ids"), Line.translation.is_(None)),
     )
