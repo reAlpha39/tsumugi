@@ -10,7 +10,7 @@ const STATUSES = [
   ['untranslated', 'Untranslated'],
   ['drafted', 'Drafted'],
   ['accepted', 'Accepted'],
-  ['reviewed', 'Reviewed'],
+  ['reviewed', 'Edited'],
   ['approved', 'Approved'],
   ['orphaned', 'Orphaned'],
 ]

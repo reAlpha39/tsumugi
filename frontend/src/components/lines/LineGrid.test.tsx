@@ -248,7 +248,7 @@ test('each status shows its pill, icon and tone', async () => {
     { status: 'untranslated' as const, label: 'Untranslated', iconClass: 'lucide-circle', toneClass: 'bg-paper' },
     { status: 'drafted' as const, label: 'Drafted', iconClass: 'lucide-triangle', toneClass: 'bg-indigo-tint' },
     { status: 'accepted' as const, label: 'Accepted', iconClass: 'lucide-square', toneClass: 'bg-indigo-tint' },
-    { status: 'reviewed' as const, label: 'Reviewed', iconClass: 'lucide-diamond', toneClass: 'bg-indigo-tint' },
+    { status: 'reviewed' as const, label: 'Edited', iconClass: 'lucide-diamond', toneClass: 'bg-indigo-tint' },
     { status: 'approved' as const, label: 'Approved', iconClass: 'lucide-circle-check', toneClass: 'bg-moss-tint' },
     { status: 'orphaned' as const, label: 'Orphaned', iconClass: 'lucide-hexagon', toneClass: 'bg-paper' },
   ]
@@ -266,6 +266,12 @@ test('each status shows its pill, icon and tone', async () => {
     const svg = pill?.querySelector('svg')
     expect(svg).toHaveClass(c.iconClass)
   }
+})
+
+test('the grid pill for a reviewed line reads "Edited" and no "Reviewed" text is rendered', async () => {
+  await renderGrid([line(0, { status: 'reviewed', translation: 'Hello' })])
+  expect(screen.getByText('Edited')).toBeInTheDocument()
+  expect(screen.queryByText('Reviewed')).not.toBeInTheDocument()
 })
 
 test('Approve shows only on a row that can be approved', async () => {

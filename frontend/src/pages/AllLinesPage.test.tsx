@@ -60,6 +60,17 @@ test('the filters are sent to the lines window, and an unset one is left out', a
   await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { status: 'orphaned', offset: 0, limit: 200 }))
 })
 
+test('status filter offers Edited and sends status=reviewed without showing Reviewed', async () => {
+  const get = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
+  vi.spyOn(api, 'getFiles').mockResolvedValue([])
+  render(<AllLinesPage slug="s" />)
+  const statusSelect = screen.getByRole('combobox', { name: 'Status' })
+  expect(within(statusSelect).queryByRole('option', { name: 'Reviewed' })).not.toBeInTheDocument()
+  expect(within(statusSelect).getByRole('option', { name: 'Edited' })).toBeInTheDocument()
+  await userEvent.selectOptions(statusSelect, 'Edited')
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { status: 'reviewed', offset: 0, limit: 200 }))
+})
+
 test('no Line inspector until a row is focused; then shows location and history', async () => {
   const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
     entries: [historyEntry()],

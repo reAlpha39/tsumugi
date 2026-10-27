@@ -19,7 +19,7 @@ const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; tone: PillTo
   untranslated: { label: 'Untranslated', Icon: Circle, tone: 'neutral' },
   drafted: { label: 'Drafted', Icon: Triangle, tone: 'indigo' },
   accepted: { label: 'Accepted', Icon: Square, tone: 'indigo' },
-  reviewed: { label: 'Reviewed', Icon: Diamond, tone: 'indigo' },
+  reviewed: { label: 'Edited', Icon: Diamond, tone: 'indigo' },
   approved: { label: 'Approved', Icon: CircleCheck, tone: 'moss' },
   orphaned: { label: 'Orphaned', Icon: Hexagon, tone: 'neutral' },
 }
