@@ -28,7 +28,7 @@ from app.engines.kirikiri.tags import mask, unmask
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
-from app.queries import needs_review_filter
+from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
 from app.translation.chunker import (
@@ -1118,22 +1118,43 @@ def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 
-def accept_clean(db: Session, scope: dict, *, require_reviewed: bool = False) -> int:
+def accept_clean(
+    db: Session,
+    scope: dict,
+    *,
+    require_reviewed: bool = False,
+    require_polished: bool = False,
+) -> int:
     """Accepts drafted lines with clean QC and no flags; never touches any other status. With require_reviewed, a
-    line that still needs review (see needs_review_filter) stays drafted too."""
+    line that still needs review (see needs_review_filter) stays drafted too. With require_polished, a line that
+    still needs polish (see needs_polish_filter) stays drafted too."""
     query = update(Line).where(
         Line.status == "drafted", Line.qc_status == "clean", func.json_array_length(Line.flags) == 0
     )
     if require_reviewed:
         query = query.where(~needs_review_filter())
+    if require_polished:
+        query = query.where(~needs_polish_filter())
     if (file_ids := scope.get("file_ids")) is not None:
         query = query.where(Line.file_id.in_(file_ids))
     result = db.execute(query.values(status="accepted"), execution_options={"synchronize_session": False})
     return result.rowcount
 
 
-def _finish_pipeline(db: Session, job: Job, outcome: Outcome, *, require_reviewed: bool = False) -> None:
-    accepted = accept_clean(db, job.scope, require_reviewed=require_reviewed)
+def _finish_pipeline(
+    db: Session,
+    job: Job,
+    outcome: Outcome,
+    *,
+    require_reviewed: bool = False,
+    require_polished: bool = False,
+) -> None:
+    accepted = accept_clean(
+        db,
+        job.scope,
+        require_reviewed=require_reviewed,
+        require_polished=require_polished,
+    )
     summary_updates: dict[str, Any] = {"accepted": accepted}
     unreviewed = 0
     if require_reviewed:
@@ -1148,12 +1169,60 @@ def _finish_pipeline(db: Session, job: Job, outcome: Outcome, *, require_reviewe
         unreviewed = unreviewed_query.scalar() or 0
         if unreviewed > 0:
             summary_updates["unreviewed"] = unreviewed
+
+    unpolished = 0
+    if require_polished:
+        unpolished_query = db.query(func.count(Line.id)).filter(
+            Line.status == "drafted",
+            Line.qc_status == "clean",
+            func.json_array_length(Line.flags) == 0,
+            needs_polish_filter(),
+        )
+        if (file_ids := job.scope.get("file_ids")) is not None:
+            unpolished_query = unpolished_query.filter(Line.file_id.in_(file_ids))
+        unpolished = unpolished_query.scalar() or 0
+        if unpolished > 0:
+            summary_updates["unpolished"] = unpolished
+
     job.summary = {**job.summary, **summary_updates}
     record(db, job.id, job.stage, "info", f"Accepted {accepted} lines")
     if require_reviewed and unreviewed > 0:
         lines_word = "1 line" if unreviewed == 1 else f"{unreviewed} lines"
         record(db, job.id, job.stage, "info", f"{lines_word} awaiting review")
+    if require_polished and unpolished > 0:
+        lines_word = "1 line" if unpolished == 1 else f"{unpolished} lines"
+        record(db, job.id, job.stage, "info", f"{lines_word} awaiting polish")
     _finish_job(db, job, outcome)
+
+
+def _settle_stage(
+    ctx: ProjectContext,
+    job_id: int,
+    stage_outcome: Outcome,
+    outcome: Outcome,
+) -> tuple[bool, Outcome]:
+    """Settles the outcome of a stage (review, fluency, rereview): handles Stop (cancelled)
+    or halt (failed), or carries over done_with_errors. Returns (True, outcome) if the pipeline
+    must exit early, or (False, outcome) to continue."""
+    with ctx.Session() as db:
+        job = _locked_job(db, job_id)
+        if stage_outcome == "cancelled" or job.status == "cancelled":
+            record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+            _finish_job(db, job, "cancelled")
+            return True, outcome
+        if stage_outcome == "failed":
+            record(
+                db,
+                job_id,
+                job.stage,
+                "info",
+                "The run stopped early. Finished lines are kept; nothing was accepted.",
+            )
+            _finish_job(db, job, "failed")
+            return True, outcome
+        if stage_outcome == "done_with_errors":
+            outcome = "done_with_errors"
+        return False, outcome
 
 
 def _speakers(count: int) -> str:
@@ -1213,6 +1282,7 @@ def run_pipeline(
     *,
     autofix_runner: Runner | None = None,
     review_runner: Runner | None = None,
+    fluency_runner: Runner | None = None,
     chunk_size: int = CHUNK_SIZE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -1250,24 +1320,23 @@ def run_pipeline(
                 finish=False,
                 stage="review",
             )
-            with ctx.Session() as db:
-                job = _locked_job(db, job_id)
-                if stage_outcome == "cancelled" or job.status == "cancelled":
-                    record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
-                    _finish_job(db, job, "cancelled")
-                    return
-                if stage_outcome == "failed":
-                    record(
-                        db,
-                        job_id,
-                        job.stage,
-                        "info",
-                        "The run stopped early. Finished lines are kept; nothing was accepted.",
-                    )
-                    _finish_job(db, job, "failed")
-                    return
-                if stage_outcome == "done_with_errors":
-                    outcome = "done_with_errors"
+            stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
+            if stopped:
+                return
+
+        if fluency_runner is not None:
+            stage_outcome = run_job(
+                ctx,
+                job_id,
+                fluency_runner,
+                chunk_size=chunk_size,
+                sleep=sleep,
+                finish=False,
+                stage="fluency",
+            )
+            stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
+            if stopped:
+                return
 
         with ctx.Session() as db:
             job = db.get(Job, job_id)
@@ -1323,7 +1392,13 @@ def run_pipeline(
 
                 if stage_outcome == "failed":
                     record(db, job_id, "autofix", "info", "Auto-fix stopped early. Finished repairs are kept.")
-                    _finish_pipeline(db, job, "failed", require_reviewed=review_runner is not None)
+                    _finish_pipeline(
+                        db,
+                        job,
+                        "failed",
+                        require_reviewed=review_runner is not None,
+                        require_polished=fluency_runner is not None,
+                    )
                     return
 
                 lines_word = "1 line" if selected == 1 else f"{selected} lines"
@@ -1335,13 +1410,15 @@ def run_pipeline(
                     outcome = "done_with_errors"
                 db.commit()
 
-        autofix_fixed = False
+        needs_rereview = False
         with ctx.Session() as db:
             job = db.get(Job, job_id)
-            if job.summary.get("autofix", {}).get("fixed", 0) > 0:
-                autofix_fixed = True
+            fixed = (job.summary.get("autofix") or {}).get("fixed", 0)
+            rewrote = (job.summary.get("fluency") or {}).get("rewrote", 0)
+            if fixed > 0 or rewrote > 0:
+                needs_rereview = True
 
-        if review_runner is not None and autofix_fixed:
+        if review_runner is not None and needs_rereview:
             rereview_outcome = run_job(
                 ctx,
                 job_id,
@@ -1352,24 +1429,9 @@ def run_pipeline(
                 stage="review",
                 repairs_only=True,
             )
-            with ctx.Session() as db:
-                job = _locked_job(db, job_id)
-                if rereview_outcome == "cancelled" or job.status == "cancelled":
-                    record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
-                    _finish_job(db, job, "cancelled")
-                    return
-                if rereview_outcome == "failed":
-                    record(
-                        db,
-                        job_id,
-                        job.stage,
-                        "info",
-                        "The run stopped early. Finished lines are kept; nothing was accepted.",
-                    )
-                    _finish_job(db, job, "failed")
-                    return
-                if rereview_outcome == "done_with_errors":
-                    outcome = "done_with_errors"
+            stopped, outcome = _settle_stage(ctx, job_id, rereview_outcome, outcome)
+            if stopped:
+                return
 
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
@@ -1377,5 +1439,11 @@ def run_pipeline(
                 record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
                 _finish_job(db, job, "cancelled")
                 return
-            _finish_pipeline(db, job, outcome, require_reviewed=review_runner is not None)
+            _finish_pipeline(
+                db,
+                job,
+                outcome,
+                require_reviewed=review_runner is not None,
+                require_polished=fluency_runner is not None,
+            )
 

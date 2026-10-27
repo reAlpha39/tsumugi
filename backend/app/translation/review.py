@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import json
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Line, Project, PromptTemplate, Revision
@@ -31,7 +31,7 @@ def select_review_lines(
 ) -> tuple[list[Line], int]:
     """Selects drafted lines (and accepted lines if options["review_accepted"]) with a translation,
     holding no flags, that still need review, inside scope["file_ids"] when given, whose source parses.
-    repaired_in_job limits to lines with a 'fixed' autofix AiResponse in that job.
+    repaired_in_job limits to lines with a 'fixed' autofix or 'rewrote' fluency AiResponse in that job.
     Returns (lines, skipped_unparseable_count)."""
     statuses = ["drafted"]
     if options.get("review_accepted"):
@@ -47,15 +47,17 @@ def select_review_lines(
     if (file_ids := scope.get("file_ids")) is not None:
         query = query.filter(Line.file_id.in_(file_ids))
     if repaired_in_job is not None:
-        fixed_in_job = (
+        repaired_in_job_sub = (
             select(AiResponse.line_id)
             .where(
                 AiResponse.job_id == repaired_in_job,
-                AiResponse.stage == "autofix",
-                AiResponse.action == "fixed",
+                or_(
+                    and_(AiResponse.stage == "autofix", AiResponse.action == "fixed"),
+                    and_(AiResponse.stage == "fluency", AiResponse.action == "rewrote"),
+                ),
             )
         )
-        query = query.filter(Line.id.in_(fixed_in_job))
+        query = query.filter(Line.id.in_(repaired_in_job_sub))
 
     candidates = query.order_by(Line.file_id, Line.ordinal).all()
     project = db.query(Project).one()
