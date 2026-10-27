@@ -52,3 +52,46 @@ def test_open_db_seeds_a_database_that_lacks_it(tmp_path: Path):
     maker3 = open_db(db_path)
     with maker3() as db:
         assert db.query(PromptTemplate).filter_by(stage="autofix").count() == 1
+
+
+def test_threads_seeding_at_once_leave_one_active_autofix_template(tmp_path: Path, monkeypatch):
+    """FastAPI opens the database from its threadpool, so two opens can both see no row."""
+    import threading
+    import time
+
+    from app.db import session as session_module
+
+    class SlowTemplates(dict):  # widens the window between "no row" and the insert
+        def __getitem__(self, key):
+            time.sleep(0.005)
+            return super().__getitem__(key)
+
+    open_db.cache_clear()
+    maker = open_db(tmp_path / "race.db")
+    monkeypatch.setattr(session_module, "DEFAULT_TEMPLATES", SlowTemplates(DEFAULT_TEMPLATES))
+    threads_per_trial = 8
+
+    for _ in range(30):
+        with maker() as db:
+            db.query(PromptTemplate).filter_by(stage="autofix").delete()
+            db.commit()
+        barrier = threading.Barrier(threads_per_trial)
+        errors: list[BaseException] = []
+
+        def seed():
+            barrier.wait()
+            try:
+                session_module._seed_autofix_template(maker)
+            except BaseException as e:  # noqa: BLE001 - reported below
+                errors.append(e)
+
+        threads = [threading.Thread(target=seed) for _ in range(threads_per_trial)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+        with maker() as db:
+            rows = db.query(PromptTemplate).filter_by(stage="autofix").all()
+            assert len(rows) == 1
+            assert rows[0].is_active is True

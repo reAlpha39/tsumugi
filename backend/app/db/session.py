@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, exists, insert, literal, select
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
@@ -71,20 +71,16 @@ def _migrate_character_names(maker: sessionmaker[Session]) -> None:
 
 
 def _seed_autofix_template(maker: sessionmaker[Session]) -> None:
-    """An existing database an older build made has no autofix template; seed it as active."""
+    """An existing database an older build made has no autofix template; seed it as active.
+    One INSERT ... SELECT ... WHERE NOT EXISTS, so threads opening the same database cannot both insert."""
+    name, system_prompt, user_prompt = DEFAULT_TEMPLATES["autofix"]
+    row = select(
+        literal("autofix"), literal(name), literal(system_prompt), literal(user_prompt), literal(True)
+    ).where(~exists().where(PromptTemplate.stage == "autofix"))
+    columns = ["stage", "name", "system_prompt", "user_prompt_template", "is_active"]
     with maker() as db:
-        if db.query(PromptTemplate).filter_by(stage="autofix").first() is None:
-            name, system_prompt, user_prompt = DEFAULT_TEMPLATES["autofix"]
-            db.add(
-                PromptTemplate(
-                    stage="autofix",
-                    name=name,
-                    system_prompt=system_prompt,
-                    user_prompt_template=user_prompt,
-                    is_active=True,
-                )
-            )
-            db.commit()
+        db.execute(insert(PromptTemplate).from_select(columns, row))
+        db.commit()
 
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:

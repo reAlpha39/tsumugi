@@ -56,7 +56,9 @@ def is_progress(old: list[dict], new: list[dict]) -> bool:
 
 def build_autofix_request(db: Session, project: Project, chunk: list[Line], config: ParserConfig) -> ChunkRequest:
     """Renders the active autofix template with the chunk lines, issues, before context, characters and glossary."""
-    template = db.query(PromptTemplate).filter_by(stage="autofix", is_active=True).one()
+    # limit(1).one(): the oldest active row, and NoResultFound when there is none (a duplicate never raises)
+    templates = db.query(PromptTemplate).filter_by(stage="autofix", is_active=True).order_by(PromptTemplate.id)
+    template = templates.limit(1).one()
     holders = dict(db.query(Line.id, Line.character_id).filter(Line.id.in_([line.id for line in chunk])))
     context_lines = [
         replace(context_line(line, config), character_id=holders.get(line.id, line.character_id)) for line in chunk

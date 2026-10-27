@@ -460,3 +460,27 @@ def test_a_fix_on_an_approved_line_sets_it_drafted_and_a_kept_one_does_not(ctx_w
         )
         assert outcome_fixed.action == "fixed"
         assert line.status == "drafted"
+
+
+def test_a_database_with_two_active_autofix_templates_still_builds_a_request(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        first = db.query(PromptTemplate).filter_by(stage="autofix", is_active=True).one()
+        db.add(
+            PromptTemplate(
+                stage="autofix",
+                name="Duplicate",
+                system_prompt="duplicate system",
+                user_prompt_template=first.user_prompt_template,
+                is_active=True,
+            )
+        )
+        target = db.get(Line, lines[6].id)
+        target.status, target.translation = "drafted", "Line with punctuation …"
+        apply_qc(target, SAMPLE_CONFIG, env=qc_env(db))
+        db.commit()
+
+        req = build_autofix_request(db, db.query(Project).one(), [target], SAMPLE_CONFIG)
+
+        assert req.system != "duplicate system"  # the oldest row wins
+        assert req.line_ids == (target.id,)
