@@ -1,0 +1,462 @@
+import json
+import pytest
+
+from app.db.models import AiResponse, GlossaryEntry, Line, Project, PromptTemplate, Revision, ScriptFile
+from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
+from app.engines.kirikiri.tags import mask, unmask
+from app.qc.rules import (
+    BOX_OVERFLOW,
+    GLOSSARY_CONSISTENCY,
+    JP_PUNCTUATION,
+    TAG_PRESERVATION,
+    apply_qc,
+    qc_env,
+)
+from app.translation.autofix import (
+    BEFORE_LINES,
+    FixOutcome,
+    apply_fix,
+    build_autofix_request,
+    is_progress,
+    issue_ids,
+    select_autofix_lines,
+)
+from app.translation.runners import Reply
+from tests.fixtures import SAMPLE_CONFIG
+
+
+# --- Selection tests ---
+
+
+def test_select_takes_only_drafted_lines_with_open_issues(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        # line 0: approved (from fixture)
+        # line 1: untranslated
+        l1 = db.get(Line, lines[1].id)
+        l1.status, l1.translation = "untranslated", None
+        # line 2: accepted
+        l2 = db.get(Line, lines[2].id)
+        l2.status, l2.translation = "accepted", "Accepted line"
+        apply_qc(l2, config)
+        # line 3: reviewed
+        l3 = db.get(Line, lines[3].id)
+        l3.status, l3.translation = "reviewed", "Reviewed line"
+        apply_qc(l3, config)
+        # line 4: approved
+        l4 = db.get(Line, lines[4].id)
+        l4.status, l4.translation = "approved", "Approved line"
+        apply_qc(l4, config)
+        # line 5: clean-drafted
+        l5 = db.get(Line, lines[5].id)
+        l5.status, l5.translation = "drafted", "Clean drafted line"
+        apply_qc(l5, config)
+        assert l5.qc_status == "clean"
+        # line 6: issue-drafted
+        l6 = db.get(Line, lines[6].id)
+        l6.status, l6.translation = "drafted", "Line with punctuation …"
+        apply_qc(l6, config)
+        assert l6.qc_status != "clean"
+
+        db.commit()
+
+        selected, skipped = select_autofix_lines(db, {})
+        assert [line.id for line in selected] == [lines[6].id]
+        assert skipped == 0
+
+
+def test_select_skips_a_dismissed_rule(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "drafted", "Line with punctuation …"
+        apply_qc(line, config)
+        assert line.qc_status != "clean"
+
+        # Dismiss the rule
+        line.qc_ignored = [JP_PUNCTUATION]
+        apply_qc(line, config)
+        assert line.qc_status == "clean"
+        db.commit()
+
+        selected, skipped = select_autofix_lines(db, {})
+        assert line.id not in [l.id for l in selected]
+        assert skipped == 0
+
+
+def test_select_respects_the_file_scope(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        # Create a second script file and line
+        script2 = ScriptFile(relative_path="other.ks", source_sha256="s2")
+        db.add(script2)
+        db.flush()
+
+        line_other = Line(
+            file_id=script2.id,
+            ordinal=0,
+            line_type="narration",
+            source_raw="他の行",
+            source_hash="oh1",
+            status="drafted",
+            translation="Other line …",
+        )
+        db.add(line_other)
+        apply_qc(line_other, config)
+
+        line_first = db.get(Line, lines[6].id)
+        line_first.status, line_first.translation = "drafted", "First file …"
+        apply_qc(line_first, config)
+        db.commit()
+
+        selected_scope, _ = select_autofix_lines(db, {"file_ids": [lines[6].file_id]})
+        selected_ids = [l.id for l in selected_scope]
+        assert lines[6].id in selected_ids
+        assert line_other.id not in selected_ids
+
+        selected_all, _ = select_autofix_lines(db, {})
+        all_ids = [l.id for l in selected_all]
+        assert lines[6].id in all_ids
+        assert line_other.id in all_ids
+
+
+def test_select_skips_and_counts_an_unparseable_source(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "drafted", "Some text"
+        line.qc_status = "error"
+        # Make source_raw fail parsing
+        line.source_raw = "[bad_tag"
+        db.commit()
+
+        selected, skipped = select_autofix_lines(db, {})
+        assert line.id not in [l.id for l in selected]
+        assert skipped == 1
+
+
+# --- Guard tests ---
+
+
+def test_is_progress_for_a_strict_subset_and_for_none_left():
+    old = [
+        {"rule": BOX_OVERFLOW, "key": "", "message": "Wraps to 4 lines, the box holds 3"},
+        {"rule": GLOSSARY_CONSISTENCY, "key": "秤事", "message": "Glossary: 秤事 should be Hyouji"},
+    ]
+    partial = [{"rule": BOX_OVERFLOW, "key": "", "message": "Wraps to 4 lines, the box holds 3"}]
+    none_left: list[dict] = []
+
+    assert is_progress(old, partial) is True
+    assert is_progress(old, none_left) is True
+
+
+def test_is_progress_is_false_when_equal_or_when_an_issue_is_added():
+    old = [
+        {"rule": BOX_OVERFLOW, "key": "", "message": "Wraps to 4 lines, the box holds 3"},
+    ]
+    same = [
+        {"rule": BOX_OVERFLOW, "key": "", "message": "Wraps to 4 lines, the box holds 3"},
+    ]
+    added = [
+        {"rule": BOX_OVERFLOW, "key": "", "message": "Wraps to 4 lines, the box holds 3"},
+        {"rule": JP_PUNCTUATION, "key": "", "message": "Non-ASCII punctuation: …"},
+    ]
+    different = [
+        {"rule": JP_PUNCTUATION, "key": "", "message": "Non-ASCII punctuation: …"},
+    ]
+
+    assert is_progress(old, same) is False
+    assert is_progress(old, added) is False
+    assert is_progress(old, different) is False
+    assert is_progress([], []) is False
+
+
+def test_clearing_one_of_two_tag_problems_is_progress():
+    old = [
+        {"rule": TAG_PRESERVATION, "key": "", "message": "Missing tag [ruby]"},
+        {"rule": TAG_PRESERVATION, "key": "", "message": "Extra tag [font]"},
+    ]
+    new = [
+        {"rule": TAG_PRESERVATION, "key": "", "message": "Missing tag [ruby]"},
+    ]
+    assert is_progress(old, new) is True
+
+
+def test_a_shrinking_overflow_is_not_progress():
+    old = [{"rule": BOX_OVERFLOW, "key": "", "message": "Wraps to 5 lines, the box holds 3"}]
+    new = [{"rule": BOX_OVERFLOW, "key": "", "message": "Wraps to 4 lines, the box holds 3"}]
+    assert is_progress(old, new) is False
+
+
+# --- Request tests ---
+
+
+def test_request_carries_issues_masked_draft_two_before_lines_box_and_glossary(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.chars_per_line, project.lines_per_box = 46, 3
+
+        # Add glossary entry matching target line source ("戦う")
+        db.add(GlossaryEntry(source_term="戦う", target_term="Fight"))
+
+        # Setup line 0, 1 as before lines in the same file
+        l0 = db.get(Line, lines[0].id)
+        l0.status, l0.translation = "drafted", "Before one"
+        l1 = db.get(Line, lines[1].id)
+        l1.status, l1.translation = "drafted", "Before two"
+
+        # Setup line 2 as the autofix line
+        target = db.get(Line, lines[2].id)
+        target.status = "drafted"
+        # Translation that wraps to 4 lines at 46 chars (each row ~40-45 chars with spaces)
+        # Includes "Fight" so GLOSSARY_CONSISTENCY is satisfied and only BOX_OVERFLOW is flagged
+        target.translation = "This is the first row of dialogue to Fight in.\nThis is the second row of dialogue to fit in.\nThis is the third row of dialogue to fit in.\nThis is the fourth row of dialogue to fit."
+        apply_qc(target, config, env=qc_env(db))
+        assert target.qc_status != "clean"
+        assert [i["message"] for i in target.qc_issues] == ["Wraps to 4 lines, the box holds 3"]
+        db.commit()
+
+        # Re-fetch lines
+        req = build_autofix_request(db, project, [target], config)
+
+        assert "46 characters per row, 3 rows" in req.user
+        assert "戦う → Fight" in req.user
+
+        # Extract lines array from user prompt
+        # The prompt has: "Lines:\n{{lines}}\n\nReply with..."
+        lines_marker = "Lines:\n"
+        after_lines = req.user.split(lines_marker)[1]
+        lines_json_str = after_lines.split("\n\nReply with")[0].strip()
+        data = json.loads(lines_json_str)
+
+        assert len(data) == 1
+        item = data[0]
+        assert item["id"] == str(target.id)
+        assert item["issues"] == ["Wraps to 4 lines, the box holds 3"]
+        assert len(item["before"]) == 2
+        assert item["before"][0]["translation"] == "Before one"
+        assert item["before"][1]["translation"] == "Before two"
+        assert "speaker" in item["before"][0]
+        assert "text" in item["before"][0]
+
+
+# --- Save / apply_fix tests ---
+
+
+def test_a_clearing_reply_saves_revision_and_response_and_keeps_qc_ignored(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "drafted", "Line with punctuation …"
+        line.qc_ignored = ["SOME_RULE"]
+        apply_qc(line, config, env=qc_env(db))
+        assert line.qc_status != "clean"
+        db.commit()
+
+        outcome = apply_fix(
+            db,
+            line,
+            Reply(text="Line with punctuation...", note="Changed ellipsis to dots"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        db.commit()
+
+        assert outcome.action == "fixed"
+        assert outcome.note == "Changed ellipsis to dots"
+        assert outcome.cleared == ["Punctuation"]
+        assert outcome.remaining == []
+        assert outcome.before == "Line with punctuation …"
+        assert outcome.after == "Line with punctuation..."
+
+        assert line.translation == "Line with punctuation..."
+        assert line.status == "drafted"
+        assert line.qc_ignored == ["SOME_RULE"]
+        assert line.qc_status == "clean"
+        assert line.qc_issues == []
+
+        rev = db.query(Revision).filter_by(line_id=line.id, stage="autofix").one()
+        assert rev.text == "Line with punctuation..."
+        assert rev.author == "fake_runner"
+        assert rev.job_id is None
+
+        resp = db.query(AiResponse).filter_by(line_id=line.id, stage="autofix").one()
+        assert resp.action == "fixed"
+        assert resp.note == "Changed ellipsis to dots"
+        assert resp.revision_id == rev.id
+
+
+def test_a_partial_fix_is_saved_and_the_line_stays_flagged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.chars_per_line, project.lines_per_box = 10, 2
+        line = db.get(Line, lines[6].id)
+        line.status = "drafted"
+        # Two issues: punctuation (…), box overflow (> 2 rows)
+        line.translation = "First row… Second row… Third row…"
+        apply_qc(line, config, env=qc_env(db))
+        assert len(line.qc_issues) == 2
+        db.commit()
+
+        # Fix punctuation, keep box overflow
+        outcome = apply_fix(
+            db,
+            line,
+            Reply(text="First row. Second row. Third row.", note="Fixed dots"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        db.commit()
+
+        assert outcome.action == "fixed"
+        assert outcome.cleared == ["Punctuation"]
+        assert outcome.remaining == ["Too long for box"]
+        assert line.status == "drafted"
+        assert line.qc_status == "warning"
+        assert len(line.qc_issues) == 1
+
+
+def test_a_reply_that_drops_a_placeholder_is_kept(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.chars_per_line, project.lines_per_box = 10, 2
+        # Line 0 has a voice tag, masked as [[T0]]
+        line = db.get(Line, lines[0].id)
+        line.status = "drafted"
+        masked = mask(line.source_raw, config)
+        line.translation = unmask("[[T0]] Row one row two row three", masked)
+        apply_qc(line, config, env=qc_env(db))
+        assert line.qc_status != "clean"
+        assert [i["rule"] for i in line.qc_issues] == [BOX_OVERFLOW]
+        orig_translation = line.translation
+        db.commit()
+
+        # Reply clears box overflow but drops [[T0]] placeholder
+        outcome = apply_fix(
+            db,
+            line,
+            Reply(text="Short row", note="Shortened"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        db.commit()
+
+        assert outcome.action == "kept"
+        assert outcome.before == orig_translation
+        assert outcome.after == orig_translation
+        assert "Still open: Too long for box" in outcome.note
+        assert "The rewrite also added:" in outcome.note
+        assert line.translation == orig_translation
+
+        # No revision created
+        assert db.query(Revision).filter_by(line_id=line.id, stage="autofix").first() is None
+
+        # AiResponse has action flagged
+        resp = db.query(AiResponse).filter_by(line_id=line.id, stage="autofix").one()
+        assert resp.action == "flagged"
+        assert resp.revision_id is None
+
+
+def test_an_empty_or_identical_reply_is_kept_and_writes_no_revision(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "drafted", "Line with punctuation …"
+        apply_qc(line, config, env=qc_env(db))
+        db.commit()
+
+        # Identical reply
+        outcome1 = apply_fix(
+            db,
+            line,
+            Reply(text="Line with punctuation …", note="No change"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        assert outcome1.action == "kept"
+        assert db.query(Revision).filter_by(line_id=line.id, stage="autofix").first() is None
+
+        # Empty reply
+        outcome2 = apply_fix(
+            db,
+            line,
+            Reply(text="", note="Empty"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        assert outcome2.action == "kept"
+        assert db.query(Revision).filter_by(line_id=line.id, stage="autofix").first() is None
+
+
+def test_a_kept_attempt_adds_no_flag(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "drafted", "Line with punctuation …"
+        line.flags = []
+        apply_qc(line, config, env=qc_env(db))
+        db.commit()
+
+        outcome = apply_fix(
+            db,
+            line,
+            Reply(text="Line with punctuation …", note="Same"),
+            author="fake_runner",
+            job_id=1,
+            config=config,
+        )
+        assert outcome.action == "kept"
+        assert line.flags == []
+
+
+def test_a_fix_on_an_approved_line_sets_it_drafted_and_a_kept_one_does_not(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "approved", "Approved line with punctuation …"
+        apply_qc(line, config, env=qc_env(db))
+        # Keep status as approved despite QC issue (e.g. approved before QC was re-checked)
+        line.status = "approved"
+        db.commit()
+
+        # Kept attempt
+        outcome_kept = apply_fix(
+            db,
+            line,
+            Reply(text="Approved line with punctuation …", note="Same"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        assert outcome_kept.action == "kept"
+        assert line.status == "approved"
+
+        # Fixed attempt
+        outcome_fixed = apply_fix(
+            db,
+            line,
+            Reply(text="Approved line with punctuation...", note="Fixed dots"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        assert outcome_fixed.action == "fixed"
+        assert line.status == "drafted"

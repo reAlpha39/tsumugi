@@ -71,7 +71,7 @@ def make_chunks(lines: list[Line], size: int = CHUNK_SIZE) -> list[list[Line]]:
     return chunks
 
 
-def _context_line(line: Line, config: ParserConfig) -> ContextLine:
+def context_line(line: Line, config: ParserConfig) -> ContextLine:
     masked = mask(line.source_raw, config)
     translation = None if line.translation is None else mask_translation(line.translation, masked)
     return ContextLine(line.id, line.speaker_raw, masked.view, translation, line.character_id)
@@ -88,9 +88,9 @@ def build_context(db: Session, chunk: list[Line], config: ParserConfig) -> Chunk
     # during a run applies from the next chunk) comes from the table.
     holders = dict(db.query(Line.id, Line.character_id).filter(Line.id.in_([line.id for line in chunk])))
     return ChunkContext(
-        history=[_context_line(line, config) for line in reversed(before.all()) if _parses(line, config)],
-        lines=[replace(_context_line(line, config), character_id=holders[line.id]) for line in chunk],
-        preview=[_context_line(line, config) for line in after if _parses(line, config)],
+        history=[context_line(line, config) for line in reversed(before.all()) if _parses(line, config)],
+        lines=[replace(context_line(line, config), character_id=holders[line.id]) for line in chunk],
+        preview=[context_line(line, config) for line in after if _parses(line, config)],
     )
 
 
