@@ -171,7 +171,8 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
         }
       } else if (e.altKey && e.code === 'KeyQ') {
         e.preventDefault()
-        if (latest.canAutofix && busyRef.current === null) {
+        // a held key repeats keydown; each one would start a paid call as soon as the last ends
+        if (!e.repeat && latest.canAutofix && busyRef.current === null) {
           latest.autofix()
         }
       }

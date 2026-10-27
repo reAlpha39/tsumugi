@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
@@ -274,6 +274,60 @@ describe('NeedsDetail Auto-fix', () => {
     await screen.findByRole('button', { name: 'Auto-fix' })
     await userEvent.keyboard('{Alt>}q{/Alt}')
     expect(autofix).not.toHaveBeenCalled()
+  })
+
+  test('a held Alt+Q (a repeating keydown) after a kept result calls autofixLine no further times', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
+    )
+    const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({
+      line: line(1, { translation: 'Hi', ...qcWarn }),
+      outcome: 'kept',
+      note: 'nothing better',
+    })
+    renderDetail()
+    await screen.findByRole('button', { name: 'Auto-fix' })
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+    await screen.findByRole('status')
+    expect(autofix).toHaveBeenCalledTimes(1)
+
+    const notPrevented = fireEvent.keyDown(window, { altKey: true, code: 'KeyQ', key: 'q', repeat: true })
+    expect(notPrevented).toBe(false) // the key is still swallowed
+    expect(autofix).toHaveBeenCalledTimes(1)
+  })
+
+  test('Alt+Q on an orphaned line does nothing', async () => {
+    const orphan = line(1, { status: 'orphaned', translation: 'Old', ...qcWarn })
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: orphan, reasons: [{ kind: 'orphaned', label: 'Orphaned', message: 'Disappeared' }] }),
+    )
+    const autofix = vi.spyOn(api, 'autofixLine')
+    renderDetail()
+    await screen.findByRole('button', { name: 'Discard translation' })
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+    expect(autofix).not.toHaveBeenCalled()
+  })
+
+  test('Alt+Q while another action is in flight does nothing', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
+    )
+    let resolveRetranslate!: (val: LineOut) => void
+    vi.spyOn(api, 'retranslateLine').mockReturnValue(
+      new Promise<LineOut>((res) => {
+        resolveRetranslate = res
+      }),
+    )
+    const autofix = vi.spyOn(api, 'autofixLine')
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-translate' }))
+    expect(screen.getByText('Waiting for the draft runner')).toBeInTheDocument()
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+    expect(autofix).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveRetranslate(line(1, { translation: 'Hi again' }))
+    })
   })
 
   test('the disabled Auto-fix button on a clean line says why', async () => {

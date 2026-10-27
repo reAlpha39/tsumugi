@@ -417,6 +417,29 @@ test('a second Alt+Q while the first call is pending calls autofixLine once, and
   expect(await screen.findByText('Auto-fix: again')).toBeInTheDocument()
 })
 
+test('a failed Alt+Q frees the line, so a later Alt+Q on it calls again', async () => {
+  const autofix = vi
+    .spyOn(api, 'autofixLine')
+    .mockRejectedValueOnce(new api.ApiError(502, { detail: 'runner down' }))
+    .mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'second try' })
+  await renderGrid([warn(0)])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('runner down')
+  expect(autofix).toHaveBeenCalledTimes(1)
+
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(autofix).toHaveBeenCalledTimes(2)
+  expect(await screen.findByText('Auto-fix: second try')).toBeInTheDocument()
+})
+
+test('a held Alt+Q still has its default action prevented', async () => {
+  vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'x' })
+  await renderGrid([warn(0)])
+  const notPrevented = fireEvent.keyDown(boxes()[0], { ...altQ, repeat: true })
+  expect(notPrevented).toBe(false)
+})
+
 test('a held Alt+Q (a repeating keydown) is ignored', async () => {
   const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'x' })
   await renderGrid([warn(0)])
