@@ -126,3 +126,119 @@ test('stages: [] keeps the old "Draft n of m" and QC text', () => {
   expect(screen.getByText('Draft 1,420 of 3,580')).toHaveClass('bg-indigo-tint')
   expect(screen.getByText('QC 1,420 checked')).toBeInTheDocument()
 })
+
+describe('ticks and highlight follow the stage state and the job status', () => {
+  const ORDER: JobStage[] = [
+    { key: 'draft', label: 'Draft', state: 'waiting', done: 10, total: 10 },
+    { key: 'review', label: 'Review', state: 'waiting', done: 3, total: 10 },
+    { key: 'qc', label: 'QC', state: 'waiting', done: 4, total: null },
+    { key: 'autofix', label: 'Auto-fix', state: 'waiting', done: 0, total: 2 },
+    { key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: 2 },
+  ]
+  const TEXTS = ['Draft 10 of 10', 'Review 3 of 10', 'QC 4 checked', 'Auto-fix 0 of 2', 'Re-review 2 lines']
+
+  /** The backend's shape for a job that has not finished OK: stages before `current` done, then it, then the rest waiting. */
+  const stoppedAt = (current: number): JobStage[] =>
+    ORDER.map((stage, i) => ({ ...stage, state: i < current ? 'done' : i === current ? 'current' : 'waiting' }))
+  /** The backend's shape for a done job: every stage done. */
+  const allDone = (): JobStage[] => ORDER.map((stage) => ({ ...stage, state: 'done' }))
+
+  const ticked = (text: string) => screen.getByText(text).querySelector('svg[aria-label="done"]') !== null
+  const lit = (text: string) => screen.getByText(text).classList.contains('bg-indigo-tint')
+  const marks = () => TEXTS.map((text) => ({ ticked: ticked(text), lit: lit(text) }))
+
+  test.each(['running', 'queued'] as const)('%s: the current stage is highlighted, earlier ones ticked, later ones plain', (status) => {
+    render(<PipelineStrip job={job({ status, stages: stoppedAt(1) })} progress={null} />)
+    expect(marks()).toEqual([
+      { ticked: true, lit: false },
+      { ticked: false, lit: true },
+      { ticked: false, lit: false },
+      { ticked: false, lit: false },
+      { ticked: false, lit: false },
+    ])
+  })
+
+  test.each([
+    ['paused', null],
+    ['cancelled', null], // Stopping
+    ['cancelled', '2026-10-22T00:01:00Z'],
+    ['failed', '2026-10-22T00:01:00Z'],
+  ] as const)('%s (finished_at %s): earlier stages ticked, the stopped stage neither ticked nor highlighted', (status, finished_at) => {
+    render(<PipelineStrip job={job({ status, finished_at, stages: stoppedAt(2) })} progress={null} />)
+    expect(marks()).toEqual([
+      { ticked: true, lit: false },
+      { ticked: true, lit: false },
+      { ticked: false, lit: false },
+      { ticked: false, lit: false },
+      { ticked: false, lit: false },
+    ])
+  })
+
+  test.each(['done', 'done_with_errors'] as const)('%s: every stage ticked, nothing highlighted', (status) => {
+    render(<PipelineStrip job={job({ status, finished_at: '2026-10-22T00:05:00Z', stages: allDone() })} progress={null} />)
+    expect(marks()).toEqual(TEXTS.map(() => ({ ticked: true, lit: false })))
+  })
+})
+
+describe('an item with no count yet', () => {
+  const textOf = (stage: JobStage) => {
+    render(<PipelineStrip job={job({ status: 'running', stages: [stage] })} progress={null} />)
+    return screen.getByText(/\S/).textContent
+  }
+
+  test.each([
+    ['draft', 'Draft'],
+    ['review', 'Review'],
+    ['autofix', 'Auto-fix'],
+  ] as const)('%s with a null total prints just its label, whatever done is', (key, label) => {
+    expect(textOf({ key, label, state: 'waiting', done: null, total: null })).toBe(label)
+  })
+
+  test('a null total prints just the label even when done is a number', () => {
+    expect(textOf({ key: 'review', label: 'Review', state: 'current', done: 3, total: null })).toBe('Review')
+  })
+
+  test.each([
+    ['draft', 'Draft'],
+    ['review', 'Review'],
+    ['autofix', 'Auto-fix'],
+  ] as const)('%s with a null done and a numeric total prints 0 of the total', (key, label) => {
+    expect(textOf({ key, label, state: 'waiting', done: null, total: 5 })).toBe(`${label} 0 of 5`)
+  })
+
+  test('Re-review prints its line count only with a numeric total', () => {
+    expect(textOf({ key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: 2 })).toBe('Re-review 2 lines')
+  })
+
+  test('Re-review with a null total prints just its label', () => {
+    expect(textOf({ key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: null })).toBe('Re-review')
+  })
+
+  test('Re-review with a total of 0 prints 0 lines', () => {
+    expect(textOf({ key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: 0 })).toBe('Re-review 0 lines')
+  })
+
+  test('QC with a null done prints 0 checked', () => {
+    expect(textOf({ key: 'qc', label: 'QC', state: 'waiting', done: null, total: null })).toBe('QC 0 checked')
+  })
+})
+
+test('counts of a thousand or more get a thousands separator in every item', () => {
+  const stages: JobStage[] = [
+    { key: 'draft', label: 'Draft', state: 'waiting', done: 1234, total: 9999 },
+    { key: 'review', label: 'Review', state: 'waiting', done: 1234, total: 9999 },
+    { key: 'qc', label: 'QC', state: 'waiting', done: 1234, total: null },
+    { key: 'autofix', label: 'Auto-fix', state: 'waiting', done: 1234, total: 9999 },
+    { key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: 1234 },
+  ]
+  render(<PipelineStrip job={job({ status: 'running', stages })} progress={null} />)
+  for (const text of [
+    'Draft 1,234 of 9,999',
+    'Review 1,234 of 9,999',
+    'QC 1,234 checked',
+    'Auto-fix 1,234 of 9,999',
+    'Re-review 1,234 lines',
+  ]) {
+    expect(screen.getByText(text)).toBeInTheDocument()
+  }
+})

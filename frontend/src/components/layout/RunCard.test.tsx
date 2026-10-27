@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import { job } from '../../test/factories'
 import { RunCard } from './RunCard'
+import { runStatusOf } from './useRunStatus'
 
 describe('RunCard', () => {
   it('renders nothing for idle state', () => {
@@ -76,21 +78,55 @@ describe('RunCard', () => {
     expect(progressbar).toHaveAttribute('aria-valuemax', '0')
   })
 
-  it('renders Review stage with current counts', () => {
-    render(
-      <MemoryRouter>
-        <RunCard
-          slug="s"
-          status={{ state: 'running', stage: 'Review', processed: 10, total: 50 }}
-        />
-      </MemoryRouter>,
-    )
+  describe('rendered from a job through runStatusOf', () => {
+    const draftFigures = {
+      files: [{ path: 'a.ks', total: 3580, processed: 1420 }],
+      stats: { lines_processed: 1420, accepted: 0, retries: 0, tokens_in: null, tokens_out: null, avg_latency_ms: null },
+    }
 
-    expect(screen.getByText('Running')).toBeInTheDocument()
-    expect(screen.getByText('Review')).toBeInTheDocument()
-    expect(screen.getByText('10 of 50 lines')).toBeInTheDocument()
-    const progressbar = screen.getByRole('progressbar', { name: 'Run progress' })
-    expect(progressbar).toHaveAttribute('aria-valuenow', '10')
-    expect(progressbar).toHaveAttribute('aria-valuemax', '50')
+    it('Review shows its stage word and its own counts', () => {
+      const running = job({
+        status: 'running',
+        ...draftFigures,
+        stages: [
+          { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+          { key: 'review', label: 'Review', state: 'current', done: 10, total: 50 },
+        ],
+      })
+      render(
+        <MemoryRouter>
+          <RunCard slug="s" status={runStatusOf(running)} />
+        </MemoryRouter>,
+      )
+
+      expect(screen.getByText('Running')).toBeInTheDocument()
+      expect(screen.getByText('Review')).toBeInTheDocument()
+      expect(screen.getByText('10 of 50 lines')).toBeInTheDocument()
+      const progressbar = screen.getByRole('progressbar', { name: 'Run progress' })
+      expect(progressbar).toHaveAttribute('aria-valuenow', '10')
+      expect(progressbar).toHaveAttribute('aria-valuemax', '50')
+    })
+
+    it('Re-review shows its stage word and no count, never the Draft figures', () => {
+      const running = job({
+        status: 'running',
+        ...draftFigures,
+        stages: [
+          { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+          { key: 'rereview', label: 'Re-review', state: 'current', done: null, total: 2 },
+        ],
+      })
+      render(
+        <MemoryRouter>
+          <RunCard slug="s" status={runStatusOf(running)} />
+        </MemoryRouter>,
+      )
+
+      expect(screen.getByText('Re-review')).toBeInTheDocument()
+      expect(screen.queryByText(/3,580|1,420/)).toBeNull()
+      const progressbar = screen.getByRole('progressbar', { name: 'Run progress' })
+      expect(progressbar).toHaveAttribute('aria-valuenow', '0')
+      expect(progressbar).toHaveAttribute('aria-valuemax', '0')
+    })
   })
 })

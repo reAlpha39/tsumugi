@@ -77,25 +77,102 @@ describe('runStatusOf', () => {
     expect(res.total).toBe(50)
   })
 
-  it('falls back to old figures when current stage has null counts', () => {
-    const res = runStatusOf(
-      job({
-        status: 'running',
-        files: [{ path: 'a.ks', total: 100, processed: 50 }],
-        stats: {
-          lines_processed: 50,
-          accepted: 0,
-          retries: 0,
-          tokens_in: null,
-          tokens_out: null,
-          avg_latency_ms: null,
-        },
-        stages: [{ key: 'qc', label: 'QC', state: 'current', done: 50, total: null }],
-      }),
-    )
-    expect(res.stage).toBe('QC')
-    expect(res.processed).toBe(50)
-    expect(res.total).toBe(100)
+  describe('figures come only from the current stage', () => {
+    // A Draft's figures (1,420 of 3,580 from the files and stats) that no other stage may borrow.
+    const draftFigures = {
+      files: [{ path: 'a.ks', total: 3580, processed: 1420 }],
+      stats: {
+        lines_processed: 1420,
+        accepted: 0,
+        retries: 0,
+        tokens_in: null,
+        tokens_out: null,
+        avg_latency_ms: null,
+      },
+    }
+
+    it('Review shows its own counts', () => {
+      const res = runStatusOf(
+        job({
+          ...draftFigures,
+          stages: [
+            { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+            { key: 'review', label: 'Review', state: 'current', done: 10, total: 50 },
+          ],
+        }),
+      )
+      expect(res).toMatchObject({ stage: 'Review', processed: 10, total: 50 })
+    })
+
+    it('Auto-fix shows its own counts', () => {
+      const res = runStatusOf(
+        job({
+          ...draftFigures,
+          stages: [
+            { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+            { key: 'qc', label: 'QC', state: 'done', done: 3580, total: null },
+            { key: 'autofix', label: 'Auto-fix', state: 'current', done: 4, total: 9 },
+          ],
+        }),
+      )
+      expect(res).toMatchObject({ stage: 'Auto-fix', processed: 4, total: 9 })
+    })
+
+    it('Review with no total yet shows no count, not the Draft figures', () => {
+      const res = runStatusOf(
+        job({
+          ...draftFigures,
+          stages: [
+            { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+            { key: 'review', label: 'Review', state: 'current', done: 0, total: null },
+          ],
+        }),
+      )
+      expect(res).toMatchObject({ stage: 'Review', processed: 0, total: 0 })
+    })
+
+    it('Re-review has no done count, so it shows no count, not the Draft figures', () => {
+      const res = runStatusOf(
+        job({
+          ...draftFigures,
+          stages: [
+            { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+            { key: 'autofix', label: 'Auto-fix', state: 'done', done: 9, total: 9 },
+            { key: 'rereview', label: 'Re-review', state: 'current', done: null, total: 2 },
+          ],
+        }),
+      )
+      expect(res).toMatchObject({ state: 'running', stage: 'Re-review', processed: 0, total: 0 })
+    })
+
+    it('QC has no total, so it shows no count, not the Draft figures', () => {
+      const res = runStatusOf(
+        job({
+          ...draftFigures,
+          stages: [
+            { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+            { key: 'qc', label: 'QC', state: 'current', done: 50, total: null },
+          ],
+        }),
+      )
+      expect(res).toMatchObject({ stage: 'QC', processed: 0, total: 0 })
+    })
+
+    it('an empty stages list keeps the old figures and the job stage', () => {
+      const res = runStatusOf(job({ ...draftFigures, stage: 'draft', stages: [] }))
+      expect(res).toMatchObject({ stage: 'draft', processed: 1420, total: 3580 })
+    })
+
+    it('stages with none current keep the old figures and the job stage', () => {
+      const res = runStatusOf(
+        job({
+          ...draftFigures,
+          stage: 'draft',
+          stages: [{ key: 'draft', label: 'Draft', state: 'waiting', done: 0, total: 10 }],
+        }),
+      )
+      expect(res).toMatchObject({ stage: 'draft', processed: 1420, total: 3580 })
+    })
   })
 })
 

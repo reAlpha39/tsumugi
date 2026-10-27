@@ -4,15 +4,12 @@ import type { JobOut, JobStage, Progress } from '../../types'
 import { Card } from '../common/Card'
 
 function stageText(s: JobStage): string {
-  const doneStr = (s.done ?? 0).toLocaleString('en-US')
-  const totalStr = (s.total ?? 0).toLocaleString('en-US')
-  if (s.key === 'qc') {
-    return `QC ${doneStr} checked`
-  }
-  if (s.key === 'rereview') {
-    return `Re-review ${totalStr} lines`
-  }
-  return `${s.label} ${doneStr} of ${totalStr}`
+  const count = (n: number) => n.toLocaleString('en-US')
+  if (s.key === 'qc') return `QC ${count(s.done ?? 0)} checked`
+  // A null total means the stage does not know its count yet: print the label, not a count of 0.
+  if (s.total === null) return s.label
+  if (s.key === 'rereview') return `Re-review ${count(s.total)} lines`
+  return `${s.label} ${count(s.done ?? 0)} of ${count(s.total)}`
 }
 
 /** One line: each stage with its count, then the accepted and needs-you totals. */
@@ -49,13 +46,14 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
     )
   }
 
-  const isJobDone = job.status === 'done' || job.status === 'done_with_errors'
+  // The backend marks every stage done only for a finished run; a paused, stopped or failed one keeps its stopped stage `current`.
+  const isLive = job.status === 'running' || job.status === 'queued'
 
   return (
     <Card className="flex flex-wrap items-center gap-2.5 px-4 py-2.5">
       {job.stages.map((stage, idx) => {
-        const isCurrent = !isJobDone && stage.state === 'current'
-        const isDone = stage.state === 'done' || isJobDone
+        const isCurrent = isLive && stage.state === 'current'
+        const isDone = stage.state === 'done'
         return (
           <Fragment key={stage.key}>
             {idx > 0 && (

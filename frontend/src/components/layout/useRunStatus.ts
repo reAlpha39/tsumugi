@@ -17,16 +17,16 @@ export function runStatusOf(job: JobOut | null): RunStatus {
 
   const current = currentStage(job)
 
-  const oldTotal = job.files ? job.files.reduce((acc, f) => acc + (f.total || 0), 0) : 0
-  const oldProcessed = job.stats?.lines_processed ?? 0
-
-  let total = oldTotal
-  let processed = oldProcessed
-  if (current !== null && current.done !== null && current.total !== null) {
-    total = current.total
-    processed = current.done
+  // With a current stage the card shows that stage's own figures, or none (0 of 0); another stage's, or the
+  // Draft's, would be wrong for it. The old whole-run figures stay only for a job with no stages or none current.
+  let stage = job.stage || ''
+  let processed = job.stats?.lines_processed ?? 0
+  let total = job.files ? job.files.reduce((acc, f) => acc + (f.total || 0), 0) : 0
+  if (current !== null) {
+    stage = current.label
+    processed = current.done !== null && current.total !== null ? current.done : 0
+    total = current.done !== null && current.total !== null ? current.total : 0
   }
-  const stage = current ? current.label : (job.stage || '')
 
   let state: RunStatus['state']
   if (job.status === 'running' || job.status === 'queued') {

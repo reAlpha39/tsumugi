@@ -1,4 +1,5 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
 import { ev, job, project } from '../test/factories'
@@ -398,3 +399,96 @@ test('shows review-accepted checkbox when project has review runner and hides it
   expect(screen.queryByLabelText('Also review lines already accepted')).toBeNull()
 })
 
+
+describe('the review-accepted checkbox and what Run pipeline sends', () => {
+  const LABEL = 'Also review lines already accepted'
+
+  /** A project with no run yet whose first read has `review` as its review runner; `runPipeline` answers run 4. */
+  function noRunYet(review: string | undefined) {
+    vi.spyOn(api, 'getProject').mockResolvedValue({
+      ...project(),
+      stage_runners: review === undefined ? {} : { review },
+    })
+    vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+    vi.spyOn(api, 'getJobLog').mockResolvedValue([])
+    const stream: { onJob?: (job: JobOut) => void } = {}
+    vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+      stream.onJob = handlers.onJob
+      return () => {}
+    })
+    return { run: vi.spyOn(api, 'runPipeline').mockResolvedValue({ id: 4 }), stream }
+  }
+
+  const renderPage = () =>
+    render(
+      <MemoryRouter>
+        <RunPage slug="dc5" />
+      </MemoryRouter>,
+    )
+
+  test('a ticked box sends review_accepted true', async () => {
+    const { run } = noRunYet('local')
+    renderPage()
+    await userEvent.click(await screen.findByLabelText(LABEL))
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true })
+  })
+
+  test('an unticked box sends review_accepted false', async () => {
+    const { run } = noRunYet('local')
+    renderPage()
+    await screen.findByLabelText(LABEL)
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false })
+  })
+
+  test('without a review runner there is no box and review_accepted is false', async () => {
+    const { run } = noRunYet(undefined)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Run pipeline' }))
+    expect(screen.queryByLabelText(LABEL)).toBeNull()
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false })
+  })
+
+  test.each([
+    ['an empty runner name', ''],
+    ['a runner name of spaces', '   '],
+  ])('%s shows no box', async (_name, review) => {
+    noRunYet(review)
+    renderPage()
+    await screen.findByRole('button', { name: 'Run pipeline' })
+    expect(screen.queryByLabelText(LABEL)).toBeNull()
+  })
+
+  test('a project read without a review runner hides the box again', async () => {
+    const { stream } = noRunYet('local')
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+    renderPage()
+    await screen.findByRole('button', { name: 'Pause' })
+
+    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: {} })
+    act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
+    await screen.findByRole('button', { name: 'Run pipeline' })
+    await waitFor(() => expect(screen.queryByLabelText(LABEL)).toBeNull())
+  })
+
+  test('the box is unchecked again after the run it started has ended, and the next start sends false', async () => {
+    const { run, stream } = noRunYet('local')
+    // No run at load; the read after the start finds run 4 live.
+    vi.spyOn(api, 'getLatestJob')
+      .mockRejectedValueOnce(new api.ApiError(404, null))
+      .mockResolvedValue(job({ id: 4, status: 'running' }))
+    renderPage()
+    await userEvent.click(await screen.findByLabelText(LABEL))
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: true })
+
+    await screen.findByRole('button', { name: 'Pause' })
+    expect(screen.queryByLabelText(LABEL)).toBeNull()
+    act(() => stream.onJob?.(job({ id: 4, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
+
+    expect(await screen.findByLabelText(LABEL)).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false })
+  })
+})

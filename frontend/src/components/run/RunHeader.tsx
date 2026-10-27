@@ -70,6 +70,8 @@ export function RunHeader({ job, reviewReady = false, onStart, onPause, onResume
   const [error, setError] = useState<string | null>(null)
   const [reviewAccepted, setReviewAccepted] = useState(false)
   const live = job !== null && job.finished_at === null
+  // The box applies to one start: it is cleared once a run is live and whenever there is no review runner.
+  if (reviewAccepted && (live || !reviewReady)) setReviewAccepted(false)
   const now = useNow(live)
   const { word, tone, Icon: StateIcon, hollow } = runState(job)
   const begun = job ? (job.started_at ?? job.created_at) : null

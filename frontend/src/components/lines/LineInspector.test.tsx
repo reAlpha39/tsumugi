@@ -202,4 +202,28 @@ describe('Flags block', () => {
     expect(screen.getByText('Custom')).toBeInTheDocument()
     expect(screen.getByText('Special flag')).toBeInTheDocument()
   })
+
+  test.each([
+    ['review', 'Review'],
+    ['spot-check', 'Spot-check'],
+    ['custom', 'Custom'],
+  ])('the stage %s reads "%s"', (stage, word) => {
+    render(inspector(line(1, { flags: [{ stage, note: 'A note' }] })))
+    expect(screen.getByText(word)).toBeInTheDocument()
+  })
+
+  test.each([
+    ['a missing stage', undefined],
+    ['an empty stage', ''],
+  ])('%s reads "Flag"', (_name, stage) => {
+    render(inspector(line(1, { flags: [{ stage, note: 'A note' }] })))
+    expect(screen.getByText('Flag')).toBeInTheDocument()
+    expect(screen.getByText('A note')).toBeInTheDocument()
+  })
+
+  test('a long unbroken note may wrap inside the pane', () => {
+    const note = 'x'.repeat(200)
+    render(inspector(line(1, { flags: [{ stage: 'review', note }] })))
+    expect(screen.getByText(note)).toHaveClass('break-words')
+  })
 })

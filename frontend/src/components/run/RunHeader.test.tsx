@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '../../services/api'
 import { job } from '../../test/factories'
@@ -228,3 +228,49 @@ test('a 409 no review runner explains what to do', async () => {
   ).toBeInTheDocument()
 })
 
+
+describe('the review-accepted checkbox does not carry over', () => {
+  const LABEL = 'Also review lines already accepted'
+  const handlers = { onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
+
+  test('after a run that started with it ticked, the next start sends false', async () => {
+    const onStart = vi.fn()
+    const { rerender } = render(<RunHeader job={null} reviewReady={true} onStart={onStart} {...handlers} />)
+    await userEvent.click(screen.getByLabelText(LABEL))
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(onStart).toHaveBeenLastCalledWith({ review_accepted: true })
+
+    rerender(<RunHeader job={job({ status: 'running' })} reviewReady={true} onStart={onStart} {...handlers} />)
+    rerender(
+      <RunHeader
+        job={job({ status: 'done', finished_at: '2026-10-22T00:05:00Z' })}
+        reviewReady={true}
+        onStart={onStart}
+        {...handlers}
+      />,
+    )
+    expect(screen.getByLabelText(LABEL)).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(onStart).toHaveBeenLastCalledWith({ review_accepted: false })
+  })
+
+  test('a start that fails keeps the box ticked for the retry', async () => {
+    const onStart = vi.fn().mockRejectedValueOnce(new ApiError(409, { detail: 'a run is already active' }))
+    render(<RunHeader job={null} reviewReady={true} onStart={onStart} {...handlers} />)
+    await userEvent.click(screen.getByLabelText(LABEL))
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    await screen.findByText('A run is already active.')
+    expect(screen.getByLabelText(LABEL)).toBeChecked()
+  })
+
+  test('when the review runner goes away and comes back the box is unchecked', () => {
+    const { rerender } = render(<RunHeader job={null} reviewReady={true} onStart={vi.fn()} {...handlers} />)
+    fireEvent.click(screen.getByLabelText(LABEL))
+    expect(screen.getByLabelText(LABEL)).toBeChecked()
+
+    rerender(<RunHeader job={null} reviewReady={false} onStart={vi.fn()} {...handlers} />)
+    expect(screen.queryByLabelText(LABEL)).toBeNull()
+    rerender(<RunHeader job={null} reviewReady={true} onStart={vi.fn()} {...handlers} />)
+    expect(screen.getByLabelText(LABEL)).not.toBeChecked()
+  })
+})

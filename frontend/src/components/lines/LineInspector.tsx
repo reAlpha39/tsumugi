@@ -10,8 +10,6 @@ import { QcIssueActions } from './QcIssueActions'
 
 function stageWord(stage?: string): string {
   if (!stage) return 'Flag'
-  if (stage === 'review') return 'Review'
-  if (stage === 'spot-check') return 'Spot-check'
   return stage.charAt(0).toUpperCase() + stage.slice(1)
 }
 
@@ -73,7 +71,7 @@ export function LineInspector({
                 className="flex flex-col gap-1.5 rounded-control border border-rule bg-surface p-2 text-body"
               >
                 <span className="text-meta font-medium">{stageWord(flag.stage)}</span>
-                <span className="text-meta">{flag.note}</span>
+                <span className="break-words text-meta">{flag.note}</span>
               </li>
             ))}
           </ul>
