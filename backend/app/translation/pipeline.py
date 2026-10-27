@@ -502,6 +502,8 @@ def _save_autofix(
     for line in fresh:
         if line.status != "drafted" or line.translation != selected_translations.get(line.id):
             continue
+        if line.qc_status == "clean":  # the owner dismissed the warning while the chunk was out: nothing left to fix
+            continue
         outcome = apply_fix(
             db,
             line,

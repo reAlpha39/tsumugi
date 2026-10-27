@@ -219,6 +219,36 @@ def test_autofix_on_a_clean_line_is_a_409(client, project_slug, monkeypatch):
     assert r.json()["detail"] == "nothing to fix"
 
 
+def test_autofix_on_a_line_cleaned_while_the_runner_worked_is_a_409_and_writes_nothing(
+    client, project_slug, db_for, monkeypatch
+):
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.translation = "Old …"
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status != "clean"
+        db.commit()
+
+    class OwnerDismisses(FakeRunner):
+        def translate(self, req, on_retry=None):
+            with db_for(project_slug) as db:  # the same warning is dismissed while the call is out
+                line = db.get(Line, line_id)
+                line.qc_ignored = [issue["rule"] for issue in line.qc_issues]
+                apply_qc(line, SAMPLE_CONFIG)
+                db.commit()
+            return super().translate(req, on_retry)
+
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: OwnerDismisses())
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+
+    assert (r.status_code, r.json()["detail"]) == (409, "nothing to fix")
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).translation == "Old …"
+        assert db.query(AiResponse).filter_by(line_id=line_id, stage="autofix").count() == 0
+        assert db.query(Revision).filter_by(line_id=line_id, stage="autofix").count() == 0
+
+
 def test_autofix_refuses_orphans(client, project_slug, db_for, monkeypatch):
     monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
     line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]["id"]

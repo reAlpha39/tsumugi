@@ -276,3 +276,29 @@ def test_a_blocked_prompt_is_sent_shorter_at_each_ladder_step(ctx_with_lines, ma
         sizes = [e.data["prompt_chars"] for e in db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id)]
     assert sizes == [req.prompt_chars for req in runner.requests[1:4]]
     assert runner.requests[0].prompt_chars == sizes[0] > sizes[1] > sizes[2]
+
+
+def test_a_line_dismissed_clean_while_its_chunk_is_out_gets_no_attempt(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _flag_lines(ctx, [target_id])
+
+    class OwnerDismisses(FakeRunner):
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db:
+                line = db.get(Line, target_id)
+                line.qc_ignored = [issue["rule"] for issue in line.qc_issues]
+                apply_qc(line, SAMPLE_CONFIG)
+                assert line.qc_status == "clean"
+                db.commit()
+            return super().translate(req, on_retry)
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_job(ctx, job_id, OwnerDismisses(), stage="autofix")
+
+    with ctx.Session() as db:
+        line = db.get(Line, target_id)
+        assert line.translation == "Too long text …"
+        assert db.query(Revision).filter_by(line_id=target_id, stage="autofix").count() == 0
+        assert db.query(AiResponse).filter_by(line_id=target_id, stage="autofix").count() == 0
+        assert db.query(JobEvent).filter(JobEvent.job_id == job_id, JobEvent.kind.in_(["fixed", "flagged"])).count() == 0

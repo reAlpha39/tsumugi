@@ -350,6 +350,8 @@ def autofix(line_id: int, request: Request, ctx: ProjectContext = Depends(projec
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
         line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
         _editable(line, config)
+        if line.qc_status == "clean":  # fixed or dismissed meanwhile, say by a second Alt+Q
+            raise HTTPException(status_code=409, detail="nothing to fix")
         outcome = apply_fix(db, line, reply, author=runner.author, job_id=None, config=config)
         db.commit()
         return {"line": line_outs(db, project, [line])[0], "outcome": outcome.action, "note": outcome.note}
