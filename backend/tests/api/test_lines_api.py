@@ -5,7 +5,7 @@ import pytest
 
 from app.db.models import AiResponse, Job, Line, Revision
 from app.qc.rules import reimport_message
-from app.queries import line_id_in
+from app.queries import line_id_in, review_failed_line_ids
 from tests.fakes import FakeRunner
 
 
@@ -616,4 +616,118 @@ def test_reviewed_line_with_warning_not_in_needs_you(client, project_slug, db_fo
         db.commit()
     res = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()
     assert first["id"] not in [i["id"] for i in res["items"]]
+
+
+def test_review_failed_lines_appear_in_needs_you(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    line_id = first["id"]
+    error = "Review failed: Runner error: HTTP 500"
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "drafted"
+        line.translation = "Drafted translation"
+        line.qc_status = "clean"
+        line.qc_issues = []
+        line.flags = []
+        db.add(
+            Job(
+                stage="draft",
+                status="done_with_errors",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[{"line_ids": [line_id], "error": error}],
+            )
+        )
+        db.commit()
+
+    # In needs_you_filter and reason is "Review failed"
+    url = f"/api/projects/{project_slug}/lines"
+    res = client.get(url, params={"needs_you": "true"}).json()
+    assert [i["id"] for i in res["items"]] == [line_id]
+    assert res["items"][0]["reasons"] == ["Review failed"]
+
+    # Detail reasons has kind, label, message
+    detail = client.get(f"{url}/{line_id}/detail").json()
+    assert detail["reasons"] == [{"kind": "failed", "label": "Review failed", "message": error}]
+
+    # Counted under review-failed group
+    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    assert counts["total"] == 1
+    assert counts["groups"] == [{"key": "review-failed", "label": "Review failed", "count": 1}]
+
+    # Filtered by reason=review-failed
+    filtered = client.get(url, params={"needs_you": "true", "reason": "review-failed"}).json()
+    assert [i["id"] for i in filtered["items"]] == [line_id]
+    assert filtered["total"] == 1
+
+    # Leaves queue once approved
+    approve_res = client.post(f"{url}/{line_id}/approve")
+    assert approve_res.status_code == 200
+    assert approve_res.json()["status"] == "approved"
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+
+    # Leaves queue when a later pipeline job's log lacks it
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "drafted"
+        db.add(
+            Job(
+                stage="draft",
+                status="done",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[],
+            )
+        )
+        db.commit()
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+
+
+def test_drafted_clean_line_with_plain_invalid_reply_not_in_needs_you(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    line_id = first["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "drafted"
+        line.translation = "Drafted translation"
+        line.qc_status = "clean"
+        line.qc_issues = []
+        line.flags = []
+        db.add(
+            Job(
+                stage="draft",
+                status="done_with_errors",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[{"line_ids": [line_id], "error": "Invalid reply: no translation"}],
+            )
+        )
+        db.commit()
+
+    url = f"/api/projects/{project_slug}/lines"
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["total"] == 0
+
+
+def test_review_failed_line_ids_query(db):
+    assert review_failed_line_ids(db) == set()
+    db.add(
+        Job(
+            stage="draft",
+            status="done_with_errors",
+            runner={},
+            scope={},
+            options={"pipeline": True},
+            log=[
+                {"line_ids": [10, 20], "error": "Review failed: Runner error: 500"},
+                {"line_ids": [30], "error": "Invalid reply: no line"},
+            ],
+        )
+    )
+    db.commit()
+    assert review_failed_line_ids(db) == {10, 20}
+
 

@@ -10,6 +10,7 @@ REASON_GROUPS: tuple[tuple[str, str], ...] = (
     ("flag", "Flag"),
     ("sent-back", "Sent back"),
     ("invalid-reply", "Invalid reply"),
+    ("review-failed", "Review failed"),
     ("runner-error", "Runner error"),
     ("tag-problem", "Tag problem"),
     ("japanese-left", "Japanese left"),

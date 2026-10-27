@@ -35,6 +35,20 @@ def failed_line_ids(db: Session) -> set[int]:
     return {line_id for entry in job.log for line_id in entry["line_ids"]} if job else set()
 
 
+def review_failed_line_ids(db: Session) -> set[int]:
+    job = latest_pipeline_job(db)
+    return (
+        {
+            line_id
+            for entry in job.log
+            if entry.get("error", "").startswith("Review failed:")
+            for line_id in entry.get("line_ids", [])
+        }
+        if job
+        else set()
+    )
+
+
 def line_id_in(ids: Iterable[int], name: str) -> ColumnElement[bool]:
     """Line.id IN ids rendered as literals so a long list never exceeds SQLite's bound-variable limit."""
     param = bindparam(name, sorted(ids), type_=Integer, expanding=True, literal_execute=True)
@@ -45,6 +59,7 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
     # An orphan leaves once its translation is discarded; a failure once the line gets a translation.
     return or_(
         and_(Line.status == "drafted", or_(Line.qc_status != "clean", func.json_array_length(Line.flags) > 0)),
+        and_(Line.status == "drafted", line_id_in(review_failed_line_ids(db), "review_failed_line_ids")),
         and_(Line.status == ORPHANED, Line.translation.is_not(None)),
         and_(line_id_in(failed_line_ids(db), "failed_line_ids"), Line.translation.is_(None)),
     )
