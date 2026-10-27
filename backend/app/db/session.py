@@ -1,3 +1,6 @@
+import sqlite3
+import threading
+import time
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -14,25 +17,70 @@ from app.translation.prompt import DEFAULT_TEMPLATES
 
 INTERRUPTED_STATUSES = ("running", "queued", "paused")
 
+# One lock per database file, so threads opening the same one run the open once and the rest get its result.
+# ponytail: in-process only, so two server processes on one file rely on the tolerant create_all below.
+_open_locks: dict[Path, threading.Lock] = {}
+_open_locks_guard = threading.Lock()
+
+# Two processes opening one fresh file race each other's CREATE and journal-mode switch; both retry a few times.
+CREATE_ATTEMPTS = 8
+WAL_ATTEMPTS = 100
+WAL_RETRY_SECONDS = 0.05
+
 
 @cache
-def open_db(db_path: Path) -> sessionmaker[Session]:
+def _open_db(db_path: Path) -> sessionmaker[Session]:
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
 
     @event.listens_for(engine, "connect")
     def _pragmas(dbapi_conn, _record):
         cur = dbapi_conn.cursor()
-        cur.execute("PRAGMA journal_mode=WAL")
+        _enable_wal(cur)
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
 
-    Base.metadata.create_all(engine)
+    _create_tables(engine)
     _add_missing_columns(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _migrate_character_names(maker)
     _seed_autofix_template(maker)
     _fail_interrupted_jobs(maker)
     return maker
+
+
+def open_db(db_path: Path) -> sessionmaker[Session]:
+    with _open_locks_guard:
+        lock = _open_locks.setdefault(db_path, threading.Lock())
+    with lock:
+        return _open_db(db_path)
+
+
+open_db.cache_clear = _open_db.cache_clear  # type: ignore[attr-defined]  # tests start a "new server process"
+
+
+def _enable_wal(cur: sqlite3.Cursor) -> None:
+    """Switching a fresh file to WAL needs an exclusive lock, and SQLite refuses it at once, without waiting out
+    the busy timeout, while another process is opening the same file."""
+    for attempt in range(WAL_ATTEMPTS):
+        try:
+            cur.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if "database is locked" not in str(exc) or attempt == WAL_ATTEMPTS - 1:
+                raise
+            time.sleep(WAL_RETRY_SECONDS)
+
+
+def _create_tables(engine: Engine) -> None:
+    for attempt in range(CREATE_ATTEMPTS):
+        try:
+            Base.metadata.create_all(engine)
+            return
+        except OperationalError as exc:
+            # Another process opening the same database created a table or index between our check and our CREATE.
+            # create_all checks first, so the next run skips what exists now.
+            if "already exists" not in str(exc.orig) or attempt == CREATE_ATTEMPTS - 1:
+                raise
 
 
 def _add_missing_columns(engine: Engine) -> None:
