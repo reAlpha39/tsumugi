@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import groupby
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -28,6 +28,7 @@ from app.engines.kirikiri.tags import mask, unmask
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
+from app.queries import needs_review_filter
 from app.translation.agy_runner import AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
 from app.translation.review import apply_review, build_review_request, select_review_lines
@@ -963,15 +964,41 @@ def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 
-def accept_clean(db: Session, scope: dict) -> int:
+def accept_clean(db: Session, scope: dict, *, require_reviewed: bool = False) -> int:
     """Accepts drafted lines with clean QC and no flags; never touches any other status."""
     query = update(Line).where(
         Line.status == "drafted", Line.qc_status == "clean", func.json_array_length(Line.flags) == 0
     )
+    if require_reviewed:
+        query = query.where(~needs_review_filter())
     if (file_ids := scope.get("file_ids")) is not None:
         query = query.where(Line.file_id.in_(file_ids))
     result = db.execute(query.values(status="accepted"), execution_options={"synchronize_session": False})
     return result.rowcount
+
+
+def _finish_pipeline(db: Session, job: Job, outcome: Outcome, *, require_reviewed: bool = False) -> None:
+    accepted = accept_clean(db, job.scope, require_reviewed=require_reviewed)
+    summary_updates: dict[str, Any] = {"accepted": accepted}
+    unreviewed = 0
+    if require_reviewed:
+        unreviewed_query = db.query(func.count(Line.id)).filter(
+            Line.status == "drafted",
+            Line.qc_status == "clean",
+            func.json_array_length(Line.flags) == 0,
+            needs_review_filter(),
+        )
+        if (file_ids := job.scope.get("file_ids")) is not None:
+            unreviewed_query = unreviewed_query.filter(Line.file_id.in_(file_ids))
+        unreviewed = unreviewed_query.scalar() or 0
+        if unreviewed > 0:
+            summary_updates["unreviewed"] = unreviewed
+    job.summary = {**job.summary, **summary_updates}
+    record(db, job.id, job.stage, "info", f"Accepted {accepted} lines")
+    if require_reviewed and unreviewed > 0:
+        lines_word = "1 line" if unreviewed == 1 else f"{unreviewed} lines"
+        record(db, job.id, job.stage, "info", f"{lines_word} awaiting review")
+    _finish_job(db, job, outcome)
 
 
 def _speakers(count: int) -> str:
@@ -1030,6 +1057,7 @@ def run_pipeline(
     runner: Runner,
     *,
     autofix_runner: Runner | None = None,
+    review_runner: Runner | None = None,
     chunk_size: int = CHUNK_SIZE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -1057,6 +1085,37 @@ def run_pipeline(
                 _finish_job(db, job, "failed")
                 return
 
+        if review_runner is not None:
+            stage_outcome = run_job(
+                ctx,
+                job_id,
+                review_runner,
+                chunk_size=chunk_size,
+                sleep=sleep,
+                finish=False,
+                stage="review",
+            )
+            with ctx.Session() as db:
+                job = _locked_job(db, job_id)
+                if stage_outcome == "cancelled" or job.status == "cancelled":
+                    record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+                    _finish_job(db, job, "cancelled")
+                    return
+                if stage_outcome == "failed":
+                    record(
+                        db,
+                        job_id,
+                        job.stage,
+                        "info",
+                        "The run stopped early. Finished lines are kept; nothing was accepted.",
+                    )
+                    _finish_job(db, job, "failed")
+                    return
+                if stage_outcome == "done_with_errors":
+                    outcome = "done_with_errors"
+
+        with ctx.Session() as db:
+            job = db.get(Job, job_id)
             autofix_lines, _ = select_autofix_lines(db, job.scope)
 
         if autofix_lines:
@@ -1109,10 +1168,7 @@ def run_pipeline(
 
                 if stage_outcome == "failed":
                     record(db, job_id, "autofix", "info", "Auto-fix stopped early. Finished repairs are kept.")
-                    accepted = accept_clean(db, job.scope)
-                    job.summary = {**job.summary, "accepted": accepted}
-                    record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
-                    _finish_job(db, job, "failed")
+                    _finish_pipeline(db, job, "failed", require_reviewed=review_runner is not None)
                     return
 
                 lines_word = "1 line" if selected == 1 else f"{selected} lines"
@@ -1120,21 +1176,51 @@ def run_pipeline(
                 if (untouched := selected - fixed - kept) > 0:  # a chunk failed, or a line changed meanwhile
                     message += f", {untouched} left untouched"
                 record(db, job_id, "autofix", "info", message)
-                if outcome == "done_with_errors" or stage_outcome == "done_with_errors":
+                if stage_outcome == "done_with_errors":
                     outcome = "done_with_errors"
-                else:
-                    outcome = "done"
+                db.commit()
 
-                accepted = accept_clean(db, job.scope)
-                job.summary = {**job.summary, "accepted": accepted}
-                record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
-                _finish_job(db, job, outcome)
-                return
+        autofix_fixed = False
+        with ctx.Session() as db:
+            job = db.get(Job, job_id)
+            if job.summary.get("autofix", {}).get("fixed", 0) > 0:
+                autofix_fixed = True
+
+        if review_runner is not None and autofix_fixed:
+            rereview_outcome = run_job(
+                ctx,
+                job_id,
+                review_runner,
+                chunk_size=chunk_size,
+                sleep=sleep,
+                finish=False,
+                stage="review",
+                repairs_only=True,
+            )
+            with ctx.Session() as db:
+                job = _locked_job(db, job_id)
+                if rereview_outcome == "cancelled" or job.status == "cancelled":
+                    record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+                    _finish_job(db, job, "cancelled")
+                    return
+                if rereview_outcome == "failed":
+                    record(
+                        db,
+                        job_id,
+                        job.stage,
+                        "info",
+                        "The run stopped early. Finished lines are kept; nothing was accepted.",
+                    )
+                    _finish_job(db, job, "failed")
+                    return
+                if rereview_outcome == "done_with_errors":
+                    outcome = "done_with_errors"
 
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
-            accepted = accept_clean(db, job.scope)
-            job.summary = {**job.summary, "accepted": accepted}
-            record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
-            _finish_job(db, job, outcome)
+            if job.status == "cancelled":
+                record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+                _finish_job(db, job, "cancelled")
+                return
+            _finish_pipeline(db, job, outcome, require_reviewed=review_runner is not None)
 
