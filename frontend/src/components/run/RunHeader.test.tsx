@@ -5,7 +5,7 @@ import { job } from '../../test/factories'
 import { RunHeader } from './RunHeader'
 
 test('header buttons follow job state', async () => {
-  const handlers = { onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
+  const handlers = { reviewReady: false, onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
   const { rerender } = render(<RunHeader job={null} {...handlers} />)
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(handlers.onStart).toHaveBeenCalled()
@@ -28,7 +28,7 @@ test('a 409 from Run pipeline explains what to do', async () => {
     .fn()
     .mockRejectedValueOnce(new ApiError(409, { detail: 'no draft runner' }))
     .mockRejectedValueOnce(new ApiError(409, { detail: 'a run is already active' }))
-  render(<RunHeader job={null} onStart={onStart} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  render(<RunHeader job={null} reviewReady={false} onStart={onStart} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(await screen.findByText('Choose a draft runner in Settings first.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
@@ -38,7 +38,7 @@ test('a 409 from Run pipeline explains what to do', async () => {
 test('a refused pause shows the backend detail', async () => {
   const onPause = vi.fn().mockRejectedValue(new ApiError(409, { detail: 'cannot pause a job that is done' }))
   render(
-    <RunHeader job={job({ status: 'running' })} onStart={vi.fn()} onPause={onPause} onResume={vi.fn()} onStop={vi.fn()} />,
+    <RunHeader job={job({ status: 'running' })} reviewReady={false} onStart={vi.fn()} onPause={onPause} onResume={vi.fn()} onStop={vi.fn()} />,
   )
   await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
   expect(await screen.findByText('cannot pause a job that is done')).toBeInTheDocument()
@@ -50,7 +50,7 @@ test('title shows elapsed time from start to finish', () => {
     started_at: '2026-10-22T00:00:00Z',
     finished_at: '2026-10-22T00:04:12Z',
   })
-  render(<RunHeader job={finished} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  render(<RunHeader job={finished} reviewReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
   expect(screen.getByText('Finished')).toBeInTheDocument()
   expect(screen.getByText(/^4 min 12 s, started \d\d:\d\d$/)).toBeInTheDocument()
 })
@@ -68,6 +68,7 @@ test.each([
   render(
     <RunHeader
       job={j}
+      reviewReady={false}
       onStart={vi.fn()}
       onPause={vi.fn()}
       onResume={vi.fn()}
@@ -85,7 +86,7 @@ test.each([
 
 test('a run that finished with errors says so, with the warning shape', () => {
   const finished = job({ status: 'done_with_errors', finished_at: '2026-10-22T00:04:12Z' })
-  render(<RunHeader job={finished} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  render(<RunHeader job={finished} reviewReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
   const state = screen.getByText('Finished with errors')
   expect(state.querySelector('svg')).toBeInTheDocument()
   expect(state.querySelector('.rounded-full')).toBeNull()
@@ -101,7 +102,7 @@ test('header word is "Running, review stage" while Review is current and "Runnin
     ],
   })
   const { rerender } = render(
-    <RunHeader job={reviewJob} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+    <RunHeader job={reviewJob} reviewReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
   )
   expect(screen.getByText('Running, review stage')).toBeInTheDocument()
 
@@ -113,7 +114,7 @@ test('header word is "Running, review stage" while Review is current and "Runnin
     ],
   })
   rerender(
-    <RunHeader job={autofixJob} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+    <RunHeader job={autofixJob} reviewReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
   )
   expect(screen.getByText('Running, auto-fix stage')).toBeInTheDocument()
 })
@@ -125,7 +126,105 @@ test('header falls back to job.stage when stages is empty', () => {
     stages: [],
   })
   render(
-    <RunHeader job={draftJob} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+    <RunHeader job={draftJob} reviewReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
   )
   expect(screen.getByText('Running, draft stage')).toBeInTheDocument()
 })
+
+test('checkbox is hidden without a review runner and while a run is live', () => {
+  const { rerender } = render(
+    <RunHeader
+      job={null}
+      reviewReady={false}
+      onStart={vi.fn()}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  expect(screen.queryByLabelText('Also review lines already accepted')).toBeNull()
+
+  rerender(
+    <RunHeader
+      job={job({ status: 'running' })}
+      reviewReady={true}
+      onStart={vi.fn()}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  expect(screen.queryByLabelText('Also review lines already accepted')).toBeNull()
+
+  rerender(
+    <RunHeader
+      job={null}
+      reviewReady={true}
+      onStart={vi.fn()}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  expect(screen.getByLabelText('Also review lines already accepted')).toBeInTheDocument()
+  expect(screen.getByLabelText('Also review lines already accepted')).not.toBeChecked()
+})
+
+test('Run pipeline passes review_accepted according to checkbox state', async () => {
+  const onStart = vi.fn()
+  const { rerender } = render(
+    <RunHeader
+      job={null}
+      reviewReady={true}
+      onStart={onStart}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+
+  const checkbox = screen.getByLabelText('Also review lines already accepted')
+  expect(checkbox).not.toBeChecked()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(onStart).toHaveBeenCalledWith({ review_accepted: false })
+
+  onStart.mockClear()
+  await userEvent.click(checkbox)
+  expect(checkbox).toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(onStart).toHaveBeenCalledWith({ review_accepted: true })
+
+  onStart.mockClear()
+  rerender(
+    <RunHeader
+      job={null}
+      reviewReady={false}
+      onStart={onStart}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(onStart).toHaveBeenCalledWith({ review_accepted: false })
+})
+
+test('a 409 no review runner explains what to do', async () => {
+  const onStart = vi.fn().mockRejectedValueOnce(new ApiError(409, { detail: 'no review runner' }))
+  render(
+    <RunHeader
+      job={null}
+      reviewReady={true}
+      onStart={onStart}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(
+    await screen.findByText('Choose a review runner in Settings, or turn Review off.'),
+  ).toBeInTheDocument()
+})
+

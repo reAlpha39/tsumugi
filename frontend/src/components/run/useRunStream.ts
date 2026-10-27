@@ -28,7 +28,7 @@ export interface RunStream {
   events: EventOut[]
   loaded: boolean
   failed: boolean
-  start: () => Promise<void>
+  start: (options?: { review_accepted?: boolean }) => Promise<void>
   pause: () => Promise<void>
   resume: () => Promise<void>
   stop: () => Promise<void>
@@ -83,14 +83,17 @@ export function useRunStream(slug: string): RunStream {
     }
   }, [slug, follow])
 
-  const start = useCallback(async () => {
-    const { id } = await runPipeline(slug)
-    setEvents([])
-    follow(id, 0)
-    // Shows the new run at once instead of after its first stream update; if this read fails, that update still comes.
-    const latest = await getLatestJob(slug).catch(() => null)
-    if (latest?.id === id) setJob((previous) => (previous?.id === id ? previous : latest))
-  }, [slug, follow])
+  const start = useCallback(
+    async (options?: { review_accepted?: boolean }) => {
+      const { id } = await (options !== undefined ? runPipeline(slug, {}, options) : runPipeline(slug))
+      setEvents([])
+      follow(id, 0)
+      // Shows the new run at once instead of after its first stream update; if this read fails, that update still comes.
+      const latest = await getLatestJob(slug).catch(() => null)
+      if (latest?.id === id) setJob((previous) => (previous?.id === id ? previous : latest))
+    },
+    [slug, follow],
+  )
 
   const control = useCallback(
     async (action: typeof pauseJob) => {

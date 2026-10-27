@@ -16,6 +16,7 @@ import {
   rejectRemaining,
   request,
   restoreProposal,
+  runPipeline,
   startPrepare,
   startSpotSample,
 } from './api'
@@ -325,5 +326,31 @@ test('applyQcRecheck posts to /qc/recheck', async () => {
   expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/qc/recheck')
   expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
   expect(res.sent_back).toBe(1)
+})
+
+test('runPipeline posts scope and options', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 12 }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  await runPipeline('s', { file_ids: [1, 2] }, { review_accepted: true })
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/pipeline')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({
+    scope: { file_ids: [1, 2] },
+    options: { review_accepted: true },
+  })
+})
+
+test('runPipeline defaults scope and options to empty objects', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 12 }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  await runPipeline('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/pipeline')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({
+    scope: {},
+    options: {},
+  })
 })
 

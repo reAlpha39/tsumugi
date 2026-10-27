@@ -15,6 +15,7 @@ export function RunPage({ slug }: { slug: string }) {
   const [view, setView] = useState<LogView>('decisions')
   const [progress, setProgress] = useState<Progress | null>(null)
   const [pendingProposals, setPendingProposals] = useState(0)
+  const [reviewReady, setReviewReady] = useState(false)
   const [reads, setReads] = useState(0)
   const refreshShell = useShellRefresh()
   const status = run.job?.status
@@ -41,6 +42,7 @@ export function RunPage({ slug }: { slug: string }) {
         ledger.applied = mine
         setProgress(project.progress)
         setPendingProposals(project.pending_proposals ?? 0)
+        setReviewReady(typeof project.stage_runners?.review === 'string' && project.stage_runners.review.trim().length > 0)
       },
       () => {}, // a failed refresh keeps the last totals; ProjectShell reports an unreachable project
     )
@@ -66,7 +68,14 @@ export function RunPage({ slug }: { slug: string }) {
   if (!run.loaded) return null
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-      <RunHeader job={run.job} onStart={run.start} onPause={run.pause} onResume={run.resume} onStop={run.stop} />
+      <RunHeader
+        job={run.job}
+        reviewReady={reviewReady}
+        onStart={run.start}
+        onPause={run.pause}
+        onResume={run.resume}
+        onStop={run.stop}
+      />
       <SetupNote slug={slug} pending={pendingProposals} />
       <PipelineStrip job={run.job} progress={progress} />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)] gap-3">

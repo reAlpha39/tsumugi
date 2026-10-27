@@ -11,6 +11,7 @@ const stopClass = 'h-8 rounded-control border border-crimson bg-surface px-4 tex
 
 const MESSAGES: Record<string, string> = {
   'no draft runner': 'Choose a draft runner in Settings first.',
+  'no review runner': 'Choose a review runner in Settings, or turn Review off.',
   'a run is already active': 'A run is already active.',
 }
 
@@ -57,15 +58,17 @@ function useNow(live: boolean): number {
 
 interface RunHeaderProps {
   job: JobOut | null
-  onStart: () => Promise<void> | void
+  reviewReady: boolean
+  onStart: (options: { review_accepted: boolean }) => Promise<void> | void
   onPause: () => Promise<void> | void
   onResume: () => Promise<void> | void
   onStop: () => Promise<void> | void
 }
 
-export function RunHeader({ job, onStart, onPause, onResume, onStop }: RunHeaderProps) {
+export function RunHeader({ job, reviewReady = false, onStart, onPause, onResume, onStop }: RunHeaderProps) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reviewAccepted, setReviewAccepted] = useState(false)
   const live = job !== null && job.finished_at === null
   const now = useNow(live)
   const { word, tone, Icon: StateIcon, hollow } = runState(job)
@@ -96,8 +99,27 @@ export function RunHeader({ job, onStart, onPause, onResume, onStop }: RunHeader
     </button>
   )
   let buttons: ReactNode = null
-  if (!live) buttons = button(primaryButton, Play, 'Run pipeline', onStart)
-  else if (job.status === 'running' || job.status === 'queued')
+  if (!live) {
+    buttons = (
+      <>
+        {reviewReady && (
+          <label className="flex items-center gap-2 text-meta text-muted">
+            <input
+              type="checkbox"
+              className="accent-indigo-solid"
+              disabled={pending}
+              checked={reviewAccepted}
+              onChange={(e) => setReviewAccepted(e.target.checked)}
+            />
+            Also review lines already accepted
+          </label>
+        )}
+        {button(primaryButton, Play, 'Run pipeline', () =>
+          onStart({ review_accepted: reviewReady && reviewAccepted }),
+        )}
+      </>
+    )
+  } else if (job.status === 'running' || job.status === 'queued')
     buttons = (
       <>
         {button(secondaryButton, Pause, 'Pause', onPause)}

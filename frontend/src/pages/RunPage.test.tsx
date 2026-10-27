@@ -363,3 +363,38 @@ describe('live counters while a run is active', () => {
     })
   })
 })
+
+test('shows review-accepted checkbox when project has review runner and hides it without one', async () => {
+  vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+  vi.spyOn(api, 'getProject').mockResolvedValue({
+    ...project(),
+    stage_runners: { review: 'local' },
+  })
+
+  const { unmount } = render(
+    <MemoryRouter>
+      <RunPage slug="dc5" />
+    </MemoryRouter>,
+  )
+
+  expect(
+    await screen.findByLabelText('Also review lines already accepted'),
+  ).toBeInTheDocument()
+
+  unmount()
+
+  vi.spyOn(api, 'getProject').mockResolvedValue({
+    ...project(),
+    stage_runners: {},
+  })
+
+  render(
+    <MemoryRouter>
+      <RunPage slug="dc5" />
+    </MemoryRouter>,
+  )
+
+  await screen.findByRole('button', { name: 'Run pipeline' })
+  expect(screen.queryByLabelText('Also review lines already accepted')).toBeNull()
+})
+

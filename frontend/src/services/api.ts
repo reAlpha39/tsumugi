@@ -132,8 +132,11 @@ export const judgeLine = (slug: string, lineId: number, verdict: SpotVerdict, re
   request<SpotItem>('POST', `${base(slug)}/spot-check/lines/${lineId}/verdict`, { verdict, reason })
 
 // Runs
-export const runPipeline = (slug: string, scope: RunScope = {}) =>
-  request<{ id: number }>('POST', `${base(slug)}/pipeline`, { scope })
+export const runPipeline = (
+  slug: string,
+  scope: RunScope = {},
+  options: { review_accepted?: boolean } = {},
+) => request<{ id: number }>('POST', `${base(slug)}/pipeline`, { scope, options })
 export const listJobs = (slug: string, params: { limit?: number; offset?: number } = {}) =>
   request<RunListPage>('GET', `${base(slug)}/jobs${query({ ...params })}`)
 export const getLatestJob = (slug: string) => request<JobOut>('GET', `${base(slug)}/jobs/latest`)
