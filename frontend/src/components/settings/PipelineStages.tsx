@@ -12,15 +12,64 @@ interface PipelineStagesProps {
   onChanged?: (stageRunners: Record<string, string>) => void
 }
 
+interface StageRunnerSelectProps {
+  label: string
+  value: string
+  disabled: boolean
+  runners: RunnerView[]
+  onChange: (value: string) => void
+  defaultOption?: { value: string; label: string; disabled?: boolean }
+}
+
+function StageRunnerSelect({
+  label,
+  value,
+  disabled,
+  runners,
+  onChange,
+  defaultOption,
+}: StageRunnerSelectProps) {
+  const missing = value !== '' && !runners.some((runner) => runner.name === value)
+
+  return (
+    <div className="flex items-center gap-2">
+      <select
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8 rounded-control border border-rule bg-surface px-2 text-body disabled:opacity-50"
+      >
+        {defaultOption && (
+          <option value={defaultOption.value} disabled={defaultOption.disabled}>
+            {defaultOption.label}
+          </option>
+        )}
+        {missing && <option value={value}>{value}</option>}
+        {runners.map((runner) => (
+          <option key={runner.name} value={runner.name}>
+            {runner.name}
+          </option>
+        ))}
+      </select>
+      {missing && (
+        <span className="flex items-center gap-1 text-crimson">
+          <CircleAlert size={14} aria-hidden="true" />
+          Missing runner
+        </span>
+      )}
+    </div>
+  )
+}
+
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
 export function PipelineStages({ slug, stageRunners, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const draft = current.draft ?? ''
-  const missingDraft = draft !== '' && !runners.some((runner) => runner.name === draft)
   const autofix = current.autofix ?? ''
-  const missingAutofix = autofix !== '' && !runners.some((runner) => runner.name === autofix)
+  const review = current.review ?? ''
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -49,64 +98,44 @@ export function PipelineStages({ slug, stageRunners, runners, onChanged }: Pipel
         <tbody>
           <tr className="border-t border-rule">
             <td className="py-2 pr-4">Draft</td>
-            <td className="py-2 pr-4">Translates every line from the Japanese</td>
+            <td className="py-2 pr-4">Translates every line from the Japanese. Also the default for Auto-fix and Setup.</td>
             <td className="py-2">
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="Draft runner"
-                  value={draft}
-                  disabled={busy}
-                  onChange={(e) => void choose('draft', e.target.value)}
-                  className="h-8 rounded-control border border-rule bg-surface px-2 text-body disabled:opacity-50"
-                >
-                  {draft === '' && (
-                    <option value="" disabled>
-                      Choose a runner
-                    </option>
-                  )}
-                  {missingDraft && <option value={draft}>{draft}</option>}
-                  {runners.map((runner) => (
-                    <option key={runner.name} value={runner.name}>
-                      {runner.name}
-                    </option>
-                  ))}
-                </select>
-                {missingDraft && (
-                  <span className="flex items-center gap-1 text-crimson">
-                    <CircleAlert size={14} aria-hidden="true" />
-                    Missing runner
-                  </span>
-                )}
-              </div>
+              <StageRunnerSelect
+                label="Draft runner"
+                value={draft}
+                disabled={busy}
+                runners={runners}
+                onChange={(name) => void choose('draft', name)}
+                defaultOption={draft === '' ? { value: '', label: 'Choose a runner', disabled: true } : undefined}
+              />
             </td>
           </tr>
           <tr className="border-t border-rule">
             <td className="py-2 pr-4">Auto-fix</td>
             <td className="py-2 pr-4">Repairs lines that QC flags, once per run</td>
             <td className="py-2">
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="Auto-fix runner"
-                  value={autofix}
-                  disabled={busy}
-                  onChange={(e) => void choose('autofix', e.target.value)}
-                  className="h-8 rounded-control border border-rule bg-surface px-2 text-body disabled:opacity-50"
-                >
-                  <option value="">Same as draft</option>
-                  {missingAutofix && <option value={autofix}>{autofix}</option>}
-                  {runners.map((runner) => (
-                    <option key={runner.name} value={runner.name}>
-                      {runner.name}
-                    </option>
-                  ))}
-                </select>
-                {missingAutofix && (
-                  <span className="flex items-center gap-1 text-crimson">
-                    <CircleAlert size={14} aria-hidden="true" />
-                    Missing runner
-                  </span>
-                )}
-              </div>
+              <StageRunnerSelect
+                label="Auto-fix runner"
+                value={autofix}
+                disabled={busy}
+                runners={runners}
+                onChange={(name) => void choose('autofix', name)}
+                defaultOption={{ value: '', label: 'Same as draft' }}
+              />
+            </td>
+          </tr>
+          <tr className="border-t border-rule">
+            <td className="py-2 pr-4">Review</td>
+            <td className="py-2 pr-4">Checks each draft against the Japanese; keeps, rewrites or flags it</td>
+            <td className="py-2">
+              <StageRunnerSelect
+                label="Review runner"
+                value={review}
+                disabled={busy}
+                runners={runners}
+                onChange={(name) => void choose('review', name)}
+                defaultOption={{ value: '', label: 'Off (skip review)' }}
+              />
             </td>
           </tr>
         </tbody>

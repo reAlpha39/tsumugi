@@ -38,6 +38,7 @@ test('an agy runner is listed by name in the stage runner choices', () => {
   render(<PipelineStages slug="s" stageRunners={{}} runners={[local, agy]} />)
   expect(within(screen.getByLabelText('Draft runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
   expect(within(screen.getByLabelText('Auto-fix runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
+  expect(within(screen.getByLabelText('Review runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
 })
 
 test('onChanged is called with the stage runners after a successful save and not after a rejection', async () => {
@@ -58,15 +59,84 @@ test('the automatic acceptance sentence is no longer inside the component', () =
   expect(screen.queryByText(/Lines that come through clean/)).not.toBeInTheDocument()
 })
 
-test('both Draft and Auto-fix rows render', () => {
+test('Draft, Auto-fix, and Review rows render', () => {
   render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
   expect(screen.getByText('Draft')).toBeInTheDocument()
-  expect(screen.getByText('Translates every line from the Japanese')).toBeInTheDocument()
+  expect(
+    screen.getByText('Translates every line from the Japanese. Also the default for Auto-fix and Setup.')
+  ).toBeInTheDocument()
   expect(screen.getByLabelText('Draft runner')).toBeInTheDocument()
 
   expect(screen.getByText('Auto-fix')).toBeInTheDocument()
   expect(screen.getByText('Repairs lines that QC flags, once per run')).toBeInTheDocument()
   expect(screen.getByLabelText('Auto-fix runner')).toBeInTheDocument()
+
+  expect(screen.getByText('Review')).toBeInTheDocument()
+  expect(
+    screen.getByText('Checks each draft against the Japanese; keeps, rewrites or flags it')
+  ).toBeInTheDocument()
+  const reviewSelect = screen.getByLabelText('Review runner')
+  expect(reviewSelect).toBeInTheDocument()
+  expect(within(reviewSelect).getByRole('option', { name: 'Off (skip review)' })).toBeInTheDocument()
+})
+
+test('the review row renders with "Off (skip review)" selected when stageRunners.review is absent', () => {
+  render(<PipelineStages slug="s" stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText('Review runner')).toHaveValue('')
+})
+
+test('choosing a runner for Review calls updateProject with current draft and new review runner', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'reviewer' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'reviewer')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', review: 'reviewer' } })
+})
+
+test('choosing Off (skip review) for Review saves review as empty string', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local', review: 'reviewer' }}
+      runners={[local, { ...local, name: 'reviewer' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'Off (skip review)')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', review: '' } })
+})
+
+test('a saved review runner missing from the runners list warns', () => {
+  render(<PipelineStages slug="s" stageRunners={{ review: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Review runner')).toHaveValue('gone')
+  expect(screen.getByText('Missing runner')).toBeInTheDocument()
+})
+
+test('a failed save on Review shows the error and keeps the old value', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValueOnce({
+    ...project(),
+    stage_runners: { draft: 'local', review: 'local' },
+  })
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'other' }]}
+    />
+  )
+  const select = screen.getByLabelText('Review runner')
+  await userEvent.selectOptions(select, 'local')
+  expect(select).toHaveValue('local')
+
+  upd.mockRejectedValue(new api.ApiError(422, { detail: 'review save failed' }))
+  await userEvent.selectOptions(select, 'other')
+  expect(await screen.findByRole('alert')).toHaveTextContent('review save failed')
+  expect(select).toHaveValue('local')
 })
 
 test('choosing a runner for Auto-fix calls updateProject with current draft and new autofix runner', async () => {
