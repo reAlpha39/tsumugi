@@ -60,19 +60,30 @@ function useNow(live: boolean): number {
 interface RunHeaderProps {
   job: JobOut | null
   reviewReady: boolean
-  onStart: (options: { review_accepted: boolean }) => Promise<void> | void
+  fluencyReady: boolean
+  onStart: (options: { review_accepted: boolean; fluency_accepted: boolean }) => Promise<void> | void
   onPause: () => Promise<void> | void
   onResume: () => Promise<void> | void
   onStop: () => Promise<void> | void
 }
 
-export function RunHeader({ job, reviewReady = false, onStart, onPause, onResume, onStop }: RunHeaderProps) {
+export function RunHeader({
+  job,
+  reviewReady = false,
+  fluencyReady = false,
+  onStart,
+  onPause,
+  onResume,
+  onStop,
+}: RunHeaderProps) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reviewAccepted, setReviewAccepted] = useState(false)
+  const [fluencyAccepted, setFluencyAccepted] = useState(false)
   const live = job !== null && job.finished_at === null
-  // The box applies to one start: it is cleared once a run is live and whenever there is no review runner.
+  // Each box applies to one start: it is cleared once a run is live and whenever its runner is gone.
   if (reviewAccepted && (live || !reviewReady)) setReviewAccepted(false)
+  if (fluencyAccepted && (live || !fluencyReady)) setFluencyAccepted(false)
   const now = useNow(live)
   const { word, tone, Icon: StateIcon, hollow } = runState(job)
   const begun = job ? (job.started_at ?? job.created_at) : null
@@ -117,8 +128,23 @@ export function RunHeader({ job, reviewReady = false, onStart, onPause, onResume
             Also review lines already accepted
           </label>
         )}
+        {fluencyReady && (
+          <label className="flex items-center gap-2 text-meta text-muted">
+            <input
+              type="checkbox"
+              className="accent-indigo-solid"
+              disabled={pending}
+              checked={fluencyAccepted}
+              onChange={(e) => setFluencyAccepted(e.target.checked)}
+            />
+            Also polish lines already accepted
+          </label>
+        )}
         {button(primaryButton, Play, 'Run pipeline', () =>
-          onStart({ review_accepted: reviewReady && reviewAccepted }),
+          onStart({
+            review_accepted: reviewReady && reviewAccepted,
+            fluency_accepted: fluencyReady && fluencyAccepted,
+          }),
         )}
       </>
     )

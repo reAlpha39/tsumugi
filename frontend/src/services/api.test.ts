@@ -332,12 +332,12 @@ test('runPipeline posts scope and options', async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 12 }))
   vi.stubGlobal('fetch', fetchMock)
 
-  await runPipeline('s', { file_ids: [1, 2] }, { review_accepted: true })
+  await runPipeline('s', { file_ids: [1, 2] }, { review_accepted: true, fluency_accepted: true })
   expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/pipeline')
   expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
   expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({
     scope: { file_ids: [1, 2] },
-    options: { review_accepted: true },
+    options: { review_accepted: true, fluency_accepted: true },
   })
 })
 

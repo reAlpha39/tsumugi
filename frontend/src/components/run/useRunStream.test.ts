@@ -101,6 +101,18 @@ test('useRunStream: no run yet, then start opens the new run and closes on unmou
   expect(close).toHaveBeenCalled()
 })
 
+test('useRunStream: start forwards both accepted-line options to runPipeline', async () => {
+  vi.spyOn(api, 'getLatestJob')
+    .mockRejectedValueOnce(new ApiError(404, { detail: 'no run yet' }))
+    .mockResolvedValueOnce(job({ id: 4, status: 'queued' }))
+  const run = vi.spyOn(api, 'runPipeline').mockResolvedValue({ id: 4 })
+  vi.spyOn(api, 'openJobStream').mockReturnValue(vi.fn())
+  const { result } = renderHook(() => useRunStream('s'))
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  await act(() => result.current.start({ review_accepted: false, fluency_accepted: true }))
+  expect(run).toHaveBeenCalledWith('s', {}, { review_accepted: false, fluency_accepted: true })
+})
+
 test('useRunStream: a pause reply never undoes a finished job from the stream', async () => {
   vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
   vi.spyOn(api, 'getJobLog').mockResolvedValue([])

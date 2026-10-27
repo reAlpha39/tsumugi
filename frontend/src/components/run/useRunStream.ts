@@ -28,7 +28,7 @@ export interface RunStream {
   events: EventOut[]
   loaded: boolean
   failed: boolean
-  start: (options?: { review_accepted?: boolean }) => Promise<void>
+  start: (options?: { review_accepted?: boolean; fluency_accepted?: boolean }) => Promise<void>
   pause: () => Promise<void>
   resume: () => Promise<void>
   stop: () => Promise<void>
@@ -84,7 +84,7 @@ export function useRunStream(slug: string): RunStream {
   }, [slug, follow])
 
   const start = useCallback(
-    async (options?: { review_accepted?: boolean }) => {
+    async (options?: { review_accepted?: boolean; fluency_accepted?: boolean }) => {
       const { id } = await (options !== undefined ? runPipeline(slug, {}, options) : runPipeline(slug))
       setEvents([])
       follow(id, 0)

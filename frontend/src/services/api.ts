@@ -135,7 +135,7 @@ export const judgeLine = (slug: string, lineId: number, verdict: SpotVerdict, re
 export const runPipeline = (
   slug: string,
   scope: RunScope = {},
-  options: { review_accepted?: boolean } = {},
+  options: { review_accepted?: boolean; fluency_accepted?: boolean } = {},
 ) => request<{ id: number }>('POST', `${base(slug)}/pipeline`, { scope, options })
 export const listJobs = (slug: string, params: { limit?: number; offset?: number } = {}) =>
   request<RunListPage>('GET', `${base(slug)}/jobs${query({ ...params })}`)

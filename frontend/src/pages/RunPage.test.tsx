@@ -403,11 +403,14 @@ test('shows review-accepted checkbox when project has review runner and hides it
 describe('the review-accepted checkbox and what Run pipeline sends', () => {
   const LABEL = 'Also review lines already accepted'
 
-  /** A project with no run yet whose first read has `review` as its review runner; `runPipeline` answers run 4. */
-  function noRunYet(review: string | undefined) {
+  /** A project with no run yet whose first read has these runners; `runPipeline` answers run 4. */
+  function noRunYet(review: string | undefined, fluency?: string) {
     vi.spyOn(api, 'getProject').mockResolvedValue({
       ...project(),
-      stage_runners: review === undefined ? {} : { review },
+      stage_runners: {
+        ...(review === undefined ? {} : { review }),
+        ...(fluency === undefined ? {} : { fluency }),
+      },
     })
     vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
     vi.spyOn(api, 'getJobLog').mockResolvedValue([])
@@ -431,7 +434,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
     renderPage()
     await userEvent.click(await screen.findByLabelText(LABEL))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
-    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true })
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: false })
   })
 
   test('an unticked box sends review_accepted false', async () => {
@@ -439,7 +442,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
     renderPage()
     await screen.findByLabelText(LABEL)
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
-    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false })
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
   test('without a review runner there is no box and review_accepted is false', async () => {
@@ -447,7 +450,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Run pipeline' }))
     expect(screen.queryByLabelText(LABEL)).toBeNull()
-    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false })
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 
   test.each([
@@ -481,7 +484,7 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
     renderPage()
     await userEvent.click(await screen.findByLabelText(LABEL))
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
-    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: true })
+    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: false })
 
     await screen.findByRole('button', { name: 'Pause' })
     expect(screen.queryByLabelText(LABEL)).toBeNull()
@@ -489,6 +492,112 @@ describe('the review-accepted checkbox and what Run pipeline sends', () => {
 
     expect(await screen.findByLabelText(LABEL)).not.toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
-    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false })
+    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
+  })
+})
+
+describe('the polish-accepted checkbox and what Run pipeline sends', () => {
+  const REVIEW = 'Also review lines already accepted'
+  const POLISH = 'Also polish lines already accepted'
+
+  function noRunYet(review: string | undefined, fluency: string | undefined) {
+    vi.spyOn(api, 'getProject').mockResolvedValue({
+      ...project(),
+      stage_runners: {
+        ...(review === undefined ? {} : { review }),
+        ...(fluency === undefined ? {} : { fluency }),
+      },
+    })
+    vi.spyOn(api, 'getLatestJob').mockRejectedValue(new api.ApiError(404, null))
+    vi.spyOn(api, 'getJobLog').mockResolvedValue([])
+    const stream: { onJob?: (job: JobOut) => void } = {}
+    vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+      stream.onJob = handlers.onJob
+      return () => {}
+    })
+    return { run: vi.spyOn(api, 'runPipeline').mockResolvedValue({ id: 4 }), stream }
+  }
+
+  const renderPage = () =>
+    render(
+      <MemoryRouter>
+        <RunPage slug="dc5" />
+      </MemoryRouter>,
+    )
+
+  test('a ticked box sends fluency_accepted true and leaves review_accepted false', async () => {
+    const { run } = noRunYet('local', 'local')
+    renderPage()
+    await userEvent.click(await screen.findByLabelText(POLISH))
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: true })
+  })
+
+  test('both boxes ticked send both options', async () => {
+    const { run } = noRunYet('local', 'local')
+    renderPage()
+    await userEvent.click(await screen.findByLabelText(REVIEW))
+    await userEvent.click(screen.getByLabelText(POLISH))
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: true, fluency_accepted: true })
+  })
+
+  test('an unticked box sends fluency_accepted false', async () => {
+    const { run } = noRunYet(undefined, 'local')
+    renderPage()
+    await screen.findByLabelText(POLISH)
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
+  })
+
+  test('without a fluency runner there is no box and fluency_accepted is false', async () => {
+    const { run } = noRunYet('local', undefined)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Run pipeline' }))
+    expect(screen.queryByLabelText(POLISH)).toBeNull()
+    expect(screen.getByLabelText(REVIEW)).toBeInTheDocument()
+    expect(run).toHaveBeenCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
+  })
+
+  test.each([
+    ['an empty runner name', ''],
+    ['a runner name of spaces', '   '],
+  ])('%s shows no box', async (_name, fluency) => {
+    noRunYet('local', fluency)
+    renderPage()
+    await screen.findByRole('button', { name: 'Run pipeline' })
+    expect(screen.queryByLabelText(POLISH)).toBeNull()
+  })
+
+  test('a project read without a fluency runner hides the box and clears a ticked one', async () => {
+    const { stream } = noRunYet('local', 'local')
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 9, status: 'running' }))
+    renderPage()
+    await screen.findByRole('button', { name: 'Pause' })
+
+    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { review: 'local' } })
+    act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
+    await screen.findByRole('button', { name: 'Run pipeline' })
+    await waitFor(() => expect(screen.queryByLabelText(POLISH)).toBeNull())
+    expect(screen.getByLabelText(REVIEW)).toBeInTheDocument()
+  })
+
+  test('the box is unchecked again after the run it started has ended, and the next start sends false', async () => {
+    const { run, stream } = noRunYet(undefined, 'local')
+    vi.spyOn(api, 'getLatestJob')
+      .mockRejectedValueOnce(new api.ApiError(404, null))
+      .mockResolvedValue(job({ id: 4, status: 'running' }))
+    renderPage()
+    await userEvent.click(await screen.findByLabelText(POLISH))
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: true })
+
+    await screen.findByRole('button', { name: 'Pause' })
+    expect(screen.queryByLabelText(POLISH)).toBeNull()
+    act(() => stream.onJob?.(job({ id: 4, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
+
+    expect(await screen.findByLabelText(POLISH)).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+    expect(run).toHaveBeenLastCalledWith('dc5', {}, { review_accepted: false, fluency_accepted: false })
   })
 })

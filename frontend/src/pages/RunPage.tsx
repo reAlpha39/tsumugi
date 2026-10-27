@@ -7,7 +7,13 @@ import { SetupNote } from '../components/run/SetupNote'
 import { useRunStream } from '../components/run/useRunStream'
 import { RUN_POLL_MS, useShellRefresh } from '../context'
 import { getProject } from '../services/api'
-import type { Progress } from '../types'
+import type { Progress, ProjectOut } from '../types'
+
+/** Whether the project names a runner for the stage (a blank name counts as none). */
+function hasRunner(project: ProjectOut, stage: string): boolean {
+  const runner = project.stage_runners?.[stage]
+  return typeof runner === 'string' && runner.trim().length > 0
+}
 
 /** The project's home screen: the latest run, its live agent activity and its totals. */
 export function RunPage({ slug }: { slug: string }) {
@@ -16,6 +22,7 @@ export function RunPage({ slug }: { slug: string }) {
   const [progress, setProgress] = useState<Progress | null>(null)
   const [pendingProposals, setPendingProposals] = useState(0)
   const [reviewReady, setReviewReady] = useState(false)
+  const [fluencyReady, setFluencyReady] = useState(false)
   const [reads, setReads] = useState(0)
   const refreshShell = useShellRefresh()
   const status = run.job?.status
@@ -42,7 +49,8 @@ export function RunPage({ slug }: { slug: string }) {
         ledger.applied = mine
         setProgress(project.progress)
         setPendingProposals(project.pending_proposals ?? 0)
-        setReviewReady(typeof project.stage_runners?.review === 'string' && project.stage_runners.review.trim().length > 0)
+        setReviewReady(hasRunner(project, 'review'))
+        setFluencyReady(hasRunner(project, 'fluency'))
       },
       () => {}, // a failed refresh keeps the last totals; ProjectShell reports an unreachable project
     )
@@ -71,6 +79,7 @@ export function RunPage({ slug }: { slug: string }) {
       <RunHeader
         job={run.job}
         reviewReady={reviewReady}
+        fluencyReady={fluencyReady}
         onStart={run.start}
         onPause={run.pause}
         onResume={run.resume}
