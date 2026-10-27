@@ -2,7 +2,9 @@ import pytest
 
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision
 from app.qc.rules import apply_qc
-from app.translation.pipeline import run_job
+from app.translation.pipeline import run_job, run_pipeline
+from app.translation.runners import Reply, RunnerResult
+from app.translation.speakers import SYSTEM_PREFIX
 from tests.fakes import FakeReviewRunner, FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -409,3 +411,124 @@ def test_every_request_the_stage_builds_keeps_the_review_hint(ctx_with_lines, ma
 
     assert len(runner.requests) > 2
     assert all(req.review for req in runner.requests)
+
+
+def test_pipeline_records_stage_and_draft_selected_across_all_stages(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    # Target lines: lines[1] and lines[2]
+    target_ids = [lines[1].id, lines[2].id]
+    # Mark remaining lines accepted
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            l = db.get(Line, line.id)
+            l.status = "accepted"
+            l.translation = "Accepted text"
+        db.commit()
+
+    captured_stages = []
+    captured_draft_summary = []
+
+    def capture(stage_name, job_id):
+        with ctx.Session() as db:
+            j = db.get(Job, job_id)
+            captured_stages.append((stage_name, j.summary.get("stage")))
+            if stage_name == "draft":
+                captured_draft_summary.append(j.summary.get("draft"))
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    class CustomDraftRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                return super().translate(req, on_retry)
+            capture("draft", job_id)
+            replies = {
+                lines[1].id: Reply(text="overflow " * 30, note="draft 1"),
+                lines[2].id: Reply(text="Clean text", note="draft 2"),
+            }
+            return RunnerResult(replies, 100, 20, 5, "fake-model")
+
+    class CustomAutofixRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            capture("autofix", job_id)
+            replies = {
+                lines[1].id: Reply(text="Fixed clean text", note="fixed overflow"),
+            }
+            return RunnerResult(replies, 100, 20, 5, "fake-model")
+
+    class CustomReviewRunner(FakeReviewRunner):
+        def translate(self, req, on_retry=None):
+            if len(self.requests) == 0:
+                capture("review", job_id)
+            else:
+                capture("rereview", job_id)
+            return super().translate(req, on_retry)
+
+    draft_runner = CustomDraftRunner()
+    autofix_runner = CustomAutofixRunner()
+    review_runner = CustomReviewRunner(
+        actions={
+            lines[1].id: {"action": "keep"},
+            lines[2].id: {"action": "keep"},
+        }
+    )
+
+    run_pipeline(
+        ctx,
+        job_id,
+        draft_runner,
+        autofix_runner=autofix_runner,
+        review_runner=review_runner,
+    )
+
+    # Verify captured stages during each runner call
+    assert captured_stages == [
+        ("draft", "draft"),
+        ("review", "review"),
+        ("autofix", "autofix"),
+        ("rereview", "rereview"),
+    ]
+    assert captured_draft_summary == [{"selected": 2}]
+
+    # Verify Job.summary survives to the end of the run
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done"
+        assert job.summary.get("stage") == "rereview"
+        assert job.summary.get("draft") == {"selected": 2}
+        assert job.summary.get("review", {}).get("selected") == 2
+        assert job.summary.get("autofix", {}).get("selected") == 1
+        assert job.summary.get("rereview", {}).get("selected") == 1
+
+
+def test_pipeline_draft_stage_summary_and_stage_survives(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            l = db.get(Line, line.id)
+            l.status = "accepted"
+            l.translation = "Accepted text"
+        db.commit()
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    captured = []
+
+    class StageCaptureRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if req.system.startswith(SYSTEM_PREFIX):
+                return super().translate(req, on_retry)
+            with ctx.Session() as db:
+                j = db.get(Job, job_id)
+                captured.append((j.summary.get("stage"), j.summary.get("draft")))
+            return super().translate(req, on_retry)
+
+    run_pipeline(ctx, job_id, StageCaptureRunner())
+
+    assert captured == [("draft", {"selected": 2})]
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done"
+        assert job.summary.get("stage") == "draft"
+        assert job.summary.get("draft") == {"selected": 2}
+

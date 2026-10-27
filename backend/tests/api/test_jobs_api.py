@@ -767,6 +767,35 @@ def test_pipeline_accepts_review_options_and_stores_them(client, project_slug, d
         assert job.options.get("review_again") is True
 
 
+def test_pipeline_options_review_flag_tracks_review_runner(client, project_slug, db_for, monkeypatch):
+    draft_runner, autofix_runner, review_runner = FakeRunner(), FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner, "review": review_runner}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    monkeypatch.setattr("app.api.jobs.run_pipeline", lambda *a, **k: None)
+
+    # Without review runner set
+    r1 = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r1.status_code == 201
+    with db_for(project_slug) as db:
+        job1 = db.get(Job, r1.json()["id"])
+        assert job1.options.get("review") is False
+        job1.status = "done"
+        db.commit()
+
+    # With review runner configured
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "review": "fake-review"}},
+    ).status_code == 200
+
+    r2 = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r2.status_code == 201
+    with db_for(project_slug) as db:
+        job2 = db.get(Job, r2.json()["id"])
+        assert job2.options.get("review") is True
+
+
+
 def test_pipeline_run_hands_review_runner_to_pipeline_thread(client, project_slug, monkeypatch):
     draft_runner, autofix_runner, review_runner = FakeRunner(), FakeRunner(), FakeRunner()
     runners = {"draft": draft_runner, "autofix": autofix_runner, "review": review_runner}

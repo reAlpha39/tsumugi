@@ -723,7 +723,12 @@ def _prepare_pipeline_stage(
     files_summary = dict(job.summary.get("files", {}))
     for path, count in Counter(paths[line.file_id] for line in new_lines).items():
         files_summary[path] = files_summary.get(path, 0) + count
-    job.summary = {**job.summary, "files": files_summary, summary_key: {"selected": len(lines)}}
+    job.summary = {
+        **job.summary,
+        "files": files_summary,
+        summary_key: {"selected": len(lines)},
+        "stage": summary_key,
+    }
 
     if skipped:
         job.summary = {**job.summary, "skipped": job.summary.get("skipped", 0) + skipped}
@@ -827,7 +832,12 @@ def _start(
             lines, skipped = select_lines(db, job)
             chunks = make_chunks(lines, chunk_size)
             job.chunks_total = len(chunks)
-            job.summary = {**job.summary, "files": dict(Counter(paths[line.file_id] for line in lines))}
+            job.summary = {
+                **job.summary,
+                "files": dict(Counter(paths[line.file_id] for line in lines)),
+                "draft": {"selected": len(lines)},
+                "stage": "draft",
+            }
             if skipped:
                 job.summary = {**job.summary, "skipped": skipped}
                 lines_word = "line" if skipped == 1 else "lines"

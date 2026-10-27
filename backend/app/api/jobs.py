@@ -180,7 +180,9 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                         raise HTTPException(status_code=409, detail=str(e)) from None
                     except LookupError:
                         raise HTTPException(status_code=409, detail="no review runner") from None
-            options = body.options.model_dump() | ({"pipeline": True} if pipeline else {})
+            options = body.options.model_dump() | (
+                {"pipeline": True, "review": review_runner is not None} if pipeline else {}
+            )
             job = Job(
                 stage="draft",
                 runner={"name": runner.name, "model": runner.model},
