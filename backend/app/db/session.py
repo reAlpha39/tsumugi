@@ -43,7 +43,8 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _add_missing_columns(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _migrate_character_names(maker)
-    _seed_autofix_template(maker)
+    _seed_template(maker, "autofix")
+    _seed_template(maker, "review")
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -120,19 +121,23 @@ def _migrate_character_names(maker: sessionmaker[Session]) -> None:
         db.commit()
 
 
-def _seed_autofix_template(maker: sessionmaker[Session]) -> None:
-    """An existing database an older build made has no active autofix template; seed one.
+def _seed_template(maker: sessionmaker[Session], stage: str) -> None:
+    """An existing database an older build made has no active template for this stage; seed one.
     A plain read first, so a database that has it is never write-locked (every open_db runs this). Then one
     INSERT ... SELECT ... WHERE NOT EXISTS, so threads opening the same database cannot both insert."""
-    active = exists().where(PromptTemplate.stage == "autofix", PromptTemplate.is_active)
+    active = exists().where(PromptTemplate.stage == stage, PromptTemplate.is_active)
     with maker() as db:
         if db.scalar(select(active)):
             return
-        name, system_prompt, user_prompt = DEFAULT_TEMPLATES["autofix"]
-        row = select(literal("autofix"), literal(name), literal(system_prompt), literal(user_prompt), literal(True))
+        name, system_prompt, user_prompt = DEFAULT_TEMPLATES[stage]
+        row = select(literal(stage), literal(name), literal(system_prompt), literal(user_prompt), literal(True))
         columns = ["stage", "name", "system_prompt", "user_prompt_template", "is_active"]
         db.execute(insert(PromptTemplate).from_select(columns, row.where(~active)))
         db.commit()
+
+
+def _seed_autofix_template(maker: sessionmaker[Session]) -> None:
+    _seed_template(maker, "autofix")
 
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:

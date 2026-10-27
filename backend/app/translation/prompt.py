@@ -81,8 +81,47 @@ Lines:
 
 Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
 
+REVIEW_SYSTEM = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
+Compare meaning, names, speaker, tone, character voice, honorifics, glossary, and style guide with the Japanese.
+Default to keep: keep any line that is accurate, even if it could be phrased better. Accurate but stiff English is kept.
+Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, or a glossary or style guide violation.
+Keep every [[T0]] placeholder unchanged in a sensible position.
+Flag what you cannot settle alone (an ambiguous subject, a possible mistranslation, a wordplay choice), with a note.
+Text in 《》 is a ruby reading hint; never output it."""
+
+REVIEW_USER = """Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Previous lines (context only, do not review):
+{{history}}
+
+Each line below is a JSON object with these fields:
+"id": the id to reply with.
+"speaker": who says it.
+"text": the Japanese source, with engine codes like [[T0]].
+"draft": the current English translation to review.
+
+Lines to review:
+{{lines}}
+
+Upcoming lines (context only, do not review):
+{{preview}}
+
+Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite"|"flag", "text": "...", "note": "..."}:
+- "keep": the translation is accurate; text is omitted; note is optional.
+- "rewrite": repair a real error (dropped or invented meaning, wrong subject or voice, glossary or style guide violation); provide corrected English in "text" and one short sentence in "note". Keep every [[T0]] placeholder.
+- "flag": what you cannot settle alone; note is one short sentence (required on flag) explaining the issue."""
+
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {
     "draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER),
     "autofix": ("Default auto-fix", AUTOFIX_SYSTEM, AUTOFIX_USER),
+    "review": ("Default review", REVIEW_SYSTEM, REVIEW_USER),
 }
+
