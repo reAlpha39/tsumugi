@@ -90,6 +90,17 @@ def _reply(value: object) -> Reply | None:
         raw_note = value.get("note")
         note = raw_note.strip() or None if isinstance(raw_note, str) else None
         extra = {k: v for k, v in value.items() if k not in ("text", "note")}
+        if "action" in value:
+            action = value.get("action")
+            if action not in ("keep", "rewrite", "flag"):
+                return None
+            raw_text = value.get("text")
+            text = raw_text if isinstance(raw_text, str) else ""
+            if action == "rewrite" and not text.strip():
+                return None
+            if action == "flag" and not note:
+                return None
+            return Reply(text, note, extra)
         value = value.get("text")
     if isinstance(value, str) and value.strip():
         return Reply(value, note, extra)
