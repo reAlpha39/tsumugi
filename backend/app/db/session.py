@@ -1,9 +1,9 @@
 import sqlite3
 import threading
-import time
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
+from time import monotonic, sleep
 
 from sqlalchemy import create_engine, event, exists, insert, literal, select
 from sqlalchemy.engine import Connection, Engine
@@ -18,14 +18,14 @@ from app.translation.prompt import DEFAULT_TEMPLATES
 INTERRUPTED_STATUSES = ("running", "queued", "paused")
 
 # One lock per database file, so threads opening the same one run the open once and the rest get its result.
-# ponytail: in-process only, so two server processes on one file rely on the tolerant create_all below.
+# ponytail: in-process only, so two server processes on one file rely on the retries below (create_all and WAL).
 _open_locks: dict[Path, threading.Lock] = {}
 _open_locks_guard = threading.Lock()
 
-# Two processes opening one fresh file race each other's CREATE and journal-mode switch; both retry a few times.
+# Two processes opening one fresh file race each other's CREATE and journal-mode switch; both retry.
 CREATE_ATTEMPTS = 8
-WAL_ATTEMPTS = 100
 WAL_RETRY_SECONDS = 0.05
+WAL_DEADLINE_SECONDS = 10  # the open holds the per-path lock, so this is also the longest a request waits on it
 
 
 @cache
@@ -59,16 +59,18 @@ open_db.cache_clear = _open_db.cache_clear  # type: ignore[attr-defined]  # test
 
 
 def _enable_wal(cur: sqlite3.Cursor) -> None:
-    """Switching a fresh file to WAL needs an exclusive lock, and SQLite refuses it at once, without waiting out
-    the busy timeout, while another process is opening the same file."""
-    for attempt in range(WAL_ATTEMPTS):
+    """Switching a fresh file to WAL needs an exclusive lock. While another process is opening the same file, a
+    RESERVED holder makes SQLite refuse the switch at once, and a SHARED or EXCLUSIVE holder makes an attempt wait
+    out the busy timeout (about 5 s) before it fails. So the retries are bounded by a deadline, not a count."""
+    deadline = monotonic() + WAL_DEADLINE_SECONDS
+    while True:
         try:
             cur.execute("PRAGMA journal_mode=WAL")
             return
         except sqlite3.OperationalError as exc:
-            if "database is locked" not in str(exc) or attempt == WAL_ATTEMPTS - 1:
+            if "database is locked" not in str(exc) or monotonic() >= deadline:
                 raise
-            time.sleep(WAL_RETRY_SECONDS)
+            sleep(WAL_RETRY_SECONDS)
 
 
 def _create_tables(engine: Engine) -> None:

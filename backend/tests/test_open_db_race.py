@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from app.db import session as session_module
 from app.db.models import PromptTemplate
-from app.db.session import CREATE_ATTEMPTS, WAL_ATTEMPTS, open_db
+from app.db.session import CREATE_ATTEMPTS, WAL_DEADLINE_SECONDS, WAL_RETRY_SECONDS, open_db
 from sqlalchemy import MetaData
 from sqlalchemy.exc import OperationalError
 
@@ -114,19 +114,54 @@ class _LockedCursor:
             raise sqlite3.OperationalError(self.messages.pop(0))
 
 
-def test_wal_is_retried_while_another_process_holds_the_file(monkeypatch):
-    sleeps: list[float] = []
-    monkeypatch.setattr(session_module.time, "sleep", sleeps.append)
-    cur = _LockedCursor("database is locked", "database is locked")
+class _FakeClock:
+    """Time that only moves when a test says so: sleeping advances it, nothing really waits."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class _BusyCursor:
+    """PRAGMA journal_mode fails with "database is locked" until the fake clock reaches `locked_until`.
+    Each attempt takes `attempt_seconds`, as one does against SQLite's busy timeout."""
+
+    def __init__(self, clock: _FakeClock, locked_until: float, attempt_seconds: float = 0.0):
+        self.clock = clock
+        self.locked_until = locked_until
+        self.attempt_seconds = attempt_seconds
+        self.executed: list[str] = []
+
+    def execute(self, sql: str) -> None:
+        self.executed.append(sql)
+        if len(self.executed) > 10_000:  # a retry loop with no deadline would never end
+            raise AssertionError("retried without giving up")
+        self.clock.now += self.attempt_seconds
+        if self.clock.now < self.locked_until:
+            raise sqlite3.OperationalError("database is locked")
+
+
+def _fake_time(monkeypatch) -> _FakeClock:
+    clock = _FakeClock()
+    monkeypatch.setattr(session_module, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(session_module, "sleep", clock.sleep)
+    return clock
+
+
+def test_wal_is_retried_until_the_lock_is_released(monkeypatch):
+    clock = _fake_time(monkeypatch)
+    cur = _BusyCursor(clock, locked_until=clock.now + 2)
 
     session_module._enable_wal(cur)
 
-    assert cur.executed == ["PRAGMA journal_mode=WAL"] * 3
-    assert len(sleeps) == 2
+    assert clock.now - 1000.0 == pytest.approx(2, abs=WAL_RETRY_SECONDS)
+    assert len(cur.executed) > 2
 
 
 def test_wal_does_not_retry_another_error(monkeypatch):
-    monkeypatch.setattr(session_module.time, "sleep", lambda _: None)
+    _fake_time(monkeypatch)
     cur = _LockedCursor("disk I/O error")
 
     with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
@@ -135,14 +170,35 @@ def test_wal_does_not_retry_another_error(monkeypatch):
     assert len(cur.executed) == 1
 
 
-def test_wal_gives_up_after_wal_attempts(monkeypatch):
-    monkeypatch.setattr(session_module.time, "sleep", lambda _: None)
-    cur = _LockedCursor(*["database is locked"] * WAL_ATTEMPTS)
+def test_wal_gives_up_at_the_deadline(monkeypatch):
+    clock = _fake_time(monkeypatch)
+    cur = _BusyCursor(clock, locked_until=float("inf"))
 
     with pytest.raises(sqlite3.OperationalError, match="database is locked"):
         session_module._enable_wal(cur)
 
-    assert len(cur.executed) == WAL_ATTEMPTS
+    assert clock.now - 1000.0 == pytest.approx(WAL_DEADLINE_SECONDS, abs=WAL_RETRY_SECONDS)
+
+
+def test_wal_gives_up_at_the_deadline_even_when_each_attempt_takes_long(monkeypatch):
+    busy_timeout = 5.25  # what an attempt waits against a SHARED or EXCLUSIVE holder
+    clock = _fake_time(monkeypatch)
+    cur = _BusyCursor(clock, locked_until=float("inf"), attempt_seconds=busy_timeout)
+
+    with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+        session_module._enable_wal(cur)
+
+    assert clock.now - 1000.0 < WAL_DEADLINE_SECONDS + busy_timeout + WAL_RETRY_SECONDS
+    assert len(cur.executed) == 2
+
+
+def test_wal_makes_one_attempt_even_when_the_deadline_has_passed(monkeypatch):
+    clock = _fake_time(monkeypatch)
+    cur = _BusyCursor(clock, locked_until=0.0, attempt_seconds=WAL_DEADLINE_SECONDS * 2)
+
+    session_module._enable_wal(cur)  # not locked: the one attempt works, however long it took
+
+    assert len(cur.executed) == 1
 
 
 def test_a_failed_open_is_not_cached_and_does_not_keep_the_lock(tmp_path, monkeypatch):
