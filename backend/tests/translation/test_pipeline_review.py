@@ -383,3 +383,29 @@ def test_distinct_line_counting_in_files_summary_across_stages(ctx_with_lines, m
         job = db.get(Job, job_id)
         # target_id already has an AiResponse from review, so autofix must not double-count it
         assert job.summary["files"][path] == 1
+
+
+@pytest.mark.parametrize(
+    "fail",
+    [
+        lambda req, n: "blocked" if n <= 2 else None,  # the blocked-prompt ladder rebuilds the request
+        lambda req, n: "failed" if len(req.line_ids) > 1 else None,  # the unchanged retry, then the split
+    ],
+    ids=["blocked ladder", "retry and split"],
+)
+def test_every_request_the_stage_builds_keeps_the_review_hint(ctx_with_lines, make_job_ctx, fail):
+    ctx, lines = ctx_with_lines
+    _draft_lines(ctx, [lines[1].id, lines[2].id])
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    runner = FakeReviewRunner(fail=fail)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    run_job(ctx, job_id, runner, stage="review")
+
+    assert len(runner.requests) > 2
+    assert all(req.review for req in runner.requests)

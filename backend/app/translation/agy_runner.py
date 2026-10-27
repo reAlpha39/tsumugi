@@ -131,7 +131,7 @@ class AgyRunner:
         if not isinstance(response, str) or not response.strip():  # a stalled agy answers SUCCESS with nothing
             raise _error("agy returned an empty response", response if isinstance(response, str) else "", prompt, reason=reason)
         try:
-            replies = parse_reply(response, req.line_ids)
+            replies = parse_reply(response, req.line_ids, review=req.review)
         except InvalidReply:
             replies = {}
         if not replies:

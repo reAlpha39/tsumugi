@@ -40,6 +40,15 @@ def test_parse_reply_keeps_newlines_and_reflow_tags_for_downstream_unmask():
     assert parse_reply('{"1": "a\\nb[r]c"}', (1,)) == {1: Reply("a\nb[r]c", None)}
 
 
+def test_translate_parses_a_review_request_in_review_mode():
+    content = '{"1": {"action": "keep"}, "2": {"text": "Draft-shaped"}, "3": "bare"}'
+    r = _runner(lambda req: _ok(content))
+    review = r.translate(ChunkRequest("s", "u", (1, 2, 3), review=True))
+    assert review.replies == {1: Reply("", None, {"action": "keep"})}
+    draft = r.translate(ChunkRequest("s", "u", (1, 2, 3)))
+    assert draft.replies == {2: Reply("Draft-shaped", None), 3: Reply("bare", None)}
+
+
 def test_translate_sends_json_mode_and_key():
     seen = {}
 

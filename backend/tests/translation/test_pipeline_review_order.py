@@ -1,11 +1,15 @@
+import json
+
+import httpx
 import pytest
 
+from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision
 from app.qc.rules import apply_qc
 from app.queries import needs_review_filter
 from app.translation import ladder
 from app.translation.pipeline import accept_clean, run_pipeline
-from app.translation.runners import Reply, RunnerError, RunnerResult
+from app.translation.runners import ApiRunner, Reply, RunnerError, RunnerResult
 from tests.fakes import FakeReviewRunner, FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -393,3 +397,44 @@ def test_autofix_halt_still_accepts_reviewed_clean_lines(ctx_with_lines, make_jo
         # Line 2 was in autofix and halted: stays drafted
         assert db.get(Line, lines[2].id).status == "drafted"
         assert job.summary.get("accepted") == 1
+
+
+def test_a_draft_shaped_review_reply_is_missing_not_kept(ctx_with_lines, make_job_ctx):
+    """A review runner that goes through the real parse_reply and answers every line draft-shaped (no action) gets
+    one missing-id retry, then `Review failed:`; the lines stay drafted, are not accepted and are not counted kept."""
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            l = db.get(Line, line.id)
+            l.status = "accepted"
+            l.translation = "Accepted text"
+            apply_qc(l, SAMPLE_CONFIG)
+        db.commit()
+
+    ids = [lines[1].id, lines[2].id]
+    content = json.dumps({str(i): {"text": f"Reviewed {i}", "note": "looks fine"} for i in ids})
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    config = RunnerConfig(name="review", base_url="http://l/v1", model="m")
+    review_runner = ApiRunner(config, None, httpx.MockTransport(handler))
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner(), review_runner=review_runner)
+
+    assert len(calls) == 2  # the chunk, then its one missing-id retry
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done_with_errors"
+        failed = db.query(JobEvent).filter_by(job_id=job_id, stage="review", kind="failed").all()
+        assert failed and all(e.message.split(": ", 1)[1].startswith("Review failed:") for e in failed)
+        assert sorted(i for e in failed for i in e.line_ids) == sorted(ids)
+        assert job.summary["review"]["kept"] == 0
+        assert db.query(AiResponse).filter_by(stage="review").count() == 0
+        for i in ids:
+            line = db.get(Line, i)
+            assert line.status == "drafted"
+            assert line.translation == f"EN{i}"  # not rewritten either
+        assert job.summary["unreviewed"] == 2

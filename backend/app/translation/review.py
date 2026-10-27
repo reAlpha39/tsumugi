@@ -110,6 +110,7 @@ def build_review_request(
         system=render(template.system_prompt, values),
         user=render(template.user_prompt_template, values),
         line_ids=tuple(line.id for line in chunk),
+        review=True,
     )
 
 
@@ -137,7 +138,9 @@ def apply_review(
     if line.status not in valid_statuses or line.status == ORPHANED or line.translation != selected:
         return None
 
-    action = reply.extra.get("action", "keep")
+    action = reply.extra.get("action")
+    if action not in ("keep", "rewrite", "flag"):  # no action, no result: the line stays unreviewed
+        return None
     if action == "rewrite":
         masked = mask(line.source_raw, config)
         text = unmask(reply.text, masked)
@@ -218,7 +221,7 @@ def apply_review(
             after=selected,
         )
 
-    # action == "keep" (or default)
+    # action == "keep"
     ai_resp = AiResponse(
         line_id=line.id,
         job_id=job_id,

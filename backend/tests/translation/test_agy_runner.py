@@ -131,6 +131,20 @@ def test_a_reply_with_no_usable_entry_is_a_failed_error_with_the_raw_text(agy):
     assert err.detail == "I cannot help with that."
 
 
+def test_a_review_request_parses_the_reply_in_review_mode(agy):
+    reply = '{"1": {"action": "keep"}, "2": {"text": "Draft-shaped"}}'
+    agy.fake = FakeProc((envelope(reply), ""))
+    result = runner().translate(ChunkRequest(system="s", user="u", line_ids=(1, 2), review=True))
+    assert result.replies == {1: Reply("", None, {"action": "keep"})}
+
+
+def test_a_review_reply_with_no_valid_action_has_no_usable_entry(agy):
+    agy.fake = FakeProc((envelope('{"1": {"text": "Hello", "note": "n"}, "2": "Bye"}'), ""))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(ChunkRequest(system="s", user="u", line_ids=(1, 2), review=True))
+    assert str(raised.value).startswith("agy reply had no usable entry")
+
+
 def test_missing_usage_leaves_the_tokens_unknown(agy):
     agy.fake = FakeProc((json.dumps({"status": "SUCCESS", "response": '{"1": "Hello"}'}), ""))
     result = runner().translate(REQ)

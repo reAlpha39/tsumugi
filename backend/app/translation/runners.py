@@ -22,6 +22,7 @@ class ChunkRequest:
     system: str
     user: str
     line_ids: tuple[int, ...]
+    review: bool = False  # the reply is a review (keep, rewrite or flag per line), not a translation
 
     @property
     def prompt_chars(self) -> int:
@@ -83,6 +84,9 @@ def _first_object(content: str) -> dict:
     raise InvalidReply("reply is not JSON")
 
 
+REVIEW_ACTIONS = ("keep", "rewrite", "flag")
+
+
 def _reply(value: object) -> Reply | None:
     note = None
     extra: dict = {}
@@ -90,32 +94,38 @@ def _reply(value: object) -> Reply | None:
         raw_note = value.get("note")
         note = raw_note.strip() or None if isinstance(raw_note, str) else None
         extra = {k: v for k, v in value.items() if k not in ("text", "note")}
-        if "action" in value:
-            action = value.get("action")
-            if action not in ("keep", "rewrite", "flag"):
-                return None
-            raw_text = value.get("text")
-            text = raw_text if isinstance(raw_text, str) else ""
-            if action == "rewrite" and not text.strip():
-                return None
-            if action == "flag" and not note:
-                return None
-            return Reply(text, note, extra)
         value = value.get("text")
     if isinstance(value, str) and value.strip():
         return Reply(value, note, extra)
     return None
 
 
-def parse_reply(content: str, line_ids: Iterable[int]) -> dict[int, Reply]:
+def _review_reply(value: object) -> Reply | None:
+    """A review entry counts only with a valid action: rewrite needs text, flag needs a note, keep needs nothing."""
+    if not isinstance(value, dict) or not isinstance(value.get("action"), str):
+        return None
+    action = value["action"].strip().lower()
+    if action not in REVIEW_ACTIONS:
+        return None
+    raw_note, raw_text = value.get("note"), value.get("text")
+    note = raw_note.strip() or None if isinstance(raw_note, str) else None
+    text = raw_text if isinstance(raw_text, str) and action != "keep" else ""
+    if (action == "rewrite" and not text.strip()) or (action == "flag" and not note):
+        return None
+    extra = {k: v for k, v in value.items() if k not in ("text", "note")}
+    return Reply(text, note, {**extra, "action": action})
+
+
+def parse_reply(content: str, line_ids: Iterable[int], *, review: bool = False) -> dict[int, Reply]:
     wanted = set(line_ids)
+    parse = _review_reply if review else _reply
     replies: dict[int, Reply] = {}
     for key, value in _first_object(content).items():
         try:
             line_id = int(key)
         except ValueError:
             continue
-        if line_id in wanted and (reply := _reply(value)) is not None:
+        if line_id in wanted and (reply := parse(value)) is not None:
             replies[line_id] = reply
     return replies
 
@@ -208,7 +218,7 @@ class ApiRunner:
         except (ValueError, KeyError, IndexError, TypeError):
             data, content = {}, ""
         try:
-            replies = parse_reply(content if isinstance(content, str) else "", req.line_ids)
+            replies = parse_reply(content if isinstance(content, str) else "", req.line_ids, review=req.review)
         except InvalidReply:  # the pipeline treats every id as missing and retries once
             replies = {}
         usage = data.get("usage") if isinstance(data, dict) else None

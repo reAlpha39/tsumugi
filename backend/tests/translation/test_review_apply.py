@@ -372,3 +372,28 @@ def test_review_apply_returns_none_on_edited_approved_orphaned_or_mismatched(ctx
         # Ensure no revisions or responses were written
         assert db.query(Revision).filter(Revision.line_id.in_([l_app.id, l_rev.id, l_orph.id, l_diff.id])).count() == 0
         assert db.query(AiResponse).filter(AiResponse.line_id.in_([l_app.id, l_rev.id, l_orph.id, l_diff.id])).count() == 0
+
+
+@pytest.mark.parametrize("reply", [Reply("Draft shaped", "note"), Reply("", None), Reply("x", None, {"action": "walk"})])
+def test_review_apply_without_a_valid_action_writes_nothing(ctx_with_lines, reply):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Line 1 translation"
+        db.commit()
+
+        out = apply_review(
+            db,
+            line,
+            reply,
+            selected="Line 1 translation",
+            author="reviewer",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+        )
+
+        assert out is None
+        assert line.translation == "Line 1 translation" and line.status == "drafted" and not line.flags
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+        assert db.query(AiResponse).filter_by(line_id=line.id).count() == 0
