@@ -2,7 +2,7 @@
 
 import re
 
-VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "history", "preview", "lines"}
+VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "history", "preview", "lines", "box"}
 LANG_NAMES = {"ja": "Japanese", "en": "English"}
 
 _VARIABLE = re.compile(r"\{\{(\w+)\}\}")
@@ -49,5 +49,32 @@ Upcoming lines (context only, do not translate):
 
 Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
 
+AUTOFIX_SYSTEM = """You are an expert visual novel translator repairing localized dialogue.
+Make the smallest change that clears the listed issues.
+Keep every fact, name, honorific, and [[T0]] placeholder unchanged in a sensible position.
+Never drop a sentence to fit the box.
+Follow the glossary and the style guide exactly.
+Text in 《》 is a ruby reading hint; never output it."""
+
+AUTOFIX_USER = """Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Box:
+{{box}}
+
+Lines:
+{{lines}}
+
+Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
+
 # stage -> (name, system_prompt, user_prompt_template)
-DEFAULT_TEMPLATES = {"draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER)}
+DEFAULT_TEMPLATES = {
+    "draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER),
+    "autofix": ("Default auto-fix", AUTOFIX_SYSTEM, AUTOFIX_USER),
+}

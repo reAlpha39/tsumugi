@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
-from app.db.models import Base, Job
+from app.db.models import Base, Job, PromptTemplate
+from app.translation.prompt import DEFAULT_TEMPLATES
 
 INTERRUPTED_STATUSES = ("running", "queued", "paused")
 
@@ -29,6 +30,7 @@ def open_db(db_path: Path) -> sessionmaker[Session]:
     _add_missing_columns(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _migrate_character_names(maker)
+    _seed_autofix_template(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -66,6 +68,23 @@ def _migrate_character_names(maker: sessionmaker[Session]) -> None:
         fill_name_parts(db)
         clear_stale_speaker_names(db)
         db.commit()
+
+
+def _seed_autofix_template(maker: sessionmaker[Session]) -> None:
+    """An existing database an older build made has no autofix template; seed it as active."""
+    with maker() as db:
+        if db.query(PromptTemplate).filter_by(stage="autofix").first() is None:
+            name, system_prompt, user_prompt = DEFAULT_TEMPLATES["autofix"]
+            db.add(
+                PromptTemplate(
+                    stage="autofix",
+                    name=name,
+                    system_prompt=system_prompt,
+                    user_prompt_template=user_prompt,
+                    is_active=True,
+                )
+            )
+            db.commit()
 
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:
