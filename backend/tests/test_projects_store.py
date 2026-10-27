@@ -161,3 +161,14 @@ def test_open_db_tolerates_a_concurrent_column_add(tmp_path, monkeypatch):
     monkeypatch.setattr(session, "_table_columns", lambda conn, table: {c.name for c in table.columns} - {"dump_state"})
     with open_db(tmp_path / "new.sqlite")() as db:
         assert db.query(Project).count() == 0
+
+
+def test_open_db_adds_fluency_guard_standalone_honorifics(tmp_path):
+    path = tmp_path / "old.sqlite"
+    _create_old_table(path, Project.__table__, without="fluency_guard_standalone_honorifics")
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO project (id, title, game_path) VALUES ('old', 'Old', '/g')")
+    with open_db(path)() as db:
+        project = db.get(Project, "old")
+        assert project.fluency_guard_standalone_honorifics is True
+

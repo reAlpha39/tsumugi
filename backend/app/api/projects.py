@@ -71,6 +71,7 @@ class ProjectPatch(BaseModel):
     parser_config: dict | None = None
     stage_runners: dict[str, str] | None = None
     style_guide: str | None = None
+    fluency_guard_standalone_honorifics: bool | None = None
 
 
 class GamePatch(BaseModel):

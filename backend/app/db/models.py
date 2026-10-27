@@ -12,6 +12,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     false,
+    true,
 )
 from sqlalchemy.ext.mutable import MutableDict, MutableList
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -70,6 +71,7 @@ class Project(Base):
     # playing is open. game_path is the folder the dump started in; Finish works there, whatever the project says now.
     dump_state: Mapped[dict | None] = mapped_column(JsonObject, default=None)
     last_qc_recheck: Mapped[dict | None] = mapped_column(JsonObject, default=None)
+    fluency_guard_standalone_honorifics: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
 

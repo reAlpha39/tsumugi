@@ -118,10 +118,39 @@ Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite
 - "rewrite": repair a real error (dropped or invented meaning, wrong subject or voice, glossary or style guide violation); provide corrected English in "text" and one short sentence in "note". Keep every [[T0]] placeholder.
 - "flag": what you cannot settle alone; note is one short sentence (required on flag) explaining the issue."""
 
+FLUENCY_SYSTEM = """You are a native English editor polishing a translated Japanese visual novel. You see only the English.
+Make each line read naturally: fix grammar, rhythm and stiff or overly literal phrasing, and keep each character's voice.
+Preserve the culture. Keep honorifics, Japanese terms, food, places, customs and references exactly as written, unless the style guide says otherwise. Natural English does not mean Western: never swap a Japanese element for a Western equivalent.
+Never change the meaning, add or remove information, or explain jokes.
+Tokens like [[T0]] are engine codes: keep every one, unchanged.
+If a line seems wrong but you can't fix it without the original, flag it instead of guessing."""
+
+FLUENCY_USER = """Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary (keep these terms):
+{{glossary}}
+
+Previous lines (context only):
+{{history}}
+
+Lines to edit:
+{{lines}}
+
+Upcoming lines (context only):
+{{preview}}
+
+Reply with only a JSON object mapping each line id to {"action": "keep", "note": "..."}, {"action": "rewrite", "text": "...", "note": "..."} or {"action": "flag", "note": "..."}. Explain every rewrite and flag in one short sentence; leave the note empty on a keep unless you considered changing the line."""
+
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {
     "draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER),
     "autofix": ("Default auto-fix", AUTOFIX_SYSTEM, AUTOFIX_USER),
     "review": ("Default review", REVIEW_SYSTEM, REVIEW_USER),
+    "fluency": ("Default fluency", FLUENCY_SYSTEM, FLUENCY_USER),
 }
+
 

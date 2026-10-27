@@ -45,6 +45,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _migrate_character_names(maker)
     _seed_template(maker, "autofix")
     _seed_template(maker, "review")
+    _seed_template(maker, "fluency")
     _fail_interrupted_jobs(maker)
     return maker
 
