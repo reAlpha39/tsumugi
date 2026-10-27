@@ -498,3 +498,40 @@ test('the grid reports the lines with an auto-fix in flight, and frees them when
   expect(await screen.findByRole('alert')).toHaveTextContent('runner down')
   expect(reports).toEqual([[0], [], [0], []])
 })
+
+test('a call that gives a report callback says its result there and raises no grid banner', async () => {
+  vi.spyOn(api, 'autofixLine')
+    .mockResolvedValueOnce({ line: warn(0), outcome: 'kept', note: 'nothing better' })
+    .mockRejectedValueOnce(new api.ApiError(502, { detail: 'runner down' }))
+    .mockResolvedValueOnce({ line: { ...warn(0), qc_status: 'clean' }, outcome: 'fixed', note: null })
+  const handle = createRef<LineGridHandle>()
+  const refresh = vi.fn()
+  await renderGrid([warn(0)], refresh, { ref: handle })
+  const report = vi.fn()
+
+  await act(async () => handle.current!.autofix(warn(0), report))
+  expect(report.mock.calls).toEqual([[null], [{ kind: 'kept', text: 'Auto-fix: nothing better' }]])
+  report.mockClear()
+  await act(async () => handle.current!.autofix(warn(0), report))
+  expect(report.mock.calls).toEqual([[null], [{ kind: 'failed', text: 'Could not auto-fix the line. runner down' }]])
+  report.mockClear()
+  await act(async () => handle.current!.autofix(warn(0), report))
+  expect(report.mock.calls).toEqual([[null]]) // a fixed line needs no message
+  expect(refresh).toHaveBeenCalledTimes(2) // the kept and the fixed call put a line in the grid; the failed one did not
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('a call with a report callback still clears the grid banners of an earlier action', async () => {
+  vi.spyOn(api, 'autofixLine')
+    .mockResolvedValueOnce({ line: warn(0), outcome: 'kept', note: 'old news' })
+    .mockResolvedValueOnce({ line: warn(0), outcome: 'kept', note: 'new' })
+  const handle = createRef<LineGridHandle>()
+  await renderGrid([warn(0)], { ref: handle })
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(await screen.findByRole('status')).toHaveTextContent('old news')
+
+  await act(async () => handle.current!.autofix(warn(0), () => {}))
+  expect(screen.queryByRole('status')).toBeNull()
+})

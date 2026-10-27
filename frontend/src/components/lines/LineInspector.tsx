@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import type { JSX } from 'react'
 import type { CharacterOut, LineOut } from '../../types'
 import { secondaryButton } from '../common/buttons'
+import type { AutofixNote } from './autofixMessage'
 import { CharacterCard } from './CharacterCard'
 import { LineHistory } from './LineHistory'
 import { MessageWindow } from './MessageWindow'
@@ -17,6 +18,8 @@ interface LineInspectorProps {
   onAutofix?: (line: LineOut) => void
   /** True while a call for this line is in flight, from the button or from Alt+Q. */
   autofixPending?: boolean
+  /** The result of this line's last button click that has something to say: its text was kept, or the call failed. */
+  autofixNote?: AutofixNote | null
 }
 
 /** The 360px side pane on All lines showing the active line's location, message preview, and history timeline. */
@@ -28,6 +31,7 @@ export function LineInspector({
   onLineChange,
   onAutofix,
   autofixPending = false,
+  autofixNote = null,
 }: LineInspectorProps): JSX.Element {
   const orphaned = line.status === 'orphaned'
   const clean = line.qc_status === 'clean'
@@ -80,17 +84,29 @@ export function LineInspector({
       )}
 
       {!orphaned && onAutofix && (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className={secondaryButton}
-            disabled={clean || autofixPending}
-            title={clean ? 'Nothing to fix: no open QC issue' : undefined}
-            onClick={() => onAutofix(line)}
-          >
-            Auto-fix
-          </button>
-          {autofixPending && <span className="text-meta text-muted">Waiting for the auto-fix runner</span>}
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={clean || autofixPending}
+              title={clean ? 'Nothing to fix: no open QC issue' : undefined}
+              onClick={() => onAutofix(line)}
+            >
+              Auto-fix
+            </button>
+            {autofixPending && <span className="text-meta text-muted">Waiting for the auto-fix runner</span>}
+          </div>
+          {autofixNote?.kind === 'kept' && (
+            <p role="status" className="text-body text-muted">
+              {autofixNote.text}
+            </p>
+          )}
+          {autofixNote?.kind === 'failed' && (
+            <p role="alert" className="text-body text-crimson">
+              {autofixNote.text}
+            </p>
+          )}
         </div>
       )}
 

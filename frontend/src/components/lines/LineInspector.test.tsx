@@ -105,6 +105,29 @@ describe('Auto-fix button', () => {
     expect(screen.queryByText('Waiting for the auto-fix runner')).toBeNull()
   })
 
+  test('a kept note shows under the button as a muted status', () => {
+    show(withIssues(1, [overflow]), { autofixNote: { kind: 'kept', text: 'Auto-fix: nothing better' } })
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Auto-fix: nothing better')
+    expect(status).toHaveClass('text-muted')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Auto-fix' }).compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('a failed note shows under the button as a crimson alert', () => {
+    show(withIssues(1, [overflow]), { autofixNote: { kind: 'failed', text: 'Could not auto-fix the line. runner down' } })
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Could not auto-fix the line. runner down')
+    expect(alert).toHaveClass('text-crimson')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  test('with no note there is no status and no alert', () => {
+    show(withIssues(1, [overflow]), { autofixNote: null })
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   test('an orphaned line has no button', () => {
     show(withIssues(1, [overflow], { status: 'orphaned', ordinal: -1 }))
     expect(screen.queryByRole('button', { name: 'Auto-fix' })).toBeNull()

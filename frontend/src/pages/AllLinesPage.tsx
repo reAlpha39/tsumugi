@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Card } from '../components/common/Card'
 import { FilterBar } from '../components/lines/FilterBar'
+import type { AutofixNote } from '../components/lines/autofixMessage'
 import { LineGrid, type LineGridHandle } from '../components/lines/LineGrid'
 import { LineInspector } from '../components/lines/LineInspector'
 import type { LineFilters } from '../components/lines/useLinePages'
@@ -24,6 +25,13 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   // The grid owns auto-fix (Alt+Q and the pane's button share its path and its pending-line guard); the page relays it.
   const grid = useRef<LineGridHandle>(null)
   const [autofixing, setAutofixing] = useState<ReadonlySet<number>>(new Set())
+  // What the pane's last Auto-fix click said, and the line it was about; it goes with the selection or the next change.
+  const [autofixNote, setAutofixNote] = useState<(AutofixNote & { lineId: number }) | null>(null)
+  const [noteFor, setNoteFor] = useState(active?.id)
+  if (noteFor !== active?.id) {
+    setNoteFor(active?.id)
+    setAutofixNote(null)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -47,11 +55,14 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const onInspectorLineChange = (line: LineOut) => {
     setActive((prev) => (prev?.id === line.id ? line : prev))
     setUpdatedLine(line)
+    setAutofixNote(null)
     refreshRail() // a Fix or Dismiss can move the line out of Needs you, like the grid's own edits
   }
 
+  // An auto-fix says its note after it has put its line here, so that note survives this clearing.
   const onGridLineChange = (line: LineOut) => {
     setActive((prev) => (prev?.id === line.id ? line : prev))
+    setAutofixNote(null)
   }
 
   const isInspectorOpen = open && active !== null
@@ -89,8 +100,11 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           character={activeCharacter}
           onClose={() => setOpen(false)}
           onLineChange={onInspectorLineChange}
-          onAutofix={(target) => void grid.current?.autofix(target)}
+          onAutofix={(target) =>
+            void grid.current?.autofix(target, (note) => setAutofixNote(note && { ...note, lineId: target.id }))
+          }
           autofixPending={autofixing.has(active.id)}
+          autofixNote={autofixNote?.lineId === active.id ? autofixNote : null}
         />
       )}
     </div>

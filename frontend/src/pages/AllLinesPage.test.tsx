@@ -598,29 +598,153 @@ describe('the inspector\'s Auto-fix button', () => {
     await act(async () => run.settle({ line: warn(0), outcome: 'kept', note: null }))
   })
 
-  test('a kept result is said quietly, not as an error, and the line stays fixable', async () => {
+  const gridBanners = () => within(screen.getByRole('region', { name: 'Lines' }))
+
+  test('a kept result is said in the pane under the button, quietly, and not in the grid banner', async () => {
     vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'nothing better' })
-    const { button } = await openFlagged()
+    const { pane, button } = await openFlagged()
     await userEvent.click(button())
-    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
+
+    const status = await within(pane).findByRole('status')
+    expect(status).toHaveTextContent('Auto-fix: nothing better')
+    expect(status).toHaveClass('text-muted')
+    expect(screen.getAllByRole('status')).toHaveLength(1)
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(gridBanners().queryByRole('status')).toBeNull()
     expect(button()).toBeEnabled()
   })
 
-  test('a failed call shows the error and frees the line, and the next click clears it', async () => {
+  test('a failed call shows the error in the pane, not in the grid banner, and frees the line', async () => {
+    vi.spyOn(api, 'autofixLine').mockRejectedValue(new api.ApiError(502, { detail: 'runner down' }))
+    const { pane, button } = await openFlagged()
+    await userEvent.click(button())
+
+    const alert = await within(pane).findByRole('alert')
+    expect(alert).toHaveTextContent('Could not auto-fix the line. runner down')
+    expect(alert).toHaveClass('text-crimson')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(gridBanners().queryByRole('alert')).toBeNull()
+    expect(button()).toBeEnabled()
+  })
+
+  test('the next click clears the pane message, and a new result takes its place', async () => {
+    const second = pending()
     const autofix = vi
       .spyOn(api, 'autofixLine')
       .mockRejectedValueOnce(new api.ApiError(502, { detail: 'runner down' }))
-      .mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'second try' })
-    const { button } = await openFlagged()
+      .mockReturnValueOnce(second.promise)
+    const { pane, button } = await openFlagged()
     await userEvent.click(button())
-    expect(await screen.findByRole('alert')).toHaveTextContent('runner down')
-    expect(button()).toBeEnabled()
+    await within(pane).findByRole('alert')
 
     await userEvent.click(button())
     expect(autofix).toHaveBeenCalledTimes(2)
-    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: second try')
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(within(pane).queryByRole('alert')).toBeNull()
+    await act(async () => second.settle({ line: warn(0), outcome: 'kept', note: 'second try' }))
+    expect(await within(pane).findByRole('status')).toHaveTextContent('Auto-fix: second try')
+    expect(within(pane).queryByRole('alert')).toBeNull()
+  })
+
+  test('a fixed result needs no message', async () => {
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: fixed(0), outcome: 'fixed', note: null })
+    const { pane, button } = await openFlagged()
+    await userEvent.click(button())
+    await screen.findByDisplayValue('Fixed EN0')
+    expect(within(pane).queryByRole('status')).toBeNull()
+    expect(within(pane).queryByRole('alert')).toBeNull()
+  })
+
+  test.each([
+    ['kept', () => vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'nothing better' }), 'status'],
+    ['failed', () => vi.spyOn(api, 'autofixLine').mockRejectedValue(new api.ApiError(502, { detail: 'runner down' })), 'alert'],
+  ] as const)('a %s message is gone once another line is selected, and not back on returning', async (_outcome, mock, role) => {
+    mock()
+    const { pane, button } = await openFlagged()
+    await userEvent.click(button())
+    await within(pane).findByRole(role)
+
+    await userEvent.click(screen.getAllByRole('textbox')[1])
+    await waitFor(() => expect(pane).toHaveTextContent('line 1'))
+    expect(within(pane).queryByRole(role)).toBeNull()
+
+    await userEvent.click(screen.getAllByRole('textbox')[0])
+    await waitFor(() => expect(pane).toHaveTextContent('line 0'))
+    expect(within(pane).queryByRole(role)).toBeNull()
+  })
+
+  test('a result that arrives after another line was selected is not shown on that line', async () => {
+    const run = pending()
+    vi.spyOn(api, 'autofixLine').mockReturnValue(run.promise)
+    const { pane, button } = await openFlagged()
+    await userEvent.click(button())
+    await userEvent.click(screen.getAllByRole('textbox')[1])
+    await waitFor(() => expect(pane).toHaveTextContent('line 1'))
+
+    await act(async () => run.settle({ line: warn(0), outcome: 'kept', note: 'late' }))
+    expect(within(pane).queryByRole('status')).toBeNull()
+    expect(screen.queryByText('Auto-fix: late')).toBeNull()
+  })
+
+  test('the pane message is gone when the line is changed by another action', async () => {
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'nothing better' })
+    vi.spyOn(api, 'retranslateLine').mockResolvedValue(warn(0, { translation: 'Again EN0' }))
+    const { pane, button } = await openFlagged()
+    await userEvent.click(button())
+    await within(pane).findByRole('status')
+
+    screen.getAllByRole('textbox')[0].focus()
+    await userEvent.keyboard('{Alt>}r{/Alt}')
+    await screen.findByDisplayValue('Again EN0')
+    expect(within(pane).queryByRole('status')).toBeNull()
+  })
+
+  test('the pane message is gone when the pane itself changes the line (Dismiss)', async () => {
+    const issue = { rule: 'BOX_OVERFLOW', message: 'Wraps to 4 lines, the box holds 3', severity: 'warning' as const }
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({
+      line: warn(0, { qc_issues: [issue] }),
+      outcome: 'kept',
+      note: 'nothing better',
+    })
+    vi.spyOn(api, 'dismissQcIssue').mockResolvedValue(warn(0, { qc_status: 'clean', qc_issues: [] }))
+    await renderPage([warn(0, { qc_issues: [issue] }), line(1)])
+    await userEvent.click(screen.getAllByRole('textbox')[0])
+    const pane = await screen.findByRole('complementary', { name: 'Line inspector' })
+    await userEvent.click(within(pane).getByRole('button', { name: 'Auto-fix' }))
+    await within(pane).findByRole('status')
+
+    await userEvent.click(within(pane).getByRole('button', { name: `Dismiss: ${issue.message}` }))
+    await waitFor(() => expect(within(pane).queryByRole('status')).toBeNull())
+  })
+
+  test('Alt+Q still says its result in the grid banner, not in the pane', async () => {
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'nothing better' })
+    const { pane } = await openFlagged()
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+
+    expect(await gridBanners().findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
+    expect(within(pane).queryByRole('status')).toBeNull()
+  })
+
+  test('a failed Alt+Q shows the grid alert, not a pane alert', async () => {
+    vi.spyOn(api, 'autofixLine').mockRejectedValue(new api.ApiError(502, { detail: 'runner down' }))
+    const { pane } = await openFlagged()
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+
+    expect(await gridBanners().findByRole('alert')).toHaveTextContent('runner down')
+    expect(within(pane).queryByRole('alert')).toBeNull()
+  })
+
+  test('the grid notice of an Alt+Q is gone once another line is selected', async () => {
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'nothing better' })
+    const { pane } = await openFlagged()
+    // Focus rests on a button, so leaving the row saves nothing and clears no banner by itself.
+    screen.getAllByRole('button', { name: 'Approve' })[0].focus()
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+    await gridBanners().findByRole('status')
+
+    await userEvent.click(screen.getByText('原文1'))
+    await waitFor(() => expect(pane).toHaveTextContent('line 1'))
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   test('a line with no QC issue has the button disabled, and a click calls nothing', async () => {

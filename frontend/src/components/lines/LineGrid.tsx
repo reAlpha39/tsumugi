@@ -8,7 +8,7 @@ import type { LineOut, LineStatus } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
 import { Pill, type PillTone } from '../common/Pill'
-import { autofixKeptMessage } from './autofixMessage'
+import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
@@ -140,7 +140,8 @@ function failureMessage(failure: string, err: unknown): string {
 }
 
 export interface LineGridHandle {
-  autofix: (line: LineOut) => Promise<void>
+  /** Auto-fixes the line. Its kept or failed note goes to the grid's banners, or to `report` when the caller shows it itself. */
+  autofix: (line: LineOut, report?: (note: AutofixNote | null) => void) => Promise<void>
 }
 
 interface LineGridProps {
@@ -174,6 +175,12 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   const columns = compact ? COLUMNS_COMPACT : COLUMNS_FULL
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null) // a kept auto-fix: said quietly, it is not a failure
+  // A kept note is about the line it came from, so it goes when another line becomes the active one.
+  const [noticeFor, setNoticeFor] = useState(activeId)
+  if (noticeFor !== activeId) {
+    setNoticeFor(activeId)
+    setNotice(null)
+  }
   const scroller = useRef<HTMLDivElement>(null)
   // The edit in flight per line: a blur that follows Ctrl+Enter or an Approve click waits for it instead of saving twice.
   const saving = useRef(new Map<number, { text: string; done: Promise<LineOut> }>())
@@ -255,17 +262,26 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       refreshRail()
     })
 
-  async function autofix(line: LineOut) {
+  async function autofix(line: LineOut, report?: (note: AutofixNote | null) => void) {
     if (autofixing.current.has(line.id)) return
     autofixing.current.add(line.id)
     onAutofixingChange?.(new Set(autofixing.current))
-    try {
-      await run('Could not auto-fix the line.', async () => {
-        const res = await autofixLine(slug, line.id)
-        replaceLine(res.line)
-        refreshRail()
-        if (res.outcome === 'kept') setNotice(autofixKeptMessage(res.note))
+    const say =
+      report ??
+      ((note: AutofixNote | null) => {
+        if (note?.kind === 'failed') setError(note.text)
+        if (note?.kind === 'kept') setNotice(note.text)
       })
+    setError(null)
+    setNotice(null)
+    report?.(null)
+    try {
+      const res = await autofixLine(slug, line.id)
+      replaceLine(res.line)
+      refreshRail()
+      if (res.outcome === 'kept') say({ kind: 'kept', text: autofixKeptMessage(res.note) })
+    } catch (err) {
+      say({ kind: 'failed', text: failureMessage('Could not auto-fix the line.', err) })
     } finally {
       autofixing.current.delete(line.id)
       onAutofixingChange?.(new Set(autofixing.current))
