@@ -3,9 +3,11 @@ import pytest
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision
 from app.qc.rules import apply_qc
 from app.queries import needs_you_filter
+from app.run_strip import strip_stages
 from app.translation import ladder
-from app.translation.pipeline import run_pipeline
+from app.translation.pipeline import run_job, run_pipeline
 from app.translation.runners import Reply, RunnerResult
+from app.translation.speakers import SYSTEM_PREFIX
 from tests.fakes import FakeRunner, FlakyRunner
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -66,6 +68,57 @@ def test_a_run_with_nothing_to_draft_or_repair_writes_no_autofix_event(ctx_with_
         for ev in events:
             assert ev.kind not in ("autofix_queued", "fixed", "flagged")
             assert not ev.message.startswith("Auto-fix:")
+
+
+def test_the_stage_with_nothing_to_repair_writes_a_zero_count_and_no_stage(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    runner = FakeRunner()
+    assert run_job(ctx, job_id, runner, stage="autofix") == "done"
+
+    assert runner.requests == []
+    with ctx.Session() as db:
+        summary = db.get(Job, job_id).summary
+        assert summary["autofix"] == {"selected": 0}
+        assert "stage" not in summary
+
+
+def test_a_run_with_nothing_to_draft_names_the_autofix_stage_and_leaves_no_draft_item(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[1:]:
+            row = db.get(Line, line.id)
+            row.status, row.translation = "drafted", "Clean short text"
+            apply_qc(row, SAMPLE_CONFIG)
+        db.commit()
+    _flag_lines(ctx, [lines[1].id, lines[2].id])
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    captured = []
+
+    class CaptureRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            if not req.system.startswith(SYSTEM_PREFIX):
+                with ctx.Session() as db:
+                    job = db.get(Job, job_id)
+                    captured.append((job.summary.get("stage"), strip_stages(db, job)))
+            return super().translate(req, on_retry)
+
+    run_pipeline(ctx, job_id, CaptureRunner())
+
+    stage, strip = captured[0]  # seen from inside the first auto-fix call
+    assert stage == "autofix"
+    assert [(s["key"], s["state"], s["done"], s["total"]) for s in strip] == [
+        ("qc", "waiting", 0, None),
+        ("autofix", "current", 0, 2),
+    ]
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done"
+        assert job.summary["draft"] == {"selected": 0}
+        assert job.summary["stage"] == "autofix"
+        assert job.summary["autofix"]["selected"] == 2
+        assert [(s["key"], s["state"]) for s in strip_stages(db, job)] == [("qc", "done"), ("autofix", "done")]
 
 
 def test_the_stage_uses_the_autofix_runner_when_given(ctx_with_lines, make_job_ctx):

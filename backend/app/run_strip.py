@@ -1,10 +1,18 @@
 """Strip data for pipeline run stages."""
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Job
 
 _PIPELINE_ORDER = ["draft", "review", "autofix", "rereview"]
+_COMPLETED = ("done", "done_with_errors")  # a stopped or failed job also has finished_at, but did not complete
+
+
+def _selected_nothing(summary: dict, key: str) -> bool:
+    """True when the stage ran and found no line to work on."""
+    entry = summary.get(key)
+    return isinstance(entry, dict) and entry.get("selected") == 0
 
 
 def strip_stages(db: Session, job: Job) -> list[dict]:
@@ -12,37 +20,38 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     summary = job.summary or {}
     options = job.options or {}
 
-    # Query distinct (stage, line_id) in a single grouped query for the job
-    lines_by_stage: dict[str, set[int]] = {}
-    all_lines: set[int] = set()
+    # Distinct lines per stage, and over the whole job, counted in the database (the SSE loop reads this twice a second)
+    stage_counts: dict[str, int] = {}
+    qc_done = 0
     if job.id is not None:
-        rows = (
-            db.query(AiResponse.stage, AiResponse.line_id)
-            .filter(AiResponse.job_id == job.id)
-            .distinct()
+        job_rows = db.query(AiResponse).filter(AiResponse.job_id == job.id)
+        stage_counts = dict(
+            job_rows.with_entities(AiResponse.stage, func.count(func.distinct(AiResponse.line_id)))
+            .group_by(AiResponse.stage)
             .all()
         )
-        for stage, line_id in rows:
-            lines_by_stage.setdefault(stage, set()).add(line_id)
-            all_lines.add(line_id)
+        qc_done = job_rows.with_entities(func.count(func.distinct(AiResponse.line_id))).scalar() or 0
 
     # Inclusion rules
-    include_draft = True
     draft_summary = summary.get("draft")
-    if isinstance(draft_summary, dict) and draft_summary.get("selected") == 0:
-        include_draft = False
+    if "draft" in summary:
+        include_draft = not _selected_nothing(summary, "draft")
+    else:  # an older job: Draft shows if it drafted, or no later stage ran (draft-only, or failed early)
+        include_draft = stage_counts.get("draft", 0) > 0 or not any(key in summary for key in _PIPELINE_ORDER[1:])
 
-    include_review = bool(options.get("review") or ("review" in summary))
-    include_qc = True
-    include_autofix = "autofix" in summary
-    include_rereview = "rereview" in summary
+    include_review = bool(options.get("review") or ("review" in summary)) and not _selected_nothing(summary, "review")
+    include_autofix = "autofix" in summary and not _selected_nothing(summary, "autofix")
+    include_rereview = "rereview" in summary and not _selected_nothing(summary, "rereview")
 
     # Current stage resolution
     current_stage = summary.get("stage", "draft")
     curr_idx = _PIPELINE_ORDER.index(current_stage) if current_stage in _PIPELINE_ORDER else 0
+    if not include_draft and curr_idx == 0:  # no Draft to highlight: the first stage that follows it is current
+        later_included = (include_review, include_autofix, include_rereview)  # in _PIPELINE_ORDER[1:] order
+        curr_idx = next((i for i, included in enumerate(later_included, start=1) if included), 0)
 
     def get_state(stage_key: str) -> str:
-        if job.finished_at is not None:
+        if job.status in _COMPLETED:
             return "done"
         if stage_key == "qc":
             return "waiting"
@@ -57,11 +66,11 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
 
     # 1. Draft
     if include_draft:
-        draft_done = len(lines_by_stage.get("draft", set()))
+        draft_done = stage_counts.get("draft", 0)
         if isinstance(draft_summary, dict) and "selected" in draft_summary:
             draft_total = draft_summary["selected"]
         elif "files" in summary and isinstance(summary["files"], dict):
-            draft_total = sum(summary["files"].values())
+            draft_total = sum(n for n in summary["files"].values() if isinstance(n, int))
         else:
             draft_total = 0
         stages.append({
@@ -74,7 +83,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
 
     # 2. Review
     if include_review:
-        review_done = len(lines_by_stage.get("review", set()))
+        review_done = stage_counts.get("review", 0)
         review_summary = summary.get("review")
         review_total = (
             review_summary.get("selected")
@@ -94,13 +103,13 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
         "key": "qc",
         "label": "QC",
         "state": get_state("qc"),
-        "done": len(all_lines),
+        "done": qc_done,
         "total": None,
     })
 
     # 4. Auto-fix
     if include_autofix:
-        autofix_done = len(lines_by_stage.get("autofix", set()))
+        autofix_done = stage_counts.get("autofix", 0)
         autofix_summary = summary.get("autofix")
         autofix_total = (
             autofix_summary.get("selected")

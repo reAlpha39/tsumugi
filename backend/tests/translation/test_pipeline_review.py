@@ -2,6 +2,7 @@ import pytest
 
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision
 from app.qc.rules import apply_qc
+from app.run_strip import strip_stages
 from app.translation.pipeline import run_job, run_pipeline
 from app.translation.runners import Reply, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
@@ -349,7 +350,51 @@ def test_nothing_selected_makes_no_call_and_no_event(ctx_with_lines, make_job_ct
     with ctx.Session() as db:
         assert db.query(JobEvent).filter_by(job_id=job_id, stage="review").count() == 0
         job = db.get(Job, job_id)
-        assert "review" not in job.summary
+        assert job.summary.get("review") == {"selected": 0}
+
+
+def test_a_second_review_with_nothing_repaired_writes_a_zero_rereview_and_keeps_the_summary(
+    ctx_with_lines, make_job_ctx
+):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    kept = {"files": {"a.ks": 3}, "draft": {"selected": 3}, "stage": "autofix"}
+    with ctx.Session() as db:
+        db.get(Job, job_id).summary = kept
+        db.commit()
+
+    runner = FakeReviewRunner()
+    run_job(ctx, job_id, runner, stage="review", repairs_only=True)
+
+    assert runner.requests == []
+    with ctx.Session() as db:
+        summary = db.get(Job, job_id).summary
+        assert summary.get("rereview") == {"selected": 0}
+        assert "review" not in summary
+        assert {key: summary[key] for key in kept} == kept
+
+
+def test_a_review_that_selects_no_lines_leaves_no_review_item(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:  # everything accepted: nothing to draft, and review_accepted is off
+        for line in lines:
+            row = db.get(Line, line.id)
+            row.status, row.translation = "accepted", "Accepted text"
+        db.commit()
+
+    review_runner = FakeReviewRunner()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True, "review": True})
+    run_pipeline(ctx, job_id, FakeRunner(), review_runner=review_runner)
+
+    assert review_runner.requests == []
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done"
+        assert job.summary["draft"] == {"selected": 0}
+        assert job.summary["review"] == {"selected": 0}
+        assert job.summary["stage"] == "draft"  # the stage never started, so the marker stays where it was
+        assert "autofix" not in job.summary and "rereview" not in job.summary
+        assert [s["key"] for s in strip_stages(db, job)] == ["qc"]  # no Draft 0 of 0 and no Review 0 of 0
 
 
 def test_distinct_line_counting_in_files_summary_across_stages(ctx_with_lines, make_job_ctx):

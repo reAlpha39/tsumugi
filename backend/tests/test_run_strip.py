@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.db.models import AiResponse, Job, Line, ScriptFile
+from app.db.session import _fail_interrupted_jobs
 from app.run_strip import strip_stages
 
 
@@ -157,10 +158,11 @@ def test_paused_job_keeps_current_stage(db):
     }
 
 
-def test_finished_job_marks_all_stages_done(db):
+@pytest.mark.parametrize("status", ["done", "done_with_errors"])
+def test_finished_job_marks_all_stages_done(db, status):
     job = Job(
         stage="draft",
-        status="done",
+        status=status,
         finished_at=datetime.now(UTC),
         options={"review": True},
         summary={
@@ -179,6 +181,114 @@ def test_finished_job_marks_all_stages_done(db):
     assert [s["key"] for s in stages] == ["draft", "review", "qc", "autofix", "rereview"]
 
 
+_SUMMARY_AT = {
+    "draft": {"draft": {"selected": 10}, "stage": "draft"},
+    "review": {"draft": {"selected": 10}, "review": {"selected": 10}, "stage": "review"},
+    "autofix": {
+        "draft": {"selected": 10},
+        "review": {"selected": 10},
+        "autofix": {"selected": 5},
+        "stage": "autofix",
+    },
+}
+_STATES_AT = {
+    "draft": {"draft": "current", "review": "waiting", "qc": "waiting"},
+    "review": {"draft": "done", "review": "current", "qc": "waiting"},
+    "autofix": {"draft": "done", "review": "done", "qc": "waiting", "autofix": "current"},
+}
+
+
+@pytest.mark.parametrize("status", ["cancelled", "failed"])
+@pytest.mark.parametrize("stage", ["draft", "review", "autofix"])
+def test_stopped_or_failed_job_keeps_its_stage_even_with_finished_at_set(db, status, stage):
+    job = Job(
+        stage="draft",
+        status=status,
+        finished_at=datetime.now(UTC),
+        options={"review": True},
+        summary=_SUMMARY_AT[stage],
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == _STATES_AT[stage]
+
+
+def test_restart_failed_job_keeps_its_stage(project_ctx, db):
+    job = Job(stage="draft", status="running", options={"review": True}, summary=_SUMMARY_AT["review"])
+    db.add(job)
+    db.commit()
+
+    _fail_interrupted_jobs(project_ctx.Session)  # what a server restart does to a running job
+
+    db.refresh(job)
+    assert (job.status, job.finished_at is not None) == ("failed", True)
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == _STATES_AT["review"]
+
+
+@pytest.mark.parametrize(
+    ("files", "total"),
+    [({"a.ks": 5, "b.ks": "x", "c.ks": None, "d.ks": 2.5, "e.ks": 3}, 8), ([1, 2], 0), ("12", 0)],
+)
+def test_draft_total_from_files_sums_only_ints_and_tolerates_a_non_dict(db, files, total):
+    job = Job(stage="draft", status="running", summary={"files": files})
+    db.add(job)
+    db.flush()
+
+    assert strip_stages(db, job)[0]["total"] == total
+
+
+def _add_lines(db, n):
+    sf = ScriptFile(relative_path="scene.ks", source_sha256="dummy")
+    db.add(sf)
+    db.flush()
+    lines = [
+        Line(file_id=sf.id, ordinal=i, line_type="dialogue", source_raw=f"Line {i}", source_hash=f"h{i}")
+        for i in range(1, n + 1)
+    ]
+    db.add_all(lines)
+    db.flush()
+    return lines
+
+
+_M2F_SUMMARY = {"files": {"a.ks": 89}, "autofix": {"selected": 89, "fixed": 89, "clean": 89, "kept": 0}}
+
+
+def test_old_autofix_only_job_without_draft_rows_has_no_draft_item(db):
+    job = Job(stage="draft", status="done", finished_at=datetime.now(UTC), summary=_M2F_SUMMARY)
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == ["qc", "autofix"]
+
+
+def test_old_job_with_draft_rows_keeps_its_draft_item_beside_autofix(db):
+    job = Job(stage="draft", status="done", finished_at=datetime.now(UTC), summary=_M2F_SUMMARY)
+    db.add(job)
+    db.flush()
+    line = _add_lines(db, 1)[0]
+    db.add(AiResponse(job_id=job.id, line_id=line.id, stage="draft", author="test", action="drafted"))
+    db.flush()
+
+    stages = strip_stages(db, job)
+    assert [s["key"] for s in stages] == ["draft", "qc", "autofix"]
+    assert (stages[0]["done"], stages[0]["total"]) == (1, 89)
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [("review", ["review", "qc"]), ("autofix", ["qc", "autofix"]), ("rereview", ["qc", "rereview"])],
+)
+def test_no_draft_key_and_no_draft_rows_but_a_later_stage_key_omits_draft(db, key, expected):
+    job = Job(stage="draft", status="done", finished_at=datetime.now(UTC), summary={"files": {"a.ks": 3}, key: {}})
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == expected
+
+
 def test_counts_per_rules_including_review_on_untouched_line(db):
     job = Job(
         stage="draft",
@@ -194,49 +304,159 @@ def test_counts_per_rules_including_review_on_untouched_line(db):
     db.add(job)
     db.flush()
 
-    # Create file and 4 lines
-    sf = ScriptFile(relative_path="scene.ks", source_sha256="dummy")
-    db.add(sf)
-    db.flush()
+    lines = _add_lines(db, 5)
 
-    lines = [
-        Line(file_id=sf.id, ordinal=i, line_type="dialogue", source_raw=f"Line {i}", source_hash=f"h{i}")
-        for i in range(1, 5)
-    ]
-    for line in lines:
-        db.add(line)
-    db.flush()
+    def respond(line, stage, action):
+        db.add(AiResponse(job_id=job.id, line_id=line.id, stage=stage, author="test", action=action))
 
-    # Line 1: touched by draft, review
-    db.add(AiResponse(job_id=job.id, line_id=lines[0].id, stage="draft", author="test", action="drafted"))
-    db.add(AiResponse(job_id=job.id, line_id=lines[0].id, stage="review", author="test", action="kept"))
-    # Line 2: touched by draft only
-    db.add(AiResponse(job_id=job.id, line_id=lines[1].id, stage="draft", author="test", action="drafted"))
+    # Line 1: touched by draft, and by review twice (a rewrite, then a second pass): one line, two rows
+    respond(lines[0], "draft", "drafted")
+    respond(lines[0], "review", "kept")
+    respond(lines[0], "review", "rewrote")
+    # Line 2: touched by draft twice (a retry): one line, two rows
+    respond(lines[1], "draft", "drafted")
+    respond(lines[1], "draft", "drafted")
     # Line 3: touched by review only (draft did not touch it!)
-    db.add(AiResponse(job_id=job.id, line_id=lines[2].id, stage="review", author="test", action="rewrote"))
-    # Line 4: touched by autofix
-    db.add(AiResponse(job_id=job.id, line_id=lines[3].id, stage="autofix", author="test", action="fixed"))
+    respond(lines[2], "review", "rewrote")
+    # Line 4: touched by autofix twice: one line, two rows
+    respond(lines[3], "autofix", "fixed")
+    respond(lines[3], "autofix", "fixed")
+    # Line 5: touched by draft only, so the draft and review counts differ
+    respond(lines[4], "draft", "drafted")
     db.flush()
 
     stages = strip_stages(db, job)
     by_key = {s["key"]: s for s in stages}
 
-    # Draft: 2 lines (line 1, line 2), total 10
-    assert by_key["draft"]["done"] == 2
+    # Draft: 3 lines (1, 2, 5) from 4 rows, total 10
+    assert by_key["draft"]["done"] == 3
     assert by_key["draft"]["total"] == 10
 
-    # Review: 2 lines (line 1, line 3), total 5
+    # Review: 2 lines (1, 3) from 3 rows, total 5
     assert by_key["review"]["done"] == 2
     assert by_key["review"]["total"] == 5
 
-    # QC: 4 distinct lines across the job (1, 2, 3, 4), total None
-    assert by_key["qc"]["done"] == 4
+    # QC: 5 distinct lines across the job (1 to 5) from 9 rows, total None
+    assert by_key["qc"]["done"] == 5
     assert by_key["qc"]["total"] is None
 
-    # Auto-fix: 1 line (line 4), total 2
+    # Auto-fix: 1 line (line 4) from 2 rows, total 2
     assert by_key["autofix"]["done"] == 1
     assert by_key["autofix"]["total"] == 2
 
     # Re-review: done None, total 1
     assert by_key["rereview"]["done"] is None
     assert by_key["rereview"]["total"] == 1
+
+
+@pytest.mark.parametrize(
+    ("summary", "expected"),
+    [
+        ({"draft": {"selected": 10}, "review": {"selected": 0}}, ["draft", "qc"]),
+        ({"draft": {"selected": 10}, "autofix": {"selected": 0}}, ["draft", "review", "qc"]),
+        (
+            {"draft": {"selected": 10}, "review": {"selected": 4}, "rereview": {"selected": 0}},
+            ["draft", "review", "qc"],
+        ),
+        (
+            {"draft": {"selected": 10}, "review": {"selected": 0}, "autofix": {"selected": 3}},
+            ["draft", "qc", "autofix"],
+        ),
+    ],
+)
+def test_a_stage_that_selected_zero_lines_has_no_item(db, summary, expected):
+    job = Job(stage="draft", status="done", options={"review": True}, summary=summary)
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == expected
+
+
+def test_review_in_options_with_no_summary_key_yet_stays_waiting_with_no_total(db):
+    job = Job(stage="draft", status="running", options={"review": True}, summary={"draft": {"selected": 5}})
+    db.add(job)
+    db.flush()
+
+    review = next(s for s in strip_stages(db, job) if s["key"] == "review")
+    assert review == {"key": "review", "label": "Review", "state": "waiting", "done": 0, "total": None}
+
+
+def test_omitted_draft_with_the_stage_still_draft_makes_review_current(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"review": True},
+        summary={"draft": {"selected": 0}, "stage": "draft"},
+    )
+    db.add(job)
+    db.flush()
+
+    stages = strip_stages(db, job)
+    assert [(s["key"], s["state"]) for s in stages] == [("review", "current"), ("qc", "waiting")]
+
+
+def test_omitted_draft_with_the_stage_still_draft_makes_the_next_included_stage_current(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        summary={"draft": {"selected": 0}, "stage": "draft", "autofix": {"selected": 2}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [(s["key"], s["state"]) for s in strip_stages(db, job)] == [("qc", "waiting"), ("autofix", "current")]
+
+
+def test_the_first_included_stage_after_an_omitted_draft_is_the_current_one(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"review": True},
+        summary={"draft": {"selected": 0}, "stage": "draft", "autofix": {"selected": 2}, "rereview": {"selected": 1}},
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == {"review": "current", "qc": "waiting", "autofix": "waiting", "rereview": "waiting"}
+
+
+def test_omitted_draft_and_no_other_stage_leaves_nothing_current(db):
+    job = Job(stage="draft", status="running", summary={"draft": {"selected": 0}, "stage": "draft"})
+    db.add(job)
+    db.flush()
+
+    assert [(s["key"], s["state"]) for s in strip_stages(db, job)] == [("qc", "waiting")]
+
+
+def test_omitted_draft_leaves_a_later_current_stage_alone(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"review": True},
+        summary={
+            "draft": {"selected": 0},
+            "stage": "autofix",
+            "review": {"selected": 5},
+            "autofix": {"selected": 2},
+        },
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == {"review": "done", "qc": "waiting", "autofix": "current"}
+
+
+def test_unknown_summary_stage_reads_as_the_draft_position(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"review": True},
+        summary={"stage": "bogus", "draft": {"selected": 10}, "review": {"selected": 10}},
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == {"draft": "current", "review": "waiting", "qc": "waiting"}

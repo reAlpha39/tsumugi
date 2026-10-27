@@ -761,6 +761,8 @@ def _start(
         if stage == "autofix":
             lines, skipped = select_autofix_lines(db, job.scope)
             if not lines:
+                job.summary = {**job.summary, "autofix": {"selected": 0}}  # the strip leaves this stage out
+                db.commit()
                 run = _Run(
                     job_id,
                     stage,
@@ -793,7 +795,10 @@ def _start(
             lines, skipped = select_review_lines(
                 db, job.scope, job.options, repaired_in_job=job_id if repairs_only else None
             )
+            summary_key = "rereview" if repairs_only else "review"
             if not lines:
+                job.summary = {**job.summary, summary_key: {"selected": 0}}  # the strip leaves this stage out
+                db.commit()
                 run = _Run(
                     job_id,
                     stage,
@@ -811,7 +816,6 @@ def _start(
             chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
             label = "Re-review" if repairs_only else "Review"
             queued_msg = f"{label}: {lines_word}, {chunks_word}"
-            summary_key = "rereview" if repairs_only else "review"
             start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
             chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
                 db, job, stage, lines, skipped, chunk_size, paths, queued_msg, summary_key
