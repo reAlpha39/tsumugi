@@ -579,12 +579,15 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
     run = replace(run, chunk_index=index)
     config = parser_config(project)  # the current settings: they may have changed since selection
     try:
-        request = run.build_request(db, project, chunk, config, None, True)
+        if run.stage == "draft":  # built once: the request and the Context event share it
+            context = build_context(db, chunk, config)
+            request = _request(db, project, chunk, context)
+        else:
+            context, request = None, run.build_request(db, project, chunk, config, None, True)
     except ParseError as e:  # a line of this chunk no longer parses
         error = reimport_message(e.reason)
         _save(db, run, job, chunk, config, [], [Failure([line.id for line in chunk], error)])
         return
-    context = build_context(db, chunk, config) if run.stage == "draft" else None
     _announce(db, run, project, index, chunk, request, context)
     results, failures = _translate(db, run, job, project, chunk, config, request)
     _save(db, run, job, chunk, config, results, failures)
@@ -743,8 +746,6 @@ def _run(
     stage: str = "draft",
 ) -> Outcome:
     run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage)
-    if not by_file:
-        return "done"
     with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
         list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
     with ctx.Session() as db:

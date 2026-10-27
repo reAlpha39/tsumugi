@@ -6,6 +6,7 @@ import pytest
 from app.core.config import RunnerConfig, Settings
 from app.characters import resolve_speakers
 from app.db.models import AiResponse, Character, GlossaryEntry, Job, JobEvent, Line, Project, Revision, ScriptFile
+from app.translation import pipeline as pipeline_module
 from app.translation.agy_runner import AgyRunner
 from app.translation.pipeline import run_job, run_pipeline, runner_for, save_translation
 from app.translation.runners import Reply, RunnerError, RunnerResult
@@ -149,6 +150,26 @@ def test_stopped_pipeline_accepts_nothing(ctx_with_lines, make_job_ctx):
         job = db.get(Job, job_id)
         assert job.status == "cancelled" and job.finished_at is not None
         assert "nothing was accepted" in db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first().message
+
+
+@pytest.mark.parametrize("stage", ["draft", "autofix"])
+def test_a_stopped_job_with_nothing_to_select_is_cancelled_not_done(ctx_with_lines, make_job_ctx, stage):
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        for line in db.query(Line):
+            line.status, line.translation = "accepted", "Clean text"
+        db.commit()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="cancelled")
+    assert run_job(ctx, job_id, FakeRunner(), finish=False, stage=stage) == "cancelled"
+
+
+def test_a_draft_chunk_builds_its_context_once(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines
+    calls = []
+    real = pipeline_module.build_context
+    monkeypatch.setattr(pipeline_module, "build_context", lambda *args: calls.append(1) or real(*args))
+    assert run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), FakeRunner()) == "done"
+    assert len(calls) == 1  # the one chunk: the request and the Context event share the context
 
 
 def test_standalone_draft_job_accepts_nothing(ctx_with_lines, make_job_ctx):
