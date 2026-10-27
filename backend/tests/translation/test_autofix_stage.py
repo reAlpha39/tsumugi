@@ -1,10 +1,11 @@
 import pytest
 
-from app.db.models import AiResponse, Job, JobEvent, Line, Revision, ScriptFile
+from app.characters import resolve_speakers
+from app.db.models import AiResponse, Character, Job, JobEvent, Line, Revision, ScriptFile
 from app.qc.rules import apply_qc
 from app.translation.pipeline import run_job
 from app.translation.runners import Reply, RunnerError, RunnerResult
-from tests.fakes import FakeRunner
+from tests.fakes import FakeRunner, FlakyRunner
 from tests.fixtures import SAMPLE_CONFIG
 
 
@@ -250,3 +251,28 @@ def test_the_stage_adds_unselected_lines_to_the_file_totals(ctx_with_lines, make
         assert "scenario/second.ks" in job.summary["files"]
         assert job.summary["files"]["scenario/second.ks"] == 1
         assert job.summary["autofix"]["selected"] == 1
+
+
+def test_a_blocked_prompt_is_sent_shorter_at_each_ladder_step(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        db.add(Character(name_jp="凛", aliases=["リン"], name_en="Rin"))
+        resolve_speakers(db)
+        db.commit()
+    _flag_lines(ctx, [line.id for line in lines[1:]])
+    runner = FlakyRunner(fail=lambda req, call_no: "blocked" if call_no <= 3 else None)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    assert run_job(ctx, job_id, runner, stage="autofix") == "done"
+
+    first, history4, no_history, no_characters = (req.user for req in runner.requests[:4])
+    assert "- 凛 → Rin" in first and '"before": []' not in first
+    assert history4 == first  # 4 lines of history is capped at the two lines autofix sends
+    assert len(no_history) < len(first)
+    assert '"before": [{' not in no_history
+    assert "- 凛 → Rin" in no_history
+    assert "- 凛 → Rin" not in no_characters
+    assert len(no_characters) < len(no_history)
+    with ctx.Session() as db:
+        sizes = [e.data["prompt_chars"] for e in db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id)]
+    assert sizes == [req.prompt_chars for req in runner.requests[1:4]]
+    assert runner.requests[0].prompt_chars == sizes[0] > sizes[1] > sizes[2]

@@ -13,7 +13,7 @@ from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.rules import TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
 from app.translation.chunker import ChunkContext, _parses, context_line
-from app.translation.names import characters_block, glossary_block
+from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import ChunkRequest, Reply
 
@@ -54,8 +54,17 @@ def is_progress(old: list[dict], new: list[dict]) -> bool:
     return issue_ids(new) < issue_ids(old)
 
 
-def build_autofix_request(db: Session, project: Project, chunk: list[Line], config: ParserConfig) -> ChunkRequest:
-    """Renders the active autofix template with the chunk lines, issues, before context, characters and glossary."""
+def build_autofix_request(
+    db: Session,
+    project: Project,
+    chunk: list[Line],
+    config: ParserConfig,
+    *,
+    before_lines: int = BEFORE_LINES,
+    characters: bool = True,
+) -> ChunkRequest:
+    """Renders the active autofix template with the chunk lines, issues, before context, characters and glossary.
+    The blocked-prompt ladder asks for fewer before lines and no characters block."""
     # limit(1).one(): the oldest active row, and NoResultFound when there is none (a duplicate never raises)
     templates = db.query(PromptTemplate).filter_by(stage="autofix", is_active=True).order_by(PromptTemplate.id)
     template = templates.limit(1).one()
@@ -65,7 +74,7 @@ def build_autofix_request(db: Session, project: Project, chunk: list[Line], conf
     ]
     context = ChunkContext(history=[], lines=context_lines, preview=[])
 
-    characters_text = characters_block(db, context)
+    characters_text = characters_block(db, context) if characters else EMPTY
     glossary_text = glossary_block(db, context)
     box_text = f"{project.chars_per_line} characters per row, {project.lines_per_box} rows"
 
@@ -81,8 +90,10 @@ def build_autofix_request(db: Session, project: Project, chunk: list[Line], conf
                 Line.ordinal < line.ordinal,
             )
             .order_by(Line.ordinal.desc())
-            .limit(BEFORE_LINES)
+            .limit(before_lines)
             .all()
+            if before_lines > 0
+            else []
         )
         before_data = []
         for bl in reversed(before_candidates):

@@ -121,7 +121,9 @@ def _build_autofix_request(
     history_lines: int | None,
     characters: bool,
 ) -> ChunkRequest:
-    return build_autofix_request(db, project, piece, config)
+    """The ladder's history step counts before lines, capped at the two autofix sends; None is the default."""
+    before_lines = BEFORE_LINES if history_lines is None else min(history_lines, BEFORE_LINES)
+    return build_autofix_request(db, project, piece, config, before_lines=before_lines, characters=characters)
 
 
 def save_translation(
