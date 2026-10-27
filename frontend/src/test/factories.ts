@@ -44,6 +44,7 @@ export function project(
     parser_config: {},
     style_guide: '',
     stage_runners: {},
+    fluency_guard_standalone_honorifics: true,
     needs_unencrypted_dll: false,
     installed_dll: false,
     installed_patch_name: null,

@@ -37,6 +37,7 @@ export interface ProjectOut {
   parser_config: Record<string, unknown>
   style_guide: string
   stage_runners: Record<string, string>
+  fluency_guard_standalone_honorifics: boolean
   needs_unencrypted_dll: boolean
   installed_dll: boolean
   installed_patch_name: string | null
@@ -60,6 +61,7 @@ export interface ProjectPatch {
   lines_per_box?: number
   parser_config?: Record<string, unknown>
   stage_runners?: Record<string, string>
+  fluency_guard_standalone_honorifics?: boolean
   style_guide?: string
 }
 

@@ -10,14 +10,14 @@ const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1',
 test('draft runner select saves on change', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
   const runner = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, has_key: false } as const
-  render(<PipelineStages slug="s" stageRunners={{}} runners={[runner]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[runner]} />)
   await userEvent.selectOptions(screen.getByLabelText('Draft runner'), 'local')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local' } })
 })
 
 test('the select follows the saved project, and a failed save puts the old runner back', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValueOnce({ ...project(), stage_runners: { draft: 'local' } })
-  render(<PipelineStages slug="s" stageRunners={{}} runners={[local, { ...local, name: 'other' }]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local, { ...local, name: 'other' }]} />)
   const select = screen.getByLabelText('Draft runner')
   await userEvent.selectOptions(select, 'local')
   expect(select).toHaveValue('local')
@@ -28,14 +28,14 @@ test('the select follows the saved project, and a failed save puts the old runne
 })
 
 test('a stage runner that left the settings is flagged, not replaced by the first option', () => {
-  render(<PipelineStages slug="s" stageRunners={{ draft: 'gone' }} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Draft runner')).toHaveValue('gone')
   expect(screen.getByText('Missing runner')).toBeInTheDocument()
 })
 
 test('an agy runner is listed by name in the stage runner choices', () => {
   const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, has_key: false }
-  render(<PipelineStages slug="s" stageRunners={{}} runners={[local, agy]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local, agy]} />)
   expect(within(screen.getByLabelText('Draft runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
   expect(within(screen.getByLabelText('Auto-fix runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
   expect(within(screen.getByLabelText('Review runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
@@ -44,7 +44,7 @@ test('an agy runner is listed by name in the stage runner choices', () => {
 test('onChanged is called with the stage runners after a successful save and not after a rejection', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
   const onChanged = vi.fn()
-  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} onChanged={onChanged} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} onChanged={onChanged} />)
   await userEvent.selectOptions(screen.getByLabelText('Draft runner'), 'local')
   expect(onChanged).toHaveBeenCalledWith({ draft: 'local' })
 
@@ -55,12 +55,12 @@ test('onChanged is called with the stage runners after a successful save and not
 })
 
 test('the automatic acceptance sentence is no longer inside the component', () => {
-  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   expect(screen.queryByText(/Lines that come through clean/)).not.toBeInTheDocument()
 })
 
 test('Draft, Auto-fix, and Review rows render', () => {
-  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   expect(screen.getByText('Draft')).toBeInTheDocument()
   expect(
     screen.getByText('Translates every line from the Japanese. Also the default for Auto-fix and Setup.')
@@ -81,7 +81,7 @@ test('Draft, Auto-fix, and Review rows render', () => {
 })
 
 test('the review row renders with "Off (skip review)" selected when stageRunners.review is absent', () => {
-  render(<PipelineStages slug="s" stageRunners={{ draft: 'local' }} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   expect(screen.getByLabelText('Review runner')).toHaveValue('')
 })
 
@@ -90,6 +90,7 @@ test('choosing a runner for Review calls updateProject with current draft and ne
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local' }}
       runners={[local, { ...local, name: 'reviewer' }]}
     />
@@ -103,6 +104,7 @@ test('choosing Off (skip review) for Review saves review as empty string', async
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local', review: 'reviewer' }}
       runners={[local, { ...local, name: 'reviewer' }]}
     />
@@ -116,6 +118,7 @@ test("saving one stage keeps every other stage's runner, prepare included", asyn
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local', autofix: 'fixer', prepare: 'p', review: 'reviewer' }}
       runners={[local, { ...local, name: 'fixer' }, { ...local, name: 'reviewer' }]}
     />
@@ -136,11 +139,12 @@ test('every runner select is disabled while a save is pending and enabled after 
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local' }}
       runners={[local, { ...local, name: 'reviewer' }]}
     />
   )
-  const labels = ['Draft runner', 'Auto-fix runner', 'Review runner']
+  const labels = ['Draft runner', 'Auto-fix runner', 'Review runner', 'Fluency runner']
   labels.forEach((label) => expect(screen.getByLabelText(label)).toBeEnabled())
 
   await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'reviewer')
@@ -151,7 +155,7 @@ test('every runner select is disabled while a save is pending and enabled after 
 })
 
 test('with no draft runner saved the Draft select shows a disabled Choose a runner placeholder', () => {
-  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   const select = screen.getByLabelText('Draft runner')
   expect(select).toHaveValue('')
   const placeholder = within(select).getByRole('option', { name: 'Choose a runner' })
@@ -163,6 +167,7 @@ test('the Missing runner mark is tied to its select by aria-describedby, only wh
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local', review: 'gone' }}
       runners={[local]}
     />
@@ -176,12 +181,12 @@ test('the Missing runner mark is tied to its select by aria-describedby, only wh
 })
 
 test('a known Review runner has no aria-describedby', () => {
-  render(<PipelineStages slug="s" stageRunners={{ draft: 'local', review: 'local' }} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local', review: 'local' }} runners={[local]} />)
   expect(screen.getByLabelText('Review runner')).not.toHaveAttribute('aria-describedby')
 })
 
 test('a saved review runner missing from the runners list warns', () => {
-  render(<PipelineStages slug="s" stageRunners={{ review: 'gone' }} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ review: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Review runner')).toHaveValue('gone')
   expect(screen.getByText('Missing runner')).toBeInTheDocument()
 })
@@ -194,6 +199,7 @@ test('a failed save on Review shows the error and keeps the old value', async ()
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local' }}
       runners={[local, { ...local, name: 'other' }]}
     />
@@ -213,6 +219,7 @@ test('choosing a runner for Auto-fix calls updateProject with current draft and 
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local' }}
       runners={[local, { ...local, name: 'fixer' }]}
     />
@@ -226,6 +233,7 @@ test('choosing Same as draft for Auto-fix saves autofix as empty string', async 
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local', autofix: 'fixer' }}
       runners={[local, { ...local, name: 'fixer' }]}
     />
@@ -235,7 +243,7 @@ test('choosing Same as draft for Auto-fix saves autofix as empty string', async 
 })
 
 test('a saved autofix runner missing from the runners list warns', () => {
-  render(<PipelineStages slug="s" stageRunners={{ autofix: 'gone' }} runners={[local]} />)
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ autofix: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Auto-fix runner')).toHaveValue('gone')
   expect(screen.getByText('Missing runner')).toBeInTheDocument()
 })
@@ -248,6 +256,7 @@ test('a failed save on Auto-fix shows the error and keeps the old value', async 
   render(
     <PipelineStages
       slug="s"
+      standaloneHonorifics
       stageRunners={{ draft: 'local' }}
       runners={[local, { ...local, name: 'other' }]}
     />
@@ -262,4 +271,192 @@ test('a failed save on Auto-fix shows the error and keeps the old value', async 
   expect(select).toHaveValue('local')
 })
 
+test('the Fluency row renders with "Off (skip fluency)" selected when stageRunners.fluency is absent', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.getByText('Fluency')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Polishes the English alone, without the Japanese. Works best with Review on, since nothing else checks a rewrite against the source'
+    )
+  ).toBeInTheDocument()
+  const select = screen.getByLabelText('Fluency runner')
+  expect(select).toHaveValue('')
+  expect(within(select).getByRole('option', { name: 'Off (skip fluency)' })).toBeInTheDocument()
+  expect(within(select).getByRole('option', { name: 'local' })).toBeInTheDocument()
+})
 
+test('choosing a runner for Fluency calls updateProject with the current runners and the new fluency runner', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ draft: 'local', review: 'reviewer' }}
+      runners={[local, { ...local, name: 'reviewer' }, { ...local, name: 'polisher' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'polisher')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', review: 'reviewer', fluency: 'polisher' } })
+})
+
+test('choosing Off (skip fluency) saves fluency as empty string', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ draft: 'local', fluency: 'polisher' }}
+      runners={[local, { ...local, name: 'polisher' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'Off (skip fluency)')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', fluency: '' } })
+})
+
+test('a saved fluency runner missing from the runners list warns', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Fluency runner')).toHaveValue('gone')
+  expect(screen.getByText('Missing runner')).toBeInTheDocument()
+})
+
+test('a failed save on Fluency shows the error and keeps the old value', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValueOnce({
+    ...project(),
+    stage_runners: { draft: 'local', fluency: 'local' },
+  })
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'other' }]}
+    />
+  )
+  const select = screen.getByLabelText('Fluency runner')
+  await userEvent.selectOptions(select, 'local')
+  expect(select).toHaveValue('local')
+
+  upd.mockRejectedValue(new api.ApiError(422, { detail: 'fluency save failed' }))
+  await userEvent.selectOptions(select, 'other')
+  expect(await screen.findByRole('alert')).toHaveTextContent('fluency save failed')
+  expect(select).toHaveValue('local')
+})
+
+const HONORIFICS = 'Protect standalone honorifics (Senpai, Sensei)'
+
+test('the honorific box shows the saved value', () => {
+  const { unmount } = render(
+    <PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />
+  )
+  expect(screen.getByLabelText(HONORIFICS)).toBeChecked()
+  unmount()
+
+  render(
+    <PipelineStages slug="s" standaloneHonorifics={false} stageRunners={{ fluency: 'local' }} runners={[local]} />
+  )
+  expect(screen.getByLabelText(HONORIFICS)).not.toBeChecked()
+})
+
+test('unticking and ticking the honorific box saves the new value', async () => {
+  const upd = vi
+    .spyOn(api, 'updateProject')
+    .mockResolvedValueOnce({ ...project(), fluency_guard_standalone_honorifics: false })
+    .mockResolvedValueOnce({ ...project(), fluency_guard_standalone_honorifics: true })
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  const box = screen.getByLabelText(HONORIFICS)
+
+  await userEvent.click(box)
+  expect(upd).toHaveBeenLastCalledWith('s', { fluency_guard_standalone_honorifics: false })
+  await waitFor(() => expect(box).not.toBeChecked())
+
+  await userEvent.click(box)
+  expect(upd).toHaveBeenLastCalledWith('s', { fluency_guard_standalone_honorifics: true })
+  await waitFor(() => expect(box).toBeChecked())
+})
+
+test('the honorific box is disabled while the Fluency row is Off and enabled once a runner is chosen', async () => {
+  vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { fluency: 'local' } })
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText(HONORIFICS)).toBeDisabled()
+
+  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'local')
+  await waitFor(() => expect(screen.getByLabelText(HONORIFICS)).toBeEnabled())
+})
+
+test('the honorific box is disabled again when Fluency is turned off', async () => {
+  vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), stage_runners: { fluency: '' } })
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText(HONORIFICS)).toBeEnabled()
+
+  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'Off (skip fluency)')
+  await waitFor(() => expect(screen.getByLabelText(HONORIFICS)).toBeDisabled())
+})
+
+test('the honorific box and every select are disabled while the box is saving', async () => {
+  let resolveSave: (value: Awaited<ReturnType<typeof api.updateProject>>) => void = () => {}
+  vi.spyOn(api, 'updateProject').mockReturnValue(
+    new Promise((resolve) => {
+      resolveSave = resolve
+    })
+  )
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  const box = screen.getByLabelText(HONORIFICS)
+
+  await userEvent.click(box)
+  expect(box).toBeDisabled()
+  expect(box).toBeChecked() // still the saved value, not an optimistic one
+  expect(screen.getByLabelText('Fluency runner')).toBeDisabled()
+
+  resolveSave({ ...project(), stage_runners: { fluency: 'local' }, fluency_guard_standalone_honorifics: false })
+  await waitFor(() => expect(box).toBeEnabled())
+  expect(box).not.toBeChecked()
+})
+
+test('the honorific box is disabled while a runner choice is saving', async () => {
+  let resolveSave: (value: Awaited<ReturnType<typeof api.updateProject>>) => void = () => {}
+  vi.spyOn(api, 'updateProject').mockReturnValue(
+    new Promise((resolve) => {
+      resolveSave = resolve
+    })
+  )
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'local')
+  expect(screen.getByLabelText(HONORIFICS)).toBeDisabled()
+
+  resolveSave({ ...project(), stage_runners: { fluency: 'local', review: 'local' } })
+  await waitFor(() => expect(screen.getByLabelText(HONORIFICS)).toBeEnabled())
+})
+
+test('a failed save of the honorific box shows the error and leaves the box as it was', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: 'box save failed' }))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  const box = screen.getByLabelText(HONORIFICS)
+
+  await userEvent.click(box)
+  expect(await screen.findByRole('alert')).toHaveTextContent('box save failed')
+  expect(upd).toHaveBeenCalledWith('s', { fluency_guard_standalone_honorifics: false })
+  expect(box).toBeChecked()
+  expect(box).toBeEnabled()
+})
+
+test('a failed save of ticking the honorific box leaves it unticked', async () => {
+  vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(500, { detail: 'down' }))
+  render(<PipelineStages slug="s" standaloneHonorifics={false} stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  const box = screen.getByLabelText(HONORIFICS)
+
+  await userEvent.click(box)
+  expect(await screen.findByRole('alert')).toHaveTextContent('down')
+  expect(box).not.toBeChecked()
+})
+
+test('a later successful save clears the honorific box error', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockRejectedValueOnce(new api.ApiError(422, { detail: 'box save failed' }))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  await userEvent.click(screen.getByLabelText(HONORIFICS))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+  upd.mockResolvedValue({ ...project(), stage_runners: { fluency: 'local', review: 'local' } })
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'local')
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+})

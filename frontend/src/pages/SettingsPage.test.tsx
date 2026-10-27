@@ -623,14 +623,26 @@ describe('unsaved edits', () => {
 })
 
 describe('Pipeline and runners', () => {
-  test('the help says that a Review runner gates automatic acceptance', async () => {
+  test('the help says that a Review or Fluency runner gates automatic acceptance', async () => {
     vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
     renderSettings('pipeline')
     expect(
       await screen.findByText(
-        'Each stage uses one runner. Lines that come through clean are accepted automatically; with a Review runner set, only after review. Every stage explains non-obvious choices in a short note.'
+        'Each stage uses one runner. Lines that come through clean are accepted automatically; with a Review runner set, only after review, and with a Fluency runner set, only after polish. Every stage explains non-obvious choices in a short note.'
       )
     ).toBeInTheDocument()
+  })
+
+  test('the honorific box shows the project setting', async () => {
+    vi.spyOn(api, 'getProject').mockResolvedValue({
+      ...project(),
+      stage_runners: { draft: 'local', fluency: 'local' },
+      fluency_guard_standalone_honorifics: false,
+    })
+    renderSettings('pipeline')
+    const box = await screen.findByLabelText('Protect standalone honorifics (Senpai, Sensei)')
+    expect(box).not.toBeChecked()
+    expect(box).toBeEnabled()
   })
 
   test('Used by Draft pill tracks current draft runner and moves on select or stays on failed save', async () => {

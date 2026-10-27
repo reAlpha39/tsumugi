@@ -8,6 +8,8 @@ interface PipelineStagesProps {
   slug: string
   /** The project's stage -> runner name map as loaded; the saved answer takes over after a change. */
   stageRunners: Record<string, string>
+  /** The project's saved "protect standalone honorifics" switch as loaded; the saved answer takes over after a change. */
+  standaloneHonorifics: boolean
   runners: RunnerView[]
   onChanged?: (stageRunners: Record<string, string>) => void
 }
@@ -65,13 +67,15 @@ function StageRunnerSelect({
 }
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, runners, onChanged }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
+  const [honorifics, setHonorifics] = useState(standaloneHonorifics)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const draft = current.draft ?? ''
   const autofix = current.autofix ?? ''
   const review = current.review ?? ''
+  const fluency = current.fluency ?? ''
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -82,6 +86,18 @@ export function PipelineStages({ slug, stageRunners, runners, onChanged }: Pipel
       onChanged?.(updated)
     } catch (err) {
       setError(detailMessage(err, 'Could not save the runner.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chooseHonorifics = async (checked: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      setHonorifics((await updateProject(slug, { fluency_guard_standalone_honorifics: checked })).fluency_guard_standalone_honorifics)
+    } catch (err) {
+      setError(detailMessage(err, 'Could not save the setting.'))
     } finally {
       setBusy(false)
     }
@@ -137,6 +153,33 @@ export function PipelineStages({ slug, stageRunners, runners, onChanged }: Pipel
                 runners={runners}
                 onChange={(name) => void choose('review', name)}
                 defaultOption={{ value: '', label: 'Off (skip review)' }}
+              />
+            </td>
+          </tr>
+          <tr className="border-t border-rule">
+            <td className="py-2 pr-4">Fluency</td>
+            <td className="py-2 pr-4">
+              Polishes the English alone, without the Japanese. Works best with Review on, since nothing else checks a
+              rewrite against the source
+              <label className="mt-2 flex items-center gap-2 text-meta text-muted">
+                <input
+                  type="checkbox"
+                  className="accent-indigo-solid"
+                  disabled={busy || fluency === ''}
+                  checked={honorifics}
+                  onChange={(e) => void chooseHonorifics(e.target.checked)}
+                />
+                Protect standalone honorifics (Senpai, Sensei)
+              </label>
+            </td>
+            <td className="py-2">
+              <StageRunnerSelect
+                label="Fluency runner"
+                value={fluency}
+                disabled={busy}
+                runners={runners}
+                onChange={(name) => void choose('fluency', name)}
+                defaultOption={{ value: '', label: 'Off (skip fluency)' }}
               />
             </td>
           </tr>
