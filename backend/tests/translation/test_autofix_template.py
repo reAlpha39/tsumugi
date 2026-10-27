@@ -104,3 +104,52 @@ def test_the_prompt_defines_every_field_of_a_line():
         assert f'"{field}"' in block, field
     assert "Japanese" in block.split('"text"')[1].split('"draft"')[0]
     assert "context only" in block.split('"before"')[1]
+
+
+def test_the_seed_adds_an_active_template_when_only_an_inactive_one_exists(tmp_path: Path):
+    from app.db import session as session_module
+
+    open_db.cache_clear()
+    maker = open_db(tmp_path / "inactive.db")
+    with maker() as db:
+        db.query(PromptTemplate).filter_by(stage="autofix").update({"is_active": False})
+        db.commit()
+
+    session_module._seed_autofix_template(maker)
+
+    with maker() as db:
+        rows = db.query(PromptTemplate).filter_by(stage="autofix").order_by(PromptTemplate.id).all()
+        assert [row.is_active for row in rows] == [False, True]
+
+
+def test_the_seed_adds_nothing_when_an_active_template_exists(tmp_path: Path):
+    from app.db import session as session_module
+
+    open_db.cache_clear()
+    maker = open_db(tmp_path / "active.db")
+    session_module._seed_autofix_template(maker)
+    session_module._seed_autofix_template(maker)
+
+    with maker() as db:
+        assert db.query(PromptTemplate).filter_by(stage="autofix").count() == 1
+
+
+def test_the_seed_takes_no_write_lock_when_the_template_is_there(tmp_path: Path):
+    """Every open_db runs the seed, so a database that has the row must be read, not locked."""
+    import sqlite3
+    import time
+
+    from app.db import session as session_module
+
+    open_db.cache_clear()
+    db_path = tmp_path / "locked.db"
+    maker = open_db(db_path)
+    other = sqlite3.connect(db_path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")  # another writer holds SQLite's write lock
+    try:
+        started = time.monotonic()
+        session_module._seed_autofix_template(maker)  # would wait out the 5 s busy timeout, then raise
+        assert time.monotonic() - started < 1
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
