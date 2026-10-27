@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { ev } from '../../test/factories'
+import * as rows from '../lines/diffRows'
 import { formatTime } from './figures'
 import { EventRow } from './EventRow'
 
@@ -179,6 +180,50 @@ describe('EventRow', () => {
 
       expect(screen.queryByRole('group', { name: 'Changes' })).toBeNull()
       expect(screen.getByText('Fixed the punctuation')).toBeInTheDocument()
+    })
+
+    test('toggling Decisions and Verbose does not compute the diff again, and a changed diff does', () => {
+      const compute = vi.spyOn(rows, 'diffRows')
+      const event = repair({ before: 'The cat sat down', after: 'The dog sat down' })
+      const { rerender } = renderRow(event, 'decisions')
+      expect(compute).toHaveBeenCalledTimes(1)
+
+      rerender(
+        <ol>
+          <EventRow event={event} view="verbose" />
+        </ol>,
+      )
+      expect(compute).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('group', { name: 'Changes' })).toBeInTheDocument()
+
+      rerender(
+        <ol>
+          <EventRow event={repair({ before: 'The cat sat down', after: 'The fox sat down' })} view="verbose" />
+        </ol>,
+      )
+      expect(compute).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('fox')).toBeInTheDocument()
+    })
+
+    test('the same row can go from no diff to a diff and back, each time showing its own', () => {
+      const odd = repair({ before: 1 }, null)
+      const good = repair({ before: 'The cat sat down', after: 'The dog sat down' })
+      const { rerender, container } = renderRow(odd)
+      expect(container.querySelector('.border-l-2')).toBeNull()
+
+      rerender(
+        <ol>
+          <EventRow event={good} view="decisions" />
+        </ol>,
+      )
+      expect(screen.getByRole('group', { name: 'Changes' })).toBeInTheDocument()
+
+      rerender(
+        <ol>
+          <EventRow event={odd} view="decisions" />
+        </ol>,
+      )
+      expect(container.querySelector('.border-l-2')).toBeNull()
     })
 
     test('odd data and no note leaves the row with no bar at all', () => {

@@ -14,6 +14,20 @@ interface AllLinesPageProps {
   initialRect?: { width: number; height: number }
 }
 
+type AutofixNotes = Readonly<Record<number, AutofixNote>>
+
+const withoutNotes = (notes: AutofixNotes, ids: Iterable<number>): AutofixNotes => {
+  const next = { ...notes }
+  let changed = false
+  for (const id of ids) {
+    if (id in next) {
+      delete next[id]
+      changed = true
+    }
+  }
+  return changed ? next : notes
+}
+
 /** Every line of the project, for spot-checking and fixing by hand. */
 export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const refreshRail = useShellRefresh()
@@ -25,13 +39,16 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   // The grid owns auto-fix (Alt+Q and the pane's button share its path and its pending-line guard); the page relays it.
   const grid = useRef<LineGridHandle>(null)
   const [autofixing, setAutofixing] = useState<ReadonlySet<number>>(new Set())
-  // What the pane's last Auto-fix click said, and the line it was about; it goes with the selection or the next change.
-  const [autofixNote, setAutofixNote] = useState<(AutofixNote & { lineId: number }) | null>(null)
-  const [noteFor, setNoteFor] = useState(active?.id)
-  if (noteFor !== active?.id) {
-    setNoteFor(active?.id)
-    setAutofixNote(null)
+  // What the pane's Auto-fix clicks said, per line. A note goes when the inspector shows another line or closes, when its
+  // line changes by another action, and when a new auto-fix on that line starts (from the pane or from Alt+Q).
+  const shownId = open && active ? active.id : null
+  const [autofixNotes, setAutofixNotes] = useState<AutofixNotes>({})
+  const [notesFor, setNotesFor] = useState(shownId)
+  if (notesFor !== shownId) {
+    setNotesFor(shownId)
+    setAutofixNotes({})
   }
+  const forgetNotes = (ids: Iterable<number>) => setAutofixNotes((prev) => withoutNotes(prev, ids))
 
   useEffect(() => {
     let cancelled = false
@@ -55,14 +72,19 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const onInspectorLineChange = (line: LineOut) => {
     setActive((prev) => (prev?.id === line.id ? line : prev))
     setUpdatedLine(line)
-    setAutofixNote(null)
+    forgetNotes([line.id])
     refreshRail() // a Fix or Dismiss can move the line out of Needs you, like the grid's own edits
   }
 
   // An auto-fix says its note after it has put its line here, so that note survives this clearing.
   const onGridLineChange = (line: LineOut) => {
     setActive((prev) => (prev?.id === line.id ? line : prev))
-    setAutofixNote(null)
+    forgetNotes([line.id])
+  }
+
+  const onAutofixingChange = (ids: ReadonlySet<number>) => {
+    setAutofixing(ids)
+    forgetNotes(ids)
   }
 
   const isInspectorOpen = open && active !== null
@@ -88,7 +110,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             onLineChange={onGridLineChange}
             updatedLine={updatedLine}
             ref={grid}
-            onAutofixingChange={setAutofixing}
+            onAutofixingChange={onAutofixingChange}
             initialRect={initialRect}
           />
         </Card>
@@ -101,10 +123,12 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           onClose={() => setOpen(false)}
           onLineChange={onInspectorLineChange}
           onAutofix={(target) =>
-            void grid.current?.autofix(target, (note) => setAutofixNote(note && { ...note, lineId: target.id }))
+            void grid.current?.autofix(target, (note) =>
+              setAutofixNotes((prev) => (note ? { ...prev, [target.id]: note } : withoutNotes(prev, [target.id]))),
+            )
           }
           autofixPending={autofixing.has(active.id)}
-          autofixNote={autofixNote?.lineId === active.id ? autofixNote : null}
+          autofixNote={autofixNotes[active.id] ?? null}
         />
       )}
     </div>

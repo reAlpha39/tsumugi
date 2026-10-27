@@ -1,6 +1,6 @@
-import { memo, type JSX } from 'react'
+import { memo, useMemo, type JSX } from 'react'
 import type { EventOut } from '../../types'
-import { diffRows, type RowDiff } from '../lines/diffRows'
+import { diffRows } from '../lines/diffRows'
 import { HistoryDiff } from '../lines/HistoryDiff'
 import { formatTime } from './figures'
 import { stageOf } from './stages'
@@ -9,16 +9,22 @@ export type LogView = 'decisions' | 'verbose'
 
 const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre-ink', failed: 'text-crimson' }
 
-/** The change of an auto-fix repair as the History pane shows one; odd data (a missing or non-text side) shows no diff. */
-function changeOf(value: unknown): RowDiff | null {
-  if (typeof value !== 'object' || value === null) return null
-  const { before, after } = value as { before?: unknown; after?: unknown }
-  return typeof before === 'string' && typeof after === 'string' ? diffRows(before, after) : null
+interface Sides {
+  before?: unknown
+  after?: unknown
 }
+
+const sidesOf = (value: unknown): Sides => (typeof value === 'object' && value !== null ? (value as Sides) : {})
 
 function Note({ event }: { event: EventOut }) {
   const note = typeof event.data.note === 'string' ? event.data.note : null
-  const change = changeOf(event.data.diff)
+  const { before, after } = sidesOf(event.data.diff)
+  // The change of an auto-fix repair as the History pane shows one; odd data (a missing or non-text side) shows no diff.
+  // Computed once per repair, so switching Decisions and Verbose does not diff every row again.
+  const change = useMemo(
+    () => (typeof before === 'string' && typeof after === 'string' ? diffRows(before, after) : null),
+    [before, after],
+  )
   if (!note && !change) return null
   return (
     <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>

@@ -304,6 +304,34 @@ describe('live counters while a run is active', () => {
       expect(screen.getByText('8 need you')).toBeInTheDocument()
     })
 
+    test('after a change of project, reads slower than the interval are still applied', async () => {
+      runIn('running')
+      let served = 0
+      vi.spyOn(api, 'getProject').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            const mine = ++served
+            setTimeout(() => resolve(totals(mine)), 7_000)
+          }),
+      )
+      const view = renderInShell(vi.fn())
+      await advance(0)
+      view.rerender(
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={{ refresh: vi.fn() }} />}>
+              <Route index element={<RunPage slug="other" />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      )
+      await advance(0)
+      await pass(7_100)
+      const first = Number(screen.getByText(/^\d+ need you$/).textContent?.split(' ')[0])
+      await pass(15_000)
+      expect(Number(screen.getByText(/^\d+ need you$/).textContent?.split(' ')[0])).toBeGreaterThan(first)
+    })
+
     test('after a change of project, an answer for the old project is never shown', async () => {
       runIn('running')
       const calls = slowReads()
