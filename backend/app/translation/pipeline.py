@@ -553,7 +553,7 @@ def _save_autofix(
                 chunk_index=run.chunk_index,
             )
         else:
-            message = f"Kept #{line.id} as it was: {outcome.note}"
+            message = f"Kept #{line.id} as it was"
             record(
                 db,
                 run.job_id,
@@ -604,7 +604,7 @@ def _save_review(
             data = {"diff": {"before": outcome.before, "after": outcome.after}}
             if outcome.note is not None:
                 data["note"] = outcome.note
-            message = f"Rewrote #{line.id}: {outcome.note}" if outcome.note else f"Rewrote #{line.id}"
+            message = f"Rewrote #{line.id}"
             record(
                 db,
                 run.job_id,
@@ -619,7 +619,7 @@ def _save_review(
             data = {}
             if outcome.note is not None:
                 data["note"] = outcome.note
-            message = f"Flagged #{line.id}: {outcome.note}" if outcome.note else f"Flagged #{line.id}"
+            message = f"Flagged #{line.id}"
             record(
                 db,
                 run.job_id,

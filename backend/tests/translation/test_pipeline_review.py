@@ -87,12 +87,14 @@ def test_review_events_rows_and_summary_for_keep_rewrite_flag(ctx_with_lines, ma
         # Events check
         rewrote_ev = db.query(JobEvent).filter_by(job_id=job_id, kind="rewrote").one()
         assert rewrote_ev.decision is True
+        assert rewrote_ev.message == f"Rewrote #{lines[2].id}"
         assert rewrote_ev.line_ids == [lines[2].id]
         assert rewrote_ev.data["diff"] == {"before": "Original draft", "after": "Rewritten text"}
         assert rewrote_ev.data["note"] == "dropped meaning"
 
         flagged_ev = db.query(JobEvent).filter_by(job_id=job_id, kind="flagged").one()
         assert flagged_ev.decision is True
+        assert flagged_ev.message == f"Flagged #{lines[3].id}"
         assert flagged_ev.line_ids == [lines[3].id]
         assert flagged_ev.data["note"] == "ambiguous subject"
 

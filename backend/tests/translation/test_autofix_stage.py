@@ -165,8 +165,8 @@ def test_an_identical_reply_is_kept_with_a_flagged_event(ctx_with_lines, make_jo
         assert resp.action == "flagged"
         flagged_event = db.query(JobEvent).filter_by(job_id=job_id, kind="flagged").one()
         assert flagged_event.decision is True
-        assert flagged_event.message.startswith(f"Kept #{target_id} as it was:")
-        assert "note" in flagged_event.data
+        assert flagged_event.message == f"Kept #{target_id} as it was"
+        assert flagged_event.data["note"] == "Kept the old text. Still open: Punctuation"
         # No lines were repaired, so no qc event
         assert db.query(JobEvent).filter_by(job_id=job_id, kind="qc").count() == 0
 

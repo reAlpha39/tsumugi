@@ -259,4 +259,34 @@ describe('logText', () => {
       'No events yet.',
     ])
   })
+
+  it("shows a rewrite's note once in the copied text", () => {
+    const rewriteEvent = ev({
+      id: 10,
+      created_at: localIso(9, 24, 12, 10, 0),
+      stage: 'review',
+      kind: 'rewrote',
+      decision: true,
+      message: 'Rewrote #42',
+      data: {
+        note: 'fixed grammar and flow',
+        diff: { before: 'Old text', after: 'New text' },
+      },
+    })
+
+    const text = logText({
+      job: baseJob,
+      view: 'decisions',
+      events: [rewriteEvent],
+      failures: [],
+    })
+
+    const bodyLines = text.split('\n').slice(3)
+    expect(bodyLines).toEqual([
+      '12:10:00 Review Rewrote #42',
+      '  fixed grammar and flow',
+    ])
+    const noteMatches = text.match(/fixed grammar and flow/g) ?? []
+    expect(noteMatches).toHaveLength(1)
+  })
 })

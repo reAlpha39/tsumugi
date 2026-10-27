@@ -161,6 +161,10 @@ def test_lines_left_unrepaired_stay_in_needs_you(ctx_with_lines, make_job_ctx):
         assert line1.qc_status != "clean"
         needs_you_ids = [l.id for l in db.query(Line).filter(needs_you_filter(db)).all()]
         assert lines[1].id in needs_you_ids
+        flagged_ev = db.query(JobEvent).filter_by(job_id=job_id, kind="flagged").one()
+        assert flagged_ev.decision is True
+        assert flagged_ev.message == f"Kept #{lines[1].id} as it was"
+        assert flagged_ev.data["note"] == "Kept the old text. Still open: Too long for box"
         info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")]
         assert "Auto-fix: 1 line, 0 repaired (0 now clean), 1 kept as they were" in info_events
 
