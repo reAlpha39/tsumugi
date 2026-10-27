@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-27
-**Status:** Approved by the owner, 2026-10-27. Plans: `plans/2026-10-27-m3b1-fluency-stage-backend.md` and `plans/2026-10-27-m3b2-fluency-run-screen.md`
+**Status:** Built and field-checked on D.C.5, 2026-10-28 (see the master plan). Approved by the owner, 2026-10-27. Plans: `plans/2026-10-27-m3b1-fluency-stage-backend.md` and `plans/2026-10-27-m3b2-fluency-run-screen.md`
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`: 5.2 for the stage and the cultural guard, 5.5 for the prompt variables, the default fluency template and the reply format, 3 for `AiResponse` and flags) and the review stage spec (`2026-10-27-review-stage-design.md`). Everything not mentioned here stays as those say. The part's place in the plan is M3b in `docs/superpowers/plans/2026-10-23-master-plan.md`. It builds on M3a: it reuses the review stage's reply shape, save rules, failure handling and second pass.
 
 ---
