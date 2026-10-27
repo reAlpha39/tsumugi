@@ -104,7 +104,6 @@ def build_review_request(
         "history": format_context(context.history, with_translation=True),
         "preview": format_context(context.preview, with_translation=False),
         "lines": json.dumps(lines_data, ensure_ascii=False),
-        "box": f"{project.chars_per_line} characters per row, {project.lines_per_box} rows",
     }
     return ChunkRequest(
         system=render(template.system_prompt, values),

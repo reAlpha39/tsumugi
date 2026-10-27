@@ -30,7 +30,8 @@ router = APIRouter(prefix="/api/projects/{slug}")
 MAX_LIMIT = 500
 ORPHANED_MESSAGE = "Its source line disappeared on re-import."
 REIMPORT_DETAIL = "re-import needed: the source no longer parses with the parser settings"
-_FAILURE_LABELS = ("Runner error", "Review failed", REIMPORT_NEEDED)  # Job.log error prefixes; anything else is an invalid reply
+# Job.log error prefixes; anything else is an invalid reply
+_FAILURE_LABELS = ("Runner error", "Review failed", REIMPORT_NEEDED)
 _TAG = re.compile(r"(\[\[)|\[[^\]\r\n]*\]")  # app.wrap's atoms; an escaped `[[` is kept
 
 

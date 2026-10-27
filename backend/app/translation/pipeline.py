@@ -31,7 +31,6 @@ from app.qc.rules import apply_qc, reimport_message
 from app.queries import needs_review_filter
 from app.translation.agy_runner import AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
-from app.translation.review import apply_review, build_review_request, select_review_lines
 from app.translation.chunker import (
     CHUNK_SIZE,
     ChunkContext,
@@ -46,6 +45,7 @@ from app.translation.events import event_figures, prune_old_runs, record
 from app.translation.ladder import BLOCKED_STEPS, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
+from app.translation.review import apply_review, build_review_request, select_review_lines
 from app.translation.runners import (
     MAX_ATTEMPTS,
     ApiRunner,
@@ -966,7 +966,8 @@ def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
 
 
 def accept_clean(db: Session, scope: dict, *, require_reviewed: bool = False) -> int:
-    """Accepts drafted lines with clean QC and no flags; never touches any other status."""
+    """Accepts drafted lines with clean QC and no flags; never touches any other status. With require_reviewed, a
+    line that still needs review (see needs_review_filter) stays drafted too."""
     query = update(Line).where(
         Line.status == "drafted", Line.qc_status == "clean", func.json_array_length(Line.flags) == 0
     )
