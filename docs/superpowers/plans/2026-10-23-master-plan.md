@@ -121,6 +121,7 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 
 - **Adds:** the `review` stage (keep, rewrite or flag, each with a note), its prompt and reply parser, its runner in Settings, its place in Run pipeline, and flags in the UI (flag icon, note icon, reason chips).
 - **Needs:** M1; better after M2a.
+- **Carries over from M2f (owner: fold it into M3a, 2026-10-27):** the Run header and the pipeline strip name the current stage for every stage. Today they say "Running, draft stage" and "Draft n of m" while Auto-fix runs, because `Job.stage` stays `draft` (`summary["autofix"]` marks the stage). Design the strip once for draft, review, fluency, QC, auto-fix and escalate rather than patching one stage in.
 - **Done when:** a rewrite shows in Decisions with its note and diff, and a flag lands in Needs you with its note.
 
 ### M3b Fluency stage
