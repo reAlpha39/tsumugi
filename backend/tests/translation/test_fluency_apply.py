@@ -1,0 +1,659 @@
+from datetime import UTC, datetime
+import re
+import pytest
+
+from app.db.models import AiResponse, Job, Line, Project, Revision
+from app.importer import ORPHANED
+from app.qc.rules import BOX_OVERFLOW, JP_PUNCTUATION, apply_qc
+from app.translation.fluency import FluencyOutcome, apply_fluency
+from app.translation.runners import Reply
+from tests.fixtures import SAMPLE_CONFIG
+
+
+def test_fluency_apply_keep_writes_ai_response_and_no_revision(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Line 1 translation"
+        db.commit()
+
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="", note="Reads well", extra={"action": "keep"}),
+            selected="Line 1 translation",
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome == FluencyOutcome(
+            action="kept",
+            note="Reads well",
+            before="Line 1 translation",
+            after="Line 1 translation",
+        )
+        assert line.status == "drafted"
+        assert line.translation == "Line 1 translation"
+        assert not line.flags
+
+        # No revision created
+        revisions = db.query(Revision).filter_by(line_id=line.id).all()
+        assert len(revisions) == 0
+
+        # AiResponse created
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        resp = responses[0]
+        assert resp.action == "kept"
+        assert resp.author == "polisher"
+        assert resp.job_id == job.id
+        assert resp.note == "Reads well"
+        assert resp.revision_id is None
+
+
+def test_fluency_apply_rewrite_equal_to_current_is_treated_as_keep(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "drafted", '[voice storage="s01"]Shirou, get down!'
+        db.commit()
+
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="[[T0]]Shirou, get down!", note="Rewrote to same", extra={"action": "rewrite"}),
+            selected='[voice storage="s01"]Shirou, get down!',
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome == FluencyOutcome(
+            action="kept",
+            note="Rewrote to same",
+            before='[voice storage="s01"]Shirou, get down!',
+            after='[voice storage="s01"]Shirou, get down!',
+        )
+        assert line.status == "drafted"
+        assert line.translation == '[voice storage="s01"]Shirou, get down!'
+
+        # No revision created
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+        # AiResponse action is kept
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        assert responses[0].action == "kept"
+        assert responses[0].revision_id is None
+
+
+def test_fluency_apply_rewrite_passes_guard_and_qc(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        # line 0 has @voice storage="s01" which masks to [[T0]]
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "drafted", '[voice storage="s01"]Aya-san, let us go!'
+        line.qc_ignored = [JP_PUNCTUATION]
+        db.commit()
+
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="[[T0]]Aya-san, let's head out!", note="More natural", extra={"action": "rewrite"}),
+            selected='[voice storage="s01"]Aya-san, let us go!',
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=("Aya",),
+            standalone_honorifics=True,
+        )
+
+        assert outcome.action == "rewrote"
+        assert outcome.note == "More natural"
+        assert outcome.before == '[voice storage="s01"]Aya-san, let us go!'
+        assert outcome.after == '[voice storage="s01"]Aya-san, let\'s head out!'
+
+        assert line.status == "drafted"
+        assert line.translation == outcome.after
+        assert line.qc_ignored == [JP_PUNCTUATION]
+
+        # Revision created
+        revisions = db.query(Revision).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(revisions) == 1
+        rev = revisions[0]
+        assert rev.text == outcome.after
+        assert rev.author == "polisher"
+        assert rev.job_id == job.id
+
+        # AiResponse created
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        resp = responses[0]
+        assert resp.action == "rewrote"
+        assert resp.author == "polisher"
+        assert resp.job_id == job.id
+        assert resp.note == "More natural"
+        assert resp.revision_id == rev.id
+
+
+def test_fluency_apply_accepted_line_rewritten_goes_back_to_drafted(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "accepted", '[voice storage="s01"]Aya-san, let us go!'
+        db.commit()
+
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="[[T0]]Aya-san, let's head out!", note="Better flow", extra={"action": "rewrite"}),
+            selected='[voice storage="s01"]Aya-san, let us go!',
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome.action == "rewrote"
+        assert line.status == "drafted"
+        assert line.translation == '[voice storage="s01"]Aya-san, let\'s head out!'
+
+        revisions = db.query(Revision).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(revisions) == 1
+        assert revisions[0].text == line.translation
+
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        assert responses[0].action == "rewrote"
+
+
+def test_fluency_apply_guard_trip_on_drafted_line_flags_and_keeps_drafted(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "drafted", '[voice storage="s01"]Aya-san, let us go!'
+        db.commit()
+
+        # Drops Aya-san honorific
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="[[T0]]Aya, let's go!", note="Dropped suffix", extra={"action": "rewrite"}),
+            selected='[voice storage="s01"]Aya-san, let us go!',
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome.action == "flagged"
+        assert outcome.before == '[voice storage="s01"]Aya-san, let us go!'
+        assert outcome.after == '[voice storage="s01"]Aya-san, let us go!'
+        assert "Aya-san" in outcome.note
+        assert "[[T0]]Aya, let's go!" in outcome.note
+
+        assert line.status == "drafted"
+        assert line.translation == '[voice storage="s01"]Aya-san, let us go!'
+
+        # Flags entry added
+        assert len(line.flags) == 1
+        flag = line.flags[0]
+        assert flag["stage"] == "fluency"
+        assert flag["author"] == "polisher"
+        assert flag["note"] == outcome.note
+        assert "[[T0]]" in flag["note"]
+        assert 'storage="s01"' not in flag["note"]
+        assert re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", flag["created_at"])
+
+        # No revision created
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+        # AiResponse action is flagged
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        assert responses[0].action == "flagged"
+        assert responses[0].note == outcome.note
+        assert responses[0].revision_id is None
+
+
+def test_fluency_apply_guard_trip_on_accepted_line_leaves_accepted_no_flag_outcome_flagged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "accepted", '[voice storage="s01"]Aya-san, let us go!'
+        db.commit()
+
+        # Drops Aya-san honorific
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="[[T0]]Aya, let's go!", note="Dropped suffix", extra={"action": "rewrite"}),
+            selected='[voice storage="s01"]Aya-san, let us go!',
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        # Outcome action is "flagged" so Decisions event is logged
+        assert outcome.action == "flagged"
+        assert "Aya-san" in outcome.note
+        assert "[[T0]]Aya, let's go!" in outcome.note
+
+        # Line remains accepted and has NO flags entry (Option B)
+        assert line.status == "accepted"
+        assert line.translation == '[voice storage="s01"]Aya-san, let us go!'
+        assert not line.flags
+
+        # No revision created
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+        # AiResponse action is "kept"
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        assert responses[0].action == "kept"
+        assert responses[0].note == outcome.note
+        assert responses[0].revision_id is None
+
+
+def test_fluency_apply_model_flag_on_drafted_line(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Line 1 translation"
+        db.commit()
+
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="", note="Unclear nuance in English", extra={"action": "flag"}),
+            selected="Line 1 translation",
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome == FluencyOutcome(
+            action="flagged",
+            note="Unclear nuance in English",
+            before="Line 1 translation",
+            after="Line 1 translation",
+        )
+        assert line.status == "drafted"
+        assert len(line.flags) == 1
+        assert line.flags[0]["stage"] == "fluency"
+        assert line.flags[0]["author"] == "polisher"
+        assert line.flags[0]["note"] == "Unclear nuance in English"
+
+        # No revision created
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+        # AiResponse action is flagged
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        assert responses[0].action == "flagged"
+        assert responses[0].note == "Unclear nuance in English"
+        assert responses[0].revision_id is None
+
+
+def test_fluency_apply_model_flag_on_accepted_line_leaves_accepted_no_flag_outcome_flagged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "accepted", "Line 1 translation"
+        db.commit()
+
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="", note="Awkward phrasing", extra={"action": "flag"}),
+            selected="Line 1 translation",
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome == FluencyOutcome(
+            action="flagged",
+            note="Awkward phrasing",
+            before="Line 1 translation",
+            after="Line 1 translation",
+        )
+        assert line.status == "accepted"
+        assert not line.flags
+
+        # No revision created
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+        # AiResponse action is kept
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        assert responses[0].action == "kept"
+        assert responses[0].note == "Awkward phrasing"
+        assert responses[0].revision_id is None
+
+
+def test_fluency_apply_rewrite_adding_qc_issue_is_kept_and_names_issue(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        project = db.query(Project).one()
+        project.chars_per_line = 30
+        project.lines_per_box = 2
+
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "accepted", '[voice storage="s01"]Short text'
+        line.qc_status = "clean"
+        line.qc_issues = []
+        db.commit()
+
+        # Rewrite is way too long for a 30-char, 2-line box
+        too_long = "[[T0]]" + ("Very long sentence that exceeds the line limit by far. " * 3)
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text=too_long, note="Expanded prose", extra={"action": "rewrite"}),
+            selected='[voice storage="s01"]Short text',
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome.action == "kept"
+        assert "Too long for box" in outcome.note or "BOX_OVERFLOW" in outcome.note
+        assert line.status == "accepted"
+        assert line.translation == '[voice storage="s01"]Short text'
+        assert not line.flags
+
+        # No revision created
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+        # AiResponse action is kept
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(responses) == 1
+        assert responses[0].action == "kept"
+        assert outcome.note == responses[0].note
+
+
+def test_fluency_apply_rewrite_keeping_old_qc_issue_is_applied(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        project = db.query(Project).one()
+        project.chars_per_line = 30
+        project.lines_per_box = 2
+
+        line = db.get(Line, lines[0].id)
+        old_long = '[voice storage="s01"]' + ("Very long sentence that exceeds the line limit. " * 3)
+        line.status, line.translation = "drafted", old_long
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status == "warning"
+        assert any(i.get("rule") == BOX_OVERFLOW for i in line.qc_issues)
+        db.commit()
+
+        # Rewrite also exceeds the box, but doesn't add any *new* issue
+        new_long = "[[T0]]" + ("Another long sentence that exceeds the line limit. " * 3)
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text=new_long, note="Different long phrasing", extra={"action": "rewrite"}),
+            selected=old_long,
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome.action == "rewrote"
+        assert line.status == "drafted"
+        assert line.translation != old_long
+
+        revisions = db.query(Revision).filter_by(line_id=line.id, stage="fluency").all()
+        assert len(revisions) == 1
+        assert revisions[0].text == line.translation
+
+
+def test_fluency_apply_flag_note_holds_masked_tag_not_unmasked(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        job = Job(stage="fluency")
+        db.add(job)
+        db.flush()
+
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "drafted", '[voice storage="s01"]Senpai!'
+        db.commit()
+
+        outcome = apply_fluency(
+            db,
+            line,
+            Reply(text="[[T0]]Upperclassman!", note="Replaced honorific", extra={"action": "rewrite"}),
+            selected='[voice storage="s01"]Senpai!',
+            author="polisher",
+            job_id=job.id,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert outcome.action == "flagged"
+        # Proposed text in note must have [[T0]], never [voice storage="s01"]
+        assert "[[T0]]Upperclassman!" in outcome.note
+        assert '[voice storage="s01"]' not in outcome.note
+        assert len(line.flags) == 1
+        assert "[[T0]]Upperclassman!" in line.flags[0]["note"]
+        assert '[voice storage="s01"]' not in line.flags[0]["note"]
+
+
+def test_fluency_apply_returns_none_on_edited_reviewed_approved_orphaned_or_mismatched(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        # 1. Approved line returns None
+        l_app = db.get(Line, lines[0].id)
+        assert l_app.status == "approved"
+        out = apply_fluency(
+            db,
+            l_app,
+            Reply(text="Any", note="n", extra={"action": "keep"}),
+            selected=l_app.translation,
+            author="polisher",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+        assert out is None
+
+        # 2. Reviewed line returns None
+        l_rev = db.get(Line, lines[1].id)
+        l_rev.status, l_rev.translation = "reviewed", "Rev"
+        db.commit()
+        out = apply_fluency(
+            db,
+            l_rev,
+            Reply(text="Any", note="n", extra={"action": "keep"}),
+            selected="Rev",
+            author="polisher",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+        assert out is None
+
+        # 3. Orphaned line returns None
+        l_orph = db.get(Line, lines[2].id)
+        l_orph.status, l_orph.translation = ORPHANED, "Orphaned text"
+        db.commit()
+        out = apply_fluency(
+            db,
+            l_orph,
+            Reply(text="Any", note="n", extra={"action": "keep"}),
+            selected="Orphaned text",
+            author="polisher",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+        assert out is None
+
+        # 4. Changed translation returns None
+        l_diff = db.get(Line, lines[3].id)
+        l_diff.status, l_diff.translation = "drafted", "Current text"
+        db.commit()
+        out = apply_fluency(
+            db,
+            l_diff,
+            Reply(text="Any", note="n", extra={"action": "keep"}),
+            selected="Old text before edit",
+            author="polisher",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+        assert out is None
+
+        # 5. Accepted line with include_accepted=False returns None
+        l_acc = db.get(Line, lines[4].id)
+        l_acc.status, l_acc.translation = "accepted", "Accepted text"
+        db.commit()
+        out = apply_fluency(
+            db,
+            l_acc,
+            Reply(text="Any", note="n", extra={"action": "keep"}),
+            selected="Accepted text",
+            author="polisher",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+        assert out is None
+
+        # 6. Empty selected returns None
+        out = apply_fluency(
+            db,
+            l_diff,
+            Reply(text="Any", note="n", extra={"action": "keep"}),
+            selected="",
+            author="polisher",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=True,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+        assert out is None
+
+        # Ensure no revisions or responses were written
+        assert db.query(Revision).filter(Revision.line_id.in_([l_app.id, l_rev.id, l_orph.id, l_diff.id, l_acc.id])).count() == 0
+        assert db.query(AiResponse).filter(AiResponse.line_id.in_([l_app.id, l_rev.id, l_orph.id, l_diff.id, l_acc.id])).count() == 0
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        Reply("Draft shaped", "note"),  # no action
+        Reply("", None),  # no action, no text
+        Reply("x", None, {"action": "walk"}),  # unknown action
+        Reply("", "note", {"action": "rewrite"}),  # textless rewrite
+        Reply("   ", "note", {"action": "rewrite"}),  # blank rewrite
+        Reply("text", "", {"action": "flag"}),  # noteless flag
+        Reply("text", None, {"action": "flag"}),  # None note flag
+    ],
+)
+def test_fluency_apply_without_valid_action_or_payload_writes_nothing(ctx_with_lines, reply):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Line 1 translation"
+        db.commit()
+
+        out = apply_fluency(
+            db,
+            line,
+            reply,
+            selected="Line 1 translation",
+            author="polisher",
+            job_id=None,
+            config=SAMPLE_CONFIG,
+            include_accepted=False,
+            glossary_targets=(),
+            standalone_honorifics=True,
+        )
+
+        assert out is None
+        assert line.translation == "Line 1 translation" and line.status == "drafted" and not line.flags
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+        assert db.query(AiResponse).filter_by(line_id=line.id).count() == 0

@@ -1,16 +1,22 @@
 """Fluency stage selection, prompt building, and reply handling (M3b)."""
 
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 import json
 import re
-from typing import Any
+from typing import Any, Literal, Sequence
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.db.models import Character, GlossaryEntry, Line, Project, PromptTemplate
+from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, PromptTemplate, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.kirikiri.tags import mask, mask_translation, unmask
+from app.importer import ORPHANED
 from app.projects import parser_config
+from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
 from app.queries import needs_polish_filter
+from app.translation.autofix import _issue_id, issue_ids
 from app.translation.chunker import (
     ChunkContext,
     ContextLine,
@@ -18,7 +24,7 @@ from app.translation.chunker import (
     build_context,
     with_history,
 )
-from app.translation.fluency_guard import _normalize_hyphens
+from app.translation.fluency_guard import _normalize_hyphens, check_rewrite
 from app.translation.names import (
     EMPTY,
     MAX_CHARACTERS,
@@ -28,7 +34,7 @@ from app.translation.names import (
     _speakers,
 )
 from app.translation.prompt import LANG_NAMES, render
-from app.translation.runners import ChunkRequest
+from app.translation.runners import ChunkRequest, Reply
 
 
 def select_fluency_lines(
@@ -180,4 +186,256 @@ def build_fluency_request(
         user=render(template.user_prompt_template, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
+    )
+
+
+@dataclass(frozen=True)
+class FluencyOutcome:
+    action: Literal["kept", "rewrote", "flagged"]
+    note: str | None
+    before: str
+    after: str
+
+
+def apply_fluency(
+    db: Session,
+    line: Line,
+    reply: Reply,
+    *,
+    selected: str,
+    author: str,
+    job_id: int | None,
+    config: ParserConfig,
+    include_accepted: bool,
+    glossary_targets: Sequence[str],
+    standalone_honorifics: bool,
+) -> FluencyOutcome | None:
+    """Applies a fluency reply to a line with the cultural guard and a QC strict-subset check."""
+    valid_statuses = ("drafted", "accepted") if include_accepted else ("drafted",)
+    if not selected or line.status not in valid_statuses or line.status == ORPHANED or line.translation != selected:
+        return None
+
+    raw_action = getattr(reply, "action", None) or reply.extra.get("action")
+    action = raw_action.strip() if isinstance(raw_action, str) else ""
+    if action not in ("keep", "rewrite", "flag"):
+        return None
+    if action == "rewrite" and not (reply.text and reply.text.strip()):
+        return None
+    if action == "flag" and not (reply.note and reply.note.strip()):
+        return None
+
+    if action == "keep":
+        ai_resp = AiResponse(
+            line_id=line.id,
+            job_id=job_id,
+            stage="fluency",
+            author=author,
+            action="kept",
+            note=reply.note,
+            revision_id=None,
+        )
+        db.add(ai_resp)
+        return FluencyOutcome(
+            action="kept",
+            note=reply.note,
+            before=selected,
+            after=selected,
+        )
+
+    if action == "rewrite":
+        masked = mask(line.source_raw, config)
+        masked_selected = mask_translation(selected, masked)
+        text = unmask(reply.text, masked)
+
+        if text == selected or reply.text == masked_selected:
+            ai_resp = AiResponse(
+                line_id=line.id,
+                job_id=job_id,
+                stage="fluency",
+                author=author,
+                action="kept",
+                note=reply.note,
+                revision_id=None,
+            )
+            db.add(ai_resp)
+            return FluencyOutcome(
+                action="kept",
+                note=reply.note,
+                before=selected,
+                after=selected,
+            )
+
+        guard = check_rewrite(
+            masked_selected,
+            reply.text,
+            glossary_targets,
+            standalone_honorifics=standalone_honorifics,
+        )
+        if not guard.ok:
+            dropped_desc = ", ".join(guard.dropped)
+            guard_note = f"Dropped {dropped_desc}; proposed: {reply.text}"
+            now = datetime.now(UTC)
+
+            if line.status == "drafted":
+                flag = {
+                    "stage": "fluency",
+                    "author": author,
+                    "note": guard_note,
+                    "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+                line.flags = [*list(line.flags or []), flag]
+                ai_resp = AiResponse(
+                    line_id=line.id,
+                    job_id=job_id,
+                    stage="fluency",
+                    author=author,
+                    action="flagged",
+                    note=guard_note,
+                    revision_id=None,
+                    created_at=now,
+                )
+                db.add(ai_resp)
+                return FluencyOutcome(
+                    action="flagged",
+                    note=guard_note,
+                    before=selected,
+                    after=selected,
+                )
+
+            # line.status == "accepted": Option B (no flag, keep accepted, AiResponse kept, outcome flagged)
+            ai_resp = AiResponse(
+                line_id=line.id,
+                job_id=job_id,
+                stage="fluency",
+                author=author,
+                action="kept",
+                note=guard_note,
+                revision_id=None,
+                created_at=now,
+            )
+            db.add(ai_resp)
+            return FluencyOutcome(
+                action="flagged",
+                note=guard_note,
+                before=selected,
+                after=selected,
+            )
+
+        # Guard passed: check QC strict-subset before mutating line
+        env = qc_env(db)
+        candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env)]
+        candidate_counts = issue_ids(candidate_issues)
+        current_counts = issue_ids(line.qc_issues or [])
+        if not (candidate_counts <= current_counts):
+            added_counts = candidate_counts - current_counts
+            added_items: list[str] = []
+            for issue in candidate_issues:
+                iid = _issue_id(issue)
+                if added_counts[iid] > 0:
+                    label = qc_label(issue)
+                    rule = issue.get("rule", "")
+                    if label and label != rule:
+                        added_items.append(f"{label} ({rule})")
+                    else:
+                        added_items.append(rule or label)
+                    added_counts[iid] -= 1
+            qc_note = f"QC: would add {', '.join(added_items)}"
+            ai_resp = AiResponse(
+                line_id=line.id,
+                job_id=job_id,
+                stage="fluency",
+                author=author,
+                action="kept",
+                note=qc_note,
+                revision_id=None,
+            )
+            db.add(ai_resp)
+            return FluencyOutcome(
+                action="kept",
+                note=qc_note,
+                before=selected,
+                after=selected,
+            )
+
+        # Guard and QC passed: apply rewrite
+        now = datetime.now(UTC)
+        revision = Revision(
+            line_id=line.id,
+            stage="fluency",
+            author=author,
+            job_id=job_id,
+            text=text,
+            created_at=now,
+        )
+        db.add(revision)
+        db.flush()
+
+        line.translation = text
+        line.status = "drafted"
+        line.updated_at = now
+        apply_qc(line, config, env=env)
+
+        ai_resp = AiResponse(
+            line_id=line.id,
+            job_id=job_id,
+            stage="fluency",
+            author=author,
+            action="rewrote",
+            note=reply.note,
+            revision_id=revision.id,
+            created_at=now,
+        )
+        db.add(ai_resp)
+        return FluencyOutcome(
+            action="rewrote",
+            note=reply.note,
+            before=selected,
+            after=text,
+        )
+
+    # action == "flag"
+    now = datetime.now(UTC)
+    if line.status == "drafted":
+        flag = {
+            "stage": "fluency",
+            "author": author,
+            "note": reply.note,
+            "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        line.flags = [*list(line.flags or []), flag]
+        ai_resp = AiResponse(
+            line_id=line.id,
+            job_id=job_id,
+            stage="fluency",
+            author=author,
+            action="flagged",
+            note=reply.note,
+            revision_id=None,
+            created_at=now,
+        )
+        db.add(ai_resp)
+        return FluencyOutcome(
+            action="flagged",
+            note=reply.note,
+            before=selected,
+            after=selected,
+        )
+
+    # action == "flag" on line.status == "accepted" (Option B)
+    ai_resp = AiResponse(
+        line_id=line.id,
+        job_id=job_id,
+        stage="fluency",
+        author=author,
+        action="kept",
+        note=reply.note,
+        revision_id=None,
+        created_at=now,
+    )
+    db.add(ai_resp)
+    return FluencyOutcome(
+        action="flagged",
+        note=reply.note,
+        before=selected,
+        after=selected,
     )
