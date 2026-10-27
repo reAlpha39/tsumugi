@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.db.models import AiResponse, Character, GlossaryEntry, Job, Line, Project, PromptTemplate, Revision, ScriptFile
 from app.queries import needs_review_filter
+from app.translation.pipeline import accept_clean
 from app.translation.review import build_review_request, select_review_lines
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -65,6 +66,47 @@ def test_needs_review_filter_predicate(ctx_with_lines):
             ).all()
         )
         assert matched_ids == {l1.id, l4.id, l5.id}
+
+
+def test_a_review_rewrite_does_not_make_the_line_need_review_again(ctx_with_lines):
+    """The rewrite's own revision (stage "review") is newer than the draft; only draft and autofix revisions count."""
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    with ctx.Session() as db:
+        l1 = db.get(Line, lines[1].id)
+        l1.status, l1.translation, l1.qc_status, l1.flags = "drafted", "Rewritten", "clean", []
+        db.add(Revision(line_id=l1.id, stage="draft", author="agy", text="Draft", created_at=t0))
+        rewrite = Revision(line_id=l1.id, stage="review", author="agy", text="Rewritten", created_at=t1)
+        db.add(rewrite)
+        db.flush()
+        db.add(AiResponse(
+            line_id=l1.id, stage="review", author="agy", action="rewrote", revision_id=rewrite.id, created_at=t1,
+        ))
+        db.commit()
+
+        assert db.scalar(select(Line.id).where(Line.id == l1.id, needs_review_filter())) is None
+        selected, _ = select_review_lines(db, {"file_ids": [l1.file_id]}, {})
+        assert l1.id not in [line.id for line in selected]
+        assert accept_clean(db, {"file_ids": [l1.file_id]}, require_reviewed=True) == 1
+        db.refresh(l1)
+        assert l1.status == "accepted"
+
+
+def test_a_review_result_at_the_same_instant_as_the_draft_still_needs_review(ctx_with_lines):
+    """Only a review strictly newer than the newest draft or autofix revision counts."""
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    with ctx.Session() as db:
+        l1 = db.get(Line, lines[1].id)
+        l1.status, l1.translation = "drafted", "Drafted translation"
+        db.add(Revision(line_id=l1.id, stage="draft", author="agy", text="Draft", created_at=t0))
+        db.add(AiResponse(line_id=l1.id, stage="review", author="agy", action="kept", created_at=t0))
+        db.commit()
+
+        assert db.scalar(select(Line.id).where(Line.id == l1.id, needs_review_filter())) == l1.id
+        selected, _ = select_review_lines(db, {"file_ids": [l1.file_id]}, {})
+        assert l1.id in [line.id for line in selected]
 
 
 # --- Selection tests ---

@@ -7,7 +7,8 @@ from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision
 from app.qc.rules import apply_qc
 from app.queries import needs_review_filter
-from app.translation import ladder
+from app.translation import ladder, pipeline
+from app.translation.autofix import select_autofix_lines
 from app.translation.pipeline import accept_clean, run_pipeline
 from app.translation.runners import ApiRunner, Reply, RunnerError, RunnerResult
 from tests.fakes import FakeReviewRunner, FakeRunner
@@ -438,3 +439,116 @@ def test_a_draft_shaped_review_reply_is_missing_not_kept(ctx_with_lines, make_jo
             assert line.status == "drafted"
             assert line.translation == f"EN{i}"  # not rewritten either
         assert job.summary["unreviewed"] == 2
+
+
+def _accept_from(ctx, lines, start):
+    with ctx.Session() as db:
+        for line in lines[start:]:
+            l = db.get(Line, line.id)
+            l.status = "accepted"
+            l.translation = "Accepted text"
+            apply_qc(l, SAMPLE_CONFIG)
+        db.commit()
+
+
+def test_autofix_halt_does_not_accept_a_clean_line_whose_review_failed(ctx_with_lines, make_job_ctx, monkeypatch):
+    """The halt still accepts what was reviewed, but a clean line whose review chunk failed stays drafted, and the
+    info event and summary["unreviewed"] count it."""
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    ctx, lines = ctx_with_lines
+    _accept_from(ctx, lines, 3)
+
+    # Line 1 is clean but its review reply is missing (its chunk fails); line 2 is rewritten into an overflow,
+    # so auto-fix runs, and halts.
+    review_runner = FakeReviewRunner(
+        actions={lines[2].id: {"action": "rewrite", "text": "overflow " * 30, "note": "make overflow"}},
+        drop={lines[1].id},
+    )
+
+    class HaltingAutofixRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            raise RunnerError("autofix boom", reason="failed")
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(
+        ctx, job_id, FakeRunner(), autofix_runner=HaltingAutofixRunner(), review_runner=review_runner
+    )
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed"
+        l1 = db.get(Line, lines[1].id)
+        assert (l1.status, l1.qc_status) == ("drafted", "clean")
+        assert db.get(Line, lines[2].id).status == "drafted"
+        assert job.summary["accepted"] == 0
+        assert job.summary["unreviewed"] == 1
+        info = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")]
+        assert "1 line awaiting review" in info
+
+
+def test_a_stop_during_review_leaves_a_qc_dirty_line_for_the_next_run(ctx_with_lines, make_job_ctx):
+    """With a Stop sent in the review stage, auto-fix is never queued, even though a dirty drafted line is waiting
+    for it: the job ends cancelled and the line is untouched."""
+    ctx, lines = ctx_with_lines
+    _accept_from(ctx, lines, 4)
+    dirty = "overflow " * 30
+    with ctx.Session() as db:
+        l3 = db.get(Line, lines[3].id)
+        l3.status, l3.translation = "drafted", dirty
+        apply_qc(l3, SAMPLE_CONFIG)
+        db.commit()
+        assert l3.qc_status != "clean" and l3.id in [x.id for x in select_autofix_lines(db, {})[0]]
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    class StoppingReviewRunner(FakeReviewRunner):
+        def translate(self, req, on_retry=None):
+            result = super().translate(req, on_retry)
+            with ctx.Session() as db:
+                db.get(Job, job_id).status = "cancelled"
+                db.commit()
+            return result
+
+    run_pipeline(ctx, job_id, FakeRunner(), autofix_runner=FakeRunner(), review_runner=StoppingReviewRunner())
+
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).status == "cancelled"
+        events = db.query(JobEvent).filter_by(job_id=job_id).all()
+        assert not any(e.kind == "autofix_queued" or e.stage == "autofix" for e in events)
+        l3 = db.get(Line, lines[3].id)
+        assert (l3.status, l3.translation) == ("drafted", dirty)
+        assert l3.qc_status != "clean"
+        assert db.query(Revision).filter_by(line_id=l3.id, stage="autofix").count() == 0
+        assert db.query(AiResponse).filter_by(stage="autofix").count() == 0
+
+
+def test_a_stop_after_the_draft_stage_but_before_the_final_accept_accepts_nothing(
+    ctx_with_lines, make_job_ctx, monkeypatch
+):
+    """No review runner and no QC issue, so nothing runs between the post-draft Stop check and the final accept.
+    The runner cannot send the Stop there (its last call is the draft's), so the lookup of the auto-fix lines,
+    the last thing run_pipeline does in that window, sets the job to cancelled once and then answers as it does."""
+    ctx, lines = ctx_with_lines
+    _accept_from(ctx, lines, 3)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    real = pipeline.select_autofix_lines
+
+    def stop_then_select(db, scope):
+        with ctx.Session() as other:
+            other.get(Job, job_id).status = "cancelled"
+            other.commit()
+        return real(db, scope)
+
+    monkeypatch.setattr(pipeline, "select_autofix_lines", stop_then_select)
+
+    run_pipeline(ctx, job_id, FakeRunner())
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "cancelled"
+        assert "accepted" not in job.summary
+        assert db.get(Line, lines[1].id).status == "drafted"
+        assert db.get(Line, lines[2].id).status == "drafted"
+        assert db.query(Line).filter_by(status="accepted").count() == len(lines[3:])
+        info = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")]
+        assert any("nothing was accepted" in m for m in info)
