@@ -484,3 +484,69 @@ def test_a_database_with_two_active_autofix_templates_still_builds_a_request(ctx
 
         assert req.system != "duplicate system"  # the oldest row wins
         assert req.line_ids == (target.id,)
+
+
+def test_clearing_one_of_two_identical_tag_problems_is_progress_but_not_clearing_none():
+    one = {"rule": TAG_PRESERVATION, "key": "", "message": "Missing tag [l]"}
+    assert is_progress([one, one], [one]) is True
+    assert is_progress([one, one], []) is True
+    assert is_progress([one], [one]) is False
+    assert is_progress([one], [one, one]) is False
+    assert issue_ids([one, one])[("TAG_PRESERVATION", "", "Missing tag [l]")] == 2
+
+
+def test_a_fix_that_clears_one_of_two_identical_tag_problems_is_saved_and_names_it(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.source_raw = "テスト[l]もう一度[l]終わり[p]"
+        line.status, line.translation = "drafted", "Test again end."
+        apply_qc(line, config, env=qc_env(db))
+        assert [i["message"] for i in line.qc_issues] == ["Missing tag [l]", "Missing tag [l]", "Missing tag [p]"]
+        db.commit()
+
+        outcome = apply_fix(
+            db,
+            line,
+            Reply(text="Test[[T0]] again end[[T2]]", note=None),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        db.commit()
+
+        assert outcome.action == "fixed"
+        assert outcome.cleared == ["Missing l tag", "Missing p tag"]
+        assert outcome.remaining == ["Missing l tag"]
+        assert [i["message"] for i in line.qc_issues] == ["Missing tag [l]"]
+
+
+def test_an_identical_reply_is_kept_even_when_the_stored_issues_are_stale(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "drafted", "Clean short text"
+        apply_qc(line, config, env=qc_env(db))
+        assert line.qc_issues == []
+        # a glossary entry deleted since the last check leaves an issue QC would no longer find
+        line.qc_status = "warning"
+        line.qc_issues = [{"rule": GLOSSARY_CONSISTENCY, "key": "戦う", "message": "Glossary: 戦う should be Fight"}]
+        db.commit()
+
+        outcome = apply_fix(
+            db,
+            line,
+            Reply(text="Clean short text", note="Same"),
+            author="fake_runner",
+            job_id=None,
+            config=config,
+        )
+        db.commit()
+
+        assert outcome.action == "kept"
+        assert line.translation == "Clean short text"
+        assert db.query(Revision).filter_by(line_id=line.id, stage="autofix").count() == 0
+        resp = db.query(AiResponse).filter_by(line_id=line.id, stage="autofix").one()
+        assert resp.action == "flagged"

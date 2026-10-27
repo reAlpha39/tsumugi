@@ -1,5 +1,6 @@
 """Auto-fix selection, request building, strict-subset guard and saving (M2f)."""
 
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 import json
 from typing import Literal
@@ -45,13 +46,27 @@ def _issue_id(issue: dict) -> tuple[str, str, str]:
     return (rule, key, msg)
 
 
-def issue_ids(issues: list[dict]) -> frozenset[tuple[str, str, str]]:
-    return frozenset(_issue_id(i) for i in issues)
+def issue_ids(issues: list[dict]) -> Counter[tuple[str, str, str]]:
+    """The ids of the issues as a multiset: two identical "Missing tag [l]" problems are two."""
+    return Counter(_issue_id(i) for i in issues)
 
 
 def is_progress(old: list[dict], new: list[dict]) -> bool:
-    """True if new issues are a strict proper subset of old issues."""
-    return issue_ids(new) < issue_ids(old)
+    """True if the new issues are a strict sub-multiset of the old ones."""
+    old_ids, new_ids = issue_ids(old), issue_ids(new)
+    return new_ids <= old_ids and new_ids != old_ids
+
+
+def _minus(issues: list[dict], others: list[dict]) -> list[dict]:
+    """The issues left once each of `others` has cancelled one issue with the same id."""
+    spare = issue_ids(others)
+    left = []
+    for issue in issues:
+        if spare[issue_id := _issue_id(issue)] > 0:
+            spare[issue_id] -= 1
+        else:
+            left.append(issue)
+    return left
 
 
 def build_autofix_request(
@@ -161,11 +176,8 @@ def apply_fix(
 
     before = line.translation or ""
 
-    if is_progress(old_issues, new_issues):
-        old_ids = issue_ids(old_issues)
-        new_ids = issue_ids(new_issues)
-        cleared_issues = [i for i in old_issues if _issue_id(i) not in new_ids]
-        cleared = [qc_label(i) for i in cleared_issues]
+    if text != before and is_progress(old_issues, new_issues):  # identical text is no repair, whatever is stored
+        cleared = [qc_label(i) for i in _minus(old_issues, new_issues)]
         remaining = [qc_label(i) for i in new_issues]
 
         revision = Revision(
@@ -202,10 +214,8 @@ def apply_fix(
             remaining=remaining,
         )
     else:
-        old_ids = issue_ids(old_issues)
-        added_issues = [i for i in new_issues if _issue_id(i) not in old_ids]
         still_open = [qc_label(i) for i in old_issues]
-        added = [qc_label(i) for i in added_issues]
+        added = [qc_label(i) for i in _minus(new_issues, old_issues)]
 
         note = f"Kept the old text. Still open: {', '.join(still_open)}"
         if added:
