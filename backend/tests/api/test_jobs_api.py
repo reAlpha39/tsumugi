@@ -894,3 +894,24 @@ def test_post_jobs_ignores_review_runner(client, project_slug, monkeypatch):
         json={"stage": "draft", "scope": {}, "options": {"review_accepted": True}},
     )
     assert r.status_code == 201
+
+
+def test_job_out_carries_stages(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        job = Job(
+            stage="draft",
+            status="running",
+            options={"review": True},
+            summary={"draft": {"selected": 10}},
+        )
+        db.add(job)
+        db.commit()
+        job_id = job.id
+
+    r = client.get(f"/api/projects/{project_slug}/jobs/{job_id}")
+    assert r.status_code == 200
+    data = r.json()
+    assert "stages" in data
+    assert [s["key"] for s in data["stages"]] == ["draft", "review", "qc"]
+    assert data["stages"][0] == {"key": "draft", "label": "Draft", "state": "current", "done": 0, "total": 10}
+

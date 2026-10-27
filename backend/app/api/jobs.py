@@ -23,6 +23,7 @@ from app.db.models import AiResponse, Job, JobEvent, Line, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.projects import ProjectContext
 from app.queries import PIPELINE_RUN, latest_pipeline_job
+from app.run_strip import strip_stages
 from app.translation.events import event_figures
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 
@@ -105,6 +106,7 @@ def job_out(db: Session, job: Job) -> dict:
         "runner": job.runner or {},
         "stats": _stats(db, job.id),
         "files": _files(db, job),
+        "stages": strip_stages(db, job),
     }
 
 
