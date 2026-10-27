@@ -1324,3 +1324,22 @@ def test_save_translation_clears_qc_ignored(ctx_with_lines):
         assert line.qc_ignored == []
 
 
+def test_save_translation_removes_review_flags_and_keeps_spot_check_flags(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.flags = [
+            {"stage": "review", "author": "rev", "note": "Rev flag", "created_at": "2026-10-27T00:00:00Z"},
+            {"stage": "spot-check", "author": "human", "note": "Spot flag", "created_at": "2026-10-27T00:00:00Z"},
+        ]
+        db.commit()
+        config = SAMPLE_CONFIG
+        save_translation(
+            db, line, Reply(text="Hello", note="note"), stage="draft", author="fake", job_id=None, config=config
+        )
+        db.commit()
+        assert len(line.flags) == 1
+        assert line.flags[0]["stage"] == "spot-check"
+
+
+

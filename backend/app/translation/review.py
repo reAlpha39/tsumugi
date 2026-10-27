@@ -1,18 +1,25 @@
 """Review stage selection and request building (M3a)."""
 
+from dataclasses import dataclass
+from datetime import UTC, datetime
 import json
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import AiResponse, Line, Project, PromptTemplate
+from app.db.models import AiResponse, Line, Project, PromptTemplate, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.kirikiri.tags import mask, unmask
+from app.importer import ORPHANED
 from app.projects import parser_config
+from app.qc.rules import apply_qc, qc_env
 from app.queries import needs_review_filter
 from app.translation.chunker import _parses, build_context, format_context, with_history
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
-from app.translation.runners import ChunkRequest
+from app.translation.runners import ChunkRequest, Reply
+
 
 
 def select_review_lines(
@@ -104,3 +111,128 @@ def build_review_request(
         user=render(template.user_prompt_template, values),
         line_ids=tuple(line.id for line in chunk),
     )
+
+
+@dataclass(frozen=True)
+class ReviewOutcome:
+    action: Literal["kept", "rewrote", "flagged"]
+    note: str | None
+    before: str
+    after: str
+
+
+def apply_review(
+    db: Session,
+    line: Line,
+    reply: Reply,
+    *,
+    selected: str,
+    author: str,
+    job_id: int | None,
+    config: ParserConfig,
+    include_accepted: bool,
+) -> ReviewOutcome | None:
+    """Applies a review result to a line. Returns None if the line changed or cannot receive review."""
+    valid_statuses = ("drafted", "accepted") if include_accepted else ("drafted",)
+    if line.status not in valid_statuses or line.status == ORPHANED or line.translation != selected:
+        return None
+
+    action = reply.extra.get("action", "keep")
+    if action == "rewrite":
+        masked = mask(line.source_raw, config)
+        text = unmask(reply.text, masked)
+        if text == selected:
+            ai_resp = AiResponse(
+                line_id=line.id,
+                job_id=job_id,
+                stage="review",
+                author=author,
+                action="kept",
+                note=reply.note,
+                revision_id=None,
+            )
+            db.add(ai_resp)
+            return ReviewOutcome(
+                action="kept",
+                note=reply.note,
+                before=selected,
+                after=selected,
+            )
+
+        revision = Revision(
+            line_id=line.id,
+            stage="review",
+            author=author,
+            job_id=job_id,
+            text=text,
+        )
+        db.add(revision)
+        db.flush()
+
+        line.translation = text
+        line.status = "drafted"
+        apply_qc(line, config, env=qc_env(db))
+
+        ai_resp = AiResponse(
+            line_id=line.id,
+            job_id=job_id,
+            stage="review",
+            author=author,
+            action="rewrote",
+            note=reply.note,
+            revision_id=revision.id,
+        )
+        db.add(ai_resp)
+        return ReviewOutcome(
+            action="rewrote",
+            note=reply.note,
+            before=selected,
+            after=text,
+        )
+
+    if action == "flag":
+        now = datetime.now(UTC)
+        flag = {
+            "stage": "review",
+            "author": author,
+            "note": reply.note,
+            "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        line.flags = [*list(line.flags or []), flag]
+        line.status = "drafted"
+
+        ai_resp = AiResponse(
+            line_id=line.id,
+            job_id=job_id,
+            stage="review",
+            author=author,
+            action="flagged",
+            note=reply.note,
+            revision_id=None,
+        )
+        db.add(ai_resp)
+        return ReviewOutcome(
+            action="flagged",
+            note=reply.note,
+            before=selected,
+            after=selected,
+        )
+
+    # action == "keep" (or default)
+    ai_resp = AiResponse(
+        line_id=line.id,
+        job_id=job_id,
+        stage="review",
+        author=author,
+        action="kept",
+        note=reply.note,
+        revision_id=None,
+    )
+    db.add(ai_resp)
+    return ReviewOutcome(
+        action="kept",
+        note=reply.note,
+        before=selected,
+        after=selected,
+    )
+

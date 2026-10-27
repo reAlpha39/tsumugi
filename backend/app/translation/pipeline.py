@@ -136,6 +136,7 @@ def save_translation(
     db.flush()  # for revision.id
     line.translation = text
     line.status = "drafted"
+    line.flags = [f for f in (line.flags or []) if f.get("stage") != "review"]
     line.qc_ignored = []
     apply_qc(line, config)
     db.add(
