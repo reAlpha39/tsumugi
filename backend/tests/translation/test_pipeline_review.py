@@ -1,0 +1,385 @@
+import pytest
+
+from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision
+from app.qc.rules import apply_qc
+from app.translation.pipeline import run_job
+from tests.fakes import FakeReviewRunner, FakeRunner
+from tests.fixtures import SAMPLE_CONFIG
+
+
+def _draft_lines(ctx, line_ids, text="Draft text"):
+    with ctx.Session() as db:
+        for lid in line_ids:
+            line = db.get(Line, lid)
+            line.status = "drafted"
+            line.translation = text
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+
+
+def test_review_events_rows_and_summary_for_keep_rewrite_flag(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    # Select 4 lines
+    target_ids = [lines[1].id, lines[2].id, lines[3].id, lines[4].id]
+    _draft_lines(ctx, target_ids, text="Original draft")
+
+    # Mark remaining lines accepted so they are not selected
+    with ctx.Session() as db:
+        for line in lines[5:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    actions = {
+        lines[1].id: {"action": "keep", "note": "accurate"},
+        lines[2].id: {"action": "rewrite", "text": "Rewritten text", "note": "dropped meaning"},
+        lines[3].id: {"action": "flag", "note": "ambiguous subject"},
+        lines[4].id: {"action": "keep"},  # keep with no note
+    }
+    runner = FakeReviewRunner(actions=actions)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    outcome = run_job(ctx, job_id, runner, stage="review")
+    assert outcome == "done"
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        # Summary and info event
+        assert job.summary.get("review") == {"selected": 4, "kept": 2, "rewrote": 1, "flagged": 1}
+        info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="review")]
+        assert "Review: 4 lines, 2 kept, 1 rewrote, 1 flagged" in info_events
+
+        # Rows check
+        # Line 1: kept
+        l1 = db.get(Line, lines[1].id)
+        assert l1.translation == "Original draft"
+        assert l1.status == "drafted"
+        assert db.query(Revision).filter_by(line_id=lines[1].id, stage="review").count() == 0
+        r1 = db.query(AiResponse).filter_by(line_id=lines[1].id, stage="review").one()
+        assert r1.action == "kept" and r1.note == "accurate" and r1.revision_id is None
+
+        # Line 2: rewrote
+        l2 = db.get(Line, lines[2].id)
+        assert l2.translation == "Rewritten text"
+        assert l2.status == "drafted"
+        rev2 = db.query(Revision).filter_by(line_id=lines[2].id, stage="review").one()
+        assert rev2.text == "Rewritten text"
+        r2 = db.query(AiResponse).filter_by(line_id=lines[2].id, stage="review").one()
+        assert r2.action == "rewrote" and r2.note == "dropped meaning" and r2.revision_id == rev2.id
+
+        # Line 3: flagged
+        l3 = db.get(Line, lines[3].id)
+        assert l3.translation == "Original draft"
+        assert l3.status == "drafted"
+        assert any(f.get("stage") == "review" and f.get("note") == "ambiguous subject" for f in (l3.flags or []))
+        assert db.query(Revision).filter_by(line_id=lines[3].id, stage="review").count() == 0
+        r3 = db.query(AiResponse).filter_by(line_id=lines[3].id, stage="review").one()
+        assert r3.action == "flagged" and r3.note == "ambiguous subject" and r3.revision_id is None
+
+        # Line 4: kept with no note
+        l4 = db.get(Line, lines[4].id)
+        assert l4.translation == "Original draft"
+        r4 = db.query(AiResponse).filter_by(line_id=lines[4].id, stage="review").one()
+        assert r4.action == "kept" and r4.note is None
+
+        # Events check
+        rewrote_ev = db.query(JobEvent).filter_by(job_id=job_id, kind="rewrote").one()
+        assert rewrote_ev.decision is True
+        assert rewrote_ev.line_ids == [lines[2].id]
+        assert rewrote_ev.data["diff"] == {"before": "Original draft", "after": "Rewritten text"}
+        assert rewrote_ev.data["note"] == "dropped meaning"
+
+        flagged_ev = db.query(JobEvent).filter_by(job_id=job_id, kind="flagged").one()
+        assert flagged_ev.decision is True
+        assert flagged_ev.line_ids == [lines[3].id]
+        assert flagged_ev.data["note"] == "ambiguous subject"
+
+        context_ev = db.query(JobEvent).filter_by(job_id=job_id, kind="context", stage="review").one()
+        assert "lines before" in context_ev.message
+        assert not context_ev.message.startswith("Context: 0 lines before, 0 after")
+
+
+def test_repairs_only_writes_rereview_summary_and_info_event(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    _draft_lines(ctx, [lines[1].id, lines[2].id], text="Repaired text")
+
+    # Mark remaining lines accepted so they are not candidates
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    # Simulate autofix repairing line 1 in this job
+    with ctx.Session() as db:
+        db.add(AiResponse(job_id=job_id, line_id=lines[1].id, stage="autofix", author="test", action="fixed"))
+        db.commit()
+
+    actions = {lines[1].id: {"action": "keep", "note": "looks good"}}
+    runner = FakeReviewRunner(actions=actions)
+
+    outcome = run_job(ctx, job_id, runner, stage="review", repairs_only=True)
+    assert outcome == "done"
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.summary.get("rereview") == {"selected": 1, "kept": 1, "rewrote": 0, "flagged": 0}
+        info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="review")]
+        assert "Re-review: 1 lines, 1 kept, 0 rewrote, 0 flagged" in info_events
+
+        # Only line 1 was requested, line 2 was not repaired in this job
+        assert [req.line_ids for req in runner.requests] == [(lines[1].id,)]
+
+
+def test_chunk_numbers_continue_the_jobs(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    # Run draft first (1 chunk)
+    run_job(ctx, job_id, FakeRunner(), finish=False, stage="draft")
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.chunks_total == 1
+
+    # Run review stage (chunk_size=6 covers the 6 drafted lines in 1 chunk)
+    runner = FakeReviewRunner()
+    run_job(ctx, job_id, runner, stage="review", chunk_size=10)
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.chunks_total == 2
+        sent_events = db.query(JobEvent).filter_by(job_id=job_id, kind="chunk_sent").order_by(JobEvent.id).all()
+        assert len(sent_events) == 2
+        assert "Chunk 2 of 2 sent:" in sent_events[1].message
+        assert sent_events[1].data["chunk_index"] == 2
+        assert sent_events[1].data["chunks_total"] == 2
+
+
+def test_a_line_approved_while_its_chunk_is_out_is_untouched(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _draft_lines(ctx, [target_id], text="Draft before approve")
+
+    # Mark other lines accepted
+    with ctx.Session() as db:
+        for line in lines[2:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    class ApprovingRunner(FakeReviewRunner):
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db:
+                line = db.get(Line, target_id)
+                line.status = "approved"
+                db.commit()
+            return super().translate(req, on_retry)
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    runner = ApprovingRunner(actions={target_id: {"action": "rewrite", "text": "Rewritten!", "note": "rewrite"}})
+
+    run_job(ctx, job_id, runner, stage="review")
+
+    with ctx.Session() as db:
+        line = db.get(Line, target_id)
+        assert line.status == "approved"
+        assert line.translation == "Draft before approve"
+        assert db.query(Revision).filter_by(line_id=target_id, stage="review").count() == 0
+        assert db.query(AiResponse).filter_by(line_id=target_id, stage="review").count() == 0
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="rewrote").count() == 0
+
+
+def test_a_line_edited_while_its_chunk_is_out_is_untouched(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _draft_lines(ctx, [target_id], text="Draft before edit")
+
+    with ctx.Session() as db:
+        for line in lines[2:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    class EditingRunner(FakeReviewRunner):
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db:
+                line = db.get(Line, target_id)
+                line.translation = "Human hand edit"
+                db.commit()
+            return super().translate(req, on_retry)
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    runner = EditingRunner(actions={target_id: {"action": "rewrite", "text": "Rewritten!", "note": "rewrite"}})
+
+    run_job(ctx, job_id, runner, stage="review")
+
+    with ctx.Session() as db:
+        line = db.get(Line, target_id)
+        assert line.translation == "Human hand edit"
+        assert db.query(Revision).filter_by(line_id=target_id, stage="review").count() == 0
+        assert db.query(AiResponse).filter_by(line_id=target_id, stage="review").count() == 0
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="rewrote").count() == 0
+
+
+def test_a_missing_id_is_retried_once_then_review_failed_in_event_and_log(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _draft_lines(ctx, [target_id])
+
+    with ctx.Session() as db:
+        for line in lines[2:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    runner = FakeReviewRunner(drop={target_id})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    outcome = run_job(ctx, job_id, runner, stage="review")
+    assert outcome == "done_with_errors"
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        # Retried once
+        retry_events = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").all()
+        assert len(retry_events) == 1
+        assert retry_events[0].data["reason"] == "missing ids"
+
+        # Failed event and log entry start with "Review failed: "
+        assert len(job.log) == 1
+        assert job.log[0]["line_ids"] == [target_id]
+        assert job.log[0]["error"].startswith("Review failed: ")
+
+        fail_event = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert fail_event.line_ids == [target_id]
+        assert fail_event.data["note"].startswith("Review failed: ")
+        assert "Review failed: " in fail_event.message
+
+
+def test_a_runner_error_fails_its_chunk_with_review_failed(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _draft_lines(ctx, [target_id], text="Original text")
+
+    with ctx.Session() as db:
+        for line in lines[2:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    runner = FakeReviewRunner(fail=lambda req, n: "failed")
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    outcome = run_job(ctx, job_id, runner, stage="review")
+    assert outcome == "done_with_errors"
+
+    with ctx.Session() as db:
+        line = db.get(Line, target_id)
+        assert line.translation == "Original text"
+        job = db.get(Job, job_id)
+        assert len(job.log) >= 1
+        assert job.log[0]["line_ids"] == [target_id]
+        assert job.log[0]["error"].startswith("Review failed: ")
+
+        fail_event = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert fail_event.data["note"].startswith("Review failed: ")
+
+
+def test_a_chunk_whose_source_stops_parsing_fails_as_reimport_needed_not_review_failed(
+    ctx_with_lines, make_job_ctx
+):
+    ctx, lines = ctx_with_lines
+    ruby_id, other_id = lines[1].id, lines[2].id
+    _draft_lines(ctx, [ruby_id, other_id], text="Draft before parse error")
+
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="paused")
+
+    def change_settings(_):
+        with ctx.Session() as db:
+            db.query(Project).one().parser_config = {**SAMPLE_CONFIG.to_dict(), "skip_blocks": [["ruby", "endruby"]]}
+            db.get(Job, job_id).status = "running"
+            db.commit()
+
+    runner = FakeReviewRunner()
+    outcome = run_job(ctx, job_id, runner, stage="review", chunk_size=1, sleep=change_settings)
+    assert outcome == "done_with_errors"
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        # Ruby chunk failed with Re-import needed, NOT prefixed with Review failed:
+        entry = next(e for e in job.log if ruby_id in e["line_ids"])
+        assert entry["error"].startswith("Re-import needed:")
+        assert not entry["error"].startswith("Review failed:")
+
+        failed_events = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").all()
+        failed = next(e for e in failed_events if ruby_id in e.line_ids)
+        assert failed.data["note"].startswith("Re-import needed:")
+        assert not failed.data["note"].startswith("Review failed:")
+
+
+def test_nothing_selected_makes_no_call_and_no_event(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    # Mark all lines accepted
+    with ctx.Session() as db:
+        for line in lines:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    runner = FakeReviewRunner()
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    outcome = run_job(ctx, job_id, runner, stage="review")
+    assert outcome == "done"
+    assert len(runner.requests) == 0
+
+    with ctx.Session() as db:
+        assert db.query(JobEvent).filter_by(job_id=job_id, stage="review").count() == 0
+        job = db.get(Job, job_id)
+        assert "review" not in job.summary
+
+
+def test_distinct_line_counting_in_files_summary_across_stages(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _draft_lines(ctx, [target_id])
+    # Mark other lines accepted
+    with ctx.Session() as db:
+        for line in lines[2:]:
+            line.status = "accepted"
+            line.translation = "Accepted text"
+        db.commit()
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    # Run review stage on target_id
+    runner = FakeReviewRunner(actions={target_id: {"action": "keep"}})
+    run_job(ctx, job_id, runner, finish=False, stage="review")
+
+    path = "scenario/first.ks"
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.summary["files"][path] == 1
+
+    # Now flag target_id and run autofix in the same job
+    with ctx.Session() as db:
+        line = db.get(Line, target_id)
+        line.translation = "Too long text " * 20
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+
+    autofix_runner = FakeRunner()
+    run_job(ctx, job_id, autofix_runner, finish=False, stage="autofix")
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        # target_id already has an AiResponse from review, so autofix must not double-count it
+        assert job.summary["files"][path] == 1

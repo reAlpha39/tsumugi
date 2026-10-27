@@ -3,7 +3,7 @@
 import json
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from app.engines.kirikiri.scn import VNTEXTPATCH
@@ -77,6 +77,52 @@ class PrepareRunner:
         if isinstance(result, RunnerError):
             raise result
         return RunnerResult(result, 100, 20, 5, "fake-model")
+
+
+class FakeReviewRunner:
+    """Test double for review stage; answers {"action": "keep"} per id unless
+    actions[id] gives {"action", "text", "note"}; records requests."""
+
+    author, name, model, max_concurrency = "api:fake", "fake-review", "fake-review-model", 2
+
+    def __init__(
+        self,
+        actions: dict[int, dict] | None = None,
+        *,
+        drop: Iterable[int] = (),
+        retries: int = 0,
+        fail: Callable[[ChunkRequest, int], str | None] | None = None,
+    ):
+        self.actions = actions or {}
+        self.drop = set(drop)
+        self.retries = retries
+        self.fail = fail
+        self.requests: list[ChunkRequest] = []
+
+    def translate(self, req: ChunkRequest, on_retry=None) -> RunnerResult:
+        self.requests.append(req)
+        if self.fail is not None:
+            reason = self.fail(req, len(self.requests))
+            if reason is not None:
+                raise RunnerError(f"boom {len(self.requests)}", reason=reason, detail="raw text")
+        for a in range(1, self.retries + 1):
+            if on_retry:
+                on_retry(a, 1, "429")
+        replies: dict[int, Reply] = {}
+        for i in req.line_ids:
+            if i in self.drop:
+                continue
+            act = self.actions.get(i)
+            if act is not None:
+                action = act.get("action", "keep")
+                text = act.get("text", "")
+                note = act.get("note")
+            else:
+                action = "keep"
+                text = ""
+                note = None
+            replies[i] = Reply(text, note, extra={"action": action})
+        return RunnerResult(replies, 100, 20, 5, self.model)
 
 
 def fake_scn(entries: list[dict]) -> bytes:

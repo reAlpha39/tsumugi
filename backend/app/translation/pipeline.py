@@ -30,6 +30,7 @@ from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
 from app.translation.agy_runner import AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
+from app.translation.review import apply_review, build_review_request, select_review_lines
 from app.translation.chunker import (
     CHUNK_SIZE,
     ChunkContext,
@@ -127,6 +128,17 @@ def _build_autofix_request(
     return build_autofix_request(db, project, piece, config, before_lines=before_lines, characters=characters)
 
 
+def _build_review_request(
+    db: Session,
+    project: Project,
+    piece: list[Line],
+    config: ParserConfig,
+    history_lines: int | None,
+    characters: bool,
+) -> ChunkRequest:
+    return build_review_request(db, project, piece, config, history_lines=history_lines, characters=characters)
+
+
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
@@ -186,6 +198,8 @@ class _Run:
     crashed: threading.Event = field(default_factory=threading.Event)  # set by a worker that raised
     streaks: Streaks = field(default_factory=Streaks)
     chunk_index: int | None = None
+    repairs_only: bool = False
+    start_ai_id: int = 0
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -439,9 +453,12 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
 
 def _record_failures(db: Session, run: _Run, job: Job, failures: list[Failure]) -> None:
     for failure in failures:
-        job.log = [*job.log, {"line_ids": failure.line_ids, "error": failure.error}]
-        message = f"Lines {_ids(failure.line_ids)} failed: {failure.error}"
-        data = {"note": failure.error}
+        error = failure.error
+        if run.stage == "review" and not error.startswith("Re-import needed") and not error.startswith("Review failed"):
+            error = f"Review failed: {error}"
+        job.log = [*job.log, {"line_ids": failure.line_ids, "error": error}]
+        message = f"Lines {_ids(failure.line_ids)} failed: {error}"
+        data = {"note": error}
         if failure.detail is not None:
             data["detail"] = failure.detail
         record(
@@ -554,6 +571,66 @@ def _save_autofix(
         record(db, run.job_id, "qc", "qc", message, chunk_index=run.chunk_index)
 
 
+def _save_review(
+    db: Session,
+    run: _Run,
+    job: Job,
+    chunk: list[Line],
+    config: ParserConfig,
+    results: list[RunnerResult],
+) -> None:
+    selected_translations = {line.id: line.translation for line in chunk}
+    replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
+    ids = [line.id for line in chunk if line.id in replies]
+    fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
+    include_accepted = bool(job.options.get("review_accepted"))
+    for line in fresh:
+        if line.id not in replies or line.id not in selected_translations:
+            continue
+        outcome = apply_review(
+            db,
+            line,
+            replies[line.id],
+            selected=selected_translations[line.id],
+            author=run.runner.author,
+            job_id=run.job_id,
+            config=config,
+            include_accepted=include_accepted,
+        )
+        if outcome is None:
+            continue
+        if outcome.action == "rewrote":
+            data = {"diff": {"before": outcome.before, "after": outcome.after}}
+            if outcome.note is not None:
+                data["note"] = outcome.note
+            message = f"Rewrote #{line.id}: {outcome.note}" if outcome.note else f"Rewrote #{line.id}"
+            record(
+                db,
+                run.job_id,
+                run.stage,
+                "rewrote",
+                message,
+                line_ids=[line.id],
+                data=data,
+                chunk_index=run.chunk_index,
+            )
+        elif outcome.action == "flagged":
+            data = {}
+            if outcome.note is not None:
+                data["note"] = outcome.note
+            message = f"Flagged #{line.id}: {outcome.note}" if outcome.note else f"Flagged #{line.id}"
+            record(
+                db,
+                run.job_id,
+                run.stage,
+                "flagged",
+                message,
+                line_ids=[line.id],
+                data=data,
+                chunk_index=run.chunk_index,
+            )
+
+
 def _save(
     db: Session,
     run: _Run,
@@ -571,6 +648,8 @@ def _save(
         _record_reply(db, run, result)
     if run.stage == "autofix":
         _save_autofix(db, run, job, chunk, config, results)
+    elif run.stage == "review":
+        _save_review(db, run, job, chunk, config, results)
     else:
         _save_draft(db, run, job, chunk, config, results)
     _record_failures(db, run, job, failures)
@@ -584,6 +663,9 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
         if run.stage == "draft":  # built once: the request and the Context event share it
             context = build_context(db, chunk, config)
             request = _request(db, project, chunk, context)
+        elif run.stage == "review":
+            context = build_context(db, chunk, config)
+            request = run.build_request(db, project, chunk, config, None, True)
         else:
             context, request = None, run.build_request(db, project, chunk, config, None, True)
     except ParseError as e:  # a line of this chunk no longer parses
@@ -612,6 +694,48 @@ def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
             raise
 
 
+def _prepare_pipeline_stage(
+    db: Session,
+    job: Job,
+    stage: str,
+    lines: list[Line],
+    skipped: int,
+    chunk_size: int,
+    paths: dict[int, str],
+    queued_message: str,
+    summary_key: str,
+) -> tuple[list[list[Line]], int, int]:
+    """Shared setup for pipeline stages that run after draft (autofix, review):
+    chunk numbering, queued event, files summary and skipped line logging."""
+    chunks = make_chunks(lines, chunk_size)
+    previous_chunks_total = job.chunks_total or 0
+    new_chunks_total = previous_chunks_total + len(chunks)
+    job.chunks_total = new_chunks_total
+    record(db, job.id, stage, f"{stage}_queued", queued_message)
+
+    already_counted = set(
+        db.scalars(
+            select(AiResponse.line_id).where(AiResponse.job_id == job.id)
+        ).all()
+    )
+    new_lines = [line for line in lines if line.id not in already_counted]
+    files_summary = dict(job.summary.get("files", {}))
+    for path, count in Counter(paths[line.file_id] for line in new_lines).items():
+        files_summary[path] = files_summary.get(path, 0) + count
+    job.summary = {**job.summary, "files": files_summary, summary_key: {"selected": len(lines)}}
+
+    if skipped:
+        job.summary = {**job.summary, "skipped": job.summary.get("skipped", 0) + skipped}
+        lines_word_skip = "line" if skipped == 1 else "lines"
+        reason = "whose source no longer parses with the parser settings — re-import needed"
+        record(db, job.id, stage, "info", f"Skipped {skipped} {lines_word_skip} {reason}")
+
+    job.started_at = job.started_at or datetime.now(UTC)
+    db.commit()
+    start_index = previous_chunks_total + 1
+    return chunks, new_chunks_total, start_index
+
+
 def _start(
     ctx: ProjectContext,
     job_id: int,
@@ -619,6 +743,7 @@ def _start(
     chunk_size: int,
     sleep: Callable[[float], None],
     stage: str = "draft",
+    repairs_only: bool = False,
 ) -> tuple[_Run, list[FileChunks], int]:
     """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
     with ctx.Session() as db:
@@ -641,32 +766,13 @@ def _start(
                     _build_autofix_request,
                 )
                 return run, [], len(job.log)
-            chunks = make_chunks(lines, chunk_size)
-            previous_chunks_total = job.chunks_total or 0
-            new_chunks_total = previous_chunks_total + len(chunks)
-            job.chunks_total = new_chunks_total
-            n = len(lines)
-            k = len(chunks)
+            n, k = len(lines), len(make_chunks(lines, chunk_size))
             lines_word = "1 line" if n == 1 else f"{n} lines"
             chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
-            record(db, job_id, stage, "autofix_queued", f"Auto-fix: {lines_word} with QC issues, {chunks_word}")
-            draft_line_ids = set(
-                db.scalars(
-                    select(AiResponse.line_id).where(AiResponse.job_id == job_id, AiResponse.stage == "draft")
-                ).all()
+            queued_msg = f"Auto-fix: {lines_word} with QC issues, {chunks_word}"
+            chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
+                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix"
             )
-            new_lines = [line for line in lines if line.id not in draft_line_ids]
-            files_summary = dict(job.summary.get("files", {}))
-            for path, count in Counter(paths[line.file_id] for line in new_lines).items():
-                files_summary[path] = files_summary.get(path, 0) + count
-            job.summary = {**job.summary, "files": files_summary, "autofix": {"selected": n}}
-            if skipped:
-                job.summary = {**job.summary, "skipped": job.summary.get("skipped", 0) + skipped}
-                lines_word_skip = "line" if skipped == 1 else "lines"
-                reason = "whose source no longer parses with the parser settings — re-import needed"
-                record(db, job_id, stage, "info", f"Skipped {skipped} {lines_word_skip} {reason}")
-            job.started_at = job.started_at or datetime.now(UTC)
-            db.commit()
             run = _Run(
                 job_id,
                 stage,
@@ -677,7 +783,45 @@ def _start(
                 sleep,
                 _build_autofix_request,
             )
-            start_index = previous_chunks_total + 1
+        elif stage == "review":
+            lines, skipped = select_review_lines(
+                db, job.scope, job.options, repaired_in_job=job_id if repairs_only else None
+            )
+            if not lines:
+                run = _Run(
+                    job_id,
+                    stage,
+                    runner,
+                    job.chunks_total or 0,
+                    paths,
+                    _PauseLog(job_id, stage),
+                    sleep,
+                    _build_review_request,
+                    repairs_only=repairs_only,
+                )
+                return run, [], len(job.log)
+            n, k = len(lines), len(make_chunks(lines, chunk_size))
+            lines_word = "1 line" if n == 1 else f"{n} lines"
+            chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
+            label = "Re-review" if repairs_only else "Review"
+            queued_msg = f"{label}: {lines_word}, {chunks_word}"
+            summary_key = "rereview" if repairs_only else "review"
+            start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
+            chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
+                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, summary_key
+            )
+            run = _Run(
+                job_id,
+                stage,
+                runner,
+                new_chunks_total,
+                paths,
+                _PauseLog(job_id, stage),
+                sleep,
+                _build_review_request,
+                repairs_only=repairs_only,
+                start_ai_id=start_ai_id,
+            )
         else:
             lines, skipped = select_lines(db, job)
             chunks = make_chunks(lines, chunk_size)
@@ -746,8 +890,9 @@ def _run(
     chunk_size: int,
     sleep: Callable[[float], None],
     stage: str = "draft",
+    repairs_only: bool = False,
 ) -> Outcome:
-    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage)
+    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
     with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
         list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
     with ctx.Session() as db:
@@ -760,6 +905,25 @@ def _run(
             record(db, job_id, run.stage, "failed", message, data={"note": run.streaks.message})
             db.commit()
             return "failed"
+        if stage == "review" and by_file:
+            summary_key = "rereview" if run.repairs_only else "review"
+            label = "Re-review" if run.repairs_only else "Review"
+            selected = job.summary.get(summary_key, {}).get("selected", 0)
+            ai_query = db.query(AiResponse).filter(
+                AiResponse.job_id == job_id,
+                AiResponse.stage == "review",
+                AiResponse.id > run.start_ai_id,
+            )
+            kept = ai_query.filter(AiResponse.action == "kept").count()
+            rewrote = ai_query.filter(AiResponse.action == "rewrote").count()
+            flagged = ai_query.filter(AiResponse.action == "flagged").count()
+            job.summary = {
+                **job.summary,
+                summary_key: {"selected": selected, "kept": kept, "rewrote": rewrote, "flagged": flagged},
+            }
+            message = f"{label}: {selected} lines, {kept} kept, {rewrote} rewrote, {flagged} flagged"
+            record(db, job_id, "review", "info", message)
+            db.commit()
         return "done_with_errors" if len(job.log) > logged else "done"
 
 
@@ -772,11 +936,12 @@ def run_job(
     sleep: Callable[[float], None] = time.sleep,
     finish: bool = True,
     stage: str = "draft",
+    repairs_only: bool = False,
 ) -> Outcome:
     if not finish:  # run_pipeline finishes the job, and fails it on an error
-        return _run(ctx, job_id, runner, chunk_size, sleep, stage=stage)
+        return _run(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
     with _fails_job_on_error(ctx, job_id):
-        outcome = _run(ctx, job_id, runner, chunk_size, sleep, stage=stage)
+        outcome = _run(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             outcome = "cancelled" if job.status == "cancelled" else outcome  # never overwrite a Stop
