@@ -81,6 +81,33 @@ test('strip renders Draft, Review, QC, Auto-fix, Re-review items from a stages f
   expect(rereview).not.toHaveClass('bg-indigo-tint')
 })
 
+test('Fluency sits between Review and QC with its own count, highlighted while current', () => {
+  const stages: JobStage[] = [
+    { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
+    { key: 'review', label: 'Review', state: 'done', done: 10, total: 10 },
+    { key: 'fluency', label: 'Fluency', state: 'current', done: 3, total: 10 },
+    { key: 'qc', label: 'QC', state: 'waiting', done: 0, total: null },
+  ]
+  render(<PipelineStrip job={job({ status: 'running', stages })} progress={null} />)
+
+  const fluency = screen.getByText('Fluency 3 of 10')
+  expect(fluency).toHaveClass('bg-indigo-tint', 'text-indigo')
+  const items = screen.getAllByText(/ of | checked/).map((el) => el.textContent)
+  expect(items).toEqual(['Draft 10 of 10', 'Review 10 of 10', 'Fluency 3 of 10', 'QC 0 checked'])
+})
+
+test('a done job with a Fluency stage ticks it and highlights nothing', () => {
+  const stages: JobStage[] = [
+    { key: 'fluency', label: 'Fluency', state: 'done', done: 10, total: 10 },
+    { key: 'qc', label: 'QC', state: 'done', done: 10, total: null },
+  ]
+  render(<PipelineStrip job={job({ status: 'done', stages })} progress={null} />)
+
+  const fluency = screen.getByText('Fluency 10 of 10')
+  expect(fluency.querySelector('svg[aria-label="done"]')).toBeInTheDocument()
+  expect(fluency).not.toHaveClass('bg-indigo-tint')
+})
+
 test('a done job shows checks and no highlight', () => {
   const stages: JobStage[] = [
     { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },

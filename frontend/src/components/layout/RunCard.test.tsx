@@ -107,6 +107,27 @@ describe('RunCard', () => {
       expect(progressbar).toHaveAttribute('aria-valuemax', '50')
     })
 
+    it('Fluency shows its stage word and its own counts', () => {
+      const running = job({
+        status: 'running',
+        ...draftFigures,
+        stages: [
+          { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+          { key: 'fluency', label: 'Fluency', state: 'current', done: 30, total: 86 },
+        ],
+      })
+      render(
+        <MemoryRouter>
+          <RunCard slug="s" status={runStatusOf(running)} />
+        </MemoryRouter>,
+      )
+
+      expect(screen.getByText('Running')).toBeInTheDocument()
+      expect(screen.getByText('Fluency')).toBeInTheDocument()
+      expect(screen.getByText('30 of 86 lines')).toBeInTheDocument()
+      expect(screen.queryByText(/3,580|1,420/)).toBeNull()
+    })
+
     it('Re-review shows its stage word and no count, never the Draft figures', () => {
       const running = job({
         status: 'running',

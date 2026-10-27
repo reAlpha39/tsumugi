@@ -242,7 +242,7 @@ export interface JobRunner {
 }
 
 export interface JobStage {
-  key: 'draft' | 'review' | 'qc' | 'autofix' | 'rereview'
+  key: 'draft' | 'review' | 'fluency' | 'qc' | 'autofix' | 'rereview'
   label: string
   state: 'waiting' | 'current' | 'done'
   done: number | null

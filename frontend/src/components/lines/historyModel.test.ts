@@ -36,6 +36,7 @@ describe('describeHistory - tone', () => {
       e({ stage: 'draft', text: '' }),
       e({ stage: 'review', action: 'kept', text: null }),
       e({ stage: 'spot-check', author: 'human', text: null }),
+      e({ stage: 'fluency', action: 'rewrote' }),
     ]);
 
     expect(views.map((v) => v.tone)).toEqual([
@@ -46,6 +47,7 @@ describe('describeHistory - tone', () => {
       'clear',
       'agent',
       'human',
+      'agent',
     ]);
   });
 });

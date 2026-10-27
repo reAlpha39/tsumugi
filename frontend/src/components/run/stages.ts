@@ -5,6 +5,7 @@ export type { JobStage }
 export const STAGES: Record<string, { label: string; text: string; bar: string }> = {
   draft: { label: 'Draft', text: 'text-indigo', bar: 'border-indigo' },
   review: { label: 'Review', text: 'text-indigo', bar: 'border-indigo' },
+  fluency: { label: 'Fluency', text: 'text-indigo', bar: 'border-indigo' },
   qc: { label: 'QC', text: 'text-moss', bar: 'border-moss' },
   autofix: { label: 'Auto-fix', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Needs you only
   rereview: { label: 'Re-review', text: 'text-indigo', bar: 'border-indigo' },

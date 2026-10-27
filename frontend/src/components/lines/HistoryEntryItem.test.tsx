@@ -214,6 +214,19 @@ describe('HistoryEntryItem', () => {
     expect(qcSecondLine).toHaveTextContent('QC · 2 days ago')
   })
 
+  it('an entry from the fluency stage is headed Fluency with its author', () => {
+    const view = describeHistory([historyEntry({ stage: 'fluency', action: 'rewrote', author: 'agy-gemini' })])[0]
+    render(
+      <ol>
+        <HistoryEntryItem view={view} open={false} onToggle={vi.fn()} />
+      </ol>
+    )
+
+    const heading = screen.getByText('Fluency')
+    expect(heading.tagName).toBe('B')
+    expect(heading.closest('p')).toHaveTextContent('Fluency · agy-gemini')
+  })
+
   it('the dot', () => {
     // Current is false when text is null or preceded by newer text
     const entries = describeHistory([

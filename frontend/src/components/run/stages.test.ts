@@ -33,6 +33,19 @@ describe('stageOf', () => {
     })
   })
 
+  test('stageOf("fluency") returns the Fluency label and indigo styling, like Review', () => {
+    expect(stageOf('fluency')).toEqual({
+      label: 'Fluency',
+      text: 'text-indigo',
+      bar: 'border-indigo',
+    })
+    expect(STAGES.fluency).toEqual({
+      label: 'Fluency',
+      text: 'text-indigo',
+      bar: 'border-indigo',
+    })
+  })
+
   test('stageOf("qc") returns the QC label and moss styling', () => {
     expect(stageOf('qc')).toEqual({
       label: 'QC',
