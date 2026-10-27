@@ -2,12 +2,13 @@ import { describe, expect, test } from 'vitest'
 import { stageOf } from './stages'
 
 describe('stageOf', () => {
-  test('stageOf("autofix") returns the Auto-fix label and ochre styling', () => {
-    expect(stageOf('autofix')).toEqual({
-      label: 'Auto-fix',
-      text: 'text-ochre-ink',
-      bar: 'border-ochre',
-    })
+  test('stageOf("autofix") is coloured like Draft and never ochre, which belongs to Needs you', () => {
+    const autofix = stageOf('autofix')
+    const draft = stageOf('draft')
+    expect(autofix.label).toBe('Auto-fix')
+    expect(autofix.text).toBe(draft.text)
+    expect(autofix.bar).toBe(draft.bar)
+    expect(`${autofix.text} ${autofix.bar}`).not.toMatch(/ochre/)
   })
 
   test('stageOf("draft") returns the Draft label and indigo styling', () => {

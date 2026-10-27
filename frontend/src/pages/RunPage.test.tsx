@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { act, render, screen } from '@testing-library/react'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
 import { ev, job, project } from '../test/factories'
+import type { JobOut } from '../types'
 import { RunPage } from './RunPage'
 
 test('renders live log, files, and independent scroll regions for a running job', async () => {
@@ -100,4 +101,125 @@ test('shows the Setup note while proposals are pending and not otherwise', async
 
   expect(await screen.findByText('Finished')).toBeInTheDocument()
   expect(screen.queryByText(/Setup not reviewed yet/i)).toBeNull()
+})
+
+describe('live counters while a run is active', () => {
+  /** The page inside a shell whose `refresh` the test watches. */
+  function renderInShell(refresh: () => void) {
+    return render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<Outlet context={{ refresh }} />}>
+            <Route index element={<RunPage slug="dc5" />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+  }
+
+  /** A run in `status`; `onJob` is the stream's callback, so a test can finish the run. */
+  function runIn(status: JobOut['status']) {
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(
+      job({ id: 9, status, finished_at: status === 'done' ? '2026-10-22T00:05:00Z' : null }),
+    )
+    vi.spyOn(api, 'getJobLog').mockResolvedValue([])
+    const stream: { onJob?: (job: JobOut) => void } = {}
+    vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+      stream.onJob = handlers.onJob
+      return () => {}
+    })
+    return stream
+  }
+
+  const totals = (needsYou: number) => project({ accepted: 10, needs_you: needsYou })
+  const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  test.each(['queued', 'running', 'paused'] as const)(
+    'while the run is %s the totals and the nav rail are read again every 5 seconds',
+    async (status) => {
+      runIn(status)
+      const read = vi.spyOn(api, 'getProject').mockResolvedValue(totals(2))
+      const refresh = vi.fn()
+      renderInShell(refresh)
+      await advance(0)
+      expect(screen.getByText('2 need you')).toBeInTheDocument()
+      const readsAtStart = read.mock.calls.length
+
+      await advance(4_900)
+      expect(read).toHaveBeenCalledTimes(readsAtStart)
+      expect(refresh).not.toHaveBeenCalled()
+
+      read.mockResolvedValue(totals(5))
+      await advance(200)
+      expect(read).toHaveBeenCalledTimes(readsAtStart + 1)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(screen.getByText('5 need you')).toBeInTheDocument()
+    },
+  )
+
+  test('a finished run schedules no reads', async () => {
+    runIn('done')
+    const read = vi.spyOn(api, 'getProject').mockResolvedValue(totals(2))
+    const refresh = vi.fn()
+    renderInShell(refresh)
+    await advance(0)
+    const readsAtStart = read.mock.calls.length
+
+    await advance(20_000)
+    expect(read).toHaveBeenCalledTimes(readsAtStart)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  test('the reads stop when the page is left', async () => {
+    runIn('running')
+    const read = vi.spyOn(api, 'getProject').mockResolvedValue(totals(2))
+    const refresh = vi.fn()
+    const { unmount } = renderInShell(refresh)
+    await advance(0)
+    const readsAtUnmount = read.mock.calls.length
+
+    unmount()
+    await advance(20_000)
+    expect(read).toHaveBeenCalledTimes(readsAtUnmount)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  test('a failed read keeps the last totals and the next one still runs', async () => {
+    runIn('running')
+    const read = vi.spyOn(api, 'getProject').mockResolvedValue(totals(2))
+    renderInShell(vi.fn())
+    await advance(0)
+    const readsAtStart = read.mock.calls.length
+
+    read.mockRejectedValue(new api.ApiError(500, null))
+    await advance(5_000)
+    expect(read).toHaveBeenCalledTimes(readsAtStart + 1)
+    expect(screen.getByText('2 need you')).toBeInTheDocument()
+    expect(screen.getByText('10 accepted')).toBeInTheDocument()
+
+    read.mockResolvedValue(totals(7))
+    await advance(5_000)
+    expect(screen.getByText('7 need you')).toBeInTheDocument()
+  })
+
+  test('when the run ends the final totals are read and the nav rail is refreshed at once', async () => {
+    const stream = runIn('running')
+    const read = vi.spyOn(api, 'getProject').mockResolvedValue(totals(2))
+    const refresh = vi.fn()
+    renderInShell(refresh)
+    await advance(0)
+    expect(refresh).not.toHaveBeenCalled()
+
+    read.mockResolvedValue(totals(9))
+    act(() => stream.onJob?.(job({ id: 9, status: 'done', finished_at: '2026-10-22T00:05:00Z' })))
+    await advance(0)
+    expect(screen.getByText('9 need you')).toBeInTheDocument()
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    await advance(20_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
 })

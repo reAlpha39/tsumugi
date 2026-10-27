@@ -5,7 +5,7 @@ import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
 import { NeedsList } from '../components/needs/NeedsList'
 import { QcRecheck } from '../components/needs/QcRecheck'
-import { useShellRefresh } from '../context'
+import { RUN_POLL_MS, useShellRefresh } from '../context'
 import { getLines, getNeedsCounts, getProject } from '../services/api'
 import type { LineOut, LinesParams, NeedsCounts, ProjectOut } from '../types'
 
@@ -37,9 +37,6 @@ function without(queue: Queue | null, lineId: number): Queue | null {
   const selected = queue.selected === lineId ? (items[Math.min(at, items.length - 1)]?.id ?? null) : queue.selected
   return { items, total: Math.max(0, queue.total - 1), selected }
 }
-
-// A running pipeline can end while the page is open, so the project is read again until it has.
-const RUN_POLL_MS = 5_000
 
 /** The queue of lines the agents left for the person, and the one selected, side by side. */
 export function NeedsYouPage({ slug }: { slug: string }) {

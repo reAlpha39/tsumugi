@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityLog, type LogView } from '../components/run/ActivityLog'
 import { PipelineStrip } from '../components/run/PipelineStrip'
 import { RunHeader } from '../components/run/RunHeader'
 import { RunSidebar } from '../components/run/RunSidebar'
 import { SetupNote } from '../components/run/SetupNote'
 import { useRunStream } from '../components/run/useRunStream'
+import { RUN_POLL_MS, useShellRefresh } from '../context'
 import { getProject } from '../services/api'
 import type { Progress } from '../types'
 
@@ -14,10 +15,14 @@ export function RunPage({ slug }: { slug: string }) {
   const [view, setView] = useState<LogView>('decisions')
   const [progress, setProgress] = useState<Progress | null>(null)
   const [pendingProposals, setPendingProposals] = useState(0)
+  const [reads, setReads] = useState(0)
+  const refreshShell = useShellRefresh()
   const status = run.job?.status
   const finishedAt = run.job?.finished_at
+  const active = status === 'queued' || status === 'running' || status === 'paused'
 
-  // The accepted and needs-you totals are project-wide, so they are read again whenever the run changes state.
+  // The accepted and needs-you totals are project-wide, so they are read again whenever the run changes state
+  // and, while it is active, every few seconds (the agents keep sending lines to Needs you or repairing them).
   useEffect(() => {
     let current = true
     getProject(slug).then(
@@ -31,7 +36,23 @@ export function RunPage({ slug }: { slug: string }) {
     return () => {
       current = false
     }
-  }, [slug, status, finishedAt])
+  }, [slug, status, finishedAt, reads])
+
+  // The nav rail's badge comes from the shell's read of the project, so it is asked to read on the same beat,
+  // and once more when the run ends (the last tick may be seconds old).
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => {
+      setReads((n) => n + 1)
+      refreshShell()
+    }, RUN_POLL_MS)
+    return () => clearInterval(timer)
+  }, [active, refreshShell])
+  const wasActive = useRef(false)
+  useEffect(() => {
+    if (wasActive.current && !active) refreshShell()
+    wasActive.current = active
+  }, [active, refreshShell])
 
   if (run.failed) return <p className="p-6 text-crimson">Could not load the run.</p>
   if (!run.loaded) return null

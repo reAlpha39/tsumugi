@@ -10,6 +10,9 @@ export interface ShellContext {
   refresh: () => void
 }
 
+/** How often a page re-reads the project while a pipeline run is active, so its counts follow the run. */
+export const RUN_POLL_MS = 5_000
+
 const noRefresh = () => {}
 
 /** `ShellContext.refresh`, or a no-op for a page rendered outside the shell. */
