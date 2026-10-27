@@ -128,16 +128,17 @@ def test_stutter_host_ignored_and_dropped_nii_san_fails():
     assert res_single.dropped == ()
 
 
-def test_u2011_hyphen_in_draft_matches_ascii_hyphen():
-    # Non-breaking hyphen \u2011 normalized to -
-    res1 = check_rewrite("Mika\u2011san, wait!", "Mika-san, wait!", [], standalone_honorifics=True)
-    assert res1.ok
-    assert res1.dropped == ()
+@pytest.mark.parametrize("hyphen", ["\u2010", "\u2011"])
+def test_unicode_hyphen_reads_as_ascii_hyphen(hyphen):
+    # A pair spelled with U+2010 or U+2011 in the draft is still protected: dropping it fails
+    dropped = check_rewrite(f"Mika{hyphen}san is late.", "Mika is late.", [], standalone_honorifics=True)
+    assert not dropped.ok
+    assert dropped.dropped == ("honorific Mika-san",)
 
-    # Hyphen \u2010 normalized to -
-    res2 = check_rewrite("Mika\u2010san, wait!", "Mika-san, wait!", [], standalone_honorifics=True)
-    assert res2.ok
-    assert res2.dropped == ()
+    # ...and a rewrite that spells the pair with the odd hyphen keeps an ASCII-hyphen pair
+    kept = check_rewrite("Mika-san is late.", f"Mika{hyphen}san is late.", [], standalone_honorifics=True)
+    assert kept.ok
+    assert kept.dropped == ()
 
 
 def test_extra_honorifics_in_rewrite_pass():
@@ -191,3 +192,108 @@ def test_hyphenated_senpai_is_pair_not_standalone():
     res_fail = check_rewrite("Aya-senpai, hi", "Aya, hello", [], standalone_honorifics=True)
     assert not res_fail.ok
     assert res_fail.dropped == ("honorific Aya-senpai",)
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "’", "‘"])
+def test_apostrophe_does_not_break_honorific_or_standalone_words(apostrophe):
+    # "Mika-san's" is still the pair (mika, san), not a suffix "san's"
+    res = check_rewrite("Mika-san is late.", f"Mika-san{apostrophe}s late.", [], standalone_honorifics=True)
+    assert res.ok
+    assert res.dropped == ()
+
+    # "Senpai's" is still the bare word senpai
+    res = check_rewrite("Senpai is late.", f"Senpai{apostrophe}s late.", [], standalone_honorifics=True)
+    assert res.ok
+    assert res.dropped == ()
+
+    # dropping the honorific from a possessive fails
+    res = check_rewrite(
+        f"Mika-san{apostrophe}s room", f"Mika{apostrophe}s place", [], standalone_honorifics=True
+    )
+    assert not res.ok
+    assert res.dropped == ("honorific Mika-san",)
+
+    # dropping a possessive bare word fails with the setting on and passes with it off
+    res = check_rewrite(f"Senpai{apostrophe}s room", "My room", [], standalone_honorifics=True)
+    assert not res.ok
+    assert res.dropped == ("standalone honorific Senpai",)
+    assert check_rewrite(f"Senpai{apostrophe}s room", "My room", [], standalone_honorifics=False).ok
+
+    # keeping the pair in the possessive passes
+    res = check_rewrite(
+        f"Mika-san{apostrophe}s room", f"Mika-san{apostrophe}s place", [], standalone_honorifics=True
+    )
+    assert res.ok
+
+
+def test_curly_apostrophe_matches_ascii_in_glossary_target():
+    # A target spelled with ' protects a draft that spells it with U+2019
+    res = check_rewrite("Saber’s sword shone.", "The blade shone.", ["Saber's"], standalone_honorifics=True)
+    assert not res.ok
+    assert res.dropped == ("glossary term Saber's",)
+
+    kept = check_rewrite("Saber's sword shone.", "Saber’s blade shone.", ["Saber's"], standalone_honorifics=True)
+    assert kept.ok
+
+
+@pytest.mark.parametrize(
+    ("draft", "rewrite", "dropped"),
+    [
+        ("S-Senpai! Wait!", "Upperclassman! Wait!", "standalone honorific Senpai"),
+        ("Wait--Senpai!", "Wait--Upperclassman!", "standalone honorific Senpai"),
+        ("Senpai--wait", "Upperclassman--wait", "standalone honorific Senpai"),
+        ("Senpai-tachi, hello", "Upperclassmen, hello", "standalone honorific Senpai"),
+    ],
+)
+def test_standalone_word_next_to_hyphen_is_protected(draft, rewrite, dropped):
+    res_on = check_rewrite(draft, rewrite, [], standalone_honorifics=True)
+    assert not res_on.ok
+    assert res_on.dropped == (dropped,)
+
+    res_off = check_rewrite(draft, rewrite, [], standalone_honorifics=False)
+    assert res_off.ok
+    assert res_off.dropped == ()
+
+
+def test_standalone_word_next_to_hyphen_kept_passes_and_stutter_pair_still_ignored():
+    assert check_rewrite("S-Senpai! Wait!", "Senpai! Wait!", [], standalone_honorifics=True).ok
+    assert check_rewrite("Wait--Senpai!", "Hey--Senpai!", [], standalone_honorifics=True).ok
+    assert check_rewrite("Senpai-tachi, hello", "Senpai-tachi, hi", [], standalone_honorifics=True).ok
+    # the stutter rule for the suffix pair stays: "N-Nii-san" polished to "Nii-san" passes
+    assert check_rewrite("N-Nii-san, wait", "Nii-san, wait", [], standalone_honorifics=True).ok
+
+
+def test_suffix_consumed_by_a_pair_is_not_also_a_bare_word():
+    # "Aya-senpai" is one pair match: the same text with the pair kept passes even though
+    # no bare "Senpai" is left, and a rewrite that keeps only a bare "Senpai" still fails the pair
+    kept = check_rewrite("Aya-senpai, hi", "Aya-senpai, hello", [], standalone_honorifics=True)
+    assert kept.ok
+    bare_only = check_rewrite("Aya-senpai, hi", "Senpai, hello", [], standalone_honorifics=True)
+    assert not bare_only.ok
+    assert bare_only.dropped == ("honorific Aya-senpai",)
+
+
+def test_repeated_placeholder_dropped_to_one_fails_and_both_kept_passes():
+    # placeholders are compared by count, unlike honorific pairs
+    dropped = check_rewrite("[[T0]]Hi [[T0]]", "[[T0]] hi", [], standalone_honorifics=True)
+    assert not dropped.ok
+    assert dropped.dropped == ("placeholder [[T0]]",)
+
+    kept = check_rewrite("[[T0]]Hi [[T0]]", "[[T0]]Hello [[T0]]", [], standalone_honorifics=True)
+    assert kept.ok
+
+
+def test_glossary_term_is_not_matched_inside_a_longer_word():
+    # Trailing boundary: "Mr" is not inside "Mrs.", so the term was not in the draft
+    res = check_rewrite("Mrs. Tanaka is here.", "She is here.", ["Mr"], standalone_honorifics=True)
+    assert res.ok
+    assert res.dropped == ()
+
+    # ...while a real "Mr." is still protected
+    res = check_rewrite("Mr. Tanaka is here.", "Mister Tanaka is here.", ["Mr"], standalone_honorifics=True)
+    assert not res.ok
+    assert res.dropped == ("glossary term Mr",)
+
+    # Leading boundary: "ann" is not inside "Joann", so the term was not in the draft
+    res = check_rewrite("Joann is here.", "She is here.", ["ann"], standalone_honorifics=True)
+    assert res.ok

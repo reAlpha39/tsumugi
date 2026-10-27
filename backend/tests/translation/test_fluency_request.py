@@ -1,6 +1,7 @@
 import json
 from app.db.models import Character, GlossaryEntry, Line, Project, PromptTemplate
 from app.translation.fluency import build_fluency_request
+from app.translation.names import NOTES_CUT
 from tests.fixtures import SAMPLE_CONFIG
 
 
@@ -254,6 +255,35 @@ def test_characters_block_english_only_and_toggle(ctx_with_lines):
         req_no_chars = build_fluency_request(db, project, chunk, config, characters=False)
         no_chars_section = req_no_chars.user.split(chars_marker)[1].split("\n\nGlossary")[0].strip()
         assert no_chars_section == "(none)"
+
+
+def test_characters_block_sends_a_long_speaking_style_in_full_on_one_line(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    config = SAMPLE_CONFIG
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+
+        # The owner's own text goes as written: longer than the draft prompt's 300-character cut,
+        # and with a line break that is shown flattened to one line
+        words = [f"word{i}" for i in range(80)]
+        style = " ".join(words)
+        assert len(style) > NOTES_CUT
+        char = Character(
+            name_jp="セイバー",
+            name_en="Saber",
+            personality_prompt=" ".join(words[:40]) + "\n" + " ".join(words[40:]),
+        )
+        db.add(char)
+        db.flush()
+
+        l1 = db.get(Line, lines[1].id)
+        l1.character_id = char.id
+        l1.status, l1.translation = "drafted", "Saber line."
+        db.commit()
+
+        req = build_fluency_request(db, project, [l1], config)
+
+        assert f"- Saber: Speaks like: {style}." in req.user
 
 
 def test_glossary_block_lists_matching_target_terms_and_none_when_empty(ctx_with_lines):

@@ -32,7 +32,7 @@ STANDALONE_HONORIFICS: tuple[str, ...] = (
 )
 
 _PLACEHOLDER_RE = re.compile(r"\[\[T\d+\]\]")
-_TOKEN_RE = re.compile(r"[\w'-]+")
+_TOKEN_RE = re.compile(r"\w+(?:-\w+)*")  # a word or a hyphenated chain; an apostrophe ends a token
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,11 @@ def _normalize_hyphens(text: str) -> str:
     return text.replace("\u2010", "-").replace("\u2011", "-")
 
 
+def _normalize(text: str) -> str:
+    """Hyphen variants read as `-` and curly apostrophes as `'`, so one spelling matches another."""
+    return _normalize_hyphens(text).replace("\u2018", "'").replace("\u2019", "'")
+
+
 def _extract_honorifics(
     text: str, *, standalone_honorifics: bool
 ) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
@@ -60,25 +65,23 @@ def _extract_honorifics(
     pairs: dict[tuple[str, str], str] = {}
     standalone: dict[str, str] = {}
 
-    for raw_token in _TOKEN_RE.findall(text):
-        token = raw_token.strip("'")
-        if not token:
-            continue
-        if "-" in token:
-            parts = token.split("-")
-            for i in range(1, len(parts)):
-                host = parts[i - 1].strip("'")
-                suffix = parts[i].strip("'")
-                suffix_lower = suffix.lower()
-                if suffix_lower in HONORIFIC_SUFFIXES and sum(c.isalpha() for c in host) >= 2:
-                    key = (host.lower(), suffix_lower)
-                    if key not in pairs:
-                        pairs[key] = f"{host}-{suffix}"
-        elif standalone_honorifics:
-            word_lower = token.lower()
-            if word_lower in STANDALONE_HONORIFICS:
-                if word_lower not in standalone:
-                    standalone[word_lower] = token
+    for token in _TOKEN_RE.findall(text):
+        parts = token.split("-")
+        suffix_indexes: set[int] = set()  # parts consumed as the suffix of a recognised pair
+        for i in range(1, len(parts)):
+            host = parts[i - 1]
+            suffix = parts[i]
+            suffix_lower = suffix.lower()
+            if suffix_lower in HONORIFIC_SUFFIXES and sum(c.isalpha() for c in host) >= 2:
+                suffix_indexes.add(i)
+                key = (host.lower(), suffix_lower)
+                if key not in pairs:
+                    pairs[key] = f"{host}-{suffix}"
+        if standalone_honorifics:
+            for i, part in enumerate(parts):
+                word_lower = part.lower()
+                if i not in suffix_indexes and word_lower in STANDALONE_HONORIFICS:
+                    standalone.setdefault(word_lower, part)
 
     return pairs, standalone
 
@@ -101,8 +104,8 @@ def check_rewrite(
     Returns:
         GuardResult with tuple of readable dropped descriptions, and .ok property.
     """
-    norm_draft = _normalize_hyphens(draft)
-    norm_rewrite = _normalize_hyphens(rewrite)
+    norm_draft = _normalize(draft)
+    norm_rewrite = _normalize(rewrite)
 
     dropped: list[str] = []
 
@@ -116,7 +119,7 @@ def check_rewrite(
     # 2. Glossary target terms
     seen_terms: set[str] = set()
     for raw_term in glossary_targets:
-        norm_term = _normalize_hyphens(raw_term).strip()
+        norm_term = _normalize(raw_term).strip()
         if not norm_term or norm_term in seen_terms:
             continue
         seen_terms.add(norm_term)

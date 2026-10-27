@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, PromptTemplate, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
-from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
 from app.queries import needs_polish_filter
@@ -28,7 +27,6 @@ from app.translation.fluency_guard import _normalize_hyphens, check_rewrite
 from app.translation.names import (
     EMPTY,
     MAX_CHARACTERS,
-    NOTES_CUT,
     _flat,
     _sentence,
     _speakers,
@@ -102,7 +100,7 @@ def _fluency_characters_block(context: ChunkContext, characters: dict[int, Chara
         line = f"- {name}"
         if char.gender and char.gender.strip():
             line += f" ({_flat(char.gender)})"
-        style = _flat(char.personality_prompt or "")[:NOTES_CUT]
+        style = _flat(char.personality_prompt or "")  # the owner's own text, in full
         if style:
             line += f": Speaks like: {_sentence(style)}"
         lines.append(line)
@@ -212,7 +210,7 @@ def apply_fluency(
 ) -> FluencyOutcome | None:
     """Applies a fluency reply to a line with the cultural guard and a QC strict-subset check."""
     valid_statuses = ("drafted", "accepted") if include_accepted else ("drafted",)
-    if not selected or line.status not in valid_statuses or line.status == ORPHANED or line.translation != selected:
+    if not selected or line.status not in valid_statuses or line.translation != selected:
         return None
 
     raw_action = getattr(reply, "action", None) or reply.extra.get("action")

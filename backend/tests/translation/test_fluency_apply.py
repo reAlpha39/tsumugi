@@ -509,6 +509,87 @@ def test_fluency_apply_flag_note_holds_masked_tag_not_unmasked(ctx_with_lines):
         assert '[voice storage="s01"]' not in line.flags[0]["note"]
 
 
+def _rewrite(db, line, *, text, glossary_targets=(), standalone_honorifics=True):
+    """Applies a rewrite reply to a drafted line, selected being the line's current translation."""
+    return apply_fluency(
+        db,
+        line,
+        Reply(text=text, note="Smoother", extra={"action": "rewrite"}),
+        selected=line.translation,
+        author="polisher",
+        job_id=None,
+        config=SAMPLE_CONFIG,
+        include_accepted=False,
+        glossary_targets=glossary_targets,
+        standalone_honorifics=standalone_honorifics,
+    )
+
+
+def test_fluency_apply_guard_reads_the_masked_view_so_a_dropped_tag_trips_it(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        # line 0's source has a voice tag, which masks to [[T0]]; the reply leaves it out
+        line = db.get(Line, lines[0].id)
+        line.status, line.translation = "drafted", '[voice storage="s01"]Aya-san, let us go!'
+        db.commit()
+
+        outcome = _rewrite(db, line, text="Aya-san, let's go!")
+
+        # the guard stops it (not QC, which would say "QC: would add ..."), and the note shows the masked draft's tag
+        assert outcome.action == "flagged"
+        assert outcome.note == "Dropped placeholder [[T0]]; proposed: Aya-san, let's go!"
+        assert line.translation == '[voice storage="s01"]Aya-san, let us go!'
+        assert [f["note"] for f in line.flags] == [outcome.note]
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+        responses = db.query(AiResponse).filter_by(line_id=line.id, stage="fluency").all()
+        assert [(r.action, r.note) for r in responses] == [("flagged", outcome.note)]
+
+
+def test_fluency_apply_passes_glossary_targets_to_the_guard(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Touko arrived today."
+        db.commit()
+
+        outcome = _rewrite(db, line, text="She arrived today.", glossary_targets=("Touko",))
+
+        assert outcome.action == "flagged"
+        assert outcome.note == "Dropped glossary term Touko; proposed: She arrived today."
+        assert line.translation == "Touko arrived today."
+        assert len(line.flags) == 1
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+        # the same rewrite with no glossary target is applied
+        line.flags = []
+        applied = _rewrite(db, line, text="She arrived today.")
+        assert applied.action == "rewrote"
+        assert line.translation == "She arrived today."
+
+
+@pytest.mark.parametrize(
+    ("standalone_honorifics", "action"),
+    [(True, "flagged"), (False, "rewrote")],
+)
+def test_fluency_apply_passes_standalone_honorifics_setting_to_the_guard(
+    ctx_with_lines, standalone_honorifics, action
+):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Senpai, wait!"
+        db.commit()
+
+        outcome = _rewrite(db, line, text="Hey, wait!", standalone_honorifics=standalone_honorifics)
+
+        assert outcome.action == action
+        if action == "flagged":
+            assert outcome.note == "Dropped standalone honorific Senpai; proposed: Hey, wait!"
+            assert line.translation == "Senpai, wait!"
+        else:
+            assert line.translation == "Hey, wait!"
+
+
 def test_fluency_apply_returns_none_on_edited_reviewed_approved_orphaned_or_mismatched(ctx_with_lines):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
