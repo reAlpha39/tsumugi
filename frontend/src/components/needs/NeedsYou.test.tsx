@@ -902,7 +902,7 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
       screen.getByText(/the agents could not settle\. Ctrl\+Enter approves and moves on, Alt\+R re-translates\./),
     ).toBeInTheDocument()
 
-    const hintText = 'Ctrl+Enter approves, Alt+R re-translates'
+    const hintText = 'Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes'
     expect(within(pane).getByText(hintText)).toBeInTheDocument()
     expect(within(body).queryByText(hintText)).not.toBeInTheDocument()
 

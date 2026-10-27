@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ApiError, approveLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
+import { ApiError, approveLine, autofixLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
 import type { LineDetail, LineOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
@@ -40,6 +40,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
   const [busy, setBusy] = useState<string | null>(null)
   const [qcCalls, setQcCalls] = useState(0) // Fix and Dismiss calls in flight, which hold Approve and Re-translate too
   const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
   const busyRef = useRef<string | null>(null)
   const textareaId = useId()
 
@@ -63,6 +64,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     busyRef.current = name
     setBusy(name)
     setError(null)
+    setMessage(null)
     try {
       await run()
     } catch (err) {
@@ -85,6 +87,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     shownText.trim().length > 0 &&
     !(data.line.qc_status === 'error' && !edited)
   const canRetranslate = data !== null && !orphaned && !working
+  const canAutofix = canRetranslate && data.line.qc_status !== 'clean'
 
   const approveAndNext = () =>
     act('approve', 'Could not approve the line.', async () => {
@@ -109,6 +112,18 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
       onRetranslated?.()
     })
 
+  const autofix = () =>
+    act('autofix', 'Could not auto-fix the line.', async () => {
+      const res = await autofixLine(slug, lineId)
+      if (res.outcome === 'kept') {
+        setMessage(`Auto-fix kept the text: ${res.note}`)
+      } else {
+        setReads((n) => n + 1)
+        onDraft(null)
+        onRetranslated?.()
+      }
+    })
+
   const discard = () =>
     act('discard', 'Could not discard the translation.', async () => {
       await editLine(slug, lineId, '')
@@ -120,16 +135,20 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     data,
     canApprove,
     canRetranslate,
+    canAutofix,
     approveAndNext,
     retranslate,
+    autofix,
   })
   useEffect(() => {
     latestRef.current = {
       data,
       canApprove,
       canRetranslate,
+      canAutofix,
       approveAndNext,
       retranslate,
+      autofix,
     }
   })
 
@@ -147,6 +166,11 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
         e.preventDefault()
         if (latest.canRetranslate && busyRef.current === null) {
           latest.retranslate()
+        }
+      } else if (e.altKey && e.code === 'KeyQ') {
+        e.preventDefault()
+        if (latest.canAutofix && busyRef.current === null) {
+          latest.autofix()
         }
       }
     }
@@ -242,6 +266,11 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
             {error}
           </p>
         )}
+        {message && (
+          <p role="status" className="text-body text-muted">
+            {message}
+          </p>
+        )}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {orphaned ? (
@@ -261,6 +290,9 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                 <button type="button" className={secondary} disabled={!canRetranslate} onClick={retranslate}>
                   Re-translate
                 </button>
+                <button type="button" className={secondary} disabled={!canAutofix} onClick={autofix}>
+                  Auto-fix
+                </button>
                 {line.qc_status === 'error' && !edited && (
                   <span className="text-meta text-muted">
                     Fix the QC errors to approve: until then it ships as Japanese
@@ -269,9 +301,10 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
               </>
             )}
             {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
+            {busy === 'autofix' && <span className="text-meta text-muted">Waiting for the auto-fix runner</span>}
           </div>
           {!orphaned && (
-            <span className="text-meta text-muted">Ctrl+Enter approves, Alt+R re-translates</span>
+            <span className="text-meta text-muted">Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes</span>
           )}
         </div>
       </div>

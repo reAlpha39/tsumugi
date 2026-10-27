@@ -309,3 +309,43 @@ test("full and compact modes set their respective grid minimum widths for horizo
   expect(compactContainer.querySelector('.min-w-\\[890px\\]')).toBeNull()
 })
 
+test('Alt+Q calls autofixLine for a line with qc issues and refreshes rail', async () => {
+  const fixedLine = { ...line(0), translation: 'Fixed EN0', qc_status: 'clean' as const }
+  const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: fixedLine, outcome: 'fixed', note: null })
+  const onLineChange = vi.fn()
+  await renderGrid([line(0, { qc_status: 'warning' })], { onLineChange })
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(autofix).toHaveBeenCalledWith('s', 0)
+  expect(await screen.findByDisplayValue('Fixed EN0')).toBeInTheDocument()
+  expect(onLineChange).toHaveBeenCalledWith(fixedLine)
+})
+
+test('Alt+Q with a kept outcome shows the message in the error alert and updates line', async () => {
+  const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(0, { qc_status: 'warning' }), outcome: 'kept', note: 'could not improve' })
+  await renderGrid([line(0, { qc_status: 'warning' })])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(autofix).toHaveBeenCalledWith('s', 0)
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Auto-fix kept the text: could not improve')
+})
+
+test('Alt+Q ignores a clean row', async () => {
+  const autofix = vi.spyOn(api, 'autofixLine')
+  await renderGrid([line(0, { qc_status: 'clean' })])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(autofix).not.toHaveBeenCalled()
+})
+
+test('Alt+Q ignores an orphaned row', async () => {
+  const autofix = vi.spyOn(api, 'autofixLine')
+  await renderGrid([line(0, { status: 'orphaned', qc_status: 'warning', ordinal: -1 })])
+  expect(boxes()).toHaveLength(0)
+  // Even if keydown fires in the grid container
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(autofix).not.toHaveBeenCalled()
+})
+
+

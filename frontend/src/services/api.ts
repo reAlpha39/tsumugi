@@ -1,4 +1,5 @@
 import type {
+  AutofixResult,
   CharacterBody,
   CharacterOut,
   DumpFinish,
@@ -109,6 +110,8 @@ export const editLine = (slug: string, id: number, translation: string) =>
 export const approveLine = (slug: string, id: number) => request<LineOut>('POST', `${base(slug)}/lines/${id}/approve`)
 export const retranslateLine = (slug: string, id: number) =>
   request<LineOut>('POST', `${base(slug)}/lines/${id}/retranslate`)
+export const autofixLine = (slug: string, id: number) =>
+  request<AutofixResult>('POST', `${base(slug)}/lines/${id}/autofix`)
 export const getLineHistory = (slug: string, id: number) =>
   request<{ entries: HistoryEntry[] }>('GET', `${base(slug)}/lines/${id}/history`)
 export const getNeedsCounts = (slug: string) =>

@@ -150,6 +150,12 @@ export interface LineDetail {
   reasons: Reason[]
 }
 
+export interface AutofixResult {
+  line: LineOut
+  outcome: 'fixed' | 'kept'
+  note: string | null
+}
+
 export interface LinesPage {
   total: number
   items: LineOut[]

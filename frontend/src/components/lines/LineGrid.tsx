@@ -3,7 +3,7 @@ import { Circle, CircleCheck, Diamond, Flag, Hexagon, MessageSquareText, Octagon
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { useShellRefresh } from '../../context'
-import { ApiError, approveLine, editLine, retranslateLine } from '../../services/api'
+import { ApiError, approveLine, autofixLine, editLine, retranslateLine } from '../../services/api'
 import type { LineOut, LineStatus } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
@@ -242,6 +242,16 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       refreshRail()
     })
 
+  const autofix = (line: LineOut) =>
+    run('Could not auto-fix the line.', async () => {
+      const res = await autofixLine(slug, line.id)
+      replaceLine(res.line)
+      refreshRail()
+      if (res.outcome === 'kept') {
+        setError(`Auto-fix kept the text: ${res.note}`)
+      }
+    })
+
   function focusRow(index: number) {
     if (index < 0 || index >= total) return
     virtualizer.scrollToIndex(index)
@@ -267,6 +277,9 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
     } else if (e.altKey && e.code === 'KeyR' && line.status !== 'orphaned') {
       e.preventDefault()
       void retranslate(line)
+    } else if (e.altKey && e.code === 'KeyQ' && line.status !== 'orphaned' && line.qc_status !== 'clean') {
+      e.preventDefault()
+      void autofix(line)
     }
   }
 

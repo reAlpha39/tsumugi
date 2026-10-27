@@ -47,7 +47,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await expect(page.getByRole('region', { name: 'File list' })).toBeVisible()
   await page.getByRole('button', { name: 'Verbose' }).click()
   await expect(page.getByText(/Chunk 1 of 1 sent/)).toBeVisible()
-  await expect(page.getByText(/100 tokens in/)).toBeVisible()
+  await expect(page.getByText(/100 tokens in/).first()).toBeVisible()
   // The UI-created project uses the default parser_config, which gives 6 lines (no name tag or select choice).
   // The voice-tag line fails QC because the fake drops [[T0]], so 5 are accepted.
   await expect(page.getByText('Accepted 5 lines')).toBeVisible()
