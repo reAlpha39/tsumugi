@@ -47,7 +47,7 @@ def test_review_events_rows_and_summary_for_keep_rewrite_flag(ctx_with_lines, ma
         # Summary and info event
         assert job.summary.get("review") == {"selected": 4, "kept": 2, "rewrote": 1, "flagged": 1}
         info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="review")]
-        assert "Review: 4 lines, 2 kept, 1 rewrote, 1 flagged" in info_events
+        assert "Review: 4 lines, 2 kept, 1 rewritten, 1 flagged" in info_events
 
         # Rows check
         # Line 1: kept
@@ -127,7 +127,7 @@ def test_repairs_only_writes_rereview_summary_and_info_event(ctx_with_lines, mak
         job = db.get(Job, job_id)
         assert job.summary.get("rereview") == {"selected": 1, "kept": 1, "rewrote": 0, "flagged": 0}
         info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="review")]
-        assert "Re-review: 1 lines, 1 kept, 0 rewrote, 0 flagged" in info_events
+        assert "Re-review: 1 line, 1 kept, 0 rewritten, 0 flagged" in info_events
 
         # Only line 1 was requested, line 2 was not repaired in this job
         assert [req.line_ids for req in runner.requests] == [(lines[1].id,)]

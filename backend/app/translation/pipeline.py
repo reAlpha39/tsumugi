@@ -922,7 +922,8 @@ def _run(
                 **job.summary,
                 summary_key: {"selected": selected, "kept": kept, "rewrote": rewrote, "flagged": flagged},
             }
-            message = f"{label}: {selected} lines, {kept} kept, {rewrote} rewrote, {flagged} flagged"
+            lines_word = "1 line" if selected == 1 else f"{selected} lines"
+            message = f"{label}: {lines_word}, {kept} kept, {rewrote} rewritten, {flagged} flagged"
             record(db, job_id, "review", "info", message)
             db.commit()
         return "done_with_errors" if len(job.log) > logged else "done"
