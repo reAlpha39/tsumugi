@@ -181,6 +181,32 @@ def test_selects_again_after_newer_draft_revision_and_after_newer_autofix_revisi
         assert l1.id in [line.id for line in selected]
 
 
+def test_a_fluency_revision_makes_the_line_need_review_again(ctx_with_lines):
+    """A newer revision with stage 'fluency' resets review status so review runs over polished lines."""
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    with ctx.Session() as db:
+        l1 = db.get(Line, lines[1].id)
+        l1.status, l1.translation = "drafted", "Drafted translation"
+        db.add(Revision(line_id=l1.id, stage="draft", author="agy", text="v1", created_at=t0))
+        db.add(AiResponse(line_id=l1.id, stage="review", author="agy", action="kept", created_at=t1))
+        db.commit()
+
+        # Review is newer than draft revision -> skipped
+        selected, _ = select_review_lines(db, {"file_ids": [l1.file_id]}, {})
+        assert l1.id not in [line.id for line in selected]
+
+        # Newer fluency revision -> needs review again
+        db.add(Revision(line_id=l1.id, stage="fluency", author="agy", text="v2", created_at=t2))
+        db.commit()
+
+        assert db.scalar(select(Line.id).where(Line.id == l1.id, needs_review_filter())) == l1.id
+        selected, _ = select_review_lines(db, {"file_ids": [l1.file_id]}, {})
+        assert l1.id in [line.id for line in selected]
+
+
 def test_skips_flagged_line_also_with_review_again(ctx_with_lines):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:

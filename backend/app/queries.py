@@ -71,12 +71,12 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
 
 def needs_review_filter() -> ColumnElement[bool]:
     """True when no AiResponse(stage="review") for the line has created_at later than the line's newest
-    Revision with stage in ("draft", "autofix") (a line with no such revision counts any review response as newer)."""
+    Revision with stage in ("draft", "autofix", "fluency") (a line with no such revision counts any review response as newer)."""
     latest_rev = (
         select(func.max(Revision.created_at))
         .where(
             Revision.line_id == Line.id,
-            Revision.stage.in_(("draft", "autofix")),
+            Revision.stage.in_(("draft", "autofix", "fluency")),
         )
         .correlate(Line)
         .scalar_subquery()
@@ -95,6 +95,34 @@ def needs_review_filter() -> ColumnElement[bool]:
         .exists()
     )
     return ~has_newer_review
+
+
+def needs_polish_filter() -> ColumnElement[bool]:
+    """True when no AiResponse(stage="fluency") for the line has created_at later than the line's newest
+    Revision with stage="draft" (a line with no such revision counts any fluency response as newer)."""
+    latest_rev = (
+        select(func.max(Revision.created_at))
+        .where(
+            Revision.line_id == Line.id,
+            Revision.stage == "draft",
+        )
+        .correlate(Line)
+        .scalar_subquery()
+    )
+    has_newer_fluency = (
+        select(AiResponse.id)
+        .where(
+            AiResponse.line_id == Line.id,
+            AiResponse.stage == "fluency",
+            or_(
+                latest_rev.is_(None),
+                AiResponse.created_at > latest_rev,
+            ),
+        )
+        .correlate(Line)
+        .exists()
+    )
+    return ~has_newer_fluency
 
 
 def progress(db: Session) -> dict[str, int]:
