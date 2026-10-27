@@ -735,7 +735,7 @@ def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, 
     assert started.wait(5)
     (args, kwargs), = calls
     assert args[1:] == (r.json()["id"], draft_runner)
-    assert kwargs == {"autofix_runner": autofix_runner}
+    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": None}
 
 
 def test_an_unusable_agy_path_on_the_autofix_runner_is_a_409_before_any_job(client, app, project_slug):
@@ -750,3 +750,118 @@ def test_an_unusable_agy_path_on_the_autofix_runner_is_a_409_before_any_job(clie
 
     assert (r.status_code, r.json()["detail"]) == (409, "set the agy path in Settings")
     assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404  # no job was created
+
+
+def test_pipeline_accepts_review_options_and_stores_them(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    monkeypatch.setattr("app.api.jobs.run_pipeline", lambda *a, **k: None)
+    r = client.post(
+        f"/api/projects/{project_slug}/pipeline",
+        json={"scope": {}, "options": {"review_accepted": True, "review_again": True}},
+    )
+    assert r.status_code == 201
+    jid = r.json()["id"]
+    with db_for(project_slug) as db:
+        job = db.get(Job, jid)
+        assert job.options.get("review_accepted") is True
+        assert job.options.get("review_again") is True
+
+
+def test_pipeline_run_hands_review_runner_to_pipeline_thread(client, project_slug, monkeypatch):
+    draft_runner, autofix_runner, review_runner = FakeRunner(), FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner, "review": review_runner}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    started = threading.Event()
+    calls = []
+
+    def fake_run_pipeline(*args, **kwargs):
+        calls.append((args, kwargs))
+        started.set()
+
+    monkeypatch.setattr("app.api.jobs.run_pipeline", fake_run_pipeline)
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "review": "fake-review"}},
+    ).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 201
+    assert started.wait(5)
+    (args, kwargs), = calls
+    assert args[1:] == (r.json()["id"], draft_runner)
+    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": review_runner}
+
+
+@pytest.mark.parametrize("review_setting", [None, ""], ids=["unset", "empty string"])
+def test_pipeline_run_passes_none_when_review_runner_unset_or_empty(client, project_slug, review_setting, monkeypatch):
+    draft_runner, autofix_runner = FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    started = threading.Event()
+    calls = []
+
+    def fake_run_pipeline(*args, **kwargs):
+        calls.append((args, kwargs))
+        started.set()
+
+    monkeypatch.setattr("app.api.jobs.run_pipeline", fake_run_pipeline)
+    stage_runners = {"draft": "fake"}
+    if review_setting is not None:
+        stage_runners["review"] = review_setting
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": stage_runners},
+    ).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 201
+    assert started.wait(5)
+    (args, kwargs), = calls
+    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": None}
+
+
+def test_unknown_review_runner_is_409_before_job(client, project_slug):
+    api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
+    assert client.put("/api/settings/runners", json=[api]).status_code == 200
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "review": "unknown-runner"}},
+    ).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "no review runner"
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
+
+
+def test_an_unusable_agy_path_on_the_review_runner_is_a_409_before_any_job(client, app, project_slug):
+    api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
+    agy = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini-3.8-flash-medium"}
+    assert client.put("/api/settings/runners", json=[api, agy]).status_code == 200
+    app.state.settings = app.state.settings.model_copy(update={"agy_path": "/no/such/agy"})
+    stage_runners = {"draft": "fake", "review": "agy"}
+    assert client.patch(f"/api/projects/{project_slug}", json={"stage_runners": stage_runners}).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert (r.status_code, r.json()["detail"]) == (409, "set the agy path in Settings")
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
+
+
+def test_post_jobs_ignores_review_runner(client, project_slug, monkeypatch):
+    api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
+    assert client.put("/api/settings/runners", json=[api]).status_code == 200
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "review": "unknown-runner"}},
+    ).status_code == 200
+    monkeypatch.setattr("app.api.jobs.run_job", lambda *a, **k: None)
+
+    r = client.post(
+        f"/api/projects/{project_slug}/jobs",
+        json={"stage": "draft", "scope": {}, "options": {"review_accepted": True}},
+    )
+    assert r.status_code == 201

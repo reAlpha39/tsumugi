@@ -44,6 +44,8 @@ class Scope(BaseModel):
 class Options(BaseModel):
     include_drafted: bool = False
     overwrite_reviewed: bool = False
+    review_accepted: bool = False
+    review_again: bool = False
 
 
 class RunIn(BaseModel):
@@ -163,6 +165,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             except LookupError:
                 raise HTTPException(status_code=409, detail="no draft runner") from None
             autofix_runner = None
+            review_runner = None
             if pipeline:
                 try:
                     autofix_runner = runner_for(request.app.state.settings, project, "autofix")
@@ -170,6 +173,13 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                     raise HTTPException(status_code=409, detail=str(e)) from None
                 except LookupError:
                     raise HTTPException(status_code=409, detail="no autofix runner") from None
+                if (project.stage_runners or {}).get("review"):
+                    try:
+                        review_runner = runner_for(request.app.state.settings, project, "review")
+                    except AgyPathError as e:
+                        raise HTTPException(status_code=409, detail=str(e)) from None
+                    except LookupError:
+                        raise HTTPException(status_code=409, detail="no review runner") from None
             options = body.options.model_dump() | ({"pipeline": True} if pipeline else {})
             job = Job(
                 stage="draft",
@@ -186,7 +196,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
         threading.Thread(
             target=run_pipeline,
             args=(ctx, job.id, runner),
-            kwargs={"autofix_runner": autofix_runner},
+            kwargs={"autofix_runner": autofix_runner, "review_runner": review_runner},
             daemon=True,
         ).start()
     else:
