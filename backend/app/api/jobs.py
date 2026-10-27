@@ -47,6 +47,8 @@ class Options(BaseModel):
     overwrite_reviewed: bool = False
     review_accepted: bool = False
     review_again: bool = False
+    fluency_accepted: bool = False
+    fluency_again: bool = False
 
 
 class RunIn(BaseModel):
@@ -168,6 +170,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 raise HTTPException(status_code=409, detail="no draft runner") from None
             autofix_runner = None
             review_runner = None
+            fluency_runner = None
             if pipeline:
                 try:
                     autofix_runner = runner_for(request.app.state.settings, project, "autofix")
@@ -182,8 +185,21 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                         raise HTTPException(status_code=409, detail=str(e)) from None
                     except LookupError:
                         raise HTTPException(status_code=409, detail="no review runner") from None
+                if (project.stage_runners or {}).get("fluency"):
+                    try:
+                        fluency_runner = runner_for(request.app.state.settings, project, "fluency")
+                    except AgyPathError as e:
+                        raise HTTPException(status_code=409, detail=str(e)) from None
+                    except LookupError:
+                        raise HTTPException(status_code=409, detail="no fluency runner") from None
             options = body.options.model_dump() | (
-                {"pipeline": True, "review": review_runner is not None} if pipeline else {}
+                {
+                    "pipeline": True,
+                    "review": review_runner is not None,
+                    "fluency": fluency_runner is not None,
+                }
+                if pipeline
+                else {}
             )
             job = Job(
                 stage="draft",
@@ -200,7 +216,11 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
         threading.Thread(
             target=run_pipeline,
             args=(ctx, job.id, runner),
-            kwargs={"autofix_runner": autofix_runner, "review_runner": review_runner},
+            kwargs={
+                "autofix_runner": autofix_runner,
+                "review_runner": review_runner,
+                "fluency_runner": fluency_runner,
+            },
             daemon=True,
         ).start()
     else:
