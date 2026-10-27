@@ -109,8 +109,10 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
     file_ids = {line.file_id for line in lines}
     paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).filter(ScriptFile.id.in_(file_ids)))
     line_ids = [line.id for line in lines]
-    responses = db.query(AiResponse.line_id, AiResponse.note).filter(AiResponse.line_id.in_(line_ids))
-    notes = dict(responses.order_by(AiResponse.id))  # dict() keeps the last, so the latest response's note
+    responses = db.query(AiResponse.line_id, AiResponse.note).filter(
+        AiResponse.line_id.in_(line_ids), AiResponse.note.isnot(None)
+    )
+    notes = dict(responses.order_by(AiResponse.id))  # dict() keeps the last, so the latest non-empty note
     failures = _failures(db) if with_reasons else {}
     out = []
     for line in lines:

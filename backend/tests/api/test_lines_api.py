@@ -731,3 +731,30 @@ def test_review_failed_line_ids_query(db):
     assert review_failed_line_ids(db) == {10, 20}
 
 
+
+
+def _response(line_id, stage, action, note, hour):
+    return AiResponse(
+        line_id=line_id, stage=stage, author="api:m", action=action, note=note,
+        created_at=datetime(2026, 10, 22, hour, tzinfo=UTC),
+    )
+
+
+def test_a_review_keep_without_a_note_leaves_the_drafts_note(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        db.add(_response(first["id"], "draft", "translated", "Kept the honorific -san", 10))
+        db.add(_response(first["id"], "review", "kept", None, 11))
+        db.commit()
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    assert items[0]["note"] == "Kept the honorific -san"
+
+
+def test_a_review_keep_with_a_note_shows_the_newer_note(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        db.add(_response(first["id"], "draft", "translated", "Kept the honorific -san", 10))
+        db.add(_response(first["id"], "review", "kept", "Matches the Japanese", 11))
+        db.commit()
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    assert items[0]["note"] == "Matches the Japanese"
