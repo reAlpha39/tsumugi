@@ -111,6 +111,21 @@ test('choosing Off (skip review) for Review saves review as empty string', async
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', review: '' } })
 })
 
+test("saving one stage keeps every other stage's runner, prepare included", async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local', autofix: 'fixer', prepare: 'p', review: 'reviewer' }}
+      runners={[local, { ...local, name: 'fixer' }, { ...local, name: 'reviewer' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'Off (skip review)')
+  expect(upd).toHaveBeenCalledWith('s', {
+    stage_runners: { draft: 'local', autofix: 'fixer', prepare: 'p', review: '' },
+  })
+})
+
 test('a saved review runner missing from the runners list warns', () => {
   render(<PipelineStages slug="s" stageRunners={{ review: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Review runner')).toHaveValue('gone')
