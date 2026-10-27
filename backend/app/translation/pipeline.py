@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from itertools import groupby
 from typing import Literal, NamedTuple
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core import proc as procs
@@ -29,6 +29,7 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
 from app.translation.agy_runner import AgyRunner
+from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
 from app.translation.chunker import (
     CHUNK_SIZE,
     ChunkContext,
@@ -95,6 +96,34 @@ def build_request(db: Session, project: Project, chunk: list[Line], config: Pars
     return _request(db, project, chunk, build_context(db, chunk, config))
 
 
+RequestBuilder = Callable[[Session, Project, list[Line], ParserConfig, int | None, bool], ChunkRequest]
+
+
+def _build_draft_request(
+    db: Session,
+    project: Project,
+    piece: list[Line],
+    config: ParserConfig,
+    history_lines: int | None,
+    characters: bool,
+) -> ChunkRequest:
+    context = build_context(db, piece, config)
+    if history_lines is not None:
+        context = with_history(context, history_lines)
+    return _request(db, project, piece, context, characters=characters)
+
+
+def _build_autofix_request(
+    db: Session,
+    project: Project,
+    piece: list[Line],
+    config: ParserConfig,
+    history_lines: int | None,
+    characters: bool,
+) -> ChunkRequest:
+    return build_autofix_request(db, project, piece, config)
+
+
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
@@ -149,6 +178,7 @@ class _Run:
     paths: dict[int, str]  # file id -> relative path
     pauses: _PauseLog
     sleep: Callable[[float], None]
+    build_request: RequestBuilder
     crashed: threading.Event = field(default_factory=threading.Event)  # set by a worker that raised
     streaks: Streaks = field(default_factory=Streaks)
     chunk_index: int | None = None
@@ -174,8 +204,8 @@ def _announce(
     project: Project,
     index: int,
     chunk: list[Line],
-    context: ChunkContext,
     request: ChunkRequest,
+    context: ChunkContext | None = None,
 ) -> None:
     first, last, runner = chunk[0], chunk[-1], run.runner
     path = run.paths[first.file_id]
@@ -195,12 +225,20 @@ def _announce(
             "model": runner.model,
         },
     )
-    style_guide = "on" if project.style_guide.strip() else "off"
+    style_guide = "on" if (project.style_guide or "").strip() else "off"
     n = request.prompt_chars
-    message = (
-        f"Context: {len(context.history)} lines before, {len(context.preview)} after, "
-        f"style guide {style_guide}, prompt {n:,} characters"
-    )
+    if run.stage == "autofix":
+        message = (
+            f"Context: {BEFORE_LINES} lines before each line, "
+            f"style guide {style_guide}, prompt {n:,} characters"
+        )
+    else:
+        history_len = len(context.history) if context is not None else 0
+        preview_len = len(context.preview) if context is not None else 0
+        message = (
+            f"Context: {history_len} lines before, {preview_len} after, "
+            f"style guide {style_guide}, prompt {n:,} characters"
+        )
     record(db, run.job_id, run.stage, "context", message, data={"prompt_chars": n}, chunk_index=run.chunk_index)
     db.commit()  # visible while the runner works
 
@@ -276,7 +314,7 @@ def _finish(
     sent = [line for line in piece if line.id not in result.replies]
     if sent:
         ids = [line.id for line in sent]
-        retry_req = _request(db, project, sent, build_context(db, sent, config))
+        retry_req = run.build_request(db, project, sent, config, None, True)
         text = f"{run.runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
         _note(db, run, ids, text, retry_req, "missing ids", 1)
         try:
@@ -295,7 +333,6 @@ def _solve(
     project: Project,
     config: ParserConfig,
     piece: list[Line],
-    context: ChunkContext,
     request: ChunkRequest,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     if run.streaks.halted.is_set():
@@ -312,8 +349,7 @@ def _solve(
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
             if not _proceed(db, job, run):
                 raise _Stopped()
-            step_ctx = with_history(context, step.history)
-            step_req = _request(db, project, piece, step_ctx, characters=step.characters)
+            step_req = run.build_request(db, project, piece, config, step.history, step.characters)
             ids = [line.id for line in piece]
             describe = describe_lines(ids)
             text = f"{run.runner.name} blocked the prompt. Retrying {describe} with {step.label}"
@@ -352,15 +388,14 @@ def _solve(
             continue
         if not _proceed(db, job, run):
             raise _Stopped()
-        ctx = build_context(db, part, config)
-        req = _request(db, project, part, ctx)
+        req = run.build_request(db, project, part, config, None, True)
         ids_part = [line.id for line in part]
         text = (
             f"Splitting {describe_lines([l.id for l in piece])} after {str(error)[:120]}: "
             f"sending {describe_lines(ids_part)}"
         )
         _note(db, run, ids_part, text, req, "split", 1)
-        r, f = _solve(db, run, job, project, config, part, ctx, req)
+        r, f = _solve(db, run, job, project, config, part, req)
         results.extend(r)
         failures.extend(f)
     return results, failures
@@ -372,12 +407,11 @@ def _translate(
     job: Job,
     project: Project,
     chunk: list[Line],
-    context: ChunkContext,
     config: ParserConfig,
     request: ChunkRequest,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     try:
-        return _solve(db, run, job, project, config, chunk, context, request)
+        return _solve(db, run, job, project, config, chunk, request)
     except _Stopped:
         return [], []
 
@@ -399,43 +433,7 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
     record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
 
 
-def _save(
-    db: Session,
-    run: _Run,
-    job: Job,
-    chunk: list[Line],
-    config: ParserConfig,
-    results: list[RunnerResult],
-    failures: list[Failure],
-) -> None:
-    """One transaction: the chunk's translations, its events, its failures and its progress."""
-    # The increment goes first: it takes SQLite's write lock, so no edit lands between the checks below and the commit.
-    db.execute(update(Job).where(Job.id == run.job_id).values(chunks_done=Job.chunks_done + 1))
-    db.refresh(job)  # the log as of the lock, since other workers append to it too
-    replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
-    ids = [line.id for line in chunk if line.id in replies]
-    fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
-    saved = [line for line in fresh if _writable(line, job)]
-    for line in saved:
-        save_translation(
-            db, line, replies[line.id], stage=run.stage, author=run.runner.author, job_id=run.job_id, config=config
-        )
-    for result in results:
-        _record_reply(db, run, result)
-    if saved:
-        record(db, run.job_id, run.stage, "info", f"Translated {len(saved)} lines", chunk_index=run.chunk_index)
-        errors = [line.id for line in saved if line.qc_status == "error"]
-        clean = sum(line.qc_status == "clean" for line in saved)
-        message = f"Checked {len(saved)} lines: {clean} clean, {len(errors)} with errors"
-        record(
-            db,
-            run.job_id,
-            "qc",
-            "qc",
-            message + (f" ({_ids(errors)})" if errors else ""),
-            line_ids=errors,
-            chunk_index=run.chunk_index,
-        )
+def _record_failures(db: Session, run: _Run, job: Job, failures: list[Failure]) -> None:
     for failure in failures:
         job.log = [*job.log, {"line_ids": failure.line_ids, "error": failure.error}]
         message = f"Lines {_ids(failure.line_ids)} failed: {failure.error}"
@@ -452,6 +450,124 @@ def _save(
             data=data,
             chunk_index=run.chunk_index,
         )
+
+
+def _save_draft(
+    db: Session,
+    run: _Run,
+    job: Job,
+    chunk: list[Line],
+    config: ParserConfig,
+    results: list[RunnerResult],
+) -> None:
+    replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
+    ids = [line.id for line in chunk if line.id in replies]
+    fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
+    saved = [line for line in fresh if _writable(line, job)]
+    for line in saved:
+        save_translation(
+            db, line, replies[line.id], stage=run.stage, author=run.runner.author, job_id=run.job_id, config=config
+        )
+    if saved:
+        record(db, run.job_id, run.stage, "info", f"Translated {len(saved)} lines", chunk_index=run.chunk_index)
+        errors = [line.id for line in saved if line.qc_status == "error"]
+        clean = sum(line.qc_status == "clean" for line in saved)
+        message = f"Checked {len(saved)} lines: {clean} clean, {len(errors)} with errors"
+        record(
+            db,
+            run.job_id,
+            "qc",
+            "qc",
+            message + (f" ({_ids(errors)})" if errors else ""),
+            line_ids=errors,
+            chunk_index=run.chunk_index,
+        )
+
+
+def _save_autofix(
+    db: Session,
+    run: _Run,
+    job: Job,
+    chunk: list[Line],
+    config: ParserConfig,
+    results: list[RunnerResult],
+) -> None:
+    selected_translations = {line.id: line.translation for line in chunk}
+    replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
+    ids = [line.id for line in chunk if line.id in replies]
+    fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
+    repaired: list[Line] = []
+    for line in fresh:
+        if line.status != "drafted" or line.translation != selected_translations.get(line.id):
+            continue
+        outcome = apply_fix(
+            db,
+            line,
+            replies[line.id],
+            author=run.runner.author,
+            job_id=run.job_id,
+            config=config,
+        )
+        if outcome.action == "fixed":
+            repaired.append(line)
+            message = f"Repaired #{line.id}: {', '.join(outcome.cleared)}"
+            data = {
+                "diff": {"before": outcome.before, "after": outcome.after},
+                "cleared": outcome.cleared,
+                "remaining": outcome.remaining,
+            }
+            if outcome.note is not None:
+                data["note"] = outcome.note
+            record(
+                db,
+                run.job_id,
+                run.stage,
+                "fixed",
+                message,
+                line_ids=[line.id],
+                data=data,
+                chunk_index=run.chunk_index,
+            )
+        else:
+            message = f"Kept #{line.id} as it was: {outcome.note}"
+            record(
+                db,
+                run.job_id,
+                run.stage,
+                "flagged",
+                message,
+                line_ids=[line.id],
+                data={"note": outcome.note},
+                chunk_index=run.chunk_index,
+            )
+
+    if repaired:
+        clean = sum(line.qc_status == "clean" for line in repaired)
+        still_with_issues = len(repaired) - clean
+        message = f"Checked {len(repaired)} repaired lines: {clean} clean, {still_with_issues} still with issues"
+        record(db, run.job_id, "qc", "qc", message, chunk_index=run.chunk_index)
+
+
+def _save(
+    db: Session,
+    run: _Run,
+    job: Job,
+    chunk: list[Line],
+    config: ParserConfig,
+    results: list[RunnerResult],
+    failures: list[Failure],
+) -> None:
+    """One transaction: the chunk's translations, its events, its failures and its progress."""
+    # The increment goes first: it takes SQLite's write lock, so no edit lands between the checks below and the commit.
+    db.execute(update(Job).where(Job.id == run.job_id).values(chunks_done=Job.chunks_done + 1))
+    db.refresh(job)  # the log as of the lock, since other workers append to it too
+    for result in results:
+        _record_reply(db, run, result)
+    if run.stage == "autofix":
+        _save_autofix(db, run, job, chunk, config, results)
+    else:
+        _save_draft(db, run, job, chunk, config, results)
+    _record_failures(db, run, job, failures)
     db.commit()
 
 
@@ -459,14 +575,14 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
     run = replace(run, chunk_index=index)
     config = parser_config(project)  # the current settings: they may have changed since selection
     try:
-        context = build_context(db, chunk, config)
+        request = run.build_request(db, project, chunk, config, None, True)
     except ParseError as e:  # a line of this chunk no longer parses
         error = reimport_message(e.reason)
         _save(db, run, job, chunk, config, [], [Failure([line.id for line in chunk], error)])
         return
-    request = _request(db, project, chunk, context)
-    _announce(db, run, project, index, chunk, context, request)
-    results, failures = _translate(db, run, job, project, chunk, context, config, request)
+    context = build_context(db, chunk, config) if run.stage == "draft" else None
+    _announce(db, run, project, index, chunk, request, context)
+    results, failures = _translate(db, run, job, project, chunk, config, request)
     _save(db, run, job, chunk, config, results, failures)
 
 
@@ -488,7 +604,12 @@ def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
 
 
 def _start(
-    ctx: ProjectContext, job_id: int, runner: Runner, chunk_size: int, sleep: Callable[[float], None]
+    ctx: ProjectContext,
+    job_id: int,
+    runner: Runner,
+    chunk_size: int,
+    sleep: Callable[[float], None],
+    stage: str = "draft",
 ) -> tuple[_Run, list[FileChunks], int]:
     """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
     with ctx.Session() as db:
@@ -496,21 +617,83 @@ def _start(
         db.execute(update(Job).where(Job.id == job_id, Job.status == "queued").values(status="running"))
         db.commit()
         job = db.get(Job, job_id)
-        lines, skipped = select_lines(db, job)
-        chunks = make_chunks(lines, chunk_size)
         paths = dict(db.query(ScriptFile.id, ScriptFile.relative_path).all())
-        job.chunks_total = len(chunks)
-        job.summary = {**job.summary, "files": dict(Counter(paths[line.file_id] for line in lines))}
-        if skipped:
-            job.summary = {**job.summary, "skipped": skipped}
-            lines_word = "line" if skipped == 1 else "lines"
-            reason = "whose source no longer parses with the parser settings — re-import needed"
-            record(db, job_id, job.stage, "info", f"Skipped {skipped} {lines_word} {reason}")
-        job.started_at = job.started_at or datetime.now(UTC)
-        db.commit()
-        run = _Run(job_id, job.stage, runner, len(chunks), paths, _PauseLog(job_id, job.stage), sleep)
+        if stage == "autofix":
+            lines, skipped = select_autofix_lines(db, job.scope)
+            if not lines:
+                run = _Run(
+                    job_id,
+                    stage,
+                    runner,
+                    job.chunks_total or 0,
+                    paths,
+                    _PauseLog(job_id, stage),
+                    sleep,
+                    _build_autofix_request,
+                )
+                return run, [], len(job.log)
+            chunks = make_chunks(lines, chunk_size)
+            previous_chunks_total = job.chunks_total or 0
+            new_chunks_total = previous_chunks_total + len(chunks)
+            job.chunks_total = new_chunks_total
+            n = len(lines)
+            k = len(chunks)
+            lines_word = "1 line" if n == 1 else f"{n} lines"
+            chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
+            record(db, job_id, stage, "autofix_queued", f"Auto-fix: {lines_word} with QC issues, {chunks_word}")
+            draft_line_ids = set(
+                db.scalars(
+                    select(AiResponse.line_id).where(AiResponse.job_id == job_id, AiResponse.stage == "draft")
+                ).all()
+            )
+            new_lines = [line for line in lines if line.id not in draft_line_ids]
+            files_summary = dict(job.summary.get("files", {}))
+            for path, count in Counter(paths[line.file_id] for line in new_lines).items():
+                files_summary[path] = files_summary.get(path, 0) + count
+            job.summary = {**job.summary, "files": files_summary, "autofix": {"selected": n}}
+            if skipped:
+                job.summary = {**job.summary, "skipped": job.summary.get("skipped", 0) + skipped}
+                lines_word_skip = "line" if skipped == 1 else "lines"
+                reason = "whose source no longer parses with the parser settings — re-import needed"
+                record(db, job_id, stage, "info", f"Skipped {skipped} {lines_word_skip} {reason}")
+            job.started_at = job.started_at or datetime.now(UTC)
+            db.commit()
+            run = _Run(
+                job_id,
+                stage,
+                runner,
+                new_chunks_total,
+                paths,
+                _PauseLog(job_id, stage),
+                sleep,
+                _build_autofix_request,
+            )
+            start_index = previous_chunks_total + 1
+        else:
+            lines, skipped = select_lines(db, job)
+            chunks = make_chunks(lines, chunk_size)
+            job.chunks_total = len(chunks)
+            job.summary = {**job.summary, "files": dict(Counter(paths[line.file_id] for line in lines))}
+            if skipped:
+                job.summary = {**job.summary, "skipped": skipped}
+                lines_word = "line" if skipped == 1 else "lines"
+                reason = "whose source no longer parses with the parser settings — re-import needed"
+                record(db, job_id, job.stage, "info", f"Skipped {skipped} {lines_word} {reason}")
+            job.started_at = job.started_at or datetime.now(UTC)
+            db.commit()
+            run = _Run(
+                job_id,
+                job.stage,
+                runner,
+                len(chunks),
+                paths,
+                _PauseLog(job_id, job.stage),
+                sleep,
+                _build_draft_request,
+            )
+            start_index = 1
         logged = len(job.log)
-    numbered = list(enumerate(chunks, start=1))
+    numbered = list(enumerate(chunks, start=start_index))
     by_file = [list(group) for _, group in groupby(numbered, key=lambda item: item[1][0].file_id)]
     return run, by_file, logged
 
@@ -547,8 +730,17 @@ def _fails_job_on_error(ctx: ProjectContext, job_id: int) -> Iterator[None]:
         raise
 
 
-def _run(ctx: ProjectContext, job_id: int, runner: Runner, chunk_size: int, sleep: Callable[[float], None]) -> Outcome:
-    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep)
+def _run(
+    ctx: ProjectContext,
+    job_id: int,
+    runner: Runner,
+    chunk_size: int,
+    sleep: Callable[[float], None],
+    stage: str = "draft",
+) -> Outcome:
+    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage)
+    if not by_file:
+        return "done"
     with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
         list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
     with ctx.Session() as db:
@@ -558,7 +750,7 @@ def _run(ctx: ProjectContext, job_id: int, runner: Runner, chunk_size: int, slee
         if run.streaks.halted.is_set():
             message = f"Run stopped: {run.streaks.message}"
             job.log = [*job.log, {"line_ids": [], "error": message}]
-            record(db, job_id, job.stage, "failed", message, data={"note": run.streaks.message})
+            record(db, job_id, run.stage, "failed", message, data={"note": run.streaks.message})
             db.commit()
             return "failed"
         return "done_with_errors" if len(job.log) > logged else "done"
@@ -572,11 +764,12 @@ def run_job(
     chunk_size: int = CHUNK_SIZE,
     sleep: Callable[[float], None] = time.sleep,
     finish: bool = True,
+    stage: str = "draft",
 ) -> Outcome:
     if not finish:  # run_pipeline finishes the job, and fails it on an error
-        return _run(ctx, job_id, runner, chunk_size, sleep)
+        return _run(ctx, job_id, runner, chunk_size, sleep, stage=stage)
     with _fails_job_on_error(ctx, job_id):
-        outcome = _run(ctx, job_id, runner, chunk_size, sleep)
+        outcome = _run(ctx, job_id, runner, chunk_size, sleep, stage=stage)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             outcome = "cancelled" if job.status == "cancelled" else outcome  # never overwrite a Stop
