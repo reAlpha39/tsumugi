@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { ev } from '../../test/factories'
 import { formatTime } from './figures'
 import { EventRow } from './EventRow'
@@ -106,5 +106,85 @@ describe('EventRow', () => {
       </ol>,
     )
     expect(screen.queryByText(detail)).toBeNull()
+  })
+
+  describe('an auto-fix repair (data.diff)', () => {
+    const repair = (diff: unknown, note: string | null = 'Fixed the punctuation') =>
+      ev({
+        stage: 'autofix',
+        kind: 'fixed',
+        decision: true,
+        message: 'Line 12 fixed',
+        data: { ...(note === null ? {} : { note }), diff },
+      })
+
+    test('shows the change as a word diff: the changed words are marked, with the + and − rows', () => {
+      renderRow(repair({ before: 'The cat sat down', after: 'The dog sat down' }))
+
+      const group = screen.getByRole('group', { name: 'Changes' })
+      const [removed, added] = Array.from(group.querySelectorAll<HTMLElement>('[data-kind]'))
+      expect(removed.getAttribute('data-kind')).toBe('del')
+      expect(removed.firstElementChild).toHaveTextContent('−')
+      expect(removed.querySelector('mark')).toHaveTextContent('cat')
+      expect(added.getAttribute('data-kind')).toBe('add')
+      expect(added.firstElementChild).toHaveTextContent('+')
+      expect(added.querySelector('mark')).toHaveTextContent('dog')
+      // The words that did not change are not marked.
+      expect(within(group).getAllByText(/sat down/)).toHaveLength(2)
+      expect(group.querySelectorAll('mark')).toHaveLength(2)
+    })
+
+    test('an added word and a removed word are each highlighted', () => {
+      renderRow(repair({ before: 'It was very quiet', after: 'It was quiet tonight' }))
+
+      const group = screen.getByRole('group', { name: 'Changes' })
+      const marks = Array.from(group.querySelectorAll('mark')).map((mark) => mark.textContent?.trim())
+      expect(marks).toContain('very')
+      expect(marks).toContain('tonight')
+    })
+
+    test('no longer shows the whole old line struck through and the whole new line in green', () => {
+      const { container } = renderRow(repair({ before: 'The cat sat down', after: 'The dog sat down' }))
+
+      expect(container.querySelector('.line-through')).toBeNull()
+      expect(screen.queryByText('The cat sat down')).toBeNull() // split into words and marks, not one paragraph
+    })
+
+    test('keeps the note above the diff, inside the row\'s left bar', () => {
+      renderRow(repair({ before: 'The cat sat down', after: 'The dog sat down' }))
+
+      const note = screen.getByText('Fixed the punctuation')
+      const group = screen.getByRole('group', { name: 'Changes' })
+      expect(note.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const bar = note.parentElement as HTMLElement
+      expect(bar).toContainElement(group)
+      expect(bar).toHaveClass('ml-36', 'border-l-2', 'border-indigo')
+    })
+
+    test('a repair with a diff and no note still shows the diff', () => {
+      renderRow(repair({ before: 'The cat sat down', after: 'The dog sat down' }, null))
+
+      expect(screen.getByRole('group', { name: 'Changes' })).toBeInTheDocument()
+    })
+
+    test.each([
+      ['no before', { after: 'The dog sat down' }],
+      ['no after', { before: 'The cat sat down' }],
+      ['a before that is not a string', { before: 7, after: 'The dog sat down' }],
+      ['an after that is not a string', { before: 'The cat sat down', after: ['x'] }],
+      ['a null diff', null],
+      ['a diff that is not an object', 'The dog sat down'],
+    ])('odd data (%s) shows no diff and does not stop the note showing', (_label, diff) => {
+      renderRow(repair(diff))
+
+      expect(screen.queryByRole('group', { name: 'Changes' })).toBeNull()
+      expect(screen.getByText('Fixed the punctuation')).toBeInTheDocument()
+    })
+
+    test('odd data and no note leaves the row with no bar at all', () => {
+      const { container } = renderRow(repair({ before: 1 }, null))
+
+      expect(container.querySelector('.border-l-2')).toBeNull()
+    })
   })
 })

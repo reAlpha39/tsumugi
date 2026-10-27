@@ -1,5 +1,7 @@
 import { memo, type JSX } from 'react'
 import type { EventOut } from '../../types'
+import { diffRows, type RowDiff } from '../lines/diffRows'
+import { HistoryDiff } from '../lines/HistoryDiff'
 import { formatTime } from './figures'
 import { stageOf } from './stages'
 
@@ -7,19 +9,21 @@ export type LogView = 'decisions' | 'verbose'
 
 const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre-ink', failed: 'text-crimson' }
 
+/** The change of an auto-fix repair as the History pane shows one; odd data (a missing or non-text side) shows no diff. */
+function changeOf(value: unknown): RowDiff | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { before, after } = value as { before?: unknown; after?: unknown }
+  return typeof before === 'string' && typeof after === 'string' ? diffRows(before, after) : null
+}
+
 function Note({ event }: { event: EventOut }) {
   const note = typeof event.data.note === 'string' ? event.data.note : null
-  const diff = event.data.diff as { before?: unknown; after?: unknown } | undefined
-  if (!note && !diff) return null
+  const change = changeOf(event.data.diff)
+  if (!note && !change) return null
   return (
     <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
       {note && <p>{note}</p>}
-      {diff && (
-        <>
-          <p className="text-crimson line-through">{String(diff.before ?? '')}</p>
-          <p className="text-moss">{String(diff.after ?? '')}</p>
-        </>
-      )}
+      {change && <HistoryDiff diff={change} />}
     </div>
   )
 }
