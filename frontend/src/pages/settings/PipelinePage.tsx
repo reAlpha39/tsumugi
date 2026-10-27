@@ -48,7 +48,7 @@ export function PipelinePage(): JSX.Element {
   return (
     <SectionPage
       title="Pipeline and runners"
-      help="Each stage uses one runner. Lines that come through clean are accepted automatically. Every stage explains non-obvious choices in a short note."
+      help="Each stage uses one runner. Lines that come through clean are accepted automatically; with a Review runner set, only after review. Every stage explains non-obvious choices in a short note."
       failed={failed}
     >
       {data && <PipelineSection slug={slug} data={data} onDirtyChange={setDirty} />}

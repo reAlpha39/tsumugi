@@ -623,6 +623,16 @@ describe('unsaved edits', () => {
 })
 
 describe('Pipeline and runners', () => {
+  test('the help says that a Review runner gates automatic acceptance', async () => {
+    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
+    renderSettings('pipeline')
+    expect(
+      await screen.findByText(
+        'Each stage uses one runner. Lines that come through clean are accepted automatically; with a Review runner set, only after review. Every stage explains non-obvious choices in a short note.'
+      )
+    ).toBeInTheDocument()
+  })
+
   test('Used by Draft pill tracks current draft runner and moves on select or stays on failed save', async () => {
     const other = { name: 'other', type: 'api' as const, base_url: 'http://y/v1', model: 'm2', json_mode: true, max_concurrency: 2, timeout_s: 120, has_key: false }
     vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
