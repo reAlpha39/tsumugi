@@ -68,6 +68,14 @@ Glossary:
 Box:
 {{box}}
 
+Each line below is a JSON object with these fields:
+"id": the id to reply with.
+"speaker": who says it.
+"text": the Japanese source, with engine codes like [[T0]].
+"draft": the current English, the text to repair.
+"issues": what QC found in the draft; clear every one.
+"before": the two lines before it, each with "speaker", Japanese "text" and English "translation"; context only, never change them.
+
 Lines:
 {{lines}}
 

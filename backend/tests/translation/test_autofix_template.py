@@ -95,3 +95,12 @@ def test_threads_seeding_at_once_leave_one_active_autofix_template(tmp_path: Pat
             rows = db.query(PromptTemplate).filter_by(stage="autofix").all()
             assert len(rows) == 1
             assert rows[0].is_active is True
+
+
+def test_the_prompt_defines_every_field_of_a_line():
+    _, system, user = DEFAULT_TEMPLATES["autofix"]
+    block = (system + user).split("Lines:\n")[0]
+    for field in ("id", "speaker", "text", "draft", "issues", "before"):
+        assert f'"{field}"' in block, field
+    assert "Japanese" in block.split('"text"')[1].split('"draft"')[0]
+    assert "context only" in block.split('"before"')[1]
