@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-26
-**Status:** Approved by the owner 2026-10-26, not built
+**Status:** Built, field-checked on D.C.5 2026-10-27
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`: section 6 for the rules, section 10 for the re-cut). Everything not mentioned here stays as the v1 spec says. The part's place in the plan is M2e in `docs/superpowers/plans/2026-10-23-master-plan.md`. M2f (Auto-fix) builds on it.
 
 ---
