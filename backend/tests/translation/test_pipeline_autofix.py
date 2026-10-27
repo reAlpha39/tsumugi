@@ -215,3 +215,23 @@ def test_the_stopped_early_note_is_an_autofix_event(ctx_with_lines, make_job_ctx
     with ctx.Session() as db:
         messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="autofix")]
         assert "Auto-fix stopped early. Finished repairs are kept." in messages
+
+
+def test_a_draft_chunk_failure_still_ends_done_with_errors_when_the_stage_is_clean(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            line.status = "accepted"
+            line.translation = "Clean text"
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+    _flag_lines(ctx, [lines[2].id])  # the stage has work; lines[1] stays untranslated for the draft
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner(drop={lines[1].id}), autofix_runner=FakeRunner())
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.summary["autofix"] == {"selected": 1, "fixed": 1, "clean": 1, "kept": 0}
+        assert [entry["line_ids"] for entry in job.log] == [[lines[1].id]]  # only the draft chunk failed
+        assert job.status == "done_with_errors"

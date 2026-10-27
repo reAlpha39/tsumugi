@@ -1,3 +1,4 @@
+import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -247,6 +248,61 @@ def test_autofix_on_a_line_cleaned_while_the_runner_worked_is_a_409_and_writes_n
         assert db.get(Line, line_id).translation == "Old …"
         assert db.query(AiResponse).filter_by(line_id=line_id, stage="autofix").count() == 0
         assert db.query(Revision).filter_by(line_id=line_id, stage="autofix").count() == 0
+
+
+def test_autofix_on_a_line_orphaned_while_the_runner_worked_is_a_409_and_writes_nothing(
+    client, project_slug, db_for, monkeypatch
+):
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.translation = "Old …"
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+
+    class ImportOrphans(FakeRunner):
+        def translate(self, req, on_retry=None):
+            with db_for(project_slug) as db:  # a re-import parks the line while the call is out
+                line = db.get(Line, line_id)
+                line.status, line.ordinal = "orphaned", -line.id
+                db.commit()
+            return super().translate(req, on_retry)
+
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: ImportOrphans())
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+
+    assert r.status_code == 409
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert (line.status, line.translation) == ("orphaned", "Old …")
+        assert db.query(AiResponse).filter_by(line_id=line_id, stage="autofix").count() == 0
+        assert db.query(Revision).filter_by(line_id=line_id, stage="autofix").count() == 0
+
+
+def test_autofix_on_a_line_approved_while_the_runner_worked_replaces_it_like_retranslate(
+    client, project_slug, db_for, monkeypatch
+):
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status, line.translation = "drafted", "Old …"
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+
+    class OwnerApproves(FakeRunner):
+        def translate(self, req, on_retry=None):
+            with db_for(project_slug) as db:
+                db.get(Line, line_id).status = "approved"
+                db.commit()
+            return super().translate(req, on_retry)
+
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: OwnerApproves())
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+
+    assert r.status_code == 200 and r.json()["outcome"] == "fixed"
+    with db_for(project_slug) as db:  # read under the lock, so the status is the fix's, not the stale read's
+        line = db.get(Line, line_id)
+        assert (line.status, line.translation) == ("drafted", f"EN{line_id}")
 
 
 def test_autofix_refuses_orphans(client, project_slug, db_for, monkeypatch):
@@ -659,3 +715,38 @@ def test_progress_counts_distinct_lines_across_both_stages(client, project_slug,
     assert resp["stats"]["lines_processed"] == 1
     assert resp["files"][0]["processed"] == 1
 
+
+
+def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, project_slug, monkeypatch):
+    draft_runner, autofix_runner = FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    started = threading.Event()
+    calls = []
+
+    def fake_run_pipeline(*args, **kwargs):
+        calls.append((args, kwargs))
+        started.set()
+
+    monkeypatch.setattr("app.api.jobs.run_pipeline", fake_run_pipeline)
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 201
+    assert started.wait(5)
+    (args, kwargs), = calls
+    assert args[1:] == (r.json()["id"], draft_runner)
+    assert kwargs == {"autofix_runner": autofix_runner}
+
+
+def test_an_unusable_agy_path_on_the_autofix_runner_is_a_409_before_any_job(client, app, project_slug):
+    api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
+    agy = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini-3.8-flash-medium"}
+    assert client.put("/api/settings/runners", json=[api, agy]).status_code == 200
+    app.state.settings = app.state.settings.model_copy(update={"agy_path": "/no/such/agy"})
+    stage_runners = {"draft": "fake", "autofix": "agy"}
+    assert client.patch(f"/api/projects/{project_slug}", json={"stage_runners": stage_runners}).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert (r.status_code, r.json()["detail"]) == (409, "set the agy path in Settings")
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404  # no job was created
