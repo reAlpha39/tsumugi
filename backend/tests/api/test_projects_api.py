@@ -163,7 +163,6 @@ def test_project_fluency_guard_standalone_honorifics_setting(client, project_slu
     assert r.json()["fluency_guard_standalone_honorifics"] is False
 
 
-
 def test_game_settings_host_only_and_validated(client, lan_client, project_slug, tmp_path):
     url = f"/api/projects/{project_slug}/game"
     assert lan_client.patch(url, json={"game_exe": "game.exe"}).status_code == 403

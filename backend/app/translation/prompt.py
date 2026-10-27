@@ -152,5 +152,3 @@ DEFAULT_TEMPLATES = {
     "review": ("Default review", REVIEW_SYSTEM, REVIEW_USER),
     "fluency": ("Default fluency", FLUENCY_SYSTEM, FLUENCY_USER),
 }
-
-

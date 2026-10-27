@@ -1,12 +1,7 @@
-from datetime import UTC, datetime
-import json
-import pytest
-
-from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision
 from app.qc.rules import apply_qc
 from app.queries import needs_polish_filter
-from app.translation import ladder, pipeline
+from app.translation import ladder
 from app.translation.pipeline import accept_clean, run_pipeline
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from tests.fakes import FakeFluencyRunner, FakeReviewRunner, FakeRunner
@@ -465,3 +460,45 @@ def test_redraft_or_retranslate_makes_polished_line_unpolished_again(ctx_with_li
         # Now needs_polish_filter -> line needs polish again!
         matches = db.query(Line).filter(Line.id == line.id, needs_polish_filter()).all()
         assert len(matches) == 1
+
+
+def test_unpolished_count_takes_only_clean_lines_that_need_polish_not_those_withheld_for_review(
+    ctx_with_lines, make_job_ctx
+):
+    """Three drafted lines: A fails its review, B fails its polish, C fails its polish and is stuck with a QC issue.
+    Acceptance withholds all three, but only B is awaiting polish: A is polished, C is not clean."""
+    ctx, lines = ctx_with_lines
+    review_failed, polish_failed, dirty = (line.id for line in lines[1:4])
+    with ctx.Session() as db:
+        for line_id, text in [(review_failed, "Draft A"), (polish_failed, "Draft B"), (dirty, "overflow " * 30)]:
+            line = db.get(Line, line_id)
+            line.status, line.translation = "drafted", text
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+    _accept_from(ctx, lines, 4)
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(
+        ctx,
+        job_id,
+        FakeRunner(),
+        autofix_runner=FakeRunner(drop={dirty}),  # cannot repair it
+        review_runner=FakeReviewRunner(drop={review_failed}),
+        fluency_runner=FakeFluencyRunner(drop={polish_failed, dirty}),
+    )
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "done_with_errors"
+        rows = [db.get(Line, i) for i in (review_failed, polish_failed, dirty)]
+        assert [(line.status, line.qc_status == "clean") for line in rows] == [
+            ("drafted", True),
+            ("drafted", True),
+            ("drafted", False),
+        ]
+        assert job.summary["accepted"] == 0
+        assert job.summary["unpolished"] == 1
+        assert job.summary["unreviewed"] == 1
+        info = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")]
+        assert "1 line awaiting polish" in info
+        assert "1 line awaiting review" in info

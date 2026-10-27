@@ -83,8 +83,9 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
 
 
 def needs_review_filter() -> ColumnElement[bool]:
-    """True when no AiResponse(stage="review") for the line has created_at later than the line's newest
-    Revision with stage in ("draft", "autofix", "fluency") (a line with no such revision counts any review response as newer)."""
+    """True when no AiResponse(stage="review") for the line has created_at later than the line's
+    newest Revision with stage in ("draft", "autofix", "fluency") (a line with no such revision
+    counts any review response as newer)."""
     latest_rev = (
         select(func.max(Revision.created_at))
         .where(

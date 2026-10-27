@@ -171,4 +171,3 @@ def test_open_db_adds_fluency_guard_standalone_honorifics(tmp_path):
     with open_db(path)() as db:
         project = db.get(Project, "old")
         assert project.fluency_guard_standalone_honorifics is True
-

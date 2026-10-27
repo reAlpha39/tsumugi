@@ -375,3 +375,150 @@ def test_fluency_stage_never_calls_select_lines(ctx_with_lines, make_job_ctx, mo
     outcome = run_job(ctx, job_id, FakeFluencyRunner(), stage="fluency")
     assert outcome == "done"
     assert len(called) == 0
+
+
+def _set_standalone_honorifics(ctx, value):
+    with ctx.Session() as db:
+        db.query(Project).one().fluency_guard_standalone_honorifics = value
+        db.commit()
+
+
+def _fluency_lines_only(ctx, lines, first, last, texts):
+    """Drafts lines[first:last] with the given texts and accepts the rest, so only those are candidates."""
+    _draft_lines(ctx, [line.id for line in lines[first:last]], texts=texts)
+    with ctx.Session() as db:
+        for line in lines[1:first] + lines[last:]:
+            row = db.get(Line, line.id)
+            row.status, row.translation = "accepted", "Accepted text"
+        db.commit()
+
+
+@pytest.mark.parametrize(
+    ("setting", "applied"),
+    [(False, True), (True, False)],
+    ids=["off lets the bare honorific go", "on blocks and flags it"],
+)
+def test_fluency_standalone_honorific_setting_decides_whether_the_guard_blocks(
+    ctx_with_lines, make_job_ctx, setting, applied
+):
+    ctx, lines = ctx_with_lines
+    target = lines[1].id
+    _fluency_lines_only(ctx, lines, 1, 2, "Senpai, wait!")
+    _set_standalone_honorifics(ctx, setting)
+    runner = FakeFluencyRunner(
+        actions={target: {"action": "rewrite", "text": "Upperclassman, wait!", "note": "plainer"}}
+    )
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+
+    run_job(ctx, job_id, runner, stage="fluency")
+
+    with ctx.Session() as db:
+        line = db.get(Line, target)
+        assert line.status == "drafted"
+        if applied:
+            assert line.translation == "Upperclassman, wait!"
+            assert not line.flags
+        else:
+            assert line.translation == "Senpai, wait!"
+            assert [f["stage"] for f in line.flags] == ["fluency"]
+
+
+def test_fluency_reads_the_standalone_honorific_setting_once_when_the_stage_starts(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    first, second, third = lines[1].id, lines[2].id, lines[3].id
+    assert lines[1].file_id == lines[2].file_id  # one file: its chunks run in order
+    _fluency_lines_only(ctx, lines, 1, 3, "Senpai, wait!")
+    _set_standalone_honorifics(ctx, False)
+    rewrite = {"action": "rewrite", "text": "Upperclassman, wait!", "note": "plainer"}
+
+    class FlippingRunner(FakeFluencyRunner):
+        def translate(self, req, on_retry=None):
+            if not self.requests:  # the owner ticks the box while the first chunk is out
+                _set_standalone_honorifics(ctx, True)
+            return super().translate(req, on_retry)
+
+    runner = FlippingRunner(actions={first: rewrite, second: rewrite})
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True}), runner, stage="fluency", chunk_size=1)
+
+    with ctx.Session() as db:  # both chunks of the run used the value from its start
+        for line_id in (first, second):
+            line = db.get(Line, line_id)
+            assert line.translation == "Upperclassman, wait!"
+            assert not line.flags
+
+    _draft_lines(ctx, [third], texts="Senpai, wait!")  # the next run reads the saved value
+    next_runner = FakeFluencyRunner(actions={third: rewrite})
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={"pipeline": True}), next_runner, stage="fluency")
+
+    with ctx.Session() as db:
+        line = db.get(Line, third)
+        assert line.translation == "Senpai, wait!"
+        assert [f["stage"] for f in line.flags] == ["fluency"]
+
+
+def test_fluency_summary_counts_a_flag_on_an_accepted_line_as_flagged_not_kept(ctx_with_lines, make_job_ctx):
+    """Option B stores an accepted line's guard trip or model flag as a `kept` row, but the line is flagged."""
+    ctx, lines = ctx_with_lines
+    plain, rewrite, guard_trip, model_flag = (line.id for line in lines[1:5])
+    _draft_lines(
+        ctx,
+        [plain, rewrite, guard_trip, model_flag],
+        texts={
+            plain: "Good morning.",
+            rewrite: "Hello world",
+            guard_trip: "Aya-san is here",
+            model_flag: "Awkward draft phrasing.",
+        },
+    )
+    with ctx.Session() as db:
+        for line in lines[1:5]:
+            db.get(Line, line.id).status = "accepted"
+        for line in lines[5:]:  # out of the run: a human approved them
+            db.get(Line, line.id).status = "approved"
+        db.commit()
+    runner = FakeFluencyRunner(
+        actions={
+            rewrite: {"action": "rewrite", "text": "Hello, world!", "note": "polish"},
+            guard_trip: {"action": "rewrite", "text": "Aya is here", "note": "dropped san"},
+            model_flag: {"action": "flag", "note": "needs the original"},
+        }
+    )
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True, "fluency_accepted": True})
+
+    assert run_job(ctx, job_id, runner, stage="fluency") == "done"
+
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).summary["fluency"] == {"selected": 4, "kept": 1, "rewrote": 1, "flagged": 2}
+        info = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="fluency")]
+        assert "Fluency: 4 lines, 1 kept, 1 rewritten, 2 flagged" in info
+        flagged_events = db.query(JobEvent).filter_by(job_id=job_id, kind="flagged").all()
+        assert {e.line_ids[0] for e in flagged_events} == {guard_trip, model_flag}
+        for line_id in (guard_trip, model_flag):  # Option B: still accepted, no flag, a `kept` row
+            line = db.get(Line, line_id)
+            assert (line.status, line.flags) == ("accepted", [])
+            assert db.query(AiResponse).filter_by(line_id=line_id, stage="fluency").one().action == "kept"
+
+
+def test_fluency_accepted_option_selects_an_accepted_line_and_a_rewrite_sends_it_back_to_drafted(
+    ctx_with_lines, make_job_ctx
+):
+    ctx, lines = ctx_with_lines
+    target = lines[1].id
+    _draft_lines(ctx, [target], texts="Hello world")
+    with ctx.Session() as db:
+        db.get(Line, target).status = "accepted"
+        for line in lines[2:]:
+            db.get(Line, line.id).status = "approved"  # out of the run
+        db.commit()
+    runner = FakeFluencyRunner(actions={target: {"action": "rewrite", "text": "Hello, world!", "note": "polish"}})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True, "fluency_accepted": True})
+
+    run_job(ctx, job_id, runner, stage="fluency")
+
+    assert [list(r.line_ids) for r in runner.requests] == [[target]]
+    with ctx.Session() as db:
+        line = db.get(Line, target)
+        revision = db.query(Revision).filter_by(line_id=target, stage="fluency").one()
+        response = db.query(AiResponse).filter_by(line_id=target, stage="fluency").one()
+        assert (line.status, line.translation) == ("drafted", "Hello, world!")
+        assert (response.action, response.revision_id) == ("rewrote", revision.id)

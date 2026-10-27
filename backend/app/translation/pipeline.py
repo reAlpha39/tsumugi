@@ -22,7 +22,17 @@ from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
 from app.core.config import Settings
 from app.core.secrets import get_key
-from app.db.models import AiResponse, GlossaryEntry, Job, Line, Project, PromptTemplate, Revision, ScriptFile
+from app.db.models import (
+    AiResponse,
+    GlossaryEntry,
+    Job,
+    JobEvent,
+    Line,
+    Project,
+    PromptTemplate,
+    Revision,
+    ScriptFile,
+)
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import mask, unmask
 from app.importer import ORPHANED
@@ -42,11 +52,11 @@ from app.translation.chunker import (
     with_history,
 )
 from app.translation.events import event_figures, prune_old_runs, record
-from app.translation.fluency import apply_fluency, build_fluency_request, select_fluency_lines
+from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
 from app.translation.ladder import BLOCKED_STEPS, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
-from app.translation.review import apply_review, build_review_request, select_review_lines
+from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
 from app.translation.runners import (
     MAX_ATTEMPTS,
     ApiRunner,
@@ -213,6 +223,7 @@ class _Run:
     chunk_index: int | None = None
     repairs_only: bool = False
     start_ai_id: int = 0
+    standalone_honorifics: bool = True  # the fluency guard's project setting, read once when the stage starts
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -588,6 +599,30 @@ def _save_autofix(
         record(db, run.job_id, "qc", "qc", message, chunk_index=run.chunk_index)
 
 
+def _record_outcome(db: Session, run: _Run, line: Line, outcome: ReviewOutcome | FluencyOutcome) -> None:
+    """The Activity log entry of a review or fluency outcome: a rewrite with its diff, a flag; a keep has none."""
+    if outcome.action == "rewrote":
+        data: dict[str, Any] = {"diff": {"before": outcome.before, "after": outcome.after}}
+        message = f"Rewrote #{line.id}"
+    elif outcome.action == "flagged":
+        data = {}
+        message = f"Flagged #{line.id}"
+    else:
+        return
+    if outcome.note is not None:
+        data["note"] = outcome.note
+    record(
+        db,
+        run.job_id,
+        run.stage,
+        outcome.action,
+        message,
+        line_ids=[line.id],
+        data=data,
+        chunk_index=run.chunk_index,
+    )
+
+
 def _save_review(
     db: Session,
     run: _Run,
@@ -614,38 +649,8 @@ def _save_review(
             config=config,
             include_accepted=include_accepted,
         )
-        if outcome is None:
-            continue
-        if outcome.action == "rewrote":
-            data = {"diff": {"before": outcome.before, "after": outcome.after}}
-            if outcome.note is not None:
-                data["note"] = outcome.note
-            message = f"Rewrote #{line.id}"
-            record(
-                db,
-                run.job_id,
-                run.stage,
-                "rewrote",
-                message,
-                line_ids=[line.id],
-                data=data,
-                chunk_index=run.chunk_index,
-            )
-        elif outcome.action == "flagged":
-            data = {}
-            if outcome.note is not None:
-                data["note"] = outcome.note
-            message = f"Flagged #{line.id}"
-            record(
-                db,
-                run.job_id,
-                run.stage,
-                "flagged",
-                message,
-                line_ids=[line.id],
-                data=data,
-                chunk_index=run.chunk_index,
-            )
+        if outcome is not None:
+            _record_outcome(db, run, line, outcome)
 
 
 def _save_fluency(
@@ -661,8 +666,6 @@ def _save_fluency(
     ids = [line.id for line in chunk if line.id in replies]
     fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
     include_accepted = bool((job.options or {}).get("fluency_accepted"))
-    project = db.query(Project).first()
-    standalone_honorifics = bool(project.fluency_guard_standalone_honorifics) if project is not None else True
     glossary_targets = [
         g.target_term
         for g in db.scalars(select(GlossaryEntry).order_by(GlossaryEntry.id)).all()
@@ -681,40 +684,10 @@ def _save_fluency(
             config=config,
             include_accepted=include_accepted,
             glossary_targets=glossary_targets,
-            standalone_honorifics=standalone_honorifics,
+            standalone_honorifics=run.standalone_honorifics,
         )
-        if outcome is None:
-            continue
-        if outcome.action == "rewrote":
-            data = {"diff": {"before": outcome.before, "after": outcome.after}}
-            if outcome.note is not None:
-                data["note"] = outcome.note
-            message = f"Rewrote #{line.id}"
-            record(
-                db,
-                run.job_id,
-                run.stage,
-                "rewrote",
-                message,
-                line_ids=[line.id],
-                data=data,
-                chunk_index=run.chunk_index,
-            )
-        elif outcome.action == "flagged":
-            data = {}
-            if outcome.note is not None:
-                data["note"] = outcome.note
-            message = f"Flagged #{line.id}"
-            record(
-                db,
-                run.job_id,
-                run.stage,
-                "flagged",
-                message,
-                line_ids=[line.id],
-                data=data,
-                chunk_index=run.chunk_index,
-            )
+        if outcome is not None:
+            _record_outcome(db, run, line, outcome)
 
 
 def _save(
@@ -831,6 +804,61 @@ def _prepare_pipeline_stage(
     return chunks, new_chunks_total, start_index
 
 
+def _start_queued_stage(
+    db: Session,
+    job: Job,
+    runner: Runner,
+    paths: dict[int, str],
+    sleep: Callable[[float], None],
+    chunk_size: int,
+    *,
+    stage: str,
+    summary_key: str,
+    label: str,
+    lines: list[Line],
+    skipped: int,
+    build_request: RequestBuilder,
+    **run_fields: Any,
+) -> tuple[_Run, list[list[Line]], int]:
+    """The start of review and fluency: queues the selected lines, or, with none, leaves the stage out of the strip.
+    The chunks come back empty then, and the run is built the same way."""
+    if not lines:
+        job.summary = {**job.summary, summary_key: {"selected": 0}}  # the strip leaves this stage out
+        db.commit()
+        run = _Run(
+            job.id,
+            stage,
+            runner,
+            job.chunks_total or 0,
+            paths,
+            _PauseLog(job.id, stage),
+            sleep,
+            build_request,
+            **run_fields,
+        )
+        return run, [], 1
+    n, k = len(lines), len(make_chunks(lines, chunk_size))
+    lines_word = "1 line" if n == 1 else f"{n} lines"
+    chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
+    start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
+    chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
+        db, job, stage, lines, skipped, chunk_size, paths, f"{label}: {lines_word}, {chunks_word}", summary_key
+    )
+    run = _Run(
+        job.id,
+        stage,
+        runner,
+        new_chunks_total,
+        paths,
+        _PauseLog(job.id, stage),
+        sleep,
+        build_request,
+        start_ai_id=start_ai_id,
+        **run_fields,
+    )
+    return run, chunks, start_index
+
+
 def _start(
     ctx: ProjectContext,
     job_id: int,
@@ -884,77 +912,37 @@ def _start(
             lines, skipped = select_review_lines(
                 db, job.scope, job.options, repaired_in_job=job_id if repairs_only else None
             )
-            summary_key = "rereview" if repairs_only else "review"
-            if not lines:
-                job.summary = {**job.summary, summary_key: {"selected": 0}}  # the strip leaves this stage out
-                db.commit()
-                run = _Run(
-                    job_id,
-                    stage,
-                    runner,
-                    job.chunks_total or 0,
-                    paths,
-                    _PauseLog(job_id, stage),
-                    sleep,
-                    _build_review_request,
-                    repairs_only=repairs_only,
-                )
-                return run, [], len(job.log)
-            n, k = len(lines), len(make_chunks(lines, chunk_size))
-            lines_word = "1 line" if n == 1 else f"{n} lines"
-            chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
-            label = "Re-review" if repairs_only else "Review"
-            queued_msg = f"{label}: {lines_word}, {chunks_word}"
-            start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
-            chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
-                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, summary_key
-            )
-            run = _Run(
-                job_id,
-                stage,
+            run, chunks, start_index = _start_queued_stage(
+                db,
+                job,
                 runner,
-                new_chunks_total,
                 paths,
-                _PauseLog(job_id, stage),
                 sleep,
-                _build_review_request,
+                chunk_size,
+                stage=stage,
+                summary_key="rereview" if repairs_only else "review",
+                label="Re-review" if repairs_only else "Review",
+                lines=lines,
+                skipped=skipped,
+                build_request=_build_review_request,
                 repairs_only=repairs_only,
-                start_ai_id=start_ai_id,
             )
         elif stage == "fluency":
             lines, skipped = select_fluency_lines(db, job.scope or {}, job.options or {})
-            if not lines:
-                job.summary = {**job.summary, "fluency": {"selected": 0}}  # the strip leaves this stage out
-                db.commit()
-                run = _Run(
-                    job_id,
-                    stage,
-                    runner,
-                    job.chunks_total or 0,
-                    paths,
-                    _PauseLog(job_id, stage),
-                    sleep,
-                    _build_fluency_request,
-                )
-                return run, [], len(job.log)
-            n, k = len(lines), len(make_chunks(lines, chunk_size))
-            lines_word = "1 line" if n == 1 else f"{n} lines"
-            chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
-            queued_msg = f"Fluency: {lines_word}, {chunks_word}"
-            start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
-            chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
-                db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "fluency"
-            )
-            run = _Run(
-                job_id,
-                stage,
+            run, chunks, start_index = _start_queued_stage(
+                db,
+                job,
                 runner,
-                new_chunks_total,
                 paths,
-                _PauseLog(job_id, stage),
                 sleep,
-                _build_fluency_request,
-                start_ai_id=start_ai_id,
+                chunk_size,
+                stage=stage,
+                summary_key="fluency",
+                label="Fluency",
+                lines=lines,
+                skipped=skipped,
+                build_request=_build_fluency_request,
+                standalone_honorifics=bool(db.get(Project, ctx.slug).fluency_guard_standalone_honorifics),
             )
         elif stage == "draft":
             lines, skipped = select_lines(db, job)
@@ -1041,6 +1029,11 @@ def _record_stage_summary(
     kept = ai_query.filter(AiResponse.action == "kept").count()
     rewrote = ai_query.filter(AiResponse.action == "rewrote").count()
     flagged = ai_query.filter(AiResponse.action == "flagged").count()
+    if stage == "fluency":
+        # A flag on an accepted line is stored as a `kept` row (no flag, no status change) but logged as a
+        # `flagged` event, so the events tell it apart: one event per flagged outcome.
+        flagged_events = db.query(JobEvent).filter_by(job_id=job.id, stage=stage, kind="flagged").count()
+        kept, flagged = kept - (flagged_events - flagged), flagged_events
     job.summary = {
         **job.summary,
         summary_key: {"selected": selected, "kept": kept, "rewrote": rewrote, "flagged": flagged},

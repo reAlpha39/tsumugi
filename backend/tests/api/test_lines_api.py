@@ -933,4 +933,3 @@ def test_fluency_failed_line_ids_query(db):
     )
     db.commit()
     assert fluency_failed_line_ids(db) == {10, 20}
-
