@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { project } from '../../test/factories'
@@ -124,6 +124,39 @@ test("saving one stage keeps every other stage's runner, prepare included", asyn
   expect(upd).toHaveBeenCalledWith('s', {
     stage_runners: { draft: 'local', autofix: 'fixer', prepare: 'p', review: '' },
   })
+})
+
+test('every runner select is disabled while a save is pending and enabled after it resolves', async () => {
+  let resolveSave: (value: Awaited<ReturnType<typeof api.updateProject>>) => void = () => {}
+  vi.spyOn(api, 'updateProject').mockReturnValue(
+    new Promise((resolve) => {
+      resolveSave = resolve
+    })
+  )
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'reviewer' }]}
+    />
+  )
+  const labels = ['Draft runner', 'Auto-fix runner', 'Review runner']
+  labels.forEach((label) => expect(screen.getByLabelText(label)).toBeEnabled())
+
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'reviewer')
+  labels.forEach((label) => expect(screen.getByLabelText(label)).toBeDisabled())
+
+  resolveSave({ ...project(), stage_runners: { draft: 'local', review: 'reviewer' } })
+  await waitFor(() => labels.forEach((label) => expect(screen.getByLabelText(label)).toBeEnabled()))
+})
+
+test('with no draft runner saved the Draft select shows a disabled Choose a runner placeholder', () => {
+  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
+  const select = screen.getByLabelText('Draft runner')
+  expect(select).toHaveValue('')
+  const placeholder = within(select).getByRole('option', { name: 'Choose a runner' })
+  expect(placeholder).toHaveValue('')
+  expect(placeholder).toBeDisabled()
 })
 
 test('a saved review runner missing from the runners list warns', () => {
