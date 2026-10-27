@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRef } from 'react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../../services/api'
 import { line } from '../../test/factories'
 import { mockViewport } from '../../test/viewport'
 import type { AutofixResult, LineOut } from '../../types'
-import { LineGrid } from './LineGrid'
+import { LineGrid, type LineGridHandle } from './LineGrid'
 
 const FILTERS = {}
 
@@ -445,4 +446,55 @@ test('a held Alt+Q (a repeating keydown) is ignored', async () => {
   await renderGrid([warn(0)])
   fireEvent.keyDown(boxes()[0], { ...altQ, repeat: true })
   expect(autofix).not.toHaveBeenCalled()
+})
+
+test('the handle auto-fixes a line by the grid\'s own path, and an Alt+Q for it while that call is pending calls once', async () => {
+  let resolveFirst!: (res: AutofixResult) => void
+  const first = new Promise<AutofixResult>((res) => {
+    resolveFirst = res
+  })
+  const autofix = vi.spyOn(api, 'autofixLine').mockReturnValueOnce(first)
+  const handle = createRef<LineGridHandle>()
+  const refresh = vi.fn()
+  await renderGrid([warn(0)], refresh, { ref: handle })
+  let started!: Promise<void>
+  act(() => {
+    started = handle.current!.autofix(warn(0))
+  })
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  await act(async () => void (await handle.current!.autofix(warn(0))))
+  expect(autofix).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    resolveFirst({ line: { ...warn(0), translation: 'Fixed EN0', qc_status: 'clean' }, outcome: 'fixed', note: null })
+    await started
+  })
+  expect(await screen.findByDisplayValue('Fixed EN0')).toBeInTheDocument()
+  expect(refresh).toHaveBeenCalledTimes(1)
+})
+
+test('the grid reports the lines with an auto-fix in flight, and frees them when the call ends, fails or is kept', async () => {
+  let resolveFirst!: (res: AutofixResult) => void
+  const first = new Promise<AutofixResult>((res) => {
+    resolveFirst = res
+  })
+  vi.spyOn(api, 'autofixLine')
+    .mockReturnValueOnce(first)
+    .mockRejectedValueOnce(new api.ApiError(502, { detail: 'runner down' }))
+  const reports: number[][] = []
+  const onAutofixingChange = (ids: ReadonlySet<number>) => reports.push([...ids])
+  await renderGrid([warn(0)], { onAutofixingChange })
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(reports).toEqual([[0]])
+
+  await act(async () => {
+    resolveFirst({ line: warn(0), outcome: 'kept', note: 'first' })
+  })
+  await waitFor(() => expect(reports).toEqual([[0], []]))
+
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('runner down')
+  expect(reports).toEqual([[0], [], [0], []])
 })

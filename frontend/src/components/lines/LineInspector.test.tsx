@@ -64,3 +64,54 @@ test('selecting another line drops the previous line in-flight state', async () 
 
   expect(screen.getByRole('button', { name: /^Dismiss/ })).toBeEnabled()
 })
+
+describe('Auto-fix button', () => {
+  const NOTHING_TO_FIX = 'Nothing to fix: no open QC issue'
+  const show = (target: LineOut, props: Partial<React.ComponentProps<typeof LineInspector>> = {}) =>
+    render(<LineInspector slug="s" line={target} onClose={() => {}} onAutofix={() => {}} {...props} />)
+
+  test('a line with an open QC issue gets an enabled button that auto-fixes that line', async () => {
+    const onAutofix = vi.fn()
+    const target = withIssues(1, [overflow])
+    show(target, { onAutofix })
+    const button = screen.getByRole('button', { name: 'Auto-fix' })
+    expect(button).toBeEnabled()
+    expect(button).not.toHaveAttribute('title')
+    await userEvent.click(button)
+    expect(onAutofix).toHaveBeenCalledTimes(1)
+    expect(onAutofix).toHaveBeenCalledWith(target)
+  })
+
+  test('a clean line has the button disabled, and says why', async () => {
+    const onAutofix = vi.fn()
+    show(line(1, { translation: 'Hello' }), { onAutofix })
+    const button = screen.getByRole('button', { name: 'Auto-fix' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('title', NOTHING_TO_FIX)
+    await userEvent.click(button)
+    expect(onAutofix).not.toHaveBeenCalled()
+  })
+
+  test('while a call for the line is pending the button is disabled without a reason, and the wait is said', () => {
+    show(withIssues(1, [overflow]), { autofixPending: true })
+    const button = screen.getByRole('button', { name: 'Auto-fix' })
+    expect(button).toBeDisabled()
+    expect(button).not.toHaveAttribute('title')
+    expect(screen.getByText('Waiting for the auto-fix runner')).toBeInTheDocument()
+  })
+
+  test('the wait is not said when nothing is pending', () => {
+    show(withIssues(1, [overflow]))
+    expect(screen.queryByText('Waiting for the auto-fix runner')).toBeNull()
+  })
+
+  test('an orphaned line has no button', () => {
+    show(withIssues(1, [overflow], { status: 'orphaned', ordinal: -1 }))
+    expect(screen.queryByRole('button', { name: 'Auto-fix' })).toBeNull()
+  })
+
+  test('without a handler there is no button', () => {
+    show(withIssues(1, [overflow]), { onAutofix: undefined })
+    expect(screen.queryByRole('button', { name: 'Auto-fix' })).toBeNull()
+  })
+})

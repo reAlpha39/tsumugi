@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Card } from '../components/common/Card'
 import { FilterBar } from '../components/lines/FilterBar'
-import { LineGrid } from '../components/lines/LineGrid'
+import { LineGrid, type LineGridHandle } from '../components/lines/LineGrid'
 import { LineInspector } from '../components/lines/LineInspector'
 import type { LineFilters } from '../components/lines/useLinePages'
 import { useShellRefresh } from '../context'
@@ -21,6 +21,9 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [updatedLine, setUpdatedLine] = useState<LineOut | null>(null)
   const [open, setOpen] = useState(false)
   const [characters, setCharacters] = useState<CharacterOut[]>([])
+  // The grid owns auto-fix (Alt+Q and the pane's button share its path and its pending-line guard); the page relays it.
+  const grid = useRef<LineGridHandle>(null)
+  const [autofixing, setAutofixing] = useState<ReadonlySet<number>>(new Set())
 
   useEffect(() => {
     let cancelled = false
@@ -73,6 +76,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             onActivate={onActivate}
             onLineChange={onGridLineChange}
             updatedLine={updatedLine}
+            ref={grid}
+            onAutofixingChange={setAutofixing}
             initialRect={initialRect}
           />
         </Card>
@@ -84,6 +89,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           character={activeCharacter}
           onClose={() => setOpen(false)}
           onLineChange={onInspectorLineChange}
+          onAutofix={(target) => void grid.current?.autofix(target)}
+          autofixPending={autofixing.has(active.id)}
         />
       )}
     </div>

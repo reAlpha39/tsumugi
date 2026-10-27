@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Circle, CircleCheck, Diamond, Flag, Hexagon, MessageSquareText, OctagonAlert, Square, Triangle, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { useShellRefresh } from '../../context'
 import { ApiError, approveLine, autofixLine, editLine, retranslateLine } from '../../services/api'
@@ -139,6 +139,10 @@ function failureMessage(failure: string, err: unknown): string {
   return detail ? `${failure} ${detail}` : failure
 }
 
+export interface LineGridHandle {
+  autofix: (line: LineOut) => Promise<void>
+}
+
 interface LineGridProps {
   slug: string
   filters: LineFilters
@@ -147,12 +151,16 @@ interface LineGridProps {
   onActivate?: (line: LineOut) => void
   onLineChange?: (line: LineOut) => void
   updatedLine?: LineOut | null
+  /** What the page may call on the grid: the same auto-fix path as Alt+Q, with the same pending-line guard. */
+  ref?: Ref<LineGridHandle>
+  /** The lines with an auto-fix call in flight, said each time that set changes. */
+  onAutofixingChange?: (ids: ReadonlySet<number>) => void
   /** Test hook: jsdom has no layout, so the viewport size is given here. */
   initialRect?: { width: number; height: number }
 }
 
 /** Every line of the project in a virtualised grid, with inline edit and approve. */
-export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, updatedLine, initialRect }: LineGridProps) {
+export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, updatedLine, ref, onAutofixingChange, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
   const { total, loaded, failed, rowAt, ensure, replace } = useLinePages(slug, filters)
   const replaceLine = (line: LineOut) => {
@@ -169,7 +177,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   const scroller = useRef<HTMLDivElement>(null)
   // The edit in flight per line: a blur that follows Ctrl+Enter or an Approve click waits for it instead of saving twice.
   const saving = useRef(new Map<number, { text: string; done: Promise<LineOut> }>())
-  // The lines with an auto-fix call in flight: a second Alt+Q on one would only repeat the call.
+  // The lines with an auto-fix call in flight: a second Alt+Q or click on one would only repeat the call.
   const autofixing = useRef(new Set<number>())
 
   // oxlint-disable-next-line react/incompatible-library -- nothing memoized here depends on the virtualizer's functions
@@ -250,6 +258,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   async function autofix(line: LineOut) {
     if (autofixing.current.has(line.id)) return
     autofixing.current.add(line.id)
+    onAutofixingChange?.(new Set(autofixing.current))
     try {
       await run('Could not auto-fix the line.', async () => {
         const res = await autofixLine(slug, line.id)
@@ -259,8 +268,10 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       })
     } finally {
       autofixing.current.delete(line.id)
+      onAutofixingChange?.(new Set(autofixing.current))
     }
   }
+  useImperativeHandle(ref, () => ({ autofix }))
 
   function focusRow(index: number) {
     if (index < 0 || index >= total) return

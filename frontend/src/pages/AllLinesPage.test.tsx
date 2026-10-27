@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
 import { historyEntry, line } from '../test/factories'
 import { mockViewport } from '../test/viewport'
-import type { CharacterOut, FileOut, LineOut } from '../types'
+import type { AutofixResult, CharacterOut, FileOut, LineOut } from '../types'
 import { AllLinesPage } from './AllLinesPage'
 
 beforeEach(() => {
@@ -490,4 +490,147 @@ test('Fix punctuation in the inspector refreshes the nav rail', async () => {
 
   await userEvent.click(within(inspector).getByRole('button', { name: 'Fix punctuation' }))
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+})
+
+describe('the inspector\'s Auto-fix button', () => {
+  const warn = (id: number, overrides: Partial<LineOut> = {}) =>
+    line(id, { translation: `EN${id}`, qc_status: 'warning', ...overrides })
+  const fixed = (id: number) => warn(id, { translation: `Fixed EN${id}`, qc_status: 'clean' })
+
+  /** The page with line 0 flagged and its inspector open; the button is the one in the pane. */
+  async function openFlagged(refresh: () => void = () => {}) {
+    await renderPage([warn(0), line(1)], undefined, refresh)
+    await userEvent.click(screen.getAllByRole('textbox')[0])
+    const pane = await screen.findByRole('complementary', { name: 'Line inspector' })
+    return { pane, button: () => within(pane).getByRole('button', { name: 'Auto-fix' }) }
+  }
+
+  const pending = () => {
+    let settle!: (res: AutofixResult) => void
+    const promise = new Promise<AutofixResult>((res) => {
+      settle = res
+    })
+    return { promise, settle }
+  }
+
+  test('a click fixes the line, puts the new text in the grid row and refreshes the rail', async () => {
+    const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: fixed(0), outcome: 'fixed', note: null })
+    const refresh = vi.fn()
+    const { button } = await openFlagged(refresh)
+    expect(button()).toBeEnabled()
+
+    await userEvent.click(button())
+    expect(autofix).toHaveBeenCalledTimes(1)
+    expect(autofix).toHaveBeenCalledWith('s', 0)
+    expect(await screen.findByDisplayValue('Fixed EN0')).toBeInTheDocument()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    // The pane follows the line: it is clean now, so there is nothing left to fix.
+    await waitFor(() => expect(button()).toBeDisabled())
+    expect(button()).toHaveAttribute('title', 'Nothing to fix: no open QC issue')
+  })
+
+  test('a double click calls the API once', async () => {
+    const autofix = vi.spyOn(api, 'autofixLine').mockReturnValue(pending().promise)
+    const { button } = await openFlagged()
+    await userEvent.dblClick(button())
+    expect(autofix).toHaveBeenCalledTimes(1)
+  })
+
+  test('while the call is pending the button is disabled and the wait is said', async () => {
+    const run = pending()
+    vi.spyOn(api, 'autofixLine').mockReturnValue(run.promise)
+    const { pane, button } = await openFlagged()
+    await userEvent.click(button())
+    expect(button()).toBeDisabled()
+    expect(button()).not.toHaveAttribute('title')
+    expect(within(pane).getByText('Waiting for the auto-fix runner')).toBeInTheDocument()
+
+    await act(async () => run.settle({ line: fixed(0), outcome: 'fixed', note: null }))
+    expect(within(pane).queryByText('Waiting for the auto-fix runner')).toBeNull()
+  })
+
+  test('a click while an Alt+Q for the same line is pending calls nothing more', async () => {
+    const run = pending()
+    const autofix = vi.spyOn(api, 'autofixLine').mockReturnValue(run.promise)
+    const { pane, button } = await openFlagged()
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+    expect(autofix).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(button()).toBeDisabled())
+    expect(within(pane).getByText('Waiting for the auto-fix runner')).toBeInTheDocument()
+
+    await userEvent.click(button())
+    expect(autofix).toHaveBeenCalledTimes(1)
+    await act(async () => run.settle({ line: warn(0), outcome: 'kept', note: null }))
+    await waitFor(() => expect(button()).toBeEnabled())
+  })
+
+  test('an Alt+Q while the click for the same line is pending calls nothing more', async () => {
+    const run = pending()
+    const autofix = vi.spyOn(api, 'autofixLine').mockReturnValue(run.promise)
+    const { button } = await openFlagged()
+    await userEvent.click(button())
+    screen.getAllByRole('textbox')[0].focus()
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+    expect(autofix).toHaveBeenCalledTimes(1)
+    await act(async () => run.settle({ line: warn(0), outcome: 'kept', note: null }))
+  })
+
+  test('a call pending for another line leaves this line\'s button enabled', async () => {
+    const run = pending()
+    const autofix = vi.spyOn(api, 'autofixLine').mockReturnValueOnce(run.promise).mockResolvedValue({
+      line: fixed(1),
+      outcome: 'fixed',
+      note: null,
+    })
+    await renderPage([warn(0), warn(1)])
+    await userEvent.click(screen.getAllByRole('textbox')[0])
+    const pane = await screen.findByRole('complementary', { name: 'Line inspector' })
+    const button = () => within(pane).getByRole('button', { name: 'Auto-fix' })
+    await userEvent.click(button())
+    expect(button()).toBeDisabled()
+
+    await userEvent.click(screen.getAllByRole('textbox')[1])
+    await waitFor(() => expect(pane).toHaveTextContent('line 1'))
+    expect(button()).toBeEnabled()
+    await userEvent.click(button())
+    expect(autofix).toHaveBeenCalledTimes(2)
+    expect(autofix).toHaveBeenLastCalledWith('s', 1)
+    await act(async () => run.settle({ line: warn(0), outcome: 'kept', note: null }))
+  })
+
+  test('a kept result is said quietly, not as an error, and the line stays fixable', async () => {
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'nothing better' })
+    const { button } = await openFlagged()
+    await userEvent.click(button())
+    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(button()).toBeEnabled()
+  })
+
+  test('a failed call shows the error and frees the line, and the next click clears it', async () => {
+    const autofix = vi
+      .spyOn(api, 'autofixLine')
+      .mockRejectedValueOnce(new api.ApiError(502, { detail: 'runner down' }))
+      .mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'second try' })
+    const { button } = await openFlagged()
+    await userEvent.click(button())
+    expect(await screen.findByRole('alert')).toHaveTextContent('runner down')
+    expect(button()).toBeEnabled()
+
+    await userEvent.click(button())
+    expect(autofix).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: second try')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  test('a line with no QC issue has the button disabled, and a click calls nothing', async () => {
+    const autofix = vi.spyOn(api, 'autofixLine')
+    await renderPage([line(0, { translation: 'EN0' }), line(1)])
+    await userEvent.click(screen.getAllByRole('textbox')[0])
+    const pane = await screen.findByRole('complementary', { name: 'Line inspector' })
+    const button = within(pane).getByRole('button', { name: 'Auto-fix' })
+    expect(button).toBeDisabled()
+    await userEvent.click(button)
+    expect(autofix).not.toHaveBeenCalled()
+  })
 })

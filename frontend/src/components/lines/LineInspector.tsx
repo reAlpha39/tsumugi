@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import type { JSX } from 'react'
 import type { CharacterOut, LineOut } from '../../types'
+import { secondaryButton } from '../common/buttons'
 import { CharacterCard } from './CharacterCard'
 import { LineHistory } from './LineHistory'
 import { MessageWindow } from './MessageWindow'
@@ -12,11 +13,24 @@ interface LineInspectorProps {
   character?: CharacterOut
   onClose: () => void
   onLineChange?: (line: LineOut) => void
+  /** Runs an auto-fix for the line; without it the pane has no Auto-fix button. */
+  onAutofix?: (line: LineOut) => void
+  /** True while a call for this line is in flight, from the button or from Alt+Q. */
+  autofixPending?: boolean
 }
 
 /** The 360px side pane on All lines showing the active line's location, message preview, and history timeline. */
-export function LineInspector({ slug, line, character, onClose, onLineChange }: LineInspectorProps): JSX.Element {
+export function LineInspector({
+  slug,
+  line,
+  character,
+  onClose,
+  onLineChange,
+  onAutofix,
+  autofixPending = false,
+}: LineInspectorProps): JSX.Element {
   const orphaned = line.status === 'orphaned'
+  const clean = line.qc_status === 'clean'
   const where = [line.file_path, orphaned ? null : `line ${line.ordinal}`, line.line_type].filter(Boolean).join(', ')
 
   return (
@@ -62,6 +76,21 @@ export function LineInspector({ slug, line, character, onClose, onLineChange }: 
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {!orphaned && onAutofix && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className={secondaryButton}
+            disabled={clean || autofixPending}
+            title={clean ? 'Nothing to fix: no open QC issue' : undefined}
+            onClick={() => onAutofix(line)}
+          >
+            Auto-fix
+          </button>
+          {autofixPending && <span className="text-meta text-muted">Waiting for the auto-fix runner</span>}
         </div>
       )}
 
