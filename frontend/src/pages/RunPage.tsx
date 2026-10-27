@@ -21,21 +21,29 @@ export function RunPage({ slug }: { slug: string }) {
   const finishedAt = run.job?.finished_at
   const active = status === 'queued' || status === 'running' || status === 'paused'
 
+  // The reads started so far and the newest one applied, for this project. A read may take longer than the poll
+  // interval, so a newer read being started does not cancel an older one: an answer is applied unless a read
+  // started after it was applied first. A change of project drops every read of the old one.
+  const reading = useRef({ slug, started: 0, applied: 0 })
+
   // The accepted and needs-you totals are project-wide, so they are read again whenever the run changes state
   // and, while it is active, every few seconds (the agents keep sending lines to Needs you or repairing them).
   useEffect(() => {
-    let current = true
+    const ledger = reading.current
+    if (ledger.slug !== slug) {
+      ledger.slug = slug
+      ledger.applied = ledger.started
+    }
+    const mine = ++ledger.started
     getProject(slug).then(
       (project) => {
-        if (!current) return
+        if (mine <= ledger.applied) return
+        ledger.applied = mine
         setProgress(project.progress)
         setPendingProposals(project.pending_proposals ?? 0)
       },
       () => {}, // a failed refresh keeps the last totals; ProjectShell reports an unreachable project
     )
-    return () => {
-      current = false
-    }
   }, [slug, status, finishedAt, reads])
 
   // The nav rail's badge comes from the shell's read of the project, so it is asked to read on the same beat,

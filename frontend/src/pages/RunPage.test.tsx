@@ -222,4 +222,116 @@ describe('live counters while a run is active', () => {
     await advance(20_000)
     expect(refresh).toHaveBeenCalledTimes(1)
   })
+
+  describe('a project read slower than the poll interval', () => {
+    /** Time passing as it does in the browser: every state change the ticks make is rendered before the next one. */
+    const pass = async (ms: number) => {
+      for (let done = 0; done < ms; done += 500) await advance(Math.min(500, ms - done))
+    }
+
+    /** Each call to `getProject` waits for the test to answer it. */
+    function slowReads() {
+      const calls: { slug: string; answer: (project: ReturnType<typeof totals>) => void }[] = []
+      vi.spyOn(api, 'getProject').mockImplementation(
+        (slug) =>
+          new Promise((resolve) => {
+            calls.push({ slug, answer: resolve })
+          }),
+      )
+      return calls
+    }
+
+    test('is still applied, although a newer read was started before it came back', async () => {
+      runIn('running')
+      vi.spyOn(api, 'getProject')
+        .mockResolvedValueOnce(totals(2))
+        .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(totals(5)), 6_000)))
+      renderInShell(vi.fn())
+      await advance(0)
+      expect(screen.getByText('2 need you')).toBeInTheDocument()
+
+      await pass(5_900)
+      expect(screen.getByText('2 need you')).toBeInTheDocument() // the poll started a newer read at 5 s; the first slow one is not back yet
+      await pass(200)
+      expect(screen.getByText('5 need you')).toBeInTheDocument()
+    })
+
+    test('keeps being applied read after read while every read takes longer than the interval', async () => {
+      runIn('running')
+      let served = 0
+      vi.spyOn(api, 'getProject').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            const mine = ++served
+            setTimeout(() => resolve(totals(mine)), 6_000)
+          }),
+      )
+      renderInShell(vi.fn())
+      await advance(0)
+      await pass(6_100)
+      const first = Number(screen.getByText(/^\d+ need you$/).textContent?.split(' ')[0])
+      await pass(15_000)
+      expect(Number(screen.getByText(/^\d+ need you$/).textContent?.split(' ')[0])).toBeGreaterThan(first)
+    })
+
+    test('of two overlapping reads the later request wins, even when the earlier one answers last', async () => {
+      runIn('running')
+      const calls = slowReads()
+      renderInShell(vi.fn())
+      await advance(0)
+      await pass(10_000)
+      expect(calls.length).toBeGreaterThan(2)
+      const later = calls.at(-1)!
+      const earlier = calls.slice(0, -1)
+
+      await act(async () => later.answer(totals(8)))
+      expect(screen.getByText('8 need you')).toBeInTheDocument()
+      await act(async () => earlier.forEach((call) => call.answer(totals(3))))
+      expect(screen.getByText('8 need you')).toBeInTheDocument()
+    })
+
+    test('of two overlapping reads the earlier one is shown when it answers first, then the later one replaces it', async () => {
+      runIn('running')
+      const calls = slowReads()
+      renderInShell(vi.fn())
+      await advance(0)
+      await pass(10_000)
+      const later = calls.at(-1)!
+
+      await act(async () => calls[0].answer(totals(3)))
+      expect(screen.getByText('3 need you')).toBeInTheDocument()
+      await act(async () => later.answer(totals(8)))
+      expect(screen.getByText('8 need you')).toBeInTheDocument()
+    })
+
+    test('after a change of project, an answer for the old project is never shown', async () => {
+      runIn('running')
+      const calls = slowReads()
+      const view = renderInShell(vi.fn())
+      await advance(0)
+      const oldProject = calls.filter((call) => call.slug === 'dc5')
+      expect(oldProject.length).toBeGreaterThan(0)
+
+      view.rerender(
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={{ refresh: vi.fn() }} />}>
+              <Route index element={<RunPage slug="other" />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      )
+      await advance(0)
+      const other = calls.filter((call) => call.slug === 'other')
+      expect(other.length).toBeGreaterThan(0)
+
+      // An answer for the old project that comes first is not shown, and one that comes after the new one does not replace it.
+      await act(async () => oldProject[0].answer(totals(99)))
+      expect(screen.queryByText('99 need you')).toBeNull()
+      await act(async () => other.at(-1)!.answer(totals(4)))
+      expect(screen.getByText('4 need you')).toBeInTheDocument()
+      await act(async () => oldProject.slice(1).forEach((call) => call.answer(totals(77))))
+      expect(screen.getByText('4 need you')).toBeInTheDocument()
+    })
+  })
 })
