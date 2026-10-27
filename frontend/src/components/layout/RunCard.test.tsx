@@ -75,4 +75,22 @@ describe('RunCard', () => {
     expect(progressbar).toHaveAttribute('aria-valuenow', '0')
     expect(progressbar).toHaveAttribute('aria-valuemax', '0')
   })
+
+  it('renders Review stage with current counts', () => {
+    render(
+      <MemoryRouter>
+        <RunCard
+          slug="s"
+          status={{ state: 'running', stage: 'Review', processed: 10, total: 50 }}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Running')).toBeInTheDocument()
+    expect(screen.getByText('Review')).toBeInTheDocument()
+    expect(screen.getByText('10 of 50 lines')).toBeInTheDocument()
+    const progressbar = screen.getByRole('progressbar', { name: 'Run progress' })
+    expect(progressbar).toHaveAttribute('aria-valuenow', '10')
+    expect(progressbar).toHaveAttribute('aria-valuemax', '50')
+  })
 })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, getLatestJob } from '../../services/api'
 import type { JobOut } from '../../types'
+import { currentStage } from '../run/stages'
 
 export interface RunStatus {
   state: 'idle' | 'running' | 'paused' | 'unknown'
@@ -14,9 +15,18 @@ export function runStatusOf(job: JobOut | null): RunStatus {
     return { state: 'idle', stage: '', processed: 0, total: 0 }
   }
 
-  const total = job.files ? job.files.reduce((acc, f) => acc + (f.total || 0), 0) : 0
-  const processed = job.stats?.lines_processed ?? 0
-  const stage = job.stage || ''
+  const current = currentStage(job)
+
+  const oldTotal = job.files ? job.files.reduce((acc, f) => acc + (f.total || 0), 0) : 0
+  const oldProcessed = job.stats?.lines_processed ?? 0
+
+  let total = oldTotal
+  let processed = oldProcessed
+  if (current !== null && current.done !== null && current.total !== null) {
+    total = current.total
+    processed = current.done
+  }
+  const stage = current ? current.label : (job.stage || '')
 
   let state: RunStatus['state']
   if (job.status === 'running' || job.status === 'queued') {

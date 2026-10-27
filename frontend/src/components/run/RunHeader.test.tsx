@@ -91,3 +91,41 @@ test('a run that finished with errors says so, with the warning shape', () => {
   expect(state.querySelector('.rounded-full')).toBeNull()
   expect(state.closest('.rounded-full')).toHaveClass('bg-ochre-tint')
 })
+
+test('header word is "Running, review stage" while Review is current and "Running, auto-fix stage" for Auto-fix', () => {
+  const reviewJob = job({
+    status: 'running',
+    stages: [
+      { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
+      { key: 'review', label: 'Review', state: 'current', done: 3, total: 10 },
+    ],
+  })
+  const { rerender } = render(
+    <RunHeader job={reviewJob} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+  )
+  expect(screen.getByText('Running, review stage')).toBeInTheDocument()
+
+  const autofixJob = job({
+    status: 'running',
+    stages: [
+      { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
+      { key: 'autofix', label: 'Auto-fix', state: 'current', done: 1, total: 2 },
+    ],
+  })
+  rerender(
+    <RunHeader job={autofixJob} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+  )
+  expect(screen.getByText('Running, auto-fix stage')).toBeInTheDocument()
+})
+
+test('header falls back to job.stage when stages is empty', () => {
+  const draftJob = job({
+    status: 'running',
+    stage: 'draft',
+    stages: [],
+  })
+  render(
+    <RunHeader job={draftJob} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+  )
+  expect(screen.getByText('Running, draft stage')).toBeInTheDocument()
+})

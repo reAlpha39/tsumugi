@@ -72,6 +72,7 @@ export function job(overrides: Partial<JobOut> = {}): JobOut {
     stats: { lines_processed: 0, accepted: 0, retries: 0, tokens_in: null, tokens_out: null, avg_latency_ms: null },
     files: [],
     runner: {},
+    stages: [],
     ...overrides,
   }
 }

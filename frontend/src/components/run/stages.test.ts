@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { stageOf } from './stages'
+import { currentStage, STAGES, stageOf } from './stages'
+import { job } from '../../test/factories'
 
 describe('stageOf', () => {
   test('stageOf("autofix") is coloured like Draft and never ochre, which belongs to Needs you', () => {
@@ -19,6 +20,19 @@ describe('stageOf', () => {
     })
   })
 
+  test('stageOf("review") returns the Review label and indigo styling', () => {
+    expect(stageOf('review')).toEqual({
+      label: 'Review',
+      text: 'text-indigo',
+      bar: 'border-indigo',
+    })
+    expect(STAGES.review).toEqual({
+      label: 'Review',
+      text: 'text-indigo',
+      bar: 'border-indigo',
+    })
+  })
+
   test('stageOf("qc") returns the QC label and moss styling', () => {
     expect(stageOf('qc')).toEqual({
       label: 'QC',
@@ -33,5 +47,39 @@ describe('stageOf', () => {
       text: 'text-muted',
       bar: 'border-rule',
     })
+  })
+})
+
+describe('currentStage', () => {
+  test('returns null for null job or empty stages', () => {
+    expect(currentStage(null)).toBeNull()
+    expect(currentStage(job({ stages: [] }))).toBeNull()
+  })
+
+  test('returns the stage marked current', () => {
+    const j = job({
+      stages: [
+        { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
+        { key: 'review', label: 'Review', state: 'current', done: 3, total: 10 },
+        { key: 'qc', label: 'QC', state: 'waiting', done: 0, total: null },
+      ],
+    })
+    expect(currentStage(j)).toEqual({
+      key: 'review',
+      label: 'Review',
+      state: 'current',
+      done: 3,
+      total: 10,
+    })
+  })
+
+  test('returns null when no stage is current', () => {
+    const j = job({
+      stages: [
+        { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
+        { key: 'review', label: 'Review', state: 'done', done: 10, total: 10 },
+      ],
+    })
+    expect(currentStage(j)).toBeNull()
   })
 })

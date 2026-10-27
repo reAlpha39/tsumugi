@@ -234,6 +234,14 @@ export interface JobRunner {
   model?: string
 }
 
+export interface JobStage {
+  key: 'draft' | 'review' | 'qc' | 'autofix' | 'rereview'
+  label: string
+  state: 'waiting' | 'current' | 'done'
+  done: number | null
+  total: number | null
+}
+
 export interface JobOut {
   id: number
   stage: string
@@ -248,6 +256,7 @@ export interface JobOut {
   stats: JobStats
   files: JobFile[]
   runner: JobRunner
+  stages: JobStage[]
 }
 
 export interface RunListItem {

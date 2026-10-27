@@ -61,6 +61,42 @@ describe('runStatusOf', () => {
     expect(res.processed).toBe(1420)
     expect(res.stage).toBe('draft')
   })
+
+  it('uses current stage label and counts when both exist', () => {
+    const res = runStatusOf(
+      job({
+        status: 'running',
+        stages: [
+          { key: 'draft', label: 'Draft', state: 'done', done: 100, total: 100 },
+          { key: 'review', label: 'Review', state: 'current', done: 10, total: 50 },
+        ],
+      }),
+    )
+    expect(res.stage).toBe('Review')
+    expect(res.processed).toBe(10)
+    expect(res.total).toBe(50)
+  })
+
+  it('falls back to old figures when current stage has null counts', () => {
+    const res = runStatusOf(
+      job({
+        status: 'running',
+        files: [{ path: 'a.ks', total: 100, processed: 50 }],
+        stats: {
+          lines_processed: 50,
+          accepted: 0,
+          retries: 0,
+          tokens_in: null,
+          tokens_out: null,
+          avg_latency_ms: null,
+        },
+        stages: [{ key: 'qc', label: 'QC', state: 'current', done: 50, total: null }],
+      }),
+    )
+    expect(res.stage).toBe('QC')
+    expect(res.processed).toBe(50)
+    expect(res.total).toBe(100)
+  })
 })
 
 describe('useRunStatus', () => {
