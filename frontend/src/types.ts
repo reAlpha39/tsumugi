@@ -108,6 +108,13 @@ export interface Preview {
   lines_per_box: number
 }
 
+export interface LineFlag {
+  stage?: string
+  author?: string
+  note: string
+  created_at?: string
+}
+
 export interface LineOut {
   id: number
   character_id: number | null
@@ -121,7 +128,7 @@ export interface LineOut {
   status: LineStatus
   qc_status: QcStatus
   qc_issues: QcIssue[]
-  flags: { note: string }[]
+  flags: LineFlag[]
   note: string | null
   reasons: string[] // labels; filled only when the window is asked with needs_you
   preview: Preview

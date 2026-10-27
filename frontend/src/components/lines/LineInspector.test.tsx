@@ -138,3 +138,68 @@ describe('Auto-fix button', () => {
     expect(screen.queryByRole('button', { name: 'Auto-fix' })).toBeNull()
   })
 })
+
+describe('Flags block', () => {
+  test('no block for a line without flags', () => {
+    render(inspector(line(1, { flags: [] })))
+    expect(screen.queryByRole('heading', { name: 'Flags' })).toBeNull()
+  })
+
+  test('a review flag shows "Review" and its note', () => {
+    render(
+      inspector(
+        line(1, {
+          flags: [{ stage: 'review', author: 'agent', note: 'Check tone', created_at: '2026-10-27T00:00:00Z' }],
+        }),
+      ),
+    )
+    expect(screen.getByRole('heading', { name: 'Flags' })).toBeInTheDocument()
+    expect(screen.getByText('Review')).toBeInTheDocument()
+    expect(screen.getByText('Check tone')).toBeInTheDocument()
+  })
+
+  test('a Spot-check flag shows "Spot-check"', () => {
+    render(
+      inspector(
+        line(1, {
+          flags: [{ stage: 'spot-check', author: 'human', note: 'Wrong speaker', created_at: '2026-10-27T00:00:00Z' }],
+        }),
+      ),
+    )
+    expect(screen.getByRole('heading', { name: 'Flags' })).toBeInTheDocument()
+    expect(screen.getByText('Spot-check')).toBeInTheDocument()
+    expect(screen.getByText('Wrong speaker')).toBeInTheDocument()
+  })
+
+  test('two flags show two rows', () => {
+    render(
+      inspector(
+        line(1, {
+          flags: [
+            { stage: 'review', author: 'agent', note: 'Check tone', created_at: '2026-10-27T00:00:00Z' },
+            { stage: 'spot-check', author: 'human', note: 'Wrong speaker', created_at: '2026-10-27T00:00:00Z' },
+          ],
+        }),
+      ),
+    )
+    const flags = screen.getByRole('heading', { name: 'Flags' }).parentElement as HTMLElement
+    const rows = within(flags).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(within(rows[0]).getByText('Review')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('Check tone')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Spot-check')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Wrong speaker')).toBeInTheDocument()
+  })
+
+  test('any other stage is capitalised', () => {
+    render(
+      inspector(
+        line(1, {
+          flags: [{ stage: 'custom', author: 'agent', note: 'Special flag', created_at: '2026-10-27T00:00:00Z' }],
+        }),
+      ),
+    )
+    expect(screen.getByText('Custom')).toBeInTheDocument()
+    expect(screen.getByText('Special flag')).toBeInTheDocument()
+  })
+})

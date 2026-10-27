@@ -8,6 +8,13 @@ import { LineHistory } from './LineHistory'
 import { MessageWindow } from './MessageWindow'
 import { QcIssueActions } from './QcIssueActions'
 
+function stageWord(stage?: string): string {
+  if (!stage) return 'Flag'
+  if (stage === 'review') return 'Review'
+  if (stage === 'spot-check') return 'Spot-check'
+  return stage.charAt(0).toUpperCase() + stage.slice(1)
+}
+
 interface LineInspectorProps {
   slug: string
   line: LineOut
@@ -55,6 +62,23 @@ export function LineInspector({
       </div>
 
       {!orphaned && <MessageWindow speaker={line.speaker_raw} preview={line.preview} />}
+
+      {line.flags && line.flags.length > 0 && (
+        <div>
+          <h3 className="mb-2 text-pane font-semibold">Flags</h3>
+          <ul className="flex flex-col gap-2">
+            {line.flags.map((flag, idx) => (
+              <li
+                key={`${line.id}:flag:${idx}`}
+                className="flex flex-col gap-1.5 rounded-control border border-rule bg-surface p-2 text-body"
+              >
+                <span className="text-meta font-medium">{stageWord(flag.stage)}</span>
+                <span className="text-meta">{flag.note}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {line.qc_issues && line.qc_issues.length > 0 && (
         <div>
