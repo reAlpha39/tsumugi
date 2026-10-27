@@ -1142,10 +1142,10 @@ def test_a_call_is_not_started_for_a_cancelled_job(ctx_with_lines, make_job_ctx,
     runner = FakeRunner()
     orig_announce = pipeline._announce
 
-    def cancel_and_announce(db, run, project, index, chunk, context, request):
+    def cancel_and_announce(db, run, project, index, chunk, request, context=None):
         db.get(Job, job_id).status = "cancelled"
         db.commit()
-        return orig_announce(db, run, project, index, chunk, context, request)
+        return orig_announce(db, run, project, index, chunk, request, context)
 
     monkeypatch.setattr(pipeline, "_announce", cancel_and_announce)
     outcome = run_job(ctx, job_id, runner)
