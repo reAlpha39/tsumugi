@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Job
 
-_PIPELINE_ORDER = ["draft", "review", "autofix", "rereview"]
+_PIPELINE_ORDER = ["draft", "review", "fluency", "autofix", "rereview"]
 _COMPLETED = ("done", "done_with_errors")  # a stopped or failed job also has finished_at, but did not complete
 
 
@@ -40,6 +40,9 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
         include_draft = stage_counts.get("draft", 0) > 0 or not any(key in summary for key in _PIPELINE_ORDER[1:])
 
     include_review = bool(options.get("review") or ("review" in summary)) and not _selected_nothing(summary, "review")
+    include_fluency = bool(options.get("fluency") or ("fluency" in summary)) and not _selected_nothing(
+        summary, "fluency"
+    )
     include_autofix = "autofix" in summary and not _selected_nothing(summary, "autofix")
     include_rereview = "rereview" in summary and not _selected_nothing(summary, "rereview")
 
@@ -47,7 +50,8 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     current_stage = summary.get("stage", "draft")
     curr_idx = _PIPELINE_ORDER.index(current_stage) if current_stage in _PIPELINE_ORDER else 0
     if not include_draft and curr_idx == 0:  # no Draft to highlight: the first stage that follows it is current
-        later_included = (include_review, include_autofix, include_rereview)  # in _PIPELINE_ORDER[1:] order
+        # in _PIPELINE_ORDER[1:] order
+        later_included = (include_review, include_fluency, include_autofix, include_rereview)
         curr_idx = next((i for i, included in enumerate(later_included, start=1) if included), 0)
 
     def get_state(stage_key: str) -> str:
@@ -98,7 +102,24 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             "total": review_total,
         })
 
-    # 3. QC
+    # 3. Fluency
+    if include_fluency:
+        fluency_done = stage_counts.get("fluency", 0)
+        fluency_summary = summary.get("fluency")
+        fluency_total = (
+            fluency_summary.get("selected")
+            if isinstance(fluency_summary, dict) and "selected" in fluency_summary
+            else None
+        )
+        stages.append({
+            "key": "fluency",
+            "label": "Fluency",
+            "state": get_state("fluency"),
+            "done": fluency_done,
+            "total": fluency_total,
+        })
+
+    # 4. QC
     stages.append({
         "key": "qc",
         "label": "QC",
@@ -107,7 +128,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
         "total": None,
     })
 
-    # 4. Auto-fix
+    # 5. Auto-fix
     if include_autofix:
         autofix_done = stage_counts.get("autofix", 0)
         autofix_summary = summary.get("autofix")
@@ -124,7 +145,7 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             "total": autofix_total,
         })
 
-    # 5. Re-review
+    # 6. Re-review
     if include_rereview:
         rereview_summary = summary.get("rereview")
         rereview_total = (

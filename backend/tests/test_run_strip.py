@@ -190,16 +190,23 @@ _SUMMARY_AT = {
         "autofix": {"selected": 5},
         "stage": "autofix",
     },
+    "fluency": {
+        "draft": {"selected": 10},
+        "review": {"selected": 10},
+        "fluency": {"selected": 10},
+        "stage": "fluency",
+    },
 }
 _STATES_AT = {
     "draft": {"draft": "current", "review": "waiting", "qc": "waiting"},
     "review": {"draft": "done", "review": "current", "qc": "waiting"},
     "autofix": {"draft": "done", "review": "done", "qc": "waiting", "autofix": "current"},
+    "fluency": {"draft": "done", "review": "done", "fluency": "current", "qc": "waiting"},
 }
 
 
 @pytest.mark.parametrize("status", ["cancelled", "failed"])
-@pytest.mark.parametrize("stage", ["draft", "review", "autofix"])
+@pytest.mark.parametrize("stage", ["draft", "review", "fluency", "autofix"])
 def test_stopped_or_failed_job_keeps_its_stage_even_with_finished_at_set(db, status, stage):
     job = Job(
         stage="draft",
@@ -279,7 +286,12 @@ def test_old_job_with_draft_rows_keeps_its_draft_item_beside_autofix(db):
 
 @pytest.mark.parametrize(
     ("key", "expected"),
-    [("review", ["review", "qc"]), ("autofix", ["qc", "autofix"]), ("rereview", ["qc", "rereview"])],
+    [
+        ("review", ["review", "qc"]),
+        ("fluency", ["fluency", "qc"]),
+        ("autofix", ["qc", "autofix"]),
+        ("rereview", ["qc", "rereview"]),
+    ],
 )
 def test_no_draft_key_and_no_draft_rows_but_a_later_stage_key_omits_draft(db, key, expected):
     job = Job(stage="draft", status="done", finished_at=datetime.now(UTC), summary={"files": {"a.ks": 3}, key: {}})
@@ -460,3 +472,174 @@ def test_unknown_summary_stage_reads_as_the_draft_position(db):
 
     states = {s["key"]: s["state"] for s in strip_stages(db, job)}
     assert states == {"draft": "current", "review": "waiting", "qc": "waiting"}
+
+
+_FLUENCY_OPTIONS = {"review": True, "fluency": True}
+
+
+def test_fluency_run_lists_draft_review_fluency_qc_autofix_in_order(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options=_FLUENCY_OPTIONS,
+        summary={
+            "draft": {"selected": 10},
+            "review": {"selected": 10},
+            "fluency": {"selected": 8},
+            "autofix": {"selected": 2},
+        },
+    )
+    db.add(job)
+    db.flush()
+
+    stages = strip_stages(db, job)
+    assert [s["key"] for s in stages] == ["draft", "review", "fluency", "qc", "autofix"]
+    assert next(s for s in stages if s["key"] == "fluency") == {
+        "key": "fluency", "label": "Fluency", "state": "waiting", "done": 0, "total": 8,
+    }
+
+
+def test_fluency_in_options_with_no_summary_key_yet_stays_waiting_with_no_total(db):
+    job = Job(stage="draft", status="running", options=_FLUENCY_OPTIONS, summary={"draft": {"selected": 5}})
+    db.add(job)
+    db.flush()
+
+    fluency = next(s for s in strip_stages(db, job) if s["key"] == "fluency")
+    assert fluency == {"key": "fluency", "label": "Fluency", "state": "waiting", "done": 0, "total": None}
+
+
+def test_a_project_with_no_fluency_runner_has_no_fluency_item(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"review": True},
+        summary={"draft": {"selected": 10}, "review": {"selected": 10}, "stage": "review"},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == ["draft", "review", "qc"]
+
+
+def test_fluency_that_selected_zero_lines_has_no_item(db):
+    job = Job(
+        stage="draft",
+        status="done",
+        options=_FLUENCY_OPTIONS,
+        summary={"draft": {"selected": 10}, "review": {"selected": 10}, "fluency": {"selected": 0}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == ["draft", "review", "qc"]
+
+
+def test_fluency_stage_is_current_with_draft_and_review_done_and_draft_not_highlighted(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options=_FLUENCY_OPTIONS,
+        summary={
+            "stage": "fluency",
+            "draft": {"selected": 10},
+            "review": {"selected": 10},
+            "fluency": {"selected": 8},
+            "autofix": {"selected": 2},
+        },
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == {"draft": "done", "review": "done", "fluency": "current", "qc": "waiting", "autofix": "waiting"}
+
+
+def test_omitted_draft_with_fluency_current_highlights_fluency(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options=_FLUENCY_OPTIONS,
+        summary={"draft": {"selected": 0}, "stage": "fluency", "review": {"selected": 5}, "fluency": {"selected": 4}},
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == {"review": "done", "fluency": "current", "qc": "waiting"}
+
+
+def test_omitted_draft_with_the_stage_still_draft_makes_a_lone_fluency_current(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"fluency": True},
+        summary={"draft": {"selected": 0}, "stage": "draft", "fluency": {"selected": 4}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [(s["key"], s["state"]) for s in strip_stages(db, job)] == [("fluency", "current"), ("qc", "waiting")]
+
+
+@pytest.mark.parametrize("status", ["done", "done_with_errors"])
+def test_finished_job_marks_fluency_done(db, status):
+    job = Job(
+        stage="draft",
+        status=status,
+        finished_at=datetime.now(UTC),
+        options=_FLUENCY_OPTIONS,
+        summary=_SUMMARY_AT["fluency"],
+    )
+    db.add(job)
+    db.flush()
+
+    stages = strip_stages(db, job)
+    assert [s["key"] for s in stages] == ["draft", "review", "fluency", "qc"]
+    assert all(s["state"] == "done" for s in stages)
+
+
+@pytest.mark.parametrize("status", ["cancelled", "failed"])
+def test_stopped_or_failed_job_does_not_tick_fluency(db, status):
+    job = Job(
+        stage="draft",
+        status=status,
+        finished_at=datetime.now(UTC),
+        options=_FLUENCY_OPTIONS,
+        summary=_SUMMARY_AT["fluency"],
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states["fluency"] != "done"
+    assert states["qc"] == "waiting"
+
+
+def test_fluency_done_counts_distinct_lines_and_total_comes_from_the_summary(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options=_FLUENCY_OPTIONS,
+        summary={"draft": {"selected": 10}, "fluency": {"selected": 4}},
+    )
+    db.add(job)
+    db.flush()
+
+    lines = _add_lines(db, 3)
+
+    def respond(line, stage, action):
+        db.add(AiResponse(job_id=job.id, line_id=line.id, stage=stage, author="test", action=action))
+
+    # Line 1: fluency twice (a retry): one line, two rows
+    respond(lines[0], "fluency", "kept")
+    respond(lines[0], "fluency", "rewrote")
+    # Line 2: fluency once
+    respond(lines[1], "fluency", "kept")
+    # Line 3: draft only
+    respond(lines[2], "draft", "drafted")
+    db.flush()
+
+    by_key = {s["key"]: s for s in strip_stages(db, job)}
+    assert (by_key["fluency"]["done"], by_key["fluency"]["total"]) == (2, 4)
+    assert by_key["qc"]["done"] == 3
+    assert by_key["draft"]["done"] == 1
