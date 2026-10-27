@@ -5,7 +5,8 @@ import pytest
 
 import app.api.projects as projects_api
 from app.api.jobs import _events
-from app.db.models import Job, Line
+from app.core.config import RunnerConfig
+from app.db.models import AiResponse, Job, Line, Project
 from tests.fakes import FakeRunner
 
 
@@ -20,7 +21,7 @@ def test_pipeline_stream_and_stats(client, project_slug, monkeypatch):
     assert "event: log" in lines and "event: job" in lines
     job = client.get(f"/api/projects/{project_slug}/jobs/latest").json()
     assert job["id"] == jid and job["status"] == "done" and job["finished_at"] is not None
-    assert job["stats"]["lines_processed"] == 7 and job["stats"]["tokens_in"] == 100
+    assert job["stats"]["lines_processed"] == 7 and job["stats"]["tokens_in"] == 200
     assert job["stats"]["accepted"] == 6  # the voice-tag line fails QC: FakeRunner drops [[T0]]
     assert job["files"] == [{"path": "scenario/first.ks", "total": 7, "processed": 7}]
     log = client.get(f"/api/projects/{project_slug}/jobs/{jid}/log", params={"limit": 500}).json()
@@ -77,7 +78,10 @@ def test_failed_lines_reach_needs_you(client, project_slug, monkeypatch):
     needs = {i["id"]: i["reasons"] for i in client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true"}).json()["items"]}
     assert needs[first_id] == ["Invalid reply"]
     decisions = client.get(f"/api/projects/{project_slug}/jobs/{jid}/log", params={"decisions": "true"}).json()
-    assert [(e["kind"], e["decision"], e["line_ids"]) for e in decisions] == [("failed", True, [first_id])]
+    assert [(e["kind"], e["decision"], e["line_ids"]) for e in decisions] == [
+        ("failed", True, [first_id]),
+        ("flagged", True, [1]),
+    ]
 
 def test_single_stage_job_only_draft(client, project_slug, monkeypatch):
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
@@ -208,9 +212,9 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
     expected_stats = {
         "lines_processed": 7,
         "accepted": 6,
-        "retries": 2,
-        "tokens_in": 100,
-        "tokens_out": 20,
+        "retries": 4,
+        "tokens_in": 200,
+        "tokens_out": 40,
         "avg_latency_ms": 5,
     }
     first = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
@@ -221,9 +225,9 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
     again = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
     assert again["stats"] == expected_stats
     assert again["summary"]["figures"] == {
-        "retries": 2,
-        "tokens_in": 100,
-        "tokens_out": 20,
+        "retries": 4,
+        "tokens_in": 200,
+        "tokens_out": 40,
         "avg_latency_ms": 5,
     }
 
@@ -441,3 +445,39 @@ def test_a_run_pruned_before_this_change_lists_without_error(client, project_slu
     res = client.get(f"/api/projects/{project_slug}/jobs")
     assert res.status_code == 200
     assert res.json()["items"][0]["failed_chunks"] == 0
+
+
+def test_starting_a_run_with_an_unknown_autofix_runner_is_a_409(client, app, project_slug, db_for):
+    app.state.settings = app.state.settings.model_copy(
+        update={"runners": [RunnerConfig(name="fake", base_url="http://x/v1", model="m")]}
+    )
+    with db_for(project_slug) as db:
+        project = db.get(Project, project_slug)
+        project.stage_runners = {"draft": "fake", "autofix": "nonexistent"}
+        db.commit()
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r.status_code == 409
+    assert r.json()["detail"] == "no autofix runner"
+
+
+def test_progress_counts_distinct_lines_across_both_stages(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        job = Job(
+            stage="draft",
+            runner={"name": "fake", "model": "fake-model"},
+            scope={},
+            options={"pipeline": True},
+            log=[],
+            summary={"files": {"scenario/first.ks": 1}},
+        )
+        db.add(job)
+        db.flush()
+        db.add(AiResponse(line_id=line.id, job_id=job.id, stage="draft", author="fake", action="translated", note=""))
+        db.add(AiResponse(line_id=line.id, job_id=job.id, stage="autofix", author="fake", action="fixed", note=""))
+        db.commit()
+        jid = job.id
+    resp = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    assert resp["stats"]["lines_processed"] == 1
+    assert resp["files"][0]["processed"] == 1
+

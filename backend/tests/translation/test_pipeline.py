@@ -376,6 +376,34 @@ def test_runner_for_needs_a_configured_runner(ctx_with_lines):
     assert (runner.name, runner.model, runner.max_concurrency) == ("local", "m", 3)
 
 
+def test_runner_for_autofix_falls_back_to_the_draft_runner(ctx_with_lines):
+    ctx, _ = ctx_with_lines
+    settings = Settings(runners=[RunnerConfig(name="local", base_url="http://x/v1", model="m", max_concurrency=3)])
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.stage_runners = {"draft": "local"}
+        runner = runner_for(settings, project, "autofix")
+        assert runner.name == "local"
+        project.stage_runners = {"draft": "local", "autofix": ""}
+        runner = runner_for(settings, project, "autofix")
+        assert runner.name == "local"
+
+
+def test_runner_for_autofix_uses_its_own_name_when_set(ctx_with_lines):
+    ctx, _ = ctx_with_lines
+    settings = Settings(
+        runners=[
+            RunnerConfig(name="local", base_url="http://x/v1", model="m", max_concurrency=3),
+            RunnerConfig(name="fixer", base_url="http://x/v1", model="fix-m", max_concurrency=1),
+        ]
+    )
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.stage_runners = {"draft": "local", "autofix": "fixer"}
+        runner = runner_for(settings, project, "autofix")
+        assert runner.name == "fixer" and runner.model == "fix-m"
+
+
 def test_runner_for_returns_an_agy_runner_for_an_agy_config(ctx_with_lines, monkeypatch):
     ctx, _ = ctx_with_lines
     config = RunnerConfig(name="agy", type="agy", model="gemini-3.8-flash-medium", max_concurrency=1)

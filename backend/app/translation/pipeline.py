@@ -778,7 +778,9 @@ def run_job(
 
 
 def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
-    name = project.stage_runners.get(stage)
+    name = (project.stage_runners or {}).get(stage)
+    if stage == "autofix" and not name:
+        name = (project.stage_runners or {}).get("draft")
     config = next((runner for runner in settings.runners if runner.name == name), None)
     if config is None:
         raise LookupError(f"no runner set for {stage} stage")
@@ -855,6 +857,7 @@ def run_pipeline(
     job_id: int,
     runner: Runner,
     *,
+    autofix_runner: Runner | None = None,
     chunk_size: int = CHUNK_SIZE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -868,9 +871,10 @@ def run_pipeline(
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a Stop sent after the last chunk still skips acceptance
             if outcome == "cancelled" or job.status == "cancelled":
-                outcome = "cancelled"
                 record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
-            elif outcome == "failed":
+                _finish_job(db, job, "cancelled")
+                return
+            if outcome == "failed":
                 record(
                     db,
                     job_id,
@@ -878,8 +882,90 @@ def run_pipeline(
                     "info",
                     "The run stopped early. Finished lines are kept; nothing was accepted.",
                 )
-            else:  # M2 and M3 run their stages here, before acceptance
+                _finish_job(db, job, "failed")
+                return
+
+            autofix_lines, _ = select_autofix_lines(db, job.scope)
+
+        if autofix_lines:
+            stage_runner = autofix_runner or runner
+            stage_outcome = run_job(
+                ctx,
+                job_id,
+                stage_runner,
+                chunk_size=chunk_size,
+                sleep=sleep,
+                finish=False,
+                stage="autofix",
+            )
+            with ctx.Session() as db:
+                job = _locked_job(db, job_id)
+                if stage_outcome == "cancelled" or job.status == "cancelled":
+                    record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+                    _finish_job(db, job, "cancelled")
+                    return
+
+                selected = len(autofix_lines)
+                fixed = (
+                    db.query(func.count(AiResponse.id))
+                    .filter(AiResponse.job_id == job_id, AiResponse.stage == "autofix", AiResponse.action == "fixed")
+                    .scalar()
+                    or 0
+                )
+                kept = (
+                    db.query(func.count(AiResponse.id))
+                    .filter(AiResponse.job_id == job_id, AiResponse.stage == "autofix", AiResponse.action == "flagged")
+                    .scalar()
+                    or 0
+                )
+                clean = (
+                    db.query(func.count(Line.id))
+                    .join(AiResponse, AiResponse.line_id == Line.id)
+                    .filter(
+                        AiResponse.job_id == job_id,
+                        AiResponse.stage == "autofix",
+                        AiResponse.action == "fixed",
+                        Line.qc_status == "clean",
+                    )
+                    .scalar()
+                    or 0
+                )
+                job.summary = {
+                    **job.summary,
+                    "autofix": {"selected": selected, "fixed": fixed, "clean": clean, "kept": kept},
+                }
+
+                if stage_outcome == "failed":
+                    record(db, job_id, job.stage, "info", "Auto-fix stopped early. Finished repairs are kept.")
+                    accepted = accept_clean(db, job.scope)
+                    job.summary = {**job.summary, "accepted": accepted}
+                    record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
+                    _finish_job(db, job, "failed")
+                    return
+
+                lines_word = "1 line" if selected == 1 else f"{selected} lines"
+                record(
+                    db,
+                    job_id,
+                    job.stage,
+                    "info",
+                    f"Auto-fix: {lines_word}, {fixed} repaired ({clean} now clean), {kept} kept as they were",
+                )
+                if outcome == "done_with_errors" or stage_outcome == "done_with_errors":
+                    outcome = "done_with_errors"
+                else:
+                    outcome = "done"
+
                 accepted = accept_clean(db, job.scope)
                 job.summary = {**job.summary, "accepted": accepted}
                 record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
+                _finish_job(db, job, outcome)
+                return
+
+        with ctx.Session() as db:
+            job = _locked_job(db, job_id)
+            accepted = accept_clean(db, job.scope)
+            job.summary = {**job.summary, "accepted": accepted}
+            record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
             _finish_job(db, job, outcome)
+

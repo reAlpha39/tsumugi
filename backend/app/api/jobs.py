@@ -66,7 +66,7 @@ def _stats(db: Session, job_id: int) -> dict:
     figures = job.summary.get("figures") if job and job.summary else None
     if figures is None:
         figures = event_figures(db, job_id)
-    processed = db.query(func.count(AiResponse.id)).filter(AiResponse.job_id == job_id).scalar()
+    processed = db.query(func.count(func.distinct(AiResponse.line_id))).filter(AiResponse.job_id == job_id).scalar()
     responded = select(AiResponse.line_id).where(AiResponse.job_id == job_id)
     accepted = db.query(func.count(Line.id)).filter(Line.status == "accepted", Line.id.in_(responded)).scalar()
     return {
@@ -78,7 +78,7 @@ def _stats(db: Session, job_id: int) -> dict:
 
 def _files(db: Session, job: Job) -> list[dict]:
     processed = dict(
-        db.query(ScriptFile.relative_path, func.count(AiResponse.id))
+        db.query(ScriptFile.relative_path, func.count(func.distinct(AiResponse.line_id)))
         .join(Line, Line.file_id == ScriptFile.id)
         .join(AiResponse, AiResponse.line_id == Line.id)
         .filter(AiResponse.job_id == job.id)
@@ -162,6 +162,14 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 raise HTTPException(status_code=409, detail=str(e)) from None
             except LookupError:
                 raise HTTPException(status_code=409, detail="no draft runner") from None
+            autofix_runner = None
+            if pipeline:
+                try:
+                    autofix_runner = runner_for(request.app.state.settings, project, "autofix")
+                except AgyPathError as e:
+                    raise HTTPException(status_code=409, detail=str(e)) from None
+                except LookupError:
+                    raise HTTPException(status_code=409, detail="no autofix runner") from None
             options = body.options.model_dump() | ({"pipeline": True} if pipeline else {})
             job = Job(
                 stage="draft",
@@ -174,8 +182,15 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             db.commit()
     finally:
         lock.release()
-    target = run_pipeline if pipeline else run_job
-    threading.Thread(target=target, args=(ctx, job.id, runner), daemon=True).start()
+    if pipeline:
+        threading.Thread(
+            target=run_pipeline,
+            args=(ctx, job.id, runner),
+            kwargs={"autofix_runner": autofix_runner},
+            daemon=True,
+        ).start()
+    else:
+        threading.Thread(target=run_job, args=(ctx, job.id, runner), daemon=True).start()
     return {"id": job.id}
 
 
