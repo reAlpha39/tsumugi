@@ -121,8 +121,9 @@ def _build_autofix_request(
     history_lines: int | None,
     characters: bool,
 ) -> ChunkRequest:
-    """The ladder's history step counts before lines, capped at the two autofix sends; None is the default."""
-    before_lines = BEFORE_LINES if history_lines is None else min(history_lines, BEFORE_LINES)
+    """None is the default two before lines. A ladder step with history sends one fewer than that, so it differs
+    from the prompt that was blocked; no history sends none."""
+    before_lines = BEFORE_LINES if history_lines is None else min(history_lines, BEFORE_LINES - 1)
     return build_autofix_request(db, project, piece, config, before_lines=before_lines, characters=characters)
 
 

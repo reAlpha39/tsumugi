@@ -1,7 +1,9 @@
+import json
+
 import pytest
 
 from app.characters import resolve_speakers
-from app.db.models import AiResponse, Character, Job, JobEvent, Line, Revision, ScriptFile
+from app.db.models import AiResponse, Character, Job, JobEvent, Line, Project, Revision, ScriptFile
 from app.qc.rules import apply_qc
 from app.translation.pipeline import run_job
 from app.translation.runners import Reply, RunnerError, RunnerResult
@@ -14,6 +16,11 @@ def kinds(db, job_id, stage=None):
     if stage:
         query = query.filter_by(stage=stage)
     return [e.kind for e in query.order_by(JobEvent.id)]
+
+
+def _lines_of(req):
+    """The lines JSON of an autofix prompt."""
+    return json.loads(req.user.split("Lines:\n")[1].split("\n\nReply with")[0])
 
 
 def _flag_lines(ctx, line_ids, text="Too long text …"):
@@ -264,41 +271,46 @@ def test_a_blocked_prompt_is_sent_shorter_at_each_ladder_step(ctx_with_lines, ma
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
     assert run_job(ctx, job_id, runner, stage="autofix") == "done"
 
-    first, history4, no_history, no_characters = (req.user for req in runner.requests[:4])
-    assert "- 凛 → Rin" in first and '"before": []' not in first
-    assert history4 == first  # 4 lines of history is capped at the two lines autofix sends
-    assert len(no_history) < len(first)
-    assert '"before": [{' not in no_history
-    assert "- 凛 → Rin" in no_history
-    assert "- 凛 → Rin" not in no_characters
-    assert len(no_characters) < len(no_history)
+    first, history1, no_history, no_characters = runner.requests[:4]
+    assert "- 凛 → Rin" in first.user and "- 凛 → Rin" in history1.user and "- 凛 → Rin" in no_history.user
+    assert "- 凛 → Rin" not in no_characters.user
+    # each step differs from the one before it, and is shorter
+    assert first.prompt_chars > history1.prompt_chars > no_history.prompt_chars > no_characters.prompt_chars
+    assert max(len(item["before"]) for item in _lines_of(first)) == 2
+    assert max(len(item["before"]) for item in _lines_of(history1)) == 1
+    assert max(len(item["before"]) for item in _lines_of(no_history)) == 0
+    assert max(len(item["before"]) for item in _lines_of(no_characters)) == 0
     with ctx.Session() as db:
         sizes = [e.data["prompt_chars"] for e in db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id)]
     assert sizes == [req.prompt_chars for req in runner.requests[1:4]]
-    assert runner.requests[0].prompt_chars == sizes[0] > sizes[1] > sizes[2]
 
 
-def test_a_line_dismissed_clean_while_its_chunk_is_out_gets_no_attempt(ctx_with_lines, make_job_ctx):
+def test_a_chunk_whose_source_stops_parsing_before_it_runs_is_a_reimport_failure(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
-    target_id = lines[1].id
-    _flag_lines(ctx, [target_id])
+    ruby_id, other_id = lines[1].id, lines[2].id  # the ruby line is the one a never-closing skip block breaks
+    _flag_lines(ctx, [ruby_id, other_id])
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status="paused")
 
-    class OwnerDismisses(FakeRunner):
-        def translate(self, req, on_retry=None):
-            with ctx.Session() as db:
-                line = db.get(Line, target_id)
-                line.qc_ignored = [issue["rule"] for issue in line.qc_issues]
-                apply_qc(line, SAMPLE_CONFIG)
-                assert line.qc_status == "clean"
-                db.commit()
-            return super().translate(req, on_retry)
+    def change_settings(_):  # after selection, as in the draft stage's parser-change test
+        with ctx.Session() as db:
+            db.query(Project).one().parser_config = {**SAMPLE_CONFIG.to_dict(), "skip_blocks": [["ruby", "endruby"]]}
+            db.get(Job, job_id).status = "running"
+            db.commit()
 
-    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
-    run_job(ctx, job_id, OwnerDismisses(), stage="autofix")
+    runner = FakeRunner()
+    outcome = run_job(ctx, job_id, runner, stage="autofix", chunk_size=1, sleep=change_settings)
 
+    assert outcome == "done_with_errors"
+    assert [req.line_ids for req in runner.requests] == [(other_id,)]  # the ruby chunk never reached the runner
     with ctx.Session() as db:
-        line = db.get(Line, target_id)
-        assert line.translation == "Too long text …"
-        assert db.query(Revision).filter_by(line_id=target_id, stage="autofix").count() == 0
-        assert db.query(AiResponse).filter_by(line_id=target_id, stage="autofix").count() == 0
-        assert db.query(JobEvent).filter(JobEvent.job_id == job_id, JobEvent.kind.in_(["fixed", "flagged"])).count() == 0
+        ruby = db.get(Line, ruby_id)
+        assert ruby.translation == "Too long text …" and ruby.status == "drafted"
+        assert db.query(AiResponse).filter_by(line_id=ruby_id, stage="autofix").count() == 0
+        assert db.query(Revision).filter_by(line_id=ruby_id, stage="autofix").count() == 0
+        assert db.get(Line, other_id).translation == f"EN{other_id}"
+        (entry,) = db.get(Job, job_id).log
+        assert entry["line_ids"] == [ruby_id] and entry["error"].startswith("Re-import needed:")
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.stage == "autofix" and failed.line_ids == [ruby_id]
+        assert failed.data["note"] == entry["error"]
+        assert failed.data["chunk_index"] == 1
