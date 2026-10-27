@@ -1,5 +1,5 @@
 import { CircleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
@@ -30,11 +30,13 @@ function StageRunnerSelect({
   defaultOption,
 }: StageRunnerSelectProps) {
   const missing = value !== '' && !runners.some((runner) => runner.name === value)
+  const missingId = useId()
 
   return (
     <div className="flex items-center gap-2">
       <select
         aria-label={label}
+        aria-describedby={missing ? missingId : undefined}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
@@ -53,7 +55,7 @@ function StageRunnerSelect({
         ))}
       </select>
       {missing && (
-        <span className="flex items-center gap-1 text-crimson">
+        <span id={missingId} className="flex items-center gap-1 text-crimson">
           <CircleAlert size={14} aria-hidden="true" />
           Missing runner
         </span>

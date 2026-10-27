@@ -159,6 +159,27 @@ test('with no draft runner saved the Draft select shows a disabled Choose a runn
   expect(placeholder).toBeDisabled()
 })
 
+test('the Missing runner mark is tied to its select by aria-describedby, only while shown', () => {
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local', review: 'gone' }}
+      runners={[local]}
+    />
+  )
+  const review = screen.getByLabelText('Review runner')
+  const markId = review.getAttribute('aria-describedby')
+  expect(markId).toBeTruthy()
+  expect(document.getElementById(markId as string)).toHaveTextContent('Missing runner')
+  expect(screen.getByLabelText('Draft runner')).not.toHaveAttribute('aria-describedby')
+  expect(screen.getByLabelText('Auto-fix runner')).not.toHaveAttribute('aria-describedby')
+})
+
+test('a known Review runner has no aria-describedby', () => {
+  render(<PipelineStages slug="s" stageRunners={{ draft: 'local', review: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText('Review runner')).not.toHaveAttribute('aria-describedby')
+})
+
 test('a saved review runner missing from the runners list warns', () => {
   render(<PipelineStages slug="s" stageRunners={{ review: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Review runner')).toHaveValue('gone')
