@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from sqlalchemy import ColumnElement, Integer, and_, bindparam, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Job, Line, Proposal
+from app.db.models import AiResponse, Job, Line, Proposal, Revision
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.importer import ORPHANED
 
@@ -48,6 +48,34 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
         and_(Line.status == ORPHANED, Line.translation.is_not(None)),
         and_(line_id_in(failed_line_ids(db), "failed_line_ids"), Line.translation.is_(None)),
     )
+
+
+def needs_review_filter() -> ColumnElement[bool]:
+    """True when no AiResponse(stage="review") for the line has created_at later than the line's newest
+    Revision with stage in ("draft", "autofix") (a line with no such revision counts any review response as newer)."""
+    latest_rev = (
+        select(func.max(Revision.created_at))
+        .where(
+            Revision.line_id == Line.id,
+            Revision.stage.in_(("draft", "autofix")),
+        )
+        .correlate(Line)
+        .scalar_subquery()
+    )
+    has_newer_review = (
+        select(AiResponse.id)
+        .where(
+            AiResponse.line_id == Line.id,
+            AiResponse.stage == "review",
+            or_(
+                latest_rev.is_(None),
+                AiResponse.created_at > latest_rev,
+            ),
+        )
+        .correlate(Line)
+        .exists()
+    )
+    return ~has_newer_review
 
 
 def progress(db: Session) -> dict[str, int]:
