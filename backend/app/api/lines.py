@@ -20,6 +20,7 @@ from app.needs_reasons import GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc, qc_label
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
+from app.translation.autofix import apply_fix, build_autofix_request
 from app.translation.pipeline import build_request, runner_for, save_translation
 from app.translation.runners import RunnerError
 from app.wrap import wrap_lines
@@ -322,3 +323,34 @@ def retranslate(line_id: int, request: Request, ctx: ProjectContext = Depends(pr
         save_translation(db, line, reply, stage="draft", author=runner.author, job_id=None, config=config)
         db.commit()
         return line_outs(db, project, [line])[0]
+
+
+@router.post("/lines/{line_id}/autofix")
+def autofix(line_id: int, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """One line through the autofix runner, now. A person asked for it, so it replaces a reviewed or approved
+    translation too if it makes strict QC progress; it is no job, so job_id is None."""
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        config = parser_config(project)
+        line = _line(db, line_id)
+        _editable(line, config)
+        if line.qc_status == "clean":
+            raise HTTPException(status_code=409, detail="nothing to fix")
+        try:
+            runner = runner_for(request.app.state.settings, project, "autofix")
+        except AgyPathError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        except LookupError:
+            raise HTTPException(status_code=409, detail="no autofix runner") from None
+        try:
+            result = runner.translate(build_autofix_request(db, project, [line], config))
+        except RunnerError as e:  # retries are exhausted
+            raise HTTPException(status_code=502, detail=f"Runner error: {e}") from None
+        if (reply := result.replies.get(line.id)) is None:
+            raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
+        line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
+        _editable(line, config)
+        outcome = apply_fix(db, line, reply, author=runner.author, job_id=None, config=config)
+        db.commit()
+        return {"line": line_outs(db, project, [line])[0], "outcome": outcome.action, "note": outcome.note}
+

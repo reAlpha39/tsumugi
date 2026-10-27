@@ -6,8 +6,11 @@ import pytest
 import app.api.projects as projects_api
 from app.api.jobs import _events
 from app.core.config import RunnerConfig
-from app.db.models import AiResponse, Job, Line, Project
+from app.db.models import AiResponse, Job, Line, Project, Revision
+from app.qc.rules import apply_qc
+from app.translation.runners import Reply, RunnerError, RunnerResult
 from tests.fakes import FakeRunner
+from tests.fixtures import SAMPLE_CONFIG
 
 
 def stream(client, slug, jid, headers=None):
@@ -140,6 +143,151 @@ def test_retranslate_refuses_orphans(client, project_slug, db_for, monkeypatch):
     assert client.post(f"/api/projects/{project_slug}/lines/{line_id}/retranslate").status_code == 409
     with db_for(project_slug) as db:
         assert (db.get(Line, line_id).status, db.get(Line, line_id).translation) == ("orphaned", "Old")
+
+
+def test_autofix_repairs_an_approved_line_and_sets_it_drafted(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "approved"
+        line.translation = "Too long text …"
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status != "clean"
+        db.commit()
+
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["outcome"] == "fixed"
+    assert data["note"] == f"note {line_id}"
+    assert data["line"]["id"] == line_id
+    assert data["line"]["status"] == "drafted"
+    assert data["line"]["translation"] == f"EN{line_id}"
+    assert data["line"]["qc_status"] == "clean"
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.status == "drafted"
+        assert l.translation == f"EN{line_id}"
+        rev = db.query(Revision).filter_by(line_id=line_id, stage="autofix").one()
+        assert rev.text == f"EN{line_id}"
+        ai_resp = db.query(AiResponse).filter_by(line_id=line_id, stage="autofix").one()
+        assert ai_resp.action == "fixed"
+        assert ai_resp.note == f"note {line_id}"
+
+
+def test_autofix_with_a_kept_outcome_changes_nothing_and_returns_the_note(client, project_slug, db_for, monkeypatch):
+    class UnhelpfulRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            return RunnerResult({i: Reply("Still bad …", "cannot fix") for i in req.line_ids}, 10, 5, 2, "fake")
+
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: UnhelpfulRunner())
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "approved"
+        line.translation = "Still bad …"
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status != "clean"
+        db.commit()
+
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["outcome"] == "kept"
+    assert "Kept the old text" in data["note"]
+    assert data["line"]["translation"] == "Still bad …"
+    assert data["line"]["status"] == "approved"
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.status == "approved"
+        assert l.translation == "Still bad …"
+        assert db.query(Revision).filter_by(line_id=line_id, stage="autofix").count() == 0
+        ai_resp = db.query(AiResponse).filter_by(line_id=line_id, stage="autofix").one()
+        assert ai_resp.action == "flagged"
+        assert ai_resp.note == data["note"]
+
+
+def test_autofix_on_a_clean_line_is_a_409(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
+    line = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    assert line["qc_status"] == "clean"
+    r = client.post(f"/api/projects/{project_slug}/lines/{line['id']}/autofix")
+    assert r.status_code == 409
+    assert r.json()["detail"] == "nothing to fix"
+
+
+def test_autofix_refuses_orphans(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status, line.ordinal, line.translation = "orphaned", -line.id, "Old …"
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+    assert r.status_code == 409
+    with db_for(project_slug) as db:
+        assert (db.get(Line, line_id).status, db.get(Line, line_id).translation) == ("orphaned", "Old …")
+
+
+def test_autofix_runner_error_is_a_502(client, project_slug, db_for, monkeypatch):
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.translation = "Old …"
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+
+    class BrokenRunner(FakeRunner):
+        def translate(self, req, on_retry=None):
+            raise RunnerError("runner failed")
+
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: BrokenRunner())
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+    assert r.status_code == 502
+    assert r.json()["detail"] == "Runner error: runner failed"
+
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner(drop={line_id}))
+    r2 = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+    assert r2.status_code == 502
+    assert r2.json()["detail"] == "Invalid reply: no valid entry for the line"
+
+
+def test_autofix_keeps_a_dismissed_rule_dismissed(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.lines.runner_for", lambda *a: FakeRunner())
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.translation = "Old …"
+        line.qc_ignored = ["BOX_OVERFLOW"]
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status != "clean"
+        db.commit()
+
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+    assert r.status_code == 200
+    assert r.json()["outcome"] == "fixed"
+
+    with db_for(project_slug) as db:
+        l = db.get(Line, line_id)
+        assert l.qc_ignored == ["BOX_OVERFLOW"]
+
+
+def test_autofix_without_any_runner_is_a_409(client, project_slug, db_for):
+    line_id = client.get(f"/api/projects/{project_slug}/lines").json()["items"][1]["id"]
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.translation = "Old …"
+        apply_qc(line, SAMPLE_CONFIG)
+        assert line.qc_status != "clean"
+        db.commit()
+
+    r = client.post(f"/api/projects/{project_slug}/lines/{line_id}/autofix")
+    assert r.status_code == 409
+    assert r.json()["detail"] == "no autofix runner"
 
 
 def test_stop_kills_the_jobs_processes_after_the_status_is_written(client, project_slug, ctx_for, make_job_ctx, monkeypatch):
