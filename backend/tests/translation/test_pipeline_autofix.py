@@ -163,3 +163,55 @@ def test_lines_left_unrepaired_stay_in_needs_you(ctx_with_lines, make_job_ctx):
         assert lines[1].id in needs_you_ids
         info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")]
         assert "Auto-fix: 1 line, 0 repaired (0 now clean), 1 kept as they were" in info_events
+
+
+def test_the_summary_is_an_autofix_event_and_counts_lines_left_untouched(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[3:]:
+            line.status = "accepted"
+            line.translation = "Clean text"
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+    _flag_lines(ctx, [lines[1].id, lines[2].id])
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    autofix_runner = FakeRunner(drop={lines[2].id})  # its reply never comes: that line is neither repaired nor kept
+    run_pipeline(ctx, job_id, FakeRunner(), autofix_runner=autofix_runner, chunk_size=1)
+
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).status == "done_with_errors"
+        info = db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="autofix").all()
+        assert [e.message for e in info] == [
+            "Auto-fix: 2 lines, 1 repaired (1 now clean), 0 kept as they were, 1 left untouched"
+        ]
+
+
+def test_the_summary_has_no_suffix_when_every_line_was_answered(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[2:]:
+            line.status = "accepted"
+            line.translation = "Clean text"
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+    _flag_lines(ctx, [lines[1].id])
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+
+    with ctx.Session() as db:
+        messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="autofix")]
+        assert messages == ["Auto-fix: 1 line, 1 repaired (1 now clean), 0 kept as they were"]
+
+
+def test_the_stopped_early_note_is_an_autofix_event(ctx_with_lines, make_job_ctx, monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    ctx, lines = ctx_with_lines
+    _flag_lines(ctx, [lines[2].id])
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner(), autofix_runner=FlakyRunner(fail=lambda req, call_no: "failed"))
+
+    with ctx.Session() as db:
+        messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="autofix")]
+        assert "Auto-fix stopped early. Finished repairs are kept." in messages

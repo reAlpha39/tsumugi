@@ -940,7 +940,7 @@ def run_pipeline(
                 }
 
                 if stage_outcome == "failed":
-                    record(db, job_id, job.stage, "info", "Auto-fix stopped early. Finished repairs are kept.")
+                    record(db, job_id, "autofix", "info", "Auto-fix stopped early. Finished repairs are kept.")
                     accepted = accept_clean(db, job.scope)
                     job.summary = {**job.summary, "accepted": accepted}
                     record(db, job_id, job.stage, "info", f"Accepted {accepted} lines")
@@ -948,13 +948,10 @@ def run_pipeline(
                     return
 
                 lines_word = "1 line" if selected == 1 else f"{selected} lines"
-                record(
-                    db,
-                    job_id,
-                    job.stage,
-                    "info",
-                    f"Auto-fix: {lines_word}, {fixed} repaired ({clean} now clean), {kept} kept as they were",
-                )
+                message = f"Auto-fix: {lines_word}, {fixed} repaired ({clean} now clean), {kept} kept as they were"
+                if (untouched := selected - fixed - kept) > 0:  # a chunk failed, or a line changed meanwhile
+                    message += f", {untouched} left untouched"
+                record(db, job_id, "autofix", "info", message)
                 if outcome == "done_with_errors" or stage_outcome == "done_with_errors":
                     outcome = "done_with_errors"
                 else:
