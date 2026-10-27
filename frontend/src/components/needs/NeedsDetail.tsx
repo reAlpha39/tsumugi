@@ -6,6 +6,7 @@ import { Card } from '../common/Card'
 import { MaskedText } from '../common/MaskedText'
 import { Pill } from '../common/Pill'
 import { ScrollRegion } from '../common/ScrollRegion'
+import { autofixKeptMessage } from '../lines/autofixMessage'
 import { LineHistory } from '../lines/LineHistory'
 import { MessageWindow } from '../lines/MessageWindow'
 import { QcIssueActions } from '../lines/QcIssueActions'
@@ -116,7 +117,8 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
     act('autofix', 'Could not auto-fix the line.', async () => {
       const res = await autofixLine(slug, lineId)
       if (res.outcome === 'kept') {
-        setMessage(`Auto-fix kept the text: ${res.note}`)
+        setMessage(autofixKeptMessage(res.note))
+        setReads((n) => n + 1) // the backend noted the line as flagged: History shows it
       } else {
         setReads((n) => n + 1)
         onDraft(null)
@@ -221,6 +223,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                     dismissDisabled={working}
                     onBusy={(isBusy) => setQcCalls((n) => n + (isBusy ? 1 : -1))}
                     onChanged={(_updated, action) => {
+                      setMessage(null)
                       setReads((n) => n + 1)
                       onRetranslated?.()
                       if (action === 'fix') {
@@ -290,7 +293,13 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                 <button type="button" className={secondary} disabled={!canRetranslate} onClick={retranslate}>
                   Re-translate
                 </button>
-                <button type="button" className={secondary} disabled={!canAutofix} onClick={autofix}>
+                <button
+                  type="button"
+                  className={secondary}
+                  disabled={!canAutofix}
+                  title={canRetranslate && !canAutofix ? 'Nothing to fix: no open QC issue' : undefined}
+                  onClick={autofix}
+                >
                   Auto-fix
                 </button>
                 {line.qc_status === 'error' && !edited && (

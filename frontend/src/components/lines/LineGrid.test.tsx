@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../../services/api'
 import { line } from '../../test/factories'
 import { mockViewport } from '../../test/viewport'
-import type { LineOut } from '../../types'
+import type { AutofixResult, LineOut } from '../../types'
 import { LineGrid } from './LineGrid'
 
 const FILTERS = {}
@@ -309,26 +309,69 @@ test("full and compact modes set their respective grid minimum widths for horizo
   expect(compactContainer.querySelector('.min-w-\\[890px\\]')).toBeNull()
 })
 
-test('Alt+Q calls autofixLine for a line with qc issues and refreshes rail', async () => {
+const altQ = { altKey: true, code: 'KeyQ', key: 'q' }
+const warn = (id: number, overrides: Partial<LineOut> = {}) => line(id, { qc_status: 'warning', ...overrides })
+
+test('Alt+Q fixes a line with QC issues, shows the new text and refreshes the rail', async () => {
   const fixedLine = { ...line(0), translation: 'Fixed EN0', qc_status: 'clean' as const }
   const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: fixedLine, outcome: 'fixed', note: null })
   const onLineChange = vi.fn()
-  await renderGrid([line(0, { qc_status: 'warning' })], { onLineChange })
+  const refresh = vi.fn()
+  await renderGrid([warn(0)], refresh, { onLineChange })
   boxes()[0].focus()
   await userEvent.keyboard('{Alt>}q{/Alt}')
   expect(autofix).toHaveBeenCalledWith('s', 0)
   expect(await screen.findByDisplayValue('Fixed EN0')).toBeInTheDocument()
   expect(onLineChange).toHaveBeenCalledWith(fixedLine)
+  expect(refresh).toHaveBeenCalledTimes(1)
 })
 
-test('Alt+Q with a kept outcome shows the message in the error alert and updates line', async () => {
-  const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(0, { qc_status: 'warning' }), outcome: 'kept', note: 'could not improve' })
-  await renderGrid([line(0, { qc_status: 'warning' })])
+test('Alt+Q with a kept outcome shows a muted status message, not the error alert, and refreshes the rail', async () => {
+  const kept = warn(0, { translation: 'Same' })
+  const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({
+    line: kept,
+    outcome: 'kept',
+    note: 'Kept the old text. Still open: Too long for box',
+  })
+  const refresh = vi.fn()
+  await renderGrid([warn(0, { translation: 'Same' })], refresh)
   boxes()[0].focus()
   await userEvent.keyboard('{Alt>}q{/Alt}')
   expect(autofix).toHaveBeenCalledWith('s', 0)
-  const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent('Auto-fix kept the text: could not improve')
+  const status = await screen.findByRole('status')
+  expect(status).toHaveTextContent('Auto-fix: Kept the old text. Still open: Too long for box')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(refresh).toHaveBeenCalledTimes(1)
+})
+
+test.each([null, ''])('Alt+Q with a kept outcome and a %j note says the old text was kept', async (note) => {
+  vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note })
+  await renderGrid([warn(0)])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  const status = await screen.findByRole('status')
+  expect(status).toHaveTextContent(/^Auto-fix kept the old text\.$/)
+})
+
+test('a failed Alt+Q keeps the red alert and shows no status message', async () => {
+  vi.spyOn(api, 'autofixLine').mockRejectedValue(new api.ApiError(502, { detail: 'runner down' }))
+  await renderGrid([warn(0)])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not auto-fix the line. runner down')
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('the kept message clears on the next action', async () => {
+  vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'nothing better' })
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue({ ...line(0), translation: 'EN0', status: 'drafted' })
+  await renderGrid([warn(0)])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
+  await userEvent.keyboard('{Alt>}r{/Alt}')
+  expect(await screen.findByDisplayValue('EN0')).toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
 test('Alt+Q ignores a clean row', async () => {
@@ -339,13 +382,44 @@ test('Alt+Q ignores a clean row', async () => {
   expect(autofix).not.toHaveBeenCalled()
 })
 
-test('Alt+Q ignores an orphaned row', async () => {
-  const autofix = vi.spyOn(api, 'autofixLine')
-  await renderGrid([line(0, { status: 'orphaned', qc_status: 'warning', ordinal: -1 })])
+test('Alt+Q ignores an orphaned row even when the key reaches the grid handler', async () => {
+  const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: null })
+  const { container } = await renderGrid([warn(0, { status: 'orphaned', ordinal: -1 })])
   expect(boxes()).toHaveLength(0)
-  // Even if keydown fires in the grid container
-  await userEvent.keyboard('{Alt>}q{/Alt}')
+  const row = container.querySelector('[data-index="0"]')
+  expect(row).not.toBeNull()
+  fireEvent.keyDown(row!, altQ)
   expect(autofix).not.toHaveBeenCalled()
 })
 
+test('a second Alt+Q while the first call is pending calls autofixLine once, and a new one works after it resolves', async () => {
+  let resolveFirst!: (res: AutofixResult) => void
+  const first = new Promise<AutofixResult>((res) => {
+    resolveFirst = res
+  })
+  const autofix = vi
+    .spyOn(api, 'autofixLine')
+    .mockReturnValueOnce(first)
+    .mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'again' })
+  await renderGrid([warn(0)])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(autofix).toHaveBeenCalledTimes(1)
 
+  await act(async () => {
+    resolveFirst({ line: warn(0), outcome: 'kept', note: 'first' })
+  })
+  expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: first')
+
+  await userEvent.keyboard('{Alt>}q{/Alt}')
+  expect(autofix).toHaveBeenCalledTimes(2)
+  expect(await screen.findByText('Auto-fix: again')).toBeInTheDocument()
+})
+
+test('a held Alt+Q (a repeating keydown) is ignored', async () => {
+  const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: warn(0), outcome: 'kept', note: 'x' })
+  await renderGrid([warn(0)])
+  fireEvent.keyDown(boxes()[0], { ...altQ, repeat: true })
+  expect(autofix).not.toHaveBeenCalled()
+})

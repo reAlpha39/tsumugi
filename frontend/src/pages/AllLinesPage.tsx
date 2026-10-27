@@ -61,7 +61,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="text-page font-semibold">All lines</h2>
-          <p className="text-meta text-muted">Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate</p>
+          <p className="text-meta text-muted">Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate, Alt+Q auto-fix</p>
         </div>
         <FilterBar slug={slug} filters={filters} onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))} />
         <Card as="section" aria-label="Lines" className="flex min-h-0 flex-1 flex-col overflow-hidden">

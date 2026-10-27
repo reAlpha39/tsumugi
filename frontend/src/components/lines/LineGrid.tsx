@@ -8,6 +8,7 @@ import type { LineOut, LineStatus } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
 import { Pill, type PillTone } from '../common/Pill'
+import { autofixKeptMessage } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
@@ -164,9 +165,12 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   }, [updatedLine, replace])
   const columns = compact ? COLUMNS_COMPACT : COLUMNS_FULL
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null) // a kept auto-fix: said quietly, it is not a failure
   const scroller = useRef<HTMLDivElement>(null)
   // The edit in flight per line: a blur that follows Ctrl+Enter or an Approve click waits for it instead of saving twice.
   const saving = useRef(new Map<number, { text: string; done: Promise<LineOut> }>())
+  // The lines with an auto-fix call in flight: a second Alt+Q on one would only repeat the call.
+  const autofixing = useRef(new Set<number>())
 
   // oxlint-disable-next-line react/incompatible-library -- nothing memoized here depends on the virtualizer's functions
   const virtualizer = useVirtualizer({
@@ -204,6 +208,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
 
   async function run(failure: string, action: () => Promise<boolean | void>): Promise<boolean> {
     setError(null)
+    setNotice(null)
     try {
       return (await action()) !== false
     } catch (err) {
@@ -242,15 +247,20 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       refreshRail()
     })
 
-  const autofix = (line: LineOut) =>
-    run('Could not auto-fix the line.', async () => {
-      const res = await autofixLine(slug, line.id)
-      replaceLine(res.line)
-      refreshRail()
-      if (res.outcome === 'kept') {
-        setError(`Auto-fix kept the text: ${res.note}`)
-      }
-    })
+  async function autofix(line: LineOut) {
+    if (autofixing.current.has(line.id)) return
+    autofixing.current.add(line.id)
+    try {
+      await run('Could not auto-fix the line.', async () => {
+        const res = await autofixLine(slug, line.id)
+        replaceLine(res.line)
+        refreshRail()
+        if (res.outcome === 'kept') setNotice(autofixKeptMessage(res.note))
+      })
+    } finally {
+      autofixing.current.delete(line.id)
+    }
+  }
 
   function focusRow(index: number) {
     if (index < 0 || index >= total) return
@@ -279,7 +289,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       void retranslate(line)
     } else if (e.altKey && e.code === 'KeyQ' && line.status !== 'orphaned' && line.qc_status !== 'clean') {
       e.preventDefault()
-      void autofix(line)
+      if (!e.repeat) void autofix(line)
     }
   }
 
@@ -290,6 +300,11 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       {error && (
         <p role="alert" className="border-b border-rule px-4 py-2 text-body text-crimson">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="border-b border-rule px-4 py-2 text-body text-muted">
+          {notice}
         </p>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">

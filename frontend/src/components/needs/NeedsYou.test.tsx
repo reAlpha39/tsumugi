@@ -650,14 +650,14 @@ test('the header counts the whole queue while a chip filters', async () => {
   const { unmount } = page()
   const chipsGroup = await screen.findByRole('group', { name: 'Filter by reason' })
   await userEvent.click(within(chipsGroup).getByRole('button', { name: 'Flag 9' }))
-  expect(await screen.findByText('24 lines the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.')).toBeInTheDocument()
+  expect(await screen.findByText('24 lines the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.')).toBeInTheDocument()
   expect(screen.getByText('9 waiting')).toBeInTheDocument()
 
   unmount()
   countsSpy.mockResolvedValue(needsCounts(1))
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 1, items: [line(1)] })
   page()
-  expect(await screen.findByText('1 line the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.')).toBeInTheDocument()
+  expect(await screen.findByText('1 line the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.')).toBeInTheDocument()
 })
 
 test('a reload keeps the queue scroll region', async () => {
@@ -899,7 +899,7 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
     const body = within(pane).getByRole('region', { name: 'Detail body' })
 
     expect(
-      screen.getByText(/the agents could not settle\. Ctrl\+Enter approves and moves on, Alt\+R re-translates\./),
+      screen.getByText(/the agents could not settle\. Ctrl\+Enter approves and moves on, Alt\+R re-translates, Alt\+Q auto-fixes\./),
     ).toBeInTheDocument()
 
     const hintText = 'Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes'

@@ -218,7 +218,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
       <div className="flex flex-col gap-2">
         <h2 className="text-page font-semibold">Needs you</h2>
         <p className="text-body text-muted">
-          {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates.
+          {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.
         </p>
         <QcRecheck
           key={slug}

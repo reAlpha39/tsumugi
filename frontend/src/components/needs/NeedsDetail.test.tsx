@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import { detail, line } from '../../test/factories'
+import type { LineOut } from '../../types'
 import { NeedsDetail } from './NeedsDetail'
 
 describe('NeedsDetail Auto-fix', () => {
@@ -10,6 +11,13 @@ describe('NeedsDetail Auto-fix', () => {
     qc_status: 'warning' as const,
     qc_issues: [{ rule: 'JP_PUNCTUATION', message: 'Fullwidth punctuation', severity: 'warning' as const }],
   }
+
+  const qcReasons = [{ kind: 'qc' as const, label: 'Punctuation', message: 'Fullwidth punctuation' }]
+  const punctuationReasons = [
+    { kind: 'qc' as const, label: 'Punctuation', message: 'Fullwidth punctuation', rule: 'JP_PUNCTUATION', key: '', severity: 'warning' as const },
+  ]
+  const renderDetail = () =>
+    render(<NeedsDetail slug="s" lineId={1} onDone={vi.fn()} draft={null} onDraft={vi.fn()} />)
 
   beforeEach(() => {
     vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
@@ -182,13 +190,124 @@ describe('NeedsDetail Auto-fix', () => {
     const button = await screen.findByRole('button', { name: 'Auto-fix' })
     await userEvent.click(button)
 
-    expect(await screen.findByText('Auto-fix kept the text: recheck found 1 warning')).toBeInTheDocument()
+    expect(await screen.findByText('Auto-fix: recheck found 1 warning')).toBeInTheDocument()
     // Changes nothing else:
     expect(onDone).not.toHaveBeenCalled()
     expect(onRetranslated).not.toHaveBeenCalled()
     expect(onDraft).not.toHaveBeenCalled()
-    // getLineDetail should have only been called once (the initial load, not re-read)
-    expect(getDetail).toHaveBeenCalledTimes(1)
+    // It only re-reads, so the History pane can show the backend's "Flagged" entry
+    await waitFor(() => expect(getDetail).toHaveBeenCalledTimes(2))
+  })
+
+  test('a kept result re-reads the History pane', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, {
+        line: line(1, { translation: 'Hi', ...qcWarn }),
+        reasons: [{ kind: 'qc', label: 'Punctuation', message: 'Fullwidth punctuation' }],
+      }),
+    )
+    const history = vi.mocked(api.getLineHistory)
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({
+      line: line(1, { translation: 'Hi', ...qcWarn }),
+      outcome: 'kept',
+      note: 'Kept the old text. Still open: Fullwidth punctuation',
+    })
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
+    await screen.findByText(/^Auto-fix: /)
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(2))
+  })
+
+  test.each([
+    ['a note', 'recheck found 1 warning', 'Auto-fix: recheck found 1 warning'],
+    ['no note', null, 'Auto-fix kept the old text.'],
+    ['an empty note', '', 'Auto-fix kept the old text.'],
+  ])('a kept result with %s reads %j as a muted status, never "null"', async (_name, note, expected) => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
+    )
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(1, { translation: 'Hi', ...qcWarn }), outcome: 'kept', note })
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent(new RegExp(`^${expected.replace(/[.]/g, '\\.')}$`))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  test('the kept message clears on the next action', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
+    )
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(1, { translation: 'Hi', ...qcWarn }), outcome: 'kept', note: 'nothing better' })
+    vi.spyOn(api, 'retranslateLine').mockResolvedValue(line(1, { translation: 'Hi again', ...qcWarn }))
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
+    await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+    await waitFor(() => expect(api.retranslateLine).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  test.each([
+    ['Fix punctuation', 'Fix punctuation', 'fixPunctuation'],
+    ['Dismiss', 'Dismiss: Fullwidth punctuation', 'dismissQcIssue'],
+  ] as const)('the kept message clears after %s', async (_name, buttonName, apiName) => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: punctuationReasons }),
+    )
+    vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: line(1, { translation: 'Hi', ...qcWarn }), outcome: 'kept', note: 'nothing better' })
+    const qcCall = vi.spyOn(api, apiName).mockResolvedValue(line(1, { translation: 'Hi' }))
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: 'Auto-fix' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Auto-fix: nothing better')
+    await userEvent.click(screen.getByRole('button', { name: buttonName }))
+    await waitFor(() => expect(qcCall).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+  })
+
+  test('Alt+Q on a clean line does nothing', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', qc_status: 'clean' }) }),
+    )
+    const autofix = vi.spyOn(api, 'autofixLine')
+    renderDetail()
+    await screen.findByRole('button', { name: 'Auto-fix' })
+    await userEvent.keyboard('{Alt>}q{/Alt}')
+    expect(autofix).not.toHaveBeenCalled()
+  })
+
+  test('the disabled Auto-fix button on a clean line says why', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', qc_status: 'clean' }) }),
+    )
+    renderDetail()
+    const button = await screen.findByRole('button', { name: 'Auto-fix' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('title', 'Nothing to fix: no open QC issue')
+  })
+
+  test('Auto-fix has no title when it is enabled, or disabled only because another action is busy', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(1, { line: line(1, { translation: 'Hi', ...qcWarn }), reasons: qcReasons }),
+    )
+    let resolveRetranslate!: (val: LineOut) => void
+    vi.spyOn(api, 'retranslateLine').mockReturnValue(
+      new Promise<LineOut>((res) => {
+        resolveRetranslate = res
+      }),
+    )
+    renderDetail()
+    const button = await screen.findByRole('button', { name: 'Auto-fix' })
+    expect(button).toBeEnabled()
+    expect(button).not.toHaveAttribute('title')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Re-translate' }))
+    expect(button).toBeDisabled()
+    expect(button).not.toHaveAttribute('title')
+
+    await act(async () => {
+      resolveRetranslate(line(1, { translation: 'Hi again' }))
+    })
   })
 
   test('a fixed result re-reads the line like Re-translate', async () => {

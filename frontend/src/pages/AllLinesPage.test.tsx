@@ -137,6 +137,13 @@ test('the Line column header is gone while inspector is open and back after clos
   expect(screen.getByText('Line')).toBeInTheDocument()
 })
 
+test('the page hint names the Alt+Q auto-fix shortcut', async () => {
+  await renderPage([line(0)])
+  expect(
+    screen.getByText('Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate, Alt+Q auto-fix'),
+  ).toBeInTheDocument()
+})
+
 test('save and Alt+R trigger history refresh with a new copy', async () => {
   const getHistory = vi.spyOn(api, 'getLineHistory').mockResolvedValue({
     entries: [historyEntry()],
