@@ -5,7 +5,7 @@ import pytest
 
 from app.db.models import AiResponse, Job, Line, Revision
 from app.qc.rules import reimport_message
-from app.queries import line_id_in, review_failed_line_ids
+from app.queries import fluency_failed_line_ids, line_id_in, review_failed_line_ids
 from tests.fakes import FakeRunner
 
 
@@ -781,3 +781,156 @@ def test_review_failed_shows_only_lines_that_still_need_review(client, project_s
     assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["groups"] == [
         {"key": "review-failed", "label": "Review failed", "count": 1}
     ]
+
+
+def test_fluency_failed_lines_appear_in_needs_you(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    line_id = first["id"]
+    error = "Fluency failed: Runner error: HTTP 500"
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "drafted"
+        line.translation = "Drafted translation"
+        line.qc_status = "clean"
+        line.qc_issues = []
+        line.flags = []
+        db.add(
+            Job(
+                stage="draft",
+                status="done_with_errors",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[{"line_ids": [line_id], "error": error}],
+            )
+        )
+        db.commit()
+
+    # In needs_you_filter and reason is "Fluency failed"
+    url = f"/api/projects/{project_slug}/lines"
+    res = client.get(url, params={"needs_you": "true"}).json()
+    assert [i["id"] for i in res["items"]] == [line_id]
+    assert res["items"][0]["reasons"] == ["Fluency failed"]
+
+    # Detail reasons has kind, label, message
+    detail = client.get(f"{url}/{line_id}/detail").json()
+    assert detail["reasons"] == [{"kind": "failed", "label": "Fluency failed", "message": error}]
+
+    # Counted under fluency-failed group
+    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    assert counts["total"] == 1
+    assert counts["groups"] == [{"key": "fluency-failed", "label": "Fluency failed", "count": 1}]
+
+    # Filtered by reason=fluency-failed
+    filtered = client.get(url, params={"needs_you": "true", "reason": "fluency-failed"}).json()
+    assert [i["id"] for i in filtered["items"]] == [line_id]
+    assert filtered["total"] == 1
+
+    # Leaves queue once approved
+    approve_res = client.post(f"{url}/{line_id}/approve")
+    assert approve_res.status_code == 200
+    assert approve_res.json()["status"] == "approved"
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+
+    # Leaves queue when a later pipeline job's log lacks it
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "drafted"
+        db.add(
+            Job(
+                stage="draft",
+                status="done",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[],
+            )
+        )
+        db.commit()
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+
+
+def test_fluency_failed_accepted_line_not_in_needs_you(client, project_slug, db_for):
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    line_id = first["id"]
+    error = "Fluency failed: Runner error: HTTP 500"
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        line.status = "accepted"
+        line.translation = "Drafted translation"
+        line.qc_status = "clean"
+        line.qc_issues = []
+        line.flags = []
+        db.add(
+            Job(
+                stage="draft",
+                status="done_with_errors",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[{"line_ids": [line_id], "error": error}],
+            )
+        )
+        db.commit()
+
+    url = f"/api/projects/{project_slug}/lines"
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["total"] == 0
+
+
+def test_fluency_failed_shows_only_lines_that_still_need_polish(client, project_slug, db_for):
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    polished_id, waiting_id = items[0]["id"], items[1]["id"]
+    error = "Fluency failed: Invalid reply: no valid entry after one retry"
+    with db_for(project_slug) as db:
+        for line_id in (polished_id, waiting_id):
+            line = db.get(Line, line_id)
+            line.status, line.translation, line.qc_status, line.qc_issues, line.flags = "drafted", "Drafted", "clean", [], []
+            db.add(Revision(line_id=line_id, stage="draft", author="api:m", text="Drafted", created_at=datetime(2026, 10, 22, 10, tzinfo=UTC)))
+        # the first line was polished after its newest draft revision, the second was not
+        db.add(_response(polished_id, "fluency", "kept", None, 11))
+        db.add(
+            Job(
+                stage="draft",
+                status="done_with_errors",
+                runner={},
+                scope={},
+                options={"pipeline": True},
+                log=[{"line_ids": [polished_id, waiting_id], "error": error}],
+            )
+        )
+        db.commit()
+
+    url = f"/api/projects/{project_slug}/lines"
+    queue = client.get(url, params={"needs_you": "true"}).json()
+    assert [i["id"] for i in queue["items"]] == [waiting_id]
+    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["groups"] == [
+        {"key": "fluency-failed", "label": "Fluency failed", "count": 1}
+    ]
+
+    # once waiting_id is polished, it leaves the queue too
+    with db_for(project_slug) as db:
+        db.add(_response(waiting_id, "fluency", "kept", None, 12))
+        db.commit()
+    assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
+
+
+def test_fluency_failed_line_ids_query(db):
+    assert fluency_failed_line_ids(db) == set()
+    db.add(
+        Job(
+            stage="draft",
+            status="done_with_errors",
+            runner={},
+            scope={},
+            options={"pipeline": True},
+            log=[
+                {"line_ids": [10, 20], "error": "Fluency failed: Runner error: 500"},
+                {"line_ids": [30], "error": "Review failed: Runner error: 500"},
+                {"line_ids": [40], "error": "Invalid reply: no line"},
+            ],
+        )
+    )
+    db.commit()
+    assert fluency_failed_line_ids(db) == {10, 20}
+

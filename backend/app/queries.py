@@ -35,18 +35,26 @@ def failed_line_ids(db: Session) -> set[int]:
     return {line_id for entry in job.log for line_id in entry["line_ids"]} if job else set()
 
 
-def review_failed_line_ids(db: Session) -> set[int]:
+def _stage_failed_line_ids(db: Session, prefix: str) -> set[int]:
     job = latest_pipeline_job(db)
     return (
         {
             line_id
             for entry in job.log
-            if entry.get("error", "").startswith("Review failed:")
+            if entry.get("error", "").startswith(prefix)
             for line_id in entry.get("line_ids", [])
         }
         if job
         else set()
     )
+
+
+def review_failed_line_ids(db: Session) -> set[int]:
+    return _stage_failed_line_ids(db, "Review failed:")
+
+
+def fluency_failed_line_ids(db: Session) -> set[int]:
+    return _stage_failed_line_ids(db, "Fluency failed:")
 
 
 def line_id_in(ids: Iterable[int], name: str) -> ColumnElement[bool]:
@@ -63,6 +71,11 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
             Line.status == "drafted",
             line_id_in(review_failed_line_ids(db), "review_failed_line_ids"),
             needs_review_filter(),
+        ),
+        and_(
+            Line.status == "drafted",
+            line_id_in(fluency_failed_line_ids(db), "fluency_failed_line_ids"),
+            needs_polish_filter(),
         ),
         and_(Line.status == ORPHANED, Line.translation.is_not(None)),
         and_(line_id_in(failed_line_ids(db), "failed_line_ids"), Line.translation.is_(None)),
