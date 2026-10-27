@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { project } from '../../test/factories'
@@ -36,7 +36,8 @@ test('a stage runner that left the settings is flagged, not replaced by the firs
 test('an agy runner is listed by name in the stage runner choices', () => {
   const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, has_key: false }
   render(<PipelineStages slug="s" stageRunners={{}} runners={[local, agy]} />)
-  expect(screen.getByRole('option', { name: 'gemini' })).toBeInTheDocument()
+  expect(within(screen.getByLabelText('Draft runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
+  expect(within(screen.getByLabelText('Auto-fix runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
 })
 
 test('onChanged is called with the stage runners after a successful save and not after a rejection', async () => {
@@ -56,4 +57,70 @@ test('the automatic acceptance sentence is no longer inside the component', () =
   render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
   expect(screen.queryByText(/Lines that come through clean/)).not.toBeInTheDocument()
 })
+
+test('both Draft and Auto-fix rows render', () => {
+  render(<PipelineStages slug="s" stageRunners={{}} runners={[local]} />)
+  expect(screen.getByText('Draft')).toBeInTheDocument()
+  expect(screen.getByText('Translates every line from the Japanese')).toBeInTheDocument()
+  expect(screen.getByLabelText('Draft runner')).toBeInTheDocument()
+
+  expect(screen.getByText('Auto-fix')).toBeInTheDocument()
+  expect(screen.getByText('Repairs lines that QC flags, once per run')).toBeInTheDocument()
+  expect(screen.getByLabelText('Auto-fix runner')).toBeInTheDocument()
+})
+
+test('choosing a runner for Auto-fix calls updateProject with current draft and new autofix runner', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'fixer' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Auto-fix runner'), 'fixer')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', autofix: 'fixer' } })
+})
+
+test('choosing Same as draft for Auto-fix saves autofix as empty string', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local', autofix: 'fixer' }}
+      runners={[local, { ...local, name: 'fixer' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Auto-fix runner'), 'Same as draft')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', autofix: '' } })
+})
+
+test('a saved autofix runner missing from the runners list warns', () => {
+  render(<PipelineStages slug="s" stageRunners={{ autofix: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Auto-fix runner')).toHaveValue('gone')
+  expect(screen.getByText('Missing runner')).toBeInTheDocument()
+})
+
+test('a failed save on Auto-fix shows the error and keeps the old value', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValueOnce({
+    ...project(),
+    stage_runners: { draft: 'local', autofix: 'local' },
+  })
+  render(
+    <PipelineStages
+      slug="s"
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'other' }]}
+    />
+  )
+  const select = screen.getByLabelText('Auto-fix runner')
+  await userEvent.selectOptions(select, 'local')
+  expect(select).toHaveValue('local')
+
+  upd.mockRejectedValue(new api.ApiError(422, { detail: 'save failed' }))
+  await userEvent.selectOptions(select, 'other')
+  expect(await screen.findByRole('alert')).toHaveTextContent('save failed')
+  expect(select).toHaveValue('local')
+})
+
 

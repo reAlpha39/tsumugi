@@ -142,6 +142,13 @@ def test_patch_project_settings(client, project_slug):
     assert client.patch(f"/api/projects/{project_slug}", json={"chars_per_line": 0}).status_code == 422
 
 
+def test_patch_project_settings_accepts_empty_stage_runner(client, project_slug):
+    changes = {"stage_runners": {"draft": "local", "autofix": ""}}
+    r = client.patch(f"/api/projects/{project_slug}", json=changes)
+    assert r.status_code == 200
+    assert r.json()["stage_runners"] == {"draft": "local", "autofix": ""}
+
+
 def test_game_settings_host_only_and_validated(client, lan_client, project_slug, tmp_path):
     url = f"/api/projects/{project_slug}/game"
     assert lan_client.patch(url, json={"game_exe": "game.exe"}).status_code == 403

@@ -12,19 +12,21 @@ interface PipelineStagesProps {
   onChanged?: (stageRunners: Record<string, string>) => void
 }
 
-/** One row per stage the pipeline has; M1 has only the draft stage. A runner choice is saved as soon as it is made. */
+/** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
 export function PipelineStages({ slug, stageRunners, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const draft = current.draft ?? ''
-  const missing = draft !== '' && !runners.some((runner) => runner.name === draft)
+  const missingDraft = draft !== '' && !runners.some((runner) => runner.name === draft)
+  const autofix = current.autofix ?? ''
+  const missingAutofix = autofix !== '' && !runners.some((runner) => runner.name === autofix)
 
-  const choose = async (name: string) => {
+  const choose = async (stage: string, name: string) => {
     setBusy(true)
     setError(null)
     try {
-      const updated = (await updateProject(slug, { stage_runners: { ...current, draft: name } })).stage_runners
+      const updated = (await updateProject(slug, { stage_runners: { ...current, [stage]: name } })).stage_runners ?? {}
       setCurrent(updated)
       onChanged?.(updated)
     } catch (err) {
@@ -54,7 +56,7 @@ export function PipelineStages({ slug, stageRunners, runners, onChanged }: Pipel
                   aria-label="Draft runner"
                   value={draft}
                   disabled={busy}
-                  onChange={(e) => void choose(e.target.value)}
+                  onChange={(e) => void choose('draft', e.target.value)}
                   className="h-8 rounded-control border border-rule bg-surface px-2 text-body disabled:opacity-50"
                 >
                   {draft === '' && (
@@ -62,14 +64,43 @@ export function PipelineStages({ slug, stageRunners, runners, onChanged }: Pipel
                       Choose a runner
                     </option>
                   )}
-                  {missing && <option value={draft}>{draft}</option>}
+                  {missingDraft && <option value={draft}>{draft}</option>}
                   {runners.map((runner) => (
                     <option key={runner.name} value={runner.name}>
                       {runner.name}
                     </option>
                   ))}
                 </select>
-                {missing && (
+                {missingDraft && (
+                  <span className="flex items-center gap-1 text-crimson">
+                    <CircleAlert size={14} aria-hidden="true" />
+                    Missing runner
+                  </span>
+                )}
+              </div>
+            </td>
+          </tr>
+          <tr className="border-t border-rule">
+            <td className="py-2 pr-4">Auto-fix</td>
+            <td className="py-2 pr-4">Repairs lines that QC flags, once per run</td>
+            <td className="py-2">
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Auto-fix runner"
+                  value={autofix}
+                  disabled={busy}
+                  onChange={(e) => void choose('autofix', e.target.value)}
+                  className="h-8 rounded-control border border-rule bg-surface px-2 text-body disabled:opacity-50"
+                >
+                  <option value="">Same as draft</option>
+                  {missingAutofix && <option value={autofix}>{autofix}</option>}
+                  {runners.map((runner) => (
+                    <option key={runner.name} value={runner.name}>
+                      {runner.name}
+                    </option>
+                  ))}
+                </select>
+                {missingAutofix && (
                   <span className="flex items-center gap-1 text-crimson">
                     <CircleAlert size={14} aria-hidden="true" />
                     Missing runner
