@@ -73,7 +73,7 @@ export function TemplateCard({
             {variables.map((variable) => (
               <span
                 key={variable}
-                className="rounded-control border border-rule px-2 font-mono text-meta"
+                className="rounded bg-indigo-tint px-1.5 font-mono text-meta text-indigo"
               >
                 {'{{' + variable + '}}'}
               </span>
@@ -121,8 +121,16 @@ export function TemplateCard({
             </button>
           </>
         )}
-        {dirty && <span className="rounded-full border border-rule px-2 text-meta">Unsaved edit</span>}
-        {error && <span role="alert">{error}</span>}
+        {dirty && (
+          <span className="rounded-full bg-ochre-tint px-2 text-meta font-semibold text-ochre-ink">
+            Unsaved edit
+          </span>
+        )}
+        {error && (
+          <span role="alert" className="text-crimson">
+            {error}
+          </span>
+        )}
       </div>
     </Card>
   )

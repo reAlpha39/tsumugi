@@ -22,3 +22,19 @@ test('offers random lines and starts a comparison for an edit', async () => {
   expect(props.onRandom).toHaveBeenCalled()
   expect(props.onRun).toHaveBeenCalled()
 })
+
+test('is a card with a primary Run button, secondary buttons and the shared control styles', () => {
+  const { container } = render(<TryCard {...props} state={{ ...state, idsText: '1' }} error="Could not start try." />)
+  expect(container.firstElementChild).toHaveClass('bg-surface', 'rounded-card')
+  expect(screen.getByRole('heading', { name: 'Try it' })).toHaveClass('text-pane')
+  expect(screen.getByRole('button', { name: 'Run' })).toHaveClass('bg-indigo-solid')
+  expect(screen.getByRole('button', { name: 'Random lines' })).not.toHaveClass('bg-indigo-solid')
+  expect(screen.getByLabelText('Lines to try')).toHaveClass('h-[34px]', 'bg-input')
+  expect(screen.getByLabelText('Runner')).toHaveClass('h-[34px]', 'bg-input')
+  expect(screen.getByRole('alert')).toHaveClass('text-crimson')
+})
+
+test('the Stop button is secondary while a try runs', () => {
+  render(<TryCard {...props} running />)
+  expect(screen.getByRole('button', { name: 'Stop' })).not.toHaveClass('bg-indigo-solid')
+})

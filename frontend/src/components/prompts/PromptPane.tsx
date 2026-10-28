@@ -86,8 +86,8 @@ export function PromptPane({
               rendered.limit !== null && rendered.chars > rendered.limit ? 'text-crimson' : 'text-muted'
             } ${pending ? 'opacity-50' : ''}`}
           >
-            {rendered.chars.toLocaleString()}
-            {rendered.limit !== null ? ` of ${rendered.limit.toLocaleString()}` : ''} characters
+            {rendered.chars.toLocaleString('en-US')}
+            {rendered.limit !== null ? ` of ${rendered.limit.toLocaleString('en-US')}` : ''} characters
           </span>
         )}
       </div>

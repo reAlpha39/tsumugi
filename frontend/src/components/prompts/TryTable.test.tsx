@@ -55,3 +55,9 @@ test('Enter and Space on the Show reply summary belong to the summary, not the r
   expect(fireEvent.keyDown(summary, { key: ' ' })).toBe(true)
   expect(onSelect).not.toHaveBeenCalled()
 })
+
+test('header cells match the body padding and use the muted small style', () => {
+  render(<TryTable {...props} />)
+  for (const header of screen.getAllByRole('columnheader')) expect(header).toHaveClass('p-3', 'text-meta', 'font-semibold', 'text-muted')
+  expect(screen.getByText(/2 tokens in/)).toHaveClass('text-meta')
+})

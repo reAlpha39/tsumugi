@@ -104,3 +104,14 @@ test('the prompt scrolls inside a fixed-height box that is there before any rend
   render(<PromptPane {...props} part="user" />)
   expect(screen.getByRole('region', { name: 'User prompt text' })).toHaveClass('h-[250px]', 'overflow-y-auto')
 })
+
+test('formats the character count the same way in every locale', async () => {
+  vi.mocked(renderPrompt).mockResolvedValue(result('plain', 12502, 30000))
+  const format = vi.spyOn(Number.prototype, 'toLocaleString')
+  render(<PromptPane {...props} />)
+  await advance()
+  expect(screen.getByText('12,502 of 30,000 characters')).toBeInTheDocument()
+  expect(format).toHaveBeenCalledWith('en-US')
+  expect(format.mock.calls.every(([locale]) => locale === 'en-US')).toBe(true)
+  format.mockRestore()
+})

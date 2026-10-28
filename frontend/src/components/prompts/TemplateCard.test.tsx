@@ -53,3 +53,12 @@ test('the pressed part looks pressed and the other does not', () => {
   expect(system).not.toHaveClass('bg-indigo-tint')
   expect(system).not.toHaveClass('font-semibold')
 })
+
+test('the unsaved pill is ochre, the variable chips are indigo and the save error is crimson', () => {
+  const state = withEdit(initialStage({ system: 'system', user: 'user' }), 'system', 'edited')
+  render(<TemplateCard {...baseProps} state={state} part="system" variables={['name']} error="unknown variable for review: box" />)
+  expect(screen.getByText('Unsaved edit')).toHaveClass('bg-ochre-tint', 'text-ochre-ink')
+  expect(screen.getByText('{{name}}')).toHaveClass('bg-indigo-tint', 'text-indigo', 'font-mono')
+  expect(screen.getByRole('alert')).toHaveClass('text-crimson')
+  expect(screen.getByRole('group', { name: 'Prompt part' })).toContainElement(screen.getByRole('button', { name: 'System' }))
+})

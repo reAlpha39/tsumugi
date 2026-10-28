@@ -1,4 +1,7 @@
 import type { ReactNode } from 'react'
+import { Card } from '../common/Card'
+import { primaryButton, secondaryButton } from '../common/buttons'
+import { control, fieldLabel } from '../settings/fieldStyles'
 import { isDirty, parseLineIds, type StageState } from './studioState'
 
 export function TryCard({
@@ -29,29 +32,27 @@ export function TryCard({
   children?: ReactNode
 }) {
   const parsed = parseLineIds(state.idsText)
-  const button =
-    'h-8 rounded-control border border-rule bg-surface px-3 text-body text-ink hover:bg-paper disabled:opacity-50'
   return (
-    <section className="mt-4 rounded-card border border-rule p-4">
-      <h2 className="text-heading font-semibold">Try it</h2>
+    <Card as="section" className="p-5">
+      <h2 className="text-pane font-semibold">Try it</h2>
       <div className="mt-3 flex flex-wrap items-end gap-3">
-        <label>
-          Lines to try
+        <label className="flex min-w-64 flex-1 flex-col gap-1">
+          <span className={fieldLabel}>Lines to try</span>
           <input
             aria-label="Lines to try"
-            className="block rounded-control border border-rule bg-surface p-2"
+            className={`${control} w-full`}
             value={state.idsText}
             onChange={(e) => onIds(e.target.value)}
           />
         </label>
-        <button type="button" className={button} onClick={onRandom}>
+        <button type="button" className={secondaryButton} onClick={onRandom}>
           Random lines
         </button>
-        <label>
-          Runner
+        <label className="flex flex-col gap-1">
+          <span className={fieldLabel}>Runner</span>
           <select
             aria-label="Runner"
-            className="block rounded-control border border-rule bg-surface p-2"
+            className={control}
             value={runner}
             onChange={(e) => onRunner(e.target.value)}
           >
@@ -63,13 +64,13 @@ export function TryCard({
           </select>
         </label>
         {running ? (
-          <button type="button" className={button} disabled={stopping} onClick={onStop}>
+          <button type="button" className={secondaryButton} disabled={stopping} onClick={onStop}>
             Stop
           </button>
         ) : (
           <button
             type="button"
-            className={button}
+            className={primaryButton}
             disabled={!runner || !parsed.ids.length || !!parsed.bad.length || parsed.tooMany}
             onClick={onRun}
           >
@@ -77,10 +78,22 @@ export function TryCard({
           </button>
         )}
       </div>
-      {parsed.bad.length > 0 && <p role="alert">Not a line id: {parsed.bad.join(', ')}</p>}
-      {parsed.tooMany && <p role="alert">At most 20 lines</p>}
-      {error && <p role="alert">{error}</p>}
-      {children}
-    </section>
+      {parsed.bad.length > 0 && (
+        <p role="alert" className="mt-2 text-crimson">
+          Not a line id: {parsed.bad.join(', ')}
+        </p>
+      )}
+      {parsed.tooMany && (
+        <p role="alert" className="mt-2 text-crimson">
+          At most 20 lines
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-crimson">
+          {error}
+        </p>
+      )}
+      {children && <div className="mt-3">{children}</div>}
+    </Card>
   )
 }

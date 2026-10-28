@@ -323,7 +323,10 @@ export function PromptsPage(): JSX.Element {
             >
               {STAGE_LABELS[stage]}
               {!stages[stage].is_default && (
-                <span aria-label="Changed from default" className="h-2 w-2 rounded-full bg-ochre" />
+                <>
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-ochre" />
+                  <span className="sr-only">changed from default</span>
+                </>
               )}
             </button>
           ))}

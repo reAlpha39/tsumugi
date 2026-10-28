@@ -2,6 +2,8 @@ import type { TemplateText, TryCell } from '../../types'
 import { HistoryDiff } from '../lines/HistoryDiff'
 import { diffRows } from '../lines/diffRows'
 
+const headerCell = 'p-3 text-meta font-semibold text-muted'
+
 export interface TryRow {
   id: number
   source: string
@@ -29,10 +31,12 @@ export function TryTable({
     <>
       <table className="w-full text-left text-body">
         <thead>
-          <tr>
-            <th>Line</th>
+          <tr className="border-b border-rule">
+            <th className={headerCell}>Line</th>
             {columns.map((_, i) => (
-              <th key={i}>{labels[i]}</th>
+              <th key={i} className={headerCell}>
+                {labels[i]}
+              </th>
             ))}
           </tr>
         </thead>
@@ -112,7 +116,7 @@ export function TryTable({
         </tbody>
       </table>
       {hasTokens && (
-        <p className="mt-2 text-small text-muted">
+        <p className="mt-2 text-meta text-muted">
           {done.reduce((n, c) => n + (c.tokens_in ?? 0), 0)} tokens in /{' '}
           {done.reduce((n, c) => n + (c.tokens_out ?? 0), 0)} tokens out
         </p>
