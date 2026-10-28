@@ -131,6 +131,13 @@ class FakeFluencyRunner(FakeReviewRunner):
     name, model = "fake-fluency", "fake-fluency-model"
 
 
+class FakeEscalateRunner(FakeReviewRunner):
+    """Test double for escalate stage; inherits FakeReviewRunner with escalate runner name and model. Its default
+    answer is a keep with no note."""
+
+    name, model = "fake-escalate", "fake-escalate-model"
+
+
 def fake_scn(entries: list[dict]) -> bytes:
     """A stand-in `.scn`: the magic, then the entries VNTextPatch would extract, as UTF-8 JSON."""
     return FAKE_SCN_MAGIC + json.dumps(entries, ensure_ascii=False).encode("utf-8")

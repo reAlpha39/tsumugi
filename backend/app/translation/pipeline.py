@@ -51,9 +51,19 @@ from app.translation.chunker import (
     select_lines,
     with_history,
 )
+from app.translation.escalate import (
+    AGENT_FLAG_STAGES,
+    ESCALATE_CHUNK_SIZE,
+    ESCALATE_STEPS,
+    ESCALATE_TOO_LONG,
+    build_escalate_request,
+    over_budget,
+    select_escalate_lines,
+)
+from app.translation.escalate_apply import EscalateOutcome, apply_escalate
 from app.translation.events import event_figures, prune_old_runs, record
 from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
-from app.translation.ladder import BLOCKED_STEPS, Streaks, describe_lines, split
+from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
@@ -162,6 +172,17 @@ def _build_fluency_request(
     return build_fluency_request(db, project, piece, config, history_lines=history_lines, characters=characters)
 
 
+def _build_escalate_request(
+    db: Session,
+    project: Project,
+    piece: list[Line],
+    config: ParserConfig,
+    history_lines: int | None,
+    characters: bool,
+) -> ChunkRequest:
+    return build_escalate_request(db, project, piece, config, history_lines=history_lines, characters=characters)
+
+
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
@@ -171,7 +192,7 @@ def save_translation(
     db.flush()  # for revision.id
     line.translation = text
     line.status = "drafted"
-    line.flags = [f for f in (line.flags or []) if f.get("stage") not in ("review", "fluency")]
+    line.flags = [f for f in (line.flags or []) if f.get("stage") not in AGENT_FLAG_STAGES]
     line.qc_ignored = []
     apply_qc(line, config)
     db.add(
@@ -224,6 +245,7 @@ class _Run:
     repairs_only: bool = False
     start_ai_id: int = 0
     standalone_honorifics: bool = True  # the fluency guard's project setting, read once when the stage starts
+    blocked_steps: tuple[Step, ...] = BLOCKED_STEPS  # what a blocked prompt is retried with; Escalate has its own
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -275,8 +297,11 @@ def _announce(
             f"style guide {style_guide}, prompt {n:,} characters"
         )
     else:
-        history_len = len(context.history) if context is not None else 0
-        preview_len = len(context.preview) if context is not None else 0
+        if request.window is not None:  # a wide-window request: what it holds, not a ChunkContext
+            history_len, preview_len = request.window
+        else:
+            history_len = len(context.history) if context is not None else 0
+            preview_len = len(context.preview) if context is not None else 0
         message = (
             f"Context: {history_len} lines before, {preview_len} after, "
             f"style guide {style_guide}, prompt {n:,} characters"
@@ -386,7 +411,7 @@ def _solve(
     if error.reason is None:
         return [], [_failure(piece, error)]
     if error.reason == "blocked":
-        for attempt, step in enumerate(BLOCKED_STEPS, 1):
+        for attempt, step in enumerate(run.blocked_steps, 1):
             if run.streaks.halted.is_set():
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
             if not _proceed(db, job, run):
@@ -599,14 +624,21 @@ def _save_autofix(
         record(db, run.job_id, "qc", "qc", message, chunk_index=run.chunk_index)
 
 
-def _record_outcome(db: Session, run: _Run, line: Line, outcome: ReviewOutcome | FluencyOutcome) -> None:
-    """The Activity log entry of a review or fluency outcome: a rewrite with its diff, a flag; a keep has none."""
+def _record_outcome(
+    db: Session, run: _Run, line: Line, outcome: ReviewOutcome | FluencyOutcome | EscalateOutcome
+) -> None:
+    """The Activity log entry of an outcome: a rewrite with its diff, a flag; a keep has none, except Escalate's,
+    which settles a doubt and says so."""
+    kind = outcome.action
     if outcome.action == "rewrote":
         data: dict[str, Any] = {"diff": {"before": outcome.before, "after": outcome.after}}
         message = f"Rewrote #{line.id}"
     elif outcome.action == "flagged":
         data = {}
         message = f"Flagged #{line.id}"
+    elif run.stage == "escalate":
+        data = {}
+        kind, message = "settled", f"Settled #{line.id}: kept as it was"
     else:
         return
     if outcome.note is not None:
@@ -615,7 +647,7 @@ def _record_outcome(db: Session, run: _Run, line: Line, outcome: ReviewOutcome |
         db,
         run.job_id,
         run.stage,
-        outcome.action,
+        kind,
         message,
         line_ids=[line.id],
         data=data,
@@ -690,6 +722,34 @@ def _save_fluency(
             _record_outcome(db, run, line, outcome)
 
 
+def _save_escalate(
+    db: Session,
+    run: _Run,
+    job: Job,
+    chunk: list[Line],
+    config: ParserConfig,
+    results: list[RunnerResult],
+) -> None:
+    selected_translations = {line.id: line.translation for line in chunk}
+    replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
+    ids = [line.id for line in chunk if line.id in replies]
+    fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
+    for line in fresh:
+        if line.id not in replies or line.id not in selected_translations:
+            continue
+        outcome = apply_escalate(
+            db,
+            line,
+            replies[line.id],
+            selected=selected_translations[line.id],
+            author=run.runner.author,
+            job_id=run.job_id,
+            config=config,
+        )
+        if outcome is not None:
+            _record_outcome(db, run, line, outcome)
+
+
 def _save(
     db: Session,
     run: _Run,
@@ -711,6 +771,8 @@ def _save(
         _save_review(db, run, job, chunk, config, results)
     elif run.stage == "fluency":
         _save_fluency(db, run, job, chunk, config, results)
+    elif run.stage == "escalate":
+        _save_escalate(db, run, job, chunk, config, results)
     elif run.stage == "draft":
         _save_draft(db, run, job, chunk, config, results)
     else:
@@ -734,6 +796,10 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
     except ParseError as e:  # a line of this chunk no longer parses
         error = reimport_message(e.reason)
         _save(db, run, job, chunk, config, [], [Failure([line.id for line in chunk], error)])
+        return
+    if run.stage == "escalate" and over_budget(request):  # even the floor window does not fit: no call, next line
+        too_long = Failure([line.id for line in chunk], f"Runner error: {ESCALATE_TOO_LONG}")
+        _save(db, run, job, chunk, config, [], [too_long])
         return
     _announce(db, run, project, index, chunk, request, context)
     results, failures = _translate(db, run, job, project, chunk, config, request)
@@ -944,6 +1010,23 @@ def _start(
                 build_request=_build_fluency_request,
                 standalone_honorifics=bool(db.get(Project, ctx.slug).fluency_guard_standalone_honorifics),
             )
+        elif stage == "escalate":
+            lines, skipped = select_escalate_lines(db, job.scope or {}, job.options or {})
+            run, chunks, start_index = _start_queued_stage(
+                db,
+                job,
+                runner,
+                paths,
+                sleep,
+                ESCALATE_CHUNK_SIZE,  # one line per call, whatever size the caller passed
+                stage=stage,
+                summary_key="escalate",
+                label="Escalate",
+                lines=lines,
+                skipped=skipped,
+                build_request=_build_escalate_request,
+                blocked_steps=ESCALATE_STEPS,
+            )
         elif stage == "draft":
             lines, skipped = select_lines(db, job)
             chunks = make_chunks(lines, chunk_size)
@@ -1072,6 +1155,8 @@ def _run(
             _record_stage_summary(db, job, run, "review", summary_key, label)
         elif stage == "fluency" and by_file:
             _record_stage_summary(db, job, run, "fluency", "fluency", "Fluency")
+        elif stage == "escalate" and by_file:
+            _record_stage_summary(db, job, run, "escalate", "escalate", "Escalate")
         return "done_with_errors" if len(job.log) > logged else "done"
 
 

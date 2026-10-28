@@ -1,0 +1,352 @@
+import pytest
+
+from app.db.models import AiResponse, Character, Job, JobEvent, Line, Project, Revision, ScriptFile
+from app.translation import ladder
+from app.translation.escalate import ESCALATE_STEPS, ESCALATE_TOO_LONG
+from app.translation.ladder import BLOCKED_STEPS
+from app.translation.pipeline import _Run, run_job, save_translation
+from app.translation.runners import Reply
+from tests.fakes import FakeEscalateRunner, FakeFluencyRunner, FakeReviewRunner
+from tests.fixtures import SAMPLE_CONFIG
+
+OLD_FLAG = {"stage": "review", "author": "agy", "note": "check this", "created_at": "2026-10-28T10:00:00Z"}
+
+
+def _flag_lines(ctx, line_ids, texts=None, status="drafted", flagged=True):
+    """Lines the stage selects: drafted, a translation, an agent flag, QC clean."""
+    with ctx.Session() as db:
+        for lid in line_ids:
+            line = db.get(Line, lid)
+            line.status = status
+            line.translation = (texts or {}).get(lid, "Draft text.")
+            line.flags = [dict(OLD_FLAG)] if flagged else []
+        db.commit()
+
+
+def _job(make_job_ctx, ctx, status="queued"):
+    return make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status=status)
+
+
+def _four(ctx, lines):
+    """Four flagged lines and their answers: keep with a note, rewrite, flag, and a keep with no note."""
+    keep, rewrite, flag, bare = (lines[i].id for i in (1, 2, 3, 4))
+    _flag_lines(
+        ctx,
+        [keep, rewrite, flag, bare],
+        texts={keep: "Good morning.", rewrite: "Original draft text.", flag: "Hard line.", bare: "Bare line."},
+    )
+    actions = {
+        keep: {"action": "keep", "note": "the scene settles it"},
+        rewrite: {"action": "rewrite", "text": "Rewritten text.", "note": "wrong subject"},
+        flag: {"action": "flag", "note": "still ambiguous"},
+        bare: {"action": "keep"},
+    }
+    return keep, rewrite, flag, bare, FakeEscalateRunner(actions=actions)
+
+
+@pytest.mark.parametrize("chunk_size", [None, 30])
+def test_one_runner_request_per_line_whatever_the_chunk_size(ctx_with_lines, make_job_ctx, chunk_size):
+    ctx, lines = ctx_with_lines
+    *_, runner = _four(ctx, lines)
+    job_id = _job(make_job_ctx, ctx)
+
+    kwargs = {} if chunk_size is None else {"chunk_size": chunk_size}
+    assert run_job(ctx, job_id, runner, stage="escalate", **kwargs) == "done"
+
+    assert len(runner.requests) == 4
+    assert all(len(req.line_ids) == 1 for req in runner.requests)
+    with ctx.Session() as db:
+        queued = db.query(JobEvent).filter_by(job_id=job_id, kind="escalate_queued").one()
+        assert queued.message == "Escalate: 4 lines, 4 chunks"
+
+
+def test_rows_events_and_summary_for_keep_rewrite_flag_and_a_note_less_keep(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    keep, rewrite, flag, bare, runner = _four(ctx, lines)
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    with ctx.Session() as db:
+        k = db.get(Line, keep)
+        assert (k.translation, k.status, k.flags) == ("Good morning.", "drafted", [])
+        row = db.query(AiResponse).filter_by(line_id=keep, stage="escalate").one()
+        assert (row.action, row.note, row.revision_id) == ("kept", "the scene settles it", None)
+
+        r = db.get(Line, rewrite)
+        assert (r.translation, r.status, r.flags) == ("Rewritten text.", "drafted", [])
+        rev = db.query(Revision).filter_by(line_id=rewrite, stage="escalate").one()
+        row = db.query(AiResponse).filter_by(line_id=rewrite, stage="escalate").one()
+        assert (row.action, row.note, row.revision_id) == ("rewrote", "wrong subject", rev.id)
+
+        f = db.get(Line, flag)
+        assert f.translation == "Hard line."
+        assert [(x["stage"], x["note"]) for x in f.flags] == [("escalate", "still ambiguous")]
+        assert db.query(AiResponse).filter_by(line_id=flag, stage="escalate").one().action == "flagged"
+
+        b = db.get(Line, bare)
+        assert b.translation == "Bare line." and [x["stage"] for x in b.flags] == ["escalate"]
+        assert db.query(AiResponse).filter_by(line_id=bare, stage="escalate").one().action == "flagged"
+
+        settled = db.query(JobEvent).filter_by(job_id=job_id, kind="settled").one()
+        assert settled.decision is True
+        assert settled.line_ids == [keep]
+        assert settled.message == f"Settled #{keep}: kept as it was"
+        assert settled.data["note"] == "the scene settles it"
+
+        rewrote = db.query(JobEvent).filter_by(job_id=job_id, kind="rewrote").one()
+        assert rewrote.line_ids == [rewrite] and rewrote.message == f"Rewrote #{rewrite}"
+        assert rewrote.data["diff"] == {"before": "Original draft text.", "after": "Rewritten text."}
+        assert rewrote.data["note"] == "wrong subject"
+
+        flagged = {e.line_ids[0]: e for e in db.query(JobEvent).filter_by(job_id=job_id, kind="flagged")}
+        assert set(flagged) == {flag, bare}
+        assert flagged[flag].message == f"Flagged #{flag}" and flagged[flag].data["note"] == "still ambiguous"
+        assert "no reason" in flagged[bare].data["note"]
+
+        job = db.get(Job, job_id)
+        assert job.summary["stage"] == "escalate"
+        assert job.summary["escalate"] == {"selected": 4, "kept": 1, "rewrote": 1, "flagged": 2}
+        infos = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="escalate")]
+        assert "Escalate: 4 lines, 1 kept, 1 rewritten, 2 flagged" in infos
+
+
+def test_a_stage_that_selects_nothing_writes_zero_and_makes_no_call(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines  # no line is drafted with a flag
+    runner = FakeEscalateRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    assert runner.requests == []
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).summary["escalate"] == {"selected": 0}
+        assert db.query(JobEvent).filter_by(job_id=job_id, stage="escalate").count() == 0
+
+
+@pytest.mark.parametrize("status", ["reviewed", "approved"])
+def test_a_locked_line_is_never_selected(ctx_with_lines, make_job_ctx, status):
+    ctx, lines = ctx_with_lines
+    _flag_lines(ctx, [lines[1].id], status=status)
+    runner = FakeEscalateRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    run_job(ctx, job_id, runner, stage="escalate")
+
+    assert runner.requests == []
+    with ctx.Session() as db:
+        assert db.query(AiResponse).filter_by(stage="escalate").count() == 0
+
+
+def test_note_less_replies_do_not_count_toward_the_failed_limit(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    ids = [lines[i].id for i in (1, 2, 3)]
+    _flag_lines(ctx, ids)
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 2)
+    runner = FakeEscalateRunner()  # every reply is a keep with no note
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    assert len(runner.requests) == 3
+    with ctx.Session() as db:
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="failed").count() == 0
+        assert db.query(AiResponse).filter_by(stage="escalate", action="flagged").count() == 3
+
+
+def _edit_while_out(ctx, target_id, edit):
+    class Editing(FakeEscalateRunner):
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db:
+                edit(db.get(Line, target_id))
+                db.commit()
+            return super().translate(req, on_retry)
+
+    return Editing(actions={target_id: {"action": "rewrite", "text": "Rewritten!", "note": "n"}})
+
+
+@pytest.mark.parametrize(
+    ("edit", "translation", "status"),
+    [
+        (lambda line: setattr(line, "translation", "Human hand edit"), "Human hand edit", "drafted"),
+        (lambda line: setattr(line, "status", "approved"), "Draft before.", "approved"),
+    ],
+    ids=["edited", "approved"],
+)
+def test_a_line_changed_while_its_call_was_out_is_untouched(ctx_with_lines, make_job_ctx, edit, translation, status):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _flag_lines(ctx, [target_id], texts={target_id: "Draft before."})
+    runner = _edit_while_out(ctx, target_id, edit)
+    job_id = _job(make_job_ctx, ctx)
+
+    run_job(ctx, job_id, runner, stage="escalate")
+
+    with ctx.Session() as db:
+        line = db.get(Line, target_id)
+        assert (line.translation, line.status) == (translation, status)
+        assert db.query(Revision).filter_by(line_id=target_id, stage="escalate").count() == 0
+        assert db.query(AiResponse).filter_by(line_id=target_id, stage="escalate").count() == 0
+        kinds = {"rewrote", "flagged", "settled"}
+        assert db.query(JobEvent).filter(JobEvent.job_id == job_id, JobEvent.kind.in_(kinds)).count() == 0
+
+
+def test_a_failed_runner_call_is_logged_as_a_runner_error_with_no_stage_prefix(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _flag_lines(ctx, [target_id])
+    runner = FakeEscalateRunner(fail=lambda req, n: "failed")
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done_with_errors"
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.log[0]["line_ids"] == [target_id]
+        assert job.log[0]["error"].startswith("Runner error:")
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.data["note"].startswith("Runner error:")
+        assert db.get(Line, target_id).flags[0]["stage"] == "review"  # untouched: it stays where it was
+
+
+def test_a_dropped_id_is_retried_once_then_logged_as_invalid(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target_id = lines[1].id
+    _flag_lines(ctx, [target_id])
+    runner = FakeEscalateRunner(drop=[target_id])
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done_with_errors"
+
+    assert len(runner.requests) == 2
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).log == [
+            {"line_ids": [target_id], "error": "Invalid reply: no valid entry after one retry"}
+        ]
+    assert all(req.review is True and req.note_optional is True for req in runner.requests)
+
+
+def _wide_file(ctx, count=100, target=50):
+    """One file of accepted lines and a flagged one in the middle, spoken by a character."""
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path="wide.ks", source_sha256="x")
+        db.add(script)
+        db.flush()
+        rows = [
+            Line(
+                file_id=script.id,
+                ordinal=i,
+                line_type="narration",
+                source_raw=f"行{i:03d}",
+                source_hash=f"w{i}",
+                status="accepted",
+                translation=f"T{i:03d}",
+            )
+            for i in range(count)
+        ]
+        db.add_all(rows)
+        character = Character(name_jp="凛", name_en="Rin")
+        db.add(character)
+        db.flush()
+        rows[target].status, rows[target].flags, rows[target].character_id = "drafted", [dict(OLD_FLAG)], character.id
+        db.commit()
+        return rows[target].id
+
+
+def test_a_line_over_the_budget_makes_no_call_and_the_next_line_is_still_sent(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    small = _wide_file(ctx, count=40, target=30)  # far enough from ordinal 0 to leave its floor window
+    with ctx.Session() as db:
+        big = db.query(Line).filter_by(ordinal=0, source_raw="行000").one()
+        big.status, big.translation, big.flags = "drafted", "x" * 30_000, [dict(OLD_FLAG)]
+        big_id = big.id
+        db.commit()
+    runner = FakeEscalateRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done_with_errors"
+
+    assert [req.line_ids for req in runner.requests] == [(small,)]
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.log == [{"line_ids": [big_id], "error": f"Runner error: {ESCALATE_TOO_LONG}"}]
+        failed = db.query(JobEvent).filter_by(job_id=job_id, kind="failed").one()
+        assert failed.data["note"].endswith(ESCALATE_TOO_LONG)
+        assert db.query(AiResponse).filter_by(line_id=big_id, stage="escalate").count() == 0
+        assert job.chunks_done == 2
+
+
+def test_the_context_event_reads_the_requests_window(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    _flag_lines(ctx, [lines[3].id])
+    with ctx.Session() as db:
+        db.query(Project).one().style_guide = "Be plain."
+        db.commit()
+    runner = FakeEscalateRunner()
+    job_id = _job(make_job_ctx, ctx)
+
+    run_job(ctx, job_id, runner, stage="escalate")
+
+    before, after = runner.requests[0].window
+    assert (before, after) != (0, 0)
+    with ctx.Session() as db:
+        event = db.query(JobEvent).filter_by(job_id=job_id, kind="context", stage="escalate").one()
+    assert event.message.startswith(f"Context: {before} lines before, {after} after, style guide on, prompt ")
+    assert event.message.endswith(" characters")
+
+
+def test_a_blocked_prompt_walks_the_escalate_steps_and_never_goes_below_ten_and_three(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    target = _wide_file(ctx)
+    runner = FakeEscalateRunner(fail=lambda req, n: "blocked" if n <= 3 else None)
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    assert [req.window for req in runner.requests] == [(50, 49), (50, 16), (10, 3), (10, 3)]
+    assert "- 凛 → Rin" in runner.requests[2].user and "- 凛 → Rin" not in runner.requests[3].user
+    assert all(req.review is True and req.note_optional is True for req in runner.requests)
+    with ctx.Session() as db:
+        retries = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id).all()
+        assert len(retries) == 3
+        for event, step in zip(retries, ESCALATE_STEPS, strict=True):
+            retrying = f"fake-escalate blocked the prompt. Retrying line #{target} with {step.label}"
+            assert event.message.startswith(retrying)
+        assert db.query(AiResponse).filter_by(line_id=target, stage="escalate").count() == 1
+
+
+@pytest.mark.parametrize(
+    ("stage", "runner_class"), [("review", FakeReviewRunner), ("fluency", FakeFluencyRunner)]
+)
+def test_review_and_fluency_still_use_the_blocked_steps(ctx_with_lines, make_job_ctx, stage, runner_class):
+    ctx, lines = ctx_with_lines
+    _flag_lines(ctx, [lines[1].id], flagged=False)  # review and fluency select drafted lines that need them
+    runner = runner_class(fail=lambda req, n: "blocked" if n == 1 else None)
+    job_id = _job(make_job_ctx, ctx)
+
+    run_job(ctx, job_id, runner, stage=stage)
+
+    with ctx.Session() as db:
+        retry = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").one()
+    assert f"with {BLOCKED_STEPS[0].label}" in retry.message
+
+
+def test_a_run_holds_the_blocked_steps_unless_told_otherwise():
+    assert _Run.__dataclass_fields__["blocked_steps"].default is BLOCKED_STEPS
+
+
+def test_save_translation_clears_agent_flags_of_every_stage_and_keeps_spot_check(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    stamp = "2026-10-28T10:00:00Z"
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.flags = [
+            {"stage": s, "author": "a", "note": f"{s} flag", "created_at": stamp}
+            for s in ("review", "fluency", "escalate", "spot-check")
+        ]
+        db.commit()
+        save_translation(
+            db, line, Reply(text="Hello", note="n"), stage="draft", author="fake", job_id=None, config=SAMPLE_CONFIG
+        )
+        db.commit()
+        assert [f["stage"] for f in line.flags] == ["spot-check"]
