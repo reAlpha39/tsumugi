@@ -364,6 +364,15 @@ def test_apply_blocked_keeps_a_review_flag_and_replaces_an_older_blocked_flag(ct
         assert line.flags[1]["note"] == BLOCKED_NOTE
 
 
+def test_a_later_keep_clears_the_blocked_flag_and_keeps_a_spot_check_flag(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        spot_check = _flag("spot-check")
+        line, job = _prepare(db, lines, flags=[spot_check, {**_flag("escalate"), "kind": BLOCKED_KIND}])
+        _apply(db, line, job, _reply("keep", note="It reads right."))
+        assert line.flags == [spot_check]
+
+
 @pytest.mark.parametrize("status,selected", [("reviewed", SEL), ("drafted", "changed")])
 def test_apply_blocked_writes_nothing_on_a_changed_line(ctx_with_lines, status, selected):
     ctx, lines = ctx_with_lines
