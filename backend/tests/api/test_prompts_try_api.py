@@ -51,13 +51,13 @@ def test_validation(client, project_slug, db_for, monkeypatch):
     with db_for(project_slug) as db:
         line = db.query(Line).first().id
     body = {'line_ids': [line], 'runner': 'fake', 'templates': [TEMPLATE]}
-    for changes in ({'line_ids': []}, {'line_ids': list(range(21))}, {'templates': []}, {'templates': [TEMPLATE]*3}, {'templates': [{'system': '', 'user': '{{lines}}'}]}):
+    for changes in ({'line_ids': []}, {'line_ids': list(range(1, 22))}, {'templates': []}, {'templates': [TEMPLATE]*3}, {'templates': [{'system': '', 'user': '{{lines}}'}]}):
         assert client.post(url, json={**body, **changes}).status_code == 422
     r = client.post(url, json={**body, 'line_ids': [999999]})
     assert (r.status_code, r.json()['detail']) == (404, 'line not found')
     for stage in ('review', 'fluency', 'autofix', 'escalate'):
         r = client.post(url.replace('/draft/', f'/{stage}/'), json=body)
-        assert (r.status_code, r.json()['detail']) == (409, 'line has no translation')
+        assert (r.status_code, r.json()['detail']) == (409, f'#{line}: line has no translation')
     def missing(settings, name):
         raise LookupError(f'no runner named {name}')
     monkeypatch.setattr(prompts, 'runner_named', missing)
@@ -68,6 +68,26 @@ def test_validation(client, project_slug, db_for, monkeypatch):
     monkeypatch.setattr(prompts, 'runner_named', no_agy)
     r = client.post(url, json=body)
     assert (r.status_code, r.json()['detail']) == (409, NO_AGY)
+
+
+def test_a_line_with_no_source_is_named(client, project_slug, db_for, monkeypatch):
+    from app.api import prompts
+    monkeypatch.setattr(prompts, 'runner_named', lambda settings, name: FakeRunner(), raising=False)
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.source_raw = ''
+        db.commit()
+        line_id = line.id
+    r = client.post(f'/api/projects/{project_slug}/prompts/draft/try',
+                    json={'line_ids': [line_id], 'runner': 'fake', 'templates': [TEMPLATE]})
+    assert (r.status_code, r.json()['detail']) == (409, f'#{line_id}: line has no source')
+
+
+@pytest.mark.parametrize('line_ids', [[0], [2**63], [1, 2**63]])
+def test_try_refuses_an_id_outside_the_line_range(client, project_slug, line_ids):
+    r = client.post(f'/api/projects/{project_slug}/prompts/draft/try',
+                    json={'line_ids': line_ids, 'runner': 'fake', 'templates': [TEMPLATE]})
+    assert r.status_code == 422
 
 
 def test_stop_and_project_isolation(client, project_slug, db_for, monkeypatch, sample_game):

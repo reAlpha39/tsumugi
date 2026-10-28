@@ -13,7 +13,8 @@ def test_read_save_validation(client, project_slug):
     for system, user, detail in [("x", "{{box}} {{lines}}", "unknown variable for review: box"), ("x", "{{bad}} {{lines}}", "unknown variable for review: bad"), ("x", "none", "user template must contain {{lines}}"), ("", "{{lines}}", "system prompt is empty"), ("x", "", "user template is empty")]:
         r = client.put(f"{url}/review", json={"system": system, "user": user})
         assert (r.status_code, r.json()["detail"]) == (422, detail)
-    assert client.put(f"{url}/bogus", json=body).json()["detail"] == "unknown stage"
+    r = client.put(f"{url}/bogus", json=body)
+    assert (r.status_code, r.json()["detail"]) == (404, "unknown stage")
 
 
 @pytest.mark.parametrize("status", ["queued", "running", "paused"])
@@ -35,7 +36,8 @@ def test_render_random(client, project_slug, db_for):
     assert r.status_code == 200 and r.json()["system"] == "edit"
     assert r.json()["chars"] > 4 and r.json()["limit"] is None
     assert client.get(url).json() == before
-    assert client.post(f"{url}/review/render", json=body).json()["detail"] == "line has no translation"
+    r = client.post(f"{url}/review/render", json=body)
+    assert (r.status_code, r.json()["detail"]) == (409, "line has no translation")
     assert client.post(f"{url}/draft/render", json={**body, "line_id": 999999}).status_code == 404
     assert client.post(f"{url}/review/render", json={**body, "user": "{{box}} {{lines}}"}).status_code == 422
     assert client.post(f"{url}/draft/render", json={**body, "runner": "missing"}).status_code == 422
@@ -58,3 +60,9 @@ def test_render_leaves_session_clean_and_never_calls_runner(client, project_slug
         line_id = db.query(Line).first().id
     r = client.post(f"/api/projects/{project_slug}/prompts/draft/render", json={"line_id": line_id, "system": "x", "user": "{{lines}}"})
     assert r.status_code == 200
+
+
+@pytest.mark.parametrize("line_id", [0, 2**63])
+def test_render_refuses_an_id_outside_the_line_range(client, project_slug, line_id):
+    body = {"line_id": line_id, "system": "x", "user": "{{lines}}"}
+    assert client.post(f"/api/projects/{project_slug}/prompts/draft/render", json=body).status_code == 422

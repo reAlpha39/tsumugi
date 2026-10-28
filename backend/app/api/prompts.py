@@ -1,7 +1,9 @@
 """Read, save and preview stage prompts."""
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.projects import _project, project_ctx
@@ -15,6 +17,8 @@ from app.translation.studio import STUDIO_STAGES, NotRenderable, build_studio_re
 from app.translation.studio_try import get_try, start_try, stop_try, try_belongs_to
 
 router = APIRouter(prefix="/api/projects/{slug}/prompts")
+# SQLite integers are 64-bit signed; a larger id from a client would raise OverflowError in the query.
+LineId = Annotated[int, Field(ge=1, le=2**63 - 1)]
 
 
 class TemplateBody(BaseModel):
@@ -23,7 +27,7 @@ class TemplateBody(BaseModel):
 
 
 class RenderBody(TemplateBody):
-    line_id: int
+    line_id: LineId
     runner: str | None = None
 
 
@@ -94,7 +98,7 @@ def random_lines(stage: str, ctx: ProjectContext = Depends(project_ctx)) -> dict
 
 
 class TryBody(BaseModel):
-    line_ids: list[int]
+    line_ids: list[LineId]
     runner: str
     templates: list[TemplateBody]
 
@@ -115,9 +119,9 @@ def create_try(stage: str, body: TryBody, request: Request, ctx: ProjectContext 
             if line is None:
                 raise HTTPException(status_code=404, detail="line not found")
             if not line.source_raw:
-                raise HTTPException(status_code=409, detail="line has no source")
+                raise HTTPException(status_code=409, detail=f"#{line_id}: line has no source")
             if stage != "draft" and not line.translation:
-                raise HTTPException(status_code=409, detail="line has no translation")
+                raise HTTPException(status_code=409, detail=f"#{line_id}: line has no translation")
     try:
         runner = runner_named(request.app.state.settings, body.runner)
     except AgyPathError as exc:
