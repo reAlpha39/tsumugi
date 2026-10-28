@@ -31,7 +31,7 @@ export function PromptsPage(): JSX.Element {
   const [rows, setRows] = useState<Partial<Record<PromptStage, TryRow[]>>>({})
   const [running, setRunning] = useState<Partial<Record<PromptStage, boolean>>>({})
   const [stopping, setStopping] = useState<Partial<Record<PromptStage, boolean>>>({})
-  const stopRequests = useRef(new Set<PromptStage>())
+  const attempts = useRef<Partial<Record<PromptStage, { id: string | null; cancelRequested: boolean; stopSent: boolean }>>>({})
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
   const alive = useRef(true)
   useEffect(() => { alive.current = true; const pending = timers.current; return () => { alive.current = false; pending.forEach(clearTimeout); pending.clear() } }, [slug])
@@ -67,18 +67,24 @@ export function PromptsPage(): JSX.Element {
 
   const runnerFor = (stage: PromptStage) => runners[stage] || data?.project.stage_runners[stage] || (stage === 'autofix' ? data?.project.stage_runners.draft : '') || data?.settings.runners[0]?.name || ''
   const random = async (stage: PromptStage) => {
-    try { const result = await randomLines(slug, stage); update(stage, state => ({ ...state, idsText: result.line_ids.join(' ') })); setTryErrors(prev => ({ ...prev, [stage]: result.line_ids.length ? undefined : 'No lines this stage can take' })) }
+    try { const result = await randomLines(slug, stage); if (result.line_ids.length) update(stage, state => ({ ...state, idsText: result.line_ids.join(' ') })); setTryErrors(prev => ({ ...prev, [stage]: result.line_ids.length ? undefined : 'No lines this stage can take' })) }
     catch (error) { setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not get random lines.') })) }
   }
   const run = async (stage: PromptStage) => {
-    if (!states || running[stage]) return
+    if (!states || attempts.current[stage]) return
     const state = states[stage], ids = parseLineIds(state.idsText), runner = runnerFor(stage)
     if (!runner || !ids.ids.length || ids.bad.length || ids.tooMany) return
     const templates = isDirty(state) ? [state.saved, current(state)] : [state.saved]
+    const attempt = { id: null as string | null, cancelRequested: false, stopSent: false }
+    attempts.current[stage] = attempt
+    setStopping(prev => ({ ...prev, [stage]: false }))
     setRunning(prev => ({ ...prev, [stage]: true })); setTryErrors(prev => ({ ...prev, [stage]: undefined }))
     try {
       const details = await Promise.all(ids.ids.map(id => getLineDetail(slug, id)))
+      if (attempt.cancelRequested || !alive.current) { delete attempts.current[stage]; if (alive.current) { setRunning(prev => ({ ...prev, [stage]: false })); setStopping(prev => ({ ...prev, [stage]: false })) }; return }
       const started = await startTry(slug, stage, { line_ids: ids.ids, runner, templates })
+      attempt.id = started.id
+      if (attempt.cancelRequested) await sendStop(stage, attempt)
       if (!alive.current) return
       setRows(prev => ({ ...prev, [stage]: details.map(({ line }) => ({ id: line.id, source: line.source, translation: line.translation })) }))
       update(stage, value => {
@@ -97,18 +103,25 @@ export function PromptsPage(): JSX.Element {
             const cells = result.cells.flatMap(cell => { const template = templates[cell.column]; const column = value.columns.findIndex(c => c.system === template?.system && c.user === template?.user); return column < 0 ? [] : [{ ...cell, column }] })
             return { ...value, cells }
           })
-          if (result.done) { setRunning(prev => ({ ...prev, [stage]: false })); setStopping(prev => ({ ...prev, [stage]: false })); stopRequests.current.delete(stage) }
+          if (result.done) { setRunning(prev => ({ ...prev, [stage]: false })); setStopping(prev => ({ ...prev, [stage]: false })); delete attempts.current[stage] }
           else { const timer = setTimeout(() => { timers.current.delete(timer); void poll() }, 1000); timers.current.add(timer) }
-        } catch (error) { if (alive.current) { setRunning(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not get try results.') })) } }
+        } catch (error) { delete attempts.current[stage]; if (alive.current) { setRunning(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not get try results.') })) } }
       }
       void poll()
-    } catch (error) { if (alive.current) { setRunning(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not start try.') })) } }
+    } catch (error) { delete attempts.current[stage]; if (alive.current) { setRunning(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not start try.') })) } }
   }
-  const stop = async (stage: PromptStage) => {
-    const id = states?.[stage].tryId
-    if (!id || stopRequests.current.has(stage)) return
-    stopRequests.current.add(stage); setStopping(prev => ({ ...prev, [stage]: true }))
-    try { await stopTry(slug, stage, id) } catch (error) { stopRequests.current.delete(stage); setStopping(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not stop try.') })) }
+  const sendStop = async (stage: PromptStage, attempt: { id: string | null; cancelRequested: boolean; stopSent: boolean }) => {
+    if (!attempt.id || attempt.stopSent) return
+    attempt.stopSent = true
+    try { await stopTry(slug, stage, attempt.id) }
+    catch (error) { attempt.stopSent = false; attempt.cancelRequested = false; setStopping(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not stop try.') })) }
+  }
+  const stop = (stage: PromptStage) => {
+    const attempt = attempts.current[stage]
+    if (!attempt || attempt.cancelRequested) return
+    attempt.cancelRequested = true
+    setStopping(prev => ({ ...prev, [stage]: true }))
+    void sendStop(stage, attempt)
   }
 
   return (

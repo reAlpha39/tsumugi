@@ -12,6 +12,7 @@ test('validates bad words and too many ids', () => {
   expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
   rerender(<TryCard {...props} state={{ ...state, idsText: Array.from({ length: 21 }, (_, i) => i + 1).join(' ') }} />)
   expect(screen.getByText('At most 20 lines')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
 })
 
 test('offers random lines and starts a comparison for an edit', async () => {

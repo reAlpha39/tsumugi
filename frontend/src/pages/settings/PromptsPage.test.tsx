@@ -1,11 +1,13 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes } from 'react-router'
 import * as api from '../../services/api'
 import { SettingsPage } from '../SettingsPage'
 import { PromptsPage } from './PromptsPage'
 
-vi.mock('../../components/settings/useSettingsData', () => ({ useSettingsData: () => ({ data: { project: { stage_runners: {} }, settings: { runners: [{ name: 'runner' }, { name: 'other' }] } }, failed: false }) }))
+const fixture = vi.hoisted(() => ({ stageRunners: {} as Record<string, string> }))
+vi.mock('../../components/settings/useSettingsData', () => ({ useSettingsData: () => ({ data: { project: { stage_runners: fixture.stageRunners }, settings: { runners: [{ name: 'runner' }, { name: 'other' }] } }, failed: false }) }))
+afterEach(() => { fixture.stageRunners = {} })
 
 test('shows stage tabs, selects Review and marks changed templates', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
@@ -108,6 +110,8 @@ test('try survives a tab switch, selects a line and promotes the edit on save', 
   await userEvent.click(screen.getByRole('tab', { name: 'Review' }))
   await userEvent.click(screen.getByRole('tab', { name: 'Draft' }))
   expect(await screen.findByText('Rewrite')).toBeInTheDocument()
+  await userEvent.clear(screen.getByLabelText('Prompt for line'))
+  await userEvent.type(screen.getByLabelText('Prompt for line'), '99')
   await userEvent.click(screen.getByRole('row', { name: /#1/ }))
   expect(screen.getByRole('row', { name: /#1/ })).toHaveAttribute('aria-selected', 'true')
   expect(screen.getByLabelText('Prompt for line')).toHaveValue('1')
@@ -130,10 +134,12 @@ test('random lines fill the input and a saved-only try polls until stopped once'
   expect(screen.getByLabelText('Lines to try')).toHaveValue('1 2')
   await userEvent.click(screen.getByRole('button', { name: 'Run' }))
   expect(api.startTry).toHaveBeenCalledWith('s', 'draft', expect.objectContaining({ line_ids: [1, 2], templates: [{ system: 'system', user: 'user' }] }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Stop' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await screen.findByRole('button', { name: 'Stop' })
+  vi.useFakeTimers()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); fireEvent.click(screen.getByRole('button', { name: 'Stop' })) })
   expect(api.stopTry).toHaveBeenCalledTimes(1)
   await act(async () => resolveStop({ stopped: true }))
+  vi.useRealTimers()
 })
 
 test('polls a hidden stage until done and rebases answers after saving during the try', async () => {
@@ -146,15 +152,173 @@ test('polls a hidden stage until done and rebases answers after saving during th
   render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
   await userEvent.type(await screen.findByLabelText('System prompt'), ' edit')
   await userEvent.type(screen.getByLabelText('Lines to try'), '1')
-  await userEvent.click(screen.getByRole('button', { name: 'Run both' }))
-  await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(1))
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-  await vi.waitFor(() => expect(screen.queryByText('Unsaved edit')).not.toBeInTheDocument())
-  await userEvent.click(screen.getByRole('tab', { name: 'Review' }))
-  await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(2), { timeout: 2000 })
-  await userEvent.click(screen.getByRole('tab', { name: /^Draft/ }))
+  vi.useFakeTimers()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run both' })); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+  expect(poll).toHaveBeenCalledTimes(1)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); await Promise.resolve() })
+  fireEvent.click(screen.getByRole('tab', { name: 'Review' }))
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+  expect(poll).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('tab', { name: /^Draft/ }))
   expect(screen.getByText('Rewrite')).toBeInTheDocument()
   expect(screen.getByText('Saved template')).toBeInTheDocument()
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
   expect(poll).toHaveBeenCalledTimes(2)
+  vi.useRealTimers()
+})
+
+test('empty random selection preserves entered ids and reports the empty pool', async () => {
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'randomLines').mockResolvedValue({ line_ids: [] })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '42')
+  await userEvent.click(screen.getByRole('button', { name: 'Random lines' }))
+  expect(await screen.findByText('No lines this stage can take')).toBeInTheDocument()
+  expect(screen.getByLabelText('Lines to try')).toHaveValue('42')
+})
+
+test.each([false, true])('stop during preparation never stops a prior try (rerun: %s)', async rerun => {
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  const detail = { line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>
+  let resolveDetail!: (value: typeof detail) => void
+  const getDetail = vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail)
+  const start = vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'old' })
+  vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'old', stage: 'draft', done: true, cells: [] })
+  const stop = vi.spyOn(api, 'stopTry').mockResolvedValue({ stopped: true })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '1')
+  if (rerun) { await userEvent.click(screen.getByRole('button', { name: 'Run' })); await screen.findByRole('button', { name: 'Run' }) }
+  getDetail.mockReturnValueOnce(new Promise(resolve => { resolveDetail = resolve }))
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await act(async () => resolveDetail(detail))
+  expect(start).toHaveBeenCalledTimes(rerun ? 1 : 0)
+  expect(stop).not.toHaveBeenCalled()
+})
+
+test.each([false, true])('stop during start waits for the new id once (rerun: %s)', async rerun => {
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
+  let resolveStart!: (value: { id: string }) => void
+  const start = vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'old' })
+  vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'old', stage: 'draft', done: true, cells: [] })
+  const stop = vi.spyOn(api, 'stopTry').mockResolvedValue({ stopped: true })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '1')
+  if (rerun) { await userEvent.click(screen.getByRole('button', { name: 'Run' })); await screen.findByRole('button', { name: 'Run' }) }
+  start.mockReturnValueOnce(new Promise(resolve => { resolveStart = resolve }))
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  await vi.waitFor(() => expect(resolveStart).toBeDefined())
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(stop).not.toHaveBeenCalled()
+  await act(async () => resolveStart({ id: 'new' }))
+  expect(stop).toHaveBeenCalledTimes(1)
+  expect(stop).toHaveBeenCalledWith('s', 'draft', 'new')
+})
+
+test('random errors are shown and input remains unchanged', async () => {
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'randomLines').mockRejectedValue(new api.ApiError(500, { detail: 'Random failed' }))
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '42')
+  await userEvent.click(screen.getByRole('button', { name: 'Random lines' }))
+  expect(await screen.findByText('Random failed')).toBeInTheDocument()
+  expect(screen.getByLabelText('Lines to try')).toHaveValue('42')
+})
+
+test('unmount clears pending polling timer', async () => {
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
+  vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
+  const poll = vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: false, cells: [] })
+  const view = render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '1')
+  vi.useFakeTimers()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run' })); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+  expect(poll).toHaveBeenCalledTimes(1)
+  view.unmount()
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+  expect(poll).toHaveBeenCalledTimes(1)
+  vi.useRealTimers()
+})
+
+test('runner defaults, selections, and prompt preview follow each stage', async () => {
+  fixture.stageRunners = { draft: 'other', review: 'runner' }
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  const preview = vi.spyOn(api, 'renderPrompt').mockResolvedValue({ system: '', user: '', chars: 0, limit: null })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  expect(await screen.findByLabelText('Runner')).toHaveValue('other')
+  await userEvent.selectOptions(screen.getByLabelText('Runner'), 'runner')
+  await userEvent.type(screen.getByLabelText('Prompt for line'), '1')
+  await vi.waitFor(() => expect(preview).toHaveBeenCalledWith('s', 'draft', expect.objectContaining({ runner: 'runner', line_id: 1 })))
+  await userEvent.click(screen.getByRole('tab', { name: 'Auto-fix' }))
+  expect(screen.getByLabelText('Runner')).toHaveValue('other')
+  await userEvent.click(screen.getByRole('tab', { name: 'Fluency' }))
+  expect(screen.getByLabelText('Runner')).toHaveValue('runner')
+  await userEvent.click(screen.getByRole('tab', { name: 'Draft' }))
+  expect(screen.getByLabelText('Runner')).toHaveValue('runner')
+})
+
+test('editing after a try labels the older edit and saving does not promote it', async () => {
+  const entry = { system: 'system', user: '', default_system: 'system', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
+  vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
+  vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [{ line_id: 1, column: 1, status: 'no_answer', action: null, text: null, note: null, detail: 'raw', reason: null, tokens_in: null, tokens_out: null }] })
+  vi.spyOn(api, 'savePrompt').mockResolvedValue({ ...entry, system: 'system edit more' })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('System prompt'), ' edit')
+  await userEvent.type(screen.getByLabelText('Lines to try'), '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Run both' }))
+  await screen.findByText('No usable answer')
+  await userEvent.type(screen.getByLabelText('System prompt'), ' more')
+  expect(screen.getByText('Unsaved edit, older text')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.queryByText('Some answers to this edit could not be read. Save anyway?')).not.toBeInTheDocument()
+  await vi.waitFor(() => expect(screen.queryByText('No usable answer')).not.toBeInTheDocument())
+})
+
+test('a failed start after Stop reports the error and permits another try', async () => {
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
+  let rejectStart!: (reason: unknown) => void
+  vi.spyOn(api, 'startTry').mockReturnValueOnce(new Promise((_, reject) => { rejectStart = reject })).mockReturnValue(new Promise(() => {}))
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  await vi.waitFor(() => expect(rejectStart).toBeDefined())
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await act(async () => rejectStart(new api.ApiError(500, { detail: 'Start failed' })))
+  expect(screen.getByText('Start failed')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
+})
+
+test('poll and stop errors are visible and a failed stop can be retried', async () => {
+  const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: '' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
+  vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
+  const poll = vi.spyOn(api, 'getTry').mockResolvedValueOnce({ id: 'try', stage: 'draft', done: false, cells: [] }).mockRejectedValue(new api.ApiError(500, { detail: 'Poll failed' }))
+  const stop = vi.spyOn(api, 'stopTry').mockRejectedValueOnce(new api.ApiError(500, { detail: 'Stop failed' })).mockResolvedValue({ stopped: true })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '1')
+  vi.useFakeTimers()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run' })); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); await Promise.resolve() })
+  expect(screen.getByText('Stop failed')).toBeInTheDocument()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); await Promise.resolve() })
+  expect(stop).toHaveBeenCalledTimes(2)
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+  expect(poll).toHaveBeenCalledTimes(2)
+  expect(screen.getByText('Poll failed')).toBeInTheDocument()
+  vi.useRealTimers()
 })
