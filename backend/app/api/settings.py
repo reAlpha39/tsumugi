@@ -4,8 +4,8 @@ The session requirement is added where main_app includes the router.
 Keys live only in the keyring and are never returned: responses carry `has_key`.
 Runner routes are open to any session (the Settings screen is usable from the LAN), so the protection is in
 the data: a stored key is bound to the base_url it was entered for (see core.secrets), runner names are
-unique case-insensitively and restricted to safe characters, and a runner whose name is new or whose
-base_url or type changed has its stored key deleted. An agy runner has no base_url and no key.
+unique case-insensitively and restricted to safe characters. A rename carries its key only when the
+base_url and type stay the same. An agy runner has no base_url and no key.
 Host settings (paths the host later executes) are host-only, and are only saved to settings.json: the
 running server keeps its own until it restarts."""
 
@@ -23,6 +23,10 @@ router = APIRouter(prefix="/api/settings")
 
 class KeyBody(BaseModel):
     key: str = Field(min_length=1)
+
+
+class RunnerUpdate(RunnerConfig):
+    previous_name: str | None = None  # identifies a saved row during a rename; never persisted
 
 
 class HostBody(BaseModel):
@@ -63,21 +67,43 @@ def get_settings(request: Request) -> dict:
 
 
 @router.put("/runners")
-def put_runners(runners: list[RunnerConfig], request: Request) -> list[dict]:
+def put_runners(updates: list[RunnerUpdate], request: Request) -> list[dict]:
+    runners = [RunnerConfig(**r.model_dump(exclude={"previous_name"})) for r in updates]
     names = [r.name for r in runners]
     if len({n.casefold() for n in names}) != len(names):  # Credential Manager matches names case-insensitively
         raise HTTPException(status_code=422, detail="runner names must be unique")
     app = request.app
     with app.state.settings_lock:
         old = {r.name: r for r in app.state.settings.runners}
+        if any(r.previous_name is not None and r.previous_name not in old for r in updates):
+            raise HTTPException(status_code=422, detail="unknown previous runner name")
+        sources = [r.previous_name if r.previous_name is not None else r.name for r in updates]
+        kept = [name for name in sources if name in old]
+        if len(set(kept)) != len(kept):
+            raise HTTPException(status_code=422, detail="a runner can only be saved once")
+        # Read all rename keys before deleting any: names may be swapped or differ only in case.
+        transfers = []
+        for source, r in zip(sources, runners):
+            previous = old.get(source)
+            if previous and source != r.name and r.type == previous.type == "api" and r.base_url == previous.base_url:
+                key = get_key(source, previous.base_url)
+                if key is not None:
+                    transfers.append((previous, r, key))
         # Stale keys go first: if a keyring call fails nothing was saved, and no reader ever sees a new URL
         # next to an old key.
-        for name in old.keys() - set(names):  # removed runners
-            delete_key(name)
-        for r in runners:  # new runners, or ones sent to a different server or turned into another kind
-            if r.name not in old or (old[r.name].type, old[r.name].base_url) != (r.type, r.base_url):
-                delete_key(r.name)
-        save_changes(runners=runners)
+        try:
+            for name in old.keys() - set(names):  # removed runners
+                delete_key(name)
+            for source, r in zip(sources, runners):
+                if source != r.name or r.name not in old or (old[r.name].type, old[r.name].base_url) != (r.type, r.base_url):
+                    delete_key(r.name)
+            for _, r, key in transfers:
+                set_key(r.name, r.base_url, key)
+            save_changes(runners=runners)
+        except Exception:
+            for previous, _, key in transfers:
+                set_key(previous.name, previous.base_url, key)
+            raise
         settings = app.state.settings.model_copy(update={"runners": runners})
         app.state.settings = settings
     return _runners_view(settings)

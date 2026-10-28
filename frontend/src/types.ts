@@ -322,6 +322,7 @@ export interface RunnerConfig {
 }
 
 export type RunnerView = RunnerConfig & { has_key: boolean }
+export type RunnerUpdate = RunnerConfig & { previous_name?: string }
 
 export interface HostSettings {
   bind_host: string

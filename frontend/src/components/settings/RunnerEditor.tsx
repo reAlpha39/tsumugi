@@ -1,7 +1,7 @@
 import { Check, Minus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
-import type { RunnerConfig, RunnerView } from '../../types'
+import type { RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { detailMessage } from '../common/errors'
@@ -63,14 +63,17 @@ function toRow(id: number, runner: RunnerView): Row {
 }
 
 /** The rows as the configs to send, or the reason they cannot be sent. */
-function toConfigs(rows: Row[]): RunnerConfig[] | string {
-  const configs: RunnerConfig[] = []
+function toConfigs(rows: Row[]): RunnerUpdate[] | string {
+  const configs: RunnerUpdate[] = []
   for (const [i, row] of rows.entries()) {
     const parallel = Number(row.max_concurrency)
     const timeout = Number(row.timeout_s)
     if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) return `Runner ${i + 1}: parallel must be a whole number from 1 to 8.`
     if (!Number.isFinite(timeout) || timeout <= 0 || row.timeout_s.trim() === '') return `Runner ${i + 1}: timeout must be more than 0 seconds.`
-    const common = { name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout }
+    const common = {
+      name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout,
+      ...(row.saved && row.saved.name !== row.name ? { previous_name: row.saved.name } : {}),
+    }
     // An agy runner has no endpoint; its json_mode is a placeholder the backend ignores.
     configs.push(
       row.type === 'agy'
@@ -100,13 +103,15 @@ function KeyStatus({ hasKey }: { hasKey: boolean }) {
 
 /**
  * Write-only key entry for a saved runner. The line beside the field names the endpoint the key is bound to, and
- * the field is emptied before the request goes out, so the key is never held in the page after the click.
+ * the field is emptied before the request goes out. A saved key shows only a fixed mask, never the key itself.
  */
 function KeyField({ runner, onHasKey }: { runner: RunnerView; onHasKey: (hasKey: boolean) => void }) {
   const describedBy = useId()
   const [key, setKey] = useState('')
+  const [replacing, setReplacing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const showStored = runner.has_key && !replacing
 
   const run = async (call: () => Promise<void>, hasKey: boolean, failure: string) => {
     setBusy(true)
@@ -114,6 +119,7 @@ function KeyField({ runner, onHasKey }: { runner: RunnerView; onHasKey: (hasKey:
     try {
       await call()
       onHasKey(hasKey)
+      setReplacing(false)
     } catch (err) {
       setError(detailMessage(err, failure))
     } finally {
@@ -136,13 +142,20 @@ function KeyField({ runner, onHasKey }: { runner: RunnerView; onHasKey: (hasKey:
           autoComplete="new-password"
           aria-label={`API key for ${runner.name}`}
           aria-describedby={describedBy}
-          value={key}
+          value={showStored ? '••••••••' : key}
+          readOnly={showStored}
           onChange={(e) => setKey(e.target.value)}
           className={`${input} max-w-xs`}
         />
-        <button type="button" className={secondaryButton} disabled={busy || key === ''} aria-describedby={describedBy} onClick={set}>
-          Set key
-        </button>
+        {showStored ? (
+          <button type="button" className={secondaryButton} disabled={busy} aria-describedby={describedBy} onClick={() => setReplacing(true)}>
+            Replace
+          </button>
+        ) : (
+          <button type="button" className={secondaryButton} disabled={busy || key === ''} aria-describedby={describedBy} onClick={set}>
+            Set key
+          </button>
+        )}
         <KeyStatus hasKey={runner.has_key} />
         {runner.has_key && (
           <button

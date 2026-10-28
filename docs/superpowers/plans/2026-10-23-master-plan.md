@@ -207,6 +207,10 @@ Split into H1a and H1b:
 
 Today a key is a second step: save the runners, then type the key into a separate write-only field under the saved runner, and the row only says "Key set". M3a, M3b and M3c are the first stages that need an API runner, so this is worth doing before them.
 
+Partial progress (2026-10-28, runner-key retention fix): saved keys now show fixed read-only dots with Replace and Clear. Renaming a saved runner carries its key when endpoint and kind are unchanged (`previous_name` in the update request, never saved); a model-only edit already kept the key. DevTools reproduced the rename loss on Windows with a temporary dummy key, then verified the fix locally in both themes. Entry on new rows and one Save for runner plus key remain pending, so R1 is still Next.
+
+Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed; build and lint passed; e2e 3 passed. One full frontend run hit `SettingsPage.test.tsx`'s asynchronous navigation-count assertion; its isolated rerun and the full rerun passed. The fix is local, not deployed to Windows.
+
 - **Adds:**
   - an API key field in the row where a runner of type `api` is added, so adding a runner and its key is one form and one Save. The backend stores the runner first and then its key, still bound to the saved `base_url`. If the key cannot be stored, the runner is saved without a key and the row says so;
   - the key is optional. A blank field saves the runner with no key and is not an error, for endpoints that need none (a local server, say). The runner then sends no `Authorization` header, as it does today. A key can be added later from the same row;

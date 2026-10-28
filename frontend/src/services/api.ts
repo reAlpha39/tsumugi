@@ -30,7 +30,7 @@ import type {
   Readiness,
   RecheckPreview,
   RecheckResult,
-  RunnerConfig,
+  RunnerUpdate,
   RunnerView,
   RunListPage,
   RunScope,
@@ -218,7 +218,7 @@ export const launchGame = (slug: string) => request<void>('POST', `${base(slug)}
 
 // Settings
 export const getSettings = () => request<SettingsOut>('GET', '/api/settings')
-export const putRunners = (runners: RunnerConfig[]) => request<RunnerView[]>('PUT', '/api/settings/runners', runners)
+export const putRunners = (runners: RunnerUpdate[]) => request<RunnerView[]>('PUT', '/api/settings/runners', runners)
 export const putRunnerKey = (name: string, key: string) =>
   request<void>('PUT', `/api/settings/runners/${encodeURIComponent(name)}/key`, { key })
 export const deleteRunnerKey = (name: string) =>

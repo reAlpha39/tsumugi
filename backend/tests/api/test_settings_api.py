@@ -77,6 +77,92 @@ def test_kept_runner_keeps_key_across_other_edits(client):
     assert get_key("local", URL) == "k"
 
 
+@pytest.mark.parametrize("name", ["renamed", "LOCAL"])
+def test_renamed_runner_keeps_key_without_returning_or_persisting_it(client, name):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "dummy-rename-key"})
+    response = client.put("/api/settings/runners", json=[{
+        **RUNNER, "name": name, "model": "other", "previous_name": "local",
+    }])
+    assert response.status_code == 200
+    assert response.json()[0]["has_key"] is True
+    assert get_key(name, URL) == "dummy-rename-key"
+    assert get_key("local", URL) is None
+    assert "dummy-rename-key" not in response.text
+    saved = (config_dir() / SETTINGS_FILE).read_text(encoding="utf-8")
+    assert "dummy-rename-key" not in saved and "previous_name" not in saved
+    assert "previous_name" not in response.text
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "name": name}]).json()[0]["has_key"] is True
+
+
+@pytest.mark.parametrize("patch", [{"base_url": "http://other/v1"}, {"type": "agy"}])
+def test_rename_does_not_transfer_key_to_another_endpoint_or_kind(client, patch):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "dummy-rename-key"})
+    response = client.put("/api/settings/runners", json=[{
+        **RUNNER, "name": "renamed", "previous_name": "local", **patch,
+    }])
+    assert response.status_code == 200
+    assert response.json()[0]["has_key"] is False
+    assert get_key("local", URL) is None
+    assert get_key("renamed", patch.get("base_url", URL)) is None
+
+
+@pytest.mark.parametrize("previous_name", ["missing", "LOCAL"])
+def test_rename_of_unknown_runner_is_rejected_without_losing_key(client, previous_name):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "k"})
+    response = client.put("/api/settings/runners", json=[{
+        **RUNNER, "name": "renamed", "previous_name": previous_name,
+    }])
+    assert response.status_code == 422
+    assert get_key("local", URL) == "k"
+    assert load_settings().runners[0].name == "local"
+
+
+def test_same_runner_cannot_be_kept_and_renamed_in_one_save(client):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "k"})
+    response = client.put("/api/settings/runners", json=[
+        RUNNER, {**RUNNER, "name": "renamed", "previous_name": "local"},
+    ])
+    assert response.status_code == 422
+    assert get_key("local", URL) == "k"
+    assert len(load_settings().runners) == 1
+
+
+def test_swapping_runner_names_keeps_each_key_with_its_endpoint(client):
+    other = {**RUNNER, "name": "other", "base_url": "http://other/v1"}
+    client.put("/api/settings/runners", json=[RUNNER, other])
+    client.put("/api/settings/runners/local/key", json={"key": "first"})
+    client.put("/api/settings/runners/other/key", json={"key": "second"})
+    response = client.put("/api/settings/runners", json=[
+        {**RUNNER, "name": "other", "previous_name": "local"},
+        {**other, "name": "local", "previous_name": "other"},
+    ])
+    assert response.status_code == 200
+    assert all(r["has_key"] for r in response.json())
+    assert get_key("other", URL) == "first"
+    assert get_key("local", "http://other/v1") == "second"
+
+
+@pytest.mark.parametrize("failure", ["keyring", "settings"])
+def test_failed_rename_keeps_the_original_runner_key(client, monkeypatch, failure):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "original"})
+
+    def fail_write(*args, **kwargs):
+        if failure == "settings" or args[0] == "renamed":
+            raise RuntimeError("write failed")
+        set_key(*args, **kwargs)
+
+    monkeypatch.setattr("app.api.settings." + ("save_changes" if failure == "settings" else "set_key"), fail_write)
+    with pytest.raises(RuntimeError, match="write failed"):
+        client.put("/api/settings/runners", json=[{**RUNNER, "name": "renamed", "previous_name": "local"}])
+    assert load_settings().runners[0].name == "local"
+    assert get_key("local", URL) == "original"
+
+
 def test_changed_base_url_drops_key(lan_client):  # a LAN client must not redirect the host's key to its own server
     lan_client.put("/api/settings/runners", json=[RUNNER])
     lan_client.put("/api/settings/runners/local/key", json={"key": "k"})

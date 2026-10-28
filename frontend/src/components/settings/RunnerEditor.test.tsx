@@ -16,7 +16,8 @@ test('key field is write-only', async () => {
   await userEvent.type(field, 'sk-1')
   await userEvent.click(screen.getByRole('button', { name: /set key/i }))
   expect(put).toHaveBeenCalledWith('local', 'sk-1')
-  expect(field).toHaveValue('')
+  expect(field).toHaveValue('••••••••')
+  expect(field).toHaveAttribute('readonly')
 })
 
 test('the key field names the endpoint the key will go to, and the row shows only whether a key is saved', async () => {
@@ -49,6 +50,54 @@ test('a runner with a key shows Key set and a Clear button that deletes it', asy
   await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
   expect(del).toHaveBeenCalledWith('local')
   expect(await screen.findByText('No key')).toBeInTheDocument()
+  expect(screen.getByLabelText(/api key for local/i)).toHaveValue('')
+  expect(screen.getByLabelText(/api key for local/i)).not.toHaveAttribute('readonly')
+})
+
+test('a stored key stays masked and read-only after changing the model and saving', async () => {
+  vi.spyOn(api, 'putRunners').mockResolvedValue([{ ...local, model: 'new-model', has_key: true }])
+  const putKey = vi.spyOn(api, 'putRunnerKey')
+  const deleteKey = vi.spyOn(api, 'deleteRunnerKey')
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  const field = screen.getByLabelText(/api key for local/i)
+  expect(field).toHaveAttribute('readonly')
+  expect(field).toHaveValue('••••••••')
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'new-model')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(await screen.findByText('Saved')).toBeInTheDocument()
+  expect(screen.getByLabelText(/api key for local/i)).toHaveValue('••••••••')
+  expect(screen.getByLabelText(/api key for local/i)).toHaveAttribute('readonly')
+  expect(screen.getByText('Key set')).toBeInTheDocument()
+  expect(putKey).not.toHaveBeenCalled()
+  expect(deleteKey).not.toHaveBeenCalled()
+})
+
+test('Replace opens an empty field and masks the key again after saving it', async () => {
+  const put = vi.spyOn(api, 'putRunnerKey').mockResolvedValue(undefined)
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
+  const field = screen.getByLabelText(/api key for local/i)
+  expect(field).toHaveValue('')
+  expect(field).not.toHaveAttribute('readonly')
+  await userEvent.type(field, 'dummy-replacement')
+  await userEvent.click(screen.getByRole('button', { name: 'Set key' }))
+  expect(put).toHaveBeenCalledWith('local', 'dummy-replacement')
+  expect(field).toHaveValue('••••••••')
+  expect(field).toHaveAttribute('readonly')
+  expect(screen.queryByDisplayValue('dummy-replacement')).not.toBeInTheDocument()
+})
+
+test('a failed replacement keeps the old key status and allows another attempt', async () => {
+  vi.spyOn(api, 'putRunnerKey').mockRejectedValue(new api.ApiError(500, { detail: 'Could not save the key.' }))
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
+  await userEvent.type(screen.getByLabelText(/api key for local/i), 'dummy-replacement')
+  await userEvent.click(screen.getByRole('button', { name: 'Set key' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the key.')
+  expect(screen.getByText('Key set')).toBeInTheDocument()
+  expect(screen.getByLabelText(/api key for local/i)).toHaveValue('')
+  expect(screen.getByLabelText(/api key for local/i)).not.toHaveAttribute('readonly')
 })
 
 test('a failed key save shows the backend text and never the key', async () => {
@@ -80,6 +129,18 @@ test('saving sends the rows, reports the saved list and reflects has_key', async
   expect(onSaved).toHaveBeenCalledWith([{ ...local, base_url: 'http://y/v1', has_key: false }])
   expect(await screen.findByText('No key')).toBeInTheDocument()
   expect(screen.getByText('Key for local at http://y/v1')).toBeInTheDocument()
+})
+
+test('renaming a saved runner sends its previous name so its key follows it', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([{ ...local, name: 'renamed', has_key: true }])
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  await userEvent.clear(screen.getByLabelText('Runner 1 name'))
+  await userEvent.type(screen.getByLabelText('Runner 1 name'), 'renamed')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  const { has_key: _hasKey, ...config } = local
+  expect(put).toHaveBeenCalledWith([{ ...config, name: 'renamed', previous_name: 'local' }])
+  expect(await screen.findByText('Key set')).toBeInTheDocument()
+  expect(screen.getByLabelText(/api key for renamed/i)).toHaveValue('••••••••')
 })
 
 test('a rejected save shows the backend detail, including a validation list', async () => {
