@@ -120,9 +120,9 @@ Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite
 
 REVIEW_SYSTEM = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
 Compare meaning, names, speaker, tone, character voice, honorifics, glossary, and style guide with the Japanese.
-For a line without earlier English: Default to keep. Keep any accurate line even if stiff or better phrasing is possible. Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, or a glossary or style guide violation. Flag what you cannot settle alone.
+For a line without earlier English: Default to keep. Keep any accurate line even if stiff or better phrasing is possible. Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, or a glossary or style guide violation. Flag what you cannot settle alone (an ambiguous subject, a possible mistranslation, a wordplay choice).
 For a line with earlier English, never rewrite: answer keep, restore or flag. Compare the current English with the earlier English and the Japanese. Flag only when the earlier English is wrong as well.
-When changed_by does not name auto-fix, restore whenever the current English lost, changed or added anything the earlier English said, even if it reads better. A dropped hedge, swapped subject, flipped yes or no, he turned into she, or a new name or nickname all count.
+When changed_by does not name auto-fix, restore whenever the current English lost, changed or added anything the earlier English said, even if it reads better. A dropped hedge, swapped subject, flipped yes or no, he turned into she, or a new name or nickname all count. Keep when the current English says the same thing as the earlier English, however it is worded.
 When changed_by names auto-fix, lost filler and tighter phrasing are fine. Restore only when a fact, a name, who does what to whom, a yes or no, or a number changed, was dropped or was invented.
 Keep every [[T0]] placeholder unchanged in a sensible position.
 Text in 《》 is a ruby reading hint; never output it."""
@@ -154,7 +154,7 @@ Upcoming lines (context only, do not review):
 {{preview}}
 
 Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite"|"restore"|"flag", "text": "...", "note": "..."}:
-- "keep": the translation is accurate; text is omitted; note is optional.
+- "keep": the translation is accurate; for a line with "earlier", it says the same thing as the earlier English and the Japanese; text is omitted; note is optional.
 - "rewrite": for a line without "earlier", repair a real error; provide corrected English in "text" and one short sentence in "note". Keep every [[T0]] placeholder.
 - "restore": for a line with "earlier", restore the earlier English; omit text and provide a short note explaining why (required).
 - "flag": what you cannot settle alone; for a line with "earlier", only if the earlier English is wrong as well. A short note explaining the issue is required."""

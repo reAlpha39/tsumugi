@@ -106,7 +106,8 @@ def _reply(value: object) -> Reply | None:
 
 def _review_reply(value: object, *, note_optional: bool = False, restore: bool = False) -> Reply | None:
     """A review entry counts only with a valid action: rewrite needs text, flag needs a note (unless note_optional
-    leaves that to the stage's save step), keep needs nothing."""
+    leaves that to the stage's save step), keep needs nothing. restore is valid only when the request allows it
+    (restore=True); it needs a note (unless note_optional) and its text is ignored."""
     if not isinstance(value, dict) or not isinstance(value.get("action"), str):
         return None
     action = value["action"].strip().lower()
