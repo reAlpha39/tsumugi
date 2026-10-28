@@ -20,8 +20,7 @@ from app.translation.runners import ChunkRequest
 # The stages whose flags an Escalate keep or rewrite clears; a "spot-check" flag is the owner's and stays.
 AGENT_FLAG_STAGES = ("review", "fluency", "escalate")
 
-# The wide window around the one line a call decides: its ceiling, and the floor the budget and the ladder never go
-# under (what Review sends).
+# The wide window around the one line a call decides: its ceiling, and the normal budget floor (what Review sends).
 ESCALATE_BEFORE, ESCALATE_AFTER = 150, 50
 ESCALATE_MIN_BEFORE, ESCALATE_MIN_AFTER = HISTORY_LINES, PREVIEW_LINES
 ESCALATE_CHUNK_SIZE = 1
@@ -33,6 +32,8 @@ ESCALATE_STEPS: tuple[Step, ...] = (
     Step("50 lines before and 16 after", 50, True),
     Step("10 lines before and 3 after", 10, True),
     Step("10 lines before and 3 after and no characters block", 10, False),
+    Step("3 lines before and 0 after", 3, True),
+    Step("no context and no characters block", 0, False),
 )
 
 
@@ -66,9 +67,11 @@ def select_escalate_lines(
 
 def window_caps(history_lines: int | None) -> tuple[int, int]:
     """(lines before, lines after) a ladder step asks for: None is the ceiling, a step's history value n keeps
-    a third of it after the line, and neither goes under the floor."""
+    a third of it after the line unless below the floor, where it keeps exactly n before and none after."""
     if history_lines is None:
         return ESCALATE_BEFORE, ESCALATE_AFTER
+    if history_lines < ESCALATE_MIN_BEFORE:
+        return history_lines, 0
     return (
         max(history_lines, ESCALATE_MIN_BEFORE),
         min(ESCALATE_AFTER, max(ESCALATE_MIN_AFTER, history_lines // 3)),
@@ -94,7 +97,8 @@ def build_escalate_request(
 ) -> ChunkRequest:
     """Renders the oldest active escalate template for the one line in chunk, with a wide window of its file.
     The window is up to window_caps(history_lines), then trimmed from the far end (the farthest lines before, then
-    the farthest lines after, never under 10 and 3) until the prompt fits ESCALATE_PROMPT_BUDGET. It never raises
+    the farthest lines after, never under 10 and 3 or the requested window if smaller) until the prompt fits
+    ESCALATE_PROMPT_BUDGET. It never raises
     when the floor is still over budget: the caller checks over_budget()."""
     template = (
         db.query(PromptTemplate).filter_by(stage="escalate", is_active=True).order_by(PromptTemplate.id).limit(1).one()

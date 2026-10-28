@@ -78,12 +78,14 @@ def test_steps():
         Step("50 lines before and 16 after", 50, True),
         Step("10 lines before and 3 after", 10, True),
         Step("10 lines before and 3 after and no characters block", 10, False),
+        Step("3 lines before and 0 after", 3, True),
+        Step("no context and no characters block", 0, False),
     )
 
 
 @pytest.mark.parametrize(
     ("history_lines", "caps"),
-    [(None, (150, 50)), (50, (50, 16)), (10, (10, 3)), (0, (10, 3)), (300, (300, 50)), (4, (10, 3))],
+    [(None, (150, 50)), (50, (50, 16)), (10, (10, 3)), (300, (300, 50)), (4, (4, 0)), (3, (3, 0)), (0, (0, 0))],
 )
 def test_window_caps(history_lines, caps):
     assert window_caps(history_lines) == caps
@@ -200,6 +202,20 @@ def test_a_custom_template_without_box_or_preview_still_renders(db):
     assert request.user.startswith("Check [{") and request.system == "System "
 
 
+def test_a_step_window_under_the_floor_is_never_trimmed(db):
+    target = _file(db)[TARGET]
+    db.query(Project).one().style_guide = "x" * ESCALATE_PROMPT_BUDGET
+
+    three = _build(db, target, history_lines=3)
+    none = _build(db, target, history_lines=0, characters=False)
+
+    assert _build(db, target, history_lines=10).window == (10, 3)
+    assert over_budget(three)
+    assert three.window == (3, 0)
+    assert none.window == (0, 0)
+    assert "Characters:\n(none)" in none.user
+
+
 # --- the budget ---
 
 
@@ -231,11 +247,11 @@ def test_when_ten_before_and_fifty_after_do_not_fit_the_farthest_after_lines_go(
 
 @pytest.mark.parametrize("history_lines", [None, 50, 10, 0])
 def test_a_prompt_over_budget_at_the_floor_is_built_and_reported(db, history_lines):
-    target = _file(db, width=2_500)[TARGET]
+    target = _file(db, width=16_000 if history_lines == 0 else 2_500)[TARGET]
 
     request = _build(db, target, history_lines=history_lines)  # never raises
 
-    assert request.window == (10, 3)
+    assert request.window == ((0, 0) if history_lines == 0 else (10, 3))
     assert over_budget(request)
 
 

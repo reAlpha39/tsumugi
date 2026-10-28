@@ -297,7 +297,7 @@ def test_the_context_event_reads_the_requests_window(ctx_with_lines, make_job_ct
     assert event.message.endswith(" characters")
 
 
-def test_a_blocked_prompt_walks_the_escalate_steps_and_never_goes_below_ten_and_three(ctx_with_lines, make_job_ctx):
+def test_a_blocked_prompt_answered_on_the_third_step_stays_at_ten_and_three(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     target = _wide_file(ctx)
     runner = FakeEscalateRunner(fail=lambda req, n: "blocked" if n <= 3 else None)
@@ -311,10 +311,27 @@ def test_a_blocked_prompt_walks_the_escalate_steps_and_never_goes_below_ten_and_
     with ctx.Session() as db:
         retries = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id).all()
         assert len(retries) == 3
-        for event, step in zip(retries, ESCALATE_STEPS, strict=True):
+        for event, step in zip(retries, ESCALATE_STEPS[:3], strict=True):
             retrying = f"fake-escalate blocked the prompt. Retrying line #{target} with {step.label}"
             assert event.message.startswith(retrying)
         assert db.query(AiResponse).filter_by(line_id=target, stage="escalate").count() == 1
+
+
+def test_a_blocked_prompt_walks_down_to_no_context(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    target = _wide_file(ctx)
+    runner = FakeEscalateRunner(fail=lambda req, n: "blocked" if n <= 5 else None)
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+
+    assert [req.window for req in runner.requests] == [(50, 49), (50, 16), (10, 3), (10, 3), (3, 0), (0, 0)]
+    assert "- 凛 → Rin" in runner.requests[4].user and "- 凛 → Rin" not in runner.requests[5].user
+    with ctx.Session() as db:
+        retries = db.query(JobEvent).filter_by(job_id=job_id, kind="retry").order_by(JobEvent.id).all()
+        assert len(retries) == 5
+        for event, step in zip(retries, ESCALATE_STEPS, strict=True):
+            assert event.message.startswith(f"fake-escalate blocked the prompt. Retrying line #{target} with {step.label}")
 
 
 @pytest.mark.parametrize(
