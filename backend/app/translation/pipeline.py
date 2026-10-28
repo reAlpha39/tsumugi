@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
-from app.core.config import Settings
+from app.core.config import RunnerConfig, Settings
 from app.core.secrets import get_key
 from app.db.models import (
     AiResponse,
@@ -39,7 +39,7 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
 from app.queries import needs_polish_filter, needs_review_filter
-from app.translation.agy_runner import AgyRunner
+from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
 from app.translation.chunker import (
     CHUNK_SIZE,
@@ -1222,18 +1222,33 @@ def run_job(
     return outcome
 
 
+def _named_config(settings: Settings, name: str) -> RunnerConfig:
+    config = next((runner for runner in settings.runners if runner.name == name), None)
+    if config is None:
+        raise LookupError(f"no runner named {name}")
+    return config
+
+
+def runner_named(settings: Settings, name: str) -> Runner:
+    config = _named_config(settings, name)
+    if config.type == "agy":  # no endpoint and no key
+        if (agy := resolve_agy(settings.agy_path)) is None:
+            raise AgyPathError(NO_AGY)
+        return AgyRunner(config, agy)
+    return ApiRunner(config, get_key(config.name, config.base_url))
+
+
+def prompt_limit(settings: Settings, name: str) -> int | None:
+    return MAX_PROMPT_CHARS if _named_config(settings, name).type == "agy" else None
+
+
 def runner_for(settings: Settings, project: Project, stage: str) -> Runner:
     name = (project.stage_runners or {}).get(stage)
     if stage == "autofix" and not name:
         name = (project.stage_runners or {}).get("draft")
-    config = next((runner for runner in settings.runners if runner.name == name), None)
-    if config is None:
+    if not any(runner.name == name for runner in settings.runners):
         raise LookupError(f"no runner set for {stage} stage")
-    if config.type == "agy":  # no endpoint and no key
-        if (agy := resolve_agy(settings.agy_path)) is None:  # refused here, before a job fails every chunk the same way
-            raise AgyPathError(NO_AGY)
-        return AgyRunner(config, agy)
-    return ApiRunner(config, get_key(config.name, config.base_url))
+    return runner_named(settings, name)
 
 
 def accept_clean(

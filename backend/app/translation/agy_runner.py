@@ -30,6 +30,7 @@ TOO_LONG = "chunk too long for the command line; lower the chunk size"
 KILL_GRACE_S = 15  # the hard timeout is this much past agy's own --print-timeout, so agy normally ends first
 REAP_WAIT_S = 5  # how long a killed process is waited for; it never blocks longer
 BLOCKED = "the prompt could not be submitted"
+NO_USABLE_ENTRY = "agy reply had no usable entry"
 BLOCKED_MESSAGE = "blocked by agy's prompt filter"
 DETAIL_MAX = 2_000
 ERROR_TEXT_MAX = 300
@@ -138,7 +139,7 @@ class AgyRunner:
             if BLOCKED in response.lower():
                 cleaned = response.replace(prompt, "<prompt>").strip()
                 raise RunnerError(BLOCKED_MESSAGE, reason="blocked", detail=cleaned[:DETAIL_MAX] or None)
-            raise _error("agy reply had no usable entry", response, prompt, reason="failed")
+            raise _error(NO_USABLE_ENTRY, response, prompt, reason="failed")
         usage = data.get("usage")
         usage = usage if isinstance(usage, dict) else {}
         return RunnerResult(
