@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { detailMessage } from '../common/errors'
 import { renderPrompt } from '../../services/api'
 import type { PromptStage, RenderOut, TemplateText } from '../../types'
@@ -66,6 +66,10 @@ export function PromptPane({
   const error = shown?.error ?? null
   const pending = shown !== null && shown.stamp !== stamp
   const rendered = result?.edit ?? result?.saved
+  const marks = useMemo(
+    () => (result?.edit ? promptMarks(result.saved[part], result.edit[part]) : null),
+    [result, part],
+  )
   return (
     <div>
       <div className="mb-1 flex h-8 items-center gap-2">
@@ -93,7 +97,7 @@ export function PromptPane({
       </div>
       <div
         role="region"
-        aria-label={part === 'system' ? 'System prompt text' : 'User prompt text'}
+        aria-label="Rendered prompt"
         aria-busy={pending}
         tabIndex={0}
         className={`${PROMPT_BOX_HEIGHT} overflow-y-auto whitespace-pre-wrap break-words rounded-control border border-rule bg-input px-2.5 py-2 text-body ${
@@ -104,8 +108,8 @@ export function PromptPane({
           <div role="alert">{error}</div>
         ) : (
           result &&
-          (result.edit
-            ? promptMarks(result.saved[part], result.edit[part]).map((mark, index) =>
+          (marks
+            ? marks.map((mark, index) =>
                 mark.kind === 'same' ? (
                   <span key={index}>{mark.text}</span>
                 ) : (

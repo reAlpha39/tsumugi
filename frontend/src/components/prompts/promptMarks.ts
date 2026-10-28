@@ -1,11 +1,18 @@
 import { diffWords, type DiffPart } from '../lines/diffWords';
 
+// The line comparison fills a table of lines x lines; past this it is emitted as one block instead.
+const MAX_LINES = 3000;
+
 export function promptMarks(saved: string, edited: string): DiffPart[] {
   if (saved === edited) return [{ kind: 'same', text: saved }];
 
   // Retain each newline with its preceding line so both texts reconstruct exactly.
   const before = saved.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const after = edited.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  if (before.length > MAX_LINES || after.length > MAX_LINES) {
+    const whole: DiffPart[] = [{ kind: 'del', text: saved }, { kind: 'ins', text: edited }];
+    return whole.filter((part) => part.text);
+  }
   const stride = after.length + 1;
   const lcs = new Uint32Array((before.length + 1) * stride);
   for (let i = before.length - 1; i >= 0; i--) {

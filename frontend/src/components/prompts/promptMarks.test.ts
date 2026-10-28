@@ -40,3 +40,28 @@ test('large changed runs are emitted whole', () => {
   const after = 'shared ' + 'b'.repeat(1993);
   expect(promptMarks(before, after)).toEqual([{ kind: 'del', text: before }, { kind: 'ins', text: after }]);
 });
+
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => `line ${i}`).join('\n');
+
+test('above 3,000 lines in either text the whole text is one deleted and one added block', () => {
+  const big = numbered(3001);
+  const edited = big.replace('line 1500', 'line 1500 changed');
+  expect(promptMarks(big, edited)).toEqual([{ kind: 'del', text: big }, { kind: 'ins', text: edited }]);
+  expect(promptMarks(numbered(10), big)).toEqual([{ kind: 'del', text: numbered(10) }, { kind: 'ins', text: big }]);
+  expect(promptMarks(big, numbered(10))).toEqual([{ kind: 'del', text: big }, { kind: 'ins', text: numbered(10) }]);
+});
+
+test('3,000 lines are still compared line by line', () => {
+  const big = numbered(3000);
+  const parts = promptMarks(big, big.replace('line 1500', 'line 1500 changed'));
+  expect(parts.some((p) => p.kind === 'same' && p.text.startsWith('line 0\n'))).toBe(true);
+  expect(parts.filter((p) => p.kind === 'ins').map((p) => p.text).join('')).toContain('changed');
+});
+
+test('a bounded comparison still reconstructs both texts', () => {
+  const big = numbered(3500);
+  const edited = big.replace('line 7\n', '');
+  const parts = promptMarks(big, edited);
+  expect(parts.filter((p) => p.kind !== 'ins').map((p) => p.text).join('')).toBe(big);
+  expect(parts.filter((p) => p.kind !== 'del').map((p) => p.text).join('')).toBe(edited);
+});

@@ -1,7 +1,9 @@
 import { act, render, screen } from '@testing-library/react'
 import { PromptPane } from './PromptPane'
 import { ApiError, renderPrompt } from '../../services/api'
+import { promptMarks } from './promptMarks'
 
+vi.mock('./promptMarks', async importOriginal => { const actual = await importOriginal<typeof import('./promptMarks')>(); return { promptMarks: vi.fn(actual.promptMarks) } })
 vi.mock('../../services/api', async importOriginal => ({ ...await importOriginal<typeof import('../../services/api')>(), renderPrompt: vi.fn() }))
 const saved = { system: 'old', user: 'user' }
 const edit = { system: 'new', user: 'user' }
@@ -69,7 +71,7 @@ test('keeps the previous prompt visible and dimmed until the new render arrives'
   vi.mocked(renderPrompt).mockResolvedValueOnce(result('first', 11)).mockImplementationOnce(() => new Promise(resolve => { resolveNext = resolve }))
   const view = render(<PromptPane {...props} />)
   await advance()
-  const box = screen.getByRole('region', { name: 'System prompt text' })
+  const box = screen.getByRole('region', { name: 'Rendered prompt' })
   expect(screen.getByText('first')).toBeInTheDocument()
   expect(box).not.toHaveClass('opacity-50')
   view.rerender(<PromptPane {...props} lineId="2" />)
@@ -99,10 +101,7 @@ test('does not keep the previous prompt for another stage or an unusable line id
 test('the prompt scrolls inside a fixed-height box that is there before any render', async () => {
   vi.mocked(renderPrompt).mockResolvedValue(result('x\n'.repeat(500)))
   render(<PromptPane {...props} lineId="" />)
-  const box = screen.getByRole('region', { name: 'System prompt text' })
-  expect(box).toHaveClass('h-[250px]', 'overflow-y-auto')
-  render(<PromptPane {...props} part="user" />)
-  expect(screen.getByRole('region', { name: 'User prompt text' })).toHaveClass('h-[250px]', 'overflow-y-auto')
+  expect(screen.getByRole('region', { name: 'Rendered prompt' })).toHaveClass('h-[250px]', 'overflow-y-auto')
 })
 
 test('formats the character count the same way in every locale', async () => {
@@ -114,4 +113,16 @@ test('formats the character count the same way in every locale', async () => {
   expect(format).toHaveBeenCalledWith('en-US')
   expect(format.mock.calls.every(([locale]) => locale === 'en-US')).toBe(true)
   format.mockRestore()
+})
+
+test('computes the marks once per render result, not on every re-render', async () => {
+  vi.mocked(renderPrompt).mockImplementation(async (_slug, _stage, body) => result(body.system === 'old' ? 'deleted phrase' : 'added sentence'))
+  const view = render(<PromptPane {...props} edit={edit} />)
+  await advance()
+  const calls = vi.mocked(promptMarks).mock.calls.length
+  expect(calls).toBeGreaterThan(0)
+  view.rerender(<PromptPane {...props} edit={edit} onLineId={vi.fn()} />)
+  expect(vi.mocked(promptMarks)).toHaveBeenCalledTimes(calls)
+  view.rerender(<PromptPane {...props} edit={edit} part="user" />)
+  expect(vi.mocked(promptMarks).mock.calls.length).toBeGreaterThan(calls)
 })
