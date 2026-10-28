@@ -13,6 +13,7 @@ from app.needs_reasons import (
     ("label", "expected"),
     [
         ("Flag", "flag"),
+        ("Blocked by prompt filter", "blocked"),
         ("Sent back", "sent-back"),
         ("Invalid reply", "invalid-reply"),
         ("Review failed", "review-failed"),
@@ -61,6 +62,7 @@ def test_group_counts():
 def test_reason_groups_order_and_labels():
     expected_keys = [
         "flag",
+        "blocked",
         "sent-back",
         "invalid-reply",
         "review-failed",

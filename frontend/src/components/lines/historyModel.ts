@@ -24,6 +24,7 @@ const ACTION_TITLES: Record<string, string> = {
   wrote: 'Wrote',
   kept: 'Kept as is',
   flagged: 'Flagged',
+  blocked: 'Blocked by prompt filter',
   rewrote: 'Rewrote',
   restored: 'Restored',
   fixed: 'Fixed',

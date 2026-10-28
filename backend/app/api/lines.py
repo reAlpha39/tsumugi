@@ -21,6 +21,7 @@ from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc, qc_label
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
 from app.translation.autofix import apply_fix, build_autofix_request
+from app.translation.escalate import BLOCKED_KIND
 from app.translation.pipeline import build_request, runner_for, save_translation
 from app.translation.runners import RunnerError
 from app.wrap import wrap_lines
@@ -88,7 +89,8 @@ def _reasons(line: Line, failures: dict[int, list[str]]) -> list[dict]:
     reasons += [
         {
             "kind": "flag",
-            "label": "Sent back" if f.get("stage") == SENT_BACK_STAGE else "Flag",
+            "label": ("Blocked by prompt filter" if f.get("kind") == BLOCKED_KIND
+                      else "Sent back" if f.get("stage") == SENT_BACK_STAGE else "Flag"),
             "message": f["note"],
         }
         for f in line.flags

@@ -15,6 +15,7 @@ describe('entryTitle', () => {
     expect(entryTitle('wrote')).toBe('Wrote');
     expect(entryTitle('kept')).toBe('Kept as is');
     expect(entryTitle('flagged')).toBe('Flagged');
+    expect(entryTitle('blocked')).toBe('Blocked by prompt filter');
     expect(entryTitle('rewrote')).toBe('Rewrote');
     expect(entryTitle('restored')).toBe('Restored');
     expect(entryTitle('fixed')).toBe('Fixed');

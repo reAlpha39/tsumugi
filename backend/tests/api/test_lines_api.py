@@ -1033,3 +1033,23 @@ def test_fluency_failed_line_ids_query(db):
     )
     db.commit()
     assert fluency_failed_line_ids(db) == {10, 20}
+
+
+def test_blocked_flag_has_own_needs_you_reason(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/lines"
+    ids = [item["id"] for item in client.get(url).json()["items"][:2]]
+    with db_for(project_slug) as db:
+        blocked = db.get(Line, ids[0])
+        blocked.status, blocked.translation = "drafted", "x"
+        blocked.flags = [{"stage": "escalate", "kind": "blocked", "note": "blocked"}]
+        plain = db.get(Line, ids[1])
+        plain.status, plain.translation = "drafted", "x"
+        plain.flags = [{"stage": "escalate", "note": "flagged"}]
+        db.commit()
+
+    items = client.get(url, params={"needs_you": "true"}).json()["items"]
+    by_id = {item["id"]: item for item in items}
+    assert by_id[ids[0]]["reasons"] == ["Blocked by prompt filter"]
+    assert by_id[ids[1]]["reasons"] == ["Flag"]
+    groups = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["groups"]
+    assert {"key": "blocked", "label": "Blocked by prompt filter", "count": 1} in groups

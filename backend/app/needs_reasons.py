@@ -8,6 +8,7 @@ SENT_BACK_STAGE = "spot-check"
 
 REASON_GROUPS: tuple[tuple[str, str], ...] = (
     ("flag", "Flag"),
+    ("blocked", "Blocked by prompt filter"),
     ("sent-back", "Sent back"),
     ("invalid-reply", "Invalid reply"),
     ("review-failed", "Review failed"),
