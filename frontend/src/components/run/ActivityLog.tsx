@@ -14,11 +14,12 @@ interface ActivityLogProps {
   view: LogView
   onViewChange: (view: LogView) => void
   running?: boolean // adds the "Waiting for reply" row
+  slug?: string // lets the line ids in a message link to All lines
   className?: string
 }
 
 /** "Live log": the run's events, Decisions or Verbose, filtered by stage. */
-export function ActivityLog({ events, view, onViewChange, running = false, className }: ActivityLogProps) {
+export function ActivityLog({ events, view, onViewChange, running = false, slug, className }: ActivityLogProps) {
   const [stage, setStage] = useState('all')
   const [follow, setFollow] = useState(true)
   const end = useRef<HTMLDivElement>(null)
@@ -116,7 +117,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, class
         )}
         <ol>
           {shown.map((event) => (
-            <EventRow key={event.id} event={event} view={view} />
+            <EventRow key={event.id} event={event} view={view} slug={slug} />
           ))}
           {running && (
             <li className="flex items-center gap-3 py-1 text-muted">

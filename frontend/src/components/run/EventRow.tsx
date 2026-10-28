@@ -1,4 +1,6 @@
+import { ArrowUpRight } from 'lucide-react'
 import { memo, useMemo, type JSX } from 'react'
+import { Link } from 'react-router'
 import type { EventOut } from '../../types'
 import { diffRows } from '../lines/diffRows'
 import { HistoryDiff } from '../lines/HistoryDiff'
@@ -34,6 +36,32 @@ function Note({ event }: { event: EventOut }) {
   )
 }
 
+const LINE_REF = /(#\d+)/
+
+/** The message with each `#<id>` of the event's own line_ids as a link to that line in All lines. */
+function Message({ event, slug }: { event: EventOut; slug?: string }) {
+  if (!slug || event.line_ids.length === 0) return <>{event.message}</>
+  return (
+    <>
+      {event.message.split(LINE_REF).map((part, i) => {
+        const id = Number(part.slice(1))
+        if (i % 2 === 0 || !event.line_ids.includes(id)) return part
+        return (
+          <Link
+            key={i}
+            to={`/p/${slug}/lines?line=${id}`}
+            aria-label={`Open line #${id}`}
+            className="inline-flex items-center gap-0.5 text-indigo hover:underline"
+          >
+            #{id}
+            <ArrowUpRight size={12} aria-hidden="true" />
+          </Link>
+        )
+      })}
+    </>
+  )
+}
+
 function Detail({ event }: { event: EventOut }) {
   const detail = typeof event.data.detail === 'string' ? event.data.detail : null
   if (!detail) return null
@@ -45,14 +73,24 @@ function Detail({ event }: { event: EventOut }) {
 }
 
 // Memoized: events keep their identity across appends, so a stream update renders only the new rows.
-export const EventRow = memo(function EventRow({ event, view }: { event: EventOut; view: LogView }): JSX.Element {
+export const EventRow = memo(function EventRow({
+  event,
+  view,
+  slug,
+}: {
+  event: EventOut
+  view: LogView
+  slug?: string // with it, the line ids in the message link to All lines; without it the message is plain text
+}): JSX.Element {
   const stage = stageOf(event.stage)
   return (
     <li className="py-1">
       <div className="flex gap-3">
         <span className="w-16 shrink-0 text-muted">{formatTime(event.created_at)}</span>
         <span className={`w-14 shrink-0 font-medium ${stage.text}`}>{stage.label}</span>
-        <span className={`min-w-0 ${MESSAGE_TEXT[event.kind] ?? ''}`}>{event.message}</span>
+        <span className={`min-w-0 ${MESSAGE_TEXT[event.kind] ?? ''}`}>
+          <Message event={event} slug={slug} />
+        </span>
       </div>
       {event.decision && <Note event={event} />}
       {view === 'verbose' && event.kind === 'failed' && <Detail event={event} />}

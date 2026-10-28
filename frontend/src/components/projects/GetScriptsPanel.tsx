@@ -275,7 +275,7 @@ function AgentExtract({
       {running && <p role="status">The agent is working. Stop ends it without importing anything.</p>}
       {jobId !== null && (
         <div className="flex h-96 border border-rule">
-          <ActivityLog events={events} view={view} onViewChange={setView} />
+          <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />
         </div>
       )}
       {job?.finished_at && <Outcome status={job.status} events={events} summary={summary} />}

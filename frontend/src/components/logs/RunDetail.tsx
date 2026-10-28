@@ -279,7 +279,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
               // ponytail: renders every event; virtualize if a run's Verbose view gets slow.
               <ol>
                 {decisionEvents.map((ev) => (
-                  <EventRow key={ev.id} event={ev} view="decisions" />
+                  <EventRow key={ev.id} event={ev} view="decisions" slug={slug} />
                 ))}
               </ol>
             ) : events.length > 0 ? (
@@ -294,7 +294,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
               // ponytail: renders every event; virtualize if a run's Verbose view gets slow.
               <ol>
                 {events.map((ev) => (
-                  <EventRow key={ev.id} event={ev} view="verbose" />
+                  <EventRow key={ev.id} event={ev} view="verbose" slug={slug} />
                 ))}
               </ol>
             ) : job.finished_at === null ? (

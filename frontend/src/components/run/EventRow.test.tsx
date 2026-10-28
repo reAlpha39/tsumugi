@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { ev } from '../../test/factories'
 import * as rows from '../lines/diffRows'
 import { formatTime } from './figures'
@@ -107,6 +108,63 @@ describe('EventRow', () => {
       </ol>,
     )
     expect(screen.queryByText(detail)).toBeNull()
+  })
+
+  describe('line ids in the message', () => {
+    const renderLinked = (event = ev(), slug: string | undefined = 's') =>
+      render(
+        <MemoryRouter>
+          <ol>
+            <EventRow event={event} view="decisions" slug={slug} />
+          </ol>
+        </MemoryRouter>,
+      )
+
+    test('an id listed in line_ids is a link to that line in All lines, with its label', () => {
+      renderLinked(ev({ kind: 'failed', message: "Lines #3366 failed: Runner error: blocked by agy's prompt filter", line_ids: [3366] }))
+
+      const link = screen.getByRole('link', { name: 'Open line #3366' })
+      expect(link).toHaveAttribute('href', '/p/s/lines?line=3366')
+      expect(link).toHaveTextContent('#3366')
+      expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+      expect(link.parentElement).toHaveTextContent("Lines #3366 failed: Runner error: blocked by agy's prompt filter")
+    })
+
+    test('a #n that is not in line_ids stays text', () => {
+      renderLinked(ev({ message: 'Restored #2953 after #17', line_ids: [2953] }))
+
+      expect(screen.getByRole('link', { name: 'Open line #2953' })).toHaveAttribute('href', '/p/s/lines?line=2953')
+      expect(screen.queryByRole('link', { name: 'Open line #17' })).toBeNull()
+      expect(screen.getByText(/after #17/)).toBeInTheDocument()
+    })
+
+    test('a longer number is not taken for a listed id it starts with', () => {
+      renderLinked(ev({ message: 'Lines #123 failed', line_ids: [12] }))
+
+      expect(screen.queryByRole('link')).toBeNull()
+    })
+
+    test('several ids each link', () => {
+      renderLinked(ev({ message: 'Lines #12, #13 failed: boom', line_ids: [12, 13] }))
+
+      expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/p/s/lines?line=12', '/p/s/lines?line=13'])
+    })
+
+    test('a message with no ids, or listed ids it does not mention, renders unchanged', () => {
+      renderLinked(ev({ message: 'Chunk 3 sent', line_ids: [] }))
+      expect(screen.queryByRole('link')).toBeNull()
+      expect(screen.getByText('Chunk 3 sent')).toBeInTheDocument()
+
+      renderLinked(ev({ message: 'Chunk 4 sent', line_ids: [5] }))
+      expect(screen.queryByRole('link')).toBeNull()
+    })
+
+    test('without a slug the message is plain text, also outside a router', () => {
+      renderRow(ev({ message: 'Lines #3366 failed', line_ids: [3366] }))
+
+      expect(screen.queryByRole('link')).toBeNull()
+      expect(screen.getByText('Lines #3366 failed')).toBeInTheDocument()
+    })
   })
 
   describe('an auto-fix repair (data.diff)', () => {

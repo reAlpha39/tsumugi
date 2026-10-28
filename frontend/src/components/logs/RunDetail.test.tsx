@@ -209,6 +209,22 @@ describe('RunDetail', () => {
     unmount()
   })
 
+  it('a line id in an event message links to that line in All lines, in both views', async () => {
+    const j = job({ id: 21, log: [] })
+    const events: EventOut[] = [
+      ev({ id: 1, decision: true, kind: 'failed', message: 'Lines #3366 failed: Runner error', line_ids: [3366] }),
+      ev({ id: 2, decision: false, kind: 'info', message: 'Restored #2953 to the text from before Fluency', line_ids: [2953] }),
+    ]
+
+    showRun(j, events)
+    await waitFor(() => expect(entries()).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Open line #3366' })).toHaveAttribute('href', '/p/s/lines?line=3366')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Verbose' }))
+    expect(screen.getByRole('link', { name: 'Open line #3366' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open line #2953' })).toHaveAttribute('href', '/p/s/lines?line=2953')
+  })
+
   it('Decisions and Verbose show the run events like the Live log', async () => {
     const j = job({ id: 19, log: [] })
     const events: EventOut[] = [

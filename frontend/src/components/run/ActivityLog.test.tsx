@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { ev } from '../../test/factories'
 import { ActivityLog } from './ActivityLog'
 
@@ -146,3 +147,13 @@ test('scrolling up 40px keeps Follow live on, 41px turns it off', () => {
   expect(toggle).not.toBeChecked()
 })
 
+
+test('with a slug, a line id of an event links to that line in All lines', () => {
+  const events = [ev({ id: 1, decision: true, message: 'Lines #3366 failed: boom', line_ids: [3366] })]
+  render(
+    <MemoryRouter>
+      <ActivityLog events={events} view="decisions" onViewChange={() => {}} slug="s" />
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('link', { name: 'Open line #3366' })).toHaveAttribute('href', '/p/s/lines?line=3366')
+})

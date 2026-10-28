@@ -93,6 +93,7 @@ export function RunPage({ slug }: { slug: string }) {
           view={view}
           onViewChange={setView}
           running={run.job?.status === 'running'}
+          slug={slug}
         />
         <RunSidebar job={run.job} progress={progress} />
       </div>
