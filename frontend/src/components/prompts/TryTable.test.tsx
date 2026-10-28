@@ -15,6 +15,12 @@ test('renders a restore diff and token totals and selects its row', async () => 
   expect(props.onSelect).toHaveBeenCalledWith(1)
 })
 
+test('gives the line and answer columns equal widths and groups token thousands', () => {
+  render(<TryTable {...props} cells={[{ ...cell, tokens_in: 156686, tokens_out: 17415 }]} />)
+  expect(screen.getByRole('table')).toHaveClass('table-fixed')
+  expect(screen.getByText('156,686 tokens in / 17,415 tokens out')).toBeInTheDocument()
+})
+
 test('folds an unusable raw reply', async () => {
   render(<TryTable {...props} cells={[{ ...cell, status: 'no_answer', detail: 'raw reply', text: null }]} />)
   expect(screen.getByText('No usable answer')).toBeInTheDocument()

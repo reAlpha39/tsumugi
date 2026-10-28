@@ -29,7 +29,7 @@ export function TryTable({
   const hasTokens = done.some((c) => c.tokens_in !== null || c.tokens_out !== null)
   return (
     <>
-      <table className="w-full text-left text-body">
+      <table className="w-full table-fixed text-left text-body">
         <thead>
           <tr className="border-b border-rule">
             <th className={headerCell}>Line</th>
@@ -117,8 +117,8 @@ export function TryTable({
       </table>
       {hasTokens && (
         <p className="mt-2 text-meta text-muted">
-          {done.reduce((n, c) => n + (c.tokens_in ?? 0), 0)} tokens in /{' '}
-          {done.reduce((n, c) => n + (c.tokens_out ?? 0), 0)} tokens out
+          {done.reduce((n, c) => n + (c.tokens_in ?? 0), 0).toLocaleString('en-US')} tokens in /{' '}
+          {done.reduce((n, c) => n + (c.tokens_out ?? 0), 0).toLocaleString('en-US')} tokens out
         </p>
       )}
     </>
