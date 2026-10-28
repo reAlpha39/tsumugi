@@ -151,7 +151,7 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 
 ### P1 Prompt-filter handling
 
-- **Status: next, spec approved by the owner, 2026-10-28.** Spec `specs/2026-10-28-prompt-filter-handling-design.md`: Escalate only, the two steps below, a blocked mark stored on the line (an `escalate` flag with `kind` `blocked` and an `AiResponse` with action `blocked`) under its own Needs you chip, a note on answers from the two new steps, no fallback runner.
+- **Status: done, merged to `main`, pushed and field-checked on D.C.5, 2026-10-28.** Plan `plans/2026-10-28-p1-prompt-filter-handling.md`, built by Codex, reviewed and fixed by sonnet (a halt tripped on a line's last step no longer marks it; the answered-with sentence is a `Reply` field the model cannot set). Field check (job 36, file 29, `escalate_again`, Escalate `agy-gemini-high`): #3366 was blocked on the first request and steps 1 to 3, answered on step 4 (3 before, 0 after, 4,712-character prompt), rewrote the line to fit the box with "(Answered with 3 lines before and 0 after.)" in its note, and was accepted; the run ended `done`. The rewrite dropped "trying to" twice (しようとする), the drift the re-review had restored earlier in the same run; Escalate is last, so History holds both texts for the owner. Not exercised live: step 5, a line blocked at every step, the Needs you chip and the History title for it (unit tests cover them). Spec `specs/2026-10-28-prompt-filter-handling-design.md`: Escalate only, the two steps below, a blocked mark stored on the line (an `escalate` flag with `kind` `blocked` and an `AiResponse` with action `blocked`) under its own Needs you chip, a note on answers from the two new steps, no fallback runner.
 
 - **Adds:** for a line agy's prompt filter blocks at every rung, two more Escalate rungs below the 10/3 floor (3 before and 0 after, then 0/0 without the characters block), and a terminal outcome saved once ("Blocked by prompt filter" in Needs you) instead of a `Runner error` retried every run. Later, optionally, a fallback runner on another provider that takes a blocked line (needs a non-Google key).
 - **Why:** the 2026-10-28 spike on D.C.5 #3366 (AGENTS.md, Escalate known limits) showed a whole-prompt classifier at its threshold: neither the template wording nor the fields cause it, and the verdict changes with the window in no order, so smaller windows help sometimes and a different provider is the only sure route.
@@ -212,7 +212,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c and M3c2 are done and field-checked.) P1, M2g, M3d. M4b is parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2 and P1 are done and field-checked.) M2g, M3d. M4b is parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 

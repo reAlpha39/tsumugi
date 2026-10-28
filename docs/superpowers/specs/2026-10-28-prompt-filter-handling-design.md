@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-28
-**Status:** Approved by the owner, 2026-10-28. Direction approved by the owner, 2026-10-28 ("park M4b and start P1"; "go with your recommendation": Escalate only, the blocked mark stored on the line with its own Needs you chip, a note on answers from the two new steps, no fallback runner). Checked by a builder-check subagent (sonnet); its two findings are folded into sections 3, 7 and 8.
+**Status:** Done, merged and field-checked on D.C.5, 2026-10-28 (job 36: #3366 answered on the 3 before and 0 after step). Approved by the owner, 2026-10-28. Direction approved by the owner, 2026-10-28 ("park M4b and start P1"; "go with your recommendation": Escalate only, the blocked mark stored on the line with its own Needs you chip, a note on answers from the two new steps, no fallback runner). Checked by a builder-check subagent (sonnet); its two findings are folded into sections 3, 7 and 8.
 **Extends:** the escalate stage spec (`2026-10-28-escalate-stage-design.md`) and the agy hardening spec (`2026-10-24-agy-hardening-design.md`). Everything not mentioned here stays as those say. The part's place in the plan is P1 in `docs/superpowers/plans/2026-10-23-master-plan.md`.
 
 ---
