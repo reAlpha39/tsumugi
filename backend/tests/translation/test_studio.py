@@ -77,6 +77,17 @@ def test_random_pools(stage, indices, db, imported_lines):
     assert len(random_line_ids(db, stage, rng=random.Random(1))) == min(5, len(expected))
 
 
+def test_random_takes_at_most_five_from_a_larger_pool(db, imported_lines):
+    for line in imported_lines:
+        line.source_raw = 'source'
+    db.flush()
+    assert len(imported_lines) >= 6
+    for count in (20, 5):
+        ids = random_line_ids(db, 'draft', count=count, rng=random.Random(1))
+        assert len(ids) == 5 and len(set(ids)) == 5 and set(ids) <= {line.id for line in imported_lines}
+    assert len(random_line_ids(db, 'draft', count=3, rng=random.Random(1))) == 3
+
+
 def test_random_empty_pool(db, imported_lines):
     for line in imported_lines:
         line.translation = None
