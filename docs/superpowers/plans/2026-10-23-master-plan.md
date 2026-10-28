@@ -184,6 +184,7 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 
 ### M3d Prompt Studio
 
+- **Status: done, merged and field-checked on D.C.5 (2026-10-28).** Spec `specs/2026-10-28-prompt-studio-design.md`; plans `plans/2026-10-28-m3d1-prompt-studio-backend.md` and `plans/2026-10-28-m3d2-prompt-studio-screen.md`, built by Codex (task work on GPT models, the owner's choice for that session), then a sonnet whole-branch review (two reviewers) and a sonnet fix round. The review found an unreadable agy reply counted as `failed` instead of "No usable answer", a hung kill that could block every agy call (the kill now runs outside the process lock), an active try evicted from memory, line ids over 2^63 giving a 500, exception text in a cell, a prompt pane with no height (Save and Try it 7,600px down), a pane that blanked on every keystroke, a System/User switch with no visible state, and a failed Run leaving `Waiting` rows; all fixed with tests. Field check (Review tab, `agy-gemini-medium`): 19 of the 21 lines job 34's re-review kept still carry `earlier` and `changed_by` "Fluency" (#2855 and #3376 no longer); a style-only sentence added to the system prompt showed green in the pane (6,018 of 30,000 characters); Run both on #3346, #3364, #2842, #2863 and #3411 took about 108 s and 156,686 tokens in, 17,415 out: both columns kept four lines, and on #3364 the saved template was blocked by agy's prompt filter while the edit restored it ("dropped 'just now' and shifted the tense"), so five lines showed no effect of the sentence. Save dropped the old column and renamed the edit's one, Run both became Run and the tab got its dot; a Stop 5 s into a 5-line Run marked every cell Stopped within 0.5 s; Random lines gave five ids per click; Reset to default showed the sentence in red and its Save put all five templates back to default. Both themes, no shadow; no job, revision or line change. The unequal answer columns and the ungrouped token totals it showed were fixed (`e181cad`). Not exercised on real data: a Save refused during a run, a "No usable answer" cell and the Save warning, the leave-with-unsaved-edit prompt, a try on the other four tabs or on an API runner. Backend 1,962 (2 skipped), frontend 1,300 and e2e 3 passed.
 - **Adds:** per-stage template editing, the rendered prompt for any line, and a dry run on any runner that never writes the line.
 - **Needs:** M1; most useful after M2a.
 - **Done when:** you can edit the draft template, see the exact prompt for a chosen line, and try it without changing anything.
@@ -221,7 +222,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2 and P1 are done and field-checked.) M3d. F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1 and M3d are done and field-checked.) Next: R1. F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
