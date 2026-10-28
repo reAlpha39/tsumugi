@@ -175,6 +175,12 @@ export function PromptsPage(): JSX.Element {
     }
   }
 
+  // A try that never started leaves nothing to show: not its columns, not the last try's rows.
+  const clearTable = (stage: PromptStage) => {
+    update(stage, (value) => ({ ...value, tryId: null, columns: [], cells: [] }))
+    setRows((prev) => ({ ...prev, [stage]: [] }))
+  }
+
   const run = async (stage: PromptStage) => {
     if (!states || attempts.current[stage]) return
     const state = states[stage]
@@ -193,6 +199,7 @@ export function PromptsPage(): JSX.Element {
       if (attempt.cancelRequested || !alive.current) {
         delete attempts.current[stage]
         if (alive.current) {
+          clearTable(stage)
           setRunning((prev) => ({ ...prev, [stage]: false }))
           setStopping((prev) => ({ ...prev, [stage]: false }))
         }
@@ -252,6 +259,7 @@ export function PromptsPage(): JSX.Element {
     } catch (error) {
       delete attempts.current[stage]
       if (alive.current) {
+        clearTable(stage)
         setRunning((prev) => ({ ...prev, [stage]: false }))
         setTryErrors((prev) => ({ ...prev, [stage]: detailMessage(error, 'Could not start try.') }))
       }

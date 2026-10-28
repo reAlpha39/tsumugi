@@ -377,3 +377,47 @@ test('saving the captured edit during pending start promotes its answers', async
   expect(screen.getByText('Saved template')).toBeInTheDocument()
   expect(screen.getByText('Rewrite')).toBeInTheDocument()
 })
+
+const tryEntry = { system: 'system', user: 'user', default_system: 'system', default_user: 'user', is_default: true, variables: [] }
+const keepCell = { line_id: 1, column: 0, status: 'done' as const, action: 'keep', text: 'old', note: null, detail: null, reason: null, tokens_in: null, tokens_out: null }
+const lineDetail = { line: { id: 1, source: '日本語', translation: 'old' } } as Awaited<ReturnType<typeof api.getLineDetail>>
+function renderTryPage() {
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: tryEntry, review: tryEntry, fluency: tryEntry, autofix: tryEntry, escalate: tryEntry } })
+  return render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+}
+
+test.each(['line lookup', 'start'] as const)('a failed %s empties the old table and shows the error', async failing => {
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue(lineDetail)
+  const start = vi.spyOn(api, 'startTry').mockResolvedValueOnce({ id: 'try' })
+  vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [keepCell] })
+  renderTryPage()
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  expect(await screen.findByText('Keep')).toBeInTheDocument()
+  if (failing === 'start') start.mockRejectedValueOnce(new api.ApiError(409, { detail: '#2: line has no translation' }))
+  else vi.mocked(api.getLineDetail).mockRejectedValueOnce(new api.ApiError(404, { detail: 'line not found' }))
+  await userEvent.type(screen.getByLabelText('Lines to try'), ' 2')
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  expect(await screen.findByText(failing === 'start' ? '#2: line has no translation' : 'line not found')).toBeInTheDocument()
+  expect(screen.queryByText('Waiting')).not.toBeInTheDocument()
+  expect(screen.queryByRole('row', { name: /#1/ })).not.toBeInTheDocument()
+  expect(screen.queryByText('Saved template')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled()
+})
+
+test('a Stop before the try starts leaves no table of waiting rows', async () => {
+  const getDetail = vi.spyOn(api, 'getLineDetail').mockResolvedValue(lineDetail)
+  vi.spyOn(api, 'startTry').mockResolvedValue({ id: 'try' })
+  vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [keepCell] })
+  renderTryPage()
+  await userEvent.type(await screen.findByLabelText('Lines to try'), '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  expect(await screen.findByText('Keep')).toBeInTheDocument()
+  let resolveDetail!: (value: typeof lineDetail) => void
+  getDetail.mockReturnValueOnce(new Promise(resolve => { resolveDetail = resolve }))
+  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await act(async () => resolveDetail(lineDetail))
+  expect(screen.queryByText('Waiting')).not.toBeInTheDocument()
+  expect(screen.queryByRole('row', { name: /#1/ })).not.toBeInTheDocument()
+})
