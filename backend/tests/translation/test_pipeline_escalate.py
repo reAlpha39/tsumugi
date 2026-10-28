@@ -1,13 +1,14 @@
 import pytest
 
 from app.db.models import AiResponse, Character, Job, JobEvent, Line, Project, Revision, ScriptFile
+from app.qc.rules import apply_qc
 from app.translation import ladder
 from app.translation.escalate import ESCALATE_STEPS, ESCALATE_TOO_LONG
 from app.translation.escalate_apply import BLOCKED_NOTE
 from app.translation.ladder import BLOCKED_STEPS
 from app.translation.pipeline import _Run, run_job, save_translation
 from app.translation.runners import Reply
-from tests.fakes import FakeEscalateRunner, FakeFluencyRunner, FakeReviewRunner
+from tests.fakes import FakeEscalateRunner, FakeFluencyRunner, FakeReviewRunner, FlakyRunner
 from tests.fixtures import SAMPLE_CONFIG
 
 OLD_FLAG = {"stage": "review", "author": "agy", "note": "check this", "created_at": "2026-10-28T10:00:00Z"}
@@ -351,6 +352,42 @@ def test_review_and_fluency_still_use_the_blocked_steps(ctx_with_lines, make_job
     assert f"with {BLOCKED_STEPS[0].label}" in retry.message
 
 
+@pytest.mark.parametrize(
+    ("stage", "runner_class", "prefix"),
+    [
+        ("review", FakeReviewRunner, "Review failed: "),
+        ("fluency", FakeFluencyRunner, "Fluency failed: "),
+        ("autofix", None, ""),
+    ],
+)
+def test_other_stages_log_a_line_blocked_at_every_step_and_save_no_blocked_answer(
+    ctx_with_lines, make_job_ctx, stage, runner_class, prefix
+):
+    ctx, lines = ctx_with_lines
+    target = lines[1].id
+    if stage == "autofix":
+        with ctx.Session() as db:  # autofix selects a drafted line with an open QC issue
+            line = db.get(Line, target)
+            line.status, line.translation = "drafted", "word " * 60
+            apply_qc(line, SAMPLE_CONFIG)
+            db.commit()
+        runner = FlakyRunner(fail=lambda req, n: "blocked")
+    else:
+        _flag_lines(ctx, [target], flagged=False)
+        runner = runner_class(fail=lambda req, n: "blocked")
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage=stage) == "done_with_errors"
+
+    assert len(runner.requests) == len(BLOCKED_STEPS) + 1
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).log == [
+            {"line_ids": [target], "error": f"{prefix}Runner error: blocked by agy's prompt filter"}
+        ]
+        assert db.query(AiResponse).filter_by(action="blocked").count() == 0
+        assert not any(f.get("kind") == "blocked" for f in db.get(Line, target).flags or [])
+
+
 def test_a_run_holds_the_blocked_steps_unless_told_otherwise():
     assert _Run.__dataclass_fields__["blocked_steps"].default is BLOCKED_STEPS
 
@@ -380,6 +417,20 @@ def test_an_answer_on_a_new_step_says_so(ctx_with_lines, make_job_ctx):
     assert run_job(ctx, job_id, runner, stage="escalate") == "done"
     with ctx.Session() as db:
         assert db.query(AiResponse).filter_by(line_id=target, stage="escalate").one().note == "fine (Answered with 3 lines before and 0 after.)"
+
+
+def test_an_answer_on_the_last_step_says_no_context(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    target = _wide_file(ctx)
+    runner = FakeEscalateRunner(
+        actions={target: {"action": "keep", "note": "fine"}}, fail=lambda req, n: "blocked" if n <= 5 else None
+    )
+    job_id = _job(make_job_ctx, ctx)
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+    assert len(runner.requests) == 6
+    with ctx.Session() as db:
+        saved = db.query(AiResponse).filter_by(line_id=target, stage="escalate").one()
+        assert saved.note == "fine (Answered with no context.)"
 
 
 @pytest.mark.parametrize("first_line", [False, True])
@@ -434,6 +485,23 @@ def test_failed_then_blocked_retry_remains_a_retryable_error(ctx_with_lines, mak
     assert len(retry.requests) == 1
 
 
+def test_a_non_blocked_error_inside_the_ladder_never_marks_the_line(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target = lines[1].id
+    _flag_lines(ctx, [target])
+    runner = FakeEscalateRunner(fail=lambda req, n: "failed" if n == 4 else ("blocked" if n <= 6 else None))
+    job_id = _job(make_job_ctx, ctx)
+
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done_with_errors"
+
+    # The first request and ladder steps 1 and 2 are blocked, step 3 fails: the loop stops there (calls 5 and 6 are never made).
+    assert len(runner.requests) == 4
+    with ctx.Session() as db:
+        assert db.query(AiResponse).filter_by(line_id=target, action="blocked").count() == 0
+        assert not any(f.get("kind") == "blocked" for f in db.get(Line, target).flags)
+        assert db.get(Job, job_id).log == [{"line_ids": [target], "error": "Runner error: boom 4"}]
+
+
 def test_a_blocked_line_is_not_asked_again_until_it_changes(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     target = lines[1].id
@@ -459,11 +527,13 @@ def test_a_line_changed_while_its_blocked_calls_were_out_is_untouched(ctx_with_l
     _flag_lines(ctx, [target])
     runner = _edit_while_out(ctx, target, lambda line: setattr(line, "translation", "Human edit"))
     runner.fail = lambda req, n: "blocked"
-    run_job(ctx, _job(make_job_ctx, ctx), runner, stage="escalate")
+    job_id = _job(make_job_ctx, ctx)
+    run_job(ctx, job_id, runner, stage="escalate")
     assert len(runner.requests) == 6
     with ctx.Session() as db:
         assert db.query(AiResponse).filter_by(line_id=target, action="blocked").count() == 0
         assert not any(f.get("kind") == "blocked" for f in db.get(Line, target).flags)
+        assert db.get(Job, job_id).log == []
 
 
 def test_agy_blocking_everything_still_halts_the_run(ctx_with_lines, make_job_ctx):

@@ -273,3 +273,10 @@ def test_a_blocked_flag_is_never_sent(db):
     ]
     (item,) = json.loads(re.search(r"^\[\{.*\}\]$", _build(db, target).user, re.M).group(0))
     assert item["flags"] == [{"stage": "review", "author": "agent", "note": "check"}]
+
+
+def test_an_escalate_flag_without_a_kind_is_still_sent(db):
+    target = _file(db, 5)[2]
+    target.flags = [{"stage": "escalate", "author": "agent", "note": "still ambiguous"}]
+    (item,) = json.loads(re.search(r"^\[\{.*\}\]$", _build(db, target).user, re.M).group(0))
+    assert item["flags"] == [{"stage": "escalate", "author": "agent", "note": "still ambiguous"}]
