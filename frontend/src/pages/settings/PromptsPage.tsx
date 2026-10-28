@@ -1,8 +1,13 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { useParams } from 'react-router'
+import { TemplateCard } from '../../components/prompts/TemplateCard'
+import { afterDiscard, afterSave, current, initialStage, isDirty, resetToDefault, withEdit, type StageState } from '../../components/prompts/studioState'
+import { detailMessage } from '../../components/common/errors'
+import { useSettings } from '../../components/settings/settingsContext'
+import { useReportDirty } from '../../components/settings/useDirty'
 import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettingsData } from '../../components/settings/useSettingsData'
-import { getPrompts } from '../../services/api'
+import { getPrompts, savePrompt } from '../../services/api'
 import { PROMPT_STAGES, STAGE_LABELS, type PromptStage, type PromptStageOut } from '../../types'
 
 export function PromptsPage(): JSX.Element {
@@ -11,16 +16,41 @@ export function PromptsPage(): JSX.Element {
   const [result, setResult] = useState<{ slug: string; stages: Record<PromptStage, PromptStageOut> | null } | null>(null)
   const stages = result?.slug === slug ? result.stages : null
   const loadFailed = result?.slug === slug && !result.stages
+  const [states, setStates] = useState<Record<PromptStage, StageState> | null>(null)
+  const [part, setPart] = useState<'system' | 'user'>('system')
+  const saving = useRef(new Set<PromptStage>())
+  const [errors, setErrors] = useState<Partial<Record<PromptStage, string>>>({})
+  const { setDirty } = useSettings()
+  useReportDirty(!!states && PROMPT_STAGES.some(stage => isDirty(states[stage])), setDirty)
   const [active, setActive] = useState<PromptStage>('draft')
 
   useEffect(() => {
     let current = true
     getPrompts(slug).then(
-      (response) => { if (current) setResult({ slug, stages: response.stages }) },
+      (response) => { if (current) { setResult({ slug, stages: response.stages }); setStates(Object.fromEntries(PROMPT_STAGES.map(stage => [stage, initialStage({ system: response.stages[stage].system, user: response.stages[stage].user })])) as Record<PromptStage, StageState>) } },
       () => { if (current) setResult({ slug, stages: null }) },
     )
     return () => { current = false }
   }, [slug])
+
+  const update = (stage: PromptStage, fn: (state: StageState) => StageState) => setStates(prev => prev ? { ...prev, [stage]: fn(prev[stage]) } : prev)
+  const save = async (stage: PromptStage) => {
+    if (!states || saving.current.has(stage)) return
+    saving.current.add(stage)
+    const { system, user } = current(states[stage])
+    const sent = { system, user }
+    setErrors(prev => ({ ...prev, [stage]: undefined }))
+    try {
+      const response = await savePrompt(slug, stage, sent)
+      setResult(prev => prev?.slug === slug && prev.stages ? { ...prev, stages: { ...prev.stages, [stage]: response } } : prev)
+      update(stage, state => {
+        const edited = current(state)
+        const saved = afterSave(state, { system: response.system, user: response.user })
+        return edited.system === sent.system && edited.user === sent.user ? saved : { ...saved, edit: edited }
+      })
+    } catch (error) { setErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not save.') })) }
+    finally { saving.current.delete(stage) }
+  }
 
   return (
     <SectionPage title="Prompts" help="Edit the prompt each stage sends, see it for one line, and try it before saving." failed={failed || loadFailed}>
@@ -32,6 +62,7 @@ export function PromptsPage(): JSX.Element {
           {!stages[stage].is_default && <span aria-label="Changed from default" className="h-2 w-2 rounded-full bg-ochre" />}
         </button>)}
       </div>}
+      {data && stages && states && <TemplateCard key={active} stage={active} state={states[active]} part={part} onPart={setPart} onEdit={text => update(active, state => withEdit(state, part, text))} onSave={() => void save(active)} onDiscard={() => update(active, afterDiscard)} onReset={() => update(active, state => resetToDefault(state, { system: stages[active].default_system, user: stages[active].default_user }))} error={errors[active] ?? null} variables={stages[active].variables}><div /></TemplateCard>}
     </SectionPage>
   )
 }
