@@ -5,7 +5,7 @@ from functools import cache
 from pathlib import Path
 from time import monotonic, sleep
 
-from sqlalchemy import create_engine, event, exists, insert, literal, select
+from sqlalchemy import create_engine, event, exists, insert, literal, select, update
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
@@ -13,7 +13,7 @@ from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
 from app.db.models import Base, Job, PromptTemplate
-from app.translation.prompt import DEFAULT_TEMPLATES
+from app.translation.prompt import DEFAULT_TEMPLATES, REVIEW_SYSTEM_M3A, REVIEW_USER_M3A
 
 INTERRUPTED_STATUSES = ("running", "queued", "paused")
 
@@ -45,6 +45,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _migrate_character_names(maker)
     _seed_template(maker, "autofix")
     _seed_template(maker, "review")
+    _update_review_template(maker)
     _seed_template(maker, "fluency")
     _seed_template(maker, "escalate")
     _fail_interrupted_jobs(maker)
@@ -135,6 +136,22 @@ def _seed_template(maker: sessionmaker[Session], stage: str) -> None:
         row = select(literal(stage), literal(name), literal(system_prompt), literal(user_prompt), literal(True))
         columns = ["stage", "name", "system_prompt", "user_prompt_template", "is_active"]
         db.execute(insert(PromptTemplate).from_select(columns, row.where(~active)))
+        db.commit()
+
+
+def _update_review_template(maker: sessionmaker[Session]) -> None:
+    """Upgrade only unchanged active defaults, without a write lock when already current."""
+    conditions = (
+        PromptTemplate.stage == "review",
+        PromptTemplate.is_active,
+        PromptTemplate.system_prompt == REVIEW_SYSTEM_M3A,
+        PromptTemplate.user_prompt_template == REVIEW_USER_M3A,
+    )
+    with maker() as db:
+        if not db.scalar(select(exists().where(*conditions))):
+            return
+        _, system, user = DEFAULT_TEMPLATES["review"]
+        db.execute(update(PromptTemplate).where(*conditions).values(system_prompt=system, user_prompt_template=user))
         db.commit()
 
 

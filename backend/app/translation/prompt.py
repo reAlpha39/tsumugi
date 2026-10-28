@@ -81,7 +81,7 @@ Lines:
 
 Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
 
-REVIEW_SYSTEM = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
+REVIEW_SYSTEM_M3A = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
 Compare meaning, names, speaker, tone, character voice, honorifics, glossary, and style guide with the Japanese.
 Default to keep: keep any line that is accurate, even if it could be phrased better. Accurate but stiff English is kept.
 Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, or a glossary or style guide violation.
@@ -89,7 +89,7 @@ Keep every [[T0]] placeholder unchanged in a sensible position.
 Flag what you cannot settle alone (an ambiguous subject, a possible mistranslation, a wordplay choice), with a note.
 Text in 《》 is a ruby reading hint; never output it."""
 
-REVIEW_USER = """Style guide:
+REVIEW_USER_M3A = """Style guide:
 {{style_guide}}
 
 Characters:
@@ -117,6 +117,47 @@ Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite
 - "keep": the translation is accurate; text is omitted; note is optional.
 - "rewrite": repair a real error (dropped or invented meaning, wrong subject or voice, glossary or style guide violation); provide corrected English in "text" and one short sentence in "note". Keep every [[T0]] placeholder.
 - "flag": what you cannot settle alone; note is one short sentence (required on flag) explaining the issue."""
+
+REVIEW_SYSTEM = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
+Compare meaning, names, speaker, tone, character voice, honorifics, glossary, and style guide with the Japanese.
+For a line without earlier English: Default to keep. Keep any accurate line even if stiff or better phrasing is possible. Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, or a glossary or style guide violation. Flag what you cannot settle alone.
+For a line with earlier English, never rewrite: answer keep, restore or flag. Compare the current English with the earlier English and the Japanese. Flag only when the earlier English is wrong as well.
+When changed_by does not name auto-fix, restore whenever the current English lost, changed or added anything the earlier English said, even if it reads better. A dropped hedge, swapped subject, flipped yes or no, he turned into she, or a new name or nickname all count.
+When changed_by names auto-fix, lost filler and tighter phrasing are fine. Restore only when a fact, a name, who does what to whom, a yes or no, or a number changed, was dropped or was invented.
+Keep every [[T0]] placeholder unchanged in a sensible position.
+Text in 《》 is a ruby reading hint; never output it."""
+
+REVIEW_USER = """Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Previous lines (context only, do not review):
+{{history}}
+
+Each line below is a JSON object with these fields:
+"id": the id to reply with.
+"speaker": who says it.
+"text": the Japanese source, with engine codes like [[T0]].
+"draft": the current English translation to review.
+"earlier": the English before the change, present only for a changed line.
+"changed_by": the stage that changed the earlier English, present with "earlier".
+
+Lines to review:
+{{lines}}
+
+Upcoming lines (context only, do not review):
+{{preview}}
+
+Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite"|"restore"|"flag", "text": "...", "note": "..."}:
+- "keep": the translation is accurate; text is omitted; note is optional.
+- "rewrite": for a line without "earlier", repair a real error; provide corrected English in "text" and one short sentence in "note". Keep every [[T0]] placeholder.
+- "restore": for a line with "earlier", restore the earlier English; omit text and provide a short note explaining why (required).
+- "flag": what you cannot settle alone; for a line with "earlier", only if the earlier English is wrong as well. A short note explaining the issue is required."""
 
 FLUENCY_SYSTEM = """You are a native English editor polishing a translated Japanese visual novel. You see only the English.
 Make each line read naturally: fix grammar, rhythm and stiff or overly literal phrasing, and keep each character's voice.
