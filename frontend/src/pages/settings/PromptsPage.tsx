@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { useParams } from 'react-router'
 import { PromptPane } from '../../components/prompts/PromptPane'
+import { TryCard } from '../../components/prompts/TryCard'
+import { TryTable, type TryRow } from '../../components/prompts/TryTable'
 import { TemplateCard } from '../../components/prompts/TemplateCard'
-import { afterDiscard, afterSave, current, initialStage, isDirty, parseLineIds, resetToDefault, withEdit, type StageState } from '../../components/prompts/studioState'
+import { afterDiscard, afterSave, current, initialStage, isDirty, parseLineIds, resetToDefault, withEdit, withTryStarted, columnLabel, type StageState } from '../../components/prompts/studioState'
 import { detailMessage } from '../../components/common/errors'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useReportDirty } from '../../components/settings/useDirty'
 import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettingsData } from '../../components/settings/useSettingsData'
-import { getPrompts, savePrompt } from '../../services/api'
+import { getPrompts, savePrompt, startTry, getTry, stopTry, randomLines, getLineDetail } from '../../services/api'
 import { PROMPT_STAGES, STAGE_LABELS, type PromptStage, type PromptStageOut } from '../../types'
 
 export function PromptsPage(): JSX.Element {
@@ -23,7 +25,16 @@ export function PromptsPage(): JSX.Element {
   const [errors, setErrors] = useState<Partial<Record<PromptStage, string>>>({})
   const { setDirty } = useSettings()
   useReportDirty(!!states && PROMPT_STAGES.some(stage => isDirty(states[stage])), setDirty)
+  const [tryErrors, setTryErrors] = useState<Partial<Record<PromptStage, string>>>({})
   const [lineIds, setLineIds] = useState<Partial<Record<PromptStage, string>>>({})
+  const [runners, setRunners] = useState<Partial<Record<PromptStage, string>>>({})
+  const [rows, setRows] = useState<Partial<Record<PromptStage, TryRow[]>>>({})
+  const [running, setRunning] = useState<Partial<Record<PromptStage, boolean>>>({})
+  const [stopping, setStopping] = useState<Partial<Record<PromptStage, boolean>>>({})
+  const stopRequests = useRef(new Set<PromptStage>())
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; const pending = timers.current; return () => { alive.current = false; pending.forEach(clearTimeout); pending.clear() } }, [slug])
   const [active, setActive] = useState<PromptStage>('draft')
 
   useEffect(() => {
@@ -54,6 +65,52 @@ export function PromptsPage(): JSX.Element {
     finally { saving.current.delete(stage) }
   }
 
+  const runnerFor = (stage: PromptStage) => runners[stage] || data?.project.stage_runners[stage] || (stage === 'autofix' ? data?.project.stage_runners.draft : '') || data?.settings.runners[0]?.name || ''
+  const random = async (stage: PromptStage) => {
+    try { const result = await randomLines(slug, stage); update(stage, state => ({ ...state, idsText: result.line_ids.join(' ') })); setTryErrors(prev => ({ ...prev, [stage]: result.line_ids.length ? undefined : 'No lines this stage can take' })) }
+    catch (error) { setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not get random lines.') })) }
+  }
+  const run = async (stage: PromptStage) => {
+    if (!states || running[stage]) return
+    const state = states[stage], ids = parseLineIds(state.idsText), runner = runnerFor(stage)
+    if (!runner || !ids.ids.length || ids.bad.length || ids.tooMany) return
+    const templates = isDirty(state) ? [state.saved, current(state)] : [state.saved]
+    setRunning(prev => ({ ...prev, [stage]: true })); setTryErrors(prev => ({ ...prev, [stage]: undefined }))
+    try {
+      const details = await Promise.all(ids.ids.map(id => getLineDetail(slug, id)))
+      const started = await startTry(slug, stage, { line_ids: ids.ids, runner, templates })
+      if (!alive.current) return
+      setRows(prev => ({ ...prev, [stage]: details.map(({ line }) => ({ id: line.id, source: line.source, translation: line.translation })) }))
+      update(stage, value => {
+        const startedState = withTryStarted(value, started.id, templates)
+        if (templates[1] && value.saved.system === templates[1].system && value.saved.user === templates[1].user) {
+          return { ...afterSave(startedState, value.saved), edit: value.edit }
+        }
+        return startedState
+      })
+      const poll = async () => {
+        try {
+          const result = await getTry(slug, stage, started.id)
+          if (!alive.current) return
+          update(stage, value => {
+            if (value.tryId !== started.id) return value
+            const cells = result.cells.flatMap(cell => { const template = templates[cell.column]; const column = value.columns.findIndex(c => c.system === template?.system && c.user === template?.user); return column < 0 ? [] : [{ ...cell, column }] })
+            return { ...value, cells }
+          })
+          if (result.done) { setRunning(prev => ({ ...prev, [stage]: false })); setStopping(prev => ({ ...prev, [stage]: false })); stopRequests.current.delete(stage) }
+          else { const timer = setTimeout(() => { timers.current.delete(timer); void poll() }, 1000); timers.current.add(timer) }
+        } catch (error) { if (alive.current) { setRunning(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not get try results.') })) } }
+      }
+      void poll()
+    } catch (error) { if (alive.current) { setRunning(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not start try.') })) } }
+  }
+  const stop = async (stage: PromptStage) => {
+    const id = states?.[stage].tryId
+    if (!id || stopRequests.current.has(stage)) return
+    stopRequests.current.add(stage); setStopping(prev => ({ ...prev, [stage]: true }))
+    try { await stopTry(slug, stage, id) } catch (error) { stopRequests.current.delete(stage); setStopping(prev => ({ ...prev, [stage]: false })); setTryErrors(prev => ({ ...prev, [stage]: detailMessage(error, 'Could not stop try.') })) }
+  }
+
   return (
     <SectionPage title="Prompts" help="Edit the prompt each stage sends, see it for one line, and try it before saving." failed={failed || loadFailed}>
       {data && stages && <div role="tablist" aria-label="Prompt stages" className="flex items-center gap-1 border-b border-rule">
@@ -64,7 +121,10 @@ export function PromptsPage(): JSX.Element {
           {!stages[stage].is_default && <span aria-label="Changed from default" className="h-2 w-2 rounded-full bg-ochre" />}
         </button>)}
       </div>}
-      {data && stages && states && <TemplateCard key={active} stage={active} state={states[active]} part={part} onPart={setPart} onEdit={text => update(active, state => withEdit(state, part, text))} onSave={() => void save(active)} onDiscard={() => update(active, afterDiscard)} onReset={() => update(active, state => resetToDefault(state, { system: stages[active].default_system, user: stages[active].default_user }))} error={errors[active] ?? null} variables={stages[active].variables}><PromptPane slug={slug} stage={active} part={part} lineId={lineIds[active] ?? String(states[active].selected ?? parseLineIds(states[active].idsText).ids[0] ?? '')} onLineId={id => setLineIds(prev => ({ ...prev, [active]: id }))} saved={states[active].saved} edit={isDirty(states[active]) ? current(states[active]) : null} runner={data.project.stage_runners[active] || (active === 'autofix' ? data.project.stage_runners.draft : '') || data.settings.runners[0]?.name || null} /></TemplateCard>}
+      {data && stages && states && <TemplateCard key={active} stage={active} state={states[active]} part={part} onPart={setPart} onEdit={text => update(active, state => withEdit(state, part, text))} onSave={() => void save(active)} onDiscard={() => update(active, afterDiscard)} onReset={() => update(active, state => resetToDefault(state, { system: stages[active].default_system, user: stages[active].default_user }))} error={errors[active] ?? null} variables={stages[active].variables}><PromptPane slug={slug} stage={active} part={part} lineId={lineIds[active] ?? String(states[active].selected ?? parseLineIds(states[active].idsText).ids[0] ?? '')} onLineId={id => setLineIds(prev => ({ ...prev, [active]: id }))} saved={states[active].saved} edit={isDirty(states[active]) ? current(states[active]) : null} runner={runnerFor(active) || null} /></TemplateCard>}
+      {data && states && <TryCard state={states[active]} runners={data.settings.runners.map(r => r.name)} runner={runnerFor(active)} onRunner={value => setRunners(prev => ({ ...prev, [active]: value }))} onIds={value => update(active, state => ({ ...state, idsText: value }))} onRandom={() => void random(active)} onRun={() => void run(active)} onStop={() => void stop(active)} running={!!running[active]} stopping={!!stopping[active]} error={tryErrors[active] ?? null}>
+        {states[active].columns.length > 0 && <TryTable rows={rows[active] ?? []} cells={states[active].cells} columns={states[active].columns} labels={states[active].columns.map((_, i) => columnLabel(states[active], i))} selected={states[active].selected} onSelect={id => { update(active, state => ({ ...state, selected: id })); setLineIds(prev => ({ ...prev, [active]: String(id) })) }} />}
+      </TryCard>}
     </SectionPage>
   )
 }
