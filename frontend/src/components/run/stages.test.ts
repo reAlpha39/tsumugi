@@ -46,6 +46,14 @@ describe('stageOf', () => {
     })
   })
 
+  test('stageOf("escalate") returns the Escalate label and indigo styling, never ochre', () => {
+    const expected = { label: 'Escalate', text: 'text-indigo', bar: 'border-indigo' }
+    expect(stageOf('escalate')).toEqual(expected)
+    expect(STAGES.escalate).toEqual(expected)
+    // Ochre is the Needs you colour: no stage borrows it.
+    expect(`${stageOf('escalate').text} ${stageOf('escalate').bar}`).not.toContain('ochre')
+  })
+
   test('stageOf("qc") returns the QC label and moss styling', () => {
     expect(stageOf('qc')).toEqual({
       label: 'QC',

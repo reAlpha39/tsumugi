@@ -134,6 +134,21 @@ test('header word is "Running, fluency stage" while Fluency is current', () => {
   expect(screen.getByText('Running, fluency stage')).toBeInTheDocument()
 })
 
+test('header word is "Running, escalate stage" while Escalate is current', () => {
+  const escalateJob = job({
+    status: 'running',
+    stages: [
+      { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
+      { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
+      { key: 'escalate', label: 'Escalate', state: 'current', done: 3, total: 5 },
+    ],
+  })
+  render(
+    <RunHeader job={escalateJob} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
+  )
+  expect(screen.getByText('Running, escalate stage')).toBeInTheDocument()
+})
+
 test('header falls back to job.stage when stages is empty', () => {
   const draftJob = job({
     status: 'running',
@@ -265,6 +280,25 @@ test('a 409 no fluency runner explains what to do', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
   expect(
     await screen.findByText('Choose a fluency runner in Settings, or turn Fluency off.'),
+  ).toBeInTheDocument()
+})
+
+test('a 409 no escalate runner explains what to do', async () => {
+  const onStart = vi.fn().mockRejectedValueOnce(new ApiError(409, { detail: 'no escalate runner' }))
+  render(
+    <RunHeader
+      job={null}
+      reviewReady={true}
+      fluencyReady={false}
+      onStart={onStart}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(
+    await screen.findByText('Choose an escalate runner in Settings, or turn Escalate off.'),
   ).toBeInTheDocument()
 })
 

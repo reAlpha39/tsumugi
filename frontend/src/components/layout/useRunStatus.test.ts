@@ -145,6 +145,20 @@ describe('runStatusOf', () => {
       expect(res).toMatchObject({ state: 'running', stage: 'Fluency', processed: 30, total: 86 })
     })
 
+    it('Escalate shows its own counts', () => {
+      const res = runStatusOf(
+        job({
+          ...draftFigures,
+          status: 'running',
+          stages: [
+            { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+            { key: 'escalate', label: 'Escalate', state: 'current', done: 3, total: 5 },
+          ],
+        }),
+      )
+      expect(res).toMatchObject({ state: 'running', stage: 'Escalate', processed: 3, total: 5 })
+    })
+
     it('Re-review has no done count, so it shows no count, not the Draft figures', () => {
       const res = runStatusOf(
         job({

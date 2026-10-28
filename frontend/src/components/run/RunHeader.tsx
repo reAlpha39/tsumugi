@@ -13,6 +13,7 @@ const MESSAGES: Record<string, string> = {
   'no draft runner': 'Choose a draft runner in Settings first.',
   'no review runner': 'Choose a review runner in Settings, or turn Review off.',
   'no fluency runner': 'Choose a fluency runner in Settings, or turn Fluency off.',
+  'no escalate runner': 'Choose an escalate runner in Settings, or turn Escalate off.',
   'a run is already active': 'A run is already active.',
 }
 

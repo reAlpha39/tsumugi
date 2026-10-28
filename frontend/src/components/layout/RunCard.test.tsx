@@ -128,6 +128,27 @@ describe('RunCard', () => {
       expect(screen.queryByText(/3,580|1,420/)).toBeNull()
     })
 
+    it('Escalate shows its stage word and its own counts', () => {
+      const running = job({
+        status: 'running',
+        ...draftFigures,
+        stages: [
+          { key: 'draft', label: 'Draft', state: 'done', done: 3580, total: 3580 },
+          { key: 'escalate', label: 'Escalate', state: 'current', done: 3, total: 5 },
+        ],
+      })
+      render(
+        <MemoryRouter>
+          <RunCard slug="s" status={runStatusOf(running)} />
+        </MemoryRouter>,
+      )
+
+      expect(screen.getByText('Running')).toBeInTheDocument()
+      expect(screen.getByText('Escalate')).toBeInTheDocument()
+      expect(screen.getByText('3 of 5 lines')).toBeInTheDocument()
+      expect(screen.queryByText(/3,580|1,420/)).toBeNull()
+    })
+
     it('Re-review shows its stage word and no count, never the Draft figures', () => {
       const running = job({
         status: 'running',

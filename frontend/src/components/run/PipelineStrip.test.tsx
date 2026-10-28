@@ -96,6 +96,49 @@ test('Fluency sits between Review and QC with its own count, highlighted while c
   expect(items).toEqual(['Draft 10 of 10', 'Review 10 of 10', 'Fluency 3 of 10', 'QC 0 checked'])
 })
 
+test('Escalate comes last, after Re-review, with its own count, highlighted while current', () => {
+  const stages: JobStage[] = [
+    { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
+    { key: 'qc', label: 'QC', state: 'waiting', done: 10, total: null },
+    { key: 'autofix', label: 'Auto-fix', state: 'done', done: 2, total: 2 },
+    { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
+    { key: 'escalate', label: 'Escalate', state: 'current', done: 3, total: 5 },
+  ]
+  render(<PipelineStrip job={job({ status: 'running', stages })} progress={null} />)
+
+  const escalate = screen.getByText('Escalate 3 of 5')
+  expect(escalate).toHaveClass('bg-indigo-tint', 'text-indigo')
+  expect(escalate.querySelector('svg[aria-label="done"]')).toBeNull()
+  const rereview = screen.getByText('Re-review 5 lines')
+  expect(rereview).not.toHaveClass('bg-indigo-tint')
+  const items = screen.getAllByText(/ of | checked| lines/).map((el) => el.textContent)
+  expect(items).toEqual(['Draft 10 of 10', 'QC 10 checked', 'Auto-fix 2 of 2', 'Re-review 5 lines', 'Escalate 3 of 5'])
+})
+
+test('a done job with an Escalate stage ticks it and highlights nothing', () => {
+  const stages: JobStage[] = [
+    { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
+    { key: 'escalate', label: 'Escalate', state: 'done', done: 5, total: 5 },
+  ]
+  render(<PipelineStrip job={job({ status: 'done', stages })} progress={null} />)
+
+  const escalate = screen.getByText('Escalate 5 of 5')
+  expect(escalate.querySelector('svg[aria-label="done"]')).toBeInTheDocument()
+  expect(escalate).not.toHaveClass('bg-indigo-tint')
+})
+
+test('a stopped job keeps its Escalate stage unticked and unhighlighted', () => {
+  const stages: JobStage[] = [
+    { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
+    { key: 'escalate', label: 'Escalate', state: 'current', done: 1, total: 5 },
+  ]
+  render(<PipelineStrip job={job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z', stages })} progress={null} />)
+
+  const escalate = screen.getByText('Escalate 1 of 5')
+  expect(escalate.querySelector('svg[aria-label="done"]')).toBeNull()
+  expect(escalate).not.toHaveClass('bg-indigo-tint')
+})
+
 test('a done job with a Fluency stage ticks it and highlights nothing', () => {
   const stages: JobStage[] = [
     { key: 'fluency', label: 'Fluency', state: 'done', done: 10, total: 10 },
@@ -243,6 +286,14 @@ describe('an item with no count yet', () => {
 
   test('Re-review with a total of 0 prints 0 lines', () => {
     expect(textOf({ key: 'rereview', label: 'Re-review', state: 'waiting', done: null, total: 0 })).toBe('Re-review 0 lines')
+  })
+
+  test('Escalate prints its count like Auto-fix, and just its label with a null total', () => {
+    expect(textOf({ key: 'escalate', label: 'Escalate', state: 'waiting', done: 3, total: 5 })).toBe('Escalate 3 of 5')
+  })
+
+  test('Escalate with a null total prints just its label', () => {
+    expect(textOf({ key: 'escalate', label: 'Escalate', state: 'waiting', done: 0, total: null })).toBe('Escalate')
   })
 
   test('QC with a null done prints 0 checked', () => {

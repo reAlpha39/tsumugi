@@ -291,6 +291,7 @@ def test_old_job_with_draft_rows_keeps_its_draft_item_beside_autofix(db):
         ("fluency", ["fluency", "qc"]),
         ("autofix", ["qc", "autofix"]),
         ("rereview", ["qc", "rereview"]),
+        ("escalate", ["qc", "escalate"]),
     ],
 )
 def test_no_draft_key_and_no_draft_rows_but_a_later_stage_key_omits_draft(db, key, expected):
@@ -643,3 +644,196 @@ def test_fluency_done_counts_distinct_lines_and_total_comes_from_the_summary(db)
     assert (by_key["fluency"]["done"], by_key["fluency"]["total"]) == (2, 4)
     assert by_key["qc"]["done"] == 3
     assert by_key["draft"]["done"] == 1
+
+
+_ESCALATE_SUMMARY = {
+    "draft": {"selected": 10},
+    "review": {"selected": 10},
+    "fluency": {"selected": 8},
+    "autofix": {"selected": 2},
+    "rereview": {"selected": 2},
+    "escalate": {"selected": 5},
+}
+
+
+def test_escalate_run_lists_every_stage_in_order_with_escalate_last(db):
+    job = Job(stage="draft", status="running", options=_FLUENCY_OPTIONS, summary=dict(_ESCALATE_SUMMARY))
+    db.add(job)
+    db.flush()
+
+    stages = strip_stages(db, job)
+    assert [s["key"] for s in stages] == ["draft", "review", "fluency", "qc", "autofix", "rereview", "escalate"]
+    assert stages[-1] == {"key": "escalate", "label": "Escalate", "state": "waiting", "done": 0, "total": 5}
+
+
+def test_escalate_in_options_without_a_summary_key_has_no_item(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options={"review": True, "escalate": True},
+        summary={"draft": {"selected": 5}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert "escalate" not in [s["key"] for s in strip_stages(db, job)]
+
+
+def test_escalate_that_selected_zero_lines_has_no_item(db):
+    job = Job(
+        stage="draft",
+        status="done",
+        options={"review": True, "escalate": True},
+        summary={"draft": {"selected": 10}, "review": {"selected": 10}, "escalate": {"selected": 0}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == ["draft", "review", "qc"]
+
+
+def test_escalate_stage_is_current_with_the_stages_before_it_done_and_draft_not_highlighted(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options=_FLUENCY_OPTIONS,
+        summary={**_ESCALATE_SUMMARY, "stage": "escalate"},
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states == {
+        "draft": "done",
+        "review": "done",
+        "fluency": "done",
+        "qc": "waiting",
+        "autofix": "done",
+        "rereview": "done",
+        "escalate": "current",
+    }
+
+
+def test_an_earlier_stage_current_leaves_escalate_waiting(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        options=_FLUENCY_OPTIONS,
+        summary={**_ESCALATE_SUMMARY, "stage": "rereview"},
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert (states["rereview"], states["escalate"]) == ("current", "waiting")
+
+
+def test_omitted_draft_with_escalate_current_highlights_escalate(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        summary={"draft": {"selected": 0}, "stage": "escalate", "escalate": {"selected": 3}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [(s["key"], s["state"]) for s in strip_stages(db, job)] == [("qc", "waiting"), ("escalate", "current")]
+
+
+def test_omitted_draft_with_the_stage_still_draft_makes_a_lone_escalate_current(db):
+    job = Job(
+        stage="draft",
+        status="running",
+        summary={"draft": {"selected": 0}, "stage": "draft", "escalate": {"selected": 3}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [(s["key"], s["state"]) for s in strip_stages(db, job)] == [("qc", "waiting"), ("escalate", "current")]
+
+
+@pytest.mark.parametrize("status", ["done", "done_with_errors"])
+def test_finished_job_marks_escalate_done(db, status):
+    job = Job(
+        stage="draft",
+        status=status,
+        finished_at=datetime.now(UTC),
+        options=_FLUENCY_OPTIONS,
+        summary={**_ESCALATE_SUMMARY, "stage": "escalate"},
+    )
+    db.add(job)
+    db.flush()
+
+    stages = strip_stages(db, job)
+    assert stages[-1]["key"] == "escalate"
+    assert all(s["state"] == "done" for s in stages)
+
+
+@pytest.mark.parametrize("status", ["cancelled", "failed"])
+def test_stopped_or_failed_job_does_not_tick_or_highlight_escalate(db, status):
+    job = Job(
+        stage="draft",
+        status=status,
+        finished_at=datetime.now(UTC),
+        options=_FLUENCY_OPTIONS,
+        summary={**_ESCALATE_SUMMARY, "stage": "escalate"},
+    )
+    db.add(job)
+    db.flush()
+
+    states = {s["key"]: s["state"] for s in strip_stages(db, job)}
+    assert states["escalate"] == "current"  # a stopped run keeps its stopped stage; the strip only lights `current` for a live run
+    assert states["qc"] == "waiting"
+
+
+def test_a_halted_escalate_stage_with_only_a_selected_count_still_gets_its_total(db):
+    # A halted run leaves summary["escalate"] as {"selected": N}, with no kept / rewrote / flagged
+    job = Job(
+        stage="draft",
+        status="cancelled",
+        finished_at=datetime.now(UTC),
+        summary={"draft": {"selected": 10}, "stage": "escalate", "escalate": {"selected": 4}},
+    )
+    db.add(job)
+    db.flush()
+
+    escalate = next(s for s in strip_stages(db, job) if s["key"] == "escalate")
+    assert (escalate["total"], escalate["done"]) == (4, 0)
+
+
+def test_an_old_job_with_no_escalate_key_is_unchanged(db):
+    job = Job(
+        stage="draft",
+        status="done",
+        finished_at=datetime.now(UTC),
+        options={"review": True},
+        summary={"draft": {"selected": 10}, "review": {"selected": 10}, "autofix": {"selected": 2}},
+    )
+    db.add(job)
+    db.flush()
+
+    assert [s["key"] for s in strip_stages(db, job)] == ["draft", "review", "qc", "autofix"]
+
+
+def test_escalate_done_counts_distinct_lines_and_total_comes_from_the_summary(db):
+    job = Job(stage="draft", status="running", summary={"draft": {"selected": 10}, "escalate": {"selected": 4}})
+    db.add(job)
+    db.flush()
+
+    lines = _add_lines(db, 3)
+
+    def respond(line, stage, action):
+        db.add(AiResponse(job_id=job.id, line_id=line.id, stage=stage, author="test", action=action))
+
+    # Line 1: escalate twice (a retry): one line, two rows
+    respond(lines[0], "escalate", "kept")
+    respond(lines[0], "escalate", "rewrote")
+    # Line 2: escalate once
+    respond(lines[1], "escalate", "kept")
+    # Line 3: fluency only, which must not count for escalate
+    respond(lines[2], "fluency", "kept")
+    db.flush()
+
+    by_key = {s["key"]: s for s in strip_stages(db, job)}
+    assert (by_key["escalate"]["done"], by_key["escalate"]["total"]) == (2, 4)
+    assert by_key["qc"]["done"] == 3

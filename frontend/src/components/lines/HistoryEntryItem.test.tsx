@@ -227,6 +227,22 @@ describe('HistoryEntryItem', () => {
     expect(heading.closest('p')).toHaveTextContent('Fluency · agy-gemini')
   })
 
+  it('a kept entry from the escalate stage is headed Escalate with its author and note', () => {
+    const view = describeHistory([
+      historyEntry({ stage: 'escalate', action: 'kept', author: 'agy-gemini-high', note: 'Reads right with the scene around it.' }),
+    ])[0]
+    render(
+      <ol>
+        <HistoryEntryItem view={view} open={true} onToggle={vi.fn()} />
+      </ol>
+    )
+
+    const heading = screen.getByText('Escalate')
+    expect(heading.tagName).toBe('B')
+    expect(heading.closest('p')).toHaveTextContent('Escalate · agy-gemini-high')
+    expect(screen.getByText('Reads right with the scene around it.')).toBeInTheDocument()
+  })
+
   it('the dot', () => {
     // Current is false when text is null or preceded by newer text
     const entries = describeHistory([

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Job
 
-_PIPELINE_ORDER = ["draft", "review", "fluency", "autofix", "rereview"]
+_PIPELINE_ORDER = ["draft", "review", "fluency", "autofix", "rereview", "escalate"]
 _COMPLETED = ("done", "done_with_errors")  # a stopped or failed job also has finished_at, but did not complete
 
 
@@ -45,13 +45,15 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
     )
     include_autofix = "autofix" in summary and not _selected_nothing(summary, "autofix")
     include_rereview = "rereview" in summary and not _selected_nothing(summary, "rereview")
+    # Like auto-fix and re-review, and unlike review and fluency: a run with an escalate runner and nothing to escalate shows no item
+    include_escalate = "escalate" in summary and not _selected_nothing(summary, "escalate")
 
     # Current stage resolution
     current_stage = summary.get("stage", "draft")
     curr_idx = _PIPELINE_ORDER.index(current_stage) if current_stage in _PIPELINE_ORDER else 0
     if not include_draft and curr_idx == 0:  # no Draft to highlight: the first stage that follows it is current
         # in _PIPELINE_ORDER[1:] order
-        later_included = (include_review, include_fluency, include_autofix, include_rereview)
+        later_included = (include_review, include_fluency, include_autofix, include_rereview, include_escalate)
         curr_idx = next((i for i, included in enumerate(later_included, start=1) if included), 0)
 
     def get_state(stage_key: str) -> str:
@@ -159,6 +161,24 @@ def strip_stages(db: Session, job: Job) -> list[dict]:
             "state": get_state("rereview"),
             "done": None,
             "total": rereview_total,
+        })
+
+    # 7. Escalate
+    if include_escalate:
+        escalate_done = stage_counts.get("escalate", 0)
+        escalate_summary = summary.get("escalate")
+        # A halted run leaves only {"selected": N} here, so nothing but `selected` is read
+        escalate_total = (
+            escalate_summary.get("selected")
+            if isinstance(escalate_summary, dict) and "selected" in escalate_summary
+            else None
+        )
+        stages.append({
+            "key": "escalate",
+            "label": "Escalate",
+            "state": get_state("escalate"),
+            "done": escalate_done,
+            "total": escalate_total,
         })
 
     return stages
