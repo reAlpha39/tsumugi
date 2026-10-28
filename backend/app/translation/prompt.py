@@ -1,8 +1,24 @@
 """Prompt templates: plain `{{name}}` substitution (spec 5.5)."""
 
 import re
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
 
 VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "history", "preview", "lines", "box"}
+# Stable display order follows the builders' values dictionaries.
+_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "history", "preview", "lines", "box")
+STAGE_VARIABLES = {
+    "draft": frozenset(VARIABLES - {"box"}),
+    "review": frozenset(VARIABLES - {"box"}),
+    "fluency": frozenset(VARIABLES - {"box"}),
+    "autofix": frozenset(VARIABLES),
+    "escalate": frozenset(VARIABLES),
+}
+CHIP_VARIABLES = {
+    stage: tuple(name for name in _VARIABLE_ORDER if name in names and not (stage == "autofix" and name in {"history", "preview"}))
+    for stage, names in STAGE_VARIABLES.items()
+}
 LANG_NAMES = {"ja": "Japanese", "en": "English"}
 
 _VARIABLE = re.compile(r"\{\{(\w+)\}\}")
@@ -10,6 +26,34 @@ _VARIABLE = re.compile(r"\{\{(\w+)\}\}")
 
 class TemplateError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class TemplateText:
+    system: str
+    user: str
+
+
+def active_template(db: Session, stage: str) -> TemplateText:
+    from app.db.models import PromptTemplate
+
+    row = (db.query(PromptTemplate).filter_by(stage=stage, is_active=True)
+           .order_by(PromptTemplate.id).first())
+    if row is None:
+        raise LookupError(f"no active template for {stage}")
+    return TemplateText(row.system_prompt, row.user_prompt_template)
+
+
+def check_template(stage: str, system: str, user: str) -> None:
+    if not system.strip():
+        raise TemplateError("system prompt is empty")
+    if not user.strip():
+        raise TemplateError("user template is empty")
+    for name in _VARIABLE.findall(system + "\n" + user):
+        if name not in STAGE_VARIABLES[stage]:
+            raise TemplateError(f"unknown variable for {stage}: {name}")
+    if "lines" not in _VARIABLE.findall(user):
+        raise TemplateError("user template must contain {{lines}}")
 
 
 def validate(template: str) -> None:
