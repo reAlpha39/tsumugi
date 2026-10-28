@@ -70,3 +70,12 @@ test('hides the previous preview immediately when the line changes', async () =>
   view.rerender(<PromptPane {...props} lineId="2" />)
   expect(screen.queryByText('plain')).not.toBeInTheDocument()
 })
+
+test('the prompt scrolls inside a fixed-height box that is there before any render', async () => {
+  vi.mocked(renderPrompt).mockResolvedValue(result('x\n'.repeat(500)))
+  render(<PromptPane {...props} lineId="" />)
+  const box = screen.getByRole('region', { name: 'System prompt text' })
+  expect(box).toHaveClass('h-[250px]', 'overflow-y-auto')
+  render(<PromptPane {...props} part="user" />)
+  expect(screen.getByRole('region', { name: 'User prompt text' })).toHaveClass('h-[250px]', 'overflow-y-auto')
+})

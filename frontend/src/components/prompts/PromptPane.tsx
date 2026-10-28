@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { detailMessage } from '../common/errors'
 import { renderPrompt } from '../../services/api'
 import type { PromptStage, RenderOut, TemplateText } from '../../types'
+import { PROMPT_BOX_HEIGHT } from './layout'
 import { promptMarks } from './promptMarks'
 
 export function PromptPane({
@@ -61,8 +62,10 @@ export function PromptPane({
   const rendered = result?.edit ?? result?.saved
   return (
     <div>
-      <div className="mb-2 flex items-center gap-2">
-        <label htmlFor="prompt-line">Prompt for line</label>
+      <div className="mb-1 flex h-8 items-center gap-2">
+        <label htmlFor="prompt-line" className="text-meta font-semibold">
+          Prompt for line
+        </label>
         <input
           id="prompt-line"
           aria-label="Line for the prompt"
@@ -82,28 +85,32 @@ export function PromptPane({
           </span>
         )}
       </div>
-      {error ? (
-        <div role="alert">{error}</div>
-      ) : (
-        result && (
-          <div className="whitespace-pre-wrap break-words">
-            {result.edit
-              ? promptMarks(result.saved[part], result.edit[part]).map((mark, index) =>
-                  mark.kind === 'same' ? (
-                    <span key={index}>{mark.text}</span>
-                  ) : (
-                    <mark
-                      key={index}
-                      className={mark.kind === 'ins' ? 'bg-add-strong text-ink' : 'bg-del-strong text-ink'}
-                    >
-                      {mark.text}
-                    </mark>
-                  ),
-                )
-              : result.saved[part]}
-          </div>
-        )
-      )}
+      <div
+        role="region"
+        aria-label={part === 'system' ? 'System prompt text' : 'User prompt text'}
+        tabIndex={0}
+        className={`${PROMPT_BOX_HEIGHT} overflow-y-auto whitespace-pre-wrap break-words rounded-control border border-rule bg-input px-2.5 py-2 text-body`}
+      >
+        {error ? (
+          <div role="alert">{error}</div>
+        ) : (
+          result &&
+          (result.edit
+            ? promptMarks(result.saved[part], result.edit[part]).map((mark, index) =>
+                mark.kind === 'same' ? (
+                  <span key={index}>{mark.text}</span>
+                ) : (
+                  <mark
+                    key={index}
+                    className={mark.kind === 'ins' ? 'bg-add-strong text-ink' : 'bg-del-strong text-ink'}
+                  >
+                    {mark.text}
+                  </mark>
+                ),
+              )
+            : result.saved[part])
+        )}
+      </div>
     </div>
   )
 }

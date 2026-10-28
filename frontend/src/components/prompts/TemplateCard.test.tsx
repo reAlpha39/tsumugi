@@ -28,3 +28,28 @@ test('confirms saving an edit with an unreadable answer', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save anyway' }))
   expect(onSave).toHaveBeenCalledOnce()
 })
+
+const baseProps = { stage: 'review' as const, onPart: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onDiscard: vi.fn(), onReset: vi.fn(), error: null, variables: [], children: <div /> }
+
+test('the editor has a fixed height and a visible label that names it', () => {
+  const state = initialStage({ system: 'system', user: 'user' })
+  const view = render(<TemplateCard {...baseProps} state={state} part="system" />)
+  const editor = screen.getByLabelText('System prompt')
+  expect(editor).toHaveClass('h-[250px]', 'resize-none')
+  expect(screen.getByText('System prompt').tagName).toBe('LABEL')
+  view.rerender(<TemplateCard {...baseProps} state={state} part="user" />)
+  expect(screen.getByLabelText('User template')).toHaveValue('user')
+  expect(screen.getByText('User template').tagName).toBe('LABEL')
+})
+
+test('the pressed part looks pressed and the other does not', () => {
+  const state = initialStage({ system: 'system', user: 'user' })
+  render(<TemplateCard {...baseProps} state={state} part="user" />)
+  const user = screen.getByRole('button', { name: 'User' })
+  const system = screen.getByRole('button', { name: 'System' })
+  expect(user).toHaveAttribute('aria-pressed', 'true')
+  expect(user).toHaveClass('bg-indigo-tint', 'text-indigo', 'font-semibold')
+  expect(system).toHaveAttribute('aria-pressed', 'false')
+  expect(system).not.toHaveClass('bg-indigo-tint')
+  expect(system).not.toHaveClass('font-semibold')
+})

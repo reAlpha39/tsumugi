@@ -3,6 +3,7 @@ import { Card } from '../common/Card'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { textarea } from '../settings/fieldStyles'
 import type { PromptStage } from '../../types'
+import { PROMPT_BOX_HEIGHT } from './layout'
 import { current, isDirty, needsSaveWarning, type StageState } from './studioState'
 
 export function TemplateCard({
@@ -33,13 +34,19 @@ export function TemplateCard({
   const dirty = isDirty(state)
   return (
     <Card className="p-5">
-      <div className="mb-3 flex gap-1" aria-label="Prompt part">
+      <div
+        role="group"
+        aria-label="Prompt part"
+        className="mb-3 inline-flex overflow-hidden rounded-control border border-rule"
+      >
         {(['system', 'user'] as const).map((value) => (
           <button
             key={value}
             type="button"
-            className={secondaryButton}
             aria-pressed={part === value}
+            className={`px-3 py-1 text-meta ${
+              part === value ? 'bg-indigo-tint font-semibold text-indigo' : 'text-muted hover:text-ink'
+            }`}
             onClick={() => onPart(value)}
           >
             {value === 'system' ? 'System' : 'User'}
@@ -48,10 +55,14 @@ export function TemplateCard({
       </div>
       <div className="grid grid-cols-2 gap-4">
         <div>
+          <div className="mb-1 flex h-8 items-center">
+            <label htmlFor="template-editor" className="text-meta font-semibold">
+              {part === 'system' ? 'System prompt' : 'User template'}
+            </label>
+          </div>
           <textarea
-            aria-label={part === 'system' ? 'System prompt' : 'User template'}
-            className={textarea}
-            rows={14}
+            id="template-editor"
+            className={`${textarea} ${PROMPT_BOX_HEIGHT} resize-none`}
             value={current(state)[part]}
             onChange={(e) => {
               setWarning(false)
