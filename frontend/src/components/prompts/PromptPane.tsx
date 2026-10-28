@@ -28,8 +28,10 @@ export function PromptPane({
   const savedUser = saved.user
   const editSystem = edit?.system
   const editUser = edit?.user
+  const scope = JSON.stringify([slug, stage])
   const stamp = JSON.stringify([slug, stage, lineId, runner, savedSystem, savedUser, editSystem, editUser])
   const [response, setResponse] = useState<{
+    scope: string
     stamp: string
     result: { saved: RenderOut; edit: RenderOut | null } | null
     error: string | null
@@ -45,10 +47,10 @@ export function PromptPane({
       }
       Promise.all(renders).then(
         ([savedRender, editRender]) => {
-          if (active) setResponse({ stamp, result: { saved: savedRender, edit: editRender ?? null }, error: null })
+          if (active) setResponse({ scope, stamp, result: { saved: savedRender, edit: editRender ?? null }, error: null })
         },
         (failure) => {
-          if (active) setResponse({ stamp, result: null, error: detailMessage(failure, 'Could not render prompt.') })
+          if (active) setResponse({ scope, stamp, result: null, error: detailMessage(failure, 'Could not render prompt.') })
         },
       )
     }, 300)
@@ -56,9 +58,13 @@ export function PromptPane({
       active = false
       clearTimeout(timer)
     }
-  }, [slug, stage, lineId, runner, savedSystem, savedUser, editSystem, editUser, stamp])
-  const result = response?.stamp === stamp ? response.result : null
-  const error = response?.stamp === stamp ? response.error : null
+  }, [slug, stage, lineId, runner, savedSystem, savedUser, editSystem, editUser, scope, stamp])
+  // The last render stays on screen, dimmed, while the next one is pending, so typing does not blank
+  // the pane; a render for another project or stage, or no usable line id, shows nothing.
+  const shown = response?.scope === scope && /^\d{1,15}$/.test(lineId) ? response : null
+  const result = shown?.result ?? null
+  const error = shown?.error ?? null
+  const pending = shown !== null && shown.stamp !== stamp
   const rendered = result?.edit ?? result?.saved
   return (
     <div>
@@ -78,7 +84,7 @@ export function PromptPane({
           <span
             className={`ml-auto text-meta ${
               rendered.limit !== null && rendered.chars > rendered.limit ? 'text-crimson' : 'text-muted'
-            }`}
+            } ${pending ? 'opacity-50' : ''}`}
           >
             {rendered.chars.toLocaleString()}
             {rendered.limit !== null ? ` of ${rendered.limit.toLocaleString()}` : ''} characters
@@ -88,8 +94,11 @@ export function PromptPane({
       <div
         role="region"
         aria-label={part === 'system' ? 'System prompt text' : 'User prompt text'}
+        aria-busy={pending}
         tabIndex={0}
-        className={`${PROMPT_BOX_HEIGHT} overflow-y-auto whitespace-pre-wrap break-words rounded-control border border-rule bg-input px-2.5 py-2 text-body`}
+        className={`${PROMPT_BOX_HEIGHT} overflow-y-auto whitespace-pre-wrap break-words rounded-control border border-rule bg-input px-2.5 py-2 text-body ${
+          pending ? 'opacity-50' : ''
+        }`}
       >
         {error ? (
           <div role="alert">{error}</div>

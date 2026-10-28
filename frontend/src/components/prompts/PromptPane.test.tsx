@@ -61,13 +61,38 @@ test('ignores an older response arriving after a newer one', async () => {
   expect(screen.getByText('newer')).toBeInTheDocument()
   await act(async () => { resolveOld(result('older')) })
   expect(screen.queryByText('older')).not.toBeInTheDocument()
+  expect(screen.getByText('newer')).toBeInTheDocument()
 })
 
-test('hides the previous preview immediately when the line changes', async () => {
+test('keeps the previous prompt visible and dimmed until the new render arrives', async () => {
+  let resolveNext!: (value: ReturnType<typeof result>) => void
+  vi.mocked(renderPrompt).mockResolvedValueOnce(result('first', 11)).mockImplementationOnce(() => new Promise(resolve => { resolveNext = resolve }))
+  const view = render(<PromptPane {...props} />)
+  await advance()
+  const box = screen.getByRole('region', { name: 'System prompt text' })
+  expect(screen.getByText('first')).toBeInTheDocument()
+  expect(box).not.toHaveClass('opacity-50')
+  view.rerender(<PromptPane {...props} lineId="2" />)
+  expect(screen.getByText('first')).toBeInTheDocument()
+  expect(box).toHaveClass('opacity-50')
+  await advance()
+  expect(screen.getByText('first')).toBeInTheDocument()
+  expect(screen.getByText('11 of 30,000 characters')).toHaveClass('opacity-50')
+  await act(async () => { resolveNext(result('second', 22)) })
+  expect(screen.getByText('second')).toBeInTheDocument()
+  expect(screen.queryByText('first')).not.toBeInTheDocument()
+  expect(box).not.toHaveClass('opacity-50')
+})
+
+test('does not keep the previous prompt for another stage or an unusable line id', async () => {
   const view = render(<PromptPane {...props} />)
   await advance()
   expect(screen.getByText('plain')).toBeInTheDocument()
-  view.rerender(<PromptPane {...props} lineId="2" />)
+  view.rerender(<PromptPane {...props} lineId="" />)
+  expect(screen.queryByText('plain')).not.toBeInTheDocument()
+  view.rerender(<PromptPane {...props} />)
+  await advance()
+  view.rerender(<PromptPane {...props} stage="review" />)
   expect(screen.queryByText('plain')).not.toBeInTheDocument()
 })
 
