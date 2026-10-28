@@ -1,8 +1,9 @@
 import { useContext, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { IsHostContext } from '../../context'
+import { HostActionsContext } from '../../context'
 import { ApiError, createProject } from '../../services/api'
 import type { ProjectIn } from '../../types'
+import { LAN_HINT } from '../common/hostActions'
 import { buttonClass, ImportPanel } from './ImportPanel'
 
 const inputClass = 'h-8 w-full max-w-lg rounded-control border border-rule bg-surface px-2 text-body'
@@ -65,7 +66,7 @@ function Step({ number, title, children }: { number: number; title: string; chil
 }
 
 export function NewProjectFlow() {
-  const isHost = useContext(IsHostContext)
+  const hostActions = useContext(HostActionsContext)
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
   const [gamePath, setGamePath] = useState('')
@@ -76,13 +77,13 @@ export function NewProjectFlow() {
   const [slug, setSlug] = useState<string | null>(null)
   const [importFailed, setImportFailed] = useState(false)
 
-  if (!isHost) {
+  if (!hostActions) {
     return (
       <section aria-labelledby="new-project">
         <h2 id="new-project" className="text-pane font-semibold">
           New project
         </h2>
-        <p className="mt-2 text-muted">Creating projects works only on the PC running Game Translator.</p>
+        <p className="mt-2 text-muted">Creating projects works only on the PC running Game Translator. {LAN_HINT}</p>
       </section>
     )
   }

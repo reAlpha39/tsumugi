@@ -1,5 +1,7 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
+import { HostActionsContext, IsHostContext } from '../../context'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
 import { ev, job } from '../../test/factories'
@@ -11,10 +13,41 @@ const running = (scripts_seen: number) => ({ running: true, started_at: '2026-10
 const summary = { kept: 1, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false }
 const finished = { dump: { moved: 0, copied: 5, deleted: 5 }, import: summary }
 
+/** The panel on the host by default; `isHost` false is a LAN device with host actions on. */
+function render(ui: ReactElement, { isHost = true }: { isHost?: boolean } = {}) {
+  return rtlRender(
+    <IsHostContext.Provider value={isHost}>
+      <HostActionsContext.Provider value>{ui}</HostActionsContext.Provider>
+    </IsHostContext.Provider>,
+  )
+}
+
 beforeEach(() => {
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null }) // no agent is working, unless a test says so
 })
 afterEach(() => vi.useRealTimers())
+
+test('a LAN device with host actions on can use the agent but not play the dump', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { isHost: false })
+  expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeDisabled()
+  expect(screen.getByText('Dump by playing works only on the machine that runs the server.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+})
+
+test('a dump started at the host cannot be finished from a LAN device', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(running(3))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { isHost: false })
+  expect(await screen.findByRole('button', { name: 'Finish dump' })).toBeDisabled()
+  expect(screen.getByText('Dump by playing works only on the machine that runs the server.')).toBeInTheDocument()
+})
+
+test('on the host the dump note is not shown', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(screen.queryByText(/works only on the machine that runs the server/)).toBeNull()
+})
 
 test('starting a dump says what to do next and offers to finish it', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)

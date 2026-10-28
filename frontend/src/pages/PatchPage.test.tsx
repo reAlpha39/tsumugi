@@ -1,31 +1,54 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { IsHostContext } from '../context'
+import { HostActionsContext, IsHostContext } from '../context'
 import * as api from '../services/api'
 import { PatchPage } from './PatchPage'
 
 const readiness = { total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 }
 
-function renderPatch(isHost: boolean) {
+function renderPatch(isHost: boolean, hostActions = isHost) {
   return render(
     <IsHostContext.Provider value={isHost}>
-      <MemoryRouter>
-        <PatchPage slug="s" />
-      </MemoryRouter>
+      <HostActionsContext.Provider value={hostActions}>
+        <MemoryRouter>
+          <PatchPage slug="s" />
+        </MemoryRouter>
+      </HostActionsContext.Provider>
     </IsHostContext.Provider>,
   )
 }
 
 test('LAN client cannot install or launch but can build', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 })
-  render(<IsHostContext.Provider value={false}><MemoryRouter><PatchPage slug="s" /></MemoryRouter></IsHostContext.Provider>)
+  renderPatch(false)
   expect(await screen.findByText(/4 accepted by the pipeline/)).toBeInTheDocument()
   expect(screen.getByText(/1 still need you/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Install' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Uninstall' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Launch' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Build' })).toBeEnabled()
+  expect(screen.getByText(/^Install, uninstall and launch work only on the machine that runs the server\./)).toBeInTheDocument()
+  expect(screen.getByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toBeInTheDocument()
+})
+
+test('a LAN client with host actions on can install and uninstall but not launch', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  renderPatch(false, true)
+  expect(await screen.findByRole('button', { name: 'Install' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Uninstall' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Launch' })).toBeDisabled()
+  expect(screen.getByText('Launch works only on the machine that runs the server.')).toBeInTheDocument()
+  expect(screen.queryByText(/Turn on Allow host actions/)).toBeNull()
+})
+
+test('the host can install, uninstall and launch', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  renderPatch(true)
+  expect(await screen.findByRole('button', { name: 'Install' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Uninstall' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Launch' })).toBeEnabled()
+  expect(screen.queryByText(/work only on the machine that runs the server/)).toBeNull()
 })
 
 test('the shares list the untranslated lines and what ships for the others', async () => {

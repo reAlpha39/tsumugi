@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import {
   ApiError,
   finishDump,
@@ -9,9 +9,11 @@ import {
   startExtract,
   stopJob,
 } from '../../services/api'
+import { IsHostContext } from '../../context'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage, importErrorMessage } from '../common/errors'
+import { DUMP_HOST_ONLY } from '../common/hostActions'
 import { ActivityLog, type LogView } from '../run/ActivityLog'
 import { ImportResult } from './ImportResult'
 
@@ -40,6 +42,7 @@ function DumpByPlaying({
   locked: boolean
   onRunningChange: (running: boolean) => void
 }) {
+  const isHost = useContext(IsHostContext) // the dump starts and ends the game on the server's own screen
   const [status, setStatus] = useState<DumpStatus | null>(null)
   const [result, setResult] = useState<ImportSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -109,7 +112,7 @@ function DumpByPlaying({
         <>
           <p className="text-muted">Starts the game and saves the scripts it reads while you play.</p>
           <div>
-            <button type="button" className={primaryButton} disabled={busy || locked} onClick={() => void start()}>
+            <button type="button" className={primaryButton} disabled={busy || locked || !isHost} onClick={() => void start()}>
               Dump by playing
             </button>
           </div>
@@ -119,12 +122,13 @@ function DumpByPlaying({
         <>
           <p>{runningText(status)}</p>
           <div>
-            <button type="button" className={primaryButton} disabled={busy || locked} onClick={() => void finish()}>
+            <button type="button" className={primaryButton} disabled={busy || locked || !isHost} onClick={() => void finish()}>
               Finish dump
             </button>
           </div>
         </>
       )}
+      {status && !isHost && <p className="text-muted">{DUMP_HOST_ONLY}</p>}
       {result && <ImportResult summary={result} />}
       {error && (
         <p role="alert" className="text-crimson">

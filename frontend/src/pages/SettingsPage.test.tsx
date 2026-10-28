@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
-import { IsHostContext } from '../context'
+import { HostActionsContext, IsHostContext } from '../context'
 import * as api from '../services/api'
 import { project } from '../test/factories'
 import { renderWithDataRouter } from '../test/dataRouter'
@@ -36,11 +36,12 @@ function renderSettings(
   path = 'game',
   {
     isHost = false,
+    hostActions = isHost,
     dump,
     vndbId = null,
     entries,
     initialIndex,
-  }: { isHost?: boolean; dump?: typeof idle; vndbId?: string | null; entries?: string[]; initialIndex?: number } = {},
+  }: { isHost?: boolean; hostActions?: boolean; dump?: typeof idle; vndbId?: string | null; entries?: string[]; initialIndex?: number } = {},
 ) {
   if (dump) vi.spyOn(api, 'getDump').mockResolvedValue(dump)
   if (vndbId !== null) {
@@ -50,11 +51,13 @@ function renderSettings(
   const entry = path.startsWith('#') || path === '' ? `/p/s/settings${path}` : `/p/s/settings/${path}`
   return renderWithDataRouter(
     <IsHostContext.Provider value={isHost}>
-      <Routes>
-        <Route path="/p/:slug">{settingsRoute}</Route>
-        <Route path="/p/:slug/run" element={<div>Run page</div>} />
-        <Route path="/p/:slug/needs-you" element={<div>Needs you page</div>} />
-      </Routes>
+      <HostActionsContext.Provider value={hostActions}>
+        <Routes>
+          <Route path="/p/:slug">{settingsRoute}</Route>
+          <Route path="/p/:slug/run" element={<div>Run page</div>} />
+          <Route path="/p/:slug/needs-you" element={<div>Needs you page</div>} />
+        </Routes>
+      </HostActionsContext.Provider>
     </IsHostContext.Provider>,
     entries ?? entry,
     initialIndex,
@@ -282,8 +285,26 @@ test('the host changes the game folders; a refusal shows the backend detail', as
 
 test('a LAN client sees why the game folders cannot be changed', async () => {
   renderSettings('game', { isHost: false })
-  expect(await screen.findByText('The game folders can be changed only on the machine that runs the server.')).toBeInTheDocument()
+  expect(await screen.findByText(/^The game folders can be changed only on the machine that runs the server\./)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save game' })).not.toBeInTheDocument()
+  expect(screen.getAllByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toHaveLength(2) // under the game folders and under Get the scripts
+})
+
+test('a LAN device with host actions on edits the game folders and gets the scripts', async () => {
+  renderSettings('game', { isHost: false, hostActions: true, dump: running })
+  expect(await screen.findByLabelText('Game folder')).toBeInTheDocument()
+  expect(screen.getByLabelText('Extracted scripts folder')).toBeInTheDocument()
+  expect(screen.getByLabelText('Game exe')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save game' })).toBeEnabled()
+  expect(await screen.findByRole('button', { name: 'Finish dump' })).toBeDisabled() // a dump started at the host
+  expect(screen.getByText('Dump by playing works only on the machine that runs the server.')).toBeInTheDocument()
+})
+
+test('a LAN device with host actions on can let an agent extract; Dump by playing is disabled', async () => {
+  renderSettings('game', { isHost: false, hostActions: true, dump: idle })
+  expect(await screen.findByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeDisabled()
+  expect(screen.getByText('Dump by playing works only on the machine that runs the server.')).toBeInTheDocument()
 })
 
 test('the host can start a dump; a LAN client sees why not and has no buttons', async () => {
@@ -291,7 +312,7 @@ test('the host can start a dump; a LAN client sees why not and has no buttons', 
   expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeInTheDocument()
   unmount()
   renderSettings('game', { isHost: false })
-  expect(await screen.findByText('Getting the scripts works only on the machine that runs the server.')).toBeInTheDocument()
+  expect(await screen.findByText(/^Getting the scripts works only on the machine that runs the server\./)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Finish dump' })).not.toBeInTheDocument()
   expect(api.getDump).toHaveBeenCalledTimes(1)

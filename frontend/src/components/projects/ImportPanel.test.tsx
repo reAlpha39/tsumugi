@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IsHostContext } from '../../context'
+import { HostActionsContext, IsHostContext } from '../../context'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
 import { ev, job } from '../../test/factories'
@@ -62,13 +62,15 @@ test('autoStart imports once on mount and reports the summary', async () => {
 describe('an encrypted game', () => {
   const encrypted = new ApiError(409, { detail: 'encrypted', message: 'The scripts are encrypted.' })
 
-  function renderPanel(isHost: boolean, onImported = vi.fn()) {
+  function renderPanel(isHost: boolean, onImported = vi.fn(), hostActions = isHost) {
     vi.spyOn(api, 'importProject').mockRejectedValue(encrypted)
     vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
     vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null })
     render(
       <IsHostContext.Provider value={isHost}>
-        <ImportPanel slug="s" onImported={onImported} />
+        <HostActionsContext.Provider value={hostActions}>
+          <ImportPanel slug="s" onImported={onImported} />
+        </HostActionsContext.Provider>
       </IsHostContext.Provider>,
     )
     return userEvent.click(screen.getByRole('button', { name: /import/i }))
@@ -122,7 +124,13 @@ describe('an encrypted game', () => {
     expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
   })
 
-  test('offers a LAN viewer nothing, since getting the scripts works only on the host', async () => {
+  test('offers a LAN device with host actions on the agent, with Dump by playing disabled', async () => {
+    await renderPanel(false, vi.fn(), true)
+    expect(await screen.findByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeDisabled()
+  })
+
+  test('offers a LAN viewer nothing, since getting the scripts needs host actions', async () => {
     await renderPanel(false)
     expect(await screen.findByText('The scripts are encrypted.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()

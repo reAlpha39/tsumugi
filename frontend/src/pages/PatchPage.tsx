@@ -4,7 +4,8 @@ import { Link } from 'react-router'
 import { Card } from '../components/common/Card'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
-import { IsHostContext } from '../context'
+import { LAN_HINT, LAUNCH_HOST_ONLY } from '../components/common/hostActions'
+import { HostActionsContext, IsHostContext } from '../context'
 import { ApiError, buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
 
@@ -104,9 +105,11 @@ function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) 
 
 type Outcome = { kind: 'ok'; message: string } | { kind: 'error'; message: ReactNode }
 
-/** Readiness, the build, and the host-only install, uninstall and launch actions for one project. */
+/** Readiness, the build, and the install, uninstall and launch actions for one project. Install and uninstall follow the
+ * host-actions switch; launch stays on the host. */
 function PatchScreen({ slug }: { slug: string }) {
   const isHost = useContext(IsHostContext)
+  const hostActions = useContext(HostActionsContext)
   const [readiness, setReadiness] = useState<Readiness | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -145,7 +148,9 @@ function PatchScreen({ slug }: { slug: string }) {
 
   if (loadFailed) return <p className="p-6 text-body text-crimson">Could not load the patch readiness.</p>
   if (!readiness) return null
-  const hostProps = { disabled: !isHost || busy, title: isHost ? undefined : HOST_ONLY }
+  const gate = (allowed: boolean) => ({ disabled: !allowed || busy, title: allowed ? undefined : HOST_ONLY })
+  const actionProps = gate(hostActions)
+  const launchProps = gate(isHost)
   return (
     <div className="flex min-h-full flex-col gap-3 bg-paper p-5">
       <h2 className="text-page font-semibold">Patch</h2>
@@ -161,7 +166,7 @@ function PatchScreen({ slug }: { slug: string }) {
           <button
             type="button"
             className={secondaryButton}
-            {...hostProps}
+            {...actionProps}
             onClick={() => void hostAction(async () => `Installed as ${(await installPatch(slug)).name}`, 'The install failed.')}
           >
             Install
@@ -169,7 +174,7 @@ function PatchScreen({ slug }: { slug: string }) {
           <button
             type="button"
             className={secondaryButton}
-            {...hostProps}
+            {...actionProps}
             onClick={() =>
               void hostAction(async () => {
                 await uninstallPatch(slug)
@@ -182,7 +187,7 @@ function PatchScreen({ slug }: { slug: string }) {
           <button
             type="button"
             className={secondaryButton}
-            {...hostProps}
+            {...launchProps}
             onClick={() =>
               void act(async () => {
                 await launchGame(slug)
@@ -193,9 +198,12 @@ function PatchScreen({ slug }: { slug: string }) {
             Launch
           </button>
         </div>
-        {!isHost && (
-          <p className="mt-2 text-muted">Install, uninstall and launch work only on the machine that runs the server.</p>
+        {!hostActions && (
+          <p className="mt-2 text-muted">
+            Install, uninstall and launch work only on the machine that runs the server. {LAN_HINT}
+          </p>
         )}
+        {hostActions && !isHost && <p className="mt-2 text-muted">{LAUNCH_HOST_ONLY}</p>}
         {outcome?.kind === 'ok' && (
           <p role="status" className="mt-3">
             {outcome.message}

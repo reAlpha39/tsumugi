@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { IsHostContext } from '../../context'
+import { HostActionsContext } from '../../context'
 import { ApiError, importProject } from '../../services/api'
 import type { ImportSummary } from '../../types'
 import { importErrorMessage } from '../common/errors'
@@ -28,7 +28,7 @@ export function ImportPanel({
   onImported?: (summary: ImportSummary) => void
   onFailed?: () => void
 }) {
-  const isHost = useContext(IsHostContext)
+  const hostActions = useContext(HostActionsContext)
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [encrypted, setEncrypted] = useState(false)
   const started = useRef(false)
@@ -93,7 +93,7 @@ export function ImportPanel({
         </p>
       )}
       {/* Stays after it reports an import, for the agent's notes and its result; a new import takes it away. */}
-      {isHost && (state.kind === 'error' ? state.encrypted : state.kind === 'done' && state.viaScripts) && (
+      {hostActions && (state.kind === 'error' ? state.encrypted : state.kind === 'done' && state.viaScripts) && (
         <GetScriptsPanel slug={slug} onImported={(summary) => imported(summary, true)} />
       )}
     </div>
