@@ -19,7 +19,12 @@ def health() -> dict:
 async def chat(request: Request) -> dict:
     body = await request.json()
     user = next(m["content"] for m in body["messages"] if m["role"] == "user")
-    if LINES_MARKER in user:
+    review_marker = "Lines to review:\n"
+    if review_marker in user:
+        start = user.index(review_marker) + len(review_marker)
+        lines, _ = json.JSONDecoder().raw_decode(user, start)
+        reply = {line["id"]: {"action": "keep", "note": f"fake review note {line['id']}"} for line in lines}
+    elif LINES_MARKER in user:
         start = user.index(LINES_MARKER) + len(LINES_MARKER)
         lines, _ = json.JSONDecoder().raw_decode(user, start)
         reply = {line["id"]: {"text": f"EN {line['id']}", "note": f"fake note {line['id']}"} for line in lines}
