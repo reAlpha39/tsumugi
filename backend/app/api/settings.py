@@ -70,6 +70,8 @@ def get_settings(request: Request) -> dict:
 def put_runners(updates: list[RunnerUpdate], request: Request) -> list[dict]:
     runners = [RunnerConfig(**r.model_dump(exclude={"previous_name"})) for r in updates]
     names = [r.name for r in runners]
+    if any(n.strip(".") == "" for n in names):  # /runners/../key is normalised away, so its key could never be stored
+        raise HTTPException(status_code=422, detail="runner name cannot be only dots")
     if len({n.casefold() for n in names}) != len(names):  # Credential Manager matches names case-insensitively
         raise HTTPException(status_code=422, detail="runner names must be unique")
     app = request.app

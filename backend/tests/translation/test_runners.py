@@ -16,6 +16,42 @@ def _ok(content):
     return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
 
+def _captured_body(base_url, **cfg_kw):  # _runner() fixes the base URL; these tests vary it
+    seen = {}
+
+    def handler(req):
+        seen["body"] = json.loads(req.content)
+        return _ok('{"1": "A"}')
+
+    cfg = RunnerConfig(name="x", base_url=base_url, model="m", **cfg_kw)
+    ApiRunner(cfg, None, httpx.MockTransport(handler)).translate(ChunkRequest("s", "u", (1,)))
+    return seen["body"]
+
+
+@pytest.mark.parametrize("base_url", ["https://openrouter.ai/api/v1", "http://127.0.0.1:11434/v1"])
+def test_default_reasoning_sends_no_field(base_url):
+    body = _captured_body(base_url)
+    assert "reasoning" not in body and "reasoning_effort" not in body
+
+
+@pytest.mark.parametrize("level,effort", [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high")])
+def test_openrouter_reasoning_object(level, effort):
+    body = _captured_body("https://openrouter.ai/api/v1", reasoning=level)
+    assert body["reasoning"] == {"effort": effort} and "reasoning_effort" not in body
+
+
+def test_openrouter_subdomain_counts():
+    body = _captured_body("https://eu.openrouter.ai/api/v1", reasoning="low")
+    assert body["reasoning"] == {"effort": "low"} and "reasoning_effort" not in body
+
+
+@pytest.mark.parametrize("level,effort", [("off", "none"), ("low", "low"), ("medium", "medium"), ("high", "high")])
+@pytest.mark.parametrize("base_url", ["https://notopenrouter.ai/v1", "https://openrouter.ai.evil.example/v1"])
+def test_other_host_reasoning_effort(level, effort, base_url):
+    body = _captured_body(base_url, reasoning=level)
+    assert body["reasoning_effort"] == effort and "reasoning" not in body
+
+
 def test_parse_reply_tolerates_fences_and_prose():  # Review Focus 1
     assert parse_reply('```json\n{"1": "A", "2": "B"}\n```', (1, 2)) == {1: Reply("A", None), 2: Reply("B", None)}
     assert parse_reply('Sure! {"1": "A", "9": "x", "2": "", "id": "y"}', (1, 2)) == {1: Reply("A", None)}

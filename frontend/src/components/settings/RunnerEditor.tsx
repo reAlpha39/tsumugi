@@ -1,17 +1,19 @@
-import { Check, Minus } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
-import type { RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
+import type { Reasoning, RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { detailMessage } from '../common/errors'
 import { Pill } from '../common/Pill'
 import { fieldLabel, input } from './fieldStyles'
+import { RunnerKeyField } from './RunnerKeyField'
 import { useBaseline, useReportDirty } from './useDirty'
 
 const API_TIMEOUT = '120'
 const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
 const PARALLEL = '2'
+const REASONING_HINT = 'Higher levels answer slower; raise the timeout if calls time out.'
+const SLOW_LEVELS: Reasoning[] = ['low', 'medium', 'high']
 
 /** A row as typed: the numbers stay text while editing, and `saved` is the runner as the server holds it. */
 interface Row {
@@ -23,7 +25,13 @@ interface Row {
   json_mode: boolean
   max_concurrency: string
   timeout_s: string
+  reasoning: Reasoning
   saved: RunnerView | null
+  /** A key typed but not yet sent. Held in the page only until Save is clicked. */
+  key: string
+  /** Replace was clicked on a locked card: the field is open for a new key. */
+  replacing: boolean
+  keyError: string | null
 }
 
 interface RowSnapshot {
@@ -34,6 +42,9 @@ interface RowSnapshot {
   json_mode: boolean
   max_concurrency: string
   timeout_s: string
+  reasoning: Reasoning
+  /** A typed key counts as an edit; the key itself never leaves the page. */
+  keyTyped: boolean
 }
 
 function toSnapshots(rows: Row[]): RowSnapshot[] {
@@ -45,6 +56,8 @@ function toSnapshots(rows: Row[]): RowSnapshot[] {
     json_mode: r.json_mode,
     max_concurrency: r.max_concurrency,
     timeout_s: r.timeout_s,
+    reasoning: r.reasoning,
+    keyTyped: r.key !== '',
   }))
 }
 
@@ -58,7 +71,11 @@ function toRow(id: number, runner: RunnerView): Row {
     json_mode: runner.json_mode,
     max_concurrency: String(runner.max_concurrency),
     timeout_s: String(runner.timeout_s),
+    reasoning: runner.reasoning,
     saved: runner,
+    key: '',
+    replacing: false,
+    keyError: null,
   }
 }
 
@@ -74,108 +91,29 @@ function toConfigs(rows: Row[]): RunnerUpdate[] | string {
       name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout,
       ...(row.saved && row.saved.name !== row.name ? { previous_name: row.saved.name } : {}),
     }
-    // An agy runner has no endpoint; its json_mode is a placeholder the backend ignores.
+    // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores.
     configs.push(
       row.type === 'agy'
-        ? { ...common, type: 'agy', base_url: null, json_mode: true }
-        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode },
+        ? { ...common, type: 'agy', base_url: null, json_mode: true, reasoning: 'default' }
+        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode, reasoning: row.reasoning },
     )
   }
   return configs
 }
 
-/** The row with another kind. The timeout default follows only while it still holds the other kind's default, so a typed value stays. */
-function withKind(row: Row, type: Row['type']): Row {
-  if (type === 'agy' && row.timeout_s === API_TIMEOUT) return { ...row, type, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL }
-  if (type === 'api' && row.timeout_s === AGY_TIMEOUT) return { ...row, type, timeout_s: API_TIMEOUT }
-  return { ...row, type }
-}
-
-function KeyStatus({ hasKey }: { hasKey: boolean }) {
-  const Icon = hasKey ? Check : Minus
-  return (
-    <span className="flex items-center gap-1">
-      <Icon size={14} aria-hidden="true" className={hasKey ? 'text-moss' : 'text-muted'} />
-      {hasKey ? 'Key set' : 'No key'}
-    </span>
-  )
-}
-
 /**
- * Write-only key entry for a saved runner. The line beside the field names the endpoint the key is bound to, and
- * the field is emptied before the request goes out. A saved key shows only a fixed mask, never the key itself.
+ * The row with another kind. The timeout default follows only while it still holds the other kind's default, so a typed
+ * value stays. An agy runner ignores reasoning, so switching to agy resets it to Default.
  */
-function KeyField({ runner, onHasKey }: { runner: RunnerView; onHasKey: (hasKey: boolean) => void }) {
-  const describedBy = useId()
-  const [key, setKey] = useState('')
-  const [replacing, setReplacing] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const showStored = runner.has_key && !replacing
-
-  const run = async (call: () => Promise<void>, hasKey: boolean, failure: string) => {
-    setBusy(true)
-    setError(null)
-    try {
-      await call()
-      onHasKey(hasKey)
-      setReplacing(false)
-    } catch (err) {
-      setError(detailMessage(err, failure))
-    } finally {
-      setBusy(false)
-    }
+function withKind(row: Row, type: Row['type']): Row {
+  // A typed key belongs to the kind it was typed on, so switching kind drops it and opens the field, even on a switch back.
+  const next = { ...row, type, key: '', keyError: null, replacing: true }
+  if (type === 'agy') {
+    const agy = { ...next, reasoning: 'default' as const }
+    return row.timeout_s === API_TIMEOUT ? { ...agy, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL } : agy
   }
-
-  const set = () => {
-    const entered = key
-    setKey('')
-    void run(() => putRunnerKey(runner.name, entered), true, 'Could not save the key.')
-  }
-
-  return (
-    <div className="flex flex-col gap-1">
-      <p id={describedBy} className="text-meta text-muted">{`Key for ${runner.name} at ${runner.base_url}`}</p>
-      <div className="flex items-center gap-2">
-        <input
-          type="password"
-          autoComplete="new-password"
-          aria-label={`API key for ${runner.name}`}
-          aria-describedby={describedBy}
-          value={showStored ? '••••••••' : key}
-          readOnly={showStored}
-          onChange={(e) => setKey(e.target.value)}
-          className={`${input} max-w-xs`}
-        />
-        {showStored ? (
-          <button type="button" className={secondaryButton} disabled={busy} aria-describedby={describedBy} onClick={() => setReplacing(true)}>
-            Replace
-          </button>
-        ) : (
-          <button type="button" className={secondaryButton} disabled={busy || key === ''} aria-describedby={describedBy} onClick={set}>
-            Set key
-          </button>
-        )}
-        <KeyStatus hasKey={runner.has_key} />
-        {runner.has_key && (
-          <button
-            type="button"
-            className={secondaryButton}
-            disabled={busy}
-            aria-describedby={describedBy}
-            onClick={() => void run(() => deleteRunnerKey(runner.name), false, 'Could not clear the key.')}
-          >
-            Clear
-          </button>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="text-crimson">
-          {error}
-        </p>
-      )}
-    </div>
-  )
+  if (row.timeout_s === AGY_TIMEOUT) return { ...next, timeout_s: API_TIMEOUT }
+  return next
 }
 
 interface RunnerEditorProps {
@@ -209,7 +147,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setSaved(false)
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, saved: null },
+      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, reasoning: 'default', saved: null, key: '', replacing: false, keyError: null },
     ])
   }
   const remove = (id: number) => {
@@ -217,25 +155,73 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setRows((prev) => prev.filter((row) => row.id !== id))
   }
 
+  const busyRef = useRef(false)
+
   const save = async () => {
-    setSaved(false)
+    if (busyRef.current) return // a second click while the first is in flight sends nothing
     const configs = toConfigs(rows)
     if (typeof configs === 'string') {
       setError(configs)
       return
     }
+    busyRef.current = true
+    setSaved(false)
+    setError(null)
+    setBusy(true)
+    // The typed keys are held only until this click: every field empties before any request goes out, and every key
+    // error clears so an old one cannot linger on a keyless row for the length of the save.
+    const typed = rows.map((row) => (row.type === 'api' ? row.key : ''))
+    setRows((prev) => prev.map((row) => (row.key === '' && row.keyError === null ? row : { ...row, key: '', keyError: null })))
+    try {
+      const views = await putRunners(configs)
+      const keyError: Record<number, string | undefined> = {}
+      const savedViews: RunnerView[] = []
+      // One key request at a time, in card order, named as the server returned the card.
+      for (const [i, view] of views.entries()) {
+        let stored = false
+        const key = typed[i] ?? ''
+        if (view.type === 'api' && key !== '') {
+          try {
+            await putRunnerKey(view.name, key)
+            stored = true
+          } catch (err) {
+            keyError[i] = `Key not saved: ${detailMessage(err, 'Could not save the key.')}`
+          }
+        }
+        savedViews.push(stored ? { ...view, has_key: true } : view)
+      }
+      const newRows = savedViews.map((runner, i) => ({
+        ...toRow(nextId.current++, runner),
+        // A failed key leaves its card open so the owner can type it again; otherwise the saved runner decides.
+        replacing: keyError[i] !== undefined,
+        keyError: keyError[i] ?? null,
+      }))
+      setRows(newRows)
+      markSaved(toSnapshots(newRows))
+      onSaved(savedViews)
+      setSaved(true)
+    } catch (err) {
+      const message = detailMessage(err, 'Could not save the runners.')
+      setError(typed.some((key) => key !== '') ? `${message} Runners not saved; type the keys again.` : message)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const clear = async (id: number, name: string) => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setSaved(false)
     setError(null)
     setBusy(true)
     try {
-      const views = await putRunners(configs)
-      const newRows = views.map((runner) => toRow(nextId.current++, runner))
-      setRows(newRows)
-      markSaved(toSnapshots(newRows))
-      onSaved(views)
-      setSaved(true)
+      await deleteRunnerKey(name)
+      setRows((prev) => prev.map((row) => (row.id === id ? { ...row, saved: row.saved && { ...row.saved, has_key: false }, replacing: false, key: '', keyError: null } : row)))
     } catch (err) {
-      setError(detailMessage(err, 'Could not save the runners.'))
+      setRows((prev) => prev.map((row) => (row.id === id ? { ...row, keyError: detailMessage(err, 'Could not clear the key.') } : row)))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
@@ -257,7 +243,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
             const n = i + 1
             const isApi = row.type === 'api'
             const modelHint = `runner-${row.id}-model-hint`
-            const keyable = row.saved && row.saved.name === row.name && row.saved.base_url === row.base_url ? row.saved : null
+            const reasoningHint = `runner-${row.id}-reasoning-hint`
             const isUsedByDraft = Boolean(usedByDraft && row.saved && row.saved.name === usedByDraft)
 
             return (
@@ -351,17 +337,38 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       />
                       <span className={fieldLabel}>JSON mode</span>
                     </label>
+                    <label className="flex w-32 flex-col gap-1">
+                      <span className={fieldLabel}>Reasoning</span>
+                      <select
+                        aria-label={`Runner ${n} reasoning`}
+                        aria-describedby={SLOW_LEVELS.includes(row.reasoning) ? reasoningHint : undefined}
+                        className={input}
+                        value={row.reasoning}
+                        onChange={(e) => edit(row.id, { reasoning: e.target.value as Reasoning })}
+                      >
+                        <option value="default">Default</option>
+                        <option value="off">Off</option>
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                      </select>
+                      {SLOW_LEVELS.includes(row.reasoning) && (
+                        <p id={reasoningHint} className="text-meta text-muted">
+                          {REASONING_HINT}
+                        </p>
+                      )}
+                    </label>
                   </div>
                 )}
 
                 {isApi && (
-                  <div>
-                    {keyable ? (
-                      <KeyField runner={keyable} onHasKey={(hasKey) => edit(row.id, { saved: { ...keyable, has_key: hasKey } })} />
-                    ) : (
-                      <p className="text-meta text-muted">Save the runners first, then enter a key for this one.</p>
-                    )}
-                  </div>
+                  <RunnerKeyField
+                    row={row}
+                    busy={busy}
+                    onKeyChange={(key) => edit(row.id, { key, keyError: null })}
+                    onReplace={() => edit(row.id, { replacing: true })}
+                    onClear={() => void clear(row.id, row.saved?.name ?? row.name)}
+                  />
                 )}
 
                 {isUsedByDraft && (

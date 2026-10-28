@@ -1,4 +1,5 @@
 import json
+import logging
 
 import keyring
 import pytest
@@ -25,11 +26,29 @@ def test_get_settings_shape(client):
     client.put("/api/settings/runners", json=[RUNNER])
     body = client.get("/api/settings").json()
     assert body["runners"] == [
-        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120, "has_key": False}
+        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120,
+         "reasoning": "default", "has_key": False}
     ]
     assert set(body["host"]) == {
         "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir"
     }
+
+
+def test_reasoning_round_trips(client):
+    client.put("/api/settings/runners", json=[{**RUNNER, "reasoning": "high"}])
+    assert client.get("/api/settings").json()["runners"][0]["reasoning"] == "high"
+    assert load_settings().runners[0].reasoning == "high"
+
+
+def test_unknown_reasoning_rejected(client):
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "reasoning": "max"}]).status_code == 422
+    assert load_settings().runners == []
+
+
+def test_settings_file_without_reasoning_loads_as_default(client):
+    config_dir().mkdir(parents=True, exist_ok=True)
+    (config_dir() / SETTINGS_FILE).write_text(json.dumps({"runners": [RUNNER]}), encoding="utf-8")
+    assert load_settings().runners[0].reasoning == "default"
 
 
 def test_duplicate_runner_names_rejected(client):
@@ -354,6 +373,31 @@ def test_host_null_fields_other_than_locale_emulator_are_ignored(client):
     assert client.put("/api/settings/host", json=body).status_code == 200
     saved = load_settings()
     assert (saved.port, saved.bind_host) == (8765, "0.0.0.0")
+
+
+@pytest.mark.parametrize("name", [".", "..", "..."])
+def test_dots_only_runner_name_rejected(client, name):
+    response = client.put("/api/settings/runners", json=[{**RUNNER, "name": name}])
+    assert (response.status_code, response.json()) == (422, {"detail": "runner name cannot be only dots"})
+    assert load_settings().runners == []
+
+
+def test_name_with_dots_and_letters_is_fine(client):
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "name": "gpt.5"}]).status_code == 200
+    assert load_settings().runners[0].name == "gpt.5"
+
+
+def test_key_route_never_echoes_the_key(client, caplog):
+    sentinel = "sk-SENTINEL-123"  # fake test data, never a real key
+    caplog.set_level(logging.DEBUG)
+    client.put("/api/settings/runners", json=[RUNNER, {"name": "agy", "type": "agy", "model": "gemini"}])
+    stored = client.put("/api/settings/runners/local/key", json={"key": sentinel})
+    unknown = client.put("/api/settings/runners/missing/key", json={"key": sentinel})
+    agy = client.put("/api/settings/runners/agy/key", json={"key": sentinel})
+    assert (stored.status_code, stored.content) == (204, b"")
+    assert (unknown.status_code, agy.status_code) == (404, 422)
+    assert all(sentinel not in r.text for r in (stored, unknown, agy))
+    assert all(sentinel not in record.getMessage() for record in caplog.records)
 
 
 def test_no_endpoint_returns_key(client, project_slug):  # spec 11: no endpoint ever returns an API key
