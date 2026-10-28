@@ -18,16 +18,22 @@ export interface KeyRow {
   keyError: string | null
 }
 
-/** `locked` means the stored key survives the save: a rename keeps it, a changed endpoint or kind, a new card or Replace open it. */
+/**
+ * `locked` means the stored key survives the save: a rename keeps it, a changed endpoint or kind, a new card or Replace
+ * open it. A typed key always opens the card, even when the endpoint is typed back to the saved one, so a key about to
+ * be sent is never hidden behind a mask the owner cannot cancel.
+ */
 // oxlint-disable-next-line react/only-export-components -- the pure helper sits beside its one component, and is exported to be read on its own
-export function keyState(row: Pick<KeyRow, 'type' | 'base_url' | 'saved' | 'replacing'>): 'locked' | 'open' {
+export function keyState(row: Pick<KeyRow, 'type' | 'base_url' | 'saved' | 'replacing' | 'key'>): 'locked' | 'open' {
+  if (row.key !== '') return 'open'
   const survives = Boolean(row.saved?.has_key && row.saved.type === row.type && row.saved.base_url === row.base_url)
   return survives && !row.replacing ? 'locked' : 'open'
 }
 
 /** The status beside the field. A key still stored while Replace is open stays "Key set"; leaving it empty keeps it. */
 function keyStatus(row: KeyRow): string {
-  if (row.saved?.has_key && row.saved.type === row.type && row.saved.base_url === row.base_url) return 'Key set'
+  const survives = Boolean(row.saved?.has_key && row.saved.type === row.type && row.saved.base_url === row.base_url)
+  if (survives && row.key === '') return 'Key set'
   if (row.saved?.has_key) return row.key === '' ? 'Key will be removed on save' : 'Key will be replaced on save'
   return 'No key'
 }

@@ -153,13 +153,56 @@ test('a failed runners request sends no key and asks to type it again', async ()
 test('the key field is emptied on the click', async () => {
   let finish: (views: RunnerView[]) => void = () => {}
   vi.spyOn(api, 'putRunners').mockReturnValue(new Promise<RunnerView[]>((resolve) => (finish = resolve)))
+  // Mocked, or a refused key request would leave its error beside the mask and still pass.
+  const putKey = vi.spyOn(api, 'putRunnerKey').mockResolvedValue(undefined)
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   const field = screen.getByLabelText(/api key for local/i)
   await userEvent.type(field, 'k-1')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(field).toHaveValue('')
-  finish([{ ...local, has_key: true }])
+  finish([local])
   expect(await screen.findByText('Key set')).toBeInTheDocument()
+  expect(putKey).toHaveBeenCalledWith('local', 'k-1')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('typing an endpoint back does not hide the typed key', async () => {
+  vi.spyOn(api, 'putRunners').mockImplementation(async (configs) => echoRunners(configs, () => true))
+  const putKey = vi.spyOn(api, 'putRunnerKey').mockResolvedValue(undefined)
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  const endpoint = screen.getByLabelText('Runner 1 endpoint')
+  await userEvent.clear(endpoint)
+  await userEvent.type(endpoint, 'http://y/v1')
+  await userEvent.type(screen.getByLabelText(/api key for local/i), 'k-1')
+  // Back to the saved endpoint: the stored key survives, but the typed one must stay visible and cancellable.
+  await userEvent.clear(endpoint)
+  await userEvent.type(endpoint, 'http://x/v1')
+  const field = screen.getByLabelText(/api key for local/i)
+  expect(field).toHaveValue('k-1')
+  expect(field).not.toHaveAttribute('readonly')
+  expect(screen.queryByText('Key set')).not.toBeInTheDocument()
+  expect(screen.getByText('Key will be replaced on save')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(putKey).toHaveBeenCalledWith('local', 'k-1')
+})
+
+test('a locked card with nothing typed still locks', async () => {
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  const field = screen.getByLabelText(/api key for local/i)
+  expect(field).toHaveValue('••••••••')
+  expect(field).toHaveAttribute('readonly')
+  expect(screen.getByText('Key set')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Replace' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument()
+
+  // A rename alone keeps the lock: the endpoint and kind still match the saved runner.
+  await userEvent.clear(screen.getByLabelText('Runner 1 name'))
+  await userEvent.type(screen.getByLabelText('Runner 1 name'), 'renamed')
+  expect(screen.getByLabelText(/api key for renamed/i)).toHaveValue('••••••••')
+  expect(screen.getByLabelText(/api key for renamed/i)).toHaveAttribute('readonly')
 })
 
 test('a typed key makes the section dirty', async () => {
