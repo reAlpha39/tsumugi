@@ -1,12 +1,13 @@
-import type { TemplateText, TryCell } from "../../types";
-import { HistoryDiff } from "../lines/HistoryDiff";
-import { diffRows } from "../lines/diffRows";
+import type { TemplateText, TryCell } from '../../types'
+import { HistoryDiff } from '../lines/HistoryDiff'
+import { diffRows } from '../lines/diffRows'
 
 export interface TryRow {
-  id: number;
-  source: string;
-  translation: string | null;
+  id: number
+  source: string
+  translation: string | null
 }
+
 export function TryTable({
   rows,
   cells,
@@ -15,17 +16,15 @@ export function TryTable({
   selected,
   onSelect,
 }: {
-  rows: TryRow[];
-  cells: TryCell[];
-  columns: TemplateText[];
-  labels: string[];
-  selected: number | null;
-  onSelect: (id: number) => void;
+  rows: TryRow[]
+  cells: TryCell[]
+  columns: TemplateText[]
+  labels: string[]
+  selected: number | null
+  onSelect: (id: number) => void
 }) {
-  const done = cells.filter((c) => c.status === "done");
-  const hasTokens = done.some(
-    (c) => c.tokens_in !== null || c.tokens_out !== null,
-  );
+  const done = cells.filter((c) => c.status === 'done')
+  const hasTokens = done.some((c) => c.tokens_in !== null || c.tokens_out !== null)
   return (
     <>
       <table className="w-full text-left text-body">
@@ -45,12 +44,14 @@ export function TryTable({
               tabIndex={0}
               onClick={() => onSelect(row.id)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect(row.id);
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onSelect(row.id)
                 }
               }}
-              className={`cursor-pointer border-b border-rule align-top ${selected === row.id ? "border-l-[3px] border-l-indigo-solid bg-indigo-tint" : ""}`}
+              className={`cursor-pointer border-b border-rule align-top ${
+                selected === row.id ? 'border-l-[3px] border-l-indigo-solid bg-indigo-tint' : ''
+              }`}
             >
               <td className="p-3">
                 <div className="font-mono">#{row.id}</div>
@@ -58,14 +59,12 @@ export function TryTable({
                 <div>{row.translation}</div>
               </td>
               {columns.map((_, i) => {
-                const c = cells.find(
-                  (cell) => cell.line_id === row.id && cell.column === i,
-                );
+                const c = cells.find((cell) => cell.line_id === row.id && cell.column === i)
                 return (
                   <td key={i} className="p-3">
-                    {!c || c.status === "pending" ? (
-                      "Waiting"
-                    ) : c.status === "no_answer" ? (
+                    {!c || c.status === 'pending' ? (
+                      'Waiting'
+                    ) : c.status === 'no_answer' ? (
                       <>
                         <div>No usable answer</div>
                         {c.detail && (
@@ -75,33 +74,37 @@ export function TryTable({
                           </details>
                         )}
                       </>
-                    ) : c.status === "failed" ? (
-                      c.reason === "blocked" ? (
-                        "Blocked by prompt filter"
+                    ) : c.status === 'failed' ? (
+                      c.reason === 'blocked' ? (
+                        'Blocked by prompt filter'
                       ) : (
                         c.detail
                       )
-                    ) : c.status === "cancelled" ? (
-                      "Stopped"
+                    ) : c.status === 'cancelled' ? (
+                      'Stopped'
                     ) : (
                       <>
                         {c.action && (
                           <span
-                            className={`rounded-full px-2 py-1 ${c.action === "keep" ? "bg-moss-tint text-moss-ink" : c.action === "rewrite" ? "bg-indigo-tint text-indigo" : c.action === "restore" ? "bg-ochre-tint text-ochre-ink" : "bg-crimson-tint text-crimson"}`}
+                            className={`rounded-full px-2 py-1 ${
+                              c.action === 'keep'
+                                ? 'bg-moss-tint text-moss-ink'
+                                : c.action === 'rewrite'
+                                  ? 'bg-indigo-tint text-indigo'
+                                  : c.action === 'restore'
+                                    ? 'bg-ochre-tint text-ochre-ink'
+                                    : 'bg-crimson-tint text-crimson'
+                            }`}
                           >
                             {c.action[0].toUpperCase() + c.action.slice(1)}
                           </span>
                         )}
-                        {c.text && (
-                          <HistoryDiff
-                            diff={diffRows(row.translation ?? "", c.text)}
-                          />
-                        )}
+                        {c.text && <HistoryDiff diff={diffRows(row.translation ?? '', c.text)} />}
                         {c.note && <p className="mt-2 bg-why p-2">{c.note}</p>}
                       </>
                     )}
                   </td>
-                );
+                )
               })}
             </tr>
           ))}
@@ -109,10 +112,10 @@ export function TryTable({
       </table>
       {hasTokens && (
         <p className="mt-2 text-small text-muted">
-          {done.reduce((n, c) => n + (c.tokens_in ?? 0), 0)} tokens in /{" "}
+          {done.reduce((n, c) => n + (c.tokens_in ?? 0), 0)} tokens in /{' '}
           {done.reduce((n, c) => n + (c.tokens_out ?? 0), 0)} tokens out
         </p>
       )}
     </>
-  );
+  )
 }
