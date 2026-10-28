@@ -886,8 +886,8 @@ def _start_queued_stage(
     build_request: RequestBuilder,
     **run_fields: Any,
 ) -> tuple[_Run, list[list[Line]], int]:
-    """The start of review and fluency: queues the selected lines, or, with none, leaves the stage out of the strip.
-    The chunks come back empty then, and the run is built the same way."""
+    """The start of review, fluency and escalate: queues the selected lines, or, with none, leaves the stage out of
+    the strip. The chunks come back empty then, and the run is built the same way."""
     if not lines:
         job.summary = {**job.summary, summary_key: {"selected": 0}}  # the strip leaves this stage out
         db.commit()

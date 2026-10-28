@@ -1,4 +1,4 @@
-import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -336,8 +336,11 @@ def test_a_rewrite_that_leaves_the_line_selectable_is_not_asked_again_until_a_re
     with ctx.Session() as db:
         assert db.get(Job, second_job).summary["escalate"] == {"selected": 0}
 
-    time.sleep(0.01)  # the re-draft's revision must be later than the answer
     with ctx.Session() as db:
+        # Backdate the answer so the re-draft's revision (stamped now) is strictly newer whatever the clock tick.
+        db.query(AiResponse).filter_by(line_id=target, stage="escalate").update(
+            {"created_at": datetime(2020, 1, 1, tzinfo=timezone.utc)}
+        )
         save_translation(
             db, db.get(Line, target), Reply("Fresh draft.", "n"), stage="draft", author="human", job_id=None,
             config=SAMPLE_CONFIG,

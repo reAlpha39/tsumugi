@@ -138,7 +138,9 @@ def test_a_locked_line_is_never_selected(ctx_with_lines, make_job_ctx, status):
         assert db.query(AiResponse).filter_by(stage="escalate").count() == 0
 
 
-def test_note_less_replies_do_not_count_toward_the_failed_limit(ctx_with_lines, make_job_ctx, monkeypatch):
+def test_note_less_keeps_are_saved_as_flags_and_the_stage_carries_on(ctx_with_lines, make_job_ctx, monkeypatch):
+    # FakeEscalateRunner builds Reply objects directly, so this checks the stage's side only; that the parser lets
+    # a note-less reply through (note_optional) is covered in test_review_reply.py and test_agy_runner.py.
     ctx, lines = ctx_with_lines
     ids = [lines[i].id for i in (1, 2, 3)]
     _flag_lines(ctx, ids)

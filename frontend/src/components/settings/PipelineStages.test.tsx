@@ -358,8 +358,10 @@ test('the Escalate row renders with "Off (skip escalation)" selected when stageR
 
 test('the Escalate row has no checkbox of its own', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ escalate: 'local' }} runners={[local]} />)
-  // the only checkbox on the screen is Fluency's honorific switch
-  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  const escalateRow = screen.getByLabelText('Escalate runner').closest('tr') as HTMLElement
+  const fluencyRow = screen.getByLabelText('Fluency runner').closest('tr') as HTMLElement
+  expect(within(escalateRow).queryByRole('checkbox')).not.toBeInTheDocument()
+  expect(within(fluencyRow).getAllByRole('checkbox')).toHaveLength(1) // control: the query does find a checkbox
 })
 
 test('choosing a runner for Escalate calls updateProject with the current runners and the new escalate runner', async () => {
