@@ -6,6 +6,7 @@ import {
   dismissQcIssue,
   fixPunctuation,
   getLines,
+  getPrompts, savePrompt, renderPrompt, randomLines, startTry, getTry, stopTry,
   getProposals,
   getSpotCheck,
   judgeLine,
@@ -361,3 +362,25 @@ test('runPipeline defaults scope and options to empty objects', async () => {
   })
 })
 
+
+test('prompt client uses the stage routes and bodies', async () => {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({})))
+  vi.stubGlobal('fetch', fetchMock)
+  const template = { system: 's', user: 'u' }
+  await getPrompts('s')
+  await savePrompt('s', 'review', template)
+  await renderPrompt('s', 'review', { ...template, line_id: 3, runner: null })
+  await randomLines('s', 'review')
+  await startTry('s', 'review', { line_ids: [3], runner: 'r', templates: [template] })
+  await getTry('s', 'review', 'abc')
+  await stopTry('s', 'review', 'abc')
+  expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method, init.body && JSON.parse(init.body)])).toEqual([
+    ['/api/projects/s/prompts', 'GET', undefined],
+    ['/api/projects/s/prompts/review', 'PUT', template],
+    ['/api/projects/s/prompts/review/render', 'POST', { ...template, line_id: 3, runner: null }],
+    ['/api/projects/s/prompts/review/random-lines', 'GET', undefined],
+    ['/api/projects/s/prompts/review/try', 'POST', { line_ids: [3], runner: 'r', templates: [template] }],
+    ['/api/projects/s/prompts/review/try/abc', 'GET', undefined],
+    ['/api/projects/s/prompts/review/try/abc/stop', 'POST', undefined],
+  ])
+})

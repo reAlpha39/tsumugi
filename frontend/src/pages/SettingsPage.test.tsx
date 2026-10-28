@@ -76,6 +76,7 @@ test('the sub-navigation lists the groups and sections in order', async () => {
     'Text box and parser',
     'Pipeline and runners',
     'Style guide',
+    'Prompts',
     'Characters 0',
     'Glossary 0',
     'Speaker names',

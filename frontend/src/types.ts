@@ -545,3 +545,20 @@ export interface ProposalEdit {
   text?: string
 }
 
+
+export type PromptStage = 'draft' | 'review' | 'fluency' | 'autofix' | 'escalate'
+export const PROMPT_STAGES: PromptStage[] = ['draft', 'review', 'fluency', 'autofix', 'escalate']
+export const STAGE_LABELS: Record<PromptStage, string> = {
+  draft: 'Draft', review: 'Review', fluency: 'Fluency', autofix: 'Auto-fix', escalate: 'Escalate',
+}
+export interface TemplateText { system: string; user: string }
+export interface PromptStageOut extends TemplateText {
+  default_system: string; default_user: string; is_default: boolean; variables: string[]
+}
+export interface RenderOut extends TemplateText { chars: number; limit: number | null }
+export interface TryCell {
+  line_id: number; column: number; status: 'pending' | 'done' | 'no_answer' | 'failed' | 'cancelled'
+  action: string | null; text: string | null; note: string | null; detail: string | null
+  reason: string | null; tokens_in: number | null; tokens_out: number | null
+}
+export interface TryOut { id: string; stage: PromptStage; done: boolean; cells: TryCell[] }

@@ -1,5 +1,6 @@
 import type {
   AutofixResult,
+  PromptStage, PromptStageOut, TemplateText, RenderOut, TryOut,
   CharacterBody,
   CharacterOut,
   DumpFinish,
@@ -224,3 +225,18 @@ export const deleteRunnerKey = (name: string) =>
   request<void>('DELETE', `/api/settings/runners/${encodeURIComponent(name)}/key`)
 export const putHostSettings = (body: Partial<HostSettings>) => request<HostSettings>('PUT', '/api/settings/host', body)
 export const regenerateToken = () => request<{ token: string }>('POST', '/api/settings/token/regenerate')
+
+// Prompt Studio
+export const getPrompts = (slug: string) => request<{ stages: Record<PromptStage, PromptStageOut> }>('GET', `${base(slug)}/prompts`)
+export const savePrompt = (slug: string, stage: PromptStage, body: TemplateText) =>
+  request<PromptStageOut>('PUT', `${base(slug)}/prompts/${stage}`, body)
+export const renderPrompt = (slug: string, stage: PromptStage, body: TemplateText & { line_id: number; runner: string | null }) =>
+  request<RenderOut>('POST', `${base(slug)}/prompts/${stage}/render`, body)
+export const randomLines = (slug: string, stage: PromptStage) =>
+  request<{ line_ids: number[] }>('GET', `${base(slug)}/prompts/${stage}/random-lines`)
+export const startTry = (slug: string, stage: PromptStage, body: { line_ids: number[]; runner: string; templates: TemplateText[] }) =>
+  request<{ id: string }>('POST', `${base(slug)}/prompts/${stage}/try`, body)
+export const getTry = (slug: string, stage: PromptStage, id: string) =>
+  request<TryOut>('GET', `${base(slug)}/prompts/${stage}/try/${encodeURIComponent(id)}`)
+export const stopTry = (slug: string, stage: PromptStage, id: string) =>
+  request<{ stopped: boolean }>('POST', `${base(slug)}/prompts/${stage}/try/${encodeURIComponent(id)}/stop`)
