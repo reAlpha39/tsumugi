@@ -65,9 +65,12 @@ def test_hash_id_search_for_a_missing_id_returns_nothing(client, project_slug):
     assert client.get(_lines_url(project_slug), params={"q": "#999999"}).json() == {"total": 0, "items": []}
 
 
-def test_a_hash_number_too_big_for_an_id_is_a_text_search(client, project_slug):
-    response = client.get(_lines_url(project_slug), params={"q": "#" + "9" * 30})
-    assert response.status_code == 200 and response.json()["total"] == 0
+def test_a_hash_number_too_big_for_an_id_is_a_text_search(client, project_slug, db_for):
+    digits = "#" + "9" * 30
+    other_id = _second_file_line(db_for, project_slug, translation=f"see {digits}")
+    response = client.get(_lines_url(project_slug), params={"q": digits})
+    assert response.status_code == 200
+    assert [i["id"] for i in response.json()["items"]] == [other_id]  # the text search ran, not an id lookup
 
 
 def test_a_bare_number_is_still_a_text_search(client, project_slug, db_for):
@@ -130,11 +133,26 @@ def test_detail_has_context_and_reasons(client, project_slug, db_for):
     assert d["reasons"] == [{"kind": "qc", "label": "Missing voice tag", "message": 'Missing tag [voice storage="s01"]', "rule": "TAG_PRESERVATION", "key": "", "severity": "error"},
                             {"kind": "failed", "label": "Runner error", "message": "Runner error: HTTP 401: bad key"}]
 
-def test_detail_position_is_the_row_index_in_its_files_window(client, project_slug):
+def test_detail_position_is_the_row_index_in_its_files_window(client, project_slug, db_for):
     url = _lines_url(project_slug)
-    rows = client.get(url, params={"limit": 7}).json()["items"]
-    positions = [client.get(f"{url}/{row['id']}/detail").json()["position"] for row in rows]
-    assert positions == [0, 1, 2, 3, 4, 5, 6]
+    first_ids = [row["id"] for row in client.get(url, params={"limit": 7}).json()["items"]]
+    with db_for(project_slug) as db:
+        for i, line_id in enumerate(first_ids):
+            db.get(Line, line_id).ordinal = (i + 1) * 10  # gapped, so a position that is just the ordinal fails
+        script = ScriptFile(relative_path="scenario/second.ks", source_sha256="x")  # sorts after first.ks
+        db.add(script)
+        db.flush()
+        second = [Line(file_id=script.id, ordinal=o, line_type="narration", source_raw="別", source_hash="h") for o in (5, 15, 25)]
+        db.add_all(second)
+        db.commit()
+        second_ids = [line.id for line in second]
+
+    def position(line_id):
+        return client.get(f"{url}/{line_id}/detail").json()["position"]
+
+    # Each file counts only its own lines: with the file filter dropped, first.ks's later rows would count second.ks's.
+    assert [position(i) for i in first_ids] == [0, 1, 2, 3, 4, 5, 6]
+    assert [position(i) for i in second_ids] == [0, 1, 2]
 
 
 def test_detail_position_skips_orphans_and_ranks_an_orphan_among_orphans(client, project_slug, db_for):
