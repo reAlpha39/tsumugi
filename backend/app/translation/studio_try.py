@@ -79,7 +79,7 @@ def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runn
                 updated = replace(cell, status='done', action=reply.extra.get('action'), text=reply.text,
                                   note=reply.note, tokens_in=result.tokens_in, tokens_out=result.tokens_out)
         except RunnerError as exc:
-            if str(exc) == NO_USABLE_ENTRY:
+            if str(exc).startswith(NO_USABLE_ENTRY):  # agy appends its reply text
                 updated = replace(cell, status='no_answer', detail=exc.detail)
             else:
                 updated = replace(cell, status='failed', detail=str(exc),

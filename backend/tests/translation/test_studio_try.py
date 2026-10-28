@@ -4,9 +4,10 @@ import time
 import pytest
 from sqlalchemy import inspect
 
+from app.core.config import RunnerConfig
 from app.core.proc import current_owner
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision
-from app.translation.agy_runner import NO_USABLE_ENTRY
+from app.translation.agy_runner import NO_USABLE_ENTRY, AgyRunner
 from app.translation.prompt import TemplateText
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from app.translation import studio_try
@@ -69,6 +70,16 @@ def test_errors(ctx_with_lines, outcome, status, detail, reason):
     ctx, lines = ctx_with_lines
     cell = wait_done(start_try(ctx, 'draft', [lines[0].id], RecordingRunner(outcome), [T]))['cells'][0]
     assert (cell['status'], cell['detail'], cell['reason']) == (status, detail, reason)
+
+
+def test_a_real_agy_reply_with_no_entry_is_no_answer_with_its_text(ctx_with_lines, monkeypatch):
+    ctx, lines = ctx_with_lines
+    reply = '{"status":"SUCCESS","response":"Sorry, I cannot do that."}'
+    monkeypatch.setattr(AgyRunner, '_run', lambda self, argv: (reply, '', 0))
+    runner = AgyRunner(RunnerConfig(name='agy', type='agy', model='m'), 'agy')
+    cell = wait_done(start_try(ctx, 'draft', [lines[0].id], runner, [T]))['cells'][0]
+    assert cell['status'] == 'no_answer'
+    assert cell['detail'] == 'Sorry, I cannot do that.'
 
 
 def test_not_renderable(ctx_with_lines):
