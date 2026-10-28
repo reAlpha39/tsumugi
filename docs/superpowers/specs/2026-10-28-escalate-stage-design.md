@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-28
-**Status:** Approved by the owner, 2026-10-28. Checked by a builder-check subagent (sonnet) and two opus reviews, whose findings are folded in below
+**Status:** Built, merged and field-checked on D.C.5, 2026-10-28 (see the master plan and AGENTS.md). Approved by the owner, 2026-10-28. Checked by a builder-check subagent (sonnet) and two opus reviews, whose findings are folded in below
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`: 5.2 for the stage, 5.5 for the prompt variables and the reply format, 3 for `AiResponse` and flags, 6 for the Run screen), the review stage spec (`2026-10-27-review-stage-design.md`) and the fluency stage spec (`2026-10-27-fluency-stage-design.md`). Everything not mentioned here stays as those say. The part's place in the plan is M3c in `docs/superpowers/plans/2026-10-23-master-plan.md`. It reuses the review stage's reply shape, chunk loop, retry ladder and failure handling, and the fluency stage's guard.
 
 ---

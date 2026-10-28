@@ -137,13 +137,20 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 
 ### M3c Escalate stage
 
-- **Adds:** the `escalate` stage with the wide context (150 lines before, 50 after). "Keep" clears the flags with a note. API runners only.
+- **Adds:** the `escalate` stage with the wide context (150 lines before, 50 after). "Keep" clears the flags with a note. Runs on agy as well as API runners (owner's call, 2026-10-28; the line "API runners only" is retired).
 - **Needs:** M3a.
 - **Done when:** lines still flagged after review and QC are re-read with the wide context, and only what is left lands in Needs you.
+- **Status: done, merged to local `main` (`911a0c5`) and field-checked on D.C.5, 2026-10-28.** Spec `specs/2026-10-28-escalate-stage-design.md`, plan `plans/2026-10-28-m3c-escalate-stage.md`. Details and the field-check numbers are in AGENTS.md. What was weighed and left out: a code detector for meaning drift (a probe caught 2 of 3 big drifts and 0 of 4 mild ones with many false trips on idioms, names and number words), so drift goes to M3c2 below.
+
+### M3c2 Re-review sees the change
+
+- **Adds:** the second review pass (the re-review of lines Fluency or auto-fix changed) gets the text from before the change and the stage that made it, asks "does the new text still say what the Japanese and the old text say", and, when it objects to a Fluency change, restores the earlier text as a `review` revision (a `fluency` or `draft` revision would hold the line `drafted`, clean and out of sight). Today `build_review_request` sends only the current text. A Spot-check sample weighted toward lines Fluency rewrote measures what is left; for auto-fix, a new capitalised name or a lost number word routes to the existing `kept` branch so Escalate picks the line up through its QC issue.
+- **Needs:** M3c.
+- **Done when:** on D.C.5 the re-review restores a Fluency change that broke the meaning (#3411, #2887, #3378 type) and the mild shifts it kept before (#3346, #2931, #2935, #3421) are caught or measured.
 
 ### M4b Agent runner for the other stages, with script search
 
-- **Adds:** the `agy` runner for review, fluency and escalate, and for escalate a read-only search of the project's scripts.
+- **Adds:** a read-only search of the project's scripts for the escalate stage on agy. (The `agy` runner for review, fluency and escalate already works: M3a, M3b and M3c run on it.)
 - **Needs:** M3c.
 - **Open risk:** the agy field check showed an agent that reads a file from its folder can stall on a permission wait and return nothing. Start with a spike: find a way for agy to search the scripts without stalling and without write access.
 - **Done when:** an escalate chunk on agy can search the scripts, and no agy process survives a Stop, a timeout or a server exit.
@@ -193,7 +200,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a and M3b are done and field-checked.) M3c, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b and M3c are done and field-checked.) M3c2, M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
