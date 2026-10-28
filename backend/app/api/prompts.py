@@ -5,12 +5,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.projects import _project, project_ctx
+from app.core.agy import AgyPathError, NO_AGY
 from app.db.models import Line, PromptTemplate
 from app.projects import ProjectContext
 from app.queries import refuse_if_pipeline_running
-from app.translation.pipeline import prompt_limit
+from app.translation.pipeline import prompt_limit, runner_named
 from app.translation.prompt import CHIP_VARIABLES, DEFAULT_TEMPLATES, TemplateError, TemplateText, active_template, check_template
 from app.translation.studio import STUDIO_STAGES, NotRenderable, build_studio_request, random_line_ids
+from app.translation.studio_try import get_try, start_try, stop_try, try_belongs_to
 
 router = APIRouter(prefix="/api/projects/{slug}/prompts")
 
@@ -89,3 +91,55 @@ def random_lines(stage: str, ctx: ProjectContext = Depends(project_ctx)) -> dict
     _stage(stage)
     with ctx.Session() as db:
         return {"line_ids": random_line_ids(db, stage)}
+
+
+class TryBody(BaseModel):
+    line_ids: list[int]
+    runner: str
+    templates: list[TemplateBody]
+
+
+@router.post("/{stage}/try")
+def create_try(stage: str, body: TryBody, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    _stage(stage)
+    ids = list(dict.fromkeys(body.line_ids))
+    if not 1 <= len(ids) <= 20:
+        raise HTTPException(status_code=422, detail="choose 1 to 20 lines")
+    if not 1 <= len(body.templates) <= 2:
+        raise HTTPException(status_code=422, detail="choose 1 or 2 templates")
+    for template in body.templates:
+        _check(stage, template)
+    with ctx.Session() as db:
+        for line_id in ids:
+            line = db.get(Line, line_id)
+            if line is None:
+                raise HTTPException(status_code=404, detail="line not found")
+            if not line.source_raw:
+                raise HTTPException(status_code=409, detail="line has no source")
+            if stage != "draft" and not line.translation:
+                raise HTTPException(status_code=409, detail="line has no translation")
+    try:
+        runner = runner_named(request.app.state.settings, body.runner)
+    except AgyPathError as exc:
+        raise HTTPException(status_code=409, detail=NO_AGY) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    templates = [TemplateText(t.system, t.user) for t in body.templates]
+    return {"id": start_try(ctx, stage, ids, runner, templates)}
+
+
+@router.get("/{stage}/try/{try_id}")
+def poll_try(stage: str, try_id: str, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    _stage(stage)
+    result = get_try(try_id) if try_belongs_to(try_id, ctx.slug, stage) else None
+    if result is None:
+        raise HTTPException(status_code=404, detail="try not found")
+    return result
+
+
+@router.post("/{stage}/try/{try_id}/stop")
+def cancel_try(stage: str, try_id: str, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    _stage(stage)
+    if not try_belongs_to(try_id, ctx.slug, stage) or not stop_try(try_id):
+        raise HTTPException(status_code=404, detail="try not found")
+    return {"stopped": True}
