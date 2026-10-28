@@ -26,6 +26,7 @@ class ChunkRequest:
     review: bool = False  # the reply is a review (keep, rewrite or flag per line), not a translation
     note_optional: bool = False  # a flag with no note is let through to the stage's save step, not dropped
     window: tuple[int, int] | None = None  # context lines sent (before, after) a one-line chunk
+    restore: bool = False
 
     @property
     def prompt_chars(self) -> int:
@@ -103,28 +104,28 @@ def _reply(value: object) -> Reply | None:
     return None
 
 
-def _review_reply(value: object, *, note_optional: bool = False) -> Reply | None:
+def _review_reply(value: object, *, note_optional: bool = False, restore: bool = False) -> Reply | None:
     """A review entry counts only with a valid action: rewrite needs text, flag needs a note (unless note_optional
     leaves that to the stage's save step), keep needs nothing."""
     if not isinstance(value, dict) or not isinstance(value.get("action"), str):
         return None
     action = value["action"].strip().lower()
-    if action not in REVIEW_ACTIONS:
+    if action not in REVIEW_ACTIONS and not (restore and action == "restore"):
         return None
     raw_note, raw_text = value.get("note"), value.get("text")
     note = raw_note.strip() or None if isinstance(raw_note, str) else None
-    text = raw_text if isinstance(raw_text, str) and action != "keep" else ""
-    if (action == "rewrite" and not text.strip()) or (action == "flag" and not note and not note_optional):
+    text = raw_text if isinstance(raw_text, str) and action in ("rewrite", "flag") else ""
+    if (action == "rewrite" and not text.strip()) or (action in ("flag", "restore") and not note and not note_optional):
         return None
     extra = {k: v for k, v in value.items() if k not in ("text", "note")}
     return Reply(text, note, {**extra, "action": action})
 
 
 def parse_reply(
-    content: str, line_ids: Iterable[int], *, review: bool = False, note_optional: bool = False
+    content: str, line_ids: Iterable[int], *, review: bool = False, note_optional: bool = False, restore: bool = False
 ) -> dict[int, Reply]:
     wanted = set(line_ids)
-    parse = partial(_review_reply, note_optional=note_optional) if review else _reply
+    parse = partial(_review_reply, note_optional=note_optional, restore=restore) if review else _reply
     replies: dict[int, Reply] = {}
     for key, value in _first_object(content).items():
         try:
@@ -229,6 +230,7 @@ class ApiRunner:
                 req.line_ids,
                 review=req.review,
                 note_optional=req.note_optional,
+                restore=req.restore,
             )
         except InvalidReply:  # the pipeline treats every id as missing and retries once
             replies = {}

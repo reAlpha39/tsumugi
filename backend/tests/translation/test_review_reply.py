@@ -121,3 +121,24 @@ def test_chunk_request_review_hint_defaults_to_off():
     assert ChunkRequest("s", "u", (1,)).review is False
     assert ChunkRequest("s", "u", (1,)).note_optional is False
     assert ChunkRequest("s", "u", (1,), review=True).review is True
+
+
+def test_restore_is_accepted_only_when_the_request_allows_it():
+    content = '{"1": {"action": "restore", "note": "Dropped the hedge"}}'
+    assert parse_reply(content, (1,), review=True, restore=True) == {
+        1: Reply("", "Dropped the hedge", {"action": "restore"})
+    }
+    assert parse_reply(content, (1,), review=True, restore=False) == {}
+
+
+def test_a_restore_without_a_note_is_dropped():
+    content = '{"1": {"action": "restore"}}'
+    assert parse_reply(content, (1,), review=True, restore=True) == {}
+    assert parse_reply(content, (1,), review=True, restore=True, note_optional=True) == {
+        1: Reply("", None, {"action": "restore"})
+    }
+
+
+def test_text_sent_with_a_restore_is_ignored():
+    content = '{"1": {"action": "restore", "text": "stray", "note": "n"}}'
+    assert parse_reply(content, (1,), review=True, restore=True)[1].text == ""

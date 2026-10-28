@@ -1,0 +1,69 @@
+import json
+from datetime import datetime, timedelta
+
+from app.db.models import AiResponse, Line, Project, Revision
+from tests.fixtures import SAMPLE_CONFIG
+from app.translation.fluency import build_fluency_request
+from app.translation.review import build_review_request
+
+
+T0 = datetime(2026, 1, 1)
+
+
+def add_history(db, line, earlier="A", current="B"):
+    line.translation = current
+    db.add_all([
+        Revision(line_id=line.id, stage="draft", author="test", text=earlier, created_at=T0),
+        Revision(line_id=line.id, stage="fluency", author="test", text=current, created_at=T0 + timedelta(seconds=1)),
+    ])
+    db.flush()
+
+
+def entries(req):
+    return json.loads(req.user.split("Lines to review:\n")[1].split("\n\nUpcoming lines")[0].strip())
+
+
+def test_only_a_changed_line_carries_earlier_and_changed_by(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        first, second = [db.get(Line, line.id) for line in lines[:2]]
+        add_history(db, first)
+        second.translation = "C"
+        db.add(Revision(line_id=second.id, stage="draft", author="test", text="C", created_at=T0))
+        db.flush()
+        data = entries(build_review_request(db, db.query(Project).one(), [first, second], SAMPLE_CONFIG))
+        assert data[0]["earlier"] == "A"
+        assert data[0]["changed_by"] == "Fluency"
+        assert "earlier" not in data[1] and "changed_by" not in data[1]
+
+
+def test_the_earlier_text_is_masked_like_the_draft(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[0].id)
+        line.source_raw = '[voice storage="s01"]「下がって！」'
+        add_history(db, line, '[voice storage="s01"]Stand back!', '[voice storage="s01"]Move back!')
+        data = entries(build_review_request(db, db.query(Project).one(), [line], SAMPLE_CONFIG))
+        assert data[0]["earlier"] == "[[T0]]Stand back!"
+        assert data[0]["draft"] == "[[T0]]Move back!"
+
+
+def test_review_again_reaches_the_walk(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[0].id)
+        add_history(db, line)
+        db.add(AiResponse(line_id=line.id, stage="review", author="test", action="kept", created_at=T0 + timedelta(seconds=2)))
+        db.flush()
+        project = db.query(Project).one()
+        assert "earlier" not in entries(build_review_request(db, project, [line], SAMPLE_CONFIG))[0]
+        assert entries(build_review_request(db, project, [line], SAMPLE_CONFIG, ignore_reviews=True))[0]["earlier"] == "A"
+
+
+def test_the_review_request_allows_restore(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[0].id)
+        project = db.query(Project).one()
+        assert build_review_request(db, project, [line], SAMPLE_CONFIG).restore is True
+        assert build_fluency_request(db, project, [line], SAMPLE_CONFIG).restore is False

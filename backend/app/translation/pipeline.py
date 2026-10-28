@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from itertools import groupby
 from typing import Any, Literal, NamedTuple
 
@@ -157,8 +158,11 @@ def _build_review_request(
     config: ParserConfig,
     history_lines: int | None,
     characters: bool,
+    *,
+    ignore_reviews: bool = False,
 ) -> ChunkRequest:
-    return build_review_request(db, project, piece, config, history_lines=history_lines, characters=characters)
+    return build_review_request(db, project, piece, config, history_lines=history_lines, characters=characters,
+                                ignore_reviews=ignore_reviews)
 
 
 def _build_fluency_request(
@@ -990,7 +994,7 @@ def _start(
                 label="Re-review" if repairs_only else "Review",
                 lines=lines,
                 skipped=skipped,
-                build_request=_build_review_request,
+                build_request=partial(_build_review_request, ignore_reviews=bool(job.options.get("review_again"))),
                 repairs_only=repairs_only,
             )
         elif stage == "fluency":

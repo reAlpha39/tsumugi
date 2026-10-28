@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Line, Project, PromptTemplate, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.kirikiri.tags import mask, unmask
+from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.rules import apply_qc, qc_env
 from app.queries import needs_review_filter
 from app.translation.chunker import _parses, build_context, format_context, with_history
+from app.translation.earlier import earlier_text
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, render
 from app.translation.runners import ChunkRequest, Reply
@@ -74,6 +75,7 @@ def build_review_request(
     *,
     history_lines: int | None = None,
     characters: bool = True,
+    ignore_reviews: bool = False,
 ) -> ChunkRequest:
     """Renders the oldest active review template with the chunk lines, history, preview, characters and glossary.
     history_lines and characters can shorten the prompt as part of the retry ladder."""
@@ -96,6 +98,11 @@ def build_review_request(
         }
         for cl in context.lines
     ]
+    for line, data in zip(chunk, lines_data, strict=True):
+        earlier = earlier_text(db, line, ignore_reviews=ignore_reviews)
+        if earlier is not None:
+            data["earlier"] = mask_translation(earlier.text, mask(line.source_raw, config))
+            data["changed_by"] = earlier.changed_by
 
     values = {
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
@@ -112,6 +119,7 @@ def build_review_request(
         user=render(template.user_prompt_template, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
+        restore=True,
     )
 
 
