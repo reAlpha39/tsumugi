@@ -167,7 +167,16 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Open risk:** the agy field check showed an agent that reads a file from its folder can stall on a permission wait and return nothing. Start with a spike: find a way for agy to search the scripts without stalling and without write access.
 - **Done when:** an escalate chunk on agy can search the scripts, and no agy process survives a Stop, a timeout or a server exit.
 
+### F1 Fluency prompt tightening
+
+- **Status: next (owner's call, 2026-10-28), brainstorm first.**
+- **Adds:** a tighter default fluency template (migrated in place on open while it still equals the M3b text word for word, as M3c2 did for review), so Fluency stops making rewrites the re-review then restores.
+- **Why:** in job 34 the re-review restored 22 of Fluency's 42 rewrites (might to probably, "people I knew" lost, a tense change, a voice swap, invented words, quotes added to inner monologue); each cost a Fluency call and a review call and ended with the old text. A whole-game Fluency run would repeat that on about 3,500 lines.
+- **Done when:** on D.C.5 a re-run of job 34's shape (files 24 and 29, `fluency_accepted`, `fluency_again`) has a clearly lower restore share than 22 of 42, without losing the polish on the lines it keeps.
+
 ### M2g Translation memory
+
+- **Status: parked by the owner, 2026-10-28.** D.C.5 data (read live): 104 of 3,580 lines repeat an earlier source exactly at 6 or more characters (about 3%), 57 of them are 「…………」, the 6-character count includes the 「」 brackets so short context-bound replies (「ただいまー」, "I'm home" or "We're home") pass it, and 16 of the 35 repeated sources already have different translations. Within one game it saves little and copies blindly where meaning depends on the scene. Build it when a second game that shares scenes is imported (a full version of a prologue, a fan disc), and then across projects: read accepted as well as approved lines from the other project, prefill a line only when its neighbours match too (a repeated scene), and pass a lone match to the draft as a hint instead of prefilling it.
 
 - **Adds:** exact-match prefill (source of 6 or more characters, from approved lines), revision stage `tm`, sent to the runner as context only.
 - **Needs:** M1.
@@ -212,7 +221,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2 and P1 are done and field-checked.) M2g, M3d. M4b is parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2 and P1 are done and field-checked.) F1, M3d. M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
