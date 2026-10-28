@@ -149,7 +149,9 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Done when:** on D.C.5 the re-review restores a Fluency change that broke the meaning (#3411, #2887, #3378 type) and the mild shifts it kept before (#3346, #2931, #2935, #3421) are caught or measured.
 - **Status: done, merged to `main`, pushed and field-checked on D.C.5, 2026-10-28.** Spec `specs/2026-10-28-rereview-sees-change-design.md`, plan `plans/2026-10-28-m3c2-rereview-sees-change.md`. As built, the rule is per line for every review (not only the second pass), the answer is keep, restore or flag (no rewrite on a changed line), and the weighted Spot-check sample and the auto-fix code check were left out. Field check: 44 restores over two runs, about 35 real small meaning losses and 9 style-only; details in AGENTS.md.
 
-### P1 Prompt-filter handling (candidate, not scheduled)
+### P1 Prompt-filter handling
+
+- **Status: next, spec approved by the owner, 2026-10-28.** Spec `specs/2026-10-28-prompt-filter-handling-design.md`: Escalate only, the two steps below, a blocked mark stored on the line (an `escalate` flag with `kind` `blocked` and an `AiResponse` with action `blocked`) under its own Needs you chip, a note on answers from the two new steps, no fallback runner.
 
 - **Adds:** for a line agy's prompt filter blocks at every rung, two more Escalate rungs below the 10/3 floor (3 before and 0 after, then 0/0 without the characters block), and a terminal outcome saved once ("Blocked by prompt filter" in Needs you) instead of a `Runner error` retried every run. Later, optionally, a fallback runner on another provider that takes a blocked line (needs a non-Google key).
 - **Why:** the 2026-10-28 spike on D.C.5 #3366 (AGENTS.md, Escalate known limits) showed a whole-prompt classifier at its threshold: neither the template wording nor the fields cause it, and the verdict changes with the window in no order, so smaller windows help sometimes and a different provider is the only sure route.
@@ -157,6 +159,8 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Done when:** #3366 (or another line blocked at every rung) either gets an Escalate answer on a lower rung or shows once as "Blocked by prompt filter" and is not asked again until its text changes.
 
 ### M4b Agent runner for the other stages, with script search
+
+- **Status: parked by the owner, 2026-10-28.** No field data shows Escalate needing more than its window: in the M3c check 4 of 5 lines settled right with 150 before and 50 after, the budget never trimmed, and the one failure (#3366) was the prompt filter (P1). Search would turn on agy's tools, which the runner avoids because a file read stalled on a permission wait, and would add calls and filter exposure. Revisit when an Escalate note says it could not decide for lack of context; a cheaper form then is a lookup in code (the server finds other lines holding the target's names or rare terms and adds them to the prompt), with no agent tools. The "no agy process survives" half is already done by H1b.
 
 - **Adds:** a read-only search of the project's scripts for the escalate stage on agy. (The `agy` runner for review, fluency and escalate already works: M3a, M3b and M3c run on it.)
 - **Needs:** M3c.
@@ -208,7 +212,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c and M3c2 are done and field-checked.) M4b, M2g, M3d. R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c and M3c2 are done and field-checked.) P1, M2g, M3d. M4b is parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
