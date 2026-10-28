@@ -322,3 +322,58 @@ test('poll and stop errors are visible and a failed stop can be retried', async 
   expect(screen.getByText('Poll failed')).toBeInTheDocument()
   vi.useRealTimers()
 })
+
+test.each(['save', 'discard'] as const)('%s during pending start does not resurrect old columns', async operation => {
+  const entry = { system: 'A', user: '', default_system: 'A', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: 'source', translation: 'old' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
+  let resolveStart!: (value: { id: string }) => void
+  vi.spyOn(api, 'startTry').mockReturnValue(new Promise(resolve => { resolveStart = resolve }))
+  vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [
+    { line_id: 1, column: 0, status: 'done', action: 'keep', text: 'old', note: null, detail: null, reason: null, tokens_in: null, tokens_out: null },
+    { line_id: 1, column: 1, status: 'done', action: 'rewrite', text: 'new', note: null, detail: null, reason: null, tokens_in: null, tokens_out: null },
+  ] })
+  vi.spyOn(api, 'savePrompt').mockResolvedValue({ ...entry, system: 'ABC' })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('System prompt'), 'B')
+  await userEvent.type(screen.getByLabelText('Lines to try'), '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Run both' }))
+  await vi.waitFor(() => expect(resolveStart).toBeDefined())
+  if (operation === 'save') {
+    await userEvent.type(screen.getByLabelText('System prompt'), 'C')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() => expect(api.savePrompt).toHaveBeenCalled())
+  } else {
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  }
+  await act(async () => resolveStart({ id: 'try' }))
+  if (operation === 'save') {
+    expect(screen.queryByText('Saved template')).not.toBeInTheDocument()
+    expect(screen.queryByText('Rewrite')).not.toBeInTheDocument()
+  } else {
+    expect(screen.getByText('Saved template')).toBeInTheDocument()
+    expect(screen.queryByText('Unsaved edit, older text')).not.toBeInTheDocument()
+    expect(screen.queryByText('Rewrite')).not.toBeInTheDocument()
+    expect(screen.getByText('Keep')).toBeInTheDocument()
+  }
+})
+
+test('saving the captured edit during pending start promotes its answers', async () => {
+  const entry = { system: 'A', user: '', default_system: 'A', default_user: '', is_default: true, variables: [] }
+  vi.spyOn(api, 'getPrompts').mockResolvedValue({ stages: { draft: entry, review: entry, fluency: entry, autofix: entry, escalate: entry } })
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue({ line: { id: 1, source: '', translation: 'old' } } as Awaited<ReturnType<typeof api.getLineDetail>>)
+  let resolveStart!: (value: { id: string }) => void
+  vi.spyOn(api, 'startTry').mockReturnValue(new Promise(resolve => { resolveStart = resolve }))
+  vi.spyOn(api, 'getTry').mockResolvedValue({ id: 'try', stage: 'draft', done: true, cells: [{ line_id: 1, column: 1, status: 'done', action: 'rewrite', text: 'new', note: null, detail: null, reason: null, tokens_in: null, tokens_out: null }] })
+  vi.spyOn(api, 'savePrompt').mockResolvedValue({ ...entry, system: 'AB' })
+  render(<MemoryRouter initialEntries={['/p/s/settings/prompts']}><Routes><Route path="/p/:slug/settings/prompts" element={<PromptsPage />} /></Routes></MemoryRouter>)
+  await userEvent.type(await screen.findByLabelText('System prompt'), 'B')
+  await userEvent.type(screen.getByLabelText('Lines to try'), '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Run both' }))
+  await vi.waitFor(() => expect(resolveStart).toBeDefined())
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(screen.queryByText('Unsaved edit')).not.toBeInTheDocument())
+  await act(async () => resolveStart({ id: 'try' }))
+  expect(screen.getByText('Saved template')).toBeInTheDocument()
+  expect(screen.getByText('Rewrite')).toBeInTheDocument()
+})

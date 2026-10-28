@@ -77,6 +77,7 @@ export function PromptsPage(): JSX.Element {
     const templates = isDirty(state) ? [state.saved, current(state)] : [state.saved]
     const attempt = { id: null as string | null, cancelRequested: false, stopSent: false }
     attempts.current[stage] = attempt
+    update(stage, value => withTryStarted(value, '', templates))
     setStopping(prev => ({ ...prev, [stage]: false }))
     setRunning(prev => ({ ...prev, [stage]: true })); setTryErrors(prev => ({ ...prev, [stage]: undefined }))
     try {
@@ -87,13 +88,7 @@ export function PromptsPage(): JSX.Element {
       if (attempt.cancelRequested) await sendStop(stage, attempt)
       if (!alive.current) return
       setRows(prev => ({ ...prev, [stage]: details.map(({ line }) => ({ id: line.id, source: line.source, translation: line.translation })) }))
-      update(stage, value => {
-        const startedState = withTryStarted(value, started.id, templates)
-        if (templates[1] && value.saved.system === templates[1].system && value.saved.user === templates[1].user) {
-          return { ...afterSave(startedState, value.saved), edit: value.edit }
-        }
-        return startedState
-      })
+      update(stage, value => ({ ...value, tryId: started.id }))
       const poll = async () => {
         try {
           const result = await getTry(slug, stage, started.id)
