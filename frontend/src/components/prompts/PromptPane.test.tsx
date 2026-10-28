@@ -1,0 +1,64 @@
+import { act, render, screen } from '@testing-library/react'
+import { PromptPane } from './PromptPane'
+import { ApiError, renderPrompt } from '../../services/api'
+
+vi.mock('../../services/api', async importOriginal => ({ ...await importOriginal<typeof import('../../services/api')>(), renderPrompt: vi.fn() }))
+const saved = { system: 'old', user: 'user' }
+const edit = { system: 'new', user: 'user' }
+const result = (system: string, chars = 12, limit: number | null = 30000) => ({ system, user: 'user', chars, limit })
+const props = { slug: 'dc5', stage: 'draft' as const, part: 'system' as const, lineId: '1', onLineId: vi.fn(), saved, edit: null, runner: null }
+const advance = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(300) }) }
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(renderPrompt).mockReset(); vi.mocked(renderPrompt).mockResolvedValue(result('plain')) })
+afterEach(() => { vi.useRealTimers() })
+
+test('debounces changes and renders once after the last change', async () => {
+  const view = render(<PromptPane {...props} />)
+  await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+  view.rerender(<PromptPane {...props} lineId="12" />)
+  await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+  view.rerender(<PromptPane {...props} lineId="123" />)
+  expect(renderPrompt).not.toHaveBeenCalled()
+  await advance()
+  expect(renderPrompt).toHaveBeenCalledOnce()
+  expect(renderPrompt).toHaveBeenCalledWith('dc5', 'draft', { ...saved, line_id: 123, runner: null })
+})
+
+test('marks deletions and additions for an edit, and uses no marks when clean', async () => {
+  vi.mocked(renderPrompt).mockImplementation(async (_slug, _stage, body) => result(body.system === 'old' ? 'deleted phrase' : 'added sentence'))
+  const view = render(<PromptPane {...props} edit={edit} />)
+  await advance()
+  expect(screen.getByText(/deleted/).closest('mark')).toHaveClass('bg-del-strong')
+  expect(screen.getByText(/added/).closest('mark')).toHaveClass('bg-add-strong')
+  view.rerender(<PromptPane {...props} />)
+  await advance()
+  expect(document.querySelector('mark')).toBeNull()
+})
+
+test('shows a count without a limit and crimson when over the limit', async () => {
+  vi.mocked(renderPrompt).mockResolvedValueOnce(result('plain', 12502, null)).mockResolvedValueOnce(result('plain', 30001, 30000))
+  const view = render(<PromptPane {...props} />)
+  await advance()
+  expect(screen.getByText('12,502 characters')).toBeInTheDocument()
+  view.rerender(<PromptPane {...props} lineId="2" />)
+  await advance()
+  expect(screen.getByText('30,001 of 30,000 characters')).toHaveClass('text-crimson')
+})
+
+test('shows render errors in place of the prompt', async () => {
+  vi.mocked(renderPrompt).mockRejectedValue(new ApiError(409, { detail: 'line has no translation' }))
+  render(<PromptPane {...props} />)
+  await advance()
+  expect(screen.getByText('line has no translation')).toBeInTheDocument()
+})
+
+test('ignores an older response arriving after a newer one', async () => {
+  let resolveOld!: (value: ReturnType<typeof result>) => void
+  vi.mocked(renderPrompt).mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve })).mockResolvedValueOnce(result('newer'))
+  const view = render(<PromptPane {...props} />)
+  await advance()
+  view.rerender(<PromptPane {...props} lineId="2" />)
+  await advance()
+  expect(screen.getByText('newer')).toBeInTheDocument()
+  await act(async () => { resolveOld(result('older')) })
+  expect(screen.queryByText('older')).not.toBeInTheDocument()
+})

@@ -5,7 +5,7 @@ import * as api from '../../services/api'
 import { SettingsPage } from '../SettingsPage'
 import { PromptsPage } from './PromptsPage'
 
-vi.mock('../../components/settings/useSettingsData', () => ({ useSettingsData: () => ({ data: {}, failed: false }) }))
+vi.mock('../../components/settings/useSettingsData', () => ({ useSettingsData: () => ({ data: { project: { stage_runners: {} }, settings: { runners: [] } }, failed: false }) }))
 
 test('shows stage tabs, selects Review and marks changed templates', async () => {
   const entry = { system: '', user: '', default_system: '', default_user: '', is_default: true, variables: [] }

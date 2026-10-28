@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { useParams } from 'react-router'
+import { PromptPane } from '../../components/prompts/PromptPane'
 import { TemplateCard } from '../../components/prompts/TemplateCard'
-import { afterDiscard, afterSave, current, initialStage, isDirty, resetToDefault, withEdit, type StageState } from '../../components/prompts/studioState'
+import { afterDiscard, afterSave, current, initialStage, isDirty, parseLineIds, resetToDefault, withEdit, type StageState } from '../../components/prompts/studioState'
 import { detailMessage } from '../../components/common/errors'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useReportDirty } from '../../components/settings/useDirty'
@@ -22,6 +23,7 @@ export function PromptsPage(): JSX.Element {
   const [errors, setErrors] = useState<Partial<Record<PromptStage, string>>>({})
   const { setDirty } = useSettings()
   useReportDirty(!!states && PROMPT_STAGES.some(stage => isDirty(states[stage])), setDirty)
+  const [lineIds, setLineIds] = useState<Partial<Record<PromptStage, string>>>({})
   const [active, setActive] = useState<PromptStage>('draft')
 
   useEffect(() => {
@@ -62,7 +64,7 @@ export function PromptsPage(): JSX.Element {
           {!stages[stage].is_default && <span aria-label="Changed from default" className="h-2 w-2 rounded-full bg-ochre" />}
         </button>)}
       </div>}
-      {data && stages && states && <TemplateCard key={active} stage={active} state={states[active]} part={part} onPart={setPart} onEdit={text => update(active, state => withEdit(state, part, text))} onSave={() => void save(active)} onDiscard={() => update(active, afterDiscard)} onReset={() => update(active, state => resetToDefault(state, { system: stages[active].default_system, user: stages[active].default_user }))} error={errors[active] ?? null} variables={stages[active].variables}><div /></TemplateCard>}
+      {data && stages && states && <TemplateCard key={active} stage={active} state={states[active]} part={part} onPart={setPart} onEdit={text => update(active, state => withEdit(state, part, text))} onSave={() => void save(active)} onDiscard={() => update(active, afterDiscard)} onReset={() => update(active, state => resetToDefault(state, { system: stages[active].default_system, user: stages[active].default_user }))} error={errors[active] ?? null} variables={stages[active].variables}><PromptPane slug={slug} stage={active} part={part} lineId={lineIds[active] ?? String(states[active].selected ?? parseLineIds(states[active].idsText).ids[0] ?? '')} onLineId={id => setLineIds(prev => ({ ...prev, [active]: id }))} saved={states[active].saved} edit={isDirty(states[active]) ? current(states[active]) : null} runner={data.project.stage_runners[active] || (active === 'autofix' ? data.project.stage_runners.draft : '') || data.settings.runners[0]?.name || null} /></TemplateCard>}
     </SectionPage>
   )
 }
