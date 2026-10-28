@@ -44,7 +44,8 @@ export function TryTable({
               tabIndex={0}
               onClick={() => onSelect(row.id)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
+                // A key pressed inside the row (the Show reply summary) is that control's, not the row's.
+                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                   e.preventDefault()
                   onSelect(row.id)
                 }

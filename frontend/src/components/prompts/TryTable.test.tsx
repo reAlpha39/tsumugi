@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TryTable } from './TryTable'
 import type { TryCell } from '../../types'
@@ -35,4 +35,23 @@ test('shows pending, blocked, stopped and failure details', () => {
   expect(screen.getByText('Blocked by prompt filter')).toBeInTheDocument()
   expect(screen.getByText('Stopped')).toBeInTheDocument()
   expect(screen.getByText('failure')).toBeInTheDocument()
+})
+
+test.each([['Enter', '{Enter}'], ['Space', ' ']])('%s on a focused row selects it, other keys do not', async (_name, keys) => {
+  const onSelect = vi.fn()
+  render(<TryTable {...props} onSelect={onSelect} />)
+  screen.getByRole('row', { name: /#1/ }).focus()
+  await userEvent.keyboard('a')
+  expect(onSelect).not.toHaveBeenCalled()
+  await userEvent.keyboard(keys)
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(1)
+})
+
+test('Enter and Space on the Show reply summary belong to the summary, not the row', () => {
+  const onSelect = vi.fn()
+  render(<TryTable {...props} onSelect={onSelect} cells={[{ ...cell, status: 'no_answer', detail: 'raw reply', text: null }]} />)
+  const summary = screen.getByText('Show reply')
+  expect(fireEvent.keyDown(summary, { key: 'Enter' })).toBe(true)
+  expect(fireEvent.keyDown(summary, { key: ' ' })).toBe(true)
+  expect(onSelect).not.toHaveBeenCalled()
 })
