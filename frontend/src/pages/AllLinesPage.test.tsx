@@ -60,6 +60,19 @@ test('the filters are sent to the lines window, and an unset one is left out', a
   await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { status: 'orphaned', offset: 0, limit: 200 }))
 })
 
+test('a search of #3366 reaches the lines route as q=%233366', async () => {
+  const fetchMock = vi.fn((url: string) =>
+    Promise.resolve(Response.json(url.includes('/lines') ? { total: 0, items: [] } : [])),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  render(<AllLinesPage slug="s" />)
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), '#3366')
+  await waitFor(() => {
+    const urls = fetchMock.mock.calls.map(([url]) => url)
+    expect(urls).toContain('/api/projects/s/lines?q=%233366&offset=0&limit=200')
+  })
+})
+
 test('status filter offers Edited and sends status=reviewed without showing Reviewed', async () => {
   const get = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
   vi.spyOn(api, 'getFiles').mockResolvedValue([])

@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from app.db.models import AiResponse, Job, Line, Revision
+from app.db.models import AiResponse, Job, Line, Revision, ScriptFile
 from app.qc.rules import reimport_message
 from app.queries import fluency_failed_line_ids, line_id_in, review_failed_line_ids
 from tests.fakes import FakeRunner
@@ -20,6 +20,68 @@ def test_window_and_filters(client, project_slug, monkeypatch):
     assert capped.status_code == 200 and len(capped.json()["items"]) == 1 and capped.json()["total"] == 7
     assert client.get(f"/api/projects/{project_slug}/files").json() == \
         [{"id": body["items"][0]["file_id"], "relative_path": "scenario/first.ks", "lines": 7}]
+
+def _lines_url(slug):
+    return f"/api/projects/{slug}/lines"
+
+
+def _second_file_line(db_for, slug, translation=None) -> int:
+    with db_for(slug) as db:
+        script = ScriptFile(relative_path="scenario/second.ks", source_sha256="x")
+        db.add(script)
+        db.flush()
+        line = Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="別の行", source_hash="h",
+                    translation=translation)
+        db.add(line)
+        db.commit()
+        return line.id
+
+
+def test_hash_id_search_returns_exactly_that_line_across_files(client, project_slug, db_for):
+    other_id = _second_file_line(db_for, project_slug)
+    body = client.get(_lines_url(project_slug), params={"q": f"#{other_id}"}).json()
+    assert [i["id"] for i in body["items"]] == [other_id] and body["total"] == 1
+    padded = client.get(_lines_url(project_slug), params={"q": f"  #{other_id} "}).json()
+    assert [i["id"] for i in padded["items"]] == [other_id]
+
+
+def test_hash_id_search_ignores_text_that_mentions_the_id(client, project_slug, db_for):
+    first = client.get(_lines_url(project_slug), params={"limit": 1}).json()["items"][0]
+    other_id = _second_file_line(db_for, project_slug, translation=f"see #{first['id']}")
+    by_text = client.get(_lines_url(project_slug), params={"q": f"see #{first['id']}"}).json()
+    assert [i["id"] for i in by_text["items"]] == [other_id]
+    by_id = client.get(_lines_url(project_slug), params={"q": f"#{first['id']}"}).json()
+    assert [i["id"] for i in by_id["items"]] == [first["id"]]
+
+
+def test_hash_id_search_still_combines_with_the_other_filters(client, project_slug, db_for):
+    other_id = _second_file_line(db_for, project_slug)
+    first = client.get(_lines_url(project_slug), params={"limit": 1}).json()["items"][0]
+    params = {"q": f"#{other_id}", "file_id": first["file_id"]}
+    assert client.get(_lines_url(project_slug), params=params).json() == {"total": 0, "items": []}
+
+
+def test_hash_id_search_for_a_missing_id_returns_nothing(client, project_slug):
+    assert client.get(_lines_url(project_slug), params={"q": "#999999"}).json() == {"total": 0, "items": []}
+
+
+def test_a_hash_number_too_big_for_an_id_is_a_text_search(client, project_slug):
+    response = client.get(_lines_url(project_slug), params={"q": "#" + "9" * 30})
+    assert response.status_code == 200 and response.json()["total"] == 0
+
+
+def test_a_bare_number_is_still_a_text_search(client, project_slug, db_for):
+    other_id = _second_file_line(db_for, project_slug, translation="room 4242")
+    assert other_id != 4242
+    body = client.get(_lines_url(project_slug), params={"q": "4242"}).json()
+    assert [i["id"] for i in body["items"]] == [other_id]
+
+
+def test_hash_with_a_non_number_is_a_text_search(client, project_slug, db_for):
+    other_id = _second_file_line(db_for, project_slug, translation="tag #abc here")
+    body = client.get(_lines_url(project_slug), params={"q": "#abc"}).json()
+    assert [i["id"] for i in body["items"]] == [other_id]
+
 
 def test_edit_unmasks_records_revision_and_qc(client, project_slug, db_for):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]

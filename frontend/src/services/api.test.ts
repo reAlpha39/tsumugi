@@ -42,6 +42,13 @@ test('getLines leaves out empty and undefined params', async () => {
   expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/lines?offset=0&status=approved')
 })
 
+test('getLines encodes a # in q, so a line id search is not cut off as a URL fragment', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))
+  vi.stubGlobal('fetch', fetchMock)
+  await getLines('s', { offset: 0, q: '#3366', status: 'approved' })
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/lines?offset=0&q=%233366&status=approved')
+})
+
 test('request throws ApiError with status and body', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ detail: 'host only' }, { status: 403 })))
   await expect(request('POST', '/api/x')).rejects.toMatchObject({

@@ -28,6 +28,7 @@ from app.wrap import wrap_lines
 router = APIRouter(prefix="/api/projects/{slug}")
 
 MAX_LIMIT = 500
+HASH_ID = re.compile(r"#([0-9]{1,15})")  # 15 digits keep the id inside SQLite's integer range
 ORPHANED_MESSAGE = "Its source line disappeared on re-import."
 REIMPORT_DETAIL = "re-import needed: the source no longer parses with the parser settings"
 # Job.log error prefixes; anything else is an invalid reply
@@ -204,7 +205,9 @@ def window(
             query = query.filter(Line.status == status)
         if qc:
             query = query.filter(Line.qc_status == qc)
-        if q:
+        if q and (by_id := HASH_ID.fullmatch(q.strip())):  # `#3366` is a line id, never a text search
+            query = query.filter(Line.id == int(by_id[1]))
+        elif q:
             query = query.filter(
                 or_(Line.source_raw.icontains(q, autoescape=True), Line.translation.icontains(q, autoescape=True))
             )
