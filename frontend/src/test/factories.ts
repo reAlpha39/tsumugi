@@ -132,7 +132,7 @@ export function line(id: number, overrides: Partial<LineOut> = {}): LineOut {
 }
 
 export function detail(id: number, overrides: Partial<LineDetail> = {}): LineDetail {
-  return { line: line(id), before: [], after: [], reasons: [], ...overrides }
+  return { line: line(id), before: [], after: [], reasons: [], position: 0, ...overrides }
 }
 
 export function needsCounts(total: number, groups: NeedsGroup[] = []): NeedsCounts {

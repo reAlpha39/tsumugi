@@ -144,6 +144,11 @@ export interface LineGridHandle {
   autofix: (line: LineOut, report?: (note: AutofixNote | null) => void) => Promise<void>
 }
 
+/** A row to bring into view once the window under the current filters has loaded. A new object asks again. */
+export interface ScrollTarget {
+  index: number
+}
+
 interface LineGridProps {
   slug: string
   filters: LineFilters
@@ -152,6 +157,7 @@ interface LineGridProps {
   onActivate?: (line: LineOut) => void
   onLineChange?: (line: LineOut) => void
   updatedLine?: LineOut | null
+  scrollTarget?: ScrollTarget | null
   /** What the page may call on the grid: the same auto-fix path as Alt+Q, with the same pending-line guard. */
   ref?: Ref<LineGridHandle>
   /** The lines with an auto-fix call in flight, said each time that set changes. */
@@ -161,7 +167,7 @@ interface LineGridProps {
 }
 
 /** Every line of the project in a virtualised grid, with inline edit and approve. */
-export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, updatedLine, ref, onAutofixingChange, initialRect }: LineGridProps) {
+export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, updatedLine, scrollTarget, ref, onAutofixingChange, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
   const { total, loaded, failed, rowAt, ensure, replace } = useLinePages(slug, filters)
   const replaceLine = (line: LineOut) => {
@@ -201,6 +207,14 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   useEffect(() => {
     if (last >= first) void ensure(first, last)
   }, [ensure, first, last])
+
+  // The target waits for the window of its filters (`loaded` is false while they load), then scrolls once.
+  const scrolledTo = useRef<ScrollTarget | null>(null)
+  useEffect(() => {
+    if (!scrollTarget || !loaded || scrolledTo.current === scrollTarget || scrollTarget.index >= total) return
+    scrolledTo.current = scrollTarget
+    virtualizer.scrollToIndex(scrollTarget.index, { align: 'center' })
+  }, [scrollTarget, loaded, total, virtualizer])
 
   /** Save the text if it differs from the stored translation; resolves to the line as it now stands. */
   function commit(line: LineOut, text: string): Promise<LineOut> {

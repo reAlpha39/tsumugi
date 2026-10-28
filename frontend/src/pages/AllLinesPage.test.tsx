@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
-import { historyEntry, line } from '../test/factories'
+import { detail, historyEntry, line } from '../test/factories'
 import { mockViewport } from '../test/viewport'
 import type { AutofixResult, CharacterOut, FileOut, LineOut } from '../types'
 import { AllLinesPage } from './AllLinesPage'
@@ -50,7 +50,11 @@ async function renderPage(
 test('the filters are sent to the lines window, and an unset one is left out', async () => {
   const get = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
   vi.spyOn(api, 'getFiles').mockResolvedValue([{ id: 7, relative_path: 'scenario/first.ks', lines: 3 }])
-  render(<AllLinesPage slug="s" />)
+  render(
+    <MemoryRouter>
+      <AllLinesPage slug="s" />
+    </MemoryRouter>,
+  )
   await screen.findByRole('option', { name: 'scenario/first.ks' })
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'File' }), 'scenario/first.ks')
   await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { file_id: 7, offset: 0, limit: 200 }))
@@ -65,7 +69,11 @@ test('a search of #3366 reaches the lines route as q=%233366', async () => {
     Promise.resolve(Response.json(url.includes('/lines') ? { total: 0, items: [] } : [])),
   )
   vi.stubGlobal('fetch', fetchMock)
-  render(<AllLinesPage slug="s" />)
+  render(
+    <MemoryRouter>
+      <AllLinesPage slug="s" />
+    </MemoryRouter>,
+  )
   await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), '#3366')
   await waitFor(() => {
     const urls = fetchMock.mock.calls.map(([url]) => url)
@@ -76,7 +84,11 @@ test('a search of #3366 reaches the lines route as q=%233366', async () => {
 test('status filter offers Edited and sends status=reviewed without showing Reviewed', async () => {
   const get = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
   vi.spyOn(api, 'getFiles').mockResolvedValue([])
-  render(<AllLinesPage slug="s" />)
+  render(
+    <MemoryRouter>
+      <AllLinesPage slug="s" />
+    </MemoryRouter>,
+  )
   const statusSelect = screen.getByRole('combobox', { name: 'Status' })
   expect(within(statusSelect).queryByRole('option', { name: 'Reviewed' })).not.toBeInTheDocument()
   expect(within(statusSelect).getByRole('option', { name: 'Edited' })).toBeInTheDocument()
@@ -843,5 +855,128 @@ describe('the inspector\'s Auto-fix button', () => {
     expect(button).toBeDisabled()
     await userEvent.click(button)
     expect(autofix).not.toHaveBeenCalled()
+  })
+})
+
+describe('opening a line from a link (?line=<id>)', () => {
+  const FILES: FileOut[] = [
+    { id: 1, relative_path: 'scenario/first.ks', lines: 300 },
+    { id: 2, relative_path: 'scenario/second.ks', lines: 5 },
+  ]
+
+  // jsdom has no scrolling: scrollTo moves scrollTop and says so, as a browser does.
+  beforeEach(() => {
+    Object.defineProperty(Element.prototype, 'scrollTo', {
+      configurable: true,
+      writable: true,
+      value(this: Element, options?: ScrollToOptions) {
+        Object.defineProperty(this, 'scrollTop', { configurable: true, value: options?.top ?? 0 })
+        this.dispatchEvent(new Event('scroll'))
+      },
+    })
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollTo')
+  })
+
+  /** The window as the server answers it: file 1 holds ids 0 to 299, ordered by id. */
+  function serve() {
+    const every = Array.from({ length: 300 }, (_, i) => line(i))
+    const get = vi.spyOn(api, 'getLines').mockImplementation((_, params = {}) => {
+      const rows = params.file_id === 2 ? [line(900, { file_id: 2, file_path: 'scenario/second.ks' })] : every
+      const { offset = 0, limit = 200 } = params
+      return Promise.resolve({ total: rows.length, items: rows.slice(offset, offset + limit) })
+    })
+    vi.spyOn(api, 'getFiles').mockResolvedValue(FILES)
+    vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [historyEntry()] })
+    return get
+  }
+
+  function renderAt(url: string) {
+    mockViewport(1000, 800, 64)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300 * 64) // the grid's 300 rows, to scroll within
+    return render(
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route
+            index
+            element={
+              <div style={{ height: 800 }}>
+                <AllLinesPage slug="s" initialRect={{ width: 1000, height: 800 }} />
+              </div>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+  }
+
+  test('looks the line up, filters to its file, opens the inspector and scrolls the grid to it', async () => {
+    const get = serve()
+    const lookup = vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(250, { line: line(250), position: 250 }))
+    renderAt('/?line=250')
+
+    const inspector = await screen.findByRole('complementary', { name: 'Line inspector' })
+    expect(inspector).toHaveTextContent('scenario/first.ks, line 250, narration')
+    expect(lookup).toHaveBeenCalledWith('s', 250)
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'File' })).toHaveValue('1'))
+    // Row 250 is in page 1, which is only read once the grid has scrolled there.
+    await waitFor(() => expect(get).toHaveBeenCalledWith('s', { file_id: 1, offset: 200, limit: 200 }))
+    expect(await screen.findByText('原文250')).toBeInTheDocument()
+    expect(screen.queryByText('原文0')).not.toBeInTheDocument()
+  })
+
+  test('another file or status filter that would hide the line is cleared, and an orphan opens the Orphaned filter', async () => {
+    const get = serve()
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(
+      detail(900, { line: line(900, { file_id: 2, file_path: 'scenario/second.ks', status: 'orphaned' }), position: 0 }),
+    )
+    renderAt('/?line=900')
+
+    await screen.findByRole('complementary', { name: 'Line inspector' })
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { file_id: 2, status: 'orphaned', offset: 0, limit: 200 }))
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('orphaned')
+  })
+
+  test('a non-numeric id shows a notice, looks nothing up, and leaves the page usable', async () => {
+    serve()
+    const lookup = vi.spyOn(api, 'getLineDetail')
+    renderAt('/?line=abc')
+
+    expect(await screen.findByText('原文0')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('"abc" is not a line number')
+    expect(lookup).not.toHaveBeenCalled()
+    expect(screen.queryByRole('complementary', { name: 'Line inspector' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('textbox')[0]) // still a working grid
+    expect(await screen.findByRole('complementary', { name: 'Line inspector' })).toHaveTextContent('line 0')
+  })
+
+  test('an id the server does not know shows a notice, and the page stays usable', async () => {
+    serve()
+    vi.spyOn(api, 'getLineDetail').mockRejectedValue(new api.ApiError(404, { detail: 'line not found' }))
+    renderAt('/?line=99999')
+
+    expect(await screen.findByText('原文0')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Line #99999 was not found')
+    expect(screen.queryByRole('complementary', { name: 'Line inspector' })).not.toBeInTheDocument()
+  })
+
+  test('another failure of the lookup says it could not open the line', async () => {
+    serve()
+    vi.spyOn(api, 'getLineDetail').mockRejectedValue(new api.ApiError(500, null))
+    renderAt('/?line=7')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open line #7')
+    expect(await screen.findByText('原文0')).toBeInTheDocument()
+  })
+
+  test('without ?line the page shows no notice and looks nothing up', async () => {
+    serve()
+    const lookup = vi.spyOn(api, 'getLineDetail')
+    renderAt('/')
+
+    expect(await screen.findByText('原文0')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(lookup).not.toHaveBeenCalled()
   })
 })

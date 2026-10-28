@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { Card } from '../components/common/Card'
 import { FilterBar } from '../components/lines/FilterBar'
 import type { AutofixNote } from '../components/lines/autofixMessage'
-import { LineGrid, type LineGridHandle } from '../components/lines/LineGrid'
+import { LineGrid, type LineGridHandle, type ScrollTarget } from '../components/lines/LineGrid'
 import { LineInspector } from '../components/lines/LineInspector'
 import type { LineFilters } from '../components/lines/useLinePages'
 import { useShellRefresh } from '../context'
-import { getCharacters } from '../services/api'
+import { ApiError, getCharacters, getLineDetail } from '../services/api'
 import type { CharacterOut, LineOut } from '../types'
 
 interface AllLinesPageProps {
@@ -28,9 +29,16 @@ const withoutNotes = (notes: AutofixNotes, ids: Iterable<number>): AutofixNotes 
   return changed ? next : notes
 }
 
+const LINE_NUMBER = /^\d+$/
+
 /** Every line of the project, for spot-checking and fixing by hand. */
 export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const refreshRail = useShellRefresh()
+  const [params] = useSearchParams()
+  // `?line=<id>` (a link from a log message) opens that line. The param stays in the URL, so a reload opens it again.
+  const lineParam = params.get('line')
+  const [lookupFailure, setLookupFailure] = useState<{ param: string; text: string } | null>(null)
+  const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(null)
   const [filters, setFilters] = useState<LineFilters>({})
   const [active, setActive] = useState<LineOut | null>(null)
   const [updatedLine, setUpdatedLine] = useState<LineOut | null>(null)
@@ -63,6 +71,36 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
       cancelled = true
     }
   }, [slug])
+
+  useEffect(() => {
+    if (lineParam === null || !LINE_NUMBER.test(lineParam)) return
+    let cancelled = false
+    getLineDetail(slug, Number(lineParam)).then(
+      ({ line, position }) => {
+        if (cancelled) return
+        // Only its file (and Orphaned, for an orphan) stays filtered, so nothing hides the line.
+        setFilters(line.status === 'orphaned' ? { file_id: line.file_id, status: 'orphaned' } : { file_id: line.file_id })
+        setActive(line)
+        setOpen(true)
+        setScrollTarget({ index: position })
+      },
+      (err: unknown) => {
+        if (cancelled) return
+        const text = err instanceof ApiError && err.status === 404 ? `Line #${lineParam} was not found.` : `Could not open line #${lineParam}.`
+        setLookupFailure({ param: lineParam, text })
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [slug, lineParam])
+
+  const notice =
+    lineParam !== null && !LINE_NUMBER.test(lineParam)
+      ? `"${lineParam}" is not a line number.`
+      : lookupFailure?.param === lineParam
+        ? lookupFailure.text
+        : null
 
   const onActivate = (line: LineOut) => {
     setActive(line)
@@ -99,6 +137,11 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           <h2 className="text-page font-semibold">All lines</h2>
           <p className="text-meta text-muted">Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate, Alt+Q auto-fix</p>
         </div>
+        {notice && (
+          <p role="alert" className="text-body text-crimson">
+            {notice}
+          </p>
+        )}
         <FilterBar slug={slug} filters={filters} onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))} />
         <Card as="section" aria-label="Lines" className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <LineGrid
@@ -109,6 +152,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             onActivate={onActivate}
             onLineChange={onGridLineChange}
             updatedLine={updatedLine}
+            scrollTarget={scrollTarget}
             ref={grid}
             onAutofixingChange={onAutofixingChange}
             initialRect={initialRect}

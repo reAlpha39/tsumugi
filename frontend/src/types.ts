@@ -157,6 +157,8 @@ export interface LineDetail {
   before: LineContext[]
   after: LineContext[]
   reasons: Reason[]
+  /** The row index of the line in the All lines window filtered to its file (to Orphaned, for an orphan). */
+  position: number
 }
 
 export interface AutofixResult {

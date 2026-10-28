@@ -130,6 +130,26 @@ def test_detail_has_context_and_reasons(client, project_slug, db_for):
     assert d["reasons"] == [{"kind": "qc", "label": "Missing voice tag", "message": 'Missing tag [voice storage="s01"]', "rule": "TAG_PRESERVATION", "key": "", "severity": "error"},
                             {"kind": "failed", "label": "Runner error", "message": "Runner error: HTTP 401: bad key"}]
 
+def test_detail_position_is_the_row_index_in_its_files_window(client, project_slug):
+    url = _lines_url(project_slug)
+    rows = client.get(url, params={"limit": 7}).json()["items"]
+    positions = [client.get(f"{url}/{row['id']}/detail").json()["position"] for row in rows]
+    assert positions == [0, 1, 2, 3, 4, 5, 6]
+
+
+def test_detail_position_skips_orphans_and_ranks_an_orphan_among_orphans(client, project_slug, db_for):
+    url = _lines_url(project_slug)
+    ids = [row["id"] for row in client.get(url, params={"limit": 7}).json()["items"]]
+    with db_for(project_slug) as db:
+        for line_id in ids[:2]:
+            line = db.get(Line, line_id)
+            line.status, line.ordinal = "orphaned", -line.id
+        db.commit()
+    assert client.get(f"{url}/{ids[2]}/detail").json()["position"] == 0  # the live window starts at it now
+    orphans = client.get(url, params={"status": "orphaned", "file_id": 1}).json()["items"]
+    assert [client.get(f"{url}/{row['id']}/detail").json()["position"] for row in orphans] == [0, 1]
+
+
 def test_needs_you_filter(client, project_slug, db_for):
     items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
     with db_for(project_slug) as db:
