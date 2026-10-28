@@ -57,6 +57,28 @@ def test_drop_flag_without_note_or_blank_note():
     assert _review('{"1": {"action": "flag", "note": "   "}}', (1,)) == {}
 
 
+def test_note_optional_lets_a_note_less_flag_through():
+    got = parse_reply('{"1": {"action": "flag"}}', (1,), review=True, note_optional=True)
+    assert got == {1: Reply("", None, {"action": "flag"})}
+    blank = parse_reply('{"1": {"action": "flag", "note": "   "}}', (1,), review=True, note_optional=True)
+    assert blank == {1: Reply("", None, {"action": "flag"})}
+    assert parse_reply('{"1": {"action": "flag"}}', (1,), review=True) == {}
+
+
+def test_note_optional_changes_nothing_for_keep_rewrite_and_invalid_entries():
+    content = (
+        '{"1": {"action": "keep"}, "2": {"action": "rewrite", "text": "x"}, "3": {"action": "rewrite"}, '
+        '"4": {"action": "merge"}, "5": {"text": "draft-shaped"}, "6": {"action": "flag", "note": "n"}}'
+    )
+    ids = (1, 2, 3, 4, 5, 6)
+    assert parse_reply(content, ids, review=True, note_optional=True) == parse_reply(content, ids, review=True)
+    assert set(parse_reply(content, ids, review=True, note_optional=True)) == {1, 2, 6}
+
+
+def test_note_optional_does_nothing_in_draft_mode():
+    assert parse_reply('{"1": {"action": "flag"}}', (1,), note_optional=True) == {}
+
+
 def test_review_drops_draft_shaped_and_bare_string_entries():
     content = '{"1": {"text": "Draft translation", "note": "note"}, "2": "Draft translation", "3": {"text": "x"}, "4": {}}'
     assert _review(content, (1, 2, 3, 4)) == {}
@@ -97,4 +119,5 @@ def test_reply_no_json_raises_invalid_reply():
 
 def test_chunk_request_review_hint_defaults_to_off():
     assert ChunkRequest("s", "u", (1,)).review is False
+    assert ChunkRequest("s", "u", (1,)).note_optional is False
     assert ChunkRequest("s", "u", (1,), review=True).review is True

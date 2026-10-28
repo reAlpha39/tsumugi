@@ -49,6 +49,13 @@ def test_translate_parses_a_review_request_in_review_mode():
     assert draft.replies == {2: Reply("Draft-shaped", None), 3: Reply("bare", None)}
 
 
+def test_translate_passes_note_optional_to_the_review_parser():
+    r = _runner(lambda req: _ok('{"1": {"action": "flag"}}'))
+    wanted = r.translate(ChunkRequest("s", "u", (1,), review=True, note_optional=True))
+    assert wanted.replies == {1: Reply("", None, {"action": "flag"})}
+    assert r.translate(ChunkRequest("s", "u", (1,), review=True)).replies == {}
+
+
 def test_translate_sends_json_mode_and_key():
     seen = {}
 

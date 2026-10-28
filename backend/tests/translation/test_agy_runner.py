@@ -145,6 +145,19 @@ def test_a_review_reply_with_no_valid_action_has_no_usable_entry(agy):
     assert str(raised.value).startswith("agy reply had no usable entry")
 
 
+def test_a_note_less_flag_is_a_reply_when_the_request_lets_notes_be_optional(agy):
+    agy.fake = FakeProc((envelope('{"1": {"action": "flag"}}'), ""))
+    result = runner().translate(ChunkRequest(system="s", user="u", line_ids=(1,), review=True, note_optional=True))
+    assert result.replies == {1: Reply("", None, {"action": "flag"})}
+
+
+def test_a_note_less_flag_has_no_usable_entry_by_default(agy):
+    agy.fake = FakeProc((envelope('{"1": {"action": "flag"}}'), ""))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(ChunkRequest(system="s", user="u", line_ids=(1,), review=True))
+    assert str(raised.value).startswith("agy reply had no usable entry")
+
+
 def test_missing_usage_leaves_the_tokens_unknown(agy):
     agy.fake = FakeProc((json.dumps({"status": "SUCCESS", "response": '{"1": "Hello"}'}), ""))
     result = runner().translate(REQ)

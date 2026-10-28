@@ -5,6 +5,7 @@ import math
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Literal, Protocol
 
 import httpx
@@ -102,8 +103,9 @@ def _reply(value: object) -> Reply | None:
     return None
 
 
-def _review_reply(value: object) -> Reply | None:
-    """A review entry counts only with a valid action: rewrite needs text, flag needs a note, keep needs nothing."""
+def _review_reply(value: object, *, note_optional: bool = False) -> Reply | None:
+    """A review entry counts only with a valid action: rewrite needs text, flag needs a note (unless note_optional
+    leaves that to the stage's save step), keep needs nothing."""
     if not isinstance(value, dict) or not isinstance(value.get("action"), str):
         return None
     action = value["action"].strip().lower()
@@ -112,15 +114,17 @@ def _review_reply(value: object) -> Reply | None:
     raw_note, raw_text = value.get("note"), value.get("text")
     note = raw_note.strip() or None if isinstance(raw_note, str) else None
     text = raw_text if isinstance(raw_text, str) and action != "keep" else ""
-    if (action == "rewrite" and not text.strip()) or (action == "flag" and not note):
+    if (action == "rewrite" and not text.strip()) or (action == "flag" and not note and not note_optional):
         return None
     extra = {k: v for k, v in value.items() if k not in ("text", "note")}
     return Reply(text, note, {**extra, "action": action})
 
 
-def parse_reply(content: str, line_ids: Iterable[int], *, review: bool = False) -> dict[int, Reply]:
+def parse_reply(
+    content: str, line_ids: Iterable[int], *, review: bool = False, note_optional: bool = False
+) -> dict[int, Reply]:
     wanted = set(line_ids)
-    parse = _review_reply if review else _reply
+    parse = partial(_review_reply, note_optional=note_optional) if review else _reply
     replies: dict[int, Reply] = {}
     for key, value in _first_object(content).items():
         try:
@@ -220,7 +224,12 @@ class ApiRunner:
         except (ValueError, KeyError, IndexError, TypeError):
             data, content = {}, ""
         try:
-            replies = parse_reply(content if isinstance(content, str) else "", req.line_ids, review=req.review)
+            replies = parse_reply(
+                content if isinstance(content, str) else "",
+                req.line_ids,
+                review=req.review,
+                note_optional=req.note_optional,
+            )
         except InvalidReply:  # the pipeline treats every id as missing and retries once
             replies = {}
         usage = data.get("usage") if isinstance(data, dict) else None

@@ -181,7 +181,7 @@ class Revision(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     line_id: Mapped[int] = mapped_column(ForeignKey("line.id"), index=True)
-    stage: Mapped[str] = mapped_column(String)  # draft | review | fluency | autofix | human | tm
+    stage: Mapped[str] = mapped_column(String)  # draft | review | fluency | escalate | autofix | human | tm
     author: Mapped[str] = mapped_column(String)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     text: Mapped[str] = mapped_column(Text)
