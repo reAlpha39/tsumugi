@@ -352,13 +352,15 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                         <option value="medium">Medium</option>
                         <option value="high">High</option>
                       </select>
-                      {SLOW_LEVELS.includes(row.reasoning) && (
-                        <p id={reasoningHint} className="text-meta text-muted">
-                          {REASONING_HINT}
-                        </p>
-                      )}
                     </label>
                   </div>
+                )}
+
+                {/* Under the row, not in the Reasoning column: a taller column would shift the row's centred fields. */}
+                {isApi && SLOW_LEVELS.includes(row.reasoning) && (
+                  <p id={reasoningHint} className="text-meta text-muted">
+                    {REASONING_HINT}
+                  </p>
                 )}
 
                 {isApi && (
