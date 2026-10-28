@@ -126,3 +126,13 @@ test('computes the marks once per render result, not on every re-render', async 
   view.rerender(<PromptPane {...props} edit={edit} part="user" />)
   expect(vi.mocked(promptMarks).mock.calls.length).toBeGreaterThan(calls)
 })
+
+test('the count is crimson only when it is over the limit, not at it', async () => {
+  vi.mocked(renderPrompt).mockResolvedValueOnce(result('plain', 30000, 30000)).mockResolvedValueOnce(result('plain', 30001, 30000))
+  const view = render(<PromptPane {...props} />)
+  await advance()
+  expect(screen.getByText('30,000 of 30,000 characters')).not.toHaveClass('text-crimson')
+  view.rerender(<PromptPane {...props} lineId="2" />)
+  await advance()
+  expect(screen.getByText('30,001 of 30,000 characters')).toHaveClass('text-crimson')
+})

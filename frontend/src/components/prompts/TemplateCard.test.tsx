@@ -62,3 +62,44 @@ test('the unsaved pill is ochre, the variable chips are indigo and the save erro
   expect(screen.getByRole('alert')).toHaveClass('text-crimson')
   expect(screen.getByRole('group', { name: 'Prompt part' })).toContainElement(screen.getByRole('button', { name: 'System' }))
 })
+
+test('typing clears the unreadable-answer warning and brings Save back', async () => {
+  const saved = { system: 'old', user: 'user' }
+  const edit = { system: 'new', user: 'user' }
+  const cell = { line_id: 1, column: 1, status: 'no_answer' as const, action: null, text: null, note: null, detail: null, reason: null, tokens_in: null, tokens_out: null }
+  const state = { ...initialStage(saved), edit, columns: [saved, edit], cells: [cell] }
+  const onSave = vi.fn()
+  const onEdit = vi.fn()
+  render(<TemplateCard {...baseProps} state={state} part="system" onSave={onSave} onEdit={onEdit} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByText('Some answers to this edit could not be read. Save anyway?')).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('System prompt'), 'x')
+  expect(onEdit).toHaveBeenCalled()
+  expect(screen.queryByText('Some answers to this edit could not be read. Save anyway?')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  expect(onSave).not.toHaveBeenCalled()
+})
+
+test('Save and Discard are disabled while there is no unsaved edit, Reset to default is not', async () => {
+  const onSave = vi.fn()
+  const clean = initialStage({ system: 'system', user: 'user' })
+  const view = render(<TemplateCard {...baseProps} state={clean} part="system" onSave={onSave} />)
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Reset to default' })).toBeEnabled()
+  expect(screen.queryByText('Unsaved edit')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(onSave).not.toHaveBeenCalled()
+  view.rerender(<TemplateCard {...baseProps} state={withEdit(clean, 'system', 'changed')} part="system" onSave={onSave} />)
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(onSave).toHaveBeenCalledOnce()
+})
+
+test('an edit equal to the saved text is not an unsaved edit', () => {
+  const saved = { system: 'system', user: 'user' }
+  render(<TemplateCard {...baseProps} state={{ ...initialStage(saved), edit: { ...saved } }} part="system" />)
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(screen.queryByText('Unsaved edit')).not.toBeInTheDocument()
+})
