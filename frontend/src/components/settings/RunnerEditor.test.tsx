@@ -150,6 +150,27 @@ test('a failed runners request sends no key and asks to type it again', async ()
   expect(screen.queryByDisplayValue('k-1')).not.toBeInTheDocument()
 })
 
+test('a failed runners request with no key typed does not ask to type keys again', async () => {
+  vi.spyOn(api, 'putRunners').mockRejectedValue(new api.ApiError(500, { detail: 'server said no' }))
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('server said no')
+  expect(alert).not.toHaveTextContent('type the keys again')
+})
+
+test('key fields are disabled while a save is in flight', async () => {
+  let finish: (views: RunnerView[]) => void = () => {}
+  vi.spyOn(api, 'putRunners').mockReturnValue(new Promise<RunnerView[]>((resolve) => (finish = resolve)))
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  // A key typed now would be dropped when the saved rows replace these, so it cannot be typed at all.
+  expect(screen.getByLabelText(/api key for local/i)).toBeDisabled()
+  finish([local])
+  expect(await screen.findByText('Saved')).toBeInTheDocument()
+  expect(screen.getByLabelText(/api key for local/i)).not.toBeDisabled()
+})
+
 test('the key field is emptied on the click', async () => {
   let finish: (views: RunnerView[]) => void = () => {}
   vi.spyOn(api, 'putRunners').mockReturnValue(new Promise<RunnerView[]>((resolve) => (finish = resolve)))

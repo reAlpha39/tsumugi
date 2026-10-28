@@ -71,6 +71,7 @@ export function RunnerKeyField({ row, busy, onKeyChange, onReplace, onClear }: R
           aria-describedby={describedBy}
           value={locked ? KEY_MASK : row.key}
           readOnly={locked}
+          disabled={busy} // a key typed during a save would be dropped when the saved rows replace these
           onChange={(e) => onKeyChange(e.target.value)}
           className={`${input} max-w-xs`}
         />

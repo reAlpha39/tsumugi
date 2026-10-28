@@ -201,7 +201,8 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
       onSaved(savedViews)
       setSaved(true)
     } catch (err) {
-      setError(`${detailMessage(err, 'Could not save the runners.')} Runners not saved; type the keys again.`)
+      const message = detailMessage(err, 'Could not save the runners.')
+      setError(typed.some((key) => key !== '') ? `${message} Runners not saved; type the keys again.` : message)
     } finally {
       busyRef.current = false
       setBusy(false)
