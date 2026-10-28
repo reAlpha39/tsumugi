@@ -169,7 +169,7 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 
 ### F1 Fluency prompt tightening
 
-- **Status: next (owner's call, 2026-10-28), brainstorm first.**
+- **Status: parked by the owner, 2026-10-28, to finish M3 first; the Fluency template stays as it is.** An offline spike (2026-10-28) ran files 24 and 29 (211 lines) twice with the current template (A) and twice with a tighter one (B: change only what reads wrong, compare before rewriting, keep hedges, tense, voice and quote marks), Fluency on `gemini-3.8-flash-low` and the review on `gemini-3.8-flash-medium`, through the repo's own request builders. A rewrote about 52 lines a run and the review restored 54% (job 34 was 52%; the two runs differed by 20 points); B rewrote about 9 a run and the review restored 67%. Fluency output tokens fell from about 72k to 17k a run. Of A's kept rewrites about half were style-level shifts ("Haaay" to "Heeey", "Just like a boy" to "Spoken like a true boy") and half real polish; B kept about 3 a run, nearly all polish. So the prompt does not drive the restore share: the low model drifts on about half its rewrites and ignored B's compare rule, and tightening only makes it rewrite less (kept polish about 12 to 2.5 lines per 211). Caveats: one agent's polish and drift calls, a second-pass population, no QC check, #3371 to #3378 blocked in every fluency pass. Revisit with B on `gemini-3.8-flash-medium` (about 30 agy calls) before a whole-game Fluency run, or leave Fluency Off for D.C.5 and run the whole-game Review alone.
 - **Adds:** a tighter default fluency template (migrated in place on open while it still equals the M3b text word for word, as M3c2 did for review), so Fluency stops making rewrites the re-review then restores.
 - **Why:** in job 34 the re-review restored 22 of Fluency's 42 rewrites (might to probably, "people I knew" lost, a tense change, a voice swap, invented words, quotes added to inner monologue); each cost a Fluency call and a review call and ended with the old text. A whole-game Fluency run would repeat that on about 3,500 lines.
 - **Done when:** on D.C.5 a re-run of job 34's shape (files 24 and 29, `fluency_accepted`, `fluency_again`) has a clearly lower restore share than 22 of 42, without losing the polish on the lines it keeps.
@@ -221,7 +221,7 @@ Today a key is a second step: save the runners, then type the key into a separat
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2 and P1 are done and field-checked.) F1, M3d. M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2 and P1 are done and field-checked.) M3d. F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
