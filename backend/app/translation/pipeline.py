@@ -426,7 +426,13 @@ def _solve(
             text = f"{run.runner.name} blocked the prompt. Retrying {describe} with {step.label}"
             _note(db, run, ids, text, step_req, "blocked", attempt)
             try:
-                return _finish(db, run, job, project, config, piece, _call(db, run, job, step_req))
+                result = _call(db, run, job, step_req)
+                if step.answered_with is not None:
+                    result = replace(result, replies={
+                        lid: replace(reply, extra={**reply.extra, "answered_with": step.answered_with})
+                        for lid, reply in result.replies.items()
+                    })
+                return _finish(db, run, job, project, config, piece, result)
             except RunnerError as e:
                 error = e
                 if e.reason is None:

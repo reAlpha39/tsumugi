@@ -78,9 +78,11 @@ def test_steps():
         Step("50 lines before and 16 after", 50, True),
         Step("10 lines before and 3 after", 10, True),
         Step("10 lines before and 3 after and no characters block", 10, False),
-        Step("3 lines before and 0 after", 3, True),
-        Step("no context and no characters block", 0, False),
+        Step("3 lines before and 0 after", 3, True, "(Answered with 3 lines before and 0 after.)"),
+        Step("no context and no characters block", 0, False, "(Answered with no context.)"),
     )
+
+    assert all(step.answered_with is None for step in ESCALATE_STEPS[:3])
 
 
 @pytest.mark.parametrize(

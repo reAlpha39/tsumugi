@@ -307,3 +307,28 @@ def test_an_unknown_action_or_a_rewrite_with_no_text_writes_nothing(ctx_with_lin
         assert line.translation == SEL and _stages(line) == ["review"]
         assert _responses(db, line) == []
         assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+
+
+@pytest.mark.parametrize("action,text,note,expected", [
+    ("keep", "", "fine", "fine"),
+    ("rewrite", "[[T0]]Shirou, step back!", "fine", "fine"),
+    ("flag", "", "fine", "fine"),
+    ("keep", "", None, NO_REASON_KEEP),
+    ("rewrite", "Shirou, get down!", "fine", "fine Not applied: it would add Missing voice tag. Proposed: Shirou, get down!"),
+])
+@pytest.mark.parametrize("sentence", [None, "(Answered with no context.)"])
+def test_answered_with_is_appended_to_saved_notes(ctx_with_lines, action, text, note, expected, sentence):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line, job = _prepare(db, lines, flags=ALL_FLAGS)
+        extra = {"action": action}
+        if sentence:
+            extra["answered_with"] = sentence
+        outcome = _apply(db, line, job, Reply(text, note, extra))
+        saved = _responses(db, line)[0].note
+        assert saved == expected + (" " + sentence if sentence else "")
+        assert outcome.note == saved
+        if outcome.action == "flagged":
+            assert next(f for f in line.flags if f["stage"] == "escalate")["note"] == saved
+        if action == "keep" and note is None:
+            assert outcome.action == "flagged"

@@ -32,8 +32,8 @@ ESCALATE_STEPS: tuple[Step, ...] = (
     Step("50 lines before and 16 after", 50, True),
     Step("10 lines before and 3 after", 10, True),
     Step("10 lines before and 3 after and no characters block", 10, False),
-    Step("3 lines before and 0 after", 3, True),
-    Step("no context and no characters block", 0, False),
+    Step("3 lines before and 0 after", 3, True, "(Answered with 3 lines before and 0 after.)"),
+    Step("no context and no characters block", 0, False, "(Answered with no context.)"),
 )
 
 

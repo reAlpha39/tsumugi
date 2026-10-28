@@ -48,6 +48,7 @@ class Step:
     label: str
     history: int | None
     characters: bool
+    answered_with: str | None = None
 
 
 BLOCKED_STEPS: tuple[Step, ...] = (

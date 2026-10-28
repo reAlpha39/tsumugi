@@ -369,3 +369,26 @@ def test_save_translation_clears_agent_flags_of_every_stage_and_keeps_spot_check
         )
         db.commit()
         assert [f["stage"] for f in line.flags] == ["spot-check"]
+
+
+def test_an_answer_on_a_new_step_says_so(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    target = _wide_file(ctx)
+    runner = FakeEscalateRunner(actions={target: {"action": "keep", "note": "fine"}}, fail=lambda req, n: "blocked" if n <= 4 else None)
+    job_id = _job(make_job_ctx, ctx)
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+    with ctx.Session() as db:
+        assert db.query(AiResponse).filter_by(line_id=target, stage="escalate").one().note == "fine (Answered with 3 lines before and 0 after.)"
+
+
+@pytest.mark.parametrize("first_line", [False, True])
+def test_an_answer_on_an_old_step_or_the_first_request_has_no_sentence(ctx_with_lines, make_job_ctx, first_line):
+    ctx, lines = ctx_with_lines
+    target = lines[0].id if first_line else _wide_file(ctx)
+    if first_line:
+        _flag_lines(ctx, [target])
+    runner = FakeEscalateRunner(actions={target: {"action": "keep", "note": "fine"}}, fail=lambda req, n: "blocked" if not first_line and n <= 3 else None)
+    job_id = _job(make_job_ctx, ctx)
+    assert run_job(ctx, job_id, runner, stage="escalate") == "done"
+    with ctx.Session() as db:
+        assert db.query(AiResponse).filter_by(line_id=target, stage="escalate").one().note == "fine"

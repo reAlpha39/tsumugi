@@ -100,18 +100,23 @@ def apply_escalate(
 
     now = datetime.now(UTC)  # one tick for the revision, the response and the line: the selection compares them
     ids = {"author": author, "job_id": job_id, "now": now}
+    sentence = reply.extra.get("answered_with")
+
+    def with_window(note: str) -> str:
+        return f"{note} {sentence}" if sentence is not None else note
+
     flag = partial(_flag, db, line, selected=selected, **ids)
 
     if action == "flag":
-        return flag(reply.note or NO_REASON_FLAG)
+        return flag(with_window(reply.note or NO_REASON_FLAG))
     if not reply.note:
-        return flag(NO_REASON_KEEP if action == "keep" else f"{NO_REASON_REWRITE} Proposed: {reply.text}")
+        return flag(with_window(NO_REASON_KEEP if action == "keep" else f"{NO_REASON_REWRITE} Proposed: {reply.text}"))
 
     if action == "keep":
         line.flags = _without_agent_flags(line)
         line.updated_at = now
-        _record(db, line, "kept", reply.note, **ids)
-        return EscalateOutcome("kept", reply.note, selected, selected)
+        _record(db, line, "kept", with_window(reply.note), **ids)
+        return EscalateOutcome("kept", with_window(reply.note), selected, selected)
 
     env = qc_env(db)
     old = line.qc_issues or []
@@ -125,7 +130,7 @@ def apply_escalate(
             reason = f"it would add {', '.join(qc_label(i) for i in added)}"
         else:
             reason = f"it does not clear {', '.join(qc_label(i) for i in old)}"
-        return flag(f"{reply.note} Not applied: {reason}. Proposed: {reply.text}")
+        return flag(with_window(f"{reply.note} Not applied: {reason}. Proposed: {reply.text}"))
 
     revision = Revision(line_id=line.id, stage="escalate", author=author, job_id=job_id, text=text, created_at=now)
     db.add(revision)
@@ -135,5 +140,5 @@ def apply_escalate(
     line.flags = _without_agent_flags(line)
     line.updated_at = now
     apply_qc(line, config, env=env)
-    _record(db, line, "rewrote", reply.note, **ids, revision=revision)
-    return EscalateOutcome("rewrote", reply.note, selected, text)
+    _record(db, line, "rewrote", with_window(reply.note), **ids, revision=revision)
+    return EscalateOutcome("rewrote", with_window(reply.note), selected, text)
