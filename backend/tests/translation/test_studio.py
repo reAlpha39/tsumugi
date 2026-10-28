@@ -1,0 +1,84 @@
+import random
+from datetime import datetime, timedelta
+
+import pytest
+
+from app.db.models import AiResponse, Revision
+from app.translation.prompt import TemplateText
+from app.translation.studio import STUDIO_STAGES, NotRenderable, build_studio_request, random_line_ids
+
+
+@pytest.fixture
+def template():
+    return TemplateText('system', '{{lines}}')
+
+
+@pytest.mark.parametrize('stage', STUDIO_STAGES)
+def test_one_line_and_no_pending_changes(stage, db, project, imported_lines, template):
+    line = imported_lines[0]
+    line.translation = 'Hello'
+    db.flush()
+    request = build_studio_request(db, project, stage, line, template)
+    assert request.line_ids == (line.id,)
+    assert not db.dirty and not db.new
+
+
+@pytest.mark.parametrize('stage', STUDIO_STAGES)
+def test_missing_source_is_refused(stage, db, project, imported_lines, template):
+    line = imported_lines[0]
+    line.source_raw = ''
+    line.translation = 'Hello'
+    with pytest.raises(NotRenderable, match='line has no source'):
+        build_studio_request(db, project, stage, line, template)
+
+
+@pytest.mark.parametrize('stage', STUDIO_STAGES[1:])
+def test_missing_translation_is_refused(stage, db, project, imported_lines, template):
+    with pytest.raises(NotRenderable, match='line has no translation'):
+        build_studio_request(db, project, stage, imported_lines[0], template)
+
+
+def test_draft_allows_missing_translation(db, project, imported_lines, template):
+    assert build_studio_request(db, project, 'draft', imported_lines[0], template).line_ids == (imported_lines[0].id,)
+
+
+def test_review_ignores_review_answers(db, project, imported_lines, template):
+    line = imported_lines[0]
+    line.translation = 'B'
+    t = datetime(2026, 1, 1)
+    db.add_all([Revision(line_id=line.id, stage='draft', author='test', text='A', created_at=t),
+                Revision(line_id=line.id, stage='fluency', author='test', text='B', created_at=t + timedelta(seconds=1)),
+                AiResponse(line_id=line.id, stage='review', author='test', action='kept', created_at=t + timedelta(seconds=2))])
+    db.flush()
+    request = build_studio_request(db, project, 'review', line, template)
+    assert '"earlier": "A"' in request.user
+    assert '"changed_by": "Fluency"' in request.user
+
+
+@pytest.mark.parametrize('stage,indices', [
+    ('draft', {0, 1, 2, 3, 4}), ('review', {0, 1, 2, 3}),
+    ('fluency', {0, 1, 2, 3}), ('autofix', {1, 3}), ('escalate', {1, 2}),
+])
+def test_random_pools(stage, indices, db, imported_lines):
+    for line in imported_lines:
+        line.source_raw, line.translation, line.status, line.qc_status, line.flags = 'source', None, 'untranslated', 'clean', []
+    for i in range(4):
+        imported_lines[i].translation = 'text'
+    imported_lines[1].qc_status = 'warning'
+    imported_lines[1].status = 'drafted'
+    imported_lines[2].status, imported_lines[2].flags = 'drafted', [{'stage': 'review'}]
+    imported_lines[3].qc_status = 'warning'
+    imported_lines[4].status, imported_lines[4].flags = 'drafted', [{'stage': 'review'}]
+    imported_lines[5].source_raw = ''
+    imported_lines[6].source_raw, imported_lines[6].translation = '', 'text'
+    db.flush()
+    expected = {imported_lines[i].id for i in indices}
+    assert set(random_line_ids(db, stage, count=20, rng=random.Random(1))) == expected
+    assert len(random_line_ids(db, stage, rng=random.Random(1))) == min(5, len(expected))
+
+
+def test_random_empty_pool(db, imported_lines):
+    for line in imported_lines:
+        line.translation = None
+    db.flush()
+    assert random_line_ids(db, 'autofix') == []
