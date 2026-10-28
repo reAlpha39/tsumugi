@@ -268,7 +268,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
             ) : (
               <ol className="space-y-3">
                 {failures.map((entry) => (
-                  <FailureCard key={entry.key} entry={entry} />
+                  <FailureCard key={entry.key} entry={entry} slug={slug} />
                 ))}
               </ol>
             )

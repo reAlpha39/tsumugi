@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import * as api from '../services/api'
 import { detail, historyEntry, line } from '../test/factories'
+import { renderWithDataRouter } from '../test/dataRouter'
 import { mockViewport } from '../test/viewport'
 import type { AutofixResult, CharacterOut, FileOut, LineOut } from '../types'
 import { AllLinesPage } from './AllLinesPage'
@@ -79,6 +80,18 @@ test('a search of #3366 reaches the lines route as q=%233366', async () => {
     const urls = fetchMock.mock.calls.map(([url]) => url)
     expect(urls).toContain('/api/projects/s/lines?q=%233366&offset=0&limit=200')
   })
+})
+
+test('the Search box hints that an id works too', () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
+  vi.spyOn(api, 'getFiles').mockResolvedValue([])
+  render(
+    <MemoryRouter>
+      <AllLinesPage slug="s" />
+    </MemoryRouter>,
+  )
+  const search = screen.getByRole('searchbox', { name: 'Search' })
+  expect(search).toHaveAttribute('placeholder', 'Search text or #id')
 })
 
 test('status filter offers Edited and sends status=reviewed without showing Reviewed', async () => {
@@ -968,6 +981,51 @@ describe('opening a line from a link (?line=<id>)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not open line #7')
     expect(await screen.findByText('原文0')).toBeInTheDocument()
+  })
+
+  test('an id too big for the server is refused here, with the notice and no lookup', async () => {
+    serve()
+    const lookup = vi.spyOn(api, 'getLineDetail')
+    renderAt('/?line=99999999999999999999')
+
+    expect(await screen.findByText('原文0')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('"99999999999999999999" is not a line number')
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
+  test('an empty ?line= is no param: no notice, no lookup', async () => {
+    serve()
+    const lookup = vi.spyOn(api, 'getLineDetail')
+    renderAt('/?line=')
+
+    expect(await screen.findByText('原文0')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
+  test('a typed search does not come back after a link opens a line on the mounted page', async () => {
+    const get = serve()
+    vi.spyOn(api, 'getLineDetail').mockImplementation((_, id) => Promise.resolve(detail(id, { line: line(id), position: id })))
+    mockViewport(1000, 800, 64)
+    const { router } = renderWithDataRouter(
+      <div style={{ height: 800 }}>
+        <AllLinesPage slug="s" initialRect={{ width: 1000, height: 800 }} />
+      </div>,
+      '/lines?line=1',
+    )
+    await screen.findByRole('complementary', { name: 'Line inspector' })
+    const search = screen.getByRole('searchbox', { name: 'Search' })
+    await userEvent.type(search, 'foo')
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith('s', { file_id: 1, q: 'foo', offset: 0, limit: 200 }))
+
+    await act(() => router.navigate('/lines'))
+    await act(() => router.navigate('/lines?line=2'))
+
+    await waitFor(() => expect(screen.getByRole('complementary', { name: 'Line inspector' })).toHaveTextContent('line 2'))
+    await waitFor(() => expect(search).toHaveValue(''))
+    await new Promise((resolve) => setTimeout(resolve, 400)) // past the box's 300 ms debounce
+    expect(search).toHaveValue('')
+    expect(get).toHaveBeenLastCalledWith('s', { file_id: 1, offset: 0, limit: 200 })
   })
 
   test('without ?line the page shows no notice and looks nothing up', async () => {

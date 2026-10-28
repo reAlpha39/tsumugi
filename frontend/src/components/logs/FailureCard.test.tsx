@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { freezeNow, localIso } from '../../test/clock'
 import { ev } from '../../test/factories'
@@ -168,5 +169,29 @@ describe('FailureCard', () => {
 
     expect(screen.getByText(/1 line/)).toBeInTheDocument()
     expect(screen.getByText('Lines #42')).toBeInTheDocument()
+  })
+
+  it('with a slug, each listed line id links to that line in All lines and "and N more" stays text', () => {
+    const lineIds = Array.from({ length: 10 }, (_, i) => i + 1)
+    render(
+      <MemoryRouter>
+        <ol>
+          <FailureCard entry={entry({ lineIds })} slug="s" />
+        </ol>
+      </MemoryRouter>,
+    )
+
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(8)
+    expect(links[2]).toHaveAttribute('href', '/p/s/lines?line=3')
+    expect(links[2]).toHaveAccessibleName('Open line #3')
+    expect(links[0].closest('p')).toHaveTextContent('Lines #1, #2, #3, #4, #5, #6, #7, #8 and 2 more')
+  })
+
+  it('without a slug the line ids are plain text', () => {
+    renderCard(entry({ lineIds: [4, 5] }))
+
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText('Lines #4, #5')).toBeInTheDocument()
   })
 })

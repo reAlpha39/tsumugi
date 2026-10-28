@@ -1,7 +1,6 @@
-import { ArrowUpRight } from 'lucide-react'
 import { memo, useMemo, type JSX } from 'react'
-import { Link } from 'react-router'
 import type { EventOut } from '../../types'
+import { LineLink } from '../common/LineLink'
 import { diffRows } from '../lines/diffRows'
 import { HistoryDiff } from '../lines/HistoryDiff'
 import { formatTime } from './figures'
@@ -46,17 +45,7 @@ function Message({ event, slug }: { event: EventOut; slug?: string }) {
       {event.message.split(LINE_REF).map((part, i) => {
         const id = Number(part.slice(1))
         if (i % 2 === 0 || !event.line_ids.includes(id)) return part
-        return (
-          <Link
-            key={i}
-            to={`/p/${slug}/lines?line=${id}`}
-            aria-label={`Open line #${id}`}
-            className="inline-flex items-center gap-0.5 text-indigo hover:underline"
-          >
-            #{id}
-            <ArrowUpRight size={12} aria-hidden="true" />
-          </Link>
-        )
+        return <LineLink key={i} slug={slug} id={id} />
       })}
     </>
   )

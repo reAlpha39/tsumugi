@@ -1,9 +1,27 @@
-import type { JSX } from 'react'
+import { Fragment, type JSX } from 'react'
+import { LineLink } from '../common/LineLink'
 import { Pill } from '../common/Pill'
 import { formatTime } from '../run/figures'
-import { type FailureEntry, lineIdsText } from './failures'
+import { type FailureEntry, LINE_IDS_SHOWN, lineIdsText } from './failures'
 
-export function FailureCard({ entry }: { entry: FailureEntry }): JSX.Element {
+/** "Lines #1, #2 and 5 more", each listed id a link to its line when the slug is known. */
+function LineIds({ ids, slug }: { ids: number[]; slug?: string }) {
+  if (!slug) return <>{lineIdsText(ids)}</>
+  const shown = ids.slice(0, LINE_IDS_SHOWN)
+  return (
+    <>
+      {shown.map((id, i) => (
+        <Fragment key={id}>
+          {i > 0 && ', '}
+          <LineLink slug={slug} id={id} />
+        </Fragment>
+      ))}
+      {ids.length > shown.length && ` and ${ids.length - shown.length} more`}
+    </>
+  )
+}
+
+export function FailureCard({ entry, slug }: { entry: FailureEntry; slug?: string }): JSX.Element {
   const isRecovered = entry.kind === 'recovered'
   const isRun = entry.kind === 'run'
 
@@ -42,7 +60,7 @@ export function FailureCard({ entry }: { entry: FailureEntry }): JSX.Element {
       </div>
 
       {entry.lineIds.length > 0 && (
-        <p className="mt-1 text-meta text-muted">Lines {lineIdsText(entry.lineIds)}</p>
+        <p className="mt-1 text-meta text-muted">Lines <LineIds ids={entry.lineIds} slug={slug} /></p>
       )}
 
       {entry.error && <p className="mt-1 text-ink">{entry.error}</p>}

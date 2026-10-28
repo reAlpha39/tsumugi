@@ -22,7 +22,10 @@ function arraysEqual(a: number[], b: number[]): boolean {
   return true
 }
 
-export function lineIdsText(ids: number[], max = 8): string {
+/** How many line ids a failure lists before saying "and N more". */
+export const LINE_IDS_SHOWN = 8
+
+export function lineIdsText(ids: number[], max = LINE_IDS_SHOWN): string {
   if (ids.length === 0) return ''
   if (ids.length <= max) {
     return ids.map(id => `#${id}`).join(', ')

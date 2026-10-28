@@ -29,14 +29,14 @@ const withoutNotes = (notes: AutofixNotes, ids: Iterable<number>): AutofixNotes 
   return changed ? next : notes
 }
 
-const LINE_NUMBER = /^\d+$/
+const LINE_NUMBER = /^\d{1,15}$/ // 15 digits, like the server's #id search, keep the id inside SQLite's integer range
 
 /** Every line of the project, for spot-checking and fixing by hand. */
 export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const refreshRail = useShellRefresh()
   const [params] = useSearchParams()
   // `?line=<id>` (a link from a log message) opens that line. The param stays in the URL, so a reload opens it again.
-  const lineParam = params.get('line')
+  const lineParam = params.get('line') || null // an empty `?line=` is no param
   const [lookupFailure, setLookupFailure] = useState<{ param: string; text: string } | null>(null)
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(null)
   const [filters, setFilters] = useState<LineFilters>({})

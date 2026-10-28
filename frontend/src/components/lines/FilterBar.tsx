@@ -21,14 +21,30 @@ const QC = [
 ]
 
 /** A text box that reports its text 300 ms after the last keystroke. */
-function DebouncedInput({ label, value, onCommit }: { label: string; value: string; onCommit: (text: string) => void }) {
+function DebouncedInput({
+  label,
+  placeholder = label,
+  value,
+  onCommit,
+}: {
+  label: string
+  placeholder?: string
+  value: string
+  onCommit: (text: string) => void
+}) {
   const [text, setText] = useState(value)
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    // The filter was changed from outside (a link opened a line): show it, and do not commit the old text again.
+    setSeen(value)
+    setText(value)
+  }
   useEffect(() => {
     if (text === value) return
     const timer = setTimeout(() => onCommit(text), DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [text, value, onCommit])
-  return <input type="search" aria-label={label} placeholder={label} value={text} onChange={(e) => setText(e.target.value)} className={`${control} w-44`} />
+  return <input type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control} w-44`} />
 }
 
 interface FilterBarProps {
@@ -85,7 +101,7 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
           </option>
         ))}
       </select>
-      <DebouncedInput label="Search" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
+      <DebouncedInput label="Search" placeholder="Search text or #id" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
       {filesFailed && <span className="text-meta text-crimson">Could not load the file list.</span>}
     </div>
   )

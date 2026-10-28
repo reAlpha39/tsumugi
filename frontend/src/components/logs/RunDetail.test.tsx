@@ -74,7 +74,7 @@ describe('RunDetail', () => {
 
     expect(screen.getByText('Started').nextElementSibling).toHaveTextContent('24 Oct 12:38')
     expect(screen.getByText('Runner').nextElementSibling).toHaveTextContent('agy-gemini')
-    expect(screen.getByText('Lines').nextElementSibling).toHaveTextContent('3,556')
+    expect(screen.getByText('Lines', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3,556')
 
     const failedChunksDd = screen.getByText('Failed chunks').nextElementSibling
     expect(failedChunksDd).toHaveTextContent('7')
@@ -209,6 +209,14 @@ describe('RunDetail', () => {
     unmount()
   })
 
+  it('the Failures view links the failing line ids to their lines', async () => {
+    const j = job({ id: 22, log: [{ line_ids: [3366], error: 'Runner error: blocked' }] })
+    showRun(j, [])
+    await waitFor(() => expect(entries()).toBeInTheDocument())
+
+    expect(screen.getByRole('link', { name: 'Open line #3366' })).toHaveAttribute('href', '/p/s/lines?line=3366')
+  })
+
   it('a line id in an event message links to that line in All lines, in both views', async () => {
     const j = job({ id: 21, log: [] })
     const events: EventOut[] = [
@@ -287,7 +295,7 @@ describe('RunDetail', () => {
 
     // Defaults to Failures (since log has 2 items)
     expect(screen.getByText('No reply within 600 s.')).toBeInTheDocument()
-    expect(screen.getByText('Lines #4, #5')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open line #4' }).closest('p')).toHaveTextContent('Lines #4, #5')
     expect(screen.getByText('Whole run')).toBeInTheDocument()
     expect(screen.getByText('Details of this run are no longer kept.')).toBeInTheDocument()
     expect(screen.queryByText(/Chunk/)).not.toBeInTheDocument()
