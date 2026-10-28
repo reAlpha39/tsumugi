@@ -37,6 +37,7 @@ def test_get_settings_shape(client):
 def test_reasoning_round_trips(client):
     client.put("/api/settings/runners", json=[{**RUNNER, "reasoning": "high"}])
     assert client.get("/api/settings").json()["runners"][0]["reasoning"] == "high"
+    assert load_settings().runners[0].reasoning == "high"
 
 
 def test_unknown_reasoning_rejected(client):

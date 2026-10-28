@@ -168,9 +168,10 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setSaved(false)
     setError(null)
     setBusy(true)
-    // The typed keys are held only until this click: every field empties before any request goes out.
+    // The typed keys are held only until this click: every field empties before any request goes out, and every key
+    // error clears so an old one cannot linger on a keyless row for the length of the save.
     const typed = rows.map((row) => (row.type === 'api' ? row.key : ''))
-    setRows((prev) => prev.map((row) => (row.key === '' ? row : { ...row, key: '', keyError: null })))
+    setRows((prev) => prev.map((row) => (row.key === '' && row.keyError === null ? row : { ...row, key: '', keyError: null })))
     try {
       const views = await putRunners(configs)
       const keyError: Record<number, string | undefined> = {}

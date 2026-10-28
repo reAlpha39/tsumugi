@@ -254,6 +254,34 @@ test('controls are disabled while a save is in flight', async () => {
   expect(screen.getByRole('button', { name: 'Save runners' })).not.toBeDisabled()
 })
 
+test('controls stay disabled while a key request is in flight and the card locks when it resolves', async () => {
+  vi.spyOn(api, 'putRunners').mockImplementation(async (configs) => echoRunners(configs, () => true))
+  let finish: () => void = () => {}
+  const putKey = vi.spyOn(api, 'putRunnerKey').mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+  render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
+  // The endpoint goes away and comes back, so the stored key survives and the card locks while the key is in flight.
+  const endpoint = screen.getByLabelText('Runner 1 endpoint')
+  await userEvent.clear(endpoint)
+  await userEvent.type(endpoint, 'http://y/v1')
+  await userEvent.type(screen.getByLabelText(/api key for local/i), 'k-1')
+  await userEvent.clear(endpoint)
+  await userEvent.type(endpoint, 'http://x/v1')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  await vi.waitFor(() => expect(putKey).toHaveBeenCalledWith('local', 'k-1'))
+  expect(screen.getByRole('button', { name: 'Save runners' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Replace' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
+
+  finish()
+  expect(await screen.findByText('Saved')).toBeInTheDocument()
+  const field = screen.getByLabelText(/api key for local/i)
+  expect(field).toHaveValue('••••••••')
+  expect(field).toHaveAttribute('readonly')
+  expect(screen.getByText('Key set')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Replace' })).not.toBeDisabled()
+  expect(putKey).toHaveBeenCalledTimes(1)
+})
+
 test('a second Save in the same tick sends no second runners request', async () => {
   const put = vi.spyOn(api, 'putRunners').mockReturnValue(new Promise<RunnerView[]>(() => {}))
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
