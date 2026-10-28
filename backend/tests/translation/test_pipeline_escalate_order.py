@@ -99,7 +99,7 @@ def test_stage_order_ends_with_escalate_and_the_accepted_note_is_last(ctx_with_l
         stages = [e.stage for e in db.query(JobEvent).filter_by(job_id=job_id, kind="context").order_by(JobEvent.id)]
         assert stages == ["draft", "review", "fluency", "autofix", "review", "escalate"]
         assert [req.line_ids for req in escalate.requests] == [(three,)]
-        assert job.summary["escalate"] == {"selected": 1, "kept": 1, "rewrote": 0, "flagged": 0}
+        assert job.summary["escalate"] == {"selected": 1, "kept": 1, "rewrote": 0, "flagged": 0, "blocked": 0}
         last = db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id.desc()).first()
         assert last.message == "Accepted 3 lines"
         assert [db.get(Line, i).status for i in (one, two, three)] == ["accepted"] * 3
@@ -300,7 +300,7 @@ def test_a_rewrite_is_not_re_reviewed_and_the_line_is_accepted(ctx_with_lines, m
         assert "rereview" not in job.summary
         line = db.get(Line, flagged)
         assert (line.translation, line.status) == ("Fixed text.", "accepted")
-        assert job.summary["escalate"] == {"selected": 1, "kept": 0, "rewrote": 1, "flagged": 0}
+        assert job.summary["escalate"] == {"selected": 1, "kept": 0, "rewrote": 1, "flagged": 0, "blocked": 0}
 
 
 # --- asking again --------------------------------------------------------------------------------------------

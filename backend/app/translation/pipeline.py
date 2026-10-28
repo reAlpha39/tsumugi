@@ -61,7 +61,7 @@ from app.translation.escalate import (
     over_budget,
     select_escalate_lines,
 )
-from app.translation.escalate_apply import EscalateOutcome, apply_escalate
+from app.translation.escalate_apply import EscalateOutcome, apply_blocked, apply_escalate
 from app.translation.events import event_figures, prune_old_runs, record
 from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
@@ -87,6 +87,7 @@ class Failure(NamedTuple):
     line_ids: list[int]
     error: str
     detail: str | None = None
+    blocked: bool = False
 
 
 FileChunks = list[tuple[int, list[Line]]]  # one file's chunks with their 1-based index in the job
@@ -414,6 +415,7 @@ def _solve(
         error = first
     if error.reason is None:
         return [], [_failure(piece, error)]
+    ladder_exhausted = False
     if error.reason == "blocked":
         for attempt, step in enumerate(run.blocked_steps, 1):
             if run.streaks.halted.is_set():
@@ -439,6 +441,8 @@ def _solve(
                     return [], [_failure(piece, e)]
                 if e.reason != "blocked":
                     break
+        else:
+            ladder_exhausted = bool(run.blocked_steps)
     elif error.reason == "failed":
         if run.streaks.halted.is_set():
             return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
@@ -454,8 +458,8 @@ def _solve(
             if e.reason is None:
                 return [], [_failure(piece, e)]
     if len(piece) == 1:
-        if error.reason == "blocked":
-            return [], [Failure([piece[0].id], "Runner error: blocked by agy's prompt filter", error.detail)]
+        if error.reason == "blocked" and ladder_exhausted:
+            return [], [Failure([piece[0].id], "Runner error: blocked by agy's prompt filter", error.detail, blocked=True)]
         return [], [_failure(piece, error)]
     results: list[RunnerResult] = []
     failures: list[Failure] = []
@@ -646,6 +650,9 @@ def _record_outcome(
             message = f"Restored #{line.id} to the text from before {outcome.changed_by}"
         else:
             message = f"Rewrote #{line.id}"
+    elif outcome.action == "blocked":
+        data = {}
+        kind, message = "flagged", f"Blocked #{line.id}: agy's prompt filter refused every window"
     elif outcome.action == "flagged":
         data = {}
         message = f"Flagged #{line.id}"
@@ -787,6 +794,13 @@ def _save(
         _save_fluency(db, run, job, chunk, config, results)
     elif run.stage == "escalate":
         _save_escalate(db, run, job, chunk, config, results)
+        selected = {line.id: line.translation for line in chunk}
+        blocked_ids = {lid for failure in failures if failure.blocked for lid in failure.line_ids} & selected.keys()
+        for line in db.query(Line).filter(Line.id.in_(blocked_ids)).populate_existing().all():
+            outcome = apply_blocked(db, line, selected=selected[line.id], author=run.runner.author, job_id=run.job_id)
+            if outcome is not None:
+                _record_outcome(db, run, line, outcome)
+        failures = [failure for failure in failures if not failure.blocked]
     elif run.stage == "draft":
         _save_draft(db, run, job, chunk, config, results)
     else:
@@ -1135,12 +1149,16 @@ def _record_stage_summary(
     if stage == "review":
         counts["restored"] = ai_query.filter(AiResponse.action == "restored").count()
     counts["flagged"] = flagged
+    if stage == "escalate":
+        counts["blocked"] = ai_query.filter(AiResponse.action == "blocked").count()
     job.summary = {**job.summary, summary_key: counts}
     lines_word = "1 line" if selected == 1 else f"{selected} lines"
     message = f"{label}: {lines_word}, {kept} kept, {rewrote} rewritten"
     if stage == "review":
         message += f", {counts['restored']} restored"
     message += f", {flagged} flagged"
+    if stage == "escalate":
+        message += f", {counts['blocked']} blocked"
     record(db, job.id, stage, "info", message)
     db.commit()
 

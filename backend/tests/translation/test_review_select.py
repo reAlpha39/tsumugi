@@ -3,7 +3,7 @@ import json
 from sqlalchemy import select
 
 from app.db.models import AiResponse, Character, GlossaryEntry, Job, Line, Project, PromptTemplate, Revision, ScriptFile
-from app.queries import needs_review_filter
+from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.pipeline import accept_clean
 from app.translation.review import build_review_request, select_review_lines
 from tests.fixtures import SAMPLE_CONFIG
@@ -596,3 +596,16 @@ def test_build_review_request(ctx_with_lines):
         chars_marker = "Characters:\n"
         chars_content = req_no_chars.user.split(chars_marker)[1].split("\n\nGlossary:")[0].strip()
         assert chars_content == "(none)"
+
+
+def test_a_blocked_escalate_answer_stands_in_for_no_review_or_polish(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Draft"
+        db.add(Revision(line_id=line.id, stage="draft", author="agy", text="Draft"))
+        db.flush()
+        db.add(AiResponse(line_id=line.id, stage="escalate", author="agy", action="blocked"))
+        db.commit()
+        assert db.scalar(select(Line.id).where(Line.id == line.id, needs_review_filter())) == line.id
+        assert db.scalar(select(Line.id).where(Line.id == line.id, needs_polish_filter())) == line.id
