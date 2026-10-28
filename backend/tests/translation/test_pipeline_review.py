@@ -658,3 +658,29 @@ def test_a_qc_dirty_restore_stays_drafted(ctx_with_lines, make_job_ctx):
         assert (line.status, line.translation) == ("drafted", original)
         assert line.qc_status != "clean"
         assert db.get(Job, job_id).summary["rereview"]["restored"] == 1
+
+
+def test_review_again_reaches_the_request_and_the_save(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target = lines[1].id
+    _draft_lines(ctx, [target], text="B")
+    with ctx.Session() as db:
+        db.get(Line, target).status = "accepted"
+        for other in lines[2:]:
+            db.get(Line, other.id).status = "approved"
+        db.add(Revision(line_id=target, stage="draft", author="test", text="A", created_at=datetime(2020, 1, 1)))
+        db.add(Revision(line_id=target, stage="fluency", author="test", text="B", created_at=datetime(2020, 1, 2)))
+        db.add(AiResponse(
+            line_id=target, stage="review", author="test", action="kept", note="ok", created_at=datetime(2020, 1, 3)
+        ))
+        db.commit()
+
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True, "review_accepted": True, "review_again": True})
+    review = FakeReviewRunner(actions={target: {"action": "restore", "note": "Meaning changed"}})
+    run_pipeline(ctx, job_id, FakeRunner(), review_runner=review)
+
+    assert '"earlier": "A"' in review.requests[0].user
+    with ctx.Session() as db:
+        line = db.get(Line, target)
+        assert (line.status, line.translation) == ("accepted", "A")
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="restored").count() == 1
