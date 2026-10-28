@@ -25,11 +25,28 @@ def test_get_settings_shape(client):
     client.put("/api/settings/runners", json=[RUNNER])
     body = client.get("/api/settings").json()
     assert body["runners"] == [
-        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120, "has_key": False}
+        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120,
+         "reasoning": "default", "has_key": False}
     ]
     assert set(body["host"]) == {
         "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir"
     }
+
+
+def test_reasoning_round_trips(client):
+    client.put("/api/settings/runners", json=[{**RUNNER, "reasoning": "high"}])
+    assert client.get("/api/settings").json()["runners"][0]["reasoning"] == "high"
+
+
+def test_unknown_reasoning_rejected(client):
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "reasoning": "max"}]).status_code == 422
+    assert load_settings().runners == []
+
+
+def test_settings_file_without_reasoning_loads_as_default(client):
+    config_dir().mkdir(parents=True, exist_ok=True)
+    (config_dir() / SETTINGS_FILE).write_text(json.dumps({"runners": [RUNNER]}), encoding="utf-8")
+    assert load_settings().runners[0].reasoning == "default"
 
 
 def test_duplicate_runner_names_rejected(client):

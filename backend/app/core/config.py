@@ -33,6 +33,7 @@ class RunnerConfig(BaseModel):
     base_url: str | None = None
     model: str
     json_mode: bool = True
+    reasoning: Literal["default", "off", "low", "medium", "high"] = "default"  # default sends no field
     max_concurrency: int = Field(default=2, ge=1, le=8)
     timeout_s: float = 120
 

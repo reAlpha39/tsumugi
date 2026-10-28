@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Literal, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -139,6 +140,11 @@ def parse_reply(
     return replies
 
 
+def _is_openrouter(base_url: str | None) -> bool:
+    host = (urlsplit(base_url).hostname or "") if base_url else ""
+    return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+
+
 def _retry_after(response: httpx.Response) -> float | None:
     try:
         wait = float(response.headers["retry-after"])
@@ -175,6 +181,13 @@ class ApiRunner:
         }
         if self._config.json_mode:
             body["response_format"] = {"type": "json_object"}
+        level = self._config.reasoning
+        if level != "default":
+            effort = "none" if level == "off" else level
+            if _is_openrouter(self._config.base_url):
+                body["reasoning"] = {"effort": effort}
+            else:
+                body["reasoning_effort"] = effort
         return body
 
     def _error_text(self, response: httpx.Response) -> str:
