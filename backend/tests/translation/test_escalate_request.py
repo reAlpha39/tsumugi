@@ -263,3 +263,13 @@ def test_over_budget_is_a_strict_limit(db):
     assert not over_budget(request)
     assert not over_budget(type(request)(system="x" * (ESCALATE_PROMPT_BUDGET - 2), user="", line_ids=(1,)))
     assert over_budget(type(request)(system="x" * (ESCALATE_PROMPT_BUDGET - 1), user="", line_ids=(1,)))
+
+
+def test_a_blocked_flag_is_never_sent(db):
+    target = _file(db, 5)[2]
+    target.flags = [
+        {"stage": "review", "author": "agent", "note": "check"},
+        {"stage": "escalate", "kind": "blocked", "author": "agent", "note": "blocked"},
+    ]
+    (item,) = json.loads(re.search(r"^\[\{.*\}\]$", _build(db, target).user, re.M).group(0))
+    assert item["flags"] == [{"stage": "review", "author": "agent", "note": "check"}]

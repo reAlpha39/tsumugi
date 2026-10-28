@@ -6,6 +6,9 @@ from app.db.models import AiResponse, Job, Line, Project, Revision
 from app.importer import ORPHANED
 from app.qc.rules import BOX_OVERFLOW, JP_PUNCTUATION, apply_qc
 from app.translation.escalate_apply import (
+    BLOCKED_KIND,
+    BLOCKED_NOTE,
+    apply_blocked,
     NO_REASON_FLAG,
     NO_REASON_KEEP,
     NO_REASON_REWRITE,
@@ -332,3 +335,40 @@ def test_answered_with_is_appended_to_saved_notes(ctx_with_lines, action, text, 
             assert next(f for f in line.flags if f["stage"] == "escalate")["note"] == saved
         if action == "keep" and note is None:
             assert outcome.action == "flagged"
+
+
+def test_apply_blocked_writes_a_blocked_answer_and_flag(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line, job = _prepare(db, lines, box=(30, 2), translation=SEL + LONG)
+        issues = list(line.qc_issues)
+        outcome = apply_blocked(db, line, selected=line.translation, author="big-agent", job_id=job.id)
+        assert outcome == EscalateOutcome("blocked", BLOCKED_NOTE, SEL + LONG, SEL + LONG)
+        (response,) = _responses(db, line)
+        assert (response.action, response.note, response.author, response.job_id, response.revision_id) == ("blocked", BLOCKED_NOTE, "big-agent", job.id, None)
+        (flag,) = line.flags
+        assert flag == {"stage": "escalate", "kind": BLOCKED_KIND, "author": "big-agent", "note": BLOCKED_NOTE, "created_at": response.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")}
+        assert line.updated_at == response.created_at
+        assert (line.translation, line.status, line.qc_issues) == (SEL + LONG, "drafted", issues)
+
+
+def test_apply_blocked_keeps_a_review_flag_and_replaces_an_older_blocked_flag(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        review = _flag("review")
+        old = {**_flag("escalate"), "kind": BLOCKED_KIND}
+        line, job = _prepare(db, lines, flags=[review, old])
+        apply_blocked(db, line, selected=SEL, author="big-agent", job_id=job.id)
+        assert line.flags[0] == review
+        assert len(line.flags) == 2 and line.flags[1]["kind"] == BLOCKED_KIND
+        assert line.flags[1]["note"] == BLOCKED_NOTE
+
+
+@pytest.mark.parametrize("status,selected", [("reviewed", SEL), ("drafted", "changed")])
+def test_apply_blocked_writes_nothing_on_a_changed_line(ctx_with_lines, status, selected):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        flags = [_flag("review")]
+        line, job = _prepare(db, lines, status=status, flags=flags)
+        assert apply_blocked(db, line, selected=selected, author="big-agent", job_id=job.id) is None
+        assert line.flags == flags and _responses(db, line) == []

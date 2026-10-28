@@ -19,6 +19,7 @@ from app.translation.runners import ChunkRequest
 
 # The stages whose flags an Escalate keep or rewrite clears; a "spot-check" flag is the owner's and stays.
 AGENT_FLAG_STAGES = ("review", "fluency", "escalate")
+BLOCKED_KIND = "blocked"
 
 # The wide window around the one line a call decides: its ceiling, and the normal budget floor (what Review sends).
 ESCALATE_BEFORE, ESCALATE_AFTER = 150, 50
@@ -125,6 +126,7 @@ def build_escalate_request(
                     "flags": [
                         {"stage": flag.get("stage"), "author": flag.get("author"), "note": flag.get("note")}
                         for flag in target.flags or []
+                        if flag.get("kind") != BLOCKED_KIND
                     ],
                     "issues": [
                         {"label": qc_label(issue), "message": issue.get("message", "")}

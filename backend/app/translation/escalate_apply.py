@@ -12,8 +12,13 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
 from app.translation.autofix import _minus, is_progress, issue_ids
-from app.translation.escalate import AGENT_FLAG_STAGES
+from app.translation.escalate import AGENT_FLAG_STAGES, BLOCKED_KIND
 from app.translation.runners import Reply
+
+BLOCKED_NOTE = (
+    "agy's prompt filter refused every prompt for this line, down to no context. Shorten or reword it by hand, "
+    "add a glossary entry for the term that trips the filter, or approve it."
+)
 
 NO_REASON_KEEP = "The agent kept the line but gave no reason."
 NO_REASON_FLAG = "The agent flagged the line but gave no reason."
@@ -22,7 +27,7 @@ NO_REASON_REWRITE = "The agent proposed a rewrite but gave no reason."  # follow
 
 @dataclass(frozen=True)
 class EscalateOutcome:
-    action: Literal["kept", "rewrote", "flagged"]
+    action: Literal["kept", "rewrote", "flagged", "blocked"]
     note: str | None
     before: str
     after: str
@@ -67,6 +72,23 @@ def _flag(
     line.updated_at = now
     _record(db, line, "flagged", note, author=author, job_id=job_id, now=now)
     return EscalateOutcome("flagged", note, selected, selected)
+
+
+def apply_blocked(
+    db: Session, line: Line, *, selected: str, author: str, job_id: int | None
+) -> EscalateOutcome | None:
+    """Record a filter-blocked line if it has not changed since selection."""
+    if line.status != "drafted" or line.translation != selected:
+        return None
+    now = datetime.now(UTC)
+    entry = {
+        "stage": "escalate", "kind": BLOCKED_KIND, "author": author, "note": BLOCKED_NOTE,
+        "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    line.flags = [flag for flag in line.flags or [] if flag.get("kind") != BLOCKED_KIND] + [entry]
+    line.updated_at = now
+    _record(db, line, "blocked", BLOCKED_NOTE, author=author, job_id=job_id, now=now)
+    return EscalateOutcome("blocked", BLOCKED_NOTE, selected, selected)
 
 
 def apply_escalate(
