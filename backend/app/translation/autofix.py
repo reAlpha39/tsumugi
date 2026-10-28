@@ -7,7 +7,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from app.db.models import AiResponse, Line, Project, PromptTemplate, Revision
+from app.db.models import AiResponse, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.importer import ORPHANED
@@ -15,7 +15,7 @@ from app.projects import parser_config
 from app.qc.rules import TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
 from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest, Reply
 
 BEFORE_LINES = 2
@@ -77,12 +77,11 @@ def build_autofix_request(
     *,
     before_lines: int = BEFORE_LINES,
     characters: bool = True,
+    template: TemplateText | None = None,
 ) -> ChunkRequest:
     """Renders the active autofix template with the chunk lines, issues, before context, characters and glossary.
     The blocked-prompt ladder asks for fewer before lines and no characters block."""
-    # limit(1).one(): the oldest active row, and NoResultFound when there is none (a duplicate never raises)
-    templates = db.query(PromptTemplate).filter_by(stage="autofix", is_active=True).order_by(PromptTemplate.id)
-    template = templates.limit(1).one()
+    template = template or active_template(db, "autofix")
     holders = dict(db.query(Line.id, Line.character_id).filter(Line.id.in_([line.id for line in chunk])))
     context_lines = [
         replace(context_line(line, config), character_id=holders.get(line.id, line.character_id)) for line in chunk
@@ -141,8 +140,8 @@ def build_autofix_request(
         "preview": "",
     }
     return ChunkRequest(
-        system=render(template.system_prompt, values),
-        user=render(template.user_prompt_template, values),
+        system=render(template.system, values),
+        user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
     )
 

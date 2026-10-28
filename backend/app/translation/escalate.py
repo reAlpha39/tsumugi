@@ -5,7 +5,7 @@ import json
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.db.models import Line, Project, PromptTemplate
+from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import parser_config
 from app.qc.rules import qc_label
@@ -14,7 +14,7 @@ from app.translation.agy_runner import MAX_PROMPT_CHARS
 from app.translation.chunker import HISTORY_LINES, PREVIEW_LINES, ContextLine, _parses, build_context, format_context
 from app.translation.ladder import Step
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest
 
 # The stages whose flags an Escalate keep or rewrite clears; a "spot-check" flag is the owner's and stays.
@@ -95,15 +95,14 @@ def build_escalate_request(
     *,
     history_lines: int | None = None,
     characters: bool = True,
+    template: TemplateText | None = None,
 ) -> ChunkRequest:
     """Renders the oldest active escalate template for the one line in chunk, with a wide window of its file.
     The window is up to window_caps(history_lines), then trimmed from the far end (the farthest lines before, then
     the farthest lines after, never under 10 and 3 or the requested window if smaller) until the prompt fits
     ESCALATE_PROMPT_BUDGET. It never raises
     when the floor is still over budget: the caller checks over_budget()."""
-    template = (
-        db.query(PromptTemplate).filter_by(stage="escalate", is_active=True).order_by(PromptTemplate.id).limit(1).one()
-    )
+    template = template or active_template(db, "escalate")
     before_cap, after_cap = window_caps(history_lines)
     context = build_context(db, chunk, config, history_lines=before_cap, preview_lines=after_cap)
     target = chunk[0]
@@ -145,8 +144,8 @@ def build_escalate_request(
             "preview": format_context(preview, with_translation=True),
         }
         return ChunkRequest(
-            system=render(template.system_prompt, values),
-            user=render(template.user_prompt_template, values),
+            system=render(template.system, values),
+            user=render(template.user, values),
             line_ids=(target.id,),
             review=True,
             note_optional=True,

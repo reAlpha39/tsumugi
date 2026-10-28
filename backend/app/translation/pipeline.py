@@ -30,7 +30,6 @@ from app.db.models import (
     JobEvent,
     Line,
     Project,
-    PromptTemplate,
     Revision,
     ScriptFile,
 )
@@ -66,7 +65,7 @@ from app.translation.events import event_figures, prune_old_runs, record
 from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
 from app.translation.runners import (
     MAX_ATTEMPTS,
@@ -97,9 +96,10 @@ MISSING_ERROR = "Invalid reply: no valid entry after one retry"
 
 
 def _request(
-    db: Session, project: Project, chunk: list[Line], context: ChunkContext, *, characters: bool = True
+    db: Session, project: Project, chunk: list[Line], context: ChunkContext, *, characters: bool = True,
+    template: TemplateText | None = None,
 ) -> ChunkRequest:
-    template = db.query(PromptTemplate).filter_by(stage="draft", is_active=True).one()
+    template = template or active_template(db, "draft")
     values = {
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
@@ -111,14 +111,16 @@ def _request(
         "lines": lines_json(context.lines),
     }
     return ChunkRequest(
-        system=render(template.system_prompt, values),
-        user=render(template.user_prompt_template, values),
+        system=render(template.system, values),
+        user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
     )
 
 
-def build_request(db: Session, project: Project, chunk: list[Line], config: ParserConfig) -> ChunkRequest:
-    return _request(db, project, chunk, build_context(db, chunk, config))
+def build_request(
+    db: Session, project: Project, chunk: list[Line], config: ParserConfig, *, template: TemplateText | None = None
+) -> ChunkRequest:
+    return _request(db, project, chunk, build_context(db, chunk, config), template=template)
 
 
 RequestBuilder = Callable[[Session, Project, list[Line], ParserConfig, int | None, bool], ChunkRequest]
@@ -131,11 +133,13 @@ def _build_draft_request(
     config: ParserConfig,
     history_lines: int | None,
     characters: bool,
+    *,
+    template: TemplateText | None = None,
 ) -> ChunkRequest:
     context = build_context(db, piece, config)
     if history_lines is not None:
         context = with_history(context, history_lines)
-    return _request(db, project, piece, context, characters=characters)
+    return _request(db, project, piece, context, characters=characters, template=template)
 
 
 def _build_autofix_request(

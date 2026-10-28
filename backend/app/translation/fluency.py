@@ -9,7 +9,7 @@ from typing import Any, Literal, Sequence
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, PromptTemplate, Revision
+from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.projects import parser_config
@@ -31,7 +31,7 @@ from app.translation.names import (
     _sentence,
     _speakers,
 )
-from app.translation.prompt import LANG_NAMES, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest, Reply
 
 
@@ -142,11 +142,11 @@ def build_fluency_request(
     *,
     history_lines: int | None = None,
     characters: bool = True,
+    template: TemplateText | None = None,
 ) -> ChunkRequest:
     """Renders the active fluency template with the chunk lines, history, preview, characters and glossary.
     The stage sees English only: no line's source text, no Character.name_jp, no GlossaryEntry.source_term."""
-    templates = db.query(PromptTemplate).filter_by(stage="fluency", is_active=True).order_by(PromptTemplate.id)
-    template = templates.limit(1).one()
+    template = template or active_template(db, "fluency")
 
     context = build_context(db, chunk, config)
     if history_lines is not None:
@@ -180,8 +180,8 @@ def build_fluency_request(
     }
 
     return ChunkRequest(
-        system=render(template.system_prompt, values),
-        user=render(template.user_prompt_template, values),
+        system=render(template.system, values),
+        user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
     )

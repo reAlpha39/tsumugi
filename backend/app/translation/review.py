@@ -8,7 +8,7 @@ from typing import Literal
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import AiResponse, Line, Project, PromptTemplate, Revision
+from app.db.models import AiResponse, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.importer import ORPHANED
@@ -18,7 +18,7 @@ from app.queries import needs_review_filter
 from app.translation.chunker import _parses, build_context, format_context, with_history
 from app.translation.earlier import earlier_text
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest, Reply
 
 
@@ -76,11 +76,11 @@ def build_review_request(
     history_lines: int | None = None,
     characters: bool = True,
     ignore_reviews: bool = False,
+    template: TemplateText | None = None,
 ) -> ChunkRequest:
     """Renders the oldest active review template with the chunk lines, history, preview, characters and glossary.
     history_lines and characters can shorten the prompt as part of the retry ladder."""
-    templates = db.query(PromptTemplate).filter_by(stage="review", is_active=True).order_by(PromptTemplate.id)
-    template = templates.limit(1).one()
+    template = template or active_template(db, "review")
 
     context = build_context(db, chunk, config)
     if history_lines is not None:
@@ -115,8 +115,8 @@ def build_review_request(
         "lines": json.dumps(lines_data, ensure_ascii=False),
     }
     return ChunkRequest(
-        system=render(template.system_prompt, values),
-        user=render(template.user_prompt_template, values),
+        system=render(template.system, values),
+        user=render(template.user, values),
         line_ids=tuple(line.id for line in chunk),
         review=True,
         restore=True,
