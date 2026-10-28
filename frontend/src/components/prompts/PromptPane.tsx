@@ -8,22 +8,26 @@ export function PromptPane({ slug, stage, part, lineId, onLineId, saved, edit, r
   slug: string; stage: PromptStage; part: 'system' | 'user'; lineId: string; onLineId: (id: string) => void
   saved: TemplateText; edit: TemplateText | null; runner: string | null
 }) {
-  const [result, setResult] = useState<{ saved: RenderOut; edit: RenderOut | null } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const savedSystem = saved.system
+  const savedUser = saved.user
+  const editSystem = edit?.system
+  const editUser = edit?.user
+  const stamp = JSON.stringify([slug, stage, lineId, runner, savedSystem, savedUser, editSystem, editUser])
+  const [response, setResponse] = useState<{ stamp: string; result: { saved: RenderOut; edit: RenderOut | null } | null; error: string | null } | null>(null)
   useEffect(() => {
     let active = true
-    setResult(null)
-    setError(null)
     if (!/^\d{1,15}$/.test(lineId)) return () => { active = false }
     const timer = setTimeout(() => {
       const line_id = Number(lineId)
-      Promise.all([renderPrompt(slug, stage, { ...saved, line_id, runner }), ...(edit ? [renderPrompt(slug, stage, { ...edit, line_id, runner })] : [])]).then(
-        ([savedRender, editRender]) => { if (active) setResult({ saved: savedRender, edit: editRender ?? null }) },
-        failure => { if (active) setError(detailMessage(failure, 'Could not render prompt.')) },
+      Promise.all([renderPrompt(slug, stage, { system: savedSystem, user: savedUser, line_id, runner }), ...(editSystem !== undefined && editUser !== undefined ? [renderPrompt(slug, stage, { system: editSystem, user: editUser, line_id, runner })] : [])]).then(
+        ([savedRender, editRender]) => { if (active) setResponse({ stamp, result: { saved: savedRender, edit: editRender ?? null }, error: null }) },
+        failure => { if (active) setResponse({ stamp, result: null, error: detailMessage(failure, 'Could not render prompt.') }) },
       )
     }, 300)
     return () => { active = false; clearTimeout(timer) }
-  }, [slug, stage, lineId, runner, saved.system, saved.user, edit?.system, edit?.user])
+  }, [slug, stage, lineId, runner, savedSystem, savedUser, editSystem, editUser, stamp])
+  const result = response?.stamp === stamp ? response.result : null
+  const error = response?.stamp === stamp ? response.error : null
   const rendered = result?.edit ?? result?.saved
   return <div>
     <div className="mb-2 flex items-center gap-2"><label htmlFor="prompt-line">Prompt for line</label><input id="prompt-line" aria-label="Line for the prompt" className="w-24 rounded-control border border-rule bg-surface px-2 font-mono" placeholder="Pick a line" value={lineId} onChange={e => onLineId(e.target.value)} />

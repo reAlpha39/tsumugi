@@ -62,3 +62,11 @@ test('ignores an older response arriving after a newer one', async () => {
   await act(async () => { resolveOld(result('older')) })
   expect(screen.queryByText('older')).not.toBeInTheDocument()
 })
+
+test('hides the previous preview immediately when the line changes', async () => {
+  const view = render(<PromptPane {...props} />)
+  await advance()
+  expect(screen.getByText('plain')).toBeInTheDocument()
+  view.rerender(<PromptPane {...props} lineId="2" />)
+  expect(screen.queryByText('plain')).not.toBeInTheDocument()
+})
