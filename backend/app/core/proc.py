@@ -52,17 +52,25 @@ def owned_by(owner: Owner, cancelled: Event | None = None) -> Iterator[None]:
         current_owner.reset(token)
 
 
+def _kill_logged(proc: subprocess.Popen) -> None:
+    """Never raises: one failed kill is logged and does not spare the others."""
+    try:
+        kill_tree(proc)
+    except Exception:
+        logger.exception("could not stop the process (pid %s)", getattr(proc, "pid", None))
+
+
 @contextmanager
 def tracked(proc: subprocess.Popen) -> Iterator[None]:
     """Keeps the process in the live dict, so the server kills it as it exits, until the block ends."""
     with _live_lock:
         _live[proc] = current_owner.get()
         cancelled = _cancelled.get()
-        if cancelled is not None and cancelled.is_set() and proc.poll() is None:
-            try:
-                kill_tree(proc)
-            except Exception:
-                logger.exception("could not stop the process (pid %s)", getattr(proc, "pid", None))
+        doomed = cancelled is not None and cancelled.is_set()
+    # A kill can hang (taskkill has no timeout), so it never runs under the lock. The owner's Stop sets its Event
+    # before kill_owned looks, so a process registered after that look finds the Event set here.
+    if doomed and proc.poll() is None:
+        _kill_logged(proc)
     try:
         yield
     finally:
@@ -74,12 +82,9 @@ def tracked(proc: subprocess.Popen) -> Iterator[None]:
 def kill_owned(owner: Owner) -> None:
     """Kills every running process started by this job. Keeps no memory of the owner."""
     with _live_lock:
-        for proc, proc_owner in list(_live.items()):
-            if proc_owner == owner and proc.poll() is None:
-                try:
-                    kill_tree(proc)
-                except Exception:
-                    logger.exception("could not stop the process (pid %s)", getattr(proc, "pid", None))
+        doomed = [proc for proc, proc_owner in _live.items() if proc_owner == owner and proc.poll() is None]
+    for proc in doomed:
+        _kill_logged(proc)
 
 
 def kill_live() -> None:

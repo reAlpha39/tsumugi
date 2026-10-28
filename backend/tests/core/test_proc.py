@@ -227,3 +227,68 @@ def test_late_registered_real_process_does_not_survive():
             if p.poll() is None:
                 proc.kill_tree(p)
                 p.wait(5)
+
+
+def _hanging_kill(monkeypatch):
+    """kill_tree that hangs until released, as a stuck taskkill would; returns (entered, release)."""
+    from threading import Event
+    entered, release = Event(), Event()
+
+    def hang(p):
+        entered.set()
+        release.wait(10)
+
+    monkeypatch.setattr(proc, "kill_tree", hang)
+    return entered, release
+
+
+def _registers_without_waiting(fake):
+    """True when tracked() for another owner enters its block within two seconds."""
+    from threading import Event, Thread
+    entered = Event()
+
+    def enter():
+        with proc.owned_by(("other", 1)), proc.tracked(fake):
+            entered.set()
+
+    thread = Thread(target=enter, daemon=True)
+    thread.start()
+    result = entered.wait(2)
+    thread.join(2)
+    return result
+
+
+def test_a_hung_kill_owned_does_not_block_another_owner(monkeypatch):
+    from threading import Thread
+    victim = FakeProc(1)
+    monkeypatch.setattr(proc, "_live", {victim: ("a", 1)})
+    entered, release = _hanging_kill(monkeypatch)
+    killer = Thread(target=proc.kill_owned, args=(("a", 1),), daemon=True)
+    killer.start()
+    try:
+        assert entered.wait(2)
+        assert _registers_without_waiting(FakeProc(2, ended=True))
+    finally:
+        release.set()
+        killer.join(2)
+
+
+def test_a_hung_cancelled_kill_does_not_block_another_owner(monkeypatch):
+    from threading import Event, Thread
+    monkeypatch.setattr(proc, "_live", {})
+    entered, release = _hanging_kill(monkeypatch)
+    cancelled = Event()
+    cancelled.set()
+
+    def late():
+        with proc.owned_by(("try:p", 1), cancelled), proc.tracked(FakeProc(1)):
+            pass
+
+    thread = Thread(target=late, daemon=True)
+    thread.start()
+    try:
+        assert entered.wait(2)
+        assert _registers_without_waiting(FakeProc(2, ended=True))
+    finally:
+        release.set()
+        thread.join(2)
