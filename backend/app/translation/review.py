@@ -125,10 +125,11 @@ def build_review_request(
 
 @dataclass(frozen=True)
 class ReviewOutcome:
-    action: Literal["kept", "rewrote", "flagged"]
+    action: Literal["kept", "rewrote", "flagged", "restored"]
     note: str | None
     before: str
     after: str
+    changed_by: str | None = None
 
 
 def apply_review(
@@ -141,6 +142,7 @@ def apply_review(
     job_id: int | None,
     config: ParserConfig,
     include_accepted: bool,
+    ignore_reviews: bool = False,
 ) -> ReviewOutcome | None:
     """Applies a review result to a line. Returns None if the line changed or cannot receive review."""
     valid_statuses = ("drafted", "accepted") if include_accepted else ("drafted",)
@@ -148,12 +150,22 @@ def apply_review(
         return None
 
     action = reply.extra.get("action")
-    if action not in ("keep", "rewrite", "flag"):  # no action, no result: the line stays unreviewed
+    if action not in ("keep", "rewrite", "flag", "restore"):  # no action, no result: the line stays unreviewed
         return None
-    if action == "rewrite":
-        masked = mask(line.source_raw, config)
-        text = unmask(reply.text, masked)
-        if text == selected:
+    earlier = earlier_text(db, line, ignore_reviews=ignore_reviews)
+    if action == "restore" and earlier is None:
+        return None
+    if action == "rewrite" and earlier is not None:
+        action = "flag"
+        note = reply.note or "Rewrote a changed line instead of keeping or restoring it."
+        reply = Reply(text=reply.text, note=f"{note} Proposed: {reply.text}", extra=reply.extra)
+    if action in ("rewrite", "restore"):
+        if action == "restore":
+            text = earlier.text
+        else:
+            masked = mask(line.source_raw, config)
+            text = unmask(reply.text, masked)
+        if action == "rewrite" and text == selected:
             ai_resp = AiResponse(
                 line_id=line.id,
                 job_id=job_id,
@@ -190,16 +202,17 @@ def apply_review(
             job_id=job_id,
             stage="review",
             author=author,
-            action="rewrote",
+            action="restored" if action == "restore" else "rewrote",
             note=reply.note,
             revision_id=revision.id,
         )
         db.add(ai_resp)
         return ReviewOutcome(
-            action="rewrote",
+            action="restored" if action == "restore" else "rewrote",
             note=reply.note,
             before=selected,
             after=text,
+            changed_by=earlier.changed_by if action == "restore" else None,
         )
 
     if action == "flag":

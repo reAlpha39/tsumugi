@@ -684,6 +684,7 @@ def _save_review(
             job_id=run.job_id,
             config=config,
             include_accepted=include_accepted,
+            ignore_reviews=bool(job.options.get("review_again")),
         )
         if outcome is not None:
             _record_outcome(db, run, line, outcome)

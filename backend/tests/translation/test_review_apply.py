@@ -4,7 +4,7 @@ import pytest
 
 from app.db.models import AiResponse, Job, Line, Project, Revision
 from app.importer import ORPHANED
-from app.qc.rules import JP_PUNCTUATION, apply_qc
+from app.qc.rules import BOX_OVERFLOW, JP_PUNCTUATION, apply_qc
 from app.translation.pipeline import save_translation
 from app.translation.review import ReviewOutcome, apply_review
 from app.translation.runners import Reply
@@ -397,3 +397,115 @@ def test_review_apply_without_a_valid_action_writes_nothing(ctx_with_lines, repl
         assert line.translation == "Line 1 translation" and line.status == "drafted" and not line.flags
         assert db.query(Revision).filter_by(line_id=line.id).count() == 0
         assert db.query(AiResponse).filter_by(line_id=line.id).count() == 0
+
+
+def _changed_line(db, line, earlier="Earlier text"):
+    line.status, line.translation = "drafted", "Changed text"
+    db.add_all([
+        Revision(line_id=line.id, stage="draft", author="draft", text=earlier,
+                 created_at=datetime(2026, 1, 1, 0, 0, 1)),
+        Revision(line_id=line.id, stage="fluency", author="polisher", text="Changed text",
+                 created_at=datetime(2026, 1, 1, 0, 0, 2)),
+    ])
+    db.flush()
+
+
+def _review(db, line, action, *, text="", note="Review note", selected="Changed text", **kwargs):
+    return apply_review(db, line, Reply(text=text, note=note, extra={"action": action}),
+                        selected=selected, author="reviewer", job_id=None,
+                        config=SAMPLE_CONFIG, include_accepted=True, **kwargs)
+
+
+def test_a_restore_writes_a_review_revision_and_puts_the_earlier_text_back(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        _changed_line(db, line, '[voice storage="s01"]Earlier text')
+        outcome = _review(db, line, "restore")
+        db.flush()
+        revision = db.query(Revision).filter_by(line_id=line.id, stage="review").one()
+        response = db.query(AiResponse).filter_by(line_id=line.id, stage="review").one()
+        assert line.translation == revision.text == '[voice storage="s01"]Earlier text'
+        assert line.status == "drafted"
+        assert response.action == "restored" and response.revision_id == revision.id
+        assert outcome.action == "restored" and outcome.changed_by == "Fluency"
+        assert outcome.before == "Changed text" and outcome.after == revision.text
+
+
+def test_a_restore_brings_back_the_qc_issue_of_the_earlier_text(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        _changed_line(db, line, "word " * 200)
+        assert _review(db, line, "restore").action == "restored"
+        assert line.status == "drafted" and line.qc_status != "clean"
+        assert any(issue["rule"] == BOX_OVERFLOW for issue in line.qc_issues)
+
+
+def test_a_restore_keeps_qc_ignored(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        _changed_line(db, line)
+        line.qc_ignored = [JP_PUNCTUATION]
+        assert _review(db, line, "restore").action == "restored"
+        assert line.qc_ignored == [JP_PUNCTUATION]
+
+
+def test_a_restore_on_a_line_with_no_earlier_text_writes_nothing(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Changed text"
+        assert _review(db, line, "restore") is None
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 0
+        assert db.query(AiResponse).filter_by(line_id=line.id).count() == 0
+
+
+@pytest.mark.parametrize("status,selected", [("drafted", "Old selected"), ("reviewed", "Changed text"),
+                                               ("approved", "Changed text")])
+def test_a_restore_on_a_line_edited_meanwhile_writes_nothing(ctx_with_lines, status, selected):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        _changed_line(db, line)
+        line.status = status
+        assert _review(db, line, "restore", selected=selected) is None
+        assert line.translation == "Changed text"
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 2
+        assert db.query(AiResponse).filter_by(line_id=line.id).count() == 0
+
+
+def test_a_rewrite_on_a_changed_line_becomes_a_flag_with_the_proposed_text(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        _changed_line(db, line)
+        outcome = _review(db, line, "rewrite", text="Proposed text")
+        assert line.translation == "Changed text" and line.status == "drafted"
+        assert line.flags[-1]["stage"] == "review"
+        assert line.flags[-1]["note"] == "Review note Proposed: Proposed text"
+        assert outcome.action == "flagged" and outcome.note == line.flags[-1]["note"]
+        assert db.query(AiResponse).filter_by(line_id=line.id, action="flagged").count() == 1
+        assert db.query(Revision).filter_by(line_id=line.id).count() == 2
+
+
+def test_a_rewrite_on_an_unchanged_line_still_applies(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Changed text"
+        outcome = _review(db, line, "rewrite", text="Proposed text")
+        assert outcome.action == "rewrote" and line.translation == "Proposed text"
+
+
+def test_restore_respects_ignore_reviews(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        _changed_line(db, line)
+        db.add(AiResponse(line_id=line.id, stage="review", author="reviewer", action="kept",
+                          created_at=datetime(2026, 1, 1, 0, 0, 3)))
+        db.flush()
+        assert _review(db, line, "restore") is None
+        assert _review(db, line, "restore", ignore_reviews=True).action == "restored"
