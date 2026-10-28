@@ -72,6 +72,14 @@ def test_errors(ctx_with_lines, outcome, status, detail, reason):
     assert (cell['status'], cell['detail'], cell['reason']) == (status, detail, reason)
 
 
+def test_an_unexpected_error_is_logged_and_its_text_stays_off_the_cell(ctx_with_lines, caplog):
+    ctx, lines = ctx_with_lines
+    runner = RecordingRunner(ValueError('SELECT secret FROM line'))
+    cell = wait_done(start_try(ctx, 'draft', [lines[0].id], runner, [T]))['cells'][0]
+    assert (cell['status'], cell['detail']) == ('failed', 'unexpected error')
+    assert 'SELECT secret FROM line' in caplog.text
+
+
 def test_a_real_agy_reply_with_no_entry_is_no_answer_with_its_text(ctx_with_lines, monkeypatch):
     ctx, lines = ctx_with_lines
     reply = '{"status":"SUCCESS","response":"Sorry, I cannot do that."}'
@@ -119,6 +127,38 @@ def test_retention_and_identity(ctx_with_lines):
     assert studio_try.try_belongs_to(ids[-1], ctx.slug, 'draft')
     assert not studio_try.try_belongs_to(ids[-1], 'other', 'draft')
     assert not studio_try.try_belongs_to(ids[-1], ctx.slug, 'review')
+
+
+class Held(RecordingRunner):
+    max_concurrency = 1
+    def __init__(self):
+        super().__init__(); self.release = threading.Event()
+    def translate(self, req):
+        self.release.wait(5)
+        return super().translate(req)
+
+
+def test_retention_keeps_a_running_try_over_finished_ones(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    held = Held()
+    running = start_try(ctx, 'draft', [lines[0].id], held, [T])
+    try:
+        for _ in range(21):
+            wait_done(start_try(ctx, 'draft', [lines[0].id], RecordingRunner(), [T]))
+        assert get_try(running) is not None and not get_try(running)['done']
+        assert len(studio_try._tries) == 20
+    finally:
+        held.release.set()
+
+
+def test_retention_drops_the_oldest_when_all_twenty_are_running(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    held = Held()
+    try:
+        ids = [start_try(ctx, 'draft', [lines[0].id], held, [T]) for _ in range(21)]
+        assert get_try(ids[0]) is None and all(get_try(id) is not None for id in ids[1:])
+    finally:
+        held.release.set()
 
 
 def test_concurrency_limit(ctx_with_lines):

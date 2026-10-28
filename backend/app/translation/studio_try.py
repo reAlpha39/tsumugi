@@ -1,5 +1,6 @@
 """Run Prompt Studio comparisons without writing project data."""
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from itertools import count
@@ -13,6 +14,8 @@ from app.translation.agy_runner import NO_USABLE_ENTRY
 from app.translation.prompt import TemplateText
 from app.translation.runners import Runner, RunnerError
 from app.translation.studio import NotRenderable, build_studio_request
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -52,9 +55,9 @@ def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runn
                      [TryCell(line_id, column, 'pending') for line_id in line_ids
                       for column in range(len(templates))], Event())
         _tries[try_id] = state
-        # ponytail: the 20 newest tries in memory; drop on poll timeout if memory matters
+        # ponytail: 20 tries in memory, oldest finished first; drop on poll timeout if memory matters
         while len(_tries) > 20:
-            del _tries[next(iter(_tries))]
+            del _tries[next(iter([key for key, held in _tries.items() if held.done] or _tries))]
 
     def work(index: int, cell: TryCell) -> None:
         if state.stop.is_set():
@@ -86,8 +89,9 @@ def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runn
                                   reason='blocked' if exc.reason == 'blocked' else None)
         except NotRenderable as exc:
             updated = replace(cell, status='failed', detail=str(exc))
-        except Exception as exc:
-            updated = replace(cell, status='failed', detail=str(exc))
+        except Exception:
+            logger.exception('prompt try call failed (line %s)', cell.line_id)
+            updated = replace(cell, status='failed', detail='unexpected error')
         with _lock:
             if not state.stop.is_set():
                 state.cells[index] = updated
