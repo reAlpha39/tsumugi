@@ -126,3 +126,23 @@ def test_concurrency_limit(ctx_with_lines):
     runner = Limited()
     wait_done(start_try(ctx, 'draft', [x.id for x in lines[:5]], runner, [T]))
     assert runner.peak == 2
+
+
+def test_stop_before_admission_never_calls_runner(ctx_with_lines, monkeypatch):
+    ctx, lines = ctx_with_lines
+    building = threading.Event()
+    release = threading.Event()
+    original = studio_try.build_studio_request
+    def delayed(*args, **kwargs):
+        result = original(*args, **kwargs)
+        building.set()
+        assert release.wait(3)
+        return result
+    monkeypatch.setattr(studio_try, 'build_studio_request', delayed)
+    runner = RecordingRunner()
+    id = start_try(ctx, 'draft', [lines[0].id], runner, [T])
+    assert building.wait(2)
+    assert stop_try(id)
+    release.set()
+    assert wait_done(id)['cells'][0]['status'] == 'cancelled'
+    assert runner.requests == []

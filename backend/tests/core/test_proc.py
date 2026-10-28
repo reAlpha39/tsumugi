@@ -196,3 +196,34 @@ def test_kill_owned_ends_a_real_process():
         if p.poll() is None:
             proc.kill_tree(p)
             p.wait(5)
+
+
+def test_cancelled_owner_kills_process_registered_after_stop(monkeypatch):
+    from threading import Event
+    cancelled = Event()
+    fake = FakeProc(999)
+    killed = []
+    monkeypatch.setattr(proc, '_live', {})
+    monkeypatch.setattr(proc, 'kill_tree', killed.append)
+    with proc.owned_by(('try:p', 1), cancelled):
+        cancelled.set()
+        proc.kill_owned(('try:p', 1))
+        with proc.tracked(fake):
+            assert killed == [fake]
+
+
+def test_late_registered_real_process_does_not_survive():
+    import subprocess
+    from threading import Event
+    cancelled = Event()
+    with proc.owned_by(('try:late', 1), cancelled):
+        cancelled.set()
+        proc.kill_owned(('try:late', 1))
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], **proc.NEW_GROUP)
+        try:
+            with proc.tracked(p):
+                assert p.wait(10) is not None
+        finally:
+            if p.poll() is None:
+                proc.kill_tree(p)
+                p.wait(5)

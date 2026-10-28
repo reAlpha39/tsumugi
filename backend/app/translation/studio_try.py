@@ -60,15 +60,17 @@ def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runn
         if state.stop.is_set():
             return
         try:
-            with owned_by(state.owner):
+            with owned_by(state.owner, state.stop):
                 with ctx.Session() as db:
                     project = db.get(Project, ctx.slug)
                     line = db.get(Line, cell.line_id)
                     if project is None or line is None:
                         raise NotRenderable('project or line not found')
                     request = build_studio_request(db, project, stage, line, templates[cell.column])
-                if state.stop.is_set():
-                    return
+                # Admission is atomic with Stop; admitted calls may finish after Stop.
+                with _lock:
+                    if state.stop.is_set():
+                        return
                 result = runner.translate(request)
             reply = result.replies.get(cell.line_id)
             if reply is None:

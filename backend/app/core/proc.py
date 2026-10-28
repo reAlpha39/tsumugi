@@ -10,6 +10,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from threading import Event, Lock
 
 # Its own process group, so kill_tree reaches every tool the process started.
 NEW_GROUP = (
@@ -17,6 +18,8 @@ NEW_GROUP = (
 )
 Owner = tuple[str, int]
 current_owner: ContextVar[Owner | None] = ContextVar("current_owner", default=None)
+_cancelled: ContextVar[Event | None] = ContextVar("owner_cancelled", default=None)
+_live_lock = Lock()
 
 # The processes running now. In its own group, a process never gets the server's Ctrl+C, so the server kills them as
 # it exits.
@@ -38,34 +41,45 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 
 @contextmanager
-def owned_by(owner: Owner) -> Iterator[None]:
+def owned_by(owner: Owner, cancelled: Event | None = None) -> Iterator[None]:
     """Sets the job that owns processes started in this block, for kill_owned."""
     token = current_owner.set(owner)
+    cancel_token = _cancelled.set(cancelled)
     try:
         yield
     finally:
+        _cancelled.reset(cancel_token)
         current_owner.reset(token)
 
 
 @contextmanager
 def tracked(proc: subprocess.Popen) -> Iterator[None]:
     """Keeps the process in the live dict, so the server kills it as it exits, until the block ends."""
-    _live[proc] = current_owner.get()
-    try:
-        yield
-    finally:
-        if proc.poll() is not None:
-            _live.pop(proc, None)
-
-
-def kill_owned(owner: Owner) -> None:
-    """Kills every running process started by this job. Keeps no memory of the owner."""
-    for proc, proc_owner in list(_live.items()):
-        if proc_owner == owner and proc.poll() is None:
+    with _live_lock:
+        _live[proc] = current_owner.get()
+        cancelled = _cancelled.get()
+        if cancelled is not None and cancelled.is_set() and proc.poll() is None:
             try:
                 kill_tree(proc)
             except Exception:
                 logger.exception("could not stop the process (pid %s)", getattr(proc, "pid", None))
+    try:
+        yield
+    finally:
+        with _live_lock:
+            if proc.poll() is not None:
+                _live.pop(proc, None)
+
+
+def kill_owned(owner: Owner) -> None:
+    """Kills every running process started by this job. Keeps no memory of the owner."""
+    with _live_lock:
+        for proc, proc_owner in list(_live.items()):
+            if proc_owner == owner and proc.poll() is None:
+                try:
+                    kill_tree(proc)
+                except Exception:
+                    logger.exception("could not stop the process (pid %s)", getattr(proc, "pid", None))
 
 
 def kill_live() -> None:
