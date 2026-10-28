@@ -49,6 +49,7 @@ class Options(BaseModel):
     review_again: bool = False
     fluency_accepted: bool = False
     fluency_again: bool = False
+    escalate_again: bool = False
 
 
 class RunIn(BaseModel):
@@ -171,6 +172,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             autofix_runner = None
             review_runner = None
             fluency_runner = None
+            escalate_runner = None
             if pipeline:
                 try:
                     autofix_runner = runner_for(request.app.state.settings, project, "autofix")
@@ -192,11 +194,19 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                         raise HTTPException(status_code=409, detail=str(e)) from None
                     except LookupError:
                         raise HTTPException(status_code=409, detail="no fluency runner") from None
+                if (project.stage_runners or {}).get("escalate"):
+                    try:
+                        escalate_runner = runner_for(request.app.state.settings, project, "escalate")
+                    except AgyPathError as e:
+                        raise HTTPException(status_code=409, detail=str(e)) from None
+                    except LookupError:
+                        raise HTTPException(status_code=409, detail="no escalate runner") from None
             options = body.options.model_dump() | (
                 {
                     "pipeline": True,
                     "review": review_runner is not None,
                     "fluency": fluency_runner is not None,
+                    "escalate": escalate_runner is not None,
                 }
                 if pipeline
                 else {}
@@ -220,6 +230,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 "autofix_runner": autofix_runner,
                 "review_runner": review_runner,
                 "fluency_runner": fluency_runner,
+                "escalate_runner": escalate_runner,
             },
             daemon=True,
         ).start()

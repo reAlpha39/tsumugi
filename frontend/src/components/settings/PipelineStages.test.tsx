@@ -144,7 +144,7 @@ test('every runner select is disabled while a save is pending and enabled after 
       runners={[local, { ...local, name: 'reviewer' }]}
     />
   )
-  const labels = ['Draft runner', 'Auto-fix runner', 'Review runner', 'Fluency runner']
+  const labels = ['Draft runner', 'Auto-fix runner', 'Review runner', 'Fluency runner', 'Escalate runner']
   labels.forEach((label) => expect(screen.getByLabelText(label)).toBeEnabled())
 
   await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'reviewer')
@@ -339,6 +339,91 @@ test('a failed save on Fluency shows the error and keeps the old value', async (
   upd.mockRejectedValue(new api.ApiError(422, { detail: 'fluency save failed' }))
   await userEvent.selectOptions(select, 'other')
   expect(await screen.findByRole('alert')).toHaveTextContent('fluency save failed')
+  expect(select).toHaveValue('local')
+})
+
+test('the Escalate row renders with "Off (skip escalation)" selected when stageRunners.escalate is absent', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.getByText('Escalate')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Re-reads each line that still holds a flag or a QC issue with up to 150 lines of the scene before it and 50 after, and settles what it can'
+    )
+  ).toBeInTheDocument()
+  const select = screen.getByLabelText('Escalate runner')
+  expect(select).toHaveValue('')
+  expect(within(select).getByRole('option', { name: 'Off (skip escalation)' })).toBeInTheDocument()
+  expect(within(select).getByRole('option', { name: 'local' })).toBeInTheDocument()
+})
+
+test('the Escalate row has no checkbox of its own', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ escalate: 'local' }} runners={[local]} />)
+  // the only checkbox on the screen is Fluency's honorific switch
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+})
+
+test('choosing a runner for Escalate calls updateProject with the current runners and the new escalate runner', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ draft: 'local', fluency: 'polisher' }}
+      runners={[local, { ...local, name: 'polisher' }, { ...local, name: 'senior' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Escalate runner'), 'senior')
+  expect(upd).toHaveBeenCalledWith('s', {
+    stage_runners: { draft: 'local', fluency: 'polisher', escalate: 'senior' },
+  })
+})
+
+test('choosing Off (skip escalation) saves escalate as empty string', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ draft: 'local', escalate: 'senior' }}
+      runners={[local, { ...local, name: 'senior' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Escalate runner'), 'Off (skip escalation)')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', escalate: '' } })
+})
+
+test('a saved escalate runner missing from the runners list warns', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ escalate: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Escalate runner')).toHaveValue('gone')
+  expect(screen.getByText('Missing runner')).toBeInTheDocument()
+})
+
+test('a saved escalate runner that is in the list does not warn', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ escalate: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText('Escalate runner')).toHaveValue('local')
+  expect(screen.queryByText('Missing runner')).not.toBeInTheDocument()
+})
+
+test('a failed save on Escalate shows the error and keeps the old value', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValueOnce({
+    ...project(),
+    stage_runners: { draft: 'local', escalate: 'local' },
+  })
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'other' }]}
+    />
+  )
+  const select = screen.getByLabelText('Escalate runner')
+  await userEvent.selectOptions(select, 'local')
+  expect(select).toHaveValue('local')
+
+  upd.mockRejectedValue(new api.ApiError(422, { detail: 'escalate save failed' }))
+  await userEvent.selectOptions(select, 'other')
+  expect(await screen.findByRole('alert')).toHaveTextContent('escalate save failed')
   expect(select).toHaveValue('local')
 })
 

@@ -76,6 +76,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
   const autofix = current.autofix ?? ''
   const review = current.review ?? ''
   const fluency = current.fluency ?? ''
+  const escalate = current.escalate ?? ''
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -180,6 +181,23 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
                 runners={runners}
                 onChange={(name) => void choose('fluency', name)}
                 defaultOption={{ value: '', label: 'Off (skip fluency)' }}
+              />
+            </td>
+          </tr>
+          <tr className="border-t border-rule">
+            <td className="py-2 pr-4">Escalate</td>
+            <td className="py-2 pr-4">
+              Re-reads each line that still holds a flag or a QC issue with up to 150 lines of the scene before it and
+              50 after, and settles what it can
+            </td>
+            <td className="py-2">
+              <StageRunnerSelect
+                label="Escalate runner"
+                value={escalate}
+                disabled={busy}
+                runners={runners}
+                onChange={(name) => void choose('escalate', name)}
+                defaultOption={{ value: '', label: 'Off (skip escalation)' }}
               />
             </td>
           </tr>

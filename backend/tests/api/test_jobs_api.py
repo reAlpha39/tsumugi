@@ -735,7 +735,12 @@ def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, 
     assert started.wait(5)
     (args, kwargs), = calls
     assert args[1:] == (r.json()["id"], draft_runner)
-    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": None, "fluency_runner": None}
+    assert kwargs == {
+        "autofix_runner": autofix_runner,
+        "review_runner": None,
+        "fluency_runner": None,
+        "escalate_runner": None,
+    }
 
 
 def test_an_unusable_agy_path_on_the_autofix_runner_is_a_409_before_any_job(client, app, project_slug):
@@ -819,7 +824,12 @@ def test_pipeline_run_hands_review_runner_to_pipeline_thread(client, project_slu
     assert started.wait(5)
     (args, kwargs), = calls
     assert args[1:] == (r.json()["id"], draft_runner)
-    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": review_runner, "fluency_runner": None}
+    assert kwargs == {
+        "autofix_runner": autofix_runner,
+        "review_runner": review_runner,
+        "fluency_runner": None,
+        "escalate_runner": None,
+    }
 
 
 @pytest.mark.parametrize("review_setting", [None, ""], ids=["unset", "empty string"])
@@ -848,7 +858,12 @@ def test_pipeline_run_passes_none_when_review_runner_unset_or_empty(client, proj
     assert r.status_code == 201
     assert started.wait(5)
     (args, kwargs), = calls
-    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": None, "fluency_runner": None}
+    assert kwargs == {
+        "autofix_runner": autofix_runner,
+        "review_runner": None,
+        "fluency_runner": None,
+        "escalate_runner": None,
+    }
 
 
 def test_unknown_review_runner_is_409_before_job(client, project_slug):
@@ -962,7 +977,12 @@ def test_pipeline_run_hands_fluency_runner_to_pipeline_thread(client, project_sl
     assert started.wait(5)
     (args, kwargs), = calls
     assert args[1:] == (r.json()["id"], draft_runner)
-    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": None, "fluency_runner": fluency_runner}
+    assert kwargs == {
+        "autofix_runner": autofix_runner,
+        "review_runner": None,
+        "fluency_runner": fluency_runner,
+        "escalate_runner": None,
+    }
 
 
 @pytest.mark.parametrize("fluency_setting", [None, ""], ids=["unset", "empty string"])
@@ -993,7 +1013,12 @@ def test_pipeline_run_passes_none_when_fluency_runner_unset_or_empty(
     assert r.status_code == 201
     assert started.wait(5)
     (args, kwargs), = calls
-    assert kwargs == {"autofix_runner": autofix_runner, "review_runner": None, "fluency_runner": None}
+    assert kwargs == {
+        "autofix_runner": autofix_runner,
+        "review_runner": None,
+        "fluency_runner": None,
+        "escalate_runner": None,
+    }
 
 
 def test_unknown_fluency_runner_is_409_before_job(client, project_slug):
@@ -1037,6 +1062,175 @@ def test_post_jobs_ignores_fluency_runner(client, project_slug, monkeypatch):
     r = client.post(
         f"/api/projects/{project_slug}/jobs",
         json={"stage": "draft", "scope": {}, "options": {"fluency_accepted": True}},
+    )
+    assert r.status_code == 201
+
+
+def test_pipeline_accepts_escalate_again_and_stores_it(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    monkeypatch.setattr("app.api.jobs.run_pipeline", lambda *a, **k: None)
+    r = client.post(
+        f"/api/projects/{project_slug}/pipeline",
+        json={"scope": {}, "options": {"escalate_again": True}},
+    )
+    assert r.status_code == 201
+    with db_for(project_slug) as db:
+        assert db.get(Job, r.json()["id"]).options.get("escalate_again") is True
+
+
+def test_pipeline_options_escalate_flag_tracks_escalate_runner(client, project_slug, db_for, monkeypatch):
+    runners = {"draft": FakeRunner(), "autofix": FakeRunner(), "escalate": FakeRunner()}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    monkeypatch.setattr("app.api.jobs.run_pipeline", lambda *a, **k: None)
+
+    # Without an escalate runner set
+    r1 = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r1.status_code == 201
+    with db_for(project_slug) as db:
+        job1 = db.get(Job, r1.json()["id"])
+        assert job1.options.get("escalate") is False
+        assert job1.options.get("escalate_again") is False
+        job1.status = "done"
+        db.commit()
+
+    # With an escalate runner configured
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "escalate": "fake-escalate"}},
+    ).status_code == 200
+
+    r2 = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert r2.status_code == 201
+    with db_for(project_slug) as db:
+        assert db.get(Job, r2.json()["id"]).options.get("escalate") is True
+
+
+def test_pipeline_run_hands_escalate_runner_to_pipeline_thread(client, project_slug, monkeypatch):
+    draft_runner, autofix_runner, escalate_runner = FakeRunner(), FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner, "escalate": escalate_runner}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    started = threading.Event()
+    calls = []
+
+    def fake_run_pipeline(*args, **kwargs):
+        calls.append((args, kwargs))
+        started.set()
+
+    monkeypatch.setattr("app.api.jobs.run_pipeline", fake_run_pipeline)
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "escalate": "fake-escalate"}},
+    ).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 201
+    assert started.wait(5)
+    (args, kwargs), = calls
+    assert args[1:] == (r.json()["id"], draft_runner)
+    assert kwargs == {
+        "autofix_runner": autofix_runner,
+        "review_runner": None,
+        "fluency_runner": None,
+        "escalate_runner": escalate_runner,
+    }
+
+
+@pytest.mark.parametrize("escalate_setting", [None, ""], ids=["unset", "empty string"])
+def test_pipeline_run_passes_none_when_escalate_runner_unset_or_empty(
+    client, project_slug, escalate_setting, monkeypatch
+):
+    draft_runner, autofix_runner = FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner}  # a lookup of "escalate" would KeyError
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    started = threading.Event()
+    calls = []
+
+    def fake_run_pipeline(*args, **kwargs):
+        calls.append((args, kwargs))
+        started.set()
+
+    monkeypatch.setattr("app.api.jobs.run_pipeline", fake_run_pipeline)
+    stage_runners = {"draft": "fake"}
+    if escalate_setting is not None:
+        stage_runners["escalate"] = escalate_setting
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": stage_runners},
+    ).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 201
+    assert started.wait(5)
+    (args, kwargs), = calls
+    assert kwargs == {
+        "autofix_runner": autofix_runner,
+        "review_runner": None,
+        "fluency_runner": None,
+        "escalate_runner": None,
+    }
+
+
+def test_escalate_again_without_an_escalate_runner_starts_normally(client, project_slug, db_for, monkeypatch):
+    draft_runner, autofix_runner = FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    monkeypatch.setattr("app.api.jobs.run_pipeline", lambda *a, **k: None)
+
+    r = client.post(
+        f"/api/projects/{project_slug}/pipeline",
+        json={"scope": {}, "options": {"escalate_again": True}},
+    )
+
+    assert r.status_code == 201
+    with db_for(project_slug) as db:
+        options = db.get(Job, r.json()["id"]).options
+        assert options.get("escalate") is False
+        assert options.get("escalate_again") is True
+
+
+def test_unknown_escalate_runner_is_409_before_job(client, project_slug):
+    api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
+    assert client.put("/api/settings/runners", json=[api]).status_code == 200
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "escalate": "unknown-runner"}},
+    ).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "no escalate runner"
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
+
+
+def test_an_unusable_agy_path_on_the_escalate_runner_is_a_409_before_any_job(client, app, project_slug):
+    api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
+    agy = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini-3.8-flash-medium"}
+    assert client.put("/api/settings/runners", json=[api, agy]).status_code == 200
+    app.state.settings = app.state.settings.model_copy(update={"agy_path": "/no/such/agy"})
+    stage_runners = {"draft": "fake", "escalate": "agy"}
+    assert client.patch(f"/api/projects/{project_slug}", json={"stage_runners": stage_runners}).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert (r.status_code, r.json()["detail"]) == (409, "set the agy path in Settings")
+    assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404
+
+
+def test_post_jobs_ignores_escalate_runner(client, project_slug, monkeypatch):
+    api = {"name": "fake", "type": "api", "base_url": "http://x/v1", "model": "m"}
+    assert client.put("/api/settings/runners", json=[api]).status_code == 200
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "escalate": "unknown-runner"}},
+    ).status_code == 200
+    monkeypatch.setattr("app.api.jobs.run_job", lambda *a, **k: None)
+
+    r = client.post(
+        f"/api/projects/{project_slug}/jobs",
+        json={"stage": "draft", "scope": {}, "options": {"escalate_again": True}},
     )
     assert r.status_code == 201
 
