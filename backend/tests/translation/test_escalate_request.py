@@ -1,0 +1,247 @@
+import json
+import re
+
+import pytest
+
+from app.characters import resolve_speakers
+from app.db.models import Character, Line, Project, PromptTemplate, ScriptFile
+from app.engines.kirikiri.ks_parser import ParserConfig
+from app.translation.escalate import (
+    ESCALATE_AFTER,
+    ESCALATE_BEFORE,
+    ESCALATE_CHUNK_SIZE,
+    ESCALATE_MIN_AFTER,
+    ESCALATE_MIN_BEFORE,
+    ESCALATE_PROMPT_BUDGET,
+    ESCALATE_STEPS,
+    ESCALATE_TOO_LONG,
+    build_escalate_request,
+    over_budget,
+    window_caps,
+)
+from app.translation.ladder import Step
+from tests.fixtures import SAMPLE_CONFIG
+
+TARGET = 200
+
+
+def _file(db, count=260, width=0):
+    """One file of drafted lines. Line i reads 行iii... in Japanese and Tiii... in English, so its ordinal can be found
+    in a rendered prompt; `width` pads each of the two texts."""
+    script = ScriptFile(relative_path="wide.ks", source_sha256="x")
+    db.add(script)
+    db.flush()
+    lines = [
+        Line(
+            file_id=script.id,
+            ordinal=i,
+            line_type="narration",
+            source_raw=f"行{i:03d}" + "あ" * width,
+            source_hash=f"h{i}",
+            status="drafted",
+            translation=f"T{i:03d}" + "x" * width,
+        )
+        for i in range(count)
+    ]
+    db.add_all(lines)
+    db.flush()
+    return lines
+
+
+def _build(db, target, **kwargs):
+    return build_escalate_request(db, db.query(Project).one(), [target], ParserConfig(), **kwargs)
+
+
+def _context_ordinals(request):
+    """The ordinals of the history lines and then the preview lines in the rendered user prompt."""
+    return [int(n) for n in re.findall(r"→ T(\d{3})", request.user)]
+
+
+def _cost(width):
+    return len(f"行000{'あ' * width}\n→ T000{'x' * width}") + 1
+
+
+# --- constants ---
+
+
+def test_constants():
+    assert (ESCALATE_BEFORE, ESCALATE_AFTER) == (150, 50)
+    assert (ESCALATE_MIN_BEFORE, ESCALATE_MIN_AFTER) == (10, 3)
+    assert ESCALATE_CHUNK_SIZE == 1
+    assert ESCALATE_PROMPT_BUDGET == 28_500
+    assert "even with 10 lines before and 3 after" in ESCALATE_TOO_LONG
+    assert "shorten the style guide or the glossary" in ESCALATE_TOO_LONG
+
+
+def test_steps():
+    assert ESCALATE_STEPS == (
+        Step("50 lines before and 16 after", 50, True),
+        Step("10 lines before and 3 after", 10, True),
+        Step("10 lines before and 3 after and no characters block", 10, False),
+    )
+
+
+@pytest.mark.parametrize(
+    ("history_lines", "caps"),
+    [(None, (150, 50)), (50, (50, 16)), (10, (10, 3)), (0, (10, 3)), (300, (300, 50)), (4, (10, 3))],
+)
+def test_window_caps(history_lines, caps):
+    assert window_caps(history_lines) == caps
+
+
+# --- the request ---
+
+
+def test_the_lines_json_holds_the_masked_target_with_its_flags_and_issues(db, imported_lines):
+    line = imported_lines[0]  # セイバー: [[T0]]「シロウ、下がって！」
+    line.status = "drafted"
+    line.translation = '[voice storage="s01"]Stand back!'
+    line.flags = [{"stage": "review", "author": "agy", "note": "who is he?", "at": "2026-01-01"}]
+    line.qc_issues = [{"rule": "BOX_OVERFLOW", "severity": "warning", "message": "Too long for box"}]
+    project = db.query(Project).one()
+    project.chars_per_line, project.lines_per_box = 46, 3
+
+    request = build_escalate_request(db, project, [line], SAMPLE_CONFIG)
+
+    (item,) = json.loads(re.search(r"^\[\{.*\}\]$", request.user, re.M).group(0))
+    assert item == {
+        "id": str(line.id),
+        "speaker": "セイバー",
+        "text": "[[T0]]「シロウ、下がって！」",
+        "draft": "[[T0]]Stand back!",
+        "flags": [{"stage": "review", "author": "agy", "note": "who is he?"}],
+        "issues": [{"label": "Too long for box", "message": "Too long for box"}],
+    }
+    assert "46 characters per row, 3 rows" in request.user
+    assert request.line_ids == (line.id,)
+    assert request.review is True and request.note_optional is True
+
+
+def test_a_line_with_no_flags_or_issues_sends_empty_lists(db):
+    target = _file(db, 5)[2]
+    (item,) = json.loads(re.search(r"^\[\{.*\}\]$", _build(db, target).user, re.M).group(0))
+    assert item["flags"] == [] and item["issues"] == []
+
+
+def test_a_wide_window_lists_150_before_and_50_after_in_reading_order(db):
+    target = _file(db)[TARGET]
+
+    request = _build(db, target)
+
+    assert request.window == (150, 50)
+    ordinals = _context_ordinals(request)
+    assert ordinals == list(range(50, 200)) + list(range(201, 251))
+
+
+def test_the_window_stops_at_the_start_of_the_file(db):
+    target = _file(db)[3]
+    assert _build(db, target).window == (3, 50)
+
+
+def test_the_window_stops_at_the_end_of_the_file(db):
+    target = _file(db, 120)[100]
+    assert _build(db, target).window == (100, 19)
+
+
+def test_an_orphaned_neighbour_is_left_out(db):
+    lines = _file(db)
+    lines[199].status = "orphaned"
+    request = _build(db, lines[TARGET])
+    assert 199 not in _context_ordinals(request)
+    assert request.window == (150, 50)  # the history reaches one line further back
+
+
+def test_a_neighbour_whose_source_no_longer_parses_is_left_out(db):
+    lines = _file(db)
+    lines[201].source_raw = "[unclosed"
+    request = _build(db, lines[TARGET])
+    assert 201 not in _context_ordinals(request)
+    assert request.window == (150, 49)
+
+
+def test_neighbours_from_another_file_are_never_sent(db):
+    lines = _file(db, 5)
+    other = ScriptFile(relative_path="other.ks", source_sha256="y")
+    db.add(other)
+    db.flush()
+    db.add(Line(file_id=other.id, ordinal=9, line_type="narration", source_raw="他", source_hash="z", translation="Tother"))
+    db.flush()
+    assert "Tother" not in _build(db, lines[2]).user
+
+
+def test_history_lines_50_gives_the_50_16_window(db):
+    target = _file(db)[TARGET]
+    request = _build(db, target, history_lines=50)
+    assert request.window == (50, 16)
+    assert _context_ordinals(request) == list(range(150, 200)) + list(range(201, 217))
+
+
+def test_characters_false_leaves_the_characters_block_empty(db, imported_lines):
+    line = imported_lines[0]
+    line.status, line.translation = "drafted", "Stand back!"
+    db.add(Character(name_jp="セイバー", name_en="Saber"))
+    db.flush()
+    resolve_speakers(db)
+    project = db.query(Project).one()
+
+    with_block = build_escalate_request(db, project, [line], SAMPLE_CONFIG)
+    without = build_escalate_request(db, project, [line], SAMPLE_CONFIG, characters=False)
+
+    assert "セイバー → Saber" in with_block.user
+    assert "Characters:\n(none)" in without.user and "セイバー → Saber" not in without.user
+
+
+def test_a_custom_template_without_box_or_preview_still_renders(db):
+    target = _file(db, 20)[10]
+    db.query(PromptTemplate).filter_by(stage="escalate").update(
+        {"system_prompt": "System {{style_guide}}", "user_prompt_template": "Check {{lines}}"}
+    )
+    request = _build(db, target)
+    assert request.user.startswith("Check [{") and request.system == "System "
+
+
+# --- the budget ---
+
+
+def test_a_prompt_that_does_not_fit_loses_the_farthest_before_lines_first(db):
+    target = _file(db, width=194)[TARGET]  # about 400 characters a context line
+
+    request = _build(db, target)
+
+    assert request.prompt_chars <= ESCALATE_PROMPT_BUDGET
+    assert request.window[1] == 50 and 10 <= request.window[0] < 150
+    ordinals = _context_ordinals(request)
+    before = [n for n in ordinals if n < TARGET]
+    assert before == list(range(TARGET - request.window[0], TARGET))  # the nearest ones
+    assert ESCALATE_PROMPT_BUDGET - request.prompt_chars < _cost(194)  # one more would not have fitted
+    assert not over_budget(request)
+
+
+def test_when_ten_before_and_fifty_after_do_not_fit_the_farthest_after_lines_go(db):
+    target = _file(db, width=300)[TARGET]
+
+    request = _build(db, target)
+
+    assert request.prompt_chars <= ESCALATE_PROMPT_BUDGET
+    assert request.window[0] == 10 and 3 <= request.window[1] < 50
+    after = [n for n in _context_ordinals(request) if n > TARGET]
+    assert after == list(range(TARGET + 1, TARGET + 1 + request.window[1]))  # the nearest ones
+    assert not over_budget(request)
+
+
+@pytest.mark.parametrize("history_lines", [None, 50, 10, 0])
+def test_a_prompt_over_budget_at_the_floor_is_built_and_reported(db, history_lines):
+    target = _file(db, width=2_500)[TARGET]
+
+    request = _build(db, target, history_lines=history_lines)  # never raises
+
+    assert request.window == (10, 3)
+    assert over_budget(request)
+
+
+def test_over_budget_is_a_strict_limit(db):
+    target = _file(db, 5)[2]
+    request = _build(db, target)
+    assert not over_budget(request)
+    assert not over_budget(type(request)(system="x" * (ESCALATE_PROMPT_BUDGET - 2), user="", line_ids=(1,)))
+    assert over_budget(type(request)(system="x" * (ESCALATE_PROMPT_BUDGET - 1), user="", line_ids=(1,)))

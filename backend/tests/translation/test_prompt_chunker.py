@@ -158,3 +158,15 @@ def test_with_history_keeps_the_last_lines():
     assert len(ctx.history) == 10
     assert [x.id for x in ctx.history] == list(range(1, 11))
 
+
+
+def test_build_context_takes_history_and_preview_sizes(db, many_lines):
+    chunk = many_lines[30:35]
+    ctx = build_context(db, chunk, ParserConfig(), history_lines=20, preview_lines=7)
+    assert [c.id for c in ctx.history] == [x.id for x in many_lines[10:30]]
+    assert [c.id for c in ctx.preview] == [x.id for x in many_lines[35:42]]
+
+
+def test_build_context_defaults_stay_ten_and_three(db, many_lines):
+    ctx = build_context(db, many_lines[30:35], ParserConfig())
+    assert len(ctx.history) == 10 and len(ctx.preview) == 3

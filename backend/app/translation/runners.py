@@ -23,6 +23,8 @@ class ChunkRequest:
     user: str
     line_ids: tuple[int, ...]
     review: bool = False  # the reply is a review (keep, rewrite or flag per line), not a translation
+    note_optional: bool = False  # a flag with no note is let through to the stage's save step, not dropped
+    window: tuple[int, int] | None = None  # context lines sent (before, after) a one-line chunk
 
     @property
     def prompt_chars(self) -> int:

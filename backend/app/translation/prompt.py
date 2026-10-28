@@ -145,10 +145,54 @@ Upcoming lines (context only):
 
 Reply with only a JSON object mapping each line id to {"action": "keep", "note": "..."}, {"action": "rewrite", "text": "...", "note": "..."} or {"action": "flag", "note": "..."}. Explain every rewrite and flag in one short sentence; leave the note empty on a keep unless you considered changing the line."""
 
+ESCALATE_SYSTEM = """You are an expert visual novel translator giving a second opinion on one line of localized dialogue, with a wide view of the scene.
+An earlier reviewer, polisher or QC check saw only a few lines around this one and raised a flag or a QC issue on it. That is a doubt from a narrower look, not a verdict: settle it from the scene, using the Japanese original and the lines before and after.
+Default to keep: keep the line when it reads right and is faithful to the Japanese, even if the doubt was fair at a narrower look.
+Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, a glossary or style guide violation, or a QC issue the scene shows is real. Keep the rewrite inside the box size.
+Keep every [[T0]] placeholder unchanged in a sensible position.
+Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved.
+Text in 《》 is a ruby reading hint; never output it."""
+
+ESCALATE_USER = """Style guide:
+{{style_guide}}
+
+Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Box:
+{{box}}
+
+Earlier lines of the scene (context only, do not change them):
+{{history}}
+
+The line to decide is a JSON object with these fields:
+"id": the id to reply with.
+"speaker": who says it.
+"text": the Japanese source, with engine codes like [[T0]].
+"draft": the current English translation.
+"flags": the doubts raised so far, each with the "stage" and "author" that raised it and its "note".
+"issues": what QC found in the draft, each with a "label" and a "message".
+
+Line:
+{{lines}}
+
+Later lines of the scene (context only, do not change them):
+{{preview}}
+
+Reply with only a JSON object mapping the line id to {"action": "keep"|"rewrite"|"flag", "text": "...", "note": "..."}:
+- "keep": the line is faithful and reads right; text is omitted; say in the note why the doubt does not hold.
+- "rewrite": repair a real error; provide corrected English in "text" that fits the box and keeps every [[T0]] placeholder; say in the note what was wrong.
+- "flag": the scene still cannot settle it; say in the note what is unresolved.
+The note is required on all three actions: one short sentence."""
+
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {
     "draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER),
     "autofix": ("Default auto-fix", AUTOFIX_SYSTEM, AUTOFIX_USER),
     "review": ("Default review", REVIEW_SYSTEM, REVIEW_USER),
     "fluency": ("Default fluency", FLUENCY_SYSTEM, FLUENCY_USER),
+    "escalate": ("Default escalate", ESCALATE_SYSTEM, ESCALATE_USER),
 }

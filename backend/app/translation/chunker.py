@@ -77,13 +77,21 @@ def context_line(line: Line, config: ParserConfig) -> ContextLine:
     return ContextLine(line.id, line.speaker_raw, masked.view, translation, line.character_id)
 
 
-def build_context(db: Session, chunk: list[Line], config: ParserConfig) -> ChunkContext:
-    """History and preview come from the chunk's file, never orphaned. A neighbour whose source no longer
-    parses is left out; the chunk's own lines were checked by select_lines, so they must parse."""
+def build_context(
+    db: Session,
+    chunk: list[Line],
+    config: ParserConfig,
+    *,
+    history_lines: int = HISTORY_LINES,
+    preview_lines: int = PREVIEW_LINES,
+) -> ChunkContext:
+    """History and preview come from the chunk's file, never orphaned, up to history_lines before and preview_lines
+    after. A neighbour whose source no longer parses is left out; the chunk's own lines were checked by
+    select_lines, so they must parse."""
     first, last = chunk[0], chunk[-1]
     neighbours = db.query(Line).filter(Line.file_id == first.file_id, Line.status != ORPHANED)
-    before = neighbours.filter(Line.ordinal < first.ordinal).order_by(Line.ordinal.desc()).limit(HISTORY_LINES)
-    after = neighbours.filter(Line.ordinal > last.ordinal).order_by(Line.ordinal).limit(PREVIEW_LINES)
+    before = neighbours.filter(Line.ordinal < first.ordinal).order_by(Line.ordinal.desc()).limit(history_lines)
+    after = neighbours.filter(Line.ordinal > last.ordinal).order_by(Line.ordinal).limit(preview_lines)
     # The chunk's Line objects were selected when the job started: who each speaker is now (spec 2.5, an edit made
     # during a run applies from the next chunk) comes from the table.
     holders = dict(db.query(Line.id, Line.character_id).filter(Line.id.in_([line.id for line in chunk])))

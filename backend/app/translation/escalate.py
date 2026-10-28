@@ -1,15 +1,39 @@
-"""Escalate stage selection (M3c)."""
+"""Escalate stage selection and request building (M3c)."""
+
+import json
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.db.models import Line, Project
+from app.db.models import Line, Project, PromptTemplate
+from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import parser_config
+from app.qc.rules import qc_label
 from app.queries import line_id_in, needs_escalation_filter
-from app.translation.chunker import _parses
+from app.translation.agy_runner import MAX_PROMPT_CHARS
+from app.translation.chunker import HISTORY_LINES, PREVIEW_LINES, ContextLine, _parses, build_context, format_context
+from app.translation.ladder import Step
+from app.translation.names import EMPTY, characters_block, glossary_block
+from app.translation.prompt import LANG_NAMES, render
+from app.translation.runners import ChunkRequest
 
 # The stages whose flags an Escalate keep or rewrite clears; a "spot-check" flag is the owner's and stays.
 AGENT_FLAG_STAGES = ("review", "fluency", "escalate")
+
+# The wide window around the one line a call decides: its ceiling, and the floor the budget and the ladder never go
+# under (what Review sends).
+ESCALATE_BEFORE, ESCALATE_AFTER = 150, 50
+ESCALATE_MIN_BEFORE, ESCALATE_MIN_AFTER = HISTORY_LINES, PREVIEW_LINES
+ESCALATE_CHUNK_SIZE = 1
+ESCALATE_PROMPT_BUDGET = MAX_PROMPT_CHARS - 1_500  # margin for command-line escaping
+ESCALATE_TOO_LONG = (
+    "the escalate prompt is too long even with 10 lines before and 3 after; shorten the style guide or the glossary"
+)
+ESCALATE_STEPS: tuple[Step, ...] = (
+    Step("50 lines before and 16 after", 50, True),
+    Step("10 lines before and 3 after", 10, True),
+    Step("10 lines before and 3 after and no characters block", 10, False),
+)
 
 
 def select_escalate_lines(
@@ -38,3 +62,99 @@ def select_escalate_lines(
     config = parser_config(db.query(Project).one())
     lines = [line for line in candidates if _parses(line, config)]
     return lines, len(candidates) - len(lines)
+
+
+def window_caps(history_lines: int | None) -> tuple[int, int]:
+    """(lines before, lines after) a ladder step asks for: None is the ceiling, a step's history value n keeps
+    a third of it after the line, and neither goes under the floor."""
+    if history_lines is None:
+        return ESCALATE_BEFORE, ESCALATE_AFTER
+    return (
+        max(history_lines, ESCALATE_MIN_BEFORE),
+        min(ESCALATE_AFTER, max(ESCALATE_MIN_AFTER, history_lines // 3)),
+    )
+
+
+def _cost(line: ContextLine) -> int:
+    return len(format_context([line], with_translation=True)) + 1  # the line and the newline that joins it
+
+
+def over_budget(request: ChunkRequest) -> bool:
+    return request.prompt_chars > ESCALATE_PROMPT_BUDGET
+
+
+def build_escalate_request(
+    db: Session,
+    project: Project,
+    chunk: list[Line],
+    config: ParserConfig,
+    *,
+    history_lines: int | None = None,
+    characters: bool = True,
+) -> ChunkRequest:
+    """Renders the oldest active escalate template for the one line in chunk, with a wide window of its file.
+    The window is up to window_caps(history_lines), then trimmed from the far end (the farthest lines before, then
+    the farthest lines after, never under 10 and 3) until the prompt fits ESCALATE_PROMPT_BUDGET. It never raises
+    when the floor is still over budget: the caller checks over_budget()."""
+    template = (
+        db.query(PromptTemplate).filter_by(stage="escalate", is_active=True).order_by(PromptTemplate.id).limit(1).one()
+    )
+    before_cap, after_cap = window_caps(history_lines)
+    context = build_context(db, chunk, config, history_lines=before_cap, preview_lines=after_cap)
+    target = chunk[0]
+    (target_line,) = context.lines
+
+    base = {
+        "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
+        "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
+        "style_guide": project.style_guide or "",
+        "characters": characters_block(db, context) if characters else EMPTY,
+        "glossary": glossary_block(db, context),
+        "box": f"{project.chars_per_line} characters per row, {project.lines_per_box} rows",
+        "lines": json.dumps(
+            [
+                {
+                    "id": str(target_line.id),
+                    "speaker": target_line.speaker,
+                    "text": target_line.source,
+                    "draft": target_line.translation or "",
+                    "flags": [
+                        {"stage": flag.get("stage"), "author": flag.get("author"), "note": flag.get("note")}
+                        for flag in target.flags or []
+                    ],
+                    "issues": [
+                        {"label": qc_label(issue), "message": issue.get("message", "")}
+                        for issue in target.qc_issues or []
+                    ],
+                }
+            ],
+            ensure_ascii=False,
+        ),
+    }
+
+    def render_request(history: list[ContextLine], preview: list[ContextLine]) -> ChunkRequest:
+        values = {
+            **base,
+            "history": format_context(history, with_translation=True),
+            "preview": format_context(preview, with_translation=True),
+        }
+        return ChunkRequest(
+            system=render(template.system_prompt, values),
+            user=render(template.user_prompt_template, values),
+            line_ids=(target.id,),
+            review=True,
+            note_optional=True,
+            window=(len(history), len(preview)),
+        )
+
+    room = ESCALATE_PROMPT_BUDGET - render_request([], []).prompt_chars
+    history, preview = context.history, context.preview
+    total = sum(_cost(line) for line in [*history, *preview])
+    keep_before, keep_after = min(len(history), ESCALATE_MIN_BEFORE), min(len(preview), ESCALATE_MIN_AFTER)
+    while total > room and len(history) > keep_before:
+        total -= _cost(history[0])
+        history = history[1:]
+    while total > room and len(preview) > keep_after:
+        total -= _cost(preview[-1])
+        preview = preview[:-1]
+    return render_request(history, preview)
