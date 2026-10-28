@@ -476,4 +476,13 @@ def test_agy_blocking_everything_still_halts_the_run(ctx_with_lines, make_job_ct
     assert run_job(ctx, job_id, runner, stage="escalate") == "failed"
     assert len(runner.requests) == 30
     with ctx.Session() as db:
-        assert {row.line_id for row in db.query(AiResponse).filter_by(job_id=job_id, action="blocked")} == set(ids[:5])
+        # The 30th call is line 5's last step: that call trips the halt, so line 5 is not marked.
+        assert {row.line_id for row in db.query(AiResponse).filter_by(job_id=job_id, action="blocked")} == set(ids[:4])
+        assert db.query(AiResponse).filter_by(line_id=ids[4], stage="escalate").count() == 0
+        assert not any(f.get("kind") == "blocked" for f in db.get(Line, ids[4]).flags)
+        # It falls through to the ordinary failure (the runner's own error text), asked again next run.
+        assert db.get(Job, job_id).log == [
+            {"line_ids": [ids[4]], "error": "Runner error: boom 30"},
+            {"line_ids": [], "error": "Run stopped: agy blocks every prompt: raw text"},
+        ]
+        assert db.query(AiResponse).filter_by(line_id=ids[5], stage="escalate").count() == 0

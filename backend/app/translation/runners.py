@@ -38,6 +38,7 @@ class Reply:
     text: str
     note: str | None
     extra: dict = field(default_factory=dict)
+    answered_with: str | None = None  # set by the pipeline for a blocked-ladder step, never read from the model
 
 
 @dataclass(frozen=True)

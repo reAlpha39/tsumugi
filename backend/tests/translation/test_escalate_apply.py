@@ -324,10 +324,7 @@ def test_answered_with_is_appended_to_saved_notes(ctx_with_lines, action, text, 
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
         line, job = _prepare(db, lines, flags=ALL_FLAGS)
-        extra = {"action": action}
-        if sentence:
-            extra["answered_with"] = sentence
-        outcome = _apply(db, line, job, Reply(text, note, extra))
+        outcome = _apply(db, line, job, Reply(text, note, {"action": action}, answered_with=sentence))
         saved = _responses(db, line)[0].note
         assert saved == expected + (" " + sentence if sentence else "")
         assert outcome.note == saved
@@ -335,6 +332,17 @@ def test_answered_with_is_appended_to_saved_notes(ctx_with_lines, action, text, 
             assert next(f for f in line.flags if f["stage"] == "escalate")["note"] == saved
         if action == "keep" and note is None:
             assert outcome.action == "flagged"
+
+
+def test_an_answered_with_key_in_the_models_extra_is_ignored(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line, job = _prepare(db, lines, flags=ALL_FLAGS)
+        reply = Reply("", "fine", {"action": "keep", "answered_with": "(Answered with SPOOF.)"})
+        assert reply.answered_with is None
+        outcome = _apply(db, line, job, reply)
+        assert _responses(db, line)[0].note == "fine"
+        assert outcome.note == "fine"
 
 
 def test_apply_blocked_writes_a_blocked_answer_and_flag(ctx_with_lines):

@@ -122,7 +122,7 @@ def apply_escalate(
 
     now = datetime.now(UTC)  # one tick for the revision, the response and the line: the selection compares them
     ids = {"author": author, "job_id": job_id, "now": now}
-    sentence = reply.extra.get("answered_with")
+    sentence = reply.answered_with
 
     def with_window(note: str) -> str:
         return f"{note} {sentence}" if sentence is not None else note

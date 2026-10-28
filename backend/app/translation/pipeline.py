@@ -431,8 +431,7 @@ def _solve(
                 result = _call(db, run, job, step_req)
                 if step.answered_with is not None:
                     result = replace(result, replies={
-                        lid: replace(reply, extra={**reply.extra, "answered_with": step.answered_with})
-                        for lid, reply in result.replies.items()
+                        lid: replace(reply, answered_with=step.answered_with) for lid, reply in result.replies.items()
                     })
                 return _finish(db, run, job, project, config, piece, result)
             except RunnerError as e:
@@ -442,7 +441,8 @@ def _solve(
                 if e.reason != "blocked":
                     break
         else:
-            ladder_exhausted = bool(run.blocked_steps)
+            # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
+            ladder_exhausted = bool(run.blocked_steps) and not run.streaks.halted.is_set()
     elif error.reason == "failed":
         if run.streaks.halted.is_set():
             return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
