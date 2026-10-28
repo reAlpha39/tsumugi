@@ -112,8 +112,11 @@ def needs_review_filter() -> ColumnElement[bool]:
 
 
 def needs_polish_filter() -> ColumnElement[bool]:
-    """True when no AiResponse(stage="fluency") for the line has created_at later than the line's newest
-    Revision with stage="draft" (a line with no such revision counts any fluency response as newer)."""
+    """True when no polish answer for the line has created_at later than the line's newest Revision with
+    stage="draft" (a line with no such revision counts any answer as newer). A polish answer is an
+    AiResponse(stage="fluency"), or an AiResponse(stage="escalate") whose action is "kept" or "rewrote":
+    Escalate reads a flagged line against the Japanese with the widest context, so its keep or rewrite
+    stands in for the polish Fluency skipped (a flagged escalate answer does not)."""
     latest_rev = (
         select(func.max(Revision.created_at))
         .where(
@@ -127,7 +130,10 @@ def needs_polish_filter() -> ColumnElement[bool]:
         select(AiResponse.id)
         .where(
             AiResponse.line_id == Line.id,
-            AiResponse.stage == "fluency",
+            or_(
+                AiResponse.stage == "fluency",
+                and_(AiResponse.stage == "escalate", AiResponse.action.in_(("kept", "rewrote"))),
+            ),
             or_(
                 latest_rev.is_(None),
                 AiResponse.created_at > latest_rev,
@@ -137,6 +143,39 @@ def needs_polish_filter() -> ColumnElement[bool]:
         .exists()
     )
     return ~has_newer_fluency
+
+
+def needs_escalation_filter() -> ColumnElement[bool]:
+    """True when the line has no AiResponse(stage="escalate") newer than its newest Revision whose stage is not
+    "escalate" (a rewrite writes its own revision and AiResponse in the same clock tick, so counting that
+    revision would ask the line again every run; a line with no such revision counts any escalate response as
+    newer), or when a Spot-check send-back (AiResponse stage "spot-check", action "sent_back") is newer than
+    the line's newest escalate response."""
+    latest_rev = (
+        select(func.max(Revision.created_at))
+        .where(Revision.line_id == Line.id, Revision.stage != "escalate")
+        .correlate(Line)
+        .scalar_subquery()
+    )
+    latest_esc = (
+        select(func.max(AiResponse.created_at))
+        .where(AiResponse.line_id == Line.id, AiResponse.stage == "escalate")
+        .correlate(Line)
+        .scalar_subquery()
+    )
+    answered = and_(latest_esc.is_not(None), or_(latest_rev.is_(None), latest_esc > latest_rev))
+    sent_back_since = (
+        select(AiResponse.id)
+        .where(
+            AiResponse.line_id == Line.id,
+            AiResponse.stage == "spot-check",
+            AiResponse.action == "sent_back",
+            AiResponse.created_at > latest_esc,
+        )
+        .correlate(Line)
+        .exists()
+    )
+    return or_(~answered, sent_back_since)
 
 
 def progress(db: Session) -> dict[str, int]:

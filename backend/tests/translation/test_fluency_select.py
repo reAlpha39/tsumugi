@@ -302,3 +302,68 @@ def test_unparseable_source_counted_in_skipped_not_returned(ctx_with_lines):
         selected, skipped = select_fluency_lines(db, {"file_ids": [l1.file_id]}, {})
         assert l1.id not in [line.id for line in selected]
         assert skipped == 1
+
+
+# --- an escalate answer satisfies the polish gate (M3c) ---
+
+
+def _escalate_polish_ids(ctx, lines, setups):
+    """setups: one callable(db, line_id) per line from lines[1]; returns (ids, ids that still need polish)."""
+    with ctx.Session() as db:
+        ids = []
+        for i, setup in enumerate(setups, start=1):
+            line = db.get(Line, lines[i].id)
+            line.status, line.translation = "drafted", f"Line {i}"
+            setup(db, line.id)
+            ids.append(line.id)
+        db.commit()
+        matched = set(db.scalars(select(Line.id).where(Line.id.in_(ids), needs_polish_filter())).all())
+        return ids, matched
+
+
+def test_an_escalate_answer_satisfies_the_polish_gate_only_when_it_kept_or_rewrote(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    def esc(action, at=t1):
+        def setup(db, line_id):
+            db.add(Revision(line_id=line_id, stage="draft", author="agy", text="rev", created_at=t0))
+            db.add(AiResponse(line_id=line_id, stage="escalate", author="agy", action=action, created_at=at))
+
+        return setup
+
+    def kept_then_newer_draft(db, line_id):
+        esc("kept")(db, line_id)
+        db.add(Revision(line_id=line_id, stage="draft", author="agy", text="rev2", created_at=t2))
+
+    def kept_then_newer_autofix(db, line_id):
+        esc("kept")(db, line_id)
+        db.add(Revision(line_id=line_id, stage="autofix", author="agy", text="rev2", created_at=t2))
+
+    ids, matched = _escalate_polish_ids(
+        ctx,
+        lines,
+        [
+            esc("kept"),  # 1: satisfied
+            esc("rewrote"),  # 2: satisfied
+            esc("flagged"),  # 3: a flag does not satisfy it
+            esc("kept", at=t0),  # 4: same instant as the draft, not newer
+            kept_then_newer_draft,  # 5: a newer draft makes the answer stale
+            kept_then_newer_autofix,  # 6: autofix does not touch a satisfied answer
+        ],
+    )
+    l1, l2, l3, l4, l5, l6 = ids
+    assert matched == {l3, l4, l5}
+
+
+def test_an_escalate_kept_with_no_draft_revision_satisfies_the_polish_gate(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+
+    def kept_with_no_draft_revision(db, line_id):
+        db.add(AiResponse(line_id=line_id, stage="escalate", author="agy", action="kept", created_at=t1))
+
+    _, matched = _escalate_polish_ids(ctx, lines, [kept_with_no_draft_revision])
+    assert matched == set()
