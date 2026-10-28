@@ -198,6 +198,47 @@ def test_a_keep_on_a_line_review_flagged_is_accepted_when_a_fluency_runner_ran(c
         assert not any("awaiting polish" in e.message for e in db.query(JobEvent).filter_by(job_id=job_id))
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [{"action": "keep", "note": "the scene settles it"}, {"action": "rewrite", "text": "Fixed text.", "note": "fix"}],
+    ids=["keep", "rewrite"],
+)
+def test_a_review_flagged_line_that_autofix_repaired_is_accepted_after_escalate_answers(
+    ctx_with_lines, make_job_ctx, answer
+):
+    """Review flags the overflowing line, auto-fix repairs it (a revision newer than the only review answer, and
+    the re-review skips flagged lines), Escalate answers: the line must end accepted, not clean and invisible."""
+    ctx, lines = ctx_with_lines
+    _accept_from(ctx, lines, 2)
+    target = lines[1].id
+    _drafted(ctx, target, text=LONG)
+    review = FakeReviewRunner(actions={target: {"action": "flag", "note": "unsure who speaks"}})
+    escalate = FakeEscalateRunner(actions={target: answer})
+
+    job_id = _job(make_job_ctx, ctx)
+    run_pipeline(
+        ctx,
+        job_id,
+        FakeRunner(),
+        autofix_runner=FakeRunner(),
+        review_runner=review,
+        fluency_runner=FakeFluencyRunner(),
+        escalate_runner=escalate,
+    )
+
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        line = db.get(Line, target)
+        assert (line.status, line.qc_status, line.flags) == ("accepted", "clean", [])
+        assert job.status == "done"
+        assert job.summary["accepted"] == 1
+        assert [r.stage for r in db.query(AiResponse).filter_by(line_id=target).order_by(AiResponse.id)] == [
+            "review",
+            "autofix",
+            "escalate",
+        ]
+
+
 def test_without_an_escalate_runner_the_same_flagged_line_stays_drafted(ctx_with_lines, make_job_ctx):
     ctx, lines = ctx_with_lines
     _accept_from(ctx, lines, 3)

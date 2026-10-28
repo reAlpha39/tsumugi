@@ -109,6 +109,129 @@ def test_a_review_result_at_the_same_instant_as_the_draft_still_needs_review(ctx
         assert l1.id in [line.id for line in selected]
 
 
+# --- an escalate answer satisfies the review gate (M3c) ---
+
+
+def _escalate_review_ids(ctx, lines, setups):
+    """setups: one callable(db, line_id) per line from lines[1]; returns (ids, ids that still need review)."""
+    with ctx.Session() as db:
+        ids = []
+        for i, setup in enumerate(setups, start=1):
+            line = db.get(Line, lines[i].id)
+            line.status, line.translation = "drafted", f"Line {i}"
+            setup(db, line.id)
+            ids.append(line.id)
+        db.commit()
+        matched = set(db.scalars(select(Line.id).where(Line.id.in_(ids), needs_review_filter())).all())
+        return ids, matched
+
+
+def test_an_escalate_answer_satisfies_the_review_gate_only_when_it_kept_or_rewrote_and_is_newer(ctx_with_lines):
+    """Review flagged the line, auto-fix repaired it (a revision newer than the only review answer), and
+    Escalate read the current text: its keep or rewrite is the review answer the line was missing."""
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    t3 = datetime(2026, 1, 1, 13, 0, 0, tzinfo=timezone.utc)
+
+    def autofixed_then(action, at=t2):
+        def setup(db, line_id):
+            db.add(Revision(line_id=line_id, stage="draft", author="agy", text="rev", created_at=t0))
+            db.add(Revision(line_id=line_id, stage="autofix", author="agy", text="rev2", created_at=t1))
+            db.add(AiResponse(line_id=line_id, stage="escalate", author="agy", action=action, created_at=at))
+
+        return setup
+
+    def kept_then_newer_autofix(db, line_id):
+        autofixed_then("kept")(db, line_id)
+        db.add(Revision(line_id=line_id, stage="autofix", author="agy", text="rev3", created_at=t3))
+
+    def kept_then_newer_fluency(db, line_id):
+        autofixed_then("rewrote")(db, line_id)
+        db.add(Revision(line_id=line_id, stage="fluency", author="agy", text="rev3", created_at=t3))
+
+    ids, matched = _escalate_review_ids(
+        ctx,
+        lines,
+        [
+            autofixed_then("kept"),  # 1: satisfied
+            autofixed_then("rewrote"),  # 2: satisfied
+            autofixed_then("flagged"),  # 3: a flag does not satisfy it
+            autofixed_then("kept", at=t1),  # 4: same instant as the autofix revision, not newer
+            kept_then_newer_autofix,  # 5: a later autofix makes the answer stale
+            kept_then_newer_fluency,  # 6: a later fluency revision makes the answer stale
+        ],
+    )
+    l1, l2, l3, l4, l5, l6 = ids
+    assert matched == {l3, l4, l5, l6}
+
+
+def test_an_escalate_answer_newer_than_a_fluency_revision_satisfies_the_review_gate_and_no_answer_does_not(
+    ctx_with_lines,
+):
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    def escalate_after_fluency(db, line_id):
+        db.add(Revision(line_id=line_id, stage="draft", author="agy", text="rev", created_at=t0))
+        db.add(Revision(line_id=line_id, stage="fluency", author="agy", text="rev2", created_at=t1))
+        db.add(AiResponse(line_id=line_id, stage="escalate", author="agy", action="kept", created_at=t2))
+
+    def no_escalate_at_all(db, line_id):
+        db.add(Revision(line_id=line_id, stage="draft", author="agy", text="rev", created_at=t0))
+        db.add(Revision(line_id=line_id, stage="autofix", author="agy", text="rev2", created_at=t1))
+
+    def review_flag_then_autofix_then_escalate_flag(db, line_id):
+        db.add(Revision(line_id=line_id, stage="draft", author="agy", text="rev", created_at=t0))
+        db.add(AiResponse(line_id=line_id, stage="review", author="agy", action="flagged", created_at=t0))
+        db.add(Revision(line_id=line_id, stage="autofix", author="agy", text="rev2", created_at=t1))
+        db.add(AiResponse(line_id=line_id, stage="escalate", author="agy", action="flagged", created_at=t2))
+
+    ids, matched = _escalate_review_ids(
+        ctx, lines, [escalate_after_fluency, no_escalate_at_all, review_flag_then_autofix_then_escalate_flag]
+    )
+    _, no_answer, flags_only = ids
+    assert matched == {no_answer, flags_only}
+
+
+def test_an_escalate_kept_with_no_draft_revision_satisfies_the_review_gate(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+
+    def kept_with_no_revision(db, line_id):
+        db.add(AiResponse(line_id=line_id, stage="escalate", author="agy", action="kept", created_at=t1))
+
+    _, matched = _escalate_review_ids(ctx, lines, [kept_with_no_revision])
+    assert matched == set()
+
+
+def test_a_line_escalate_kept_is_not_selected_for_review_until_a_newer_revision_exists(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    t0 = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 1, 11, 0, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    t3 = datetime(2026, 1, 1, 13, 0, 0, tzinfo=timezone.utc)
+    with ctx.Session() as db:
+        l1 = db.get(Line, lines[1].id)
+        l1.status, l1.translation = "drafted", "Drafted translation"
+        db.add(Revision(line_id=l1.id, stage="draft", author="agy", text="v1", created_at=t0))
+        db.add(Revision(line_id=l1.id, stage="autofix", author="agy", text="v2", created_at=t1))
+        db.add(AiResponse(line_id=l1.id, stage="escalate", author="agy", action="kept", created_at=t2))
+        db.commit()
+        scope = {"file_ids": [l1.file_id]}
+
+        selected, _ = select_review_lines(db, scope, {})
+        assert l1.id not in [line.id for line in selected]
+
+        db.add(Revision(line_id=l1.id, stage="fluency", author="agy", text="v3", created_at=t3))
+        db.commit()
+        selected, _ = select_review_lines(db, scope, {})
+        assert l1.id in [line.id for line in selected]
+
+
 # --- Selection tests ---
 
 

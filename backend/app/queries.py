@@ -83,9 +83,13 @@ def needs_you_filter(db: Session) -> ColumnElement[bool]:
 
 
 def needs_review_filter() -> ColumnElement[bool]:
-    """True when no AiResponse(stage="review") for the line has created_at later than the line's
-    newest Revision with stage in ("draft", "autofix", "fluency") (a line with no such revision
-    counts any review response as newer)."""
+    """True when no review answer for the line has created_at later than the line's newest Revision with
+    stage in ("draft", "autofix", "fluency") (a line with no such revision counts any answer as newer). A
+    review answer is an AiResponse(stage="review"), or an AiResponse(stage="escalate") whose action is "kept"
+    or "rewrote": Escalate reads the current text against the Japanese with the widest context, so its keep or
+    rewrite stands in for the review a flagged line never got after auto-fix repaired it (the re-review skips
+    flagged lines; a flagged escalate answer does not count). Escalate's own revision (stage "escalate") is
+    outside the revision list."""
     latest_rev = (
         select(func.max(Revision.created_at))
         .where(
@@ -99,7 +103,10 @@ def needs_review_filter() -> ColumnElement[bool]:
         select(AiResponse.id)
         .where(
             AiResponse.line_id == Line.id,
-            AiResponse.stage == "review",
+            or_(
+                AiResponse.stage == "review",
+                and_(AiResponse.stage == "escalate", AiResponse.action.in_(("kept", "rewrote"))),
+            ),
             or_(
                 latest_rev.is_(None),
                 AiResponse.created_at > latest_rev,
