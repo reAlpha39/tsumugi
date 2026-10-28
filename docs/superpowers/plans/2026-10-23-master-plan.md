@@ -149,6 +149,13 @@ U1 as a whole is done and field-checked on D.C.5 in both themes.
 - **Done when:** on D.C.5 the re-review restores a Fluency change that broke the meaning (#3411, #2887, #3378 type) and the mild shifts it kept before (#3346, #2931, #2935, #3421) are caught or measured.
 - **Status: done, merged to `main`, pushed and field-checked on D.C.5, 2026-10-28.** Spec `specs/2026-10-28-rereview-sees-change-design.md`, plan `plans/2026-10-28-m3c2-rereview-sees-change.md`. As built, the rule is per line for every review (not only the second pass), the answer is keep, restore or flag (no rewrite on a changed line), and the weighted Spot-check sample and the auto-fix code check were left out. Field check: 44 restores over two runs, about 35 real small meaning losses and 9 style-only; details in AGENTS.md.
 
+### P1 Prompt-filter handling (candidate, not scheduled)
+
+- **Adds:** for a line agy's prompt filter blocks at every rung, two more Escalate rungs below the 10/3 floor (3 before and 0 after, then 0/0 without the characters block), and a terminal outcome saved once ("Blocked by prompt filter" in Needs you) instead of a `Runner error` retried every run. Later, optionally, a fallback runner on another provider that takes a blocked line (needs a non-Google key).
+- **Why:** the 2026-10-28 spike on D.C.5 #3366 (AGENTS.md, Escalate known limits) showed a whole-prompt classifier at its threshold: neither the template wording nor the fields cause it, and the verdict changes with the window in no order, so smaller windows help sometimes and a different provider is the only sure route.
+- **Needs:** M3c. The owner asked to note it first (2026-10-28); place it in the order when deciding.
+- **Done when:** #3366 (or another line blocked at every rung) either gets an Escalate answer on a lower rung or shows once as "Blocked by prompt filter" and is not asked again until its text changes.
+
 ### M4b Agent runner for the other stages, with script search
 
 - **Adds:** a read-only search of the project's scripts for the escalate stage on agy. (The `agy` runner for review, fluency and escalate already works: M3a, M3b and M3c run on it.)
