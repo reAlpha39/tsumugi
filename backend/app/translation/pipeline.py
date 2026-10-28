@@ -1353,6 +1353,35 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         db.commit()
 
 
+def _run_escalate(
+    ctx: ProjectContext,
+    job_id: int,
+    runner: Runner,
+    chunk_size: int,
+    sleep: Callable[[float], None],
+    outcome: Outcome,
+    *,
+    require_reviewed: bool,
+    require_polished: bool,
+) -> tuple[bool, Outcome]:
+    """Runs the Escalate stage and settles it. A Stop ends the run cancelled with nothing accepted. A halt ends it
+    failed but still accepts the clean drafts, as an auto-fix halt does: Escalate only touches lines accept_clean
+    already refuses, so withholding the rest would protect nothing. Returns (True, outcome) when the run is
+    finished, else (False, outcome with a done_with_errors carried over)."""
+    stage_outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, stage="escalate")
+    with ctx.Session() as db:
+        job = _locked_job(db, job_id)
+        if stage_outcome == "cancelled" or job.status == "cancelled":
+            record(db, job_id, job.stage, "info", "Stopped. Finished lines are kept; nothing was accepted.")
+            _finish_job(db, job, "cancelled")
+            return True, outcome
+        if stage_outcome == "failed":
+            record(db, job_id, "escalate", "info", "Escalate stopped early. Finished lines are kept.")
+            _finish_pipeline(db, job, "failed", require_reviewed=require_reviewed, require_polished=require_polished)
+            return True, outcome
+        return False, "done_with_errors" if stage_outcome == "done_with_errors" else outcome
+
+
 def run_pipeline(
     ctx: ProjectContext,
     job_id: int,
@@ -1361,6 +1390,7 @@ def run_pipeline(
     autofix_runner: Runner | None = None,
     review_runner: Runner | None = None,
     fluency_runner: Runner | None = None,
+    escalate_runner: Runner | None = None,
     chunk_size: int = CHUNK_SIZE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -1509,6 +1539,20 @@ def run_pipeline(
             )
             stopped, outcome = _settle_stage(ctx, job_id, rereview_outcome, outcome)
             if stopped:
+                return
+
+        if escalate_runner is not None:  # last: nothing re-reviews or re-polishes what it answered
+            finished, outcome = _run_escalate(
+                ctx,
+                job_id,
+                escalate_runner,
+                chunk_size,
+                sleep,
+                outcome,
+                require_reviewed=review_runner is not None,
+                require_polished=fluency_runner is not None,
+            )
+            if finished:
                 return
 
         with ctx.Session() as db:
