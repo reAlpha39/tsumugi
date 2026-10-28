@@ -1,4 +1,5 @@
 import json
+import logging
 
 import keyring
 import pytest
@@ -371,6 +372,31 @@ def test_host_null_fields_other_than_locale_emulator_are_ignored(client):
     assert client.put("/api/settings/host", json=body).status_code == 200
     saved = load_settings()
     assert (saved.port, saved.bind_host) == (8765, "0.0.0.0")
+
+
+@pytest.mark.parametrize("name", [".", "..", "..."])
+def test_dots_only_runner_name_rejected(client, name):
+    response = client.put("/api/settings/runners", json=[{**RUNNER, "name": name}])
+    assert (response.status_code, response.json()) == (422, {"detail": "runner name cannot be only dots"})
+    assert load_settings().runners == []
+
+
+def test_name_with_dots_and_letters_is_fine(client):
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "name": "gpt.5"}]).status_code == 200
+    assert load_settings().runners[0].name == "gpt.5"
+
+
+def test_key_route_never_echoes_the_key(client, caplog):
+    sentinel = "sk-SENTINEL-123"  # fake test data, never a real key
+    caplog.set_level(logging.DEBUG)
+    client.put("/api/settings/runners", json=[RUNNER, {"name": "agy", "type": "agy", "model": "gemini"}])
+    stored = client.put("/api/settings/runners/local/key", json={"key": sentinel})
+    unknown = client.put("/api/settings/runners/missing/key", json={"key": sentinel})
+    agy = client.put("/api/settings/runners/agy/key", json={"key": sentinel})
+    assert (stored.status_code, stored.content) == (204, b"")
+    assert (unknown.status_code, agy.status_code) == (404, 422)
+    assert all(sentinel not in r.text for r in (stored, unknown, agy))
+    assert all(sentinel not in record.getMessage() for record in caplog.records)
 
 
 def test_no_endpoint_returns_key(client, project_slug):  # spec 11: no endpoint ever returns an API key
