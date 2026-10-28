@@ -311,6 +311,8 @@ export interface PatchBuilt {
   readiness: Readiness
 }
 
+export type Reasoning = 'default' | 'off' | 'low' | 'medium' | 'high'
+
 export interface RunnerConfig {
   name: string
   type: 'api' | 'agy'
@@ -319,6 +321,7 @@ export interface RunnerConfig {
   json_mode: boolean
   max_concurrency: number
   timeout_s: number
+  reasoning: Reasoning // 'default' sends no field; an agy runner ignores it
 }
 
 export type RunnerView = RunnerConfig & { has_key: boolean }

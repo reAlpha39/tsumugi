@@ -4,12 +4,12 @@ import * as api from '../../services/api'
 import type { RunnerView } from '../../types'
 import { RunnerEditor } from './RunnerEditor'
 
-const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, has_key: false }
-const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, has_key: false }
+const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', has_key: false }
+const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', has_key: false }
 
 test('key field is write-only', async () => {
   const put = vi.spyOn(api, 'putRunnerKey').mockResolvedValue(undefined)
-  render(<RunnerEditor runners={[{ name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, has_key: false }]} onSaved={() => {}} />)
+  render(<RunnerEditor runners={[{ name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', has_key: false }]} onSaved={() => {}} />)
   const field = screen.getByLabelText(/api key for local/i)
   expect(field).toHaveAttribute('type', 'password')
   expect(field).toHaveAttribute('autocomplete', 'new-password') // browsers ignore "off" on password fields
@@ -171,7 +171,7 @@ test('a new row defaults to API with timeout 120', async () => {
 
 test('the kind select offers API and agy', () => {
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
-  const options = screen.getAllByRole('option').map((option) => option.textContent)
+  const options = within(screen.getByLabelText('Runner 1 kind')).getAllByRole('option').map((option) => option.textContent)
   expect(options).toEqual(['API', 'agy'])
 })
 
@@ -199,7 +199,7 @@ test('choosing agy on a runner still at the API timeout sets parallel 2 too, and
   expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(600)
   expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(2)
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 600 }])
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default' }])
 })
 
 test('a changed timeout keeps its parallel too when the runner is switched to agy and saved', async () => {
@@ -209,7 +209,7 @@ test('a changed timeout keeps its parallel too when the runner is switched to ag
   expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(300)
   expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(4)
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 4, timeout_s: 300 }])
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 4, timeout_s: 300, reasoning: 'default' }])
 })
 
 test('the footnote says a changed endpoint or kind, or a removed runner, deletes its stored key', () => {
@@ -242,9 +242,74 @@ test('saving an agy row sends type agy, base_url null and the typed model', asyn
   await userEvent.type(screen.getByLabelText('Runner 1 model'), 'gemini-3.8-flash-medium')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(put).toHaveBeenCalledWith([
-    { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600 },
+    { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default' },
   ])
   expect(await screen.findByText('Saved')).toBeInTheDocument()
+})
+
+const HINT = 'Higher levels answer slower; raise the timeout if calls time out.'
+
+test('shows a Reasoning select on API cards only', () => {
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
+  const select = screen.getByLabelText('Runner 1 reasoning')
+  const options = within(select).getAllByRole('option')
+  expect(options.map((option) => [option.textContent, option.getAttribute('value')])).toEqual([
+    ['Default', 'default'],
+    ['Off', 'off'],
+    ['Low', 'low'],
+    ['Medium', 'medium'],
+    ['High', 'high'],
+  ])
+  expect(select).toHaveValue('default')
+  expect(screen.queryByLabelText('Runner 2 reasoning')).not.toBeInTheDocument()
+})
+
+test('sends the chosen reasoning on save', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([{ ...local, reasoning: 'high' }])
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 reasoning'), 'high')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put).toHaveBeenCalledWith([expect.objectContaining({ name: 'local', reasoning: 'high' })])
+})
+
+test('sends default for an agy card', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockResolvedValue([agy])
+  render(<RunnerEditor runners={[agy]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put).toHaveBeenCalledWith([expect.objectContaining({ name: 'gemini', type: 'agy', reasoning: 'default' })])
+})
+
+test('shows the timeout hint only for low to high', async () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  const select = screen.getByLabelText('Runner 1 reasoning')
+  expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+  await userEvent.selectOptions(select, 'off')
+  expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+  for (const level of ['low', 'medium', 'high']) {
+    await userEvent.selectOptions(select, level)
+    expect(screen.getByText(HINT)).toBeInTheDocument()
+  }
+  await userEvent.selectOptions(select, 'default')
+  expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+})
+
+test('a changed level makes the section dirty', async () => {
+  const onDirtyChange = vi.fn()
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} onDirtyChange={onDirtyChange} />)
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 reasoning'), 'high')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 reasoning'), 'default')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test('switching to agy and back resets reasoning to Default', async () => {
+  render(<RunnerEditor runners={[{ ...local, reasoning: 'high' }]} onSaved={() => {}} />)
+  expect(screen.getByLabelText('Runner 1 reasoning')).toHaveValue('high')
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.queryByLabelText('Runner 1 reasoning')).not.toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'api')
+  expect(screen.getByLabelText('Runner 1 reasoning')).toHaveValue('default')
 })
 
 test('a saved agy runner renders as agy without an endpoint or key and saves unchanged', async () => {
@@ -280,7 +345,7 @@ test('each runner is a region named Runner 1, Runner 2 holding its fields', () =
 test('an API runner shows visible labels for all fields; an agy runner omits Endpoint and JSON mode', () => {
   render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
   const r1 = screen.getByRole('region', { name: 'Runner 1' })
-  for (const label of ['Name', 'Kind', 'Model', 'Parallel', 'Timeout (s)', 'Endpoint', 'JSON mode']) {
+  for (const label of ['Name', 'Kind', 'Model', 'Parallel', 'Timeout (s)', 'Endpoint', 'JSON mode', 'Reasoning']) {
     expect(within(r1).getByText(label)).toBeInTheDocument()
   }
 

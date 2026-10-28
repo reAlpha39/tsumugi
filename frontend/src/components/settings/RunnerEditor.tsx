@@ -1,7 +1,7 @@
 import { Check, Minus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
-import type { RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
+import type { Reasoning, RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { detailMessage } from '../common/errors'
@@ -12,6 +12,8 @@ import { useBaseline, useReportDirty } from './useDirty'
 const API_TIMEOUT = '120'
 const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
 const PARALLEL = '2'
+const REASONING_HINT = 'Higher levels answer slower; raise the timeout if calls time out.'
+const SLOW_LEVELS: Reasoning[] = ['low', 'medium', 'high']
 
 /** A row as typed: the numbers stay text while editing, and `saved` is the runner as the server holds it. */
 interface Row {
@@ -23,6 +25,7 @@ interface Row {
   json_mode: boolean
   max_concurrency: string
   timeout_s: string
+  reasoning: Reasoning
   saved: RunnerView | null
 }
 
@@ -34,6 +37,7 @@ interface RowSnapshot {
   json_mode: boolean
   max_concurrency: string
   timeout_s: string
+  reasoning: Reasoning
 }
 
 function toSnapshots(rows: Row[]): RowSnapshot[] {
@@ -45,6 +49,7 @@ function toSnapshots(rows: Row[]): RowSnapshot[] {
     json_mode: r.json_mode,
     max_concurrency: r.max_concurrency,
     timeout_s: r.timeout_s,
+    reasoning: r.reasoning,
   }))
 }
 
@@ -58,6 +63,7 @@ function toRow(id: number, runner: RunnerView): Row {
     json_mode: runner.json_mode,
     max_concurrency: String(runner.max_concurrency),
     timeout_s: String(runner.timeout_s),
+    reasoning: runner.reasoning,
     saved: runner,
   }
 }
@@ -74,20 +80,26 @@ function toConfigs(rows: Row[]): RunnerUpdate[] | string {
       name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout,
       ...(row.saved && row.saved.name !== row.name ? { previous_name: row.saved.name } : {}),
     }
-    // An agy runner has no endpoint; its json_mode is a placeholder the backend ignores.
+    // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores.
     configs.push(
       row.type === 'agy'
-        ? { ...common, type: 'agy', base_url: null, json_mode: true }
-        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode },
+        ? { ...common, type: 'agy', base_url: null, json_mode: true, reasoning: 'default' }
+        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode, reasoning: row.reasoning },
     )
   }
   return configs
 }
 
-/** The row with another kind. The timeout default follows only while it still holds the other kind's default, so a typed value stays. */
+/**
+ * The row with another kind. The timeout default follows only while it still holds the other kind's default, so a typed
+ * value stays. An agy runner ignores reasoning, so switching to agy resets it to Default.
+ */
 function withKind(row: Row, type: Row['type']): Row {
-  if (type === 'agy' && row.timeout_s === API_TIMEOUT) return { ...row, type, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL }
-  if (type === 'api' && row.timeout_s === AGY_TIMEOUT) return { ...row, type, timeout_s: API_TIMEOUT }
+  if (type === 'agy') {
+    const next = { ...row, type, reasoning: 'default' as const }
+    return row.timeout_s === API_TIMEOUT ? { ...next, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL } : next
+  }
+  if (row.timeout_s === AGY_TIMEOUT) return { ...row, type, timeout_s: API_TIMEOUT }
   return { ...row, type }
 }
 
@@ -209,7 +221,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setSaved(false)
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, saved: null },
+      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, reasoning: 'default', saved: null },
     ])
   }
   const remove = (id: number) => {
@@ -350,6 +362,22 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                         onChange={(e) => edit(row.id, { json_mode: e.target.checked })}
                       />
                       <span className={fieldLabel}>JSON mode</span>
+                    </label>
+                    <label className="flex w-32 flex-col gap-1">
+                      <span className={fieldLabel}>Reasoning</span>
+                      <select
+                        aria-label={`Runner ${n} reasoning`}
+                        className={input}
+                        value={row.reasoning}
+                        onChange={(e) => edit(row.id, { reasoning: e.target.value as Reasoning })}
+                      >
+                        <option value="default">Default</option>
+                        <option value="off">Off</option>
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                      </select>
+                      {SLOW_LEVELS.includes(row.reasoning) && <p className="text-meta text-muted">{REASONING_HINT}</p>}
                     </label>
                   </div>
                 )}
