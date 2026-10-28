@@ -23,6 +23,7 @@ import { useReportDirty } from '../../components/settings/useDirty'
 import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettingsData } from '../../components/settings/useSettingsData'
 import {
+  ApiError,
   getPrompts,
   savePrompt,
   startTry,
@@ -72,10 +73,17 @@ export function PromptsPage(): JSX.Element {
   useEffect(() => {
     alive.current = true
     const pending = timers.current
+    const live = attempts.current
     return () => {
       alive.current = false
       pending.forEach(clearTimeout)
       pending.clear()
+      // Leaving the section ends a running try: its calls would go on for minutes otherwise.
+      for (const [stage, attempt] of Object.entries(live)) {
+        if (!attempt.id || attempt.stopSent) continue
+        attempt.stopSent = true
+        stopTry(slug, stage as PromptStage, attempt.id).catch(() => undefined)
+      }
     }
   }, [slug])
   const [active, setActive] = useState<PromptStage>('draft')
@@ -207,7 +215,7 @@ export function PromptsPage(): JSX.Element {
       }
       const started = await startTry(slug, stage, { line_ids: ids.ids, runner, templates })
       attempt.id = started.id
-      if (attempt.cancelRequested) await sendStop(stage, attempt)
+      if (attempt.cancelRequested || !alive.current) await sendStop(stage, attempt)
       if (!alive.current) return
       setRows((prev) => ({
         ...prev,
@@ -218,10 +226,13 @@ export function PromptsPage(): JSX.Element {
         })),
       }))
       update(stage, (value) => ({ ...value, tryId: started.id }))
+      let failing = false
       const poll = async () => {
         try {
           const polled = await getTry(slug, stage, started.id)
           if (!alive.current) return
+          if (failing) setTryErrors((prev) => ({ ...prev, [stage]: undefined }))
+          failing = false
           update(stage, (value) => {
             if (value.tryId !== started.id) return value
             const cells = polled.cells.flatMap((cell) => {
@@ -238,22 +249,32 @@ export function PromptsPage(): JSX.Element {
             setStopping((prev) => ({ ...prev, [stage]: false }))
             delete attempts.current[stage]
           } else {
-            const timer = setTimeout(() => {
-              timers.current.delete(timer)
-              void poll()
-            }, 1000)
-            timers.current.add(timer)
+            schedulePoll()
           }
         } catch (error) {
-          delete attempts.current[stage]
-          if (alive.current) {
-            setRunning((prev) => ({ ...prev, [stage]: false }))
-            setTryErrors((prev) => ({
-              ...prev,
-              [stage]: detailMessage(error, 'Could not get try results.'),
-            }))
+          // A try the server no longer holds is gone for good; any other error may pass, so keep polling.
+          const gone = error instanceof ApiError && error.status === 404
+          if (gone) delete attempts.current[stage]
+          if (!alive.current) return
+          failing = true
+          setTryErrors((prev) => ({
+            ...prev,
+            [stage]: detailMessage(error, 'Could not get try results.'),
+          }))
+          if (!gone) {
+            schedulePoll()
+            return
           }
+          setRunning((prev) => ({ ...prev, [stage]: false }))
+          setStopping((prev) => ({ ...prev, [stage]: false }))
         }
+      }
+      const schedulePoll = () => {
+        const timer = setTimeout(() => {
+          timers.current.delete(timer)
+          void poll()
+        }, 1000)
+        timers.current.add(timer)
       }
       void poll()
     } catch (error) {
