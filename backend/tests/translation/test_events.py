@@ -137,3 +137,8 @@ def test_prune_twice_changes_nothing_and_marks_only_trimmed_runs(db, make_job):
     # an old job whose only event is an info has neither trimmed nor figures
     assert "trimmed" not in jobs[1].summary
     assert "figures" not in jobs[1].summary
+
+
+def test_restored_is_a_decision_kind(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    assert record(db, job.id, "review", "restored", "Restored").decision is True

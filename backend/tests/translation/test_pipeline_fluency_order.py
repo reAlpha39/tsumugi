@@ -136,10 +136,10 @@ def test_pipeline_event_stage_order_draft_review_fluency_autofix_rereview(ctx_wi
         assert stage_sequence == ["draft", "review", "fluency", "autofix", "review"]
 
         info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info").all()]
-        assert "Review: 2 lines, 1 kept, 1 rewritten, 0 flagged" in info_events
+        assert "Review: 2 lines, 1 kept, 1 rewritten, 0 restored, 0 flagged" in info_events
         assert "Fluency: 2 lines, 1 kept, 1 rewritten, 0 flagged" in info_events
         assert any(m.startswith("Auto-fix: 1 line") for m in info_events)
-        assert "Re-review: 2 lines, 2 kept, 0 rewritten, 0 flagged" in info_events
+        assert "Re-review: 2 lines, 2 kept, 0 rewritten, 0 restored, 0 flagged" in info_events
         assert any("Accepted 2 lines" in m for m in info_events)
 
 

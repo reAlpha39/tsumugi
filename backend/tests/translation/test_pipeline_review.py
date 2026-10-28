@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 
 from app.db.models import AiResponse, Job, JobEvent, Line, Project, Revision
@@ -6,7 +8,7 @@ from app.run_strip import strip_stages
 from app.translation.pipeline import run_job, run_pipeline
 from app.translation.runners import Reply, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
-from tests.fakes import FakeReviewRunner, FakeRunner
+from tests.fakes import FakeFluencyRunner, FakeReviewRunner, FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
 
@@ -48,9 +50,9 @@ def test_review_events_rows_and_summary_for_keep_rewrite_flag(ctx_with_lines, ma
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         # Summary and info event
-        assert job.summary.get("review") == {"selected": 4, "kept": 2, "rewrote": 1, "flagged": 1}
+        assert job.summary.get("review") == {"selected": 4, "kept": 2, "rewrote": 1, "restored": 0, "flagged": 1}
         info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="review")]
-        assert "Review: 4 lines, 2 kept, 1 rewritten, 1 flagged" in info_events
+        assert "Review: 4 lines, 2 kept, 1 rewritten, 0 restored, 1 flagged" in info_events
 
         # Rows check
         # Line 1: kept
@@ -130,9 +132,9 @@ def test_repairs_only_writes_rereview_summary_and_info_event(ctx_with_lines, mak
 
     with ctx.Session() as db:
         job = db.get(Job, job_id)
-        assert job.summary.get("rereview") == {"selected": 1, "kept": 1, "rewrote": 0, "flagged": 0}
+        assert job.summary.get("rereview") == {"selected": 1, "kept": 1, "rewrote": 0, "restored": 0, "flagged": 0}
         info_events = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info", stage="review")]
-        assert "Re-review: 1 line, 1 kept, 0 rewritten, 0 flagged" in info_events
+        assert "Re-review: 1 line, 1 kept, 0 rewritten, 0 restored, 0 flagged" in info_events
 
         # Only line 1 was requested, line 2 was not repaired in this job
         assert [req.line_ids for req in runner.requests] == [(lines[1].id,)]
@@ -579,3 +581,80 @@ def test_pipeline_draft_stage_summary_and_stage_survives(ctx_with_lines, make_jo
         assert job.summary.get("stage") == "draft"
         assert job.summary.get("draft") == {"selected": 2}
 
+
+def _run_restore_pipeline(ctx, lines, make_job_ctx, *, accepted=False, dirty=False):
+    target = lines[1].id
+    original = "日本語" if dirty else "Original meaning."
+    _draft_lines(ctx, [target], text=original)
+    with ctx.Session() as db:
+        line = db.get(Line, target)
+        line.status = "accepted" if accepted else "drafted"
+        for other in lines[2:]:
+            db.get(Line, other.id).status = "approved"
+        db.add(Revision(
+            line_id=target, stage="draft", author="test", text=original, created_at=datetime(2020, 1, 1)
+        ))
+        db.commit()
+
+    class Fluency(FakeFluencyRunner):
+        def translate(self, req, on_retry=None):
+            with ctx.Session() as db:
+                for answer in db.query(AiResponse).filter_by(line_id=target, stage="review"):
+                    answer.created_at = datetime(2020, 1, 2)
+                db.commit()
+            return super().translate(req, on_retry)
+
+    class Review(FakeReviewRunner):
+        def translate(self, req, on_retry=None):
+            if self.requests:
+                with ctx.Session() as db:
+                    for revision in db.query(Revision).filter_by(line_id=target, stage="fluency"):
+                        revision.created_at = datetime(2020, 1, 3)
+                    for answer in db.query(AiResponse).filter_by(line_id=target, stage="fluency"):
+                        answer.created_at = datetime(2020, 1, 3)
+                    db.commit()
+                self.actions[target] = {"action": "restore", "note": "Meaning changed"}
+            return super().translate(req, on_retry)
+
+    options = {"pipeline": True}
+    if accepted:
+        options.update(fluency_accepted=True, review_accepted=True, review_again=True)
+    job_id = make_job_ctx(ctx, stage="draft", options=options)
+    fluency = Fluency(actions={target: {"action": "rewrite", "text": "Polished text.", "note": "polish"}})
+    run_pipeline(ctx, job_id, FakeRunner(), review_runner=Review(), fluency_runner=fluency)
+    return target, original, job_id
+
+
+def test_a_fluency_change_the_rereview_restores_is_accepted(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target, original, job_id = _run_restore_pipeline(ctx, lines, make_job_ctx)
+    with ctx.Session() as db:
+        line = db.get(Line, target)
+        assert (line.status, line.translation) == ("accepted", original)
+        event = db.query(JobEvent).filter_by(job_id=job_id, kind="restored").one()
+        assert event.decision is True
+        assert event.message == f"Restored #{target} to the text from before Fluency"
+        assert event.line_ids == [target]
+        assert event.data["diff"] == {"before": "Polished text.", "after": original}
+        assert event.data["note"] == "Meaning changed"
+        assert db.get(Job, job_id).summary["rereview"]["restored"] == 1
+        messages = [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, stage="review", kind="info")]
+        assert "Re-review: 1 line, 0 kept, 0 rewritten, 1 restored, 0 flagged" in messages
+
+
+def test_a_restored_accepted_line_is_accepted_again(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target, original, job_id = _run_restore_pipeline(ctx, lines, make_job_ctx, accepted=True)
+    with ctx.Session() as db:
+        assert (db.get(Line, target).status, db.get(Line, target).translation) == ("accepted", original)
+        assert db.get(Job, job_id).summary["rereview"]["restored"] == 1
+
+
+def test_a_qc_dirty_restore_stays_drafted(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target, original, job_id = _run_restore_pipeline(ctx, lines, make_job_ctx, dirty=True)
+    with ctx.Session() as db:
+        line = db.get(Line, target)
+        assert (line.status, line.translation) == ("drafted", original)
+        assert line.qc_status != "clean"
+        assert db.get(Job, job_id).summary["rereview"]["restored"] == 1

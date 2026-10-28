@@ -631,12 +631,15 @@ def _save_autofix(
 def _record_outcome(
     db: Session, run: _Run, line: Line, outcome: ReviewOutcome | FluencyOutcome | EscalateOutcome
 ) -> None:
-    """The Activity log entry of an outcome: a rewrite with its diff, a flag; a keep has none, except Escalate's,
+    """The Activity log entry of an outcome: a rewrite or restore with its diff, a flag; a keep has none, except Escalate's,
     which settles a doubt and says so."""
     kind = outcome.action
-    if outcome.action == "rewrote":
+    if outcome.action in ("rewrote", "restored"):
         data: dict[str, Any] = {"diff": {"before": outcome.before, "after": outcome.after}}
-        message = f"Rewrote #{line.id}"
+        if outcome.action == "restored":
+            message = f"Restored #{line.id} to the text from before {outcome.changed_by}"
+        else:
+            message = f"Rewrote #{line.id}"
     elif outcome.action == "flagged":
         data = {}
         message = f"Flagged #{line.id}"
@@ -1122,12 +1125,16 @@ def _record_stage_summary(
         # `flagged` event, so the events tell it apart: one event per flagged outcome.
         flagged_events = db.query(JobEvent).filter_by(job_id=job.id, stage=stage, kind="flagged").count()
         kept, flagged = kept - (flagged_events - flagged), flagged_events
-    job.summary = {
-        **job.summary,
-        summary_key: {"selected": selected, "kept": kept, "rewrote": rewrote, "flagged": flagged},
-    }
+    counts = {"selected": selected, "kept": kept, "rewrote": rewrote}
+    if stage == "review":
+        counts["restored"] = ai_query.filter(AiResponse.action == "restored").count()
+    counts["flagged"] = flagged
+    job.summary = {**job.summary, summary_key: counts}
     lines_word = "1 line" if selected == 1 else f"{selected} lines"
-    message = f"{label}: {lines_word}, {kept} kept, {rewrote} rewritten, {flagged} flagged"
+    message = f"{label}: {lines_word}, {kept} kept, {rewrote} rewritten"
+    if stage == "review":
+        message += f", {counts['restored']} restored"
+    message += f", {flagged} flagged"
     record(db, job.id, stage, "info", message)
     db.commit()
 

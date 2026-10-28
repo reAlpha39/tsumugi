@@ -16,6 +16,7 @@ describe('entryTitle', () => {
     expect(entryTitle('kept')).toBe('Kept as is');
     expect(entryTitle('flagged')).toBe('Flagged');
     expect(entryTitle('rewrote')).toBe('Rewrote');
+    expect(entryTitle('restored')).toBe('Restored');
     expect(entryTitle('fixed')).toBe('Fixed');
     expect(entryTitle('approved')).toBe('Approved');
     expect(entryTitle('sent_back')).toBe('Sent back');
