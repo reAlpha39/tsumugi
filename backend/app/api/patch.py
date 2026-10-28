@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from app import patching
 from app.api.projects import _project_lock, project_ctx
 from app.core.config import Settings
-from app.core.security import require_host
+from app.core.security import require_host, require_host_action
 from app.core.tools import ToolMissing
 from app.engines.base import InstallConflict, StaleExport
 from app.projects import ProjectContext
@@ -54,13 +54,13 @@ def _host_action(action: Callable[[ProjectContext, Settings], Any], ctx: Project
         raise HTTPException(status_code=422, detail=str(e)) from None
 
 
-@router.post("/patch/install", dependencies=[Depends(require_host)])
+@router.post("/patch/install", dependencies=[Depends(require_host_action)])
 def install(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with _project_lock(ctx):
         return {"name": _host_action(patching.install, ctx, request).name}
 
 
-@router.post("/patch/uninstall", status_code=204, dependencies=[Depends(require_host)])
+@router.post("/patch/uninstall", status_code=204, dependencies=[Depends(require_host_action)])
 def uninstall(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> None:
     with _project_lock(ctx):
         _host_action(patching.uninstall, ctx, request)

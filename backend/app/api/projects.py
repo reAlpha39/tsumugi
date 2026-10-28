@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import resolve_speakers
 from app.core.config import Settings
-from app.core.security import require_host
+from app.core.security import require_host_action
 from app.core.tools import ToolMissing
 from app.db.models import Job, Line, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
@@ -133,7 +133,7 @@ def list_all(request: Request) -> list[dict]:
     return out
 
 
-@router.post("", status_code=201, dependencies=[Depends(require_host)])
+@router.post("", status_code=201, dependencies=[Depends(require_host_action)])
 def create(body: ProjectIn, request: Request) -> dict:
     settings = request.app.state.settings
     game_path = Path(body.game_path)
@@ -179,7 +179,7 @@ def update(body: ProjectPatch, ctx: ProjectContext = Depends(project_ctx)) -> di
         return project_out(db, project)
 
 
-@router.patch("/{slug}/game", dependencies=[Depends(require_host)])
+@router.patch("/{slug}/game", dependencies=[Depends(require_host_action)])
 def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         project = _project(db, ctx)
