@@ -1,0 +1,60 @@
+import pytest
+from app.db.models import Job, Line
+
+
+def test_read_save_validation(client, project_slug):
+    url = f"/api/projects/{project_slug}/prompts"
+    stages = client.get(url).json()["stages"]
+    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate"}
+    assert all(x["is_default"] for x in stages.values())
+    body = {"system": "edited", "user": "{{lines}}"}
+    assert not client.put(f"{url}/review", json=body).json()["is_default"]
+    assert client.get(url).json()["stages"]["review"]["system"] == "edited"
+    for system, user, detail in [("x", "{{box}} {{lines}}", "unknown variable for review: box"), ("x", "{{bad}} {{lines}}", "unknown variable for review: bad"), ("x", "none", "user template must contain {{lines}}"), ("", "{{lines}}", "system prompt is empty"), ("x", "", "user template is empty")]:
+        r = client.put(f"{url}/review", json={"system": system, "user": user})
+        assert (r.status_code, r.json()["detail"]) == (422, detail)
+    assert client.put(f"{url}/bogus", json=body).json()["detail"] == "unknown stage"
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "paused"])
+def test_save_refused(client, project_slug, db_for, status):
+    with db_for(project_slug) as db:
+        db.add(Job(stage="draft", options={"pipeline": True}, status=status))
+        db.commit()
+    r = client.put(f"/api/projects/{project_slug}/prompts/draft", json={"system": "x", "user": "{{lines}}"})
+    assert (r.status_code, r.json()["detail"]) == (409, "a run is in progress; wait for it to finish")
+
+
+def test_render_random(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/prompts"
+    with db_for(project_slug) as db:
+        line_id = db.query(Line).first().id
+    before = client.get(url).json()
+    body = {"line_id": line_id, "system": "edit", "user": "{{lines}}", "runner": None}
+    r = client.post(f"{url}/draft/render", json=body)
+    assert r.status_code == 200 and r.json()["system"] == "edit"
+    assert r.json()["chars"] > 4 and r.json()["limit"] is None
+    assert client.get(url).json() == before
+    assert client.post(f"{url}/review/render", json=body).json()["detail"] == "line has no translation"
+    assert client.post(f"{url}/draft/render", json={**body, "line_id": 999999}).status_code == 404
+    assert client.post(f"{url}/review/render", json={**body, "user": "{{box}} {{lines}}"}).status_code == 422
+    assert client.post(f"{url}/draft/render", json={**body, "runner": "missing"}).status_code == 422
+    assert client.get(f"{url}/autofix/random-lines").json() == {"line_ids": []}
+    assert client.get(f"{url}/bad/random-lines").status_code == 404
+    client.put("/api/settings/runners", json=[{"name": "agy", "type": "agy", "base_url": None, "model": "gemini"}])
+    assert client.post(f"{url}/draft/render", json={**body, "runner": "agy"}).json()["limit"] == 30000
+
+
+def test_render_leaves_session_clean_and_never_calls_runner(client, project_slug, db_for, monkeypatch):
+    from app.api import prompts
+
+    original = prompts.build_studio_request
+    def inspect(db, *args):
+        result = original(db, *args)
+        assert not db.dirty and not db.new
+        return result
+    monkeypatch.setattr(prompts, "build_studio_request", inspect)
+    with db_for(project_slug) as db:
+        line_id = db.query(Line).first().id
+    r = client.post(f"/api/projects/{project_slug}/prompts/draft/render", json={"line_id": line_id, "system": "x", "user": "{{lines}}"})
+    assert r.status_code == 200

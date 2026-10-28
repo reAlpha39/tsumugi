@@ -2,20 +2,18 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.lines import _locked_line, line_outs
 from app.api.projects import _project, project_ctx
-from app.db.models import AiResponse, Job, Project, Revision
-from app.db.session import INTERRUPTED_STATUSES
+from app.db.models import AiResponse, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.punctuation import to_ascii
 from app.qc.recheck import preview, recheck_lines, translated_lines
 from app.qc.rules import GLOSSARY_CONSISTENCY, QcEnv, apply_qc, qc_env
-from app.queries import PIPELINE_RUN
+from app.queries import refuse_if_pipeline_running
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -23,11 +21,6 @@ router = APIRouter(prefix="/api/projects/{slug}")
 class QCIssueDismiss(BaseModel):
     rule: str
     key: str = ""
-
-
-def _refuse_if_pipeline_running(db: Session) -> None:
-    if db.scalars(select(Job.id).where(PIPELINE_RUN, Job.status.in_(INTERRUPTED_STATUSES))).first():
-        raise HTTPException(status_code=409, detail="a run is in progress; wait for it to finish")
 
 
 def _settings(db: Session, ctx: ProjectContext) -> tuple[Project, ParserConfig, QcEnv]:
@@ -38,7 +31,7 @@ def _settings(db: Session, ctx: ProjectContext) -> tuple[Project, ParserConfig, 
 @router.post("/qc/recheck/preview")
 def preview_qc_recheck(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        _refuse_if_pipeline_running(db)
+        refuse_if_pipeline_running(db)
         report = preview(db)
         return {
             "checked": report.checked,
@@ -51,7 +44,7 @@ def preview_qc_recheck(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 @router.post("/qc/recheck")
 def apply_qc_recheck(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        _refuse_if_pipeline_running(db)
+        refuse_if_pipeline_running(db)
         report = recheck_lines(db, translated_lines(db), cause="Re-check QC")
         db.commit()
         return {

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from fastapi import HTTPException
 from sqlalchemy import ColumnElement, Integer, and_, bindparam, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -12,6 +13,11 @@ from app.importer import ORPHANED
 
 PIPELINE_RUN = Job.options["pipeline"].as_boolean()
 PREPARE_RUN = Job.options["prepare"].as_boolean()
+
+
+def refuse_if_pipeline_running(db: Session) -> None:
+    if db.scalars(select(Job.id).where(PIPELINE_RUN, Job.status.in_(INTERRUPTED_STATUSES))).first():
+        raise HTTPException(status_code=409, detail="a run is in progress; wait for it to finish")
 
 
 def latest_pipeline_job(db: Session) -> Job | None:
