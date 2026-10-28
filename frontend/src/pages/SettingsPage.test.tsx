@@ -10,7 +10,7 @@ import type { SectionId } from '../components/settings/sections'
 
 const settings = {
   runners: [{ name: 'local', type: 'api' as const, base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', has_key: false }],
-  host: { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null },
+  host: { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null, lan_host_actions: false },
 }
 
 const idle = { running: false, started_at: null, scripts_seen: 0 }

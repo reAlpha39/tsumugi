@@ -223,6 +223,8 @@ export const putRunnerKey = (name: string, key: string) =>
   request<void>('PUT', `/api/settings/runners/${encodeURIComponent(name)}/key`, { key })
 export const deleteRunnerKey = (name: string) =>
   request<void>('DELETE', `/api/settings/runners/${encodeURIComponent(name)}/key`)
+export const putLanHostActions = (enabled: boolean) =>
+  request<HostSettings>('PUT', '/api/settings/lan-host-actions', { enabled })
 export const putHostSettings = (body: Partial<HostSettings>) => request<HostSettings>('PUT', '/api/settings/host', body)
 export const regenerateToken = () => request<{ token: string }>('POST', '/api/settings/token/regenerate')
 

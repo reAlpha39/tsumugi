@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as api from '../../services/api'
 import { HostAccess } from './HostAccess'
 
-const host = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null }
+const hostBody = { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null }
+const host = { ...hostBody, lan_host_actions: false }
 
 test('regenerate token shows the new link, on the address the server runs at now', async () => {
   vi.spyOn(api, 'regenerateToken').mockResolvedValue({ token: 'new-tok' })
@@ -37,7 +38,7 @@ test('saving sends every field, and an empty Locale Emulator, agy path and tools
   await userEvent.clear(screen.getByLabelText('Port'))
   await userEvent.type(screen.getByLabelText('Port'), '9000')
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
-  expect(put).toHaveBeenCalledWith({ ...host, port: 9000 })
+  expect(put).toHaveBeenCalledWith({ ...hostBody, port: 9000 })
   expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
 })
 
@@ -47,7 +48,7 @@ test('the agy path and the extra tools folder are saved with the rest, and shown
   await userEvent.type(screen.getByLabelText('agy path'), ' C:/agy/agy.exe ')
   await userEvent.type(screen.getByLabelText('Extra tools folder'), 'D:/tools')
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
-  expect(put).toHaveBeenCalledWith({ ...host, agy_path: 'C:/agy/agy.exe', user_tools_dir: 'D:/tools' })
+  expect(put).toHaveBeenCalledWith({ ...hostBody, agy_path: 'C:/agy/agy.exe', user_tools_dir: 'D:/tools' })
   expect(await screen.findByText(/Saved\. Takes effect after restart/)).toBeInTheDocument()
   expect(screen.getByLabelText('agy path')).toHaveValue('C:/agy/agy.exe')
   expect(screen.getByLabelText('Extra tools folder')).toHaveValue('D:/tools')
@@ -123,3 +124,35 @@ test('onDirtyChange follows the six fields against what was last saved', async (
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
+
+const RISK = 'Anyone with the access token can then create projects, set the game exe and install files into the game folder from another device.'
+
+test('the LAN host actions switch starts as saved and shows the risk', () => {
+  render(<HostAccess host={host} />)
+  expect(screen.getByRole('checkbox', { name: 'Allow host actions from the LAN' })).not.toBeChecked()
+  expect(screen.getByText(RISK)).toBeInTheDocument()
+})
+
+test('ticking the switch saves at once, leaves the form clean and shows it checked', async () => {
+  let resolve!: (h: typeof host) => void
+  const put = vi.spyOn(api, 'putLanHostActions').mockReturnValue(new Promise((r) => (resolve = r)))
+  const dirty = vi.fn()
+  render(<HostAccess host={host} onDirtyChange={dirty} />)
+  const box = screen.getByRole('checkbox', { name: 'Allow host actions from the LAN' })
+  await userEvent.click(box)
+  expect(put).toHaveBeenCalledWith(true)
+  expect(box).toBeDisabled()
+  resolve({ ...host, lan_host_actions: true })
+  await waitFor(() => expect(box).toBeEnabled())
+  expect(box).toBeChecked()
+  expect(dirty).not.toHaveBeenCalledWith(true)
+})
+
+test('a failed switch unticks again and shows the error', async () => {
+  vi.spyOn(api, 'putLanHostActions').mockRejectedValue(new api.ApiError(403, { detail: 'host only' }))
+  render(<HostAccess host={host} />)
+  const box = screen.getByRole('checkbox', { name: 'Allow host actions from the LAN' })
+  await userEvent.click(box)
+  expect(await screen.findByRole('alert')).toHaveTextContent('host only')
+  expect(box).not.toBeChecked()
+})
