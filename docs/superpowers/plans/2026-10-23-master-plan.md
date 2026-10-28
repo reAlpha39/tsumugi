@@ -205,6 +205,8 @@ Split into H1a and H1b:
 
 ### R1 API key in the runner form (any time, before M3a)
 
+**Status: done, merged and field-checked on D.C.5, 2026-10-29.** Spec `specs/2026-10-28-runner-key-in-form-design.md`, plan `plans/2026-10-28-r1-runner-key-and-reasoning.md`. The owner added a reasoning level for API runners to the part (spec section 8). Field check on the owner's Windows server in both themes, with a dummy runner and dummy keys: one Save stored runner and key (the key in its own request, never in the runners request or `/api/settings`), the leave guard fired on a typed key alone, Replace, Clear and an endpoint change read and worked as specified, and the OpenRouter runner `deepseek-4-1-1017` answered Off, Low and High through Prompt Studio's Try it (output tokens 140, 333 and 374 on lines #30, #460 and #1478), then went back to Default with its key. The first try failed on the owner's preset (`openrouter:shell` tool, HTTP 400 on every level), which the owner fixed. A hint that pushed the endpoint row out of line was moved under the row. The text below is the plan as written.
+
 Today a key is a second step: save the runners, then type the key into a separate write-only field under the saved runner, and the row only says "Key set". M3a, M3b and M3c are the first stages that need an API runner, so this is worth doing before them.
 
 Partial progress (2026-10-28, runner-key retention fix): saved keys now show fixed read-only dots with Replace and Clear. Renaming a saved runner carries its key when endpoint and kind are unchanged (`previous_name` in the update request, never saved); a model-only edit already kept the key. DevTools reproduced the rename loss on Windows with a temporary dummy key, then verified the fix locally in both themes. Entry on new rows and one Save for runner plus key remain pending, so R1 is still Next.
@@ -226,7 +228,7 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1 and M3d are done and field-checked.) Next: R1. F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d and R1 are done and field-checked.) Next: none scheduled; the owner picks (the deferred "Name these speakers" button, or a parked part). F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 

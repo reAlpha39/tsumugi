@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-28
-**Status:** Approved by the owner, 2026-10-28 (with section 8, the reasoning level). Direction approved by the owner, 2026-10-28 ("go ahead with the spec" on the three calls below: the key goes through the existing key route, one Save for every row, a typed key counts as unsaved). Checked by a builder-check subagent (sonnet); its five findings are settled as the assistant's calls in sections 2, 5 and 6 (the open-card wording, keys emptied on the Save click, controls disabled while in flight, the dots-only name, and a done-when 10 that tests what the page and the key route do rather than a key in the runners request, which the page never sends).
+**Status:** Done, merged and field-checked on D.C.5, 2026-10-29 (details in the master plan's R1). Approved by the owner, 2026-10-28 (with section 8, the reasoning level). Direction approved by the owner, 2026-10-28 ("go ahead with the spec" on the three calls below: the key goes through the existing key route, one Save for every row, a typed key counts as unsaved). Checked by a builder-check subagent (sonnet); its five findings are settled as the assistant's calls in sections 2, 5 and 6 (the open-card wording, keys emptied on the Save click, controls disabled while in flight, the dots-only name, and a done-when 10 that tests what the page and the key route do rather than a key in the runners request, which the page never sends).
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`) and the agy runner spec. Everything not mentioned here stays as they say. The part's place in the plan is R1 in `docs/superpowers/plans/2026-10-23-master-plan.md`, whose Adds and Done-when this spec follows except where section 3 says otherwise.
 
 ---
