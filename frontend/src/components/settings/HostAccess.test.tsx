@@ -61,7 +61,7 @@ test('a saved agy path and tools folder are cleared by emptying them', async () 
   await userEvent.clear(screen.getByLabelText('agy path'))
   await userEvent.clear(screen.getByLabelText('Extra tools folder'))
   await userEvent.click(screen.getByRole('button', { name: 'Save host settings' }))
-  expect(put).toHaveBeenCalledWith(host)
+  expect(put).toHaveBeenCalledWith(hostBody)
 })
 
 test('a port outside 1 to 65535 is not sent', async () => {
