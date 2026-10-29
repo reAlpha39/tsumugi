@@ -132,10 +132,10 @@ suggested an overflow menu, the fix below wraps instead (my call).
 - **Settings › Game and scripts.** A long path in the extracted-folder field shows its end (the folder name), not its
   start (minor).
 - **Settings › Style guide.** The textarea grows with the window height instead of 5 rows (minor).
-- **Assistant.** The server already shows an Assistant nav item, a Run log chip and a Settings › Assistant section (A1b,
-  built elsewhere; `main` here has none yet). The compact rail, the Settings dropdown and the log chip rules cover them
-  like any other item; the rail item uses the normal inactive style (it looked selected at 896). Whichever of A1b and
-  U2 merges second adapts to the other (my call). The Assistant panel's own narrow-window behaviour belongs to A1b.
+- **Assistant** (A1b, on `main` since 2026-10-30). Its nav item, Run log chip and Settings › Assistant section are
+  covered by the compact rail, the Settings dropdown and the log chip rules like any other item; the rail item uses the
+  normal inactive style (it looked selected at 896). The panel already floats (`AssistantPanel`, 380 x 520 px, capped
+  to the window) and is not changed; the field check looks at it open at 896.
 - **Kept as is:** the in-game message window stays dark in the light theme. It imitates the game's text box (my call;
   the review read it as a leftover).
 
