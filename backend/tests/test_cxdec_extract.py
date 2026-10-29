@@ -76,9 +76,6 @@ def test_start_creates_the_job_and_its_thread(ready, client, lan_client, project
         job = db.get_one(Job, job_id)
         assert (job.stage, job.status, job.options) == ('extract', 'queued', {'extract': True, 'method': 'cxdec'})
     assert client.get(url).json() == {'job_id': job_id, 'method': 'cxdec'}
-    run_cxdec(*started[0]['args'])
-    with db_for(project_slug) as db:
-        assert db.get_one(Job, job_id).status == 'done'
 
 
 def test_data_archives_match_case_insensitively_in_load_order(tmp_path):
@@ -134,3 +131,172 @@ def test_stub_preserves_stop(ready, client, project_slug, db_for):
     run_cxdec(*started[0]['args'])
     with db_for(project_slug) as db:
         assert db.get_one(Job, job_id).status == 'cancelled'
+
+@pytest.fixture
+def worker(sample_game, tmp_path, monkeypatch):
+    import json
+    import sys
+    from pathlib import Path
+    from app.core.config import load_settings
+    from app.projects import create_project
+    from app.cxdec_extract import run_cxdec
+
+    ctx = create_project(load_settings(), title='Cxdec worker', game_path=sample_game, extracted_dir=None, game_exe='game.exe')
+    with ctx.Session() as db:
+        job = Job(stage='extract', runner={}, scope={}, options={'extract': True, 'method': 'cxdec'}, log=[])
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    plan = tmp_path / 'plan.json'
+    def run(**options):
+        plan.write_text(json.dumps(options))
+        monkeypatch.setenv('FAKE_CXDEC_PLAN', str(plan))
+        monkeypatch.setattr('app.cxdec_extract.tool_command', lambda settings, work: [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')])
+        run_cxdec(ctx, load_settings(), job_id)
+    def result():
+        from app.db.models import JobEvent
+        with ctx.Session() as db:
+            return db.get_one(Job, job_id), db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+    monkeypatch.setattr('app.cxdec_extract.POLL_S', 0.02)
+    return ctx, job_id, run, result
+
+
+def test_copy_logs_what_it_copied(worker):
+    ctx, _, run, result = worker
+    run(restored_files=1)
+    assert any(e.message.startswith('Copied game.exe and data.xp3 (') and e.message.endswith(' MB) into the work folder; other archives are not read') for e in result()[1])
+    assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_stop_during_the_copy(worker, monkeypatch):
+    ctx, job_id, run, result = worker
+    import app.cxdec_extract as cx
+    original = cx._status
+    calls = 0
+    def stop(ctx, job_id):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            with ctx.Session() as db:
+                db.get_one(Job, job_id).status = 'cancelled'
+                db.commit()
+        return original(ctx, job_id)
+    monkeypatch.setattr(cx, 'COPY_CHUNK', 1)
+    monkeypatch.setattr(cx, '_status', stop)
+    monkeypatch.setattr(cx, '_run_tool', lambda *args: pytest.fail('tool started'))
+    run(restored_files=1)
+    assert result()[0].status == 'cancelled'
+    assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_a_full_disk_ends_the_run_with_its_reason(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    def fail(*args):
+        raise OSError(28, 'No space left on device')
+    monkeypatch.setattr(cx, '_copy_inputs', fail)
+    _, _, run, result = worker
+    run()
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert any(e.kind == 'failed' and 'No space left on device' in e.message and 'Internal error' not in e.message for e in events)
+
+
+def test_tool_output_is_logged_without_colour_codes(worker):
+    _, _, run, result = worker
+    run(lines=['\x1b[32m INFO\x1b[0m stage done', 'a\rb'], restored_files=1)
+    output = [e.message for e in result()[1] if e.kind == 'output']
+    assert ' INFO stage done' in output and 'a' in output and 'b' in output
+    assert all('\x1b' not in line for line in output)
+
+
+def test_output_is_capped(worker, monkeypatch):
+    monkeypatch.setattr('app.cxdec_extract.OUTPUT_CAP', 3)
+    _, _, run, result = worker
+    run(lines=['one', 'two', 'three', 'four', 'warn five', 'six'], summary=False)
+    output = [e.message for e in result()[1] if e.kind == 'output']
+    assert output == ['one', 'two', 'three', 'warn five']
+    assert any(e.message == '2 more lines not shown' for e in result()[1])
+
+
+def test_summary_becomes_an_info_event(worker):
+    _, _, run, result = worker
+    run(restored_files=1219, unrestored_files=1342)
+    assert any(e.message == 'Cxdec_Tools named 1219 of 2561 entries' for e in result()[1])
+
+
+def test_deadline_kills_the_tool(worker, monkeypatch):
+    from app.core import proc
+    original = proc.kill_tree
+    killed = []
+    def kill(p):
+        killed.append(p)
+        original(p)
+    monkeypatch.setattr(proc, 'kill_tree', kill)
+    monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 1)
+    _, _, run, result = worker
+    run(sleep=30)
+    assert killed and killed[0].poll() is not None and result()[0].status == 'failed'
+    assert any(e.kind == 'failed' and e.message.startswith('Cxdec_Tools timed out after') for e in result()[1])
+
+
+def test_stop_kills_the_tool(worker, monkeypatch):
+    import threading
+    import time
+    from app.core import proc
+    ctx, job_id, run, result = worker
+    original = proc.kill_tree
+    killed = []
+    def kill(p):
+        killed.append(p)
+        original(p)
+    monkeypatch.setattr(proc, 'kill_tree', kill)
+    thread = threading.Thread(target=lambda: run(lines=['started'], sleep=30))
+    thread.start()
+    for _ in range(200):
+        if any(e.message == 'started' for e in result()[1]):
+            break
+        time.sleep(0.02)
+    with ctx.Session() as db:
+        db.get_one(Job, job_id).status = 'cancelled'
+        db.commit()
+    thread.join(5)
+    assert not thread.is_alive() and killed and killed[0].poll() is not None
+    assert result()[0].status == 'cancelled' and not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_a_failed_tool_quotes_its_last_lines(worker):
+    _, _, run, result = worker
+    run(lines=[f'line {n}' for n in range(12)], exit_code=1, summary=False)
+    job, events = result()
+    failed = next(e for e in events if e.kind == 'failed')
+    assert job.status == 'done_with_errors' and failed.message.endswith('Try Let an agent extract or Dump by playing.')
+    assert failed.data['detail'] == [f'line {n}' for n in range(2, 12)]
+
+
+def test_nothing_restored_is_a_failure(worker):
+    _, _, run, result = worker
+    run(restored_files=0)
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert any(e.kind == 'failed' and e.message.endswith('Try Let an agent extract or Dump by playing.') for e in events)
+
+
+def test_failed_kill_does_not_remove_a_live_tool_work_folder(worker, monkeypatch):
+    from app.core import proc
+    original = proc.kill_tree
+    processes = []
+    def fail(p):
+        processes.append(p)
+        raise OSError('kill failed')
+    monkeypatch.setattr(proc, 'kill_tree', fail)
+    monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 0.1)
+    ctx, _, run, _ = worker
+    try:
+        with pytest.raises(OSError, match='kill failed'):
+            run(sleep=30)
+        assert processes and processes[0].poll() is None
+        assert (ctx.dir / 'cxdec-work').exists()
+    finally:
+        if processes:
+            original(processes[0])
+            processes[0].wait()
