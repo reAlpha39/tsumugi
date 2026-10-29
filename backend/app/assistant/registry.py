@@ -24,4 +24,5 @@ class ToolRegistry:
 
 
 def default_registry() -> ToolRegistry:
-    return ToolRegistry([])
+    from app.assistant.tools.read import read_tools
+    return ToolRegistry(read_tools())
