@@ -2,7 +2,7 @@ import { CircleAlert } from 'lucide-react'
 import type { AssistantMessage } from '../../types'
 import { secondaryButton } from '../common/buttons'
 import { useAssistant } from './assistantContext'
-import { linkify } from './linkify'
+import { linkify, linkifyBold } from './linkify'
 
 export interface TurnTokens { tokens_in: number; tokens_out: number; cost: number | null }
 
@@ -64,7 +64,7 @@ export function MessageRow({ slug, row, tokens, canContinue = true }: {
   if (!text.trim()) return null // a step that only called tools
   return (
     <div>
-      <p className="whitespace-pre-wrap break-words text-body text-ink">{linkify(text, slug)}</p>
+      <p className="whitespace-pre-wrap break-words text-body text-ink">{linkifyBold(text, slug)}</p>
       {tokens && <p className="mt-1 text-meta text-muted">{metaText(tokens)}</p>}
     </div>
   )
