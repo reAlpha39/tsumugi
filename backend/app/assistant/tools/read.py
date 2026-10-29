@@ -103,6 +103,8 @@ def _tool(name, description, path, fn, properties=None, required=()):
             kind = params['properties'][key]['type']
             if (kind == 'string' and not isinstance(value, str)) or (kind == 'integer' and (not isinstance(value, int) or isinstance(value, bool))):
                 raise ToolError(f'422: invalid {key}')
+            if kind == 'integer' and key != 'limit' and not -(2**63) <= value < 2**63:
+                raise ToolError(f'422: invalid {key}')
         return ToolResult(description, jsonable_encoder(fn(env, args)))
     return Tool(name, 'read', name.replace('_', ' ').title(), description, params, run,
                 route=('GET', '/api/projects/{slug}' + path), writes=False)
