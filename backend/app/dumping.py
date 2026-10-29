@@ -142,6 +142,10 @@ def _scripts(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if _is_script(p.name) and p.is_file())
 
 
+def count_scripts(folder: Path) -> int:
+    return len(_scripts(folder))
+
+
 def _files(folder: Path) -> list[str]:
     if not folder.is_dir():
         return []
