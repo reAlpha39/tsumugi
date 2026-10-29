@@ -15,13 +15,15 @@ test('a /p/dc5/logs path and a [run](/p/dc5/run) link become router links', () =
 })
 
 test('linkify keeps foreign and external links as text', () => {
-  const box = view('/p/other/lines [x](https://evil.example) javascript:alert(1) <img src=x> [y](/p/dc5/../x)')
+  const box = view('/p/other/lines [x](https://evil.example) javascript:alert(1) <img src=x> [y](/p/dc5/../x) /p/dc5/%2e%2e/other/lines [z](/p/dc5/%2E%2E/other) /p/dc5/.%2e/x /p/dc5/..\\other [w](/p/dc5/..\\o)')
   expect(box.querySelector('a')).toBeNull()
   expect(box.querySelector('img')).toBeNull()
   expect(box.textContent).toContain('/p/other/lines')
   expect(box.textContent).toContain('x (https://evil.example)')
   expect(box.textContent).toContain('javascript:alert(1)')
   expect(box.textContent).toContain('<img src=x>')
+  expect(box.textContent).toContain('/p/dc5/%2e%2e/other/lines')
+  expect(box.textContent).toContain('/p/dc5/..\\other')
 })
 
 test('#1234567890123456 (16 digits) stays text', () => {
