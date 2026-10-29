@@ -191,6 +191,54 @@ def _retry_after(response: httpx.Response) -> float | None:
     return min(wait, MAX_RETRY_AFTER_S)  # a long wait would keep a worker from seeing pause/stop
 
 
+def redact(text: str, api_key: str | None, limit: int = 300) -> str:
+    if api_key:  # redact before truncating, so a key cut at the boundary leaves no prefix
+        text = text.replace(api_key, "***")
+    return text[:limit]
+
+
+def send_with_retry(
+    client: httpx.Client,
+    method: str,
+    path: str,
+    body: dict | None,
+    *,
+    api_key: str | None,
+    on_retry: RetryHook | None,
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+    make_error: Callable[[str, int | None], RunnerError],
+) -> tuple[httpx.Response, float, float]:
+    """Send with retries on timeout, network error, 429 and 5xx; returns the successful response and the clock
+    before/after it. Any other failure goes through make_error(message, http_status or None)."""
+    reason = ""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        wait = float(2 ** (attempt - 1))
+        started = clock()
+        try:
+            response = client.request(method, path, json=body)
+        except httpx.TimeoutException:
+            reason = "timeout"
+        except httpx.TransportError:
+            reason = "network"
+        else:
+            finished = clock()
+            status = response.status_code
+            if 200 <= status < 300:
+                return response, started, finished
+            if status != 429 and not 500 <= status <= 599:
+                raise make_error(f"HTTP {status}: {redact(response.text, api_key)}", status)
+            reason = str(status)
+            if (header_wait := _retry_after(response)) is not None:
+                wait = header_wait
+        if attempt == MAX_ATTEMPTS:
+            break
+        if on_retry:
+            on_retry(attempt, wait, reason)
+        sleep(wait)
+    raise make_error(f"gave up after {MAX_ATTEMPTS} attempts: {reason}", None)
+
+
 class ApiRunner:
     def __init__(
         self,
@@ -226,40 +274,19 @@ class ApiRunner:
                 body["reasoning_effort"] = effort
         return body
 
-    def _error_text(self, response: httpx.Response) -> str:
-        text = response.text
-        if self._api_key:  # redact before truncating, so a key cut at the boundary leaves no prefix
-            text = text.replace(self._api_key, "***")
-        return text[:300]
-
     def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None) -> tuple[httpx.Response, float, float]:
         """POST with retries; returns the successful response and the clock before/after it."""
-        reason = ""
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            wait = float(2 ** (attempt - 1))
-            started = self._clock()
-            try:
-                response = client.post("/chat/completions", json=body)
-            except httpx.TimeoutException:
-                reason = "timeout"
-            except httpx.TransportError:
-                reason = "network"
-            else:
-                finished = self._clock()
-                status = response.status_code
-                if 200 <= status < 300:
-                    return response, started, finished
-                if status != 429 and not 500 <= status <= 599:
-                    raise RunnerError(f"HTTP {status}: {self._error_text(response)}")
-                reason = str(status)
-                if (header_wait := _retry_after(response)) is not None:
-                    wait = header_wait
-            if attempt == MAX_ATTEMPTS:
-                break
-            if on_retry:
-                on_retry(attempt, wait, reason)
-            self._sleep(wait)
-        raise RunnerError(f"gave up after {MAX_ATTEMPTS} attempts: {reason}")
+        return send_with_retry(
+            client,
+            "POST",
+            "/chat/completions",
+            body,
+            api_key=self._api_key,
+            on_retry=on_retry,
+            sleep=self._sleep,
+            clock=self._clock,
+            make_error=lambda message, status: RunnerError(message),
+        )
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
