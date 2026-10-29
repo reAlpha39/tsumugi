@@ -2,13 +2,13 @@ import threading
 
 from fastapi import HTTPException
 
-from app.assistant import events, policy, store
+from app.assistant import cards, events, policy, store
 from app.assistant.prompt import SYSTEM_PROMPT, to_wire, trim_history
 from app.assistant.registry import default_registry
 from app.assistant.tools.base import ToolEnv, ToolError, trim_result
 from app.core.secrets import get_key
-from app.db.models import Project
-from app.translation.chat import ChatRequest
+from app.db.models import Line, Project
+from app.translation.chat import ChatRequest, ToolCall
 from app.translation.runners import ApiRunner, RunnerError, redact
 
 
@@ -86,29 +86,58 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
     try:
         runner = resolve_chat_runner(settings)
         secrets = (settings.access_token, getattr(runner, '_api_key', None))
+        handle._assistant_key = secrets[1]
+        pending_calls = []
+        if answer:
+            with ctx.Session() as db:
+                card = store.pending_card(db)
+                if not card or card.id != answer[0]:
+                    return
+                db.expunge(card)
+            cards.answer_card(app, ctx, caller, handle, card, answer[1], registry)
+            with ctx.Session() as db:
+                rows = store.history(db)
+                user_index = next((i for i in range(len(rows) - 1, -1, -1) if rows[i].role == 'user'), 0)
+                turn = rows[user_index:]
+                count = sum(1 for r in turn if r.role == 'tool')
+                step = next(r for r in reversed(turn) if r.role == 'assistant' and r.tool_calls)
+                answered = {r.tool_call_id for r in turn if r.role == 'tool' and r.id > step.id}
+                pending_calls = [ToolCall(c['id'], c['name'], c.get('args'), c.get('raw')) for c in step.tool_calls if c['id'] not in answered]
         while not handle.stop.is_set():
-            with ctx.Session() as db:
-                messages = trim_history(to_wire(store.history(db)))
-            offered = registry.offered(settings)
-            response = runner.chat(ChatRequest(SYSTEM_PROMPT, messages, registry.wire(settings)))
-            if handle.stop.is_set():
+            if answer and not pending_calls and count >= settings.assistant.max_tool_calls:
+                with ctx.Session() as db:
+                    store.add_message(db, 'assistant', kind='limit', text=f'Reached the limit of {settings.assistant.max_tool_calls} tool calls for one message. Say continue to go on.')
+                    db.commit()
                 return
-            with ctx.Session() as db:
-                calls = [{'id': c.id, 'name': c.name, 'args': c.arguments, 'raw': c.raw} for c in response.tool_calls]
-                store.add_message(db, 'assistant', text=_scrub(response.text, secrets), tool_calls=_scrub(calls, secrets) or None,
-                                  tokens_in=response.tokens_in, tokens_out=response.tokens_out,
-                                  cost=response.cost, model=_scrub(response.model, secrets))
-                db.commit()
-            if not response.tool_calls:
-                return
+            answer = None
+            if pending_calls:
+                calls_to_run = pending_calls
+                pending_calls = []
+            else:
+                with ctx.Session() as db:
+                    messages = trim_history(to_wire(store.history(db)))
+                response = runner.chat(ChatRequest(SYSTEM_PROMPT, messages, registry.wire(settings)))
+                if handle.stop.is_set():
+                    return
+                with ctx.Session() as db:
+                    calls = [{'id': c.id, 'name': c.name, 'args': c.arguments, 'raw': c.raw} for c in response.tool_calls]
+                    store.add_message(db, 'assistant', text=_scrub(response.text, secrets), tool_calls=_scrub(calls, secrets) or None,
+                                      tokens_in=response.tokens_in, tokens_out=response.tokens_out,
+                                      cost=response.cost, model=_scrub(response.model, secrets))
+                    db.commit()
+                if not response.tool_calls:
+                    return
+                calls_to_run = response.tool_calls
             limited = False
-            for call in response.tool_calls:
+            for call in calls_to_run:
                 if count >= settings.assistant.max_tool_calls:
                     limited = True
                     result, summary, ok = {'error': 'Not run: tool-call limit reached.'}, 'Not run: tool-call limit reached.', False
                 else:
                     count += 1
-                    result, summary, ok = _call(app, ctx, caller, registry, offered, call, handle, secrets)
+                    result, summary, ok = _call(app, ctx, caller, registry, call, handle, secrets)
+                if ok == 'card':
+                    return
                 if ok is not None:
                     with ctx.Session() as db:
                         store.add_message(db, 'tool', tool_call_id=_scrub(call.id, secrets), tool_name=_scrub(call.name, secrets),
@@ -129,10 +158,10 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                 db.commit()
 
 
-def _call(app, ctx, caller, registry, offered, call, handle, secrets):
+def _call(app, ctx, caller, registry, call, handle, secrets):
     try:
         tool = registry.get(call.name)
-        if tool is None or tool not in offered:
+        if tool is None or tool not in registry.offered(app.state.settings):
             raise ToolError('Unknown or disabled tool.')
         if call.arguments is None:
             raise ToolError('Invalid tool arguments.')
@@ -140,12 +169,18 @@ def _call(app, ctx, caller, registry, offered, call, handle, secrets):
         policy.check_args(tool, call.arguments)
         with ctx.Session() as db:
             mode = store.effective_mode(db.get(Project, ctx.slug), app.state.settings)
+            line = db.get(Line, call.arguments['line_id']) if tool.protects_person_lines and 'line_id' in call.arguments else None
             decision = policy.decide(tool, call.arguments, mode, db)
+            snapshot = {'status': line.status, 'translation': line.translation} if line else None
         if decision.action == 'ask':
-            raise ToolError('This action requires approval.')
+            with ctx.Session() as db:
+                card = cards.build_card(db, tool, call, call.arguments, call.arguments['reason'], decision)
+                store.add_message(db, 'card', card=_scrub(card, secrets))
+                db.commit()
+            return None, None, 'card'
         if handle.stop.is_set():
             raise ToolError('Not run: turn stopped.')
-        value = tool.run(ToolEnv(app, ctx, caller), call.arguments)
+        value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=snapshot), call.arguments)
         result = trim_result(_scrub(value.data, secrets))
         summary = _scrub(value.summary, secrets)
         # Tool result and trace must be committed atomically.
