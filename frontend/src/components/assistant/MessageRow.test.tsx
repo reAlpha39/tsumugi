@@ -60,6 +60,18 @@ test('limit row has Continue which sends continue', async () => {
   expect(send).toHaveBeenCalledWith('continue')
 })
 
+test('an older limit row shows no Continue', () => {
+  render(
+    <MemoryRouter>
+      <AssistantContext.Provider value={api(vi.fn())}>
+        <MessageRow slug="dc5" row={msg(4, { kind: 'limit', text: 'old stop' })} tokens={null} canContinue={false} />
+      </AssistantContext.Provider>
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('old stop')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+})
+
 test('note row shows Stopped.', () => {
   show(msg(5, { kind: 'note', text: 'Stopped.' }))
   expect(screen.getByText('Stopped.').className).toContain('text-muted')

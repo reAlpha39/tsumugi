@@ -4,6 +4,7 @@ import {
   Flag,
   FolderOpen,
   List,
+  MessageSquare,
   Package,
   Play,
   Settings,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router'
 import type { ProjectOut } from '../../types'
+import { useAssistant } from '../assistant/assistantContext'
 import { RunCard } from './RunCard'
 import { ThemeSwitch } from './ThemeSwitch'
 import { useRunStatus } from './useRunStatus'
@@ -32,6 +34,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const { pathname } = useLocation()
   const status = useRunStatus(slug, pathname)
   const { needs_you } = project.progress
+  const { chat, open, setOpen } = useAssistant()
 
   const items: Item[] = [
     { to: `/p/${slug}/run`, label: 'Run', icon: Play },
@@ -63,6 +66,17 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
             ) : null}
           </NavLink>
         ))}
+        {chat?.runner.ok && (
+          <button type="button" aria-pressed={open} onClick={() => setOpen(!open)} className={`${itemClass({ isActive: open })} w-full text-left`}>
+            <MessageSquare size={16} aria-hidden="true" />
+            <span className="flex-1">Assistant</span>
+            {chat.turn.running ? (
+              <span role="img" aria-label="Turn running" className="size-2 rounded-full bg-indigo-solid" />
+            ) : chat.card ? (
+              <span role="img" aria-label="Waiting for you" className="size-2 rounded-full bg-ochre" />
+            ) : null}
+          </button>
+        )}
       </div>
       <div className="mt-auto flex flex-col gap-2 border-t border-rule px-2 py-2">
         {showRunCard ? <RunCard slug={slug} status={status} /> : null}
