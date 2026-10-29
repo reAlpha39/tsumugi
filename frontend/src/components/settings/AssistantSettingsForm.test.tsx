@@ -97,6 +97,12 @@ test('a gone runner shows the cannot-be-used note', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('The runner old cannot be used. Pick another.')
 })
 
+test('the cannot-be-used note goes once another runner is picked', async () => {
+  renderForm({ value: { ...value, runner: 'old', runner_ok: false } })
+  await userEvent.selectOptions(runnerSelect(), 'local')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 test('editing marks the section dirty and saving clears it', async () => {
   vi.spyOn(api, 'putAssistantSettings').mockImplementation(async (b) => ({ ...b, runner_ok: true }))
   const onDirtyChange = vi.fn()

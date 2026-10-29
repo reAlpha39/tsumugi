@@ -91,7 +91,8 @@ export function AssistantSettingsForm({
   const [mode, setMode] = useState<AssistantMode>(value.default_mode)
   const [maxCalls, setMaxCalls] = useState(String(value.max_tool_calls))
   const [groups, setGroups] = useState<AssistantGroups>(value.groups)
-  const [runnerOk, setRunnerOk] = useState(value.runner_ok)
+  // runner_ok describes the saved runner only, so the note shows only while that runner is still selected.
+  const [badRunner, setBadRunner] = useState(value.runner_ok ? null : value.runner)
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -114,7 +115,7 @@ export function AssistantSettingsForm({
       setMode(out.default_mode)
       setMaxCalls(String(out.max_tool_calls))
       setGroups(out.groups)
-      setRunnerOk(out.runner_ok)
+      setBadRunner(out.runner_ok ? null : out.runner)
       markSaved([out.runner, out.default_mode, String(out.max_tool_calls), out.groups])
       setSaved(true)
       onSaved(out)
@@ -139,7 +140,7 @@ export function AssistantSettingsForm({
             {!known && <option value={runner ?? ''} disabled>{runner}</option>}
           </select>
         </label>
-        {runner && !runnerOk && (
+        {runner && runner === badRunner && (
           <p role="alert" className="text-crimson">The runner {runner} cannot be used. Pick another.</p>
         )}
         <fieldset className="flex flex-col gap-1">
