@@ -128,8 +128,8 @@ def test_message_out_omits_result_and_has_no_secret_fields(db):
                     tokens_in=10, tokens_out=5, cost=0.1, model='example')
     out = message_out(m)
     assert set(out) == {'id', 'label', 'role', 'kind', 'text', 'tool_calls', 'card', 'context', 'summary', 'ok', 'tool',
-                        'tokens_in', 'tokens_out', 'cost', 'model', 'created_at'}
-    assert out['tool'] == 'find'
+                        'tool_call_id', 'tokens_in', 'tokens_out', 'cost', 'model', 'created_at'}
+    assert out['tool'] == 'find' and out['tool_call_id'] == 'c1'
     assert out['summary'] == 'Found' and out['ok'] is True
     assert 'hidden' not in str(out)
 
