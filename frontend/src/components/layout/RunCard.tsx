@@ -10,7 +10,11 @@ export function RunCard({ slug, status }: { slug: string; status: RunStatus }): 
 
   const isRunning = status.state === 'running'
   const stage = status.stage ? status.stage.charAt(0).toUpperCase() + status.stage.slice(1) : ''
-  const percent = status.total > 0 ? Math.min(100, Math.max(0, (status.processed / status.total) * 100)) : 0
+  // While Draft waits for a batch the bar follows the batch count (none known: an empty bar).
+  const known = status.batch ? status.batch.done !== null && status.batch.total !== null : true
+  const barNow = status.batch ? (status.batch.done ?? 0) : status.processed
+  const barMax = status.batch ? (status.batch.total ?? 0) : status.total
+  const percent = known && barMax > 0 ? Math.min(100, Math.max(0, (barNow / barMax) * 100)) : 0
   const progressText = status.batch
     ? batchFigure(status.batch)
     : status.total === 0
@@ -38,8 +42,8 @@ export function RunCard({ slug, status }: { slug: string; status: RunStatus }): 
         role="progressbar"
         aria-label="Run progress"
         aria-valuemin={0}
-        aria-valuemax={status.total}
-        aria-valuenow={status.processed}
+        aria-valuemax={barMax}
+        aria-valuenow={barNow}
         className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-rule"
       >
         <div

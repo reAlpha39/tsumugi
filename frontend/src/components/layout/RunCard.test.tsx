@@ -205,5 +205,19 @@ describe('RunCard waiting for a batch', () => {
     expect(screen.getByText('Draft')).toBeInTheDocument()
     expect(screen.queryByText(/waiting for batch/)).toBeNull()
   })
-})
 
+  it('the bar follows the batch count', () => {
+    show(waiting([row()]))
+    const bar = screen.getByRole('progressbar', { name: 'Run progress' })
+    expect(bar).toHaveAttribute('aria-valuenow', '412')
+    expect(bar).toHaveAttribute('aria-valuemax', '980')
+    expect((bar.firstChild as HTMLElement).style.width).toBe(`${(412 / 980) * 100}%`)
+  })
+
+  it('the bar is empty when no count is known', () => {
+    show(waiting([row({ done: null })]))
+    const bar = screen.getByRole('progressbar', { name: 'Run progress' })
+    expect(bar).toHaveAttribute('aria-valuenow', '0')
+    expect((bar.firstChild as HTMLElement).style.width).toBe('0%')
+  })
+})

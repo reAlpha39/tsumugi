@@ -2,10 +2,11 @@ import { Fragment } from 'react'
 import { Check } from 'lucide-react'
 import type { JobOut, JobStage, Progress } from '../../types'
 import { Card } from '../common/Card'
-import { batchWait, batchWaitText } from './stages'
+import { batchWait, batchWaitText, type BatchWait } from './stages'
 
-function stageText(s: JobStage): string {
+function stageText(s: JobStage, wait: BatchWait | null = null): string {
   const count = (n: number) => n.toLocaleString('en-US')
+  if (wait && s.key === 'draft' && s.state === 'current') return `${s.label} · ${batchWaitText(wait)}`
   if (s.key === 'qc') return `QC ${count(s.done ?? 0)} checked`
   // A null total means the stage does not know its count yet: print the label, not a count of 0.
   if (s.total === null) return s.label
@@ -69,7 +70,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
               }`}
             >
               {isDone && <Check size={14} className="text-moss" aria-label="done" />}
-              {wait && stage.key === 'draft' && stage.state === 'current' ? `${stage.label} · ${batchWaitText(wait)}` : stageText(stage)}
+              {stageText(stage, wait)}
             </span>
           </Fragment>
         )
