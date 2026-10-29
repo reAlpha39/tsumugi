@@ -21,6 +21,7 @@ from app.api import (
     spot_check,
     vndb,
 )
+from app.assistant.engine import TurnRegistry
 from app.core.config import Settings
 from app.core.security import host_origin_middleware, require_session
 
@@ -29,6 +30,7 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="Game Translator")
+    app.state.assistant_turns = TurnRegistry()
     app.state.settings = settings
     app.state.sessions = set()
     app.state.settings_lock = threading.Lock()
