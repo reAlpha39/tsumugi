@@ -322,6 +322,7 @@ export interface RunnerConfig {
   max_concurrency: number
   timeout_s: number
   reasoning: Reasoning // 'default' sends no field; an agy runner ignores it
+  batch: boolean // draft stage through OpenRouter's batch API; only an openrouter.ai API runner
 }
 
 export type RunnerView = RunnerConfig & { has_key: boolean }
