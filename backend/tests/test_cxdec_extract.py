@@ -300,3 +300,40 @@ def test_failed_kill_does_not_remove_a_live_tool_work_folder(worker, monkeypatch
         if processes:
             original(processes[0])
             processes[0].wait()
+
+
+def test_all_important_lines_are_kept_after_output_cap(worker, monkeypatch):
+    monkeypatch.setattr('app.cxdec_extract.OUTPUT_CAP', 2)
+    _, _, run, result = worker
+    important = ['ERROR disk', 'Warn one', 'warn two', 'WARN three', 'failed step', 'SUMMARY progress']
+    run(lines=['first', 'second', 'ignored', *important], summary=False)
+    output = [e.message for e in result()[1] if e.kind == 'output']
+    assert output == ['first', 'second', *important]
+    assert any(e.message == '1 more lines not shown' for e in result()[1])
+
+
+def test_deadline_includes_inherited_stdout_after_parent_exits(worker, monkeypatch):
+    import threading
+    from app.core import proc
+    original = proc.kill_tree
+    killed = []
+    def kill(p):
+        killed.append(p)
+        original(p)
+    monkeypatch.setattr(proc, 'kill_tree', kill)
+    monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 0.25)
+    ctx, _, run, result = worker
+    thread = threading.Thread(target=lambda: run(hold_stdout=30, restored_files=1), daemon=True)
+    thread.start()
+    thread.join(2)
+    try:
+        assert not thread.is_alive()
+        assert killed and result()[0].status == 'failed'
+        assert any(e.message.startswith('Cxdec_Tools timed out after') for e in result()[1])
+        assert not (ctx.dir / 'cxdec-work').exists()
+    finally:
+        if thread.is_alive():
+            from app.core import proc as procs
+            for process in list(procs._live):
+                original(process)
+            thread.join(3)

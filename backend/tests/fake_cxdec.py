@@ -2,10 +2,12 @@
 
 The plan has files (relative output paths to UTF-8 strings or byte-value lists),
 lines (strings), sleep (seconds), exit_code, restored_files, unrestored_files,
-and summary (false to omit the final summary).
+summary (false to omit the final summary), and hold_stdout (spawn a fake child
+that holds stdout open for this many seconds after the parent exits).
 """
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -13,6 +15,8 @@ from pathlib import Path
 
 def main() -> int:
     plan = json.loads(Path(os.environ['FAKE_CXDEC_PLAN']).read_text(encoding='utf-8'))
+    if plan.get('hold_stdout'):
+        subprocess.Popen([sys.executable, __file__, '--hold', str(plan['hold_stdout'])])
     out = Path(sys.argv[4])
     for name, contents in plan.get('files', {}).items():
         path = out / name
@@ -29,4 +33,7 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    if len(sys.argv) > 1 and sys.argv[1] == '--hold':
+        time.sleep(float(sys.argv[2]))
+    else:
+        sys.exit(main())

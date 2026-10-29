@@ -3,6 +3,7 @@
 import codecs
 import math
 import re
+import queue
 import subprocess
 import time
 from collections import deque
@@ -23,7 +24,7 @@ from app.db.session import INTERRUPTED_STATUSES
 from app.engines.kirikiri.adapter import archive_order
 from app.projects import ProjectContext, check_inputs
 from app.extract_checks import remove_leftover
-from app.extracting import _log
+from app.extracting import KILL_WAIT_S, _log
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
 
 POLL_S = 1.0
@@ -119,32 +120,34 @@ def _run_tool(ctx: ProjectContext, job_id: int, command: list[str]) -> tuple[str
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace", **procs.NEW_GROUP)
     tail = deque(maxlen=TAIL_LINES)
-    pending = []
+    pending = queue.Queue(maxsize=256)
+    abort_reader = threading.Event()
     summary = None
-    shown = warnings = omitted = 0
-    lock = threading.Lock()
+    shown = omitted = 0
 
     def read():
-        nonlocal shown, warnings, omitted, summary
+        nonlocal shown, omitted, summary
         # read bounded pieces: neither a long line nor a chatty process can grow memory without limit.
         buffer = ""
         def line(value):
-            nonlocal shown, warnings, omitted, summary
+            nonlocal shown, omitted, summary
             value = re.sub(r"\x1b\[[0-9;]*m", "", value)
             if not value:
                 return
-            with lock:
-                tail.append(value)
-                if match := re.search(r"restored_files=(\d+) unrestored_files=(\d+)", value):
-                    summary = {"restored": int(match[1]), "unrestored": int(match[2])}
-                if shown < OUTPUT_CAP:
-                    pending.append(value)
-                    shown += 1
-                elif "warn" in value.lower() and warnings < OUTPUT_CAP:
-                    pending.append(value)
-                    warnings += 1
-                else:
-                    omitted += 1
+            tail.append(value)
+            if match := re.search(r"restored_files=(\d+) unrestored_files=(\d+)", value):
+                summary = {"restored": int(match[1]), "unrestored": int(match[2])}
+            if shown < OUTPUT_CAP:
+                shown += 1
+            elif not any(word in value.lower() for word in ("error", "warn", "fail", "summary")):
+                omitted += 1
+                return
+            while not abort_reader.is_set():
+                try:
+                    pending.put(value, timeout=0.1)
+                    break
+                except queue.Full:
+                    pass
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while raw := proc.stdout.buffer.read1(4096):
             piece = decoder.decode(raw)
@@ -158,11 +161,29 @@ def _run_tool(ctx: ProjectContext, job_id: int, command: list[str]) -> tuple[str
         line(buffer)
 
     def flush():
-        with lock:
-            lines = pending[:]
-            pending.clear()
-        for line in lines:
-            _log(ctx, job_id, "output", line)
+        # A bounded batch keeps status and deadline checks responsive under continuous output.
+        for _ in range(pending.maxsize):
+            try:
+                value = pending.get_nowait()
+            except queue.Empty:
+                break
+            _log(ctx, job_id, "output", value)
+
+    def kill_and_wait():
+        try:
+            # Also kill the group when its leader exited but a child holds stdout open.
+            procs.kill_tree(proc)
+            proc.wait(timeout=KILL_WAIT_S)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            abort_reader.set()
+            raise _ToolStillRunning(str(e)) from e
+        end = time.monotonic() + KILL_WAIT_S
+        while reader.is_alive() and time.monotonic() < end:
+            flush()
+            reader.join(timeout=min(POLL_S, max(0, end - time.monotonic())))
+        if reader.is_alive():
+            abort_reader.set()
+            raise _ToolStillRunning("Cxdec_Tools output is still open after stopping its process tree")
 
     outcome = None
     with procs.tracked(proc):
@@ -170,7 +191,7 @@ def _run_tool(ctx: ProjectContext, job_id: int, command: list[str]) -> tuple[str
         reader.start()
         try:
             deadline = time.monotonic() + CXDEC_TIMEOUT_S
-            while proc.poll() is None:
+            while proc.poll() is None or reader.is_alive():
                 flush()
                 if _status(ctx, job_id) == "cancelled":
                     outcome = "cancelled"
@@ -178,19 +199,16 @@ def _run_tool(ctx: ProjectContext, job_id: int, command: list[str]) -> tuple[str
                 if time.monotonic() >= deadline:
                     outcome = "failed"
                     break
-                time.sleep(POLL_S)
+                time.sleep(min(POLL_S, max(0, deadline - time.monotonic())))
             if outcome:
-                procs.kill_tree(proc)
-            proc.wait()
-            reader.join()
+                kill_and_wait()
+            else:
+                proc.wait(timeout=KILL_WAIT_S)
+                reader.join(timeout=KILL_WAIT_S)
+        except _ToolStillRunning:
+            raise
         except BaseException:
-            if proc.poll() is None:
-                try:
-                    procs.kill_tree(proc)
-                except OSError as e:
-                    raise _ToolStillRunning(str(e)) from e
-            proc.wait()
-            reader.join()
+            kill_and_wait()
             raise
     flush()
     if omitted:
