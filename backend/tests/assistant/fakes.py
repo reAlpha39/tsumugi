@@ -49,3 +49,16 @@ def write_tool(name='write', run=None, **kwargs):
 
 def registry_of(*tools):
     return ToolRegistry(tools)
+
+
+def wait_idle(client, slug, timeout=5):
+    import time
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        response = client.get(f'/api/projects/{slug}/assistant')
+        assert response.status_code == 200
+        result = response.json()
+        if not result['turn']['running']:
+            return result
+        time.sleep(.01)
+    raise AssertionError('assistant turn did not finish')

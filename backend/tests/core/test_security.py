@@ -29,7 +29,11 @@ def test_every_api_route_requires_session(app):  # guards every router added lat
             r = c.request(method, re.sub(r"\{[^}]+\}", "1", route.path))
             assert r.status_code == 401, f"{method} {route.path} answered {r.status_code} without a session"
             checked.add(f"{method} {route.path}")
-    assert {"GET /api/session", "GET /api/projects", "POST /api/projects/{slug}/import"} <= checked
+    assert {"GET /api/session", "GET /api/projects", "POST /api/projects/{slug}/import",
+            "GET /api/projects/{slug}/assistant", "POST /api/projects/{slug}/assistant/messages",
+            "POST /api/projects/{slug}/assistant/cards/{card_id}", "POST /api/projects/{slug}/assistant/stop",
+            "PUT /api/projects/{slug}/assistant/mode", "DELETE /api/projects/{slug}/assistant",
+            "DELETE /api/assistant/chats"} <= checked
 
 
 def test_wrong_token_rejected(app):

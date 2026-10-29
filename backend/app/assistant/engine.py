@@ -19,11 +19,12 @@ class AssistantRunnerError(Exception):
 class TurnHandle:
     def __init__(self):
         self.stop = threading.Event()
+        self.lock = threading.Lock()
 
 
 class TurnRegistry:
     def __init__(self):
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._turns = {}
 
     def start(self, slug):
@@ -44,7 +45,9 @@ class TurnRegistry:
             handle = self._turns.get(slug)
             if handle is None:
                 return False
-            handle.stop.set()
+            with handle.lock:
+                handle.stop.set()
+                del self._turns[slug]
             return True
 
     def running(self, slug):
@@ -94,12 +97,16 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
         handle._assistant_key = secrets[1]
         pending_calls = []
         if answer:
+            if handle.stop.is_set():
+                return
             with ctx.Session() as db:
                 card = store.pending_card(db)
                 if not card or card.id != answer[0]:
                     return
                 db.expunge(card)
             cards.answer_card(app, ctx, caller, handle, card, answer[1], registry)
+            if handle.stop.is_set():
+                return
             with ctx.Session() as db:
                 rows = store.history(db)
                 user_index = next((i for i in range(len(rows) - 1, -1, -1) if rows[i].role == 'user'), 0)
@@ -124,9 +131,9 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                 with ctx.Session() as db:
                     messages = trim_history(to_wire(store.history(db)))
                 response = runner.chat(ChatRequest(SYSTEM_PROMPT, messages, registry.wire(settings)))
-                if handle.stop.is_set():
-                    return
-                with ctx.Session() as db:
+                with handle.lock, ctx.Session() as db:
+                    if handle.stop.is_set():
+                        return
                     calls = [{'id': c.id, 'name': c.name, 'args': c.arguments, 'raw': c.raw} for c in response.tool_calls]
                     store.add_message(db, 'assistant', text=_scrub(response.text, secrets), tool_calls=_scrub(calls, secrets) or None,
                                       tokens_in=response.tokens_in, tokens_out=response.tokens_out,
@@ -146,7 +153,9 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                 if ok == 'card':
                     return
                 if ok is not None:
-                    with ctx.Session() as db:
+                    with handle.lock, ctx.Session() as db:
+                        if handle.stop.is_set():
+                            return
                         store.add_message(db, 'tool', tool_call_id=_scrub(call.id, secrets), tool_name=_scrub(call.name, secrets),
                                           result=result, summary=summary, ok=ok)
                         db.commit()
@@ -157,8 +166,8 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                         db.commit()
                 return
     except (AssistantRunnerError, RunnerError) as exc:
-        if not handle.stop.is_set():
-            with ctx.Session() as db:
+        with handle.lock, ctx.Session() as db:
+            if not handle.stop.is_set():
                 key = getattr(locals().get('runner'), '_api_key', None)
                 message = redact(_scrub(str(exc), (settings.access_token, key)), key)
                 store.add_message(db, 'assistant', kind='error', text=message)
@@ -180,7 +189,9 @@ def _call(app, ctx, caller, registry, call, handle, secrets):
             decision = policy.decide(tool, call.arguments, mode, db)
             snapshot = {'status': line.status, 'translation': line.translation} if line else None
         if decision.action == 'ask':
-            with ctx.Session() as db:
+            with handle.lock, ctx.Session() as db:
+                if handle.stop.is_set():
+                    return None, None, None
                 card = cards.build_card(db, tool, call, call.arguments, call.arguments['reason'], decision)
                 store.add_message(db, 'card', card=_scrub(card, secrets))
                 db.commit()

@@ -25,7 +25,10 @@ def render_context(context: dict | None) -> str:
 
 def to_wire(rows: Sequence[AssistantMessage]) -> list[dict]:
     messages = []
-    for row in rows:
+    consumed = set()
+    for index, row in enumerate(rows):
+        if index in consumed:
+            continue
         if row.role == 'user':
             context = render_context(row.context)
             messages.append({'role': 'user', 'content': (row.text or '') + ('\n' + context if context else '')})
@@ -36,6 +39,25 @@ def to_wire(rows: Sequence[AssistantMessage]) -> list[dict]:
                     'name': c['name'], 'arguments': c.get('raw', json.dumps(c.get('args', {})))}}
                     for c in row.tool_calls]
             messages.append(msg)
+            if row.tool_calls:
+                # A stop can leave calls unfinished, and its note can precede a card's result.
+                # Pair each call before the next user/model step to keep the API history valid.
+                results = {}
+                for later in range(index + 1, len(rows)):
+                    candidate = rows[later]
+                    if candidate.role == 'user' or (candidate.role == 'assistant' and candidate.kind != 'note'):
+                        break
+                    if candidate.role == 'tool':
+                        results[candidate.tool_call_id] = (later, candidate)
+                for call in row.tool_calls:
+                    found = results.get(call['id'])
+                    if found:
+                        later, result = found
+                        consumed.add(later)
+                        content = json.dumps(result.result)
+                    else:
+                        content = json.dumps({'error': 'Not run: turn stopped or interrupted.'})
+                    messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': content})
         elif row.role == 'tool':
             messages.append({'role': 'tool', 'tool_call_id': row.tool_call_id, 'content': json.dumps(row.result)})
     return messages

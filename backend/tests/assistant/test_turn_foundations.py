@@ -128,7 +128,7 @@ def test_registry_identity_and_stop():
     a = registry.start('a')
     assert a and registry.start('a') is None and registry.start('b')
     registry.finish('a', TurnHandle())
-    assert registry.stop('a') and a.stop.is_set() and registry.running('a')
+    assert registry.stop('a') and a.stop.is_set() and not registry.running('a')
     registry.finish('a', a)
     assert not registry.running('a') and not registry.stop('a')
 
@@ -441,3 +441,16 @@ def test_reusable_fakes_supply_scripted_chat_and_tools():
     assert runner.chat(req).tool_calls[0].name == 'read'
     assert runner.chat(req).text == 'done' and runner.requests == [req, req]
     assert [tool.name for tool in registry_of(read_tool(), write_tool()).offered(Settings())] == ['read', 'write']
+
+
+def test_wire_pairs_card_result_across_stop_note():
+    from app.assistant.prompt import to_wire
+    rows = [AssistantMessage(role='user', text='go'),
+            AssistantMessage(role='assistant', tool_calls=[{'id': 'c', 'name': 'write', 'raw': '{}'}]),
+            AssistantMessage(role='card', card={}),
+            AssistantMessage(role='assistant', kind='note', text='Stopped.'),
+            AssistantMessage(role='tool', tool_call_id='c', result={'ok': True}),
+            AssistantMessage(role='assistant', text='done')]
+    wire = to_wire(rows)
+    assert [row['role'] for row in wire] == ['user', 'assistant', 'tool', 'assistant', 'assistant']
+    assert wire[2]['content'] == '{"ok": true}'
