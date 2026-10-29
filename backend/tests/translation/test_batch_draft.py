@@ -19,19 +19,26 @@ def _state(status="in_progress", done=0, total=6, **kw):
 class FakeBatchClient:
     """submit() makes one batch; get() answers the scripted states in turn (the last repeats; an exception raises)."""
 
-    def __init__(self, states=(), submit_error=None):
-        self.states, self.submit_error = list(states), submit_error
+    def __init__(self, states=(), submit_error=None, split=False):
+        """states: a list for the one batch, or {batch id: list}; split: submit makes batch-1 and batch-2 (halves)."""
+        self.states = states if isinstance(states, dict) else {"batch-1": list(states)}
+        self.submit_error, self.split = submit_error, split
         self.submits, self.gets = [], []
 
     def submit(self, bodies):
         self.submits.append(bodies)
         if self.submit_error:
             raise self.submit_error
-        return [Submitted("batch-1", tuple(cid for cid, _ in bodies))]
+        ids = tuple(cid for cid, _ in bodies)
+        if self.split:
+            mid = len(ids) // 2
+            return [Submitted("batch-1", ids[:mid]), Submitted("batch-2", ids[mid:])]
+        return [Submitted("batch-1", ids)]
 
     def get(self, batch_id):
         self.gets.append(batch_id)
-        state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        states = self.states[batch_id]
+        state = states.pop(0) if len(states) > 1 else states[0]
         if isinstance(state, Exception):
             raise state
         return state
@@ -203,7 +210,53 @@ def test_ten_poll_errors_fail_the_stage(two_files, make_job_ctx, saved):
 
     assert outcome == "failed" and saved == [] and len(client.gets) == 10
     (failed,) = _events(ctx, job_id, "failed")
-    assert failed.message == "Run stopped: Batch batch-1: OpenRouter could not be reached 10 times in a row"
+    assert failed.message == (
+        "Run stopped: Batch batch-1: OpenRouter could not be reached 10 times in a row; "
+        "batch batch-1 keeps running at OpenRouter and is billed"
+    )
+
+
+def test_a_halt_still_saves_the_batches_that_ended(two_files, make_job_ctx, saved):
+    ctx = two_files
+    client = FakeBatchClient(
+        {"batch-1": [_state("completed", 3, 3)], "batch-2": [BatchError("network")]}, split=True
+    )
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = _run(ctx, job_id, BatchRunner(FakeRunner(), client))
+
+    assert outcome == "failed"
+    assert [c["batch_id"] for c in saved] == ["batch-1"]  # billed and finished: kept
+    assert sorted(saved[0]["chunks"]) == ["1", "2", "3"]
+    assert client.gets.count("batch-2") == 10
+    (failed,) = _events(ctx, job_id, "failed")
+    assert failed.message == (
+        "Run stopped: Batch batch-2: OpenRouter could not be reached 10 times in a row; "
+        "batch batch-2 keeps running at OpenRouter and is billed"
+    )
+
+
+def test_stop_with_one_batch_ended_still_saves_nothing(two_files, make_job_ctx, saved):
+    ctx = two_files
+    client = FakeBatchClient(
+        {"batch-1": [_state("completed", 3, 3)], "batch-2": [_state("in_progress", 0, 3)]}, split=True
+    )
+    job_id = _job(make_job_ctx, ctx)
+    calls = []
+
+    def sleep(seconds):
+        calls.append(seconds)
+        if len(calls) == 1:
+            _set_status(ctx, job_id, "cancelled")
+
+    outcome = _run(ctx, job_id, BatchRunner(FakeRunner(), client), sleep)
+
+    assert outcome == "cancelled" and saved == []
+    messages = [e.message for e in _events(ctx, job_id, "batch_stopped")]
+    assert messages == [
+        "Stopped. Batch batch-1 has finished at OpenRouter and is billed; its answers are not saved.",
+        "Stopped. Batch batch-2 keeps running at OpenRouter and is billed; its answers are not saved.",
+    ]
 
 
 def test_nine_poll_errors_then_success_continue(two_files, make_job_ctx, saved):

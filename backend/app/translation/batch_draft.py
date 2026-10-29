@@ -112,6 +112,12 @@ def _submit(
     return submitted
 
 
+def _keep_running(ids: list[str]) -> str:
+    if len(ids) == 1:
+        return f"batch {ids[0]} keeps running at OpenRouter and is billed"
+    return f"batches {', '.join(ids)} keep running at OpenRouter and are billed"
+
+
 def _wait_a_poll(db: Session, job: Job, run: "pipeline._Run", poll_s: float, sleep: Callable[[float], None]) -> bool:
     """Sleeps one poll interval in one-second steps, so Pause and Stop are seen within a second."""
     left = poll_s
@@ -164,7 +170,12 @@ def _wait(
                 else:
                     errors[sub.id] += 1
                     if errors[sub.id] >= POLL_ERROR_LIMIT:
-                        _halt(run, f"Batch {sub.id}: OpenRouter could not be reached {POLL_ERROR_LIMIT} times in a row")
+                        running = [other.id for other in submitted if other.id not in finals]
+                        _halt(
+                            run,
+                            f"Batch {sub.id}: OpenRouter could not be reached {POLL_ERROR_LIMIT} times in a row; "
+                            f"{_keep_running(running)}",
+                        )
                         return False
                     record(db, run.job_id, run.stage, "info", f"Batch {sub.id}: status check failed ({e}). Trying again")
                     db.commit()
@@ -216,7 +227,11 @@ def run_batch_draft(
         elapsed: dict[str, float] = {}
         if not _wait(db, job, run, client, submitted, finals, elapsed, poll_s, sleep):
             _stopped(db, job, run, submitted, finals)
-            return
+            if job.status == "cancelled":
+                return
+            # a halt, not a Stop: the batches that ended are billed, so their answers are still saved below
     for sub in submitted:
+        if sub.id not in finals:
+            continue
         chunks = {cid: built[cid][0] for cid in sub.custom_ids}
         save_batch(ctx, run, chunks, finals[sub.id], client, batch_id=sub.id, elapsed_s=elapsed[sub.id])
