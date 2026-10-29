@@ -71,7 +71,7 @@ def answer_card(app, ctx, caller, handle, card_row, answer: Literal['run', 'canc
             if fresh['snapshot'] != data['snapshot'] or any(n not in (data['notice'] or '') for n in (fresh['notice'] or '').splitlines()):
                 raise ToolError(CHANGED)
             if handle.stop.is_set():
-                raise ToolError('Not run: turn stopped.')
+                return
             value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=data['snapshot']), data['args'])
             secrets = (app.state.settings.access_token, getattr(handle, '_assistant_key', None))
             summary = _scrub(value.summary, secrets)

@@ -1,0 +1,229 @@
+import threading
+import time
+import pytest
+from app.assistant import store
+from app.core.config import RunnerConfig
+from tests.assistant.fakes import ScriptedChat, text, calls, registry_of, write_tool, wait_idle
+
+
+def url(slug): return f'/api/projects/{slug}/assistant'
+
+@pytest.fixture
+def ready(app, monkeypatch):
+    app.state.settings.assistant.runner = 'fake'
+    app.state.settings.runners = [RunnerConfig(name='fake', base_url='https://example.org', model='m')]
+    runner = ScriptedChat([text('answer')])
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: runner)
+    return runner
+
+
+def test_chat_starts_empty_with_mode_and_runner_state(client, project_slug):
+    assert client.get(url(project_slug)).json() == {'messages': [], 'turn': {'running': False}, 'card': None, 'mode': 'approval', 'runner': {'name': None, 'ok': False}, 'limits': {'max_tool_calls': 10}}
+
+
+def test_post_message_runs_a_turn_and_the_answer_is_listed(client, project_slug, ready):
+    assert client.post(url(project_slug) + '/messages', json={'text': ' hello '}).status_code == 202
+    rows = wait_idle(client, project_slug)['messages']
+    assert [(r['role'], r['text']) for r in rows] == [('user', 'hello'), ('assistant', 'answer')]
+    assert client.get(url(project_slug), params={'after': rows[0]['id']}).json()['messages'] == rows[1:]
+    assert client.get(url(project_slug), params={'after': 2**100}).status_code == 422
+
+
+def test_running_stop_and_late_reply(client, project_slug, ready):
+    first, release, second, release2 = (threading.Event() for _ in range(4))
+    n = iter([1, 2])
+    def gated(req):
+        if next(n) == 1:
+            first.set(); release.wait(5); return text('late')
+        second.set(); release2.wait(5); return text('new')
+    ready.chat = gated
+    try:
+        client.post(url(project_slug) + '/messages', json={'text': 'first'})
+        assert first.wait(2)
+        assert client.post(url(project_slug) + '/messages', json={'text': 'second'}).status_code == 409
+        assert client.delete(url(project_slug)).status_code == 409
+        assert client.delete('/api/assistant/chats').status_code == 409
+        assert client.post(url(project_slug) + '/stop').json()['messages'][-1]['text'] == 'Stopped.'
+        assert client.post(url(project_slug) + '/messages', json={'text': 'second'}).status_code == 202
+        assert second.wait(2)
+        release.set(); time.sleep(.1)
+        state = client.get(url(project_slug)).json()
+        assert state['turn']['running'] and 'late' not in [r['text'] for r in state['messages']]
+    finally:
+        release.set(); release2.set(); wait_idle(client, project_slug)
+
+
+@pytest.mark.parametrize('runner', [None, 'missing', 'batch', 'agy'])
+def test_post_without_a_runner_is_409(client, project_slug, app, runner):
+    app.state.settings.assistant.runner = runner
+    app.state.settings.runners = [RunnerConfig(name='batch', base_url='https://example.org', model='m', batch=True), RunnerConfig(name='agy', type='agy', model='m')]
+    r = client.post(url(project_slug) + '/messages', json={'text': 'hello'})
+    assert r.status_code == 409 and r.json()['detail'] == 'no assistant runner set'
+    assert not client.get(url(project_slug)).json()['messages']
+
+
+@pytest.mark.parametrize('value', ['', '   ', 'x' * 4001])
+def test_blank_and_over_long_text_422(client, project_slug, value):
+    assert client.post(url(project_slug) + '/messages', json={'text': value}).status_code == 422
+
+
+def test_context_is_stored_and_sent_to_the_model(client, project_slug, ready):
+    context = {'page': 'All lines', 'line_id': 4, 'job_id': 2, 'file_id': 3}
+    client.post(url(project_slug) + '/messages', json={'text': 'hello', 'context': context})
+    assert wait_idle(client, project_slug)['messages'][0]['context'] == context
+    assert 'line #4' in str(ready.requests[0].messages)
+    assert client.post(url(project_slug) + '/messages', json={'text': 'x', 'context': {'page': 'x' * 41}}).status_code == 422
+
+
+def test_card_flow_over_http(client, project_slug, ready, monkeypatch, ctx_for):
+    from app.assistant.tools.base import ToolResult
+    from app.db.models import Line, JobEvent
+    ctx = ctx_for(project_slug)
+    with ctx.Session() as db: line_id = db.query(Line).first().id
+    def run(env, args):
+        with env.ctx.Session() as db:
+            db.get(Line, line_id).translation = 'changed'; db.commit()
+        return ToolResult('changed', {}, line_ids=(line_id,))
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(write_tool(run=run)))
+    ready.steps = iter([calls(('write', {'reason': 'test'})), text('done')])
+    client.post(url(project_slug) + '/messages', json={'text': 'do it'})
+    card = wait_idle(client, project_slug)['card']
+    assert card['card']['state'] == 'pending'
+    assert client.post(url(project_slug) + f"/cards/{card['id']}", json={'answer': 'run'}).status_code == 202
+    assert wait_idle(client, project_slug)['card'] is None
+    with ctx.Session() as db:
+        assert db.get(Line, line_id).translation == 'changed'
+        assert db.query(JobEvent).count() == 1
+    assert client.post(url(project_slug) + f"/cards/{card['id']}", json={'answer': 'run'}).status_code == 409
+
+
+def test_unknown_card_404(client, project_slug):
+    assert client.post(url(project_slug) + '/cards/123', json={'answer': 'run'}).status_code == 404
+    assert client.post(url(project_slug) + f'/cards/{2**100}', json={'answer': 'run'}).status_code == 422
+
+
+def test_mode_put_get_and_invalid_422(client, project_slug):
+    assert client.put(url(project_slug) + '/mode', json={'mode': 'yolo'}).json() == {'mode': 'yolo'}
+    assert client.get(url(project_slug)).json()['mode'] == 'yolo'
+    assert client.put(url(project_slug) + '/mode', json={'mode': 'bad'}).status_code == 422
+
+
+def test_lan_session_may_post_flip_and_clear(lan_client, project_slug, ready):
+    assert lan_client.put(url(project_slug) + '/mode', json={'mode': 'yolo'}).status_code == 200
+    assert lan_client.post(url(project_slug) + '/messages', json={'text': 'hello'}).status_code == 202
+    wait_idle(lan_client, project_slug)
+    assert lan_client.delete(url(project_slug)).status_code == 204
+
+
+def test_clear_all_chats_counts_every_project(client, project_slug, project_ctx, ready):
+    with project_ctx.Session() as db:
+        store.add_message(db, 'user', text='other'); db.commit()
+    client.post(url(project_slug) + '/messages', json={'text': 'hello'})
+    wait_idle(client, project_slug)
+    assert client.delete(url(project_slug)).status_code == 204
+    with project_ctx.Session() as db: assert len(store.history(db)) == 1
+    ready.steps = iter([text('answer')])
+    client.post(url(project_slug) + '/messages', json={'text': 'hello'})
+    wait_idle(client, project_slug)
+    assert client.delete('/api/assistant/chats').json() == {'cleared': 3}
+
+
+def test_idle_get_settles_interrupted(client, project_slug, ctx_for):
+    with ctx_for(project_slug).Session() as db:
+        store.add_message(db, 'user', text='unfinished'); db.commit()
+    assert client.get(url(project_slug)).json()['messages'][-1]['kind'] == 'error'
+    assert len(client.get(url(project_slug)).json()['messages']) == 2
+
+
+def test_card_can_be_answered_after_runner_removed(client, project_slug, ready, monkeypatch, app):
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(write_tool()))
+    ready.steps = iter([calls(('write', {'reason': 'test'}))])
+    client.post(url(project_slug) + '/messages', json={'text': 'do it'})
+    card = wait_idle(client, project_slug)['card']
+    app.state.settings.assistant.runner = None
+    from app.assistant.engine import AssistantRunnerError
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: (_ for _ in ()).throw(AssistantRunnerError('missing')))
+    assert client.post(url(project_slug) + f"/cards/{card['id']}", json={'answer': 'run'}).status_code == 202
+    rows = wait_idle(client, project_slug)['messages']
+    assert next(r for r in rows if r['id'] == card['id'])['card']['state'] == 'ran'
+    assert any(r['role'] == 'tool' and r['ok'] for r in rows)
+
+
+def test_new_message_declines_pending_card(client, project_slug, ready, monkeypatch):
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(write_tool()))
+    ready.steps = iter([calls(('write', {'reason': 'test'})), text('done')])
+    client.post(url(project_slug) + '/messages', json={'text': 'do it'})
+    card = wait_idle(client, project_slug)['card']
+    assert client.post(url(project_slug) + '/stop').json()['card']['id'] == card['id']
+    client.post(url(project_slug) + '/messages', json={'text': 'instead'})
+    rows = wait_idle(client, project_slug)['messages']
+    assert next(r for r in rows if r['id'] == card['id'])['card']['state'] == 'declined'
+    assert any(r['summary'] == 'The owner declined this action.' for r in rows)
+
+
+def test_stop_during_card_preparation_does_not_create_card(client, project_slug, ready, monkeypatch):
+    from app.assistant import policy
+    entered, release = threading.Event(), threading.Event()
+    decide = policy.decide
+    def gated(*args):
+        entered.set(); release.wait(5); return decide(*args)
+    monkeypatch.setattr(policy, 'decide', gated)
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(write_tool()))
+    ready.steps = iter([calls(('write', {'reason': 'test'}))])
+    try:
+        client.post(url(project_slug) + '/messages', json={'text': 'do it'})
+        assert entered.wait(2)
+        assert client.post(url(project_slug) + '/stop').status_code == 200
+        release.set(); time.sleep(.1)
+        assert client.get(url(project_slug)).json()['card'] is None
+    finally:
+        release.set()
+
+
+def test_stop_before_card_execution_keeps_card_pending(client, project_slug, ready, monkeypatch):
+    from app.assistant import policy
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(write_tool()))
+    ready.steps = iter([calls(('write', {'reason': 'test'}))])
+    client.post(url(project_slug) + '/messages', json={'text': 'do it'})
+    card = wait_idle(client, project_slug)['card']
+    entered, release = threading.Event(), threading.Event()
+    decide = policy.decide
+    def gated(*args):
+        entered.set(); release.wait(5); return decide(*args)
+    monkeypatch.setattr(policy, 'decide', gated)
+    try:
+        assert client.post(url(project_slug) + f"/cards/{card['id']}", json={'answer': 'run'}).status_code == 202
+        assert entered.wait(2)
+        client.post(url(project_slug) + '/stop')
+        release.set(); time.sleep(.1)
+        assert client.get(url(project_slug)).json()['card']['id'] == card['id']
+    finally:
+        release.set()
+
+
+def test_next_message_pairs_calls_interrupted_by_stop(client, project_slug, ready, monkeypatch):
+    from app.assistant import policy
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    decide = policy.decide
+    def gated(*args):
+        entered.set(); release.wait(5)
+        try: return decide(*args)
+        finally: finished.set()
+    monkeypatch.setattr(policy, 'decide', gated)
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(write_tool()))
+    ready.steps = iter([calls(('write', {'reason': 'test'})), text('next answer')])
+    try:
+        client.post(url(project_slug) + '/messages', json={'text': 'do it'})
+        assert entered.wait(2)
+        client.post(url(project_slug) + '/stop')
+        release.set(); assert finished.wait(2)
+        assert client.post(url(project_slug) + '/messages', json={'text': 'next'}).status_code == 202
+        wait_idle(client, project_slug)
+        wire = ready.requests[-1].messages
+        step = next(i for i, row in enumerate(wire) if row.get('tool_calls'))
+        assert wire[step + 1]['role'] == 'tool'
+        assert wire[step + 1]['tool_call_id'] == wire[step]['tool_calls'][0]['id']
+        assert 'stopped' in wire[step + 1]['content'].lower()
+        assert wire[step + 2]['content'] == 'Stopped.'
+    finally:
+        release.set()
