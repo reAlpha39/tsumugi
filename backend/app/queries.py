@@ -30,17 +30,19 @@ def latest_prepare_job(db: Session) -> Job | None:
     return db.scalars(query).first()
 
 
+_EXTRACT_LIVE = or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None)))
+
+
 def active_extract(db: Session) -> tuple[int | None, str | None]:
-    """The live extraction job and its method, including legacy agent jobs."""
-    live = Job.options["extract"].as_boolean() & Job.status.in_(INTERRUPTED_STATUSES)
-    job = db.scalars(select(Job).where(live).order_by(Job.id.desc()).limit(1)).first()
+    """The live extraction job and its method, including legacy agent jobs and one stopped but not yet finished."""
+    live = Job.options["extract"].as_boolean()
+    job = db.scalars(select(Job).where(live, _EXTRACT_LIVE).order_by(Job.id.desc()).limit(1)).first()
     return (job.id, job.options.get("method") or "agent") if job else (None, None)
 
 
 def active_extract_job_id(db: Session) -> int | None:
     return db.scalars(select(Job.id).where(
-        Job.options["extract"].as_boolean(),
-        or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None))),
+        Job.options["extract"].as_boolean(), _EXTRACT_LIVE,
     ).order_by(Job.id.desc()).limit(1)).first()
 
 

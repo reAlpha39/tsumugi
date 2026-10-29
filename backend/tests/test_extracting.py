@@ -446,6 +446,19 @@ def test_active_extract_job_id(ctx, make_job_ctx):
         assert active_extract_job_id(db) == ids[-1]
 
 
+def test_active_extract_follows_a_cancelled_job_until_it_finishes(ctx):
+    from datetime import UTC, datetime
+    from app.queries import active_extract
+    with ctx.Session() as db:
+        job = Job(stage="extract", status="cancelled", runner={}, scope={}, options={"extract": True, "method": "cxdec"}, log=[])
+        db.add(job)
+        db.commit()
+        assert active_extract(db) == (job.id, "cxdec")
+        job.finished_at = datetime.now(UTC)
+        db.commit()
+        assert active_extract(db) == (None, None)
+
+
 def test_start_extract_creates_the_job_and_its_thread(ctx, settings, monkeypatch):
     started = []
     monkeypatch.setattr("app.extracting.threading.Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))

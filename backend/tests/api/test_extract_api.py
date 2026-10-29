@@ -1,8 +1,10 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import update
 
 from app.db.models import Job
 from app.extracting import run_extract
@@ -62,6 +64,11 @@ def test_active_extract_job_route(app, client, lan_client, project_slug, tmp_pat
     assert client.get(url).json() == {"job_id": job_id, "method": "agent"}
     assert lan_client.get(url).json() == {"job_id": job_id, "method": "agent"}  # only the start is host-only
     assert client.post(f"/api/projects/{project_slug}/jobs/{job_id}/stop").status_code == 200
+    # Stopped but not yet finished: the panel keeps following it, as the start and dump routes still refuse on it.
+    assert client.get(url).json() == {"job_id": job_id, "method": "agent"}
+    with db_for(project_slug) as db:  # the worker's last write
+        db.execute(update(Job).values(finished_at=datetime.now(UTC)))
+        db.commit()
     assert client.get(url).json() == {"job_id": None, "method": None}
 
 
