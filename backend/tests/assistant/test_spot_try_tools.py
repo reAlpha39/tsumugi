@@ -195,5 +195,35 @@ def test_try_runs_in_approval_without_a_card_and_get_try_cells_are_trimmed(setup
     with ctx.Session() as db:
         assert pending_card(db) is None
     done = wait(app, ctx, result['try_id'])
-    assert len(done['cells']) == 14 and all(len(c['text']) <= 150 and len(c['note']) <= 150 for c in done['cells'])
+    assert len(done['cells']) == 14 and all(len(c['text']) <= 400 and len(c['note']) <= 400 for c in done['cells'])
     assert 'truncated' not in done
+
+
+def test_get_try_at_the_tools_maximum_fits_the_result_budget(setup, monkeypatch):
+    import json
+
+    from app.assistant.tools.base import MAX_RESULT_CHARS
+
+    app, ctx = setup
+
+    class Long(FakeRunner):
+        def translate(self, req, on_retry=None):
+            result = super().translate(req, on_retry)
+            return type(result)({i: type(r)('x' * 5000, 'n' * 5000) for i, r in result.replies.items()}, 1, 1, 1, 'm')
+    monkeypatch.setattr('app.api.prompts.runner_named', lambda settings, name: Long())
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).stage_runners = {'draft': 'fake'}
+        line = db.query(Line).first()
+        db.commit()
+        line_id = line.id
+        for n in range(30):  # the sample project has 7 lines; 20 distinct ones are needed
+            db.add(Line(file_id=line.file_id, ordinal=1000 + n, line_type=line.line_type, source_raw=f'jp{n}', source_hash=f'h{n}'))
+        db.commit()
+        ids = [row.id for row in db.query(Line).limit(20)]
+    assert len(ids) == 20 and line_id in ids
+    result, _, ok = start(app, ctx, {'line_ids': ids, 'templates': [TEMPLATE, TEMPLATE]})
+    assert ok is None
+    done = wait(app, ctx, result['try_id'])
+    assert 'truncated' not in done and len(done['cells']) == 40
+    assert all(cell['status'] == 'done' and cell['text'] for cell in done['cells'])
+    assert len(json.dumps(done)) <= MAX_RESULT_CHARS

@@ -1,12 +1,13 @@
 import threading
 
 import pytest
+from sqlalchemy import exc as sa_exc
 
 from app.assistant import cards, store
 from app.assistant.engine import TurnHandle
 from app.assistant.registry import default_registry
 from app.assistant.store import pending_card
-from app.assistant.tools.base import Caller
+from app.assistant.tools.base import Caller, ToolEnv, ToolError
 from app.db.models import AiResponse, JobEvent, Line, Project, Revision
 from app.qc.rules import apply_qc
 from tests.assistant.fakes import invoke
@@ -14,7 +15,7 @@ from tests.fakes import FakeRunner
 from tests.fixtures import SAMPLE_CONFIG
 
 NAMES = ['retranslate_line', 'autofix_line', 'fix_punctuation', 'dismiss_qc_issue']
-BAD_IDS = [0, -1, 2**63, True, '1', 1.5]  # None reaches db.get in policy.decide and the engine (an SAWarning), a gap from earlier tasks
+BAD_IDS = [None, 0, -1, 2**63, 2**70, True, '1', 1.5, [], {}, [1], {'a': 1}, 'abc']
 
 
 class HeldRunner(FakeRunner):
@@ -267,13 +268,13 @@ def test_dismiss_a_warning_follows_the_mode_even_on_a_reviewed_line(setup):
 
 @pytest.mark.parametrize('name', NAMES)
 @pytest.mark.parametrize('mode', ['approval', 'yolo'])
-def test_bad_arguments_make_no_card_and_run_nothing(setup, name, mode):
+def test_bad_arguments_make_no_card_and_run_nothing(setup, recwarn, caplog, name, mode):
     app, ctx, _, _, line_id = setup
     set_line(ctx, line_id)
     extra = {'rule': 'X'} if name == 'dismiss_qc_issue' else {}
     for bad in BAD_IDS:
         result, _, ok = invoke(app, ctx, name, {'reason': 'x', 'line_id': bad, **extra}, mode)
-        assert ok is False and 'error' in result, bad
+        assert (ok, result) == (False, {'error': '422: invalid line_id'}), bad
     for args in ({'reason': 'x'}, {'reason': 'x', 'line_id': line_id, 'bogus': 1}, {'line_id': line_id, **extra}):
         assert invoke(app, ctx, name, args, mode)[2] is False
     if name == 'dismiss_qc_issue':
@@ -281,6 +282,32 @@ def test_bad_arguments_make_no_card_and_run_nothing(setup, name, mode):
     with ctx.Session() as db:
         assert pending_card(db) is None
     assert state(ctx, line_id) == ('drafted', 'Night')
+    assert not [w for w in recwarn if issubclass(w.category, sa_exc.SAWarning)]
+    assert not [r for r in caplog.records if r.levelname == 'ERROR']
+
+
+@pytest.mark.parametrize('name', ['retranslate_line', 'autofix_line', 'fix_punctuation'])
+@pytest.mark.parametrize('current,snapshot', [
+    (('reviewed', 'Hello。'), {'status': 'drafted', 'translation': 'Hello。'}),  # a person reviewed it since the snapshot
+    (('drafted', 'Hello。'), {'status': 'reviewed', 'translation': 'Hello。'}),  # the snapshot is used, not a fresh read
+    (('drafted', 'Hello。'), {'status': 'drafted', 'translation': 'Hello!'}),
+])
+def test_tool_run_refuses_when_the_line_differs_from_the_given_snapshot(setup, name, current, snapshot):
+    app, ctx, _, _, line_id = setup
+    set_line(ctx, line_id, *current, overflow=name == 'autofix_line')
+    before = (state(ctx, line_id), counts(ctx, line_id))
+    env = ToolEnv(app, ctx, Caller(True), approval_snapshot=snapshot)
+    with pytest.raises(ToolError, match='409: the line changed while the assistant worked'):
+        default_registry().get(name).run(env, {'reason': 'x', 'line_id': line_id})
+    assert (state(ctx, line_id), counts(ctx, line_id)) == before
+
+
+def test_tool_run_with_a_matching_snapshot_writes(setup):
+    app, ctx, _, _, line_id = setup
+    set_line(ctx, line_id, 'drafted', 'Hello。')
+    env = ToolEnv(app, ctx, Caller(True), approval_snapshot={'status': 'drafted', 'translation': 'Hello。'})
+    default_registry().get('fix_punctuation').run(env, {'reason': 'x', 'line_id': line_id})
+    assert state(ctx, line_id)[1] == 'Hello.'
 
 
 def test_unknown_line_is_a_404_tool_error_without_a_card(setup):
