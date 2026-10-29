@@ -1,4 +1,5 @@
 import { useEffect, useState, type JSX } from 'react'
+import { useAssistantFocus } from '../components/assistant/assistantContext'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
@@ -62,6 +63,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [startError, setStartError] = useState<string | null>(null)
+  useAssistantFocus({ line_id: state?.selectedId ?? undefined })
 
   useEffect(() => {
     let current = true

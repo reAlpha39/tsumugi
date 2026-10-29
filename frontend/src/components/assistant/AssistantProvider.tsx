@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import {
+  answerCard, clearChat, getChat, putAssistantMode, sendMessage, stopTurn,
+} from '../../services/api'
+import type { AssistantMessage, AssistantMode, ChatState, PageContext } from '../../types'
+import { detailMessage } from '../common/errors'
+import {
+  ASSISTANT_POLL_MS, AssistantContext, AssistantFocusContext, PAGE_LABELS, type AssistantApi, type AssistantFocus,
+} from './assistantContext'
+import { cursorOf, mergeChat } from './chatModel'
+
+const OPEN_KEY = 'tsumugi.assistant.open'
+
+function readOpen(): boolean {
+  try {
+    return localStorage.getItem(OPEN_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function writeOpen(open: boolean) {
+  try {
+    localStorage.setItem(OPEN_KEY, String(open))
+  } catch {
+    // the panel still opens; it just is not remembered
+  }
+}
+
+/** The path segment after `/p/<slug>/`, when it names a page the panel knows. */
+function pageOf(pathname: string): string | undefined {
+  const segment = /^\/p\/[^/]+\/([^/]+)/.exec(pathname)?.[1]
+  return segment && segment in PAGE_LABELS ? segment : undefined
+}
+
+interface View {
+  slug: string
+  chat: ChatState | null
+  messages: AssistantMessage[]
+}
+
+/**
+ * The chat of one project: a full read, then deltas by cursor, folded in by id. It polls every second while a turn or a
+ * card runs (open or not), reads once on each navigation and on open, and drops an answer that is older than one already
+ * applied, so a slow read cannot bring back a turn that ended or rows that were cleared.
+ */
+export function AssistantProvider({ slug, children }: { slug: string; children: ReactNode }) {
+  const { pathname } = useLocation()
+  const [view, setView] = useState<View>({ slug, chat: null, messages: [] })
+  const viewRef = useRef(view)
+  const [open, setOpenState] = useState(readOpen)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [pending, setPending] = useState(0)
+  const [focus, setFocusState] = useState<AssistantFocus>({})
+  // `gen` changes on a Clear or a new project: everything issued before it is dropped. A read takes its number when
+  // it is issued, an action when its answer arrives (that answer is newer than any read the server served before it).
+  const ledger = useRef({ slug, gen: 0, issued: 0, applied: 0 })
+
+  const show = useCallback((next: View) => {
+    viewRef.current = next
+    setView(next)
+  }, [])
+
+  const accept = (gen: number, n: number) => {
+    const l = ledger.current
+    if (gen !== l.gen || n <= l.applied) return false
+    l.applied = n
+    return true
+  }
+
+  const load = useCallback(
+    (after: number) => {
+      const l = ledger.current
+      const { gen } = l
+      const n = ++l.issued
+      getChat(slug, after).then(
+        (res) => {
+          if (accept(gen, n)) fold(after, res)
+        },
+        (err: unknown) => {
+          if (gen === ledger.current.gen && n > ledger.current.applied) setLoadError(detailMessage(err, 'Could not load the assistant.'))
+        },
+      )
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fold and accept only touch refs and stable setters
+    [slug],
+  )
+
+  // An answer holds the chat after `after`. Its last id below that cursor (or none) means the chat was cleared elsewhere
+  // and this is a partial: read it whole instead.
+  const fold = (after: number, res: ChatState) => {
+    if (after > 0 && (res.last_id === null || res.last_id < after)) {
+      load(0)
+      return
+    }
+    show({ slug, chat: res, messages: mergeChat(viewRef.current.messages, res) })
+    setLoadError(null)
+  }
+
+  const read = useCallback(() => load(cursorOf(viewRef.current.messages)), [load])
+
+  // A new project starts empty; a new page reads what happened meanwhile. The first run is the first read (cursor 0).
+  useEffect(() => {
+    const l = ledger.current
+    if (l.slug !== slug) {
+      l.slug = slug
+      l.gen++
+      show({ slug, chat: null, messages: [] })
+      setLoadError(null)
+      setActionError(null)
+    }
+    read()
+  }, [slug, pathname, read, show])
+
+  const shown = view.slug === slug ? view : { slug, chat: null, messages: [] as AssistantMessage[] }
+  const running = !!shown.chat?.turn.running || shown.messages.some((m) => m.card?.state === 'running')
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(read, ASSISTANT_POLL_MS)
+    return () => clearInterval(timer)
+  }, [running, read])
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setOpenState(next)
+      writeOpen(next)
+      if (next) read()
+    },
+    [read],
+  )
+
+  const setFocus = useCallback((next: AssistantFocus) => {
+    const given = Object.entries(next).filter(([, id]) => id !== undefined)
+    setFocusState(Object.fromEntries(given))
+  }, [])
+  const context = useMemo<PageContext>(() => ({ page: pageOf(pathname), ...focus }), [pathname, focus])
+
+  // One action at a time shows `busy`; its failure is `actionError` (a 409 carries the server's sentence).
+  const act = useCallback(async (call: (gen: number, after: number) => Promise<void>) => {
+    setPending((n) => n + 1)
+    setActionError(null)
+    try {
+      await call(ledger.current.gen, cursorOf(viewRef.current.messages))
+    } catch (err) {
+      setActionError(detailMessage(err, 'That did not work.'))
+    } finally {
+      setPending((n) => n - 1)
+    }
+  }, [])
+
+  // The answer of a send, an answer or a stop is the chat after the cursor it was sent with.
+  const apply = (gen: number, after: number, res: ChatState) => {
+    if (accept(gen, ++ledger.current.issued)) fold(after, res)
+  }
+
+  const api = useMemo<AssistantApi>(
+    () => ({
+      chat: shown.chat,
+      messages: shown.messages,
+      loadError,
+      actionError,
+      busy: pending > 0,
+      open,
+      setOpen,
+      context,
+      send: (text) => act(async (gen, after) => apply(gen, after, await sendMessage(slug, text, context, after))),
+      answer: (cardId, answer) => act(async (gen, after) => apply(gen, after, await answerCard(slug, cardId, answer, after))),
+      stop: () => act(async (gen, after) => apply(gen, after, await stopTurn(slug, after))),
+      setMode: (mode: AssistantMode) =>
+        act(async (gen) => {
+          const { mode: saved } = await putAssistantMode(slug, mode)
+          const held = viewRef.current
+          if (gen === ledger.current.gen && held.chat) show({ ...held, chat: { ...held.chat, mode: saved } })
+        }),
+      clear: () =>
+        act(async () => {
+          await clearChat(slug)
+          ledger.current.gen++
+          show({ slug, chat: viewRef.current.chat, messages: [] })
+          load(0)
+        }),
+      reload: read,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply only touches refs and stable setters
+    [shown.chat, shown.messages, loadError, actionError, pending, open, setOpen, context, slug, act, read, load, show],
+  )
+
+  return (
+    <AssistantContext.Provider value={api}>
+      <AssistantFocusContext.Provider value={setFocus}>{children}</AssistantFocusContext.Provider>
+    </AssistantContext.Provider>
+  )
+}

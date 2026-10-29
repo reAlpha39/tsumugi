@@ -1,0 +1,62 @@
+import { createContext, useContext, useEffect } from 'react'
+import type { AssistantMessage, AssistantMode, ChatState, PageContext } from '../../types'
+
+/** How often the provider reads the chat while a turn or a card is running. */
+export const ASSISTANT_POLL_MS = 1000
+
+/** The page names after `/p/<slug>/`, as the panel and the model's context line say them. */
+export const PAGE_LABELS: Record<string, string> = {
+  run: 'Run',
+  'needs-you': 'Needs you',
+  'spot-check': 'Spot-check',
+  setup: 'Setup',
+  lines: 'All lines',
+  patch: 'Patch',
+  logs: 'Logs',
+  settings: 'Settings',
+}
+
+/** The assistant of the current project: its chat, the page the person is on, and what they can do with it. */
+export interface AssistantApi {
+  chat: ChatState | null
+  messages: AssistantMessage[]
+  loadError: string | null
+  actionError: string | null
+  /** True while a send, an answer, a stop, a mode change or a clear is out. */
+  busy: boolean
+  open: boolean
+  setOpen(open: boolean): void
+  context: PageContext
+  send(text: string): Promise<void>
+  answer(cardId: number, answer: 'run' | 'cancel'): Promise<void>
+  stop(): Promise<void>
+  clear(): Promise<void>
+  setMode(mode: AssistantMode): Promise<void>
+  reload(): void
+}
+
+const none = async () => {}
+
+/** What a component outside the provider (a page in its own test) sees: an empty, closed assistant. */
+const OUTSIDE: AssistantApi = {
+  chat: null, messages: [], loadError: null, actionError: null, busy: false, open: false, setOpen: () => {}, context: {},
+  send: none, answer: none, stop: none, clear: none, setMode: none, reload: () => {},
+}
+
+export const AssistantContext = createContext<AssistantApi>(OUTSIDE)
+
+export type AssistantFocus = Omit<PageContext, 'page'>
+
+/** Where a page's ids go; the provider sets it, outside it nothing is kept. */
+export const AssistantFocusContext = createContext<(focus: AssistantFocus) => void>(() => {})
+
+export const useAssistant = (): AssistantApi => useContext(AssistantContext)
+
+/** Tells the assistant which line, file or run the page shows. The ids are plain numbers, so the effect compares by value. */
+export function useAssistantFocus({ line_id, file_id, job_id }: AssistantFocus): void {
+  const setFocus = useContext(AssistantFocusContext)
+  useEffect(() => {
+    setFocus({ line_id, file_id, job_id })
+    return () => setFocus({})
+  }, [setFocus, line_id, file_id, job_id])
+}
