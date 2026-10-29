@@ -140,6 +140,36 @@ test('send posts the page context and the cursor', async () => {
   expect(latest.chat?.turn.running).toBe(true)
 })
 
+test('an action answer that lands after a newer read does not wipe history', async () => {
+  const post = Promise.withResolvers<ChatState>()
+  vi.spyOn(api, 'sendMessage').mockReturnValue(post.promise)
+  mount()
+  await flush()
+  act(() => { void latest.send('hi') }) // after=2
+  getChat.mockResolvedValueOnce(chat([msg(3, { role: 'user' }), msg(4), msg(5)])) // a read issued later lands first
+  await act(async () => latest.reload())
+  expect(ids()).toBe('1,2,3,4,5')
+  await act(async () => post.resolve(chat([msg(3, { role: 'user' })]))) // last_id 3 is below the cursor held now (5)
+  expect(ids()).toBe('1,2,3,4,5')
+  expect(getChat).toHaveBeenCalledTimes(2) // no refetch from 0 either
+})
+
+test('a poll issued before an action that lands after it does not undo the answer', async () => {
+  const post = Promise.withResolvers<ChatState>()
+  const poll = Promise.withResolvers<ChatState>()
+  vi.spyOn(api, 'sendMessage').mockReturnValue(post.promise)
+  mount()
+  await flush()
+  getChat.mockReturnValueOnce(poll.promise)
+  act(() => latest.reload()) // the poll, issued before the POST answers
+  act(() => { void latest.send('hi') })
+  await act(async () => post.resolve(chat([msg(3, { role: 'user' })], { turn: { running: true } })))
+  expect(latest.chat?.turn.running).toBe(true)
+  await act(async () => poll.resolve(chat([], { last_id: 2, turn: { running: false } }))) // served before the POST
+  expect(latest.chat?.turn.running).toBe(true)
+  expect(ids()).toBe('1,2,3')
+})
+
 test('a 409 on send shows the server\'s detail', async () => {
   vi.spyOn(api, 'sendMessage').mockRejectedValue(new api.ApiError(409, { detail: 'A turn is already running.' }))
   mount()

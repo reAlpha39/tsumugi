@@ -1,5 +1,5 @@
 import type { AssistantMessage, ChatState } from '../../types'
-import { cardTools, cursorOf, mergeChat, turnTokens } from './chatModel'
+import { cardTools, cursorOf, mergeChat, turnTokens, upsertMessages } from './chatModel'
 
 const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id, role: 'assistant', kind: 'text', text: null, tool_calls: null, card: null, context: null, summary: null, ok: null,
@@ -53,4 +53,10 @@ test('turnTokens returns null when nothing was counted', () => {
 
 test('cardTools lists card call ids', () => {
   expect(cardTools([msg(1), card(2, 'ran'), card(3, 'pending')])).toEqual(new Set(['c2', 'c3']))
+})
+
+test('upsertMessages folds by id and never drops a held row', () => {
+  const held = [msg(1), msg(2), msg(5)]
+  expect(upsertMessages(held, [msg(3)]).map((m) => m.id)).toEqual([1, 2, 3, 5])
+  expect(upsertMessages(held, []).map((m) => m.id)).toEqual([1, 2, 5])
 })
