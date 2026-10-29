@@ -26,7 +26,8 @@ test('pending run card shows summary, reason and Run and Cancel', () => {
   expect(screen.getByText('Start a run')).toBeTruthy()
   expect(screen.getByText('Run the pipeline on 3 files.')).toBeTruthy()
   const why = screen.getByText('Why: You asked for a draft.')
-  expect(why.className).toContain('text-why')
+  expect(why.className).toContain('bg-why')
+  expect(why.className).not.toContain('text-why')
   expect(screen.getByRole('button', { name: 'Run' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
 })
@@ -101,4 +102,9 @@ test('ran, failed, cancelled and declined show their outcome text', () => {
 test('a #id in the summary is a line link', () => {
   show(row({ summary: 'Approve #1478 as it stands.' }))
   expect(screen.getByRole('link', { name: 'Open line #1478' }).getAttribute('href')).toBe('/p/dc5/lines?line=1478')
+})
+
+test('a blank reason draws no Why line', () => {
+  show(row({ reason: '  ' }))
+  expect(screen.queryByText(/Why:/)).toBeNull()
 })
