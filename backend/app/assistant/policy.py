@@ -3,7 +3,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from app.assistant.tools.base import Caller, Tool, ToolError
+from app.assistant.tools.base import Caller, Tool, ToolError, bounded_id
 from app.core.config import Settings
 from app.db.models import Line
 
@@ -44,6 +44,8 @@ def check_args(tool: Tool, args: dict) -> None:
     unknown = args.keys() - tool.parameters.get('properties', {}).keys()
     if unknown:
         raise ToolError(f'Unexpected argument: {sorted(unknown)[0]}')
+    if 'line_id' in args:  # before decide, the engine and the card read the line with it
+        bounded_id(args['line_id'], 'line_id')
     if tool.writes:
         reason = args.get('reason')
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 300:

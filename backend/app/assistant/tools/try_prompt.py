@@ -1,5 +1,7 @@
+import json
+
 from app.api import prompts
-from app.assistant.tools.base import AppRequest, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route
+from app.assistant.tools.base import MAX_RESULT_CHARS, AppRequest, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route
 from app.db.models import Project
 from app.translation.prompt import active_template
 from app.translation.studio import STUDIO_STAGES
@@ -58,10 +60,14 @@ def _try(env, args):
     return ToolResult(f"Started try {data['id']} on {len(set(line_ids))} lines; poll it with get_try", {'try_id': data['id'], 'stage': stage})
 
 
-def _trim_cells(cells):
-    # about 6,000 characters of text over every cell, so the result is not cut mid-JSON by MAX_RESULT_CHARS
-    limit = max(40, min(MAX_CELL_TEXT, 6000 // max(len(cells), 1) // 3))
-    return [{key: value[:limit] if isinstance(value, str) else value for key, value in cell.items()} for cell in cells]
+def _fit(data):
+    """Cell strings cut shorter until the whole result fits MAX_RESULT_CHARS, so trim_result never cuts mid-cell."""
+    limit = MAX_CELL_TEXT
+    while True:
+        cells = [{key: value[:limit] if isinstance(value, str) else value for key, value in cell.items()} for cell in data['cells']]
+        if limit <= 10 or len(json.dumps({**data, 'cells': cells})) <= MAX_RESULT_CHARS:
+            return {**data, 'cells': cells}
+        limit //= 2
 
 
 def _get_try(env, args):
@@ -70,10 +76,10 @@ def _get_try(env, args):
     if not isinstance(try_id, str) or not 0 < len(try_id) <= MAX_TRY_ID:
         raise ToolError('422: invalid try_id')
     data = call_route(prompts.poll_try, stage=stage, try_id=try_id, ctx=env.ctx)
-    cells = _trim_cells(data['cells'])
+    result = _fit({'try_id': try_id, 'stage': stage, 'done': data['done'], 'cells': data['cells']})
+    cells = result['cells']
     done = sum(cell['status'] != 'pending' for cell in cells)
-    return ToolResult(f"Try {try_id}: {done} of {len(cells)} cells {'done' if data['done'] else 'finished so far'}",
-                      {'try_id': try_id, 'stage': stage, 'done': data['done'], 'cells': cells})
+    return ToolResult(f"Try {try_id}: {done} of {len(cells)} cells {'done' if data['done'] else 'finished so far'}", result)
 
 
 def try_prompt_tools():
