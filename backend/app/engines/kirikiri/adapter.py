@@ -116,7 +116,7 @@ class KirikiriAdapter(EngineAdapter):
     def _import(self, game_path, extracted_dir, stage, config, exclude_archives, encrypted) -> ImportResult:
         excluded = {n.lower() for n in exclude_archives}
         archives = sorted((p for p in game_path.glob("*.xp3") if p.name.lower() not in excluded), key=archive_order)
-        archive_scripts, index_failed = self._archive_scripts(archives, encrypted)
+        archive_scripts, index_failed = self._archive_scripts(archives, encrypted, unique=extracted_dir is None)
 
         # Encryption check always runs on the archives, even when a folder was given. A scrambled
         # file is not evidence of encryption; it is descrambled (and tested) only if it gets used.
@@ -138,9 +138,12 @@ class KirikiriAdapter(EngineAdapter):
             files = [self._stage_and_parse(stage, rel, data, config, extracted_dir is None) for rel, data in scripts]
         return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found)
 
-    def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
+    def _archive_scripts(
+        self, archives: list[Path], encrypted: bool | None, unique: bool = True
+    ) -> tuple[list[tuple[str, bytes]], bool]:
         """Winning .ks or .scn entry per basename, later archives overriding earlier ones (Decision 9). System .ks
-        entries are dropped first, so only names that would be imported must be unique within an archive."""
+        entries are dropped first, so only names that would be imported must be unique within an archive. With a
+        folder the entries only feed the encryption check, so `unique` is off: a name twice is no reason to fail."""
         listed: list[tuple[Path, Xp3Entry]] = []
         index_failed = False
         for archive in archives:
@@ -162,7 +165,7 @@ class KirikiriAdapter(EngineAdapter):
         for archive, entry in _prefer_scn(listed, lambda item: item[1].name):
             rel = _safe_relative(entry.name)
             key = rel.rsplit("/", 1)[-1].lower()
-            if (archive, key) in seen:
+            if unique and (archive, key) in seen:
                 raise ImportFailed(rel, 0, f"duplicate script name: {key}")
             seen.add((archive, key))
             chosen[key] = (archive, entry, rel)

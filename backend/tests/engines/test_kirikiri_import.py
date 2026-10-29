@@ -220,6 +220,13 @@ def test_duplicate_ks_basename_in_folder_fails(tmp_path):
         import_with(tmp_path, game(tmp_path, {"bg.png": b"x"}), ext)
 
 
+def test_duplicate_names_in_an_archive_do_not_block_a_folder_import(tmp_path):
+    # 新妻特捜パトレイザー: data.xp3 holds system2/config.ks and image/system2/config.ks; the scripts come from dump\
+    g = game(tmp_path, {"system2/config.ks": ks_bytes("あ[p]", "utf-16"), "image/system2/config.ks": ks_bytes("い[p]", "utf-16")})
+    ext = scn_folder(tmp_path, {"first.ks": ks_bytes("う[p]", "utf-16")})
+    assert [f.relative_path for f in import_with(tmp_path, g, ext).files] == ["first.ks"]
+
+
 def test_duplicate_system_ks_names_are_dropped_before_the_check(tmp_path, vntextpatch):  # spec 2.3: .scn wins
     ks = {"a/x.ks": ks_bytes("あ[p]", "utf-16"), "b/x.ks": ks_bytes("い[p]", "utf-16")}
     ext = scn_folder(tmp_path, {**ks, "c/s.ks.scn": fake_scn(SCN_ENTRIES)})
