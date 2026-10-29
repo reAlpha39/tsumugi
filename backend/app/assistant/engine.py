@@ -26,6 +26,7 @@ class TurnRegistry:
     def __init__(self):
         self._lock = threading.RLock()
         self._turns = {}
+        self._stopped = set()
 
     def start(self, slug):
         with self._lock:
@@ -37,6 +38,7 @@ class TurnRegistry:
 
     def finish(self, slug, handle):
         with self._lock:
+            self._stopped.discard((slug, handle))
             if self._turns.get(slug) is handle:
                 del self._turns[slug]
 
@@ -48,7 +50,12 @@ class TurnRegistry:
             with handle.lock:
                 handle.stop.set()
                 del self._turns[slug]
+                self._stopped.add((slug, handle))
             return True
+
+    def winding_down(self, slug):
+        with self._lock:
+            return any(s == slug for s, _ in self._stopped)
 
     def running(self, slug):
         with self._lock:
@@ -117,9 +124,7 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                 pending_calls = [ToolCall(c['id'], c['name'], c.get('args'), c.get('raw')) for c in step.tool_calls if c['id'] not in answered]
         while not handle.stop.is_set():
             if answer and not pending_calls and count >= settings.assistant.max_tool_calls:
-                with ctx.Session() as db:
-                    store.add_message(db, 'assistant', kind='limit', text=f'Reached the limit of {settings.assistant.max_tool_calls} tool calls for one message. Say continue to go on.')
-                    db.commit()
+                _limit_note(ctx, handle, settings.assistant.max_tool_calls)
                 return
             answer = None
             if pending_calls:
@@ -161,9 +166,7 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                         db.commit()
             if limited or count >= settings.assistant.max_tool_calls or handle.stop.is_set():
                 if count >= settings.assistant.max_tool_calls:
-                    with ctx.Session() as db:
-                        store.add_message(db, 'assistant', kind='limit', text=f'Reached the limit of {settings.assistant.max_tool_calls} tool calls for one message. Say continue to go on.')
-                        db.commit()
+                    _limit_note(ctx, handle, settings.assistant.max_tool_calls)
                 return
     except (AssistantRunnerError, RunnerError) as exc:
         with handle.lock, ctx.Session() as db:
@@ -172,6 +175,14 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                 message = redact(_scrub(str(exc), (settings.access_token, key)), key)
                 store.add_message(db, 'assistant', kind='error', text=message)
                 db.commit()
+
+
+def _limit_note(ctx, handle, limit):
+    with handle.lock, ctx.Session() as db:
+        if handle.stop.is_set():
+            return
+        store.add_message(db, 'assistant', kind='limit', text=f'Reached the limit of {limit} tool calls for one message. Say continue to go on.')
+        db.commit()
 
 
 def _call(app, ctx, caller, registry, call, handle, secrets):
@@ -201,10 +212,13 @@ def _call(app, ctx, caller, registry, call, handle, secrets):
         value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=snapshot), call.arguments)
         result = trim_result(_scrub(value.data, secrets))
         summary = _scrub(value.summary, secrets)
-        # Tool result and trace must be committed atomically.
-        with ctx.Session() as db:
-            store.add_message(db, 'tool', tool_call_id=_scrub(call.id, secrets), tool_name=_scrub(call.name, secrets),
-                              result=result, summary=summary, ok=True)
+        # Tool result and trace must be committed atomically. After a Stop the tool has still run, so its trace
+        # is kept; its result row is marked late (prompt.to_wire pairs it with its call) and skipped if the chat was cleared.
+        with handle.lock, ctx.Session() as db:
+            late = handle.stop.is_set()
+            if not late or store.has_call(db, call.id):
+                store.add_message(db, 'tool', kind='late' if late else 'text', tool_call_id=_scrub(call.id, secrets),
+                                  tool_name=_scrub(call.name, secrets), result=result, summary=summary, ok=True)
             if tool.writes:
                 events.record_action(db, tool, _scrub(call.arguments, secrets), _scrub(call.arguments['reason'], secrets), value, 'yolo')
             db.commit()

@@ -4,7 +4,7 @@ from fastapi import HTTPException
 
 from app.assistant import events, policy, store
 from app.assistant.tools.base import CardText, ToolEnv, ToolError, trim_result
-from app.db.models import Line, Project
+from app.db.models import AssistantMessage, Line, Project
 from app.spot_check import current_sample, live_items
 
 DECLINED = 'The owner declined this action.'
@@ -27,9 +27,9 @@ def build_card(db, tool, call, args, reason, decision):
             'diff': description.diff, 'snapshot': snapshot, 'state': 'pending', 'outcome': None}
 
 
-def _result(db, card, message, state):
+def _result(db, card, message, state, kind='text'):
     card.card = {**card.card, 'state': state, 'outcome': message}
-    store.add_message(db, 'tool', tool_call_id=card.card['tool_call_id'], tool_name=card.card['tool'],
+    store.add_message(db, 'tool', kind=kind, tool_call_id=card.card['tool_call_id'], tool_name=card.card['tool'],
                       result=trim_result({'error': message}), summary=message, ok=False)
 
 
@@ -50,15 +50,18 @@ def decline_pending(db):
 
 
 def answer_card(app, ctx, caller, handle, card_row, answer: Literal['run', 'cancel'], registry):
-    from app.assistant.engine import _scrub
+    secrets = (app.state.settings.access_token, getattr(handle, '_assistant_key', None))
     with ctx.Session() as db:
         card = db.get(type(card_row), card_row.id)
         if card is None or card.card['state'] != 'pending':
             return
         data = card.card
+        error = None
         if answer == 'cancel':
-            _result(db, card, DECLINED, 'cancelled')
-            db.commit()
+            with handle.lock:
+                if not handle.stop.is_set():
+                    _result(db, card, DECLINED, 'cancelled')
+                    db.commit()
             return
         try:
             tool = registry.get(data['tool'])
@@ -70,18 +73,49 @@ def answer_card(app, ctx, caller, handle, card_row, answer: Literal['run', 'canc
             fresh = build_card(db, tool, type('Call', (), {'id': data['tool_call_id']})(), data['args'], data['reason'], decision)
             if fresh['snapshot'] != data['snapshot'] or any(n not in (data['notice'] or '') for n in (fresh['notice'] or '').splitlines()):
                 raise ToolError(CHANGED)
+        except (ToolError, HTTPException) as exc:
+            error = _error_text(exc, secrets)
+        with handle.lock:
             if handle.stop.is_set():
                 return
-            value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=data['snapshot']), data['args'])
-            secrets = (app.state.settings.access_token, getattr(handle, '_assistant_key', None))
+            if error is not None:
+                _result(db, card, error, 'failed')
+            else:
+                # Not pending any more: a Stop or a new message no longer declines it, and it cannot be answered twice.
+                card.card = {**data, 'state': 'running'}
+            db.commit()
+        if error is not None:
+            return
+    value = None
+    try:
+        value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=data['snapshot']), data['args'])
+    except (ToolError, HTTPException) as exc:
+        error = _error_text(exc, secrets)
+    _finish(ctx, handle, card_row.id, data, tool, value, error, secrets)
+
+
+def _error_text(exc, secrets):
+    from app.assistant.engine import _scrub
+    return _scrub(str(exc.detail) if isinstance(exc, HTTPException) else str(exc), secrets)
+
+
+def _finish(ctx, handle, card_id, data, tool, value, error, secrets):
+    from app.assistant.engine import _scrub
+    # After a Stop the action has still run: its trace is kept and its result row is marked late (to_wire pairs it
+    # with its call). A Clear leaves no card, so only the trace remains.
+    with handle.lock, ctx.Session() as db:
+        card = db.get(AssistantMessage, card_id)
+        late = handle.stop.is_set()
+        if error is not None:
+            if card is not None:
+                _result(db, card, error, 'failed', kind='late' if late else 'text')
+        else:
             summary = _scrub(value.summary, secrets)
-            card.card = {**data, 'state': 'ran', 'outcome': summary}
-            store.add_message(db, 'tool', tool_call_id=data['tool_call_id'], tool_name=data['tool'],
-                              result=trim_result(_scrub(value.data, secrets)), summary=summary, ok=True)
+            if card is not None:
+                card.card = {**data, 'state': 'ran', 'outcome': summary}
+                store.add_message(db, 'tool', kind='late' if late else 'text', tool_call_id=data['tool_call_id'],
+                                  tool_name=data['tool'], result=trim_result(_scrub(value.data, secrets)),
+                                  summary=summary, ok=True)
             if tool.writes:
                 events.record_action(db, tool, data['args'], data['reason'], value, 'approved')
-        except (ToolError, HTTPException) as exc:
-            message = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
-            message = _scrub(message, (app.state.settings.access_token, getattr(handle, '_assistant_key', None)))
-            _result(db, card, message, 'failed')
         db.commit()
