@@ -1,0 +1,6 @@
+{
+  "error": {
+    "message": "Only completed, failed, expired, or cancelled batches can be deleted. Wait for the batch to finish and try again.",
+    "code": 409
+  }
+}

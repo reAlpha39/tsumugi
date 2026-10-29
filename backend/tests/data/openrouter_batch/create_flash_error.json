@@ -1,0 +1,6 @@
+{
+  "error": {
+    "message": "Model 'deepseek/deepseek-v4.1-flash-1017' does not have a :batch endpoint.",
+    "code": 400
+  }
+}
