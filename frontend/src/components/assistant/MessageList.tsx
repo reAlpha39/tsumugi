@@ -17,12 +17,13 @@ export function MessageList({ slug, messages, renderCard }: Props) {
     if (region.current) region.current.scrollTop = region.current.scrollHeight
   }, [messages.length])
   const paired = cardTools(messages)
+  const newestLimit = messages.findLast((m) => m.role === 'assistant' && m.kind === 'limit')?.id
   return (
     <ScrollRegion label="Assistant chat" className="flex flex-col gap-3 p-4" innerRef={region} aria-live="polite">
       {messages.map((row, i) => {
         if (row.role === 'card') return <div key={row.id}>{renderCard(row)}</div>
         if (row.role === 'tool' && row.tool_call_id && paired.has(row.tool_call_id)) return null
-        return <MessageRow key={row.id} slug={slug} row={row} tokens={row.role === 'assistant' && row.kind === 'text' ? turnTokens(messages, i) : null} />
+        return <MessageRow key={row.id} slug={slug} row={row} tokens={row.role === 'assistant' && row.kind === 'text' ? turnTokens(messages, i) : null} canContinue={row.id === newestLimit} />
       })}
     </ScrollRegion>
   )

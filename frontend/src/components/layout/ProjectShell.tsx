@@ -4,6 +4,7 @@ import type { ShellContext } from '../../context'
 import { ApiError, getProject } from '../../services/api'
 import { OPEN_LINK_MESSAGE } from '../../services/session'
 import type { ProjectOut } from '../../types'
+import { AssistantPanel } from '../assistant/AssistantPanel'
 import { AssistantProvider } from '../assistant/AssistantProvider'
 import { NavRail } from './NavRail'
 
@@ -52,6 +53,7 @@ export function ProjectShell() {
         <main className="min-w-0 flex-1 overflow-auto bg-paper">
           <Outlet context={context} />
         </main>
+        <AssistantPanel slug={slug} />
       </div>
     </AssistantProvider>
   )

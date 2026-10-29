@@ -12,9 +12,14 @@ const metaText = ({ tokens_in, tokens_out, cost }: TurnTokens): string =>
   `${tokens_in.toLocaleString('en-US')} in · ${tokens_out.toLocaleString('en-US')} out` +
   (cost === null ? '' : ` · $${cost.toFixed(COST_SHOWN_DECIMALS)}`)
 
-/** One chat row that is not a card; a card is drawn by the caller. `tokens` is the answer's meta, from `turnTokens`. */
-export function MessageRow({ slug, row, tokens }: { slug: string; row: AssistantMessage; tokens: TurnTokens | null }) {
-  const { send } = useAssistant()
+/**
+ * One chat row that is not a card; a card is drawn by the caller. `tokens` is the answer's meta, from `turnTokens`.
+ * `canContinue` is false for a limit row that a later one replaced: it shows no Continue.
+ */
+export function MessageRow({ slug, row, tokens, canContinue = true }: {
+  slug: string; row: AssistantMessage; tokens: TurnTokens | null; canContinue?: boolean
+}) {
+  const { send, busy, chat } = useAssistant()
   const text = row.text ?? ''
   if (row.role === 'user') {
     return (
@@ -47,7 +52,11 @@ export function MessageRow({ slug, row, tokens }: { slug: string; row: Assistant
     return (
       <div className="flex flex-col items-start gap-2 rounded-card bg-ochre-tint px-3 py-2 text-body text-ochre-ink">
         <p className="whitespace-pre-wrap break-words">{text}</p>
-        <button type="button" className={secondaryButton} onClick={() => void send('continue')}>Continue</button>
+        {canContinue && (
+          <button type="button" className={secondaryButton} disabled={busy || !!chat?.turn.running} onClick={() => void send('continue')}>
+            Continue
+          </button>
+        )}
       </div>
     )
   }

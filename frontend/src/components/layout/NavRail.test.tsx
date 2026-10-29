@@ -1,9 +1,12 @@
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import { job, project } from '../../test/factories'
+import { AssistantProvider } from '../assistant/AssistantProvider'
+import type { ChatState } from '../../types'
 import { NavRail } from './NavRail'
 
 async function renderRail(ui: ReactElement) {
@@ -161,5 +164,54 @@ describe('NavRail', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument()
+  })
+})
+
+describe('NavRail assistant item', () => {
+  const chat = (over: Partial<ChatState> = {}): ChatState => ({
+    messages: [], turn: { running: false }, card: null, mode: 'approval', runner: { name: 'r', ok: true },
+    limits: { max_tool_calls: 10 }, last_id: null, ...over,
+  })
+  const rail = (state: ChatState) => {
+    vi.spyOn(api, 'getChat').mockResolvedValue(state)
+    return renderRail(
+      <MemoryRouter initialEntries={['/p/s/lines']}>
+        <AssistantProvider slug="s">
+          <NavRail slug="s" project={project({ needs_you: 0 })} />
+        </AssistantProvider>
+      </MemoryRouter>,
+    )
+  }
+  beforeEach(() => localStorage.clear())
+
+  test('nav item is hidden without a runner and toggles the panel', async () => {
+    const { unmount } = await rail(chat({ runner: { name: null, ok: false } }))
+    expect(screen.queryByRole('button', { name: /assistant/i })).toBeNull()
+    unmount()
+    await rail(chat())
+    const item = screen.getByRole('button', { name: /assistant/i })
+    expect(item).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(item)
+    expect(item).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(item)
+    expect(item).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('nav item comes after Settings, not as a link', async () => {
+    await rail(chat())
+    const all = screen.getAllByRole('link').concat(screen.getAllByRole('button')).filter((e) => /settings|assistant/i.test(e.textContent ?? ''))
+    expect(all.map((e) => e.tagName)).toEqual(['A', 'BUTTON'])
+    expect(screen.getByRole('link', { name: 'Settings' }).compareDocumentPosition(screen.getByRole('button', { name: /assistant/i })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('nav item shows the running dot and the waiting dot', async () => {
+    const { unmount } = await rail(chat({ turn: { running: true } }))
+    expect(screen.getByLabelText('Turn running')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Waiting for you')).toBeNull()
+    unmount()
+    const waiting = { id: 2, role: 'card', kind: 'text', text: null, tool_calls: null, card: null, context: null, summary: null, ok: null, tool: null, label: null, tokens_in: null, tokens_out: null, cost: null, model: null, created_at: '' } as const
+    await rail(chat({ card: waiting }))
+    expect(screen.getByLabelText('Waiting for you')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Turn running')).toBeNull()
   })
 })
