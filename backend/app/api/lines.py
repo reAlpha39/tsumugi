@@ -274,24 +274,36 @@ def history(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 @router.patch("/lines/{line_id}")
 def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return edit_line_text(ctx, line_id, body.translation)
+
+
+def edit_line_text(ctx: ProjectContext, line_id: int, translation: str, note: str | None = None,
+                   expect: dict | None = None) -> dict:
+    """The owner's edit. The assistant passes a `note` (History shows it) and the snapshot it was approved against."""
     with ctx.Session() as db:
         project = _project(db, ctx)
         config = parser_config(project)
         line = _locked_line(db, line_id)
+        expect_unchanged(line, expect)
         if line.status == ORPHANED:  # only a discard, and no parse: orphans often predate the parser settings
-            if clean(body.translation, tuple(config.tag_classes.get("reflow", ()))):
+            if clean(translation, tuple(config.tag_classes.get("reflow", ()))):
                 # a translation would bring it back to life at its parked ordinal
                 raise HTTPException(status_code=409, detail="an orphaned line can only have its translation discarded")
             text = ""
         else:
             if (masked := _masked(line, config)) is None:
                 raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
-            text = unmask(body.translation, masked)
+            text = unmask(translation, masked)
             line.status = "reviewed" if text else "untranslated"
         line.translation = text or None
         line.flags = []
         line.qc_ignored = []
-        db.add(Revision(line_id=line.id, stage="human", author="human", text=text))
+        revision = Revision(line_id=line.id, stage="human", author="human", text=text)
+        db.add(revision)
+        if note is not None:
+            db.flush()
+            db.add(AiResponse(line_id=line.id, stage="human", author="human", action="edited", note=note,
+                              revision_id=revision.id))
         apply_qc(line, config)
         db.commit()
         return line_outs(db, project, [line])[0]
@@ -299,9 +311,14 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
 
 @router.post("/lines/{line_id}/approve")
 def approve(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return approve_line(ctx, line_id)
+
+
+def approve_line(ctx: ProjectContext, line_id: int, expect: dict | None = None) -> dict:
     with ctx.Session() as db:
         project = _project(db, ctx)
         line = _locked_line(db, line_id)
+        expect_unchanged(line, expect)
         if line.status == ORPHANED:
             raise HTTPException(status_code=409, detail="orphaned lines cannot be approved")
         if line.translation is None:

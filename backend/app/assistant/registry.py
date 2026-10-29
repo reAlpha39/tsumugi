@@ -24,6 +24,7 @@ class ToolRegistry:
 
 
 def default_registry() -> ToolRegistry:
+    from app.assistant.tools.line_edit import line_edit_tools
     from app.assistant.tools.line_repair import line_repair_tools
     from app.assistant.tools.read import read_tools
     from app.assistant.tools.run_control import run_control_tools
@@ -31,4 +32,5 @@ def default_registry() -> ToolRegistry:
     from app.assistant.tools.spot_check import spot_check_tools
     from app.assistant.tools.try_prompt import try_prompt_tools
     return ToolRegistry([*read_tools(), *run_control_tools(), *setup_names_tools(), *line_repair_tools(),
+                         *line_edit_tools(),
                          *spot_check_tools(), *try_prompt_tools()])
