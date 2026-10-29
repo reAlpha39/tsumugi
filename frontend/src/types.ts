@@ -227,6 +227,10 @@ export interface JobStats {
   tokens_in: number | null
   tokens_out: number | null
   avg_latency_ms: number | null
+  // Absent in older payloads and pruned runs.
+  cost?: number | null
+  batch_cost?: number | null
+  cost_partial?: boolean
 }
 
 export interface JobFile {

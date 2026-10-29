@@ -9,6 +9,7 @@ import {
   replyText,
   runPill,
   startedOf,
+  costText,
   tokensText,
 } from './format'
 
@@ -27,7 +28,7 @@ export function logText(input: {
   })
 
   const line1 = `Run #${job.id}, ${stageOf(job.stage).label}, ${job.runner.name ?? 'n/a'}, started ${formatStarted(startedOf(job))}, ${pill.label}`
-  const line2 = `Lines ${linesOf(job)}, failed chunks ${job.log.length}, average reply ${replyText(job.stats.avg_latency_ms)}, tokens ${tokensText(job.stats)}`
+  const line2 = `Lines ${linesOf(job)}, failed chunks ${job.log.length}, average reply ${replyText(job.stats.avg_latency_ms)}, tokens ${tokensText(job.stats)}, cost ${costText(job.stats)}`
 
   const bodyLines: string[] = []
 

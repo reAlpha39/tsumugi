@@ -1,5 +1,5 @@
 import type { PillTone } from '../common/Pill'
-import { compact, formatElapsed } from '../run/figures'
+import { compact, DASH, formatElapsed } from '../run/figures'
 import { stageOf } from '../run/stages'
 import type { JobOut, JobStats, RunListItem } from '../../types'
 
@@ -88,6 +88,17 @@ export const tokensText = (stats: Pick<JobStats, 'tokens_in' | 'tokens_out'>): s
   stats.tokens_in === null || stats.tokens_out === null
     ? 'n/a'
     : `${compact(stats.tokens_in)} in, ${compact(stats.tokens_out)} out`
+
+const usd = (n: number): string => `$${n > 0 && n < 0.01 ? n.toPrecision(2) : n.toFixed(2)}`
+
+/** "$2.05 (batch $1.84)", "$0.03 + agy" when some calls report no cost, a dash when none do. */
+export const costText = (
+  stats: Pick<JobStats, 'cost' | 'batch_cost' | 'cost_partial'>,
+): string => {
+  if (typeof stats.cost !== 'number') return DASH
+  const batch = typeof stats.batch_cost === 'number' ? ` (batch ${usd(stats.batch_cost)})` : ''
+  return `${usd(stats.cost)}${batch}${stats.cost_partial ? ' + agy' : ''}`
+}
 
 export const linesOf = (job: JobOut): number =>
   job.files.reduce((sum, f) => sum + f.total, 0)
