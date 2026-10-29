@@ -10,9 +10,10 @@ const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage
   tool: null, label: null, tokens_in: null, tokens_out: null, cost: null, model: null, created_at: '2026-10-29T00:00:00', ...over,
 })
 const none = async () => {}
+const never = async () => false
 const api = (send: AssistantApi['send']): AssistantApi => ({
   chat: null, messages: [], loadError: null, actionError: null, busy: false, open: true, setOpen: () => {}, context: {},
-  send, answer: none, stop: none, clear: none, setMode: none, reload: () => {},
+  send, answer: none, stop: none, clear: never, setMode: none, reload: () => {},
 })
 const show = (row: AssistantMessage, tokens: { tokens_in: number; tokens_out: number; cost: number | null } | null = null, send = vi.fn()) =>
   render(

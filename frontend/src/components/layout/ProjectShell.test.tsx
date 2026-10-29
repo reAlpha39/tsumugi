@@ -114,3 +114,19 @@ test('renders main with bg-paper', async () => {
   const main = container.querySelector('main')
   expect(main).toHaveClass('bg-paper')
 })
+
+test('the open assistant panel floats and leaves the page its width', async () => {
+  localStorage.setItem('tsumugi.assistant.open', 'true')
+  vi.spyOn(api, 'getProject').mockResolvedValue(project({ needs_you: 1 }))
+  vi.spyOn(api, 'getChat').mockResolvedValue({
+    messages: [], turn: { running: false }, card: null, mode: 'approval', runner: { name: 'r', ok: true },
+    limits: { max_tool_calls: 10 }, last_id: null,
+  })
+  const { container } = shell()
+  const dialog = await screen.findByRole('dialog', { name: 'Assistant' })
+  const main = container.querySelector('main') as HTMLElement
+  expect(main.className).toBe('min-w-0 flex-1 overflow-auto bg-paper')
+  expect(main.contains(dialog)).toBe(false)
+  expect(dialog.className).toContain('fixed')
+  localStorage.clear()
+})

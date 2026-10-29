@@ -28,10 +28,10 @@ function writeOpen(open: boolean) {
   }
 }
 
-/** The path segment after `/p/<slug>/`, when it names a page the panel knows. */
+/** The name of the page after `/p/<slug>/` (the label the panel and the model's context line use), when the panel knows it. */
 function pageOf(pathname: string): string | undefined {
   const segment = /^\/p\/[^/]+\/([^/]+)/.exec(pathname)?.[1]
-  return segment && segment in PAGE_LABELS ? segment : undefined
+  return segment && segment in PAGE_LABELS ? PAGE_LABELS[segment] : undefined
 }
 
 interface View {
@@ -138,14 +138,16 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
   }, [])
   const context = useMemo<PageContext>(() => ({ page: pageOf(pathname), ...focus }), [pathname, focus])
 
-  // One action at a time shows `busy`; its failure is `actionError` (a 409 carries the server's sentence).
+  // One action at a time shows `busy`; its failure is `actionError` (a 409 carries the server's sentence) and `false`.
   const act = useCallback(async (call: (gen: number, after: number) => Promise<void>) => {
     setPending((n) => n + 1)
     setActionError(null)
     try {
       await call(ledger.current.gen, cursorOf(viewRef.current.messages))
+      return true
     } catch (err) {
       setActionError(detailMessage(err, 'That did not work.'))
+      return false
     } finally {
       setPending((n) => n - 1)
     }

@@ -2,16 +2,16 @@ import { X } from 'lucide-react'
 import { useState, type KeyboardEvent } from 'react'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { ActionCard } from './ActionCard'
-import { PAGE_LABELS, useAssistant } from './assistantContext'
+import { useAssistant } from './assistantContext'
 import { MessageList } from './MessageList'
 import { ModeSwitch } from './ModeSwitch'
 
 const MAX_MESSAGE_CHARS = 4000
 
-/** The page the person is on and the ids it shows, as the model is told them. */
+/** The page the person is on (already its label) and the ids it shows, as the model is told them. */
 function contextText({ page, line_id, job_id, file_id }: ReturnType<typeof useAssistant>['context']): string | null {
   if (!page) return null
-  const parts = [`Looking at ${PAGE_LABELS[page] ?? page}`]
+  const parts = [`Looking at ${page}`]
   if (line_id !== undefined) parts.push(`#${line_id}`)
   if (job_id !== undefined) parts.push(`run #${job_id}`)
   if (file_id !== undefined) parts.push(`file ${file_id}`)
@@ -19,8 +19,9 @@ function contextText({ page, line_id, job_id, file_id }: ReturnType<typeof useAs
 }
 
 /**
- * The assistant chat, beside the page. It is a dialog but not a modal: the page stays usable, there is no focus trap,
- * and Esc closes it only when focus is inside (the pages keep their own Esc).
+ * The assistant chat, floating at the bottom right over the page (it takes no layout space, so the page keeps its width).
+ * It is a dialog but not a modal: the page stays usable, there is no focus trap, and Esc closes it only when focus is
+ * inside (the pages keep their own Esc).
  */
 export function AssistantPanel({ slug }: { slug: string }) {
   const { chat, messages, loadError, actionError, busy, open, setOpen, context, send, answer, stop, clear, setMode } = useAssistant()
@@ -30,16 +31,16 @@ export function AssistantPanel({ slug }: { slug: string }) {
 
   const running = chat.turn.running
   const chip = contextText(context)
-  const submit = () => {
+  // The draft goes only once the server took the message; a refused one stays to edit or resend.
+  const submit = async () => {
     const text = draft.trim()
-    if (!text || running) return
-    setDraft('')
-    void send(text)
+    if (!text || running || busy) return
+    if (await send(text)) setDraft((now) => (now.trim() === text ? '' : now))
   }
   const onComposerKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
-    submit()
+    void submit()
   }
   const error = actionError ?? loadError
 
@@ -50,7 +51,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
       onKeyDown={(event) => {
         if (event.key === 'Escape') setOpen(false)
       }}
-      className="flex h-screen w-96 shrink-0 flex-col border-l border-rule bg-surface"
+      className="fixed bottom-4 right-4 z-40 flex h-[520px] max-h-[calc(100vh-2rem)] w-[380px] max-w-[calc(100vw-2rem)] flex-col rounded-card border border-rule bg-surface"
     >
       <div className="flex items-center gap-2 border-b border-rule px-4 py-3">
         <h2 className="flex-1 text-pane font-semibold">Assistant</h2>
@@ -73,7 +74,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
               type="button"
               className={dangerButton}
               disabled={running || busy}
-              onClick={() => void clear().then(() => setConfirming(false))}
+              onClick={() => void clear().then((cleared) => cleared && setConfirming(false))}
             >
               Clear
             </button>
@@ -107,7 +108,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
             {running ? (
               <button type="button" className={dangerButton} disabled={busy} onClick={() => void stop()}>Stop</button>
             ) : (
-              <button type="button" className={primaryButton} disabled={busy || !draft.trim()} onClick={submit}>Send</button>
+              <button type="button" className={primaryButton} disabled={busy || !draft.trim()} onClick={() => void submit()}>Send</button>
             )}
           </div>
         </div>
