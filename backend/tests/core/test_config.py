@@ -57,3 +57,15 @@ def test_partial_settings_file_takes_defaults():
     assert s.bind_host == "0.0.0.0"
     assert s.workspace_root == default_workspace()
     assert len(s.access_token) >= 40
+
+
+def test_old_settings_file_has_default_assistant():
+    path = config_dir() / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"access_token": "test-token"}', encoding="utf-8")
+    assistant = load_settings().assistant
+    assert (assistant.runner, assistant.default_mode, assistant.max_tool_calls) == (None, "approval", 10)
+    assert assistant.groups.model_dump() == {
+        "run_control": True, "setup_names": True, "line_repair": True,
+        "line_edit": True, "try_prompt": True, "spot_check": True,
+    }
