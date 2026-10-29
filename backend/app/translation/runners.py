@@ -78,19 +78,38 @@ class Runner(Protocol):
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult: ...
 
 
-def _first_object(content: str) -> dict:
-    """The first JSON object in the reply; fences and prose around it are ignored."""
+def _objects(content: str) -> list[dict]:
+    """Every top-level JSON object in the reply, in order; fences, prose, list brackets and commas around them are
+    ignored."""
     decoder = json.JSONDecoder()
+    found: list[dict] = []
     start = content.find("{")
     while start != -1:
         try:
-            obj, _ = decoder.raw_decode(content, start)
+            obj, end = decoder.raw_decode(content, start)
         except ValueError:
-            obj = None
-        if isinstance(obj, dict):
-            return obj
-        start = content.find("{", start + 1)
-    raise InvalidReply("reply is not JSON")
+            start = content.find("{", start + 1)
+            continue
+        found.append(obj)
+        start = content.find("{", end)
+    if not found:
+        raise InvalidReply("reply is not JSON")
+    return found
+
+
+def _line_id(key: object) -> int | None:
+    try:
+        return int(key)
+    except (TypeError, ValueError):
+        return None
+
+
+def _entries(obj: dict, wanted: set[int]) -> Iterable[tuple[object, object]]:
+    """An object is one line's entry when its "id" is a wanted line (models that mirror the request's list shape),
+    else the asked-for map of line id to entry."""
+    if _line_id(obj.get("id")) in wanted:
+        return [(obj["id"], {k: v for k, v in obj.items() if k != "id"})]
+    return obj.items()
 
 
 REVIEW_ACTIONS = ("keep", "rewrite", "flag")
@@ -133,13 +152,11 @@ def parse_reply(
     wanted = set(line_ids)
     parse = partial(_review_reply, note_optional=note_optional, restore=restore) if review else _reply
     replies: dict[int, Reply] = {}
-    for key, value in _first_object(content).items():
-        try:
-            line_id = int(key)
-        except ValueError:
-            continue
-        if line_id in wanted and (reply := parse(value)) is not None:
-            replies[line_id] = reply
+    for obj in _objects(content):
+        for key, value in _entries(obj, wanted):
+            line_id = _line_id(key)
+            if line_id in wanted and line_id not in replies and (reply := parse(value)) is not None:
+                replies[line_id] = reply
     return replies
 
 
