@@ -74,7 +74,7 @@ def _scrub(value, secrets):
         return value
     if isinstance(value, dict):
         return {_scrub(k, secrets): _scrub(v, secrets) for k, v in value.items()}
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [_scrub(v, secrets) for v in value]
     return value
 
@@ -124,8 +124,8 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
         if not handle.stop.is_set():
             with ctx.Session() as db:
                 key = getattr(locals().get('runner'), '_api_key', None)
-                message = redact(str(exc), key)
-                store.add_message(db, 'assistant', kind='error', text=_scrub(message, (settings.access_token,)))
+                message = redact(_scrub(str(exc), (settings.access_token, key)), key)
+                store.add_message(db, 'assistant', kind='error', text=message)
                 db.commit()
 
 
@@ -159,7 +159,7 @@ def _call(app, ctx, caller, registry, offered, call, handle, secrets):
     except (ToolError, HTTPException) as exc:
         message = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
         message = _scrub(message, secrets)
-        return {'error': message}, message, False
+        return trim_result({'error': message}), message, False
 
 
 def start_turn(app, ctx, caller, handle, *, answer=None):
