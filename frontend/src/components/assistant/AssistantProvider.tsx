@@ -169,14 +169,19 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
       setOpen,
       context,
       send: (text) => act(async (gen, after) => apply(gen, after, await sendMessage(slug, text, context, after))),
-      answer: (cardId, answer) => act(async (gen, after) => apply(gen, after, await answerCard(slug, cardId, answer, after))),
-      stop: () => act(async (gen, after) => apply(gen, after, await stopTurn(slug, after))),
-      setMode: (mode: AssistantMode) =>
-        act(async (gen) => {
+      answer: async (cardId, answer) => {
+        await act(async (gen, after) => apply(gen, after, await answerCard(slug, cardId, answer, after)))
+      },
+      stop: async () => {
+        await act(async (gen, after) => apply(gen, after, await stopTurn(slug, after)))
+      },
+      setMode: async (mode: AssistantMode) => {
+        await act(async (gen) => {
           const { mode: saved } = await putAssistantMode(slug, mode)
           const held = viewRef.current
           if (gen === ledger.current.gen && held.chat) show({ ...held, chat: { ...held.chat, mode: saved } })
-        }),
+        })
+      },
       clear: () =>
         act(async () => {
           await clearChat(slug)
