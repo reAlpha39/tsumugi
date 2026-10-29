@@ -81,7 +81,7 @@ def test_result_over_the_cap_is_marked_truncated(ctx_with_lines):
 def test_every_read_tool_runs_in_both_modes_without_a_card(ctx_with_lines, mode):
     ctx, lines = ctx_with_lines
     args = {'explain_line': {'line_id': lines[0].id}, 'get_run': {'job_id': 999}, 'list_proposals': {'kind': 'glossary'}}
-    names = [t.name for t in default_registry().offered(Settings())]
+    names = [t.name for t in default_registry().offered(Settings()) if t.group == 'read']
     assert len(names) == 12
     for name in names:
         result, _, ok = invoke(ctx, name, args.get(name, {}), mode)
@@ -162,7 +162,7 @@ def test_read_tools_return_no_key_token_or_settings(ctx_with_lines, monkeypatch,
         db.get(Project, ctx.slug).game_path = 'fixture-access-secret'
         db.commit()
     args = {'explain_line': {'line_id': lines[0].id}, 'get_run': {'job_id': job_id}, 'list_proposals': {'kind': 'glossary'}}
-    for tool in default_registry().offered(Settings()):
+    for tool in (t for t in default_registry().offered(Settings()) if t.group == 'read'):
         result, _, ok = invoke(ctx, tool.name, args.get(tool.name, {}))
         assert ok is None
         serialized = json.dumps(result)
