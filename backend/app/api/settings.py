@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.core.config import RunnerConfig, Settings, load_settings, save_changes
+from app.core.config import AssistantSettings, RunnerConfig, Settings, load_settings, save_changes
 from app.core.secrets import delete_key, get_key, set_key
 from app.core.security import require_host
 from app.translation.runners import is_openrouter
@@ -64,6 +64,34 @@ def _host_view(settings: Settings) -> dict:
         "user_tools_dir": settings.user_tools_dir,
         "lan_host_actions": settings.lan_host_actions,
     }
+
+
+def _assistant_view(settings: Settings) -> dict:
+    runner = next((r for r in settings.runners if r.name == settings.assistant.runner), None)
+    return {**settings.assistant.model_dump(), "runner_ok": bool(runner and not runner.batch and runner.type != "agy")}
+
+
+@router.get("/assistant")
+def get_assistant(request: Request) -> dict:
+    with request.app.state.settings_lock:
+        return _assistant_view(request.app.state.settings)
+
+
+@router.put("/assistant")
+def put_assistant(body: AssistantSettings, request: Request) -> dict:
+    app = request.app
+    with app.state.settings_lock:
+        if body.runner is not None:
+            runner = next((r for r in app.state.settings.runners if r.name == body.runner), None)
+            if runner is None:
+                raise HTTPException(status_code=422, detail="unknown runner")
+            if runner.batch:
+                raise HTTPException(status_code=422, detail="a batch runner cannot be the assistant")
+            if runner.type == "agy":
+                raise HTTPException(status_code=422, detail="agy comes in A1c")
+        save_changes(assistant=body)
+        app.state.settings = app.state.settings.model_copy(update={"assistant": body})
+        return _assistant_view(app.state.settings)
 
 
 @router.get("")

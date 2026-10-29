@@ -55,12 +55,31 @@ class RunnerConfig(BaseModel):
         return self
 
 
+class AssistantGroups(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    run_control: bool = True
+    setup_names: bool = True
+    line_repair: bool = True
+    line_edit: bool = True
+    try_prompt: bool = True
+    spot_check: bool = True
+
+
+class AssistantSettings(BaseModel):
+    runner: str | None = None
+    default_mode: Literal["approval", "yolo"] = "approval"
+    max_tool_calls: int = Field(default=10, ge=1, le=30)
+    groups: AssistantGroups = Field(default_factory=AssistantGroups)
+
+
 class Settings(BaseModel):
     workspace_root: Path = Field(default_factory=default_workspace)
     bind_host: str = "0.0.0.0"
     port: int = 8765
     access_token: str = ""
     runners: list[RunnerConfig] = Field(default_factory=list)
+    assistant: AssistantSettings = Field(default_factory=AssistantSettings)
     locale_emulator_path: str | None = None
     tool_dir: Path = _REPO_ROOT / "tools"
     agy_path: str | None = None  # the agent CLI that Let an agent extract runs
