@@ -50,19 +50,19 @@ def test_extract_route(app, client, lan_client, project_slug, tmp_path, threads)
 
 def test_active_extract_job_route(app, client, lan_client, project_slug, tmp_path, threads, db_for):
     url = f"/api/projects/{project_slug}/extract"
-    assert client.get(url).json() == {"job_id": None}
+    assert client.get(url).json() == {"job_id": None, "method": None}
     with db_for(project_slug) as db:  # a pipeline run is not an extract job
         db.add(Job(stage="draft", status="running", runner={}, scope={}, options={"pipeline": True}, log=[]))
         db.commit()
-        assert client.get(url).json() == {"job_id": None}
+        assert client.get(url).json() == {"job_id": None, "method": None}
         db.query(Job).update({"status": "done"})
         db.commit()
     _set_agy(app, _fake_agy(tmp_path))
     job_id = client.post(url).json()["job_id"]
-    assert client.get(url).json() == {"job_id": job_id}
-    assert lan_client.get(url).json() == {"job_id": job_id}  # only the start is host-only
+    assert client.get(url).json() == {"job_id": job_id, "method": "agent"}
+    assert lan_client.get(url).json() == {"job_id": job_id, "method": "agent"}  # only the start is host-only
     assert client.post(f"/api/projects/{project_slug}/jobs/{job_id}/stop").status_code == 200
-    assert client.get(url).json() == {"job_id": None}
+    assert client.get(url).json() == {"job_id": None, "method": None}
 
 
 def test_dump_and_agent_keep_apart(app, client, project_slug, sample_game, tmp_path, threads, fake_tools, monkeypatch):
