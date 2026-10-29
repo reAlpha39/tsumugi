@@ -102,3 +102,23 @@ test('no all-caps or monospace classes in the rows', () => {
     expect(container.innerHTML).not.toMatch(/uppercase|font-mono/)
   }
 })
+
+test('assistant **bold** renders as strong with no asterisks, a link inside it still links', () => {
+  show(msg(1, { text: 'It is **Sent back** and **see #12** now' }))
+  const bold = [...document.querySelectorAll('strong')]
+  expect(bold.map((b) => b.textContent)).toEqual(['Sent back', 'see #12'])
+  expect(bold[1].querySelector('a')?.getAttribute('href')).toBe('/p/dc5/lines?line=12')
+  expect(document.body.textContent).not.toContain('**')
+})
+
+test('an unmatched ** and raw html stay literal assistant text', () => {
+  show(msg(1, { text: 'a ** b <b>x</b>' }))
+  expect(document.querySelector('strong')).toBeNull()
+  expect(document.querySelector('b')).toBeNull()
+  expect(screen.getByText('a ** b <b>x</b>')).toBeTruthy()
+})
+
+test('user text is not bold-parsed', () => {
+  show(msg(1, { role: 'user', text: 'a **b**' }))
+  expect(document.querySelector('strong')).toBeNull()
+})
