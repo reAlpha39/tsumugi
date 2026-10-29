@@ -1,6 +1,6 @@
 # X1: Let an agent extract, static first (Cxdec_Tools)
 
-Date: 2026-10-29. Status: draft for the owner's approval. Part of a two-part change; this spec covers part 1 only.
+Date: 2026-10-29. Status: built and merged locally as `05a92e1`; owner field check pending. Part of a two-part change; this spec covers part 1 only.
 
 ## Why
 

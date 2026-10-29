@@ -1,6 +1,8 @@
 # X1: Let an agent extract, static first (Cxdec_Tools) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+
+**Status:** All four implementation tasks complete; merged locally as `05a92e1` on 2026-10-29. Terra implementers and Sol reviewers, per the owner's session override. Backend 2,042 passed (2 skipped); frontend 1,343 passed. Final whole-branch review clean. Owner field check pending; nothing pushed.
 
 **Goal:** The extract agent unpacks a protected Kirikiri Z game statically with the bundled Cxdec_Tools, guided by exact instructions, and the app counts and cleans up what it left.
 
@@ -39,7 +41,7 @@
 **Interfaces:**
 - Produces: the file `settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe"` that Task 4's instructions name.
 
-- [ ] **Step 1: Write the failing test** in `backend/tests/test_bundled_tools.py`:
+- [x] **Step 1: Write the failing test** in `backend/tests/test_bundled_tools.py`:
 
 ```python
 from pathlib import Path
@@ -55,9 +57,9 @@ def test_cxdec_tools_is_bundled_with_its_license_and_provenance():
     assert SHA in readme.lower() and "c25804340610" in readme and "rustc 1.97.1" in readme
 ```
 
-- [ ] **Step 2: Run it:** `cd backend && .venv/bin/python -m pytest tests/test_bundled_tools.py -v`. Expected: FAIL (file missing).
+- [x] **Step 2: Run it:** `cd backend && .venv/bin/python -m pytest tests/test_bundled_tools.py -v`. Expected: FAIL (file missing).
 
-- [ ] **Step 3: Copy the files from the owner's machine and check the hash**
+- [x] **Step 3: Copy the files from the owner's machine and check the hash**
 
 ```bash
 scp 'realpha39@rec39:D:/Code/oss/game-translator/tools/Cxdec_Tools/cxdec-tools.exe' tools/Cxdec_Tools/
@@ -67,11 +69,11 @@ shasum -a 256 tools/Cxdec_Tools/cxdec-tools.exe   # must print ea13857b...acf86
 
 If `scp` is not available to the implementer, stop and report; do not build or download the binary another way.
 
-- [ ] **Step 4: Add a `## Cxdec_Tools` section to `tools/README.md`** in the style of the existing ones: source URL, commit `c25804340610`, MIT license file, "our build, not a release asset (the project publishes none)", the build command and `rustc 1.97.1 (8bab26f4f 2026-07-14)`, stable MSVC x86_64, and the SHA-256 line in the same `shasum -a 256` block format. One sentence: it unpacks Wamsoft Hxv4 archives statically, the key taken from the game exe; tested on D.C.5 FL.
+- [x] **Step 4: Add a `## Cxdec_Tools` section to `tools/README.md`** in the style of the existing ones: source URL, commit `c25804340610`, MIT license file, "our build, not a release asset (the project publishes none)", the build command and `rustc 1.97.1 (8bab26f4f 2026-07-14)`, stable MSVC x86_64, and the SHA-256 line in the same `shasum -a 256` block format. One sentence: it unpacks Wamsoft Hxv4 archives statically, the key taken from the game exe; tested on D.C.5 FL.
 
-- [ ] **Step 5: Run the test.** Expected: PASS.
+- [x] **Step 5: Run the test.** Expected: PASS.
 
-- [ ] **Step 6: Commit** `tools/Cxdec_Tools/`, `tools/README.md`, the test: `chore: bundle Cxdec_Tools for static Hxv4 extraction`.
+- [x] **Step 6: Commit** `tools/Cxdec_Tools/`, `tools/README.md`, the test: `chore: bundle Cxdec_Tools for static Hxv4 extraction`.
 
 ---
 
@@ -98,7 +100,7 @@ Exact messages (`n`, `name`, `mb`, `path` filled in; `mb` is the folder's total 
 | a leftover is a symlink or junction | `guard` | `{name} was a link; the app unlinked it and did not follow it` | `{"unlinked": name}` |
 | a leftover still exists after removal | `guard` | `The app could not remove {name}; delete it by hand: {path}` | `{"left": str(path)}` |
 
-- [ ] **Step 1: Write the failing tests** (`tmp_path` with `agent_dir = tmp_path / "agent-extract"`, `dump = tmp_path / "dump"`):
+- [x] **Step 1: Write the failing tests** (`tmp_path` with `agent_dir = tmp_path / "agent-extract"`, `dump = tmp_path / "dump"`):
 
 ```python
 def test_counts_scripts_in_the_dump(tmp_path): ...
@@ -136,13 +138,13 @@ def test_nothing_left_means_only_the_count(tmp_path): ...
 
 Turn each comment into real arrange/act/assert code with these exact values.
 
-- [ ] **Step 2: Run:** `cd backend && .venv/bin/python -m pytest tests/test_extract_checks.py -v`. Expected: FAIL (module missing).
+- [x] **Step 2: Run:** `cd backend && .venv/bin/python -m pytest tests/test_extract_checks.py -v`. Expected: FAIL (module missing).
 
-- [ ] **Step 3: Implement** `count_scripts` in `dumping.py` and `after_run_events` in `extract_checks.py`. The scan uses `Path.rglob("*")` on `agent_dir / "cxdec-out"`, counts files visited up to `SCAN_LIMIT`, reads 4 bytes from each suffix-less file inside `try/except OSError`. Removal: `p.is_symlink() or p.is_junction()` -> `os.rmdir(p)` for a directory link, `p.unlink()` otherwise, never `rmtree`; else `shutil.rmtree(p, ignore_errors=True)`; then `p.exists()` decides the warning. Measure the size before removing. Module docstring says what the module is for, in the style of `extracting.py`.
+- [x] **Step 3: Implement** `count_scripts` in `dumping.py` and `after_run_events` in `extract_checks.py`. The scan uses `Path.rglob("*")` on `agent_dir / "cxdec-out"`, counts files visited up to `SCAN_LIMIT`, reads 4 bytes from each suffix-less file inside `try/except OSError`. Removal: `p.is_symlink() or p.is_junction()` -> `os.rmdir(p)` for a directory link, `p.unlink()` otherwise, never `rmtree`; else `shutil.rmtree(p, ignore_errors=True)`; then `p.exists()` decides the warning. Measure the size before removing. Module docstring says what the module is for, in the style of `extracting.py`.
 
-- [ ] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 4: Run the tests.** Expected: PASS.
 
-- [ ] **Step 5: Commit:** `feat: count and clean up what the extract agent left`.
+- [x] **Step 5: Commit:** `feat: count and clean up what the extract agent left`.
 
 ---
 
@@ -155,7 +157,7 @@ Turn each comment into real arrange/act/assert code with these exact values.
 **Interfaces:**
 - Consumes: `extract_checks.after_run_events(agent_dir, dump, stopped)`, `dumping.dump_dir(ctx)`.
 
-- [ ] **Step 1: Write the failing tests** in `test_extracting.py`, using the existing `agy` / `start` fixtures and `act=work` to write files the way the agent would:
+- [x] **Step 1: Write the failing tests** in `test_extracting.py`, using the existing `agy` / `start` fixtures and `act=work` to write files the way the agent would:
 
 ```python
 def test_checks_run_after_a_run_and_remove_the_leftovers(ctx, settings, sample_game, agy, start, vntextpatch):
@@ -169,13 +171,13 @@ def test_checks_run_on_a_stopped_run(ctx, settings, agy, start, kills, monkeypat
     # -> the count message ends "; not imported: the run did not end on its own", cxdec-out removed
 ```
 
-- [ ] **Step 2: Run:** `cd backend && .venv/bin/python -m pytest tests/test_extracting.py -v -k checks`. Expected: FAIL.
+- [x] **Step 2: Run:** `cd backend && .venv/bin/python -m pytest tests/test_extracting.py -v -k checks`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** in `_run`, right after `_report(...)`: record each `(kind, message, data)` from `after_run_events(ctx.dir / AGENT_DIR, dump_dir(ctx), stopped=outcome is not None)` with `record(db, job_id, STAGE, kind, message, data=data)` in one session and commit. A failure here must not hide the run's outcome: wrap the call so an unexpected exception is logged with `logger.exception` and one `failed` event, then the run continues to the import as before.
+- [x] **Step 3: Implement** in `_run`, right after `_report(...)`: record each `(kind, message, data)` from `after_run_events(ctx.dir / AGENT_DIR, dump_dir(ctx), stopped=outcome is not None)` with `record(db, job_id, STAGE, kind, message, data=data)` in one session and commit. A failure here must not hide the run's outcome: wrap the call so an unexpected exception is logged with `logger.exception` and one `failed` event, then the run continues to the import as before.
 
-- [ ] **Step 4: Run the whole extract suite:** `cd backend && .venv/bin/python -m pytest tests/test_extracting.py tests/test_extract_checks.py -v`. Expected: PASS (existing tests unchanged except where they now see the extra `info` count event; update an exact event-list assertion only if one breaks, and say which).
+- [x] **Step 4: Run the whole extract suite:** `cd backend && .venv/bin/python -m pytest tests/test_extracting.py tests/test_extract_checks.py -v`. Expected: PASS (existing tests unchanged except where they now see the extra `info` count event; update an exact event-list assertion only if one breaks, and say which).
 
-- [ ] **Step 5: Commit:** `feat: log the extract checks after every agent run`.
+- [x] **Step 5: Commit:** `feat: log the extract checks after every agent run`.
 
 ---
 
@@ -188,7 +190,7 @@ def test_checks_run_on_a_stopped_run(ctx, settings, agy, start, kills, monkeypat
 **Interfaces:**
 - Consumes: Task 1's binary path, `settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe"`.
 
-- [ ] **Step 1: Extend `test_instructions_content`** with these assertions on the rendered text (paths built the same way the code builds them):
+- [x] **Step 1: Extend `test_instructions_content`** with these assertions on the rendered text (paths built the same way the code builds them):
 
 ```python
 cxdec = settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe"
@@ -205,13 +207,13 @@ assert KNOWN_TOOLS.splitlines()[2].startswith("| Cxdec_Tools")  # first data row
 
 Keep the existing `runtime_dumps` assertion and the `f"{KNOWN_TOOLS}\n\n{runtime_dumps}\n"` adjacency.
 
-- [ ] **Step 2: Run:** `cd backend && .venv/bin/python -m pytest tests/test_extracting.py::test_instructions_content -v`. Expected: FAIL.
+- [x] **Step 2: Run:** `cd backend && .venv/bin/python -m pytest tests/test_extracting.py::test_instructions_content -v`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** Content comes from the spec's "What the agent is told" section (steps 1 to 6, the `recover` failure fallback, the usage entries for `cxdec-tools.exe`, `VNTextPatch\VNTextPatch.exe extractlocal <scn_dir> <json_dir>`, `KirikiriDescrambler.exe <file>`, `Xp3Pack.exe <folder>` (not needed by the agent), `version.dll` (not for the agent)). New `str.format` fields: `{cxdec}`, `{cxdec_in}`, `{cxdec_out}`; double any literal brace. The Cxdec_Tools row in `KNOWN_TOOLS`: `| Cxdec_Tools (bundled) | Static unpack of Wamsoft Hxv4 archives, key from the game exe, real names where it can recover them | MIT. No game run. Tested on D.C.5 FL. Start here. |`. Change the KrkrExtractForCxdecV2 row's note to add "Needs the game running and clicks in its dialogs, so it is out of scope here." Update the comment above `KNOWN_TOOLS` to say the table extends spec 2.6.
+- [x] **Step 3: Implement.** Content comes from the spec's "What the agent is told" section (steps 1 to 6, the `recover` failure fallback, the usage entries for `cxdec-tools.exe`, `VNTextPatch\VNTextPatch.exe extractlocal <scn_dir> <json_dir>`, `KirikiriDescrambler.exe <file>`, `Xp3Pack.exe <folder>` (not needed by the agent), `version.dll` (not for the agent)). New `str.format` fields: `{cxdec}`, `{cxdec_in}`, `{cxdec_out}`; double any literal brace. The Cxdec_Tools row in `KNOWN_TOOLS`: `| Cxdec_Tools (bundled) | Static unpack of Wamsoft Hxv4 archives, key from the game exe, real names where it can recover them | MIT. No game run. Tested on D.C.5 FL. Start here. |`. Change the KrkrExtractForCxdecV2 row's note to add "Needs the game running and clicks in its dialogs, so it is out of scope here." Update the comment above `KNOWN_TOOLS` to say the table extends spec 2.6.
 
-- [ ] **Step 4: Run the extract tests.** Expected: PASS.
+- [x] **Step 4: Run the extract tests.** Expected: PASS.
 
-- [ ] **Step 5: Commit:** `feat: tell the extract agent to start with the bundled Cxdec_Tools`.
+- [x] **Step 5: Commit:** `feat: tell the extract agent to start with the bundled Cxdec_Tools`.
 
 ---
 
@@ -219,4 +221,4 @@ Keep the existing `runtime_dumps` assertion and the `f"{KNOWN_TOOLS}\n\n{runtime
 
 - Full suites: `cd backend && .venv/bin/python -m pytest -q` (expect 2,018 + the new tests, 2 skipped) and, untouched, `cd frontend && npm test`.
 - Final whole-branch review (sonnet).
-- Field check (owner's machine, on dc5fl): see the spec's "Done when".
+- **Pending:** Field check (owner's machine, on dc5fl): see the spec's "Done when".
