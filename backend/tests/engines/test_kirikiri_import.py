@@ -236,6 +236,29 @@ def test_duplicate_system_ks_names_are_dropped_before_the_check(tmp_path, vntext
     assert [f.relative_path for f in import_with(tmp_path, g).files] == ["c/s.ks.scn"]
 
 
+def test_ks_without_messages_is_skipped_and_ignores_duplicate_basename(tmp_path):
+    g = game(
+        tmp_path,
+        {
+            "image/system2/config.ks": ks_bytes("; comment only\r\n", "cp932"),
+            "system2/config.ks": ks_bytes("[macro name=m][endmacro]\r\n", "cp932"),
+            "scenario/first.ks": ks_bytes("あ[p]\r\n", "cp932"),
+        },
+    )
+    res = import_with(tmp_path, g)
+    assert [f.relative_path for f in res.files] == ["scenario/first.ks"]
+    assert not list((tmp_path / "w/source.new").rglob("config.ks"))
+
+
+def test_folder_import_ignores_duplicate_basenames_in_archive(tmp_path):
+    g = game(tmp_path, {"a/x.ks": ks_bytes("あ[p]", "utf-16"), "b/x.ks": ks_bytes("い[p]", "utf-16")})
+    ext = tmp_path / "ext"
+    (ext / "scenario").mkdir(parents=True)
+    (ext / "scenario/first.ks").write_bytes(ks_bytes("う[p]", "utf-16"))
+    res = import_with(tmp_path, g, ext)
+    assert [f.relative_path for f in res.files] == ["scenario/first.ks"]
+
+
 def test_vntextpatch_failure_is_an_import_failure(tmp_path, monkeypatch):
     def failing(settings, name, args, cwd=None):
         raise subprocess.CalledProcessError(1, [name], "", "not a PSB file")
