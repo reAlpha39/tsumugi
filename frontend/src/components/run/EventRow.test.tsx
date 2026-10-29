@@ -73,7 +73,8 @@ describe('EventRow', () => {
   })
 
   test('data.detail of a failed event shows in verbose and not in decisions', () => {
-    const detail = 'Cxdec output line 1\nCxdec output line 2'
+    // A multi-line detail (a failed event's tail) keeps both lines.
+    const detail = 'Traceback line 1\nTraceback line 2'
     const failedEv = ev({ kind: 'failed', data: { detail } })
 
     const { rerender } = render(
@@ -81,14 +82,15 @@ describe('EventRow', () => {
         <EventRow event={failedEv} view="decisions" />
       </ol>,
     )
-    expect(screen.queryByText(detail)).toBeNull()
+    expect(screen.queryByText(/Traceback line 1/)).toBeNull()
 
     rerender(
       <ol>
         <EventRow event={failedEv} view="verbose" />
       </ol>,
     )
-    expect(screen.getByText(/Cxdec output line 1/)).toHaveTextContent('Cxdec output line 2')
+    // The browser collapses the newline in the text node, so match the first line and check the second.
+    expect(screen.getByText(/Traceback line 1/)).toHaveTextContent('Traceback line 2')
   })
 
   test('data.detail of an agent output event folds under a Show more toggle, closed', () => {
