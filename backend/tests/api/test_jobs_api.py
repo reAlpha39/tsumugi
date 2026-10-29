@@ -1264,3 +1264,49 @@ def test_job_out_carries_stages(client, project_slug, db_for):
     assert [s["key"] for s in data["stages"]] == ["draft", "review", "qc"]
     assert data["stages"][0] == {"key": "draft", "label": "Draft", "state": "current", "done": 0, "total": 10}
 
+
+
+def _record_replies(db_for, slug, jid, *replies):
+    from app.translation.events import record
+
+    with db_for(slug) as db:
+        for data in replies:
+            record(db, jid, "draft", "reply", "reply", data=data)
+        db.commit()
+
+
+def test_job_out_has_cost_figures(client, project_slug, ctx_for, db_for, make_job_ctx):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="done")
+    _record_replies(
+        db_for,
+        project_slug,
+        jid,
+        {"latency_ms": 1000, "tokens_in": 10, "tokens_out": 5, "cost": 0.25},
+        {"tokens_in": 10, "tokens_out": 5, "cost": 0.5, "batch": True},
+    )
+    stats = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["stats"]
+    assert stats["cost"] == pytest.approx(0.75)
+    assert stats["batch_cost"] == pytest.approx(0.5)
+    assert stats["cost_partial"] is False
+
+
+def test_job_out_summary_batch_passes_through(client, project_slug, ctx_for):
+    batch = [{"id": "b1", "chunks": 3, "status": "in_progress", "done": 1, "total": 3}]
+    jid = add_job(ctx_for(project_slug), status="running", summary={"batch": batch})
+    assert client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["summary"]["batch"] == batch
+
+
+def test_a_batch_reply_without_latency_does_not_count_in_the_average_reply(
+    client, project_slug, ctx_for, db_for, make_job_ctx
+):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="done")
+    _record_replies(
+        db_for,
+        project_slug,
+        jid,
+        {"latency_ms": 2000, "tokens_in": 1, "tokens_out": 1},
+        {"tokens_in": 1, "tokens_out": 1, "batch": True},
+    )
+    stats = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["stats"]
+    assert stats["avg_latency_ms"] == 2000
+    assert stats["tokens_in"] == 2
