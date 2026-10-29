@@ -1,0 +1,140 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { AssistantContext, type AssistantApi } from '../assistant/assistantContext'
+import * as api from '../../services/api'
+import type { AssistantSettingsOut, RunnerView } from '../../types'
+import { AssistantSettingsForm } from './AssistantSettingsForm'
+
+const apiRunner: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', batch: false, has_key: true }
+const batch: RunnerView = { ...apiRunner, name: 'bulk', batch: true }
+const agy: RunnerView = { ...apiRunner, name: 'gemini', type: 'agy', base_url: null }
+const runners = [apiRunner, batch, agy]
+
+const groups = { run_control: true, setup_names: true, line_repair: true, line_edit: true, try_prompt: true, spot_check: true }
+const value: AssistantSettingsOut = { runner: 'local', default_mode: 'approval', max_tool_calls: 12, groups, runner_ok: true }
+const { runner_ok: _ok, ...body } = value
+
+function renderForm(props: Partial<React.ComponentProps<typeof AssistantSettingsForm>> = {}, reload = () => {}) {
+  const assistant = { reload } as AssistantApi
+  return render(
+    <AssistantContext.Provider value={assistant}>
+      <AssistantSettingsForm value={value} runners={runners} onSaved={() => {}} {...props} />
+    </AssistantContext.Provider>,
+  )
+}
+
+const runnerSelect = () => screen.getByLabelText('Assistant runner')
+
+test('lists runners with batch and agy disabled', () => {
+  renderForm()
+  const option = (name: string) => within(runnerSelect()).getByRole('option', { name }) as HTMLOptionElement
+  expect(option('Off').disabled).toBe(false)
+  expect(option('local').disabled).toBe(false)
+  expect(option('bulk (batch)').disabled).toBe(true)
+  expect(option('gemini (agy comes in A1c)').disabled).toBe(true)
+  expect(runnerSelect()).toHaveValue('local')
+})
+
+test('Off saves runner null', async () => {
+  const put = vi.spyOn(api, 'putAssistantSettings').mockResolvedValue({ ...value, runner: null })
+  renderForm()
+  await userEvent.selectOptions(runnerSelect(), 'Off')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(put).toHaveBeenCalledWith({ ...body, runner: null })
+})
+
+test('save sends the whole block and reports Saved', async () => {
+  const put = vi.spyOn(api, 'putAssistantSettings').mockImplementation(async (b) => ({ ...b, runner_ok: true }))
+  const onSaved = vi.fn()
+  const reload = vi.fn()
+  renderForm({ onSaved }, reload)
+  await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
+  await userEvent.clear(screen.getByLabelText('Tool calls per message'))
+  await userEvent.type(screen.getByLabelText('Tool calls per message'), '20')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(put).toHaveBeenCalledWith({ ...body, default_mode: 'yolo', max_tool_calls: 20 })
+  expect(await screen.findByText('Saved')).toBeInTheDocument()
+  expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ default_mode: 'yolo', max_tool_calls: 20 }))
+  expect(reload).toHaveBeenCalled()
+})
+
+test.each(['0', '31', '1.5', ''])('tool calls outside 1 to 30 cannot be saved: %j', async (text) => {
+  const put = vi.spyOn(api, 'putAssistantSettings')
+  renderForm()
+  const field = screen.getByLabelText('Tool calls per message')
+  await userEvent.clear(field)
+  if (text) await userEvent.type(field, text)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Between 1 and 30.')
+  expect(put).not.toHaveBeenCalled()
+})
+
+test('Read switch is on and cannot be turned off', () => {
+  renderForm()
+  const read = screen.getByRole('checkbox', { name: 'Read' })
+  expect(read).toBeChecked()
+  expect(read).toBeDisabled()
+})
+
+test('each group switch is saved', async () => {
+  const put = vi.spyOn(api, 'putAssistantSettings').mockImplementation(async (b) => ({ ...b, runner_ok: true }))
+  renderForm()
+  const rows = [
+    ['Run control', 'run_control'], ['Setup and names', 'setup_names'], ['Line repair', 'line_repair'],
+    ['Line edit and approve', 'line_edit'], ['Try a prompt', 'try_prompt'], ['Spot-check', 'spot_check'],
+  ] as const
+  for (const [label] of rows) await userEvent.click(screen.getByRole('checkbox', { name: label }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(put).toHaveBeenCalledWith({
+    ...body,
+    groups: { run_control: false, setup_names: false, line_repair: false, line_edit: false, try_prompt: false, spot_check: false },
+  })
+  expect(screen.getByText(/Launch, Dump by playing, install and uninstall/)).toBeInTheDocument()
+})
+
+test('a gone runner shows the cannot-be-used note', () => {
+  renderForm({ value: { ...value, runner: 'old', runner_ok: false } })
+  expect(screen.getByRole('alert')).toHaveTextContent('The runner old cannot be used. Pick another.')
+})
+
+test('editing marks the section dirty and saving clears it', async () => {
+  vi.spyOn(api, 'putAssistantSettings').mockImplementation(async (b) => ({ ...b, runner_ok: true }))
+  const onDirtyChange = vi.fn()
+  renderForm({ onDirtyChange })
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test("a 422 shows the server's detail", async () => {
+  vi.spyOn(api, 'putAssistantSettings').mockRejectedValue(new api.ApiError(422, { detail: 'unknown runner' }))
+  renderForm()
+  await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('unknown runner')
+  expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+})
+
+test("clear every project's chat asks, then says how many", async () => {
+  const clear = vi.spyOn(api, 'clearAllChats').mockResolvedValue({ cleared: 7 })
+  renderForm()
+  await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
+  expect(clear).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Keep' }))
+  expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  expect(clear).toHaveBeenCalledTimes(1)
+  expect(await screen.findByText('Cleared 7 messages.')).toBeInTheDocument()
+})
+
+test('clear all 409 says to stop the turn first', async () => {
+  vi.spyOn(api, 'clearAllChats').mockRejectedValue(new api.ApiError(409, { detail: 'stop the turn first' }))
+  renderForm()
+  await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('A turn is running in a project. Stop it first.')
+})
