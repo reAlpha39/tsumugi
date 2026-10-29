@@ -42,12 +42,13 @@ DOWNLOADS = "downloads"
 NOTES = "extract-notes.md"
 PROMPT = "Follow INSTRUCTIONS.md in the current folder."
 
-# Spec 2.6, verbatim: the agent starts from tools known to fit instead of searching the web.
+# Extends spec 2.6: the agent starts from tools known to fit instead of searching the web.
 KNOWN_TOOLS = """\
 | Tool | What it's good for | Notes |
 | :--- | :--- | :--- |
+| Cxdec_Tools (bundled) | Static unpack of Wamsoft Hxv4 archives, key from the game exe, real names where it can recover them | MIT. No game run. Tested on D.C.5 FL. Start here. |
 | `version.dll` dump mode (KirikiriTools, bundled) | Runtime dump with real names | Only files the game opens (2.2). Proven on D.C.5. |
-| [KrkrExtractForCxdecV2](https://github.com/YeLikesss/KrkrExtractForCxdecV2) (AGPL-3.0) | Whole-archive unpack for Wamsoft KrkrZ CxdecV2 / `Hxv4` games (2021.11+), plus runtime filename-hash logs | D.C.5's scheme. Its README: names can be incomplete, one archive at a time, tested on Windows 7 only, and the game's encryption authentication must be removed first. Untested here. |
+| [KrkrExtractForCxdecV2](https://github.com/YeLikesss/KrkrExtractForCxdecV2) (AGPL-3.0) | Whole-archive unpack for Wamsoft KrkrZ CxdecV2 / `Hxv4` games (2021.11+), plus runtime filename-hash logs | D.C.5's scheme. Its README: names can be incomplete, one archive at a time, tested on Windows 7 only, and the game's encryption authentication must be removed first. Untested here. Needs the game running and clicks in its dialogs, so it is out of scope here. |
 | [KrkrDump](https://github.com/crskycode/KrkrDump) (GPL-3.0) | Runtime dump through a loader and a JSON config | Only files the game opens. |
 | [KrkrzExtract](https://github.com/xmoezzz/KrkrzExtract) | Next-generation KrkrExtract | On D.C.5 it dumped only startup files (`krkrz_dump\\`, before this design). |
 | [GARbro](https://github.com/morkt/GARbro) (MIT) | Static archive browser with per-game keys | Probably can't recover `Hxv4` names. |
@@ -86,6 +87,32 @@ archive in the list above.
 - Record every download in {notes}: URL, file name, SHA-256 and why.
 - You have {minutes} minutes. Then the app stops you.
 
+## Start here
+
+For an archive marked "names hidden", run Cxdec_Tools first:
+
+1. Make `{cxdec_in}` and copy the game exe and one archive into it. Try `data.xp3` (or the `data*.xp3` archives) \
+first, one archive at a time; remove the previous copied archive before trying another. If none yields scripts, try \
+the smallest other archive marked "names hidden", one at a time, stopping at the first that yields scripts. Image, \
+voice and sound archives are not needed. Copy real files, \
+not links or junctions. Never point the tool at the game folder: it reads the folder given and its output would hold \
+every archive, potentially gigabytes.
+2. Run `"{cxdec}" recover xp3hnp "{cxdec_in}" "{cxdec_out}"`. `xp3hnp` is the hash domain (the default seed of \
+these games). The last log line is `final summary ... restored_files=N unrestored_files=M`.
+3. Output is under `{cxdec_out}`, in `<archive name>/<path inside the archive>`. Named files keep their path \
+(for example `data.xp3/scn/5fd_aik19610325b.ks.scn`); unnamed files have no extension.
+4. Copy story scripts flat into `{dump}`, one file per name, choosing by name and size. On D.C.5 FL (the only game \
+tested), the story scripts are `.ks.scn` files under `scn/`; `main/*.ks` and other system scripts are not story. \
+For `.scn` files, `VNTextPatch.exe extractlocal` below shows whether they read.
+5. Check for scenes left unnamed: a file with no extension whose first four bytes are `PSB\\0` or `mdf\\0` is \
+possibly a scene. Say how many in {notes}; if any, say that running the game (not offered yet) or Dump by playing \
+can name them.
+6. Leave `cxdec-in` and `cxdec-out` in place: the app counts what they hold and then removes them.
+
+If `recover` fails (an error, `restored_files=0`, or no scripts), try `dump <input_dir> <output_dir>` on the same \
+input; it has no names but shows whether the key works. Record both results and their last log lines in {notes}, \
+then fall back to the known-tools table and the web.
+
 ## Known tools
 
 Start from these instead of searching the web. Nothing here is bundled except where noted.
@@ -94,6 +121,15 @@ Start from these instead of searching the web. Nothing here is bundled except wh
 
 The `version.dll` dump mode and KrkrDump need files written into the game folder and the game played, which the \
 rules forbid. This app's Dump by playing does that, so do not use those two tools here; say in {notes} that they exist.
+
+## Bundled tools: how to use
+
+- `cxdec-tools.exe`: use `recover` as above, or `dump <input_dir> <output_dir>` to unpack without name recovery.
+- `VNTextPatch\\VNTextPatch.exe extractlocal <scn_dir> <json_dir>`: turns `.scn` files into JSON. Check that scenes \
+read; a scene that does not extract will not import.
+- `KirikiriDescrambler.exe <file>`: descrambles a scrambled `.ks` or `.tjs` text file in place.
+- `Xp3Pack.exe <folder>`: packs a folder into an `.xp3`. You do not need it; the patch step uses it.
+- `version.dll`: the Dump by playing dump mode goes in the game folder, so do not use it.
 """
 
 logger = logging.getLogger(__name__)
@@ -135,6 +171,9 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
         downloads=agent_dir / DOWNLOADS,
         minutes=EXTRACT_TIMEOUT_S // 60,
         known_tools=KNOWN_TOOLS,
+        cxdec=settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe",
+        cxdec_in=agent_dir / "cxdec-in",
+        cxdec_out=agent_dir / "cxdec-out",
     )
     path = agent_dir / "INSTRUCTIONS.md"
     path.write_text(text, encoding="utf-8")

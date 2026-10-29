@@ -188,6 +188,16 @@ def test_instructions_content(ctx, settings, sample_game):
         "extract-notes.md that they exist."
     )
     assert f"{KNOWN_TOOLS}\n\n{runtime_dumps}\n" in text
+    cxdec = settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe"
+    agent_dir = ctx.dir / "agent-extract"
+    assert "## Start here" in text and text.index("## Start here") < text.index("## Known tools")
+    assert f'"{cxdec}" recover xp3hnp "{agent_dir / "cxdec-in"}" "{agent_dir / "cxdec-out"}"' in text
+    assert "restored_files=" in text and "PSB" in text and "mdf" in text
+    assert "Leave `cxdec-in` and `cxdec-out` in place" in text
+    assert "dump <input_dir> <output_dir>" in text
+    assert "## Bundled tools: how to use" in text
+    assert "VNTextPatch.exe extractlocal" in text and "KirikiriDescrambler.exe" in text and "Xp3Pack.exe" in text
+    assert KNOWN_TOOLS.splitlines()[2].startswith("| Cxdec_Tools")
     assert (ctx.dir / "agent-extract" / "downloads").is_dir() and dump_dir(ctx).is_dir()
     # The app later runs what is in these folders, so the agent must not change them.
     write_only = f"Write only in {ctx.dir / 'agent-extract'} and {dump_dir(ctx)}."
