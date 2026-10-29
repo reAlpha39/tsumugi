@@ -585,7 +585,7 @@ export interface AssistantCard {
 export interface PageContext { page?: string; line_id?: number; job_id?: number; file_id?: number }
 export interface AssistantMessage {
   id: number; role: 'user' | 'assistant' | 'tool' | 'card'; kind: 'text' | 'error' | 'note' | 'limit' | 'late'
-  text: string | null; tool_calls: { id: string; name: string; arguments?: unknown }[] | null
+  text: string | null; tool_calls: { id: string; name: string; args?: unknown; raw?: string }[] | null
   card: AssistantCard | null; context: PageContext | null; summary: string | null; ok: boolean | null
   tool: string | null; label: string | null
   tokens_in: number | null; tokens_out: number | null; cost: number | null; model: string | null; created_at: string
