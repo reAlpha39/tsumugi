@@ -1,3 +1,4 @@
+import logging
 import threading
 
 from fastapi import HTTPException
@@ -10,6 +11,9 @@ from app.core.secrets import get_key
 from app.db.models import Line, Project
 from app.translation.chat import ChatRequest, ToolCall
 from app.translation.runners import ApiRunner, RunnerError, redact
+
+
+logger = logging.getLogger(__name__)
 
 
 class AssistantRunnerError(Exception):
@@ -177,6 +181,19 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                 db.commit()
 
 
+def tool_error_text(exc, secrets):
+    """What the model is told when a tool fails. A route's own error text is passed on; any other exception is logged
+    here and reported by type only, so nothing it carries (a path, a token) reaches the chat."""
+    if isinstance(exc, HTTPException):
+        message = str(exc.detail)
+    elif isinstance(exc, ToolError):
+        message = str(exc)
+    else:
+        logger.error('assistant tool failed: %s', type(exc).__name__, exc_info=exc)
+        message = f'Tool failed: {type(exc).__name__}'
+    return _scrub(message, secrets)
+
+
 def _limit_note(ctx, handle, limit):
     with handle.lock, ctx.Session() as db:
         if handle.stop.is_set():
@@ -223,9 +240,8 @@ def _call(app, ctx, caller, registry, call, handle, secrets):
                 events.record_action(db, tool, _scrub(call.arguments, secrets), _scrub(call.arguments['reason'], secrets), value, 'yolo')
             db.commit()
         return result, summary, None
-    except (ToolError, HTTPException) as exc:
-        message = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
-        message = _scrub(message, secrets)
+    except Exception as exc:
+        message = tool_error_text(exc, secrets)
         return trim_result({'error': message}), message, False
 
 

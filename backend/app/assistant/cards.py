@@ -1,7 +1,5 @@
 from typing import Literal
 
-from fastapi import HTTPException
-
 from app.assistant import events, policy, store
 from app.assistant.tools.base import CardText, ToolEnv, ToolError, trim_result
 from app.db.models import AssistantMessage, Line, Project
@@ -73,7 +71,7 @@ def answer_card(app, ctx, caller, handle, card_row, answer: Literal['run', 'canc
             fresh = build_card(db, tool, type('Call', (), {'id': data['tool_call_id']})(), data['args'], data['reason'], decision)
             if fresh['snapshot'] != data['snapshot'] or any(n not in (data['notice'] or '') for n in (fresh['notice'] or '').splitlines()):
                 raise ToolError(CHANGED)
-        except (ToolError, HTTPException) as exc:
+        except Exception as exc:
             error = _error_text(exc, secrets)
         with handle.lock:
             if handle.stop.is_set():
@@ -89,14 +87,14 @@ def answer_card(app, ctx, caller, handle, card_row, answer: Literal['run', 'canc
     value = None
     try:
         value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=data['snapshot']), data['args'])
-    except (ToolError, HTTPException) as exc:
+    except Exception as exc:
         error = _error_text(exc, secrets)
     _finish(ctx, handle, card_row.id, data, tool, value, error, secrets)
 
 
 def _error_text(exc, secrets):
-    from app.assistant.engine import _scrub
-    return _scrub(str(exc.detail) if isinstance(exc, HTTPException) else str(exc), secrets)
+    from app.assistant.engine import tool_error_text
+    return tool_error_text(exc, secrets)
 
 
 def _finish(ctx, handle, card_id, data, tool, value, error, secrets):

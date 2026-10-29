@@ -35,15 +35,20 @@ def _run_body(args):
 
 
 def _describe_run(db, args):
-    file_ids = _run_body(args).scope.file_ids
+    body = _run_body(args)
+    file_ids = body.scope.file_ids
     scope = 'all files' if file_ids is None else f"file{'s' if len(file_ids) > 1 else ''} {', '.join(map(str, file_ids))}"
-    stage_runners = db.scalars(select(Project)).first().stage_runners or {}
-    count = select(func.count(Line.id)).where(Line.status.in_(('untranslated', 'drafted')))
+    stage_runners = db.query(Project).one().stage_runners or {}
+    # select_lines takes untranslated lines, and drafted and accepted ones with include_drafted; drafted lines are
+    # also what the review, fluency and escalate stages work on, so they count either way.
+    statuses = ('untranslated', 'drafted', 'accepted') if body.options.include_drafted else ('untranslated', 'drafted')
+    count = select(func.count(Line.id)).where(Line.status.in_(statuses))
     if file_ids is not None:
         count = count.where(Line.file_id.in_(file_ids))
     parts = [scope, *(f'{stage} on' for stage in OPTIONAL_STAGES if stage_runners.get(stage)),
              f'about {db.scalar(count)} lines']
-    return CardText(f"Run pipeline on {', '.join(parts)}")
+    enabled = [name for name in RUN_OPTIONS if getattr(body.options, name)]
+    return CardText(f"Run pipeline on {', '.join(parts)}" + (f", options: {', '.join(enabled)}" if enabled else ''))
 
 
 def _started(label, job):

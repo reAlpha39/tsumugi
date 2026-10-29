@@ -233,3 +233,23 @@ def test_reviewed_lines_are_never_overwritten_by_an_assistant_started_run(setup,
         assert db.query(Revision).filter(Revision.line_id.in_((reviewed, approved))).count() == 0
         assert db.get(Job, result['job_id']).options['overwrite_reviewed'] is False
         assert db.query(Line).filter(Line.translation.like('EN%')).count() > 0
+
+
+def test_card_counts_accepted_lines_and_names_options_when_include_drafted_is_on(setup):
+    app, ctx = setup
+    from app.assistant.store import pending_card
+    with ctx.Session() as db:
+        db.query(Line).filter(Line.ordinal <= 2).update({'status': 'accepted'})
+        db.commit()
+        plain = db.query(Line).filter(Line.status.in_(('untranslated', 'drafted'))).count()
+        total = plain + db.query(Line).filter(Line.status == 'accepted').count()
+    assert total > plain
+    for args, count, suffix in [({}, plain, ''),
+                                ({'options': {'include_drafted': True, 'review_accepted': True}}, total, ', options: include_drafted, review_accepted'),
+                                ({'options': {'review_again': True, 'escalate_again': False}}, plain, ', options: review_again')]:
+        assert invoke(app, ctx, 'start_run', {'reason': 'go', **args}, 'approval')[2] == 'card'
+        with ctx.Session() as db:
+            row = pending_card(db)
+            assert row.card['summary'] == f'Run pipeline on all files, about {count} lines{suffix}'
+            row.card = {**row.card, 'state': 'declined'}
+            db.commit()
