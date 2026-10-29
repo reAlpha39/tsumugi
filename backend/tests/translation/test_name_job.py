@@ -1,0 +1,198 @@
+import pytest
+
+from app.characters import resolve_speakers
+from app.db.models import Character, Job, JobEvent, Line, Project, ScriptFile
+from app.translation.name_job import run_name_speakers
+from app.translation.runners import RunnerError
+from app.translation.speakers import MAX_SPEAKERS
+from tests.fakes import FakeRunner
+from tests.fixtures import SAMPLE_CONFIG
+
+
+def seed_lines(ctx, *speakers: str | None) -> None:
+    """One file of dialogue lines, one per speaker, and the sample parser config."""
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).parser_config = SAMPLE_CONFIG.to_dict()
+        script = ScriptFile(relative_path="s.ks", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add_all(
+            Line(file_id=script.id, ordinal=i, line_type="dialogue", speaker_raw=s, source_raw=f"話{i}", source_hash=f"h{i}")
+            for i, s in enumerate(speakers)
+        )
+        db.commit()
+
+
+def queue_job(ctx, status="queued") -> int:
+    with ctx.Session() as db:
+        job = Job(stage="names", status=status, runner={}, scope={}, options={"name_speakers": True}, log=[])
+        db.add(job)
+        db.commit()
+        return job.id
+
+
+def job_and_events(ctx, job_id):
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        events = db.query(JobEvent).filter(JobEvent.job_id == job_id).order_by(JobEvent.id).all()
+        db.expunge_all()
+        return job, events
+
+
+def characters(ctx):
+    with ctx.Session() as db:
+        return {c.name_jp: c for c in db.query(Character).all()}
+
+
+def test_names_untagged_speakers_and_creates_characters_marked_auto_named(project_ctx):
+    seed_lines(project_ctx, "少女", "？？？", "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names={1: "Girl", 2: "???"}))
+
+    made = characters(project_ctx)
+    assert set(made) == {"少女", "？？？"} and made["少女"].name_en == "Girl" and made["少女"].auto_named
+    with project_ctx.Session() as db:  # the resolve pass ran: both lines of the tag hold the character
+        assert {line.character_id for line in db.query(Line).filter(Line.speaker_raw == "少女")} == {made["少女"].id}
+
+
+def test_job_ends_done_and_logs_named_event_with_figures(project_ctx):
+    seed_lines(project_ctx, "少女", "？？？")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names={1: "Girl"}, drop=[2]))
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "done" and job.started_at is not None and job.finished_at is not None
+    assert [e.message for e in events] == ["Naming 2 speakers", "Named 1 speaker: 少女 → Girl"]
+    named = events[1]
+    assert named.kind == "info" and named.stage == "names"
+    assert named.data == {"names": {"少女": "Girl"}, "tokens_in": 100, "tokens_out": 20}
+
+
+def test_a_reply_nobody_can_use_logs_could_not_name(project_ctx):
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names={}))
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "done" and characters(project_ctx) == {}
+    assert events[-1].message == "Could not name 1 speaker (no usable reply)"
+
+
+def test_runner_error_ends_done_with_errors_and_creates_nothing(project_ctx):
+    class Failing(FakeRunner):
+        def translate(self, req, on_retry=None):
+            raise RunnerError("HTTP 500: down", reason="500")
+
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, Failing())
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "done_with_errors" and characters(project_ctx) == {}
+    assert job.log == [{"line_ids": [], "error": "HTTP 500: down"}]
+    assert events[-1].message == "Could not name 1 speaker (HTTP 500: down)"
+
+
+def stop(ctx, job_id):
+    with ctx.Session() as db:
+        db.get(Job, job_id).status = "cancelled"
+        db.commit()
+
+
+def test_stop_before_commit_rolls_back_and_ends_cancelled(project_ctx):
+    class StoppedMidCall(FakeRunner):
+        def translate(self, req, on_retry=None):
+            stop(project_ctx, job_id)  # the Stop lands while the call is out
+            return super().translate(req, on_retry)
+
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, StoppedMidCall(names={1: "Girl"}))
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "cancelled" and job.finished_at is not None
+    assert characters(project_ctx) == {}
+    assert [e.message for e in events] == ["Naming 1 speaker"]  # no Named event
+
+
+def test_a_stop_during_a_failing_call_ends_cancelled(project_ctx):
+    class StoppedThenFails(FakeRunner):
+        def translate(self, req, on_retry=None):
+            stop(project_ctx, job_id)
+            raise RunnerError("killed", reason="500")
+
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, StoppedThenFails())
+
+    job, _ = job_and_events(project_ctx, job_id)
+    assert job.status == "cancelled" and job.log == []
+
+
+def test_a_stop_before_the_thread_claims_the_job_makes_no_call(project_ctx):
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx, status="cancelled")
+    runner = FakeRunner(names={1: "Girl"})
+
+    run_name_speakers(project_ctx, job_id, runner)
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "cancelled" and job.finished_at is not None
+    assert runner.naming_requests == [] and events == [] and characters(project_ctx) == {}
+
+
+def test_a_crash_ends_the_job_failed(project_ctx):
+    class Crashing(FakeRunner):
+        def translate(self, req, on_retry=None):
+            raise RuntimeError("bug")
+
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    with pytest.raises(RuntimeError):
+        run_name_speakers(project_ctx, job_id, Crashing())
+
+    job, _ = job_and_events(project_ctx, job_id)
+    assert job.status == "failed" and job.finished_at is not None
+
+
+def test_nothing_left_to_name_ends_done_with_no_call(project_ctx):
+    seed_lines(project_ctx, "少女")
+    with project_ctx.Session() as db:
+        db.add(Character(name_jp="少女", name_en="Girl"))
+        db.commit()
+    with project_ctx.Session() as db:
+        resolve_speakers(db)
+        db.commit()
+    job_id = queue_job(project_ctx)
+    runner = FakeRunner(names={1: "X"})
+
+    run_name_speakers(project_ctx, job_id, runner)
+
+    job, _ = job_and_events(project_ctx, job_id)
+    assert job.status == "done" and runner.naming_requests == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "note"),
+    [
+        (2, "2 more speakers have no character; add them in Settings."),
+        (1, "1 more speaker has no character; add it in Settings."),
+    ],
+)
+def test_more_than_the_cap_leaves_a_note(project_ctx, extra, note):
+    seed_lines(project_ctx, *[f"人{i:03d}" for i in range(MAX_SPEAKERS + extra)])
+    job_id = queue_job(project_ctx)
+    names = {i: f"P{i}" for i in range(1, MAX_SPEAKERS + 1)}
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names=names))
+
+    job, events = job_and_events(project_ctx, job_id)
+    assert job.status == "done" and len(characters(project_ctx)) == MAX_SPEAKERS
+    assert events[0].message == f"Naming {MAX_SPEAKERS} speakers" and events[-1].message == note

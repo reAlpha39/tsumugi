@@ -10,7 +10,7 @@ from app.queries import PIPELINE_RUN
 
 # The kinds the Decisions view shows.
 DECISION_KINDS = {
-    "rewrote", "restored", "flagged", "settled", "guard", "fixed", "failed", "extracted", "tool", "batch_sent", "batch_done",
+    "assistant", "rewrote", "restored", "flagged", "settled", "guard", "fixed", "failed", "extracted", "tool", "batch_sent", "batch_done",
 }
 BULKY_KINDS: tuple[str, ...] = ("chunk_sent", "context", "reply")
 

@@ -158,6 +158,17 @@ def _locked_line(db: Session, line_id: int) -> Line:
     return line
 
 
+CHANGED_MESSAGE = "the line changed while the assistant worked; nothing was written"
+
+
+def expect_unchanged(line: Line, expect: dict | None) -> None:
+    """The assistant's write is refused if a person touched the line since its `{status, translation}` snapshot.
+    Called under `_locked_line` right before the write, so nothing can land between the check and the write.
+    The plain routes pass no expectation and keep replacing a person's edit made while the runner worked."""
+    if expect is not None and (line.status, line.translation) != (expect.get("status"), expect.get("translation")):
+        raise HTTPException(status_code=409, detail=CHANGED_MESSAGE)
+
+
 @router.get("/files")
 def files(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
     with ctx.Session() as db:
@@ -263,24 +274,36 @@ def history(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 @router.patch("/lines/{line_id}")
 def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return edit_line_text(ctx, line_id, body.translation)
+
+
+def edit_line_text(ctx: ProjectContext, line_id: int, translation: str, note: str | None = None,
+                   expect: dict | None = None) -> dict:
+    """The owner's edit. The assistant passes a `note` (History shows it) and the snapshot it was approved against."""
     with ctx.Session() as db:
         project = _project(db, ctx)
         config = parser_config(project)
         line = _locked_line(db, line_id)
+        expect_unchanged(line, expect)
         if line.status == ORPHANED:  # only a discard, and no parse: orphans often predate the parser settings
-            if clean(body.translation, tuple(config.tag_classes.get("reflow", ()))):
+            if clean(translation, tuple(config.tag_classes.get("reflow", ()))):
                 # a translation would bring it back to life at its parked ordinal
                 raise HTTPException(status_code=409, detail="an orphaned line can only have its translation discarded")
             text = ""
         else:
             if (masked := _masked(line, config)) is None:
                 raise HTTPException(status_code=409, detail=REIMPORT_DETAIL)
-            text = unmask(body.translation, masked)
+            text = unmask(translation, masked)
             line.status = "reviewed" if text else "untranslated"
         line.translation = text or None
         line.flags = []
         line.qc_ignored = []
-        db.add(Revision(line_id=line.id, stage="human", author="human", text=text))
+        revision = Revision(line_id=line.id, stage="human", author="human", text=text)
+        db.add(revision)
+        if note is not None:
+            db.flush()
+            db.add(AiResponse(line_id=line.id, stage="human", author="human", action="edited", note=note,
+                              revision_id=revision.id))
         apply_qc(line, config)
         db.commit()
         return line_outs(db, project, [line])[0]
@@ -288,9 +311,14 @@ def edit(line_id: int, body: LineEdit, ctx: ProjectContext = Depends(project_ctx
 
 @router.post("/lines/{line_id}/approve")
 def approve(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return approve_line(ctx, line_id)
+
+
+def approve_line(ctx: ProjectContext, line_id: int, expect: dict | None = None) -> dict:
     with ctx.Session() as db:
         project = _project(db, ctx)
         line = _locked_line(db, line_id)
+        expect_unchanged(line, expect)
         if line.status == ORPHANED:
             raise HTTPException(status_code=409, detail="orphaned lines cannot be approved")
         if line.translation is None:
@@ -313,13 +341,18 @@ def _editable(line: Line, config: ParserConfig) -> None:
 def retranslate(line_id: int, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     """One line through the draft runner, now. A person asked for it, so it replaces a reviewed or approved
     translation too (the Lock invariant binds jobs); it is no job, so job_id is None."""
+    return retranslate_line(line_id, request.app, ctx)
+
+
+def retranslate_line(line_id: int, app, ctx: ProjectContext, expect: dict | None = None) -> dict:
     with ctx.Session() as db:
         project = _project(db, ctx)
         config = parser_config(project)
         line = _line(db, line_id)
         _editable(line, config)
+        expect_unchanged(line, expect)  # no runner call is wasted on a line that is already off limits
         try:
-            runner = runner_for(request.app.state.settings, project, "draft")
+            runner = runner_for(app.state.settings, project, "draft")
         except AgyPathError as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
         except LookupError:
@@ -332,6 +365,7 @@ def retranslate(line_id: int, request: Request, ctx: ProjectContext = Depends(pr
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
         line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
         _editable(line, config)
+        expect_unchanged(line, expect)
         save_translation(db, line, reply, stage="draft", author=runner.author, job_id=None, config=config)
         db.commit()
         return line_outs(db, project, [line])[0]
@@ -341,15 +375,20 @@ def retranslate(line_id: int, request: Request, ctx: ProjectContext = Depends(pr
 def autofix(line_id: int, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     """One line through the autofix runner, now. A person asked for it, so it replaces a reviewed or approved
     translation too if it makes strict QC progress; it is no job, so job_id is None."""
+    return autofix_line(line_id, request.app, ctx)
+
+
+def autofix_line(line_id: int, app, ctx: ProjectContext, expect: dict | None = None) -> dict:
     with ctx.Session() as db:
         project = _project(db, ctx)
         config = parser_config(project)
         line = _line(db, line_id)
         _editable(line, config)
+        expect_unchanged(line, expect)
         if line.qc_status == "clean":
             raise HTTPException(status_code=409, detail="nothing to fix")
         try:
-            runner = runner_for(request.app.state.settings, project, "autofix")
+            runner = runner_for(app.state.settings, project, "autofix")
         except AgyPathError as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
         except LookupError:
@@ -362,6 +401,7 @@ def autofix(line_id: int, request: Request, ctx: ProjectContext = Depends(projec
             raise HTTPException(status_code=502, detail="Invalid reply: no valid entry for the line")
         line = _locked_line(db, line_id)  # an import may have orphaned it while the runner worked
         _editable(line, config)
+        expect_unchanged(line, expect)
         if line.qc_status == "clean":  # fixed or dismissed meanwhile, say by a second Alt+Q
             raise HTTPException(status_code=409, detail="nothing to fix")
         outcome = apply_fix(db, line, reply, author=runner.author, job_id=None, config=config)

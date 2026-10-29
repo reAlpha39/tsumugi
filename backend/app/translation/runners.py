@@ -6,12 +6,15 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from urllib.parse import urlsplit
 
 import httpx
 
 from app.core.config import RunnerConfig
+
+if TYPE_CHECKING:
+    from app.translation.chat import ChatRequest, ChatResult
 
 MAX_ATTEMPTS = 5
 MAX_RETRY_AFTER_S = 60
@@ -165,6 +168,15 @@ def is_openrouter(base_url: str | None) -> bool:
     return host == "openrouter.ai" or host.endswith(".openrouter.ai")
 
 
+def reasoning_fields(config: RunnerConfig) -> dict:
+    if config.reasoning == "default":
+        return {}
+    effort = "none" if config.reasoning == "off" else config.reasoning
+    if is_openrouter(config.base_url):
+        return {"reasoning": {"effort": effort}}
+    return {"reasoning_effort": effort}
+
+
 def _valid_cost(value: object) -> float | None:
     ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
     return float(value) if ok else None
@@ -294,13 +306,7 @@ class ApiRunner:
         }
         if self._config.json_mode:
             body["response_format"] = {"type": "json_object"}
-        level = self._config.reasoning
-        if level != "default":
-            effort = "none" if level == "off" else level
-            if is_openrouter(self._config.base_url):
-                body["reasoning"] = {"effort": effort}
-            else:
-                body["reasoning_effort"] = effort
+        body.update(reasoning_fields(self._config))
         return body
 
     def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None) -> tuple[httpx.Response, float, float]:
@@ -339,3 +345,23 @@ class ApiRunner:
             latency_ms=round((finished - started) * 1000),
             openrouter=is_openrouter(self._config.base_url),
         )
+
+    def chat(self, req: "ChatRequest", on_retry: RetryHook | None = None) -> "ChatResult":
+        from app.translation.chat import chat_payload, parse_chat
+
+        headers = {"User-Agent": USER_AGENT}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        with httpx.Client(
+            base_url=self._config.base_url.rstrip("/"),
+            headers=headers,
+            timeout=self._config.timeout_s,
+            transport=self._transport,
+        ) as client:
+            response, started, finished = self._post(client, chat_payload(self._config, req), on_retry)
+        try:
+            data = response.json()
+        except ValueError:
+            data = {}
+        return parse_chat(data, model=self.model, latency_ms=round((finished - started) * 1000),
+                          openrouter=is_openrouter(self._config.base_url))
