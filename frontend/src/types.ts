@@ -588,6 +588,8 @@ export interface AssistantMessage {
   text: string | null; tool_calls: { id: string; name: string; args?: unknown; raw?: string }[] | null
   card: AssistantCard | null; context: PageContext | null; summary: string | null; ok: boolean | null
   tool: string | null; label: string | null
+  /** The call a tool row answers; it is how a tool row is paired with its card. */
+  tool_call_id?: string | null
   tokens_in: number | null; tokens_out: number | null; cost: number | null; model: string | null; created_at: string
 }
 export interface ChatState {
