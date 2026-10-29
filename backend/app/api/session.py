@@ -25,7 +25,8 @@ def login(body: TokenBody, request: Request, response: Response) -> None:
 
 @router.get("/session", dependencies=[Depends(require_session)])
 def whoami(request: Request) -> dict[str, bool]:
-    return {"is_host": is_host(request)}
+    host = is_host(request)
+    return {"is_host": host, "host_actions": host or request.app.state.settings.lan_host_actions}
 
 
 @router.post(

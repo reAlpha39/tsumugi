@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, type JSX } from 'react'
 import { useLocation, useParams } from 'react-router'
+import { LAN_HINT } from '../../components/common/hostActions'
 import { GetScriptsPanel } from '../../components/projects/GetScriptsPanel'
 import { ImportPanel } from '../../components/projects/ImportPanel'
 import { fieldLabel, input } from '../../components/settings/fieldStyles'
@@ -9,7 +10,7 @@ import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
-import { IsHostContext, useShellRefresh } from '../../context'
+import { HostActionsContext, useShellRefresh } from '../../context'
 import { updateGame } from '../../services/api'
 import type { ProjectOut } from '../../types'
 
@@ -37,7 +38,7 @@ function Path({
   )
 }
 
-/** Where the game and its scripts are. Host only: these are paths the server reads and runs. */
+/** Where the game and its scripts are. These are paths the server reads and runs, so they follow the host-actions switch. */
 function GameSection({
   project,
   onDirtyChange,
@@ -45,7 +46,7 @@ function GameSection({
   project: ProjectOut
   onDirtyChange?: (dirty: boolean) => void
 }) {
-  const isHost = useContext(IsHostContext)
+  const hostActions = useContext(HostActionsContext)
   const state = useProjectSave()
   const [gamePath, setGamePath] = useState(project.game_path)
   const [extracted, setExtracted] = useState(project.extracted_dir ?? '')
@@ -67,7 +68,7 @@ function GameSection({
 
   return (
     <PartCard id="game" title="Game">
-      {isHost ? (
+      {hostActions ? (
         <>
           <div className="flex max-w-xl flex-col gap-3">
             <Path id="game-path" label="Game folder" value={gamePath} onChange={setGamePath} />
@@ -88,7 +89,7 @@ function GameSection({
           />
         </>
       ) : (
-        <p className="text-muted">The game folders can be changed only on the machine that runs the server.</p>
+        <p className="text-muted">The game folders can be changed only on the machine that runs the server. {LAN_HINT}</p>
       )}
     </PartCard>
   )
@@ -104,18 +105,18 @@ function ReimportSection({ slug, onImported }: { slug: string; onImported: () =>
   )
 }
 
-/** Gets the scripts of an encrypted game out of its archives, then imports them. Host only: it starts the game. */
+/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. */
 function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
-  const isHost = useContext(IsHostContext)
+  const hostActions = useContext(HostActionsContext)
   return (
     <PartCard id="get-scripts" title="Get the scripts">
-      {isHost ? (
+      {hostActions ? (
         <>
           <p className="mb-3 text-muted">For encrypted games. The scripts are imported as soon as you have them.</p>
           <GetScriptsPanel slug={slug} onImported={onImported} />
         </>
       ) : (
-        <p className="text-muted">Getting the scripts works only on the machine that runs the server.</p>
+        <p className="text-muted">Getting the scripts works only on the machine that runs the server. {LAN_HINT}</p>
       )}
     </PartCard>
   )

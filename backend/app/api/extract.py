@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from app import extracting
 from app.api.patch import _host_action
 from app.api.projects import project_ctx
-from app.core.security import require_host
+from app.core.security import require_host_action
 from app.projects import ProjectContext
 from app.queries import active_extract_job_id
 
@@ -21,6 +21,6 @@ def active(ctx: ProjectContext = Depends(project_ctx)) -> dict:
         return {"job_id": active_extract_job_id(db)}
 
 
-@router.post("/extract", status_code=201, dependencies=[Depends(require_host)])
+@router.post("/extract", status_code=201, dependencies=[Depends(require_host_action)])
 def start(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     return {"job_id": _host_action(extracting.start_extract, ctx, request)}

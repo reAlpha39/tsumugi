@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router'
 import { ProjectShell } from './components/layout/ProjectShell'
-import { IsHostContext } from './context'
+import { HostActionsContext, IsHostContext } from './context'
 import { AllLinesPage } from './pages/AllLinesPage'
 import { LogsPage } from './pages/LogsPage'
 import { PatchPage } from './pages/PatchPage'
@@ -34,6 +34,7 @@ export default function App() {
   }
   return (
     <IsHostContext.Provider value={session.isHost}>
+      <HostActionsContext.Provider value={session.hostActions}>
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/p/:slug" element={<ProjectShell />}>
@@ -48,6 +49,7 @@ export default function App() {
           {settingsRoute}
         </Route>
       </Routes>
+      </HostActionsContext.Provider>
     </IsHostContext.Provider>
   )
 }

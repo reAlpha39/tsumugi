@@ -7,7 +7,8 @@ the data: a stored key is bound to the base_url it was entered for (see core.sec
 unique case-insensitively and restricted to safe characters. A rename carries its key only when the
 base_url and type stay the same. An agy runner has no base_url and no key.
 Host settings (paths the host later executes) are host-only, and are only saved to settings.json: the
-running server keeps its own until it restarts."""
+running server keeps its own until it restarts. The one exception is the LAN host-actions switch, which
+is also host-only but applies at once."""
 
 from pathlib import Path
 
@@ -38,6 +39,10 @@ class HostBody(BaseModel):
     user_tools_dir: str | None = None
 
 
+class LanSwitchBody(BaseModel):
+    enabled: bool
+
+
 _CLEARABLE = {"locale_emulator_path", "agy_path", "user_tools_dir"}
 
 
@@ -56,6 +61,7 @@ def _host_view(settings: Settings) -> dict:
         "locale_emulator_path": settings.locale_emulator_path,
         "agy_path": settings.agy_path,
         "user_tools_dir": settings.user_tools_dir,
+        "lan_host_actions": settings.lan_host_actions,
     }
 
 
@@ -140,3 +146,12 @@ def put_host(body: HostBody, request: Request) -> dict:
     update = {k: v for k, v in sent.items() if v is not None or k in _CLEARABLE}
     with request.app.state.settings_lock:  # app.state.settings is left alone: these take effect after a restart
         return _host_view(save_changes(**update))
+
+
+@router.put("/lan-host-actions", dependencies=[Depends(require_host)])
+def put_lan_host_actions(body: LanSwitchBody, request: Request) -> dict:
+    app = request.app
+    with app.state.settings_lock:
+        saved = save_changes(lan_host_actions=body.enabled)
+        app.state.settings = app.state.settings.model_copy(update={"lan_host_actions": body.enabled})
+        return _host_view(saved)

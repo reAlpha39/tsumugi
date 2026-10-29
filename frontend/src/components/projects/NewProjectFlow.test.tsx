@@ -1,21 +1,23 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { IsHostContext } from '../../context'
+import { HostActionsContext, IsHostContext } from '../../context'
 import * as api from '../../services/api'
 import { ApiError } from '../../services/api'
 import { project } from '../../test/factories'
 import { NewProjectFlow } from './NewProjectFlow'
 
-function renderFlow(isHost = true) {
+function renderFlow(isHost = true, hostActions = isHost) {
   return render(
     <IsHostContext.Provider value={isHost}>
+      <HostActionsContext.Provider value={hostActions}>
       <MemoryRouter initialEntries={['/']}>
         <Routes>
           <Route path="/" element={<NewProjectFlow />} />
           <Route path="/p/:slug/run" element={<p>run page</p>} />
         </Routes>
       </MemoryRouter>
+      </HostActionsContext.Provider>
     </IsHostContext.Provider>,
   )
 }
@@ -29,6 +31,14 @@ test('LAN client sees no create button', () => {
   renderFlow(false)
   expect(screen.getByText(/only on the PC running Game Translator/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /create project/i })).toBeNull()
+  expect(screen.getByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toBeInTheDocument()
+})
+
+test('a LAN client with host actions on sees the form', () => {
+  renderFlow(false, true)
+  expect(screen.getByLabelText(/^game folder/i)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /create project/i })).toBeInTheDocument()
+  expect(screen.queryByText(/Turn on Allow host actions/)).toBeNull()
 })
 
 test('creates the project, imports, then opens the run page', async () => {

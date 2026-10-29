@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { putHostSettings, regenerateToken } from '../../services/api'
+import { putHostSettings, putLanHostActions, regenerateToken } from '../../services/api'
 import type { HostSettings } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
@@ -43,6 +43,8 @@ export function HostAccess({
   const [token, setToken] = useState<string | null>(null)
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [lanActions, setLanActions] = useState(host.lan_host_actions)
+  const [lanError, setLanError] = useState<string | null>(null)
 
   const { dirty, markSaved } = useBaseline([bindHost, port, workspace, emulator, agy, toolsDir])
   useReportDirty(dirty, onDirtyChange)
@@ -82,6 +84,21 @@ export function HostAccess({
       setSaved(true)
     } catch (err) {
       setSaveError(detailMessage(err, 'Could not save the host settings.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Saves on click, so it is not part of the form's baseline.
+  const chooseLanActions = async (enabled: boolean) => {
+    setLanError(null)
+    setLanActions(enabled)
+    setBusy(true)
+    try {
+      setLanActions((await putLanHostActions(enabled)).lan_host_actions)
+    } catch (err) {
+      setLanActions(!enabled)
+      setLanError(detailMessage(err, 'Could not change the switch.'))
     } finally {
       setBusy(false)
     }
@@ -148,6 +165,27 @@ export function HostAccess({
           {saveError}
         </p>
       )}
+      <div className="border-t border-rule pt-4">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="accent-indigo-solid"
+            disabled={busy}
+            checked={lanActions}
+            onChange={(e) => void chooseLanActions(e.target.checked)}
+          />
+          Allow host actions from the LAN
+        </label>
+        <p className="mt-1 text-muted">
+          Anyone with the access token can then create projects, set the game exe, install files into the game folder
+          and start an agent that may download tools, from another device.
+        </p>
+        {lanError && (
+          <p role="alert" className="mt-2 text-crimson">
+            {lanError}
+          </p>
+        )}
+      </div>
       <div className="border-t border-rule pt-4">
         <h4 className="text-body font-semibold">Access token</h4>
         <p className="mt-1 text-muted">

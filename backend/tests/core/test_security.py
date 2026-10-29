@@ -5,6 +5,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 import app.main_app as main_app
+from app.core.security import require_host, require_host_action
 from tests.conftest import BASE
 
 
@@ -47,7 +48,7 @@ def test_token_exchange_sets_strict_httponly_cookie(app):
     assert r.status_code == 204
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie
-    assert c.get("/api/session").json() == {"is_host": False}  # testclient host is not loopback
+    assert c.get("/api/session").json() == {"is_host": False, "host_actions": False}  # testclient host is not loopback
 
 
 @pytest.mark.parametrize("host", ["evil.example.com", "attacker.test:8765"])
@@ -96,3 +97,45 @@ def test_spa_fallback_serves_index_without_session(app, tmp_path, monkeypatch):
     assert c.get("/some/route").text == "<html>spa</html>"
     assert c.get("/%2e%2e/secret.txt").text == "<html>spa</html>"  # no path traversal
     assert c.get("/api/nope").status_code == 404
+
+
+def test_session_reports_host_actions(client, lan_client):
+    assert client.get("/api/session").json() == {"is_host": True, "host_actions": True}
+    assert lan_client.get("/api/session").json() == {"is_host": False, "host_actions": False}
+    assert client.put("/api/settings/lan-host-actions", json={"enabled": True}).status_code == 200
+    assert lan_client.get("/api/session").json() == {"is_host": False, "host_actions": True}
+
+
+HOST_ONLY = {
+    ("POST", "/api/projects/{slug}/launch"), ("POST", "/api/projects/{slug}/dump/start"),
+    ("POST", "/api/projects/{slug}/dump/finish"), ("PUT", "/api/settings/host"),
+    ("POST", "/api/settings/token/regenerate"), ("PUT", "/api/settings/lan-host-actions"),
+}
+HOST_ACTION = {
+    ("POST", "/api/projects"), ("PATCH", "/api/projects/{slug}/game"),
+    ("POST", "/api/projects/{slug}/patch/install"), ("POST", "/api/projects/{slug}/patch/uninstall"),
+    ("POST", "/api/projects/{slug}/extract"),
+}
+
+
+def test_host_checks_per_route(app):  # a route added later with either check fails here until it is listed
+    found = {"host": set(), "action": set()}
+    for route in iter_route_contexts(app.routes):
+        if not isinstance(route.original_route, APIRoute):
+            continue
+        calls = {d.call for d in route.original_route.dependant.dependencies}
+        for method in route.methods:
+            if require_host in calls:
+                found["host"].add((method, route.path))
+            if require_host_action in calls:
+                found["action"].add((method, route.path))
+    assert found == {"host": HOST_ONLY, "action": HOST_ACTION}
+
+
+def test_lan_game_path_edit_follows_the_switch(client, lan_client, project_slug, sample_game):
+    url, body = f"/api/projects/{project_slug}/game", {"game_path": str(sample_game)}
+    assert lan_client.patch(url, json=body).status_code == 403
+    client.put("/api/settings/lan-host-actions", json={"enabled": True})
+    assert lan_client.patch(url, json=body).status_code == 200
+    client.put("/api/settings/lan-host-actions", json={"enabled": False})
+    assert lan_client.patch(url, json=body).status_code == 403

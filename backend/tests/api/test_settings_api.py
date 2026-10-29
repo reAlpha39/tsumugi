@@ -30,7 +30,8 @@ def test_get_settings_shape(client):
          "reasoning": "default", "has_key": False}
     ]
     assert set(body["host"]) == {
-        "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir"
+        "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir",
+        "lan_host_actions",
     }
 
 
@@ -408,3 +409,32 @@ def test_no_endpoint_returns_key(client, project_slug):  # spec 11: no endpoint 
     for r in [client.put("/api/settings/runners", json=[RUNNER]), client.put("/api/settings/host", json={"port": 8765})]:
         assert "sk-zzz" not in r.text
     assert "sk-zzz" not in json.dumps(client.get("/api/settings").json())
+
+
+def test_lan_switch_is_host_only(client, lan_client):
+    r = lan_client.put("/api/settings/lan-host-actions", json={"enabled": True}, headers={"host": "127.0.0.1:8765"})
+    assert r.status_code == 403 and r.json() == {"detail": "host only"}
+    assert load_settings().lan_host_actions is False
+
+
+def test_lan_switch_saves_and_applies_at_once(app, client):
+    r = client.put("/api/settings/lan-host-actions", json={"enabled": True})
+    assert r.status_code == 200 and r.json()["lan_host_actions"] is True
+    assert load_settings().lan_host_actions is True and app.state.settings.lan_host_actions is True
+    assert client.get("/api/settings").json()["host"]["lan_host_actions"] is True
+
+
+def test_old_settings_file_loads_with_switch_off():
+    path = config_dir() / SETTINGS_FILE
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"access_token": "t"}
+    data.pop("lan_host_actions", None)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert load_settings().lan_host_actions is False
+
+
+def test_runners_save_and_token_regenerate_keep_the_switch(app, client):
+    client.put("/api/settings/lan-host-actions", json={"enabled": True})
+    assert client.put("/api/settings/runners", json=[]).status_code == 200
+    assert client.post("/api/settings/token/regenerate").status_code == 200
+    assert app.state.settings.lan_host_actions is True and load_settings().lan_host_actions is True

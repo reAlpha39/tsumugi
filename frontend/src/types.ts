@@ -334,6 +334,7 @@ export interface HostSettings {
   locale_emulator_path: string | null
   agy_path: string | null
   user_tools_dir: string | null
+  lan_host_actions: boolean
 }
 
 export interface SettingsOut {

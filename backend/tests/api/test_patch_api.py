@@ -123,6 +123,20 @@ def test_build_install_uninstall_and_lan_restrictions(client, lan_client, projec
     assert not (sample_game / "patch.xp3").exists()
 
 
+def test_lan_install_follows_the_switch(client, lan_client, project_slug, sample_game, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool",
+                        lambda s, n, a, cwd=None: Path(a[0]).with_suffix(".xp3").write_bytes(b"XP3"))
+    url = f"/api/projects/{project_slug}"
+    assert lan_client.post(f"{url}/patch/build").status_code == 200
+    client.put("/api/settings/lan-host-actions", json={"enabled": True})
+    assert lan_client.post(f"{url}/patch/install").json()["name"] == "patch.xp3"
+    assert lan_client.post(f"{url}/launch").status_code == 403
+    assert lan_client.post(f"{url}/dump/start").status_code == 403
+    assert lan_client.post(f"{url}/patch/uninstall").status_code == 204
+    client.put("/api/settings/lan-host-actions", json={"enabled": False})
+    assert lan_client.post(f"{url}/patch/install").status_code == 403  # Review Focus 3: no restart
+
+
 def test_uninstall_removes_only_a_dll_our_install_created(client, project_slug, sample_game, db_for, monkeypatch, fake_tools):
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
     with db_for(project_slug) as db:

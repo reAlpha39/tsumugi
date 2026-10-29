@@ -5,7 +5,7 @@ import * as session from './services/session'
 import { appRoutes } from './router'
 
 test('shows the Projects page at / under a data router', async () => {
-  vi.spyOn(session, 'bootstrapSession').mockResolvedValue({ ok: true, isHost: false })
+  vi.spyOn(session, 'bootstrapSession').mockResolvedValue({ ok: true, isHost: false, hostActions: false })
   vi.spyOn(api, 'listProjects').mockResolvedValue([])
 
   const router = createMemoryRouter(appRoutes, { initialEntries: ['/'] })

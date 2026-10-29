@@ -51,3 +51,9 @@ def is_host(request: Request) -> bool:
 def require_host(request: Request) -> None:
     if not is_host(request):
         raise HTTPException(status_code=403, detail="host only")
+
+
+def require_host_action(request: Request) -> None:
+    """Host actions that need no one at the Windows screen: the host always, a LAN session when the switch is on."""
+    if not (is_host(request) or request.app.state.settings.lan_host_actions):
+        raise HTTPException(status_code=403, detail="host only")
