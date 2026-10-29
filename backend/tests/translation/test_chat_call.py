@@ -113,3 +113,30 @@ def test_one_call_per_chat_on_a_200():
         return answer({'content': 'ok'})
     runner(handler).chat(REQUEST)
     assert len(calls) == 1
+
+
+def test_usable_text_survives_malformed_tool_call():
+    result = runner(lambda _: answer({'content': 'usable answer', 'tool_calls': [{}]})).chat(REQUEST)
+    assert result.text == 'usable answer' and result.tool_calls == ()
+
+
+def test_valid_call_survives_malformed_sibling():
+    result = runner(lambda _: answer({'tool_calls': [call('{}'), {}]})).chat(REQUEST)
+    assert len(result.tool_calls) == 1 and result.tool_calls[0].name == 'lookup'
+
+
+def test_non_list_tool_calls_preserves_text():
+    result = runner(lambda _: answer({'content': 'usable', 'tool_calls': {'invalid': True}})).chat(REQUEST)
+    assert result.text == 'usable' and result.tool_calls == ()
+
+
+@pytest.mark.parametrize('bad_call', [
+    None,
+    {'id': None, 'function': {'name': 'lookup', 'arguments': '{}'}},
+    {'id': 'id', 'function': {'name': ['lookup'], 'arguments': '{}'}},
+    {'id': 'id', 'function': {'name': 'lookup', 'arguments': {'id': 2}}},
+    {'id': 'id', 'function': None},
+])
+def test_invalid_tool_call_fields_are_not_returned(bad_call):
+    result = runner(lambda _: answer({'content': 'usable', 'tool_calls': [bad_call]})).chat(REQUEST)
+    assert result.text == 'usable' and result.tool_calls == ()
