@@ -23,7 +23,8 @@ from app.core.agy import NO_AGY, resolve_agy
 from app.core.config import Settings
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
-from app.dumping import SCRIPT_SUFFIXES, dump_dir, seed_dump_from
+from app.dumping import count_scripts, dump_dir, seed_dump_from
+from app.extract_checks import after_run_events
 from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
 from app.projects import ProjectContext, check_inputs
 from app.translation.events import record
@@ -215,6 +216,16 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
     )
     outcome = _watch(ctx, job_id, proc)
     _report(ctx, job_id, game_path, before)
+    try:
+        events = after_run_events(agent_dir, dump_dir(ctx), stopped=outcome is not None)
+        with ctx.Session() as db:
+            for kind, message, data in events:
+                record(db, job_id, STAGE, kind, message, data=data)
+            db.commit()
+    except Exception as e:
+        logger.exception("extract checks failed")
+        with suppress(Exception):
+            _log(ctx, job_id, "failed", f"Extract checks failed: {type(e).__name__}: {e}")
     return outcome or _import_dump(ctx, settings, job_id)
 
 
@@ -303,7 +314,7 @@ def _report(ctx: ProjectContext, job_id: int, game_path: Path, before: dict[str,
 def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int) -> str:
     """With scripts in dump/, makes it the extracted folder and imports, as Finish dump does. Returns the outcome."""
     folder = dump_dir(ctx)
-    if not any(p.name.lower().endswith(SCRIPT_SUFFIXES) and p.is_file() for p in folder.rglob("*")):
+    if not count_scripts(folder):
         _log(ctx, job_id, "failed", "The agent found no scripts. Try Dump by playing.")
         return "done_with_errors"
     with ctx.Session() as db:

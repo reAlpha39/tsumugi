@@ -415,3 +415,97 @@ def test_start_extract_creates_the_job_and_its_thread(ctx, settings, monkeypatch
         job = db.get_one(Job, job_id)
         assert (job.stage, job.status, job.runner, job.options) == ("extract", "queued", {"name": "agy"}, {"extract": True})
         assert latest_pipeline_job(db) is None  # not a pipeline run: the project's last run stays as it was
+
+
+def test_checks_run_after_a_run_and_remove_the_leftovers(ctx, settings, agy, start, vntextpatch):
+    def work():
+        (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}]))
+        output = ctx.dir / "agent-extract" / "cxdec-out" / "data.xp3"
+        output.mkdir(parents=True)
+        (output / "unnamed").write_bytes(b"PSB\0")
+        incoming = ctx.dir / "agent-extract" / "cxdec-in"
+        incoming.mkdir()
+        (incoming / "x").write_bytes(b"x")
+
+    agy(act=work)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == "done"
+    assert ("info", "dump\\ holds 1 script files") in [(e.kind, e.message) for e in events]
+    assert any(e.kind == "guard" and "1 possible scenes" in e.message for e in events)
+    assert len([e for e in events if e.kind == "info" and e.message.startswith("The app removed ")]) == 2
+    assert not (ctx.dir / "agent-extract" / "cxdec-in").exists()
+    assert not (ctx.dir / "agent-extract" / "cxdec-out").exists()
+    assert _extracted_dir(ctx) == str(dump_dir(ctx))
+
+
+@pytest.mark.parametrize("case", ["stop", "timeout"])
+def test_checks_run_on_a_stopped_run(case, ctx, settings, agy, start, kills, monkeypatch):
+    job_id = start(ctx, settings)
+
+    def work():
+        (dump_dir(ctx) / "a.ks").write_bytes(b"half")
+        (ctx.dir / "agent-extract" / "cxdec-out").mkdir()
+        if case == "stop":
+            with ctx.Session() as db:
+                db.get_one(Job, job_id).status = "cancelled"
+                db.commit()
+
+    if case == "timeout":
+        monkeypatch.setattr("app.extracting.EXTRACT_TIMEOUT_S", 0)
+    fake = agy(act=work, hang=True)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert kills == [fake] and job.status == ("cancelled" if case == "stop" else "failed")
+    assert any(e.message == "dump\\ holds 1 script files; not imported: the run did not end on its own" for e in events)
+    assert not (ctx.dir / "agent-extract" / "cxdec-out").exists()
+    assert _extracted_dir(ctx) is None
+
+
+@pytest.mark.parametrize("case", ["normal", "stop", "timeout"])
+def test_checks_failure_preserves_outcome_and_import(case, ctx, settings, agy, start, monkeypatch, caplog, vntextpatch):
+    job_id = start(ctx, settings)
+
+    def work():
+        (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}]))
+        if case == "stop":
+            with ctx.Session() as db:
+                db.get_one(Job, job_id).status = "cancelled"
+                db.commit()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("check broke")
+
+    monkeypatch.setattr("app.extracting.after_run_events", fail, raising=False)
+    if case == "timeout":
+        monkeypatch.setattr("app.extracting.EXTRACT_TIMEOUT_S", 0)
+    agy(act=work, hang=case != "normal")
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == {"normal": "done", "stop": "cancelled", "timeout": "failed"}[case]
+    assert (_extracted_dir(ctx) is not None) == (case == "normal")
+    assert len([e for e in events if e.kind == "failed" and "check broke" in e.message]) == 1
+    assert "check broke" in caplog.text
+
+
+def test_checks_failure_event_is_best_effort(ctx, settings, agy, start, monkeypatch, vntextpatch):
+    agy(act=lambda: (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}])))
+    job_id = start(ctx, settings)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("check broke")
+
+    from app import extracting
+    original_log = extracting._log
+
+    def fail_error_log(ctx, job_id, kind, message, data=None):
+        if "check broke" in message:
+            raise RuntimeError("log broke")
+        return original_log(ctx, job_id, kind, message, data)
+
+    monkeypatch.setattr(extracting, "after_run_events", fail, raising=False)
+    monkeypatch.setattr(extracting, "_log", fail_error_log)
+    run_extract(ctx, settings, job_id)
+    assert _job(ctx, job_id)[0].status == "done"
+    assert _extracted_dir(ctx) == str(dump_dir(ctx))
