@@ -29,6 +29,7 @@ def seed(root: Path) -> None:
         "access_token": "e2e-token",
         "bind_host": "127.0.0.1",  # the token is guessable, so never listen on the network
         "runners": [{"name": "fake", "base_url": "http://127.0.0.1:8799/v1", "model": "fake"}],
+        "assistant": {"runner": "fake"},
     }
     (config / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
     (root / "workspace").mkdir()
