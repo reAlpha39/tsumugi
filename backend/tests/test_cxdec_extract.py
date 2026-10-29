@@ -372,3 +372,135 @@ def test_stop_kills_descendant_after_parent_exits(worker, monkeypatch):
             for process in list(proc._live):
                 proc.kill_tree(process)
             thread.join(3)
+
+
+def test_happy_path_takes_scn_and_imports(worker, vntextpatch):
+    from app.dumping import dump_dir
+    from tests.fakes import fake_scn
+    ctx, _, run, result = worker
+    scn = list(fake_scn([{'message': 'あ'}]))
+    run(files={'data.xp3/scn/a.ks.scn': scn, 'data.xp3/scn/b.ks.scn': scn,
+               'data.xp3/main/custom.ks': [65]}, restored_files=3)
+    job, events = result()
+    assert job.status == 'done'
+    assert any(e.message == '2 .scn taken; 1 .ks left out (a game with .scn keeps its story there)' for e in events)
+    assert any(e.message.startswith('Imported:') for e in events)
+    assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ['a.ks.scn', 'b.ks.scn']
+    with ctx.Session() as db:
+        assert db.get_one(Project, ctx.slug).extracted_dir == str(dump_dir(ctx))
+
+
+def test_ks_only_takes_ks(worker):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    run(files={'data.xp3/main/a.ks': list('あ[p]'.encode('utf-16'))}, restored_files=1)
+    assert (dump_dir(ctx) / 'a.ks').exists()
+    assert any(e.message == '1 .ks taken' for e in result()[1])
+
+
+def test_later_archive_wins(worker, sample_game):
+    from app.dumping import dump_dir
+    ctx, _, run, _ = worker
+    (sample_game / 'data2.xp3').touch()
+    run(files={'data.xp3/scn/a.ks.scn': [1], 'DATA2.XP3/scn/a.ks.scn': [2]}, restored_files=2)
+    assert (dump_dir(ctx) / 'a.ks.scn').read_bytes() == bytes([2])
+
+
+def test_dump_keeps_earlier_scripts(worker):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    dump_dir(ctx).mkdir(parents=True)
+    (dump_dir(ctx) / 'old.ks.scn').write_bytes(b'old')
+    run(files={'data.xp3/scn/new.ks.scn': [1]}, restored_files=1)
+    assert (dump_dir(ctx) / 'old.ks.scn').read_bytes() == b'old'
+    assert any('1 script' in e.message and 'already in dump' in e.message for e in result()[1])
+
+
+def test_no_scripts_is_a_failure(worker, monkeypatch):
+    monkeypatch.setattr('app.cxdec_extract._import_dump', lambda *a: pytest.fail('imported'))
+    _, _, run, result = worker
+    run(files={'data.xp3/image.png': [1]}, restored_files=1)
+    assert result()[0].status == 'done_with_errors'
+    assert any(e.kind == 'failed' and 'Try Let an agent extract or Dump by playing.' in e.message for e in result()[1])
+
+
+def test_unnamed_scenes_warn(worker):
+    _, _, run, result = worker
+    run(files={'data.xp3/123': list(b'PSB\0')}, restored_files=1)
+    assert any(e.kind == 'guard' and '1 possible scenes were left without a name in cxdec-work' in e.message for e in result()[1])
+
+
+def test_a_link_in_the_work_folder_is_not_followed(tmp_path):
+    from app.cxdec_extract import _take_scripts
+    out = tmp_path / 'out'
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'a.ks').write_bytes(b'outside')
+    archive = out / 'data.xp3'
+    archive.mkdir(parents=True)
+    (archive / 'linked').symlink_to(outside, target_is_directory=True)
+    assert _take_scripts(out, [tmp_path / 'data.xp3'], tmp_path / 'dump')[0] == 0
+    assert (outside / 'a.ks').read_bytes() == b'outside'
+
+
+def test_removal_retries_then_warns(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, _, run, result = worker
+    original = cx.remove_leftover
+    calls = []
+    def refuse(parent, name):
+        if (parent / name).exists():
+            calls.append(name)
+            return ('guard', 'could not remove', {'left': str(parent / name)})
+        return original(parent, name)
+    monkeypatch.setattr(cx, 'remove_leftover', refuse)
+    monkeypatch.setattr(cx, '_import_dump', lambda *a: 'done')
+    run(files={'data.xp3/a.ks': [1]}, restored_files=1)
+    assert len(calls) == cx.REMOVE_TRIES and result()[0].status == 'done'
+    assert any(e.message == 'could not remove' for e in result()[1])
+
+
+def test_leftover_work_folder_is_removed_first(worker):
+    ctx, _, run, result = worker
+    (ctx.dir / 'cxdec-work').mkdir()
+    (ctx.dir / 'cxdec-work' / 'old').touch()
+    run(restored_files=0)
+    assert not (ctx.dir / 'cxdec-work').exists()
+    assert sum('The app removed cxdec-work' in e.message for e in result()[1]) == 2
+
+
+def test_cleanup_does_not_follow_nested_link(worker, tmp_path, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, _, run, result = worker
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'keep').write_bytes(b'keep')
+    original = cx._run_tool
+    def link(*args):
+        work_in = ctx.dir / 'cxdec-work' / 'in'
+        import shutil
+        shutil.rmtree(work_in)
+        work_in.symlink_to(outside, target_is_directory=True)
+        return original(*args)
+    monkeypatch.setattr(cx, '_run_tool', link)
+    run(restored_files=0)
+    assert (outside / 'keep').read_bytes() == b'keep'
+    assert not (ctx.dir / 'cxdec-work').exists()
+    assert any('The app removed cxdec-work' in e.message for e in result()[1])
+
+
+def test_stop_after_tool_does_not_import(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, job_id, run, result = worker
+    original = cx._run_tool
+    def stop(*args):
+        answer = original(*args)
+        with ctx.Session() as db:
+            db.get_one(Job, job_id).status = 'cancelled'
+            db.commit()
+        return answer
+    monkeypatch.setattr(cx, '_run_tool', stop)
+    monkeypatch.setattr(cx, '_import_dump', lambda *a: pytest.fail('imported'))
+    run(files={'data.xp3/a.ks': [1]}, restored_files=1)
+    assert result()[0].status == 'cancelled'
+    assert not (ctx.dir / 'cxdec-work').exists()

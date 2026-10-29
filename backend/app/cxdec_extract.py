@@ -24,8 +24,9 @@ from app.db.models import Job, JobEvent, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.engines.kirikiri.adapter import archive_order
 from app.projects import ProjectContext, check_inputs
-from app.extract_checks import remove_leftover
-from app.extracting import KILL_WAIT_S, _log
+from app.extract_checks import _files, _is_link, remove_leftover, scan_unnamed, SCAN_LIMIT
+from app.dumping import count_scripts, dump_dir
+from app.extracting import KILL_WAIT_S, _import_dump, _log
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
 
 POLL_S = 1.0
@@ -229,8 +230,32 @@ def _follow_tool(ctx, job_id, proc, job):
     return outcome, list(tail), summary
 
 
+def _take_scripts(out: Path, archives: list[Path], dump: Path) -> tuple[int, str, int]:
+    folders = {}
+    if out.is_dir() and not _is_link(out):
+        for folder in sorted(out.iterdir()):
+            if not _is_link(folder) and folder.is_dir():
+                folders[folder.name.lower()] = folder
+    scripts = []
+    for archive in archives:
+        folder = folders.get(archive.name.lower())
+        if folder:
+            scripts.extend(sorted(_files(folder)))
+    scn = [p for p in scripts if p.name.lower().endswith('.scn')]
+    ks = [p for p in scripts if p.name.lower().endswith('.ks')]
+    selected, kind, left = (scn, '.scn', len(ks)) if scn else (ks, '.ks', 0)
+    if selected:
+        dump.mkdir(parents=True, exist_ok=True)
+        for source in selected:
+            target = dump / source.name
+            if _is_link(target):
+                target.unlink()
+            shutil.copyfile(source, target)
+    return len(selected), kind, left
+
+
 def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
-    """Copy inputs and run the tool; Task 4 will import the tool's output."""
+    """Copy inputs, run the tool, and import its scripts."""
     work = ctx.dir / "cxdec-work"
     with _fails_job_on_error(ctx, job_id):
         cleanup = True
@@ -256,7 +281,29 @@ def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
                                         JobEvent.message.like("Cxdec_Tools timed out after%")
                                     ).first()
                                 outcome = "failed" if timed_out else "done_with_errors"
-                            outcome = outcome or "done"
+                            if outcome is None and _status(ctx, job_id) != "cancelled":
+                                dump = dump_dir(ctx)
+                                existing = count_scripts(dump)
+                                if existing:
+                                    _log(ctx, job_id, "info", f"{existing} script{'s were' if existing != 1 else ' was'} already in dump\\")
+                                taken, kind, left = _take_scripts(work / "out", archives, dump)
+                                count, capped = scan_unnamed(work / "out")
+                                if count:
+                                    message = f"{count} possible scenes were left without a name in cxdec-work"
+                                    if capped:
+                                        message += f" (stopped counting at {SCAN_LIMIT:,} files)"
+                                    _log(ctx, job_id, "guard", message, {"unnamed_scenes": count})
+                                if taken:
+                                    message = f"{taken} {kind} taken"
+                                    if left:
+                                        message += f"; {left} .ks left out (a game with .scn keeps its story there)"
+                                    _log(ctx, job_id, "info", message)
+                                    outcome = "import"
+                                else:
+                                    _log(ctx, job_id, "failed", "Cxdec_Tools could not extract the archive. Try Let an agent extract or Dump by playing.")
+                                    outcome = "done_with_errors"
+                            elif outcome is None:
+                                outcome = "cancelled"
                     except _ToolStillRunning:
                         cleanup = False
                         raise
@@ -266,6 +313,8 @@ def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
         finally:
             if cleanup:
                 _cleanup(ctx, job_id)
+        if outcome == "import":
+            outcome = "cancelled" if _status(ctx, job_id) == "cancelled" else _import_dump(ctx, settings, job_id)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             _finish_job(db, job, "cancelled" if job.status == "cancelled" else outcome)
