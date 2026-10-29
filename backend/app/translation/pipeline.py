@@ -513,8 +513,15 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
     tokens = ""
     if result.tokens_in is not None and result.tokens_out is not None:
         tokens = f", {result.tokens_in} tokens in, {result.tokens_out} out"
-    data = {"latency_ms": result.latency_ms, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
-    message = f"Reply in {result.latency_ms / 1000:.1f} s: {count} lines{tokens}"
+    data = {"tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
+    if result.batch:
+        data["batch"] = True  # a batch has no latency per chunk, so its replies stay out of the average
+    else:
+        data["latency_ms"] = result.latency_ms
+    if result.cost is not None:
+        data["cost"] = result.cost
+    took = "Reply" if result.latency_ms is None else f"Reply in {result.latency_ms / 1000:.1f} s"
+    message = f"{took}: {count} lines{tokens}"
     record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
 
 
@@ -1177,8 +1184,13 @@ def _run(
     repairs_only: bool = False,
 ) -> Outcome:
     run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
-    with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
-        list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
+    from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
+
+    if stage == "draft" and is_batch_runner(runner):  # the other stages make normal calls even with a batch runner
+        run_batch_draft(ctx, run, by_file, runner.batch_client(), sleep=sleep)
+    else:
+        with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
+            list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         if job.status == "cancelled":

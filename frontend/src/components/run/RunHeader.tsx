@@ -5,7 +5,7 @@ import type { JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { Pill, type PillTone } from '../common/Pill'
 import { formatElapsed } from './figures'
-import { currentStage } from './stages'
+import { batchWait, currentStage } from './stages'
 
 const stopClass = 'h-8 rounded-control border border-crimson bg-surface px-4 text-body font-medium text-crimson disabled:opacity-50'
 
@@ -180,6 +180,7 @@ export function RunHeader({
           )}
           {word}
         </Pill>
+        {batchWait(job) && <Pill tone="ochre">Waiting for batch</Pill>}
         {begun && (
           <span className="text-muted">
             {formatElapsed(elapsed)}, started {formatClock(begun)}

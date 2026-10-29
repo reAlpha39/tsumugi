@@ -1,9 +1,8 @@
 import type { JobOut, Progress } from '../../types'
 import { Card } from '../common/Card'
-import { compact } from './figures'
+import { costText } from '../logs/format'
+import { compact, DASH } from './figures'
 import { RunFiles } from './RunFiles'
-
-const DASH = '–'
 
 function tokens(job: JobOut | null): string {
   const tin = job?.stats.tokens_in
@@ -21,6 +20,7 @@ export function RunSidebar({ job, progress }: { job: JobOut | null; progress: Pr
     ['Need you', progress?.needs_you, 'text-ochre-ink'],
     ['Retries', stats?.retries],
     ['Tokens', tokens(job)],
+    ['Cost', stats ? costText(stats) : undefined],
     ['Average reply', latency == null ? undefined : `${(latency / 1000).toFixed(1)} s`],
   ]
   return (

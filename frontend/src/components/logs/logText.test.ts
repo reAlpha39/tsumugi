@@ -24,6 +24,8 @@ describe('logText', () => {
       tokens_in: 1_200_000,
       tokens_out: 88_000,
       avg_latency_ms: 54000,
+      cost: 2.05,
+      batch_cost: 1.84,
     },
   })
 
@@ -37,7 +39,7 @@ describe('logText', () => {
     const lines = text.split('\n')
 
     expect(lines[0]).toBe('Run #12, Draft, agy-gemini, started 24 Oct 12:38, 1 chunk failed')
-    expect(lines[1]).toBe('Lines 3556, failed chunks 1, average reply 54 s, tokens 1.2M in, 88k out')
+    expect(lines[1]).toBe('Lines 3556, failed chunks 1, average reply 54 s, tokens 1.2M in, 88k out, cost $2.05 (batch $1.84)')
     expect(lines[2]).toBe('')
 
     const naJob = job({
@@ -68,7 +70,7 @@ describe('logText', () => {
     const naLines = naText.split('\n')
     // Line 1 has runner "n/a", Line 2 has average reply "n/a" and tokens "n/a"
     expect(naLines[0]).toBe('Run #13, Draft, n/a, started 24 Oct 12:00, Running')
-    expect(naLines[1]).toBe('Lines 0, failed chunks 0, average reply n/a, tokens n/a')
+    expect(naLines[1]).toBe('Lines 0, failed chunks 0, average reply n/a, tokens n/a, cost –')
     const naCount = (naLines.slice(0, 2).join(' ').match(/\bn\/a\b/g) ?? []).length
     expect(naCount).toBe(3)
   })

@@ -47,8 +47,10 @@ class RunnerResult:
     replies: dict[int, Reply]
     tokens_in: int | None
     tokens_out: int | None
-    latency_ms: int
+    latency_ms: int | None
     model: str
+    cost: float | None = None  # USD, as OpenRouter reports it in usage.cost
+    batch: bool = False  # answered by an OpenRouter batch: no latency of its own
 
 
 class RunnerError(Exception):
@@ -140,9 +142,44 @@ def parse_reply(
     return replies
 
 
-def _is_openrouter(base_url: str | None) -> bool:
+def is_openrouter(base_url: str | None) -> bool:
     host = (urlsplit(base_url).hostname or "") if base_url else ""
     return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+
+
+def _valid_cost(value: object) -> float | None:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+    return float(value) if ok else None
+
+
+def result_from_completion(
+    data: dict, req: ChunkRequest, *, model: str, latency_ms: int | None, openrouter: bool
+) -> RunnerResult:
+    """The parse half of an OpenAI-style chat completion: replies, token counts and (OpenRouter only) cost."""
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        data, content = {}, ""
+    try:
+        replies = parse_reply(
+            content if isinstance(content, str) else "",
+            req.line_ids,
+            review=req.review,
+            note_optional=req.note_optional,
+            restore=req.restore,
+        )
+    except InvalidReply:  # the pipeline treats every id as missing and retries once
+        replies = {}
+    usage = data.get("usage") if isinstance(data, dict) else None
+    usage = usage if isinstance(usage, dict) else {}
+    return RunnerResult(
+        replies=replies,
+        tokens_in=usage.get("prompt_tokens"),
+        tokens_out=usage.get("completion_tokens"),
+        latency_ms=latency_ms,
+        model=model,
+        cost=_valid_cost(usage.get("cost")) if openrouter else None,
+    )
 
 
 def _retry_after(response: httpx.Response) -> float | None:
@@ -153,6 +190,54 @@ def _retry_after(response: httpx.Response) -> float | None:
     if not math.isfinite(wait) or wait < 0:  # inf/nan/negative would crash or hang time.sleep
         return None
     return min(wait, MAX_RETRY_AFTER_S)  # a long wait would keep a worker from seeing pause/stop
+
+
+def redact(text: str, api_key: str | None, limit: int = 300) -> str:
+    if api_key:  # redact before truncating, so a key cut at the boundary leaves no prefix
+        text = text.replace(api_key, "***")
+    return text[:limit]
+
+
+def send_with_retry(
+    client: httpx.Client,
+    method: str,
+    path: str,
+    body: dict | None,
+    *,
+    api_key: str | None,
+    on_retry: RetryHook | None,
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+    make_error: Callable[[str, int | None], RunnerError],
+) -> tuple[httpx.Response, float, float]:
+    """Send with retries on timeout, network error, 429 and 5xx; returns the successful response and the clock
+    before/after it. Any other failure goes through make_error(message, http_status or None)."""
+    reason = ""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        wait = float(2 ** (attempt - 1))
+        started = clock()
+        try:
+            response = client.request(method, path, json=body)
+        except httpx.TimeoutException:
+            reason = "timeout"
+        except httpx.TransportError:
+            reason = "network"
+        else:
+            finished = clock()
+            status = response.status_code
+            if 200 <= status < 300:
+                return response, started, finished
+            if status != 429 and not 500 <= status <= 599:
+                raise make_error(f"HTTP {status}: {redact(response.text, api_key)}", status)
+            reason = str(status)
+            if (header_wait := _retry_after(response)) is not None:
+                wait = header_wait
+        if attempt == MAX_ATTEMPTS:
+            break
+        if on_retry:
+            on_retry(attempt, wait, reason)
+        sleep(wait)
+    raise make_error(f"gave up after {MAX_ATTEMPTS} attempts: {reason}", None)
 
 
 class ApiRunner:
@@ -174,9 +259,19 @@ class ApiRunner:
         self.model = config.model
         self.max_concurrency = config.max_concurrency
 
+    @property
+    def config(self) -> RunnerConfig:
+        return self._config
+
+    def batch_client(self):
+        """The batch endpoints of this runner's OpenRouter account: same config, key, transport and clock."""
+        from app.translation.openrouter_batch import BatchClient  # that module imports this one
+
+        return BatchClient(self._config, self._api_key, self._transport, self._sleep, self._clock)
+
     def _payload(self, req: ChunkRequest) -> dict:
         body: dict = {
-            "model": self.model,
+            "model": self.model.removesuffix(":batch"),  # the suffix is for /batches only; BatchClient adds it back
             "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.user}],
         }
         if self._config.json_mode:
@@ -184,46 +279,25 @@ class ApiRunner:
         level = self._config.reasoning
         if level != "default":
             effort = "none" if level == "off" else level
-            if _is_openrouter(self._config.base_url):
+            if is_openrouter(self._config.base_url):
                 body["reasoning"] = {"effort": effort}
             else:
                 body["reasoning_effort"] = effort
         return body
 
-    def _error_text(self, response: httpx.Response) -> str:
-        text = response.text
-        if self._api_key:  # redact before truncating, so a key cut at the boundary leaves no prefix
-            text = text.replace(self._api_key, "***")
-        return text[:300]
-
     def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None) -> tuple[httpx.Response, float, float]:
         """POST with retries; returns the successful response and the clock before/after it."""
-        reason = ""
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            wait = float(2 ** (attempt - 1))
-            started = self._clock()
-            try:
-                response = client.post("/chat/completions", json=body)
-            except httpx.TimeoutException:
-                reason = "timeout"
-            except httpx.TransportError:
-                reason = "network"
-            else:
-                finished = self._clock()
-                status = response.status_code
-                if 200 <= status < 300:
-                    return response, started, finished
-                if status != 429 and not 500 <= status <= 599:
-                    raise RunnerError(f"HTTP {status}: {self._error_text(response)}")
-                reason = str(status)
-                if (header_wait := _retry_after(response)) is not None:
-                    wait = header_wait
-            if attempt == MAX_ATTEMPTS:
-                break
-            if on_retry:
-                on_retry(attempt, wait, reason)
-            self._sleep(wait)
-        raise RunnerError(f"gave up after {MAX_ATTEMPTS} attempts: {reason}")
+        return send_with_retry(
+            client,
+            "POST",
+            "/chat/completions",
+            body,
+            api_key=self._api_key,
+            on_retry=on_retry,
+            sleep=self._sleep,
+            clock=self._clock,
+            make_error=lambda message, status: RunnerError(message),
+        )
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
@@ -236,25 +310,12 @@ class ApiRunner:
             response, started, finished = self._post(client, self._payload(req), on_retry)
         try:
             data = response.json()
-            content = data["choices"][0]["message"]["content"]
-        except (ValueError, KeyError, IndexError, TypeError):
-            data, content = {}, ""
-        try:
-            replies = parse_reply(
-                content if isinstance(content, str) else "",
-                req.line_ids,
-                review=req.review,
-                note_optional=req.note_optional,
-                restore=req.restore,
-            )
-        except InvalidReply:  # the pipeline treats every id as missing and retries once
-            replies = {}
-        usage = data.get("usage") if isinstance(data, dict) else None
-        usage = usage if isinstance(usage, dict) else {}
-        return RunnerResult(
-            replies=replies,
-            tokens_in=usage.get("prompt_tokens"),
-            tokens_out=usage.get("completion_tokens"),
-            latency_ms=round((finished - started) * 1000),
+        except ValueError:
+            data = {}
+        return result_from_completion(
+            data,
+            req,
             model=self.model,
+            latency_ms=round((finished - started) * 1000),
+            openrouter=is_openrouter(self._config.base_url),
         )

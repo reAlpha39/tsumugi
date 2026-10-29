@@ -34,6 +34,7 @@ class RunnerConfig(BaseModel):
     model: str
     json_mode: bool = True
     reasoning: Literal["default", "off", "low", "medium", "high"] = "default"  # default sends no field
+    batch: bool = False  # draft by OpenRouter batch; put_runners refuses it on any other runner
     max_concurrency: int = Field(default=2, ge=1, le=8)
     timeout_s: float = 120
 

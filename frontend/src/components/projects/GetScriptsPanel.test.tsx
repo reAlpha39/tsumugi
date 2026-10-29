@@ -309,7 +309,8 @@ test('a failed check for a running agent says so, and the panel still works', as
   vi.spyOn(api, 'getExtract').mockRejectedValue(new ApiError(500, null))
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not check whether an agent is working.')
-  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  // the alert can land before the dump status is in and the agent button appears
+  expect(await screen.findByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
 })
 
 test('a dump in progress keeps the agent from starting until the dump is finished', async () => {

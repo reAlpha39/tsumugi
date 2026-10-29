@@ -2,9 +2,11 @@ import { Fragment } from 'react'
 import { Check } from 'lucide-react'
 import type { JobOut, JobStage, Progress } from '../../types'
 import { Card } from '../common/Card'
+import { batchWait, batchWaitText, type BatchWait } from './stages'
 
-function stageText(s: JobStage): string {
+function stageText(s: JobStage, wait: BatchWait | null = null): string {
   const count = (n: number) => n.toLocaleString('en-US')
+  if (wait && s.key === 'draft' && s.state === 'current') return `${s.label} · ${batchWaitText(wait)}`
   if (s.key === 'qc') return `QC ${count(s.done ?? 0)} checked`
   // A null total means the stage does not know its count yet: print the label, not a count of 0.
   if (s.total === null) return s.label
@@ -48,6 +50,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
 
   // The backend marks every stage done only for a finished run; a paused, stopped or failed one keeps its stopped stage `current`.
   const isLive = job.status === 'running' || job.status === 'queued'
+  const wait = batchWait(job)
 
   return (
     <Card className="flex flex-wrap items-center gap-2.5 px-4 py-2.5">
@@ -67,7 +70,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
               }`}
             >
               {isDone && <Check size={14} className="text-moss" aria-label="done" />}
-              {stageText(stage)}
+              {stageText(stage, wait)}
             </span>
           </Fragment>
         )

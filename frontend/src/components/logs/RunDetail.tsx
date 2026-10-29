@@ -13,6 +13,7 @@ import {
   linesOf,
   replyText,
   startedOf,
+  costText,
   tokensText,
   type LogsView,
 } from './format'
@@ -157,6 +158,9 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
             {replyText(job.stats.avg_latency_ms)}
             <span className="block text-meta font-normal text-muted">
               {tokensText(job.stats)}
+            </span>
+            <span className="block text-meta font-normal text-muted">
+              {costText(job.stats)}
             </span>
           </dd>
         </div>

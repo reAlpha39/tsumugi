@@ -1,0 +1,6 @@
+{
+  "error": {
+    "message": "Model '@preset/deepseek-4-1-1017-tl' does not have a :batch endpoint.",
+    "code": 400
+  }
+}

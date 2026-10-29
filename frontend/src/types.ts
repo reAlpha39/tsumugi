@@ -227,6 +227,10 @@ export interface JobStats {
   tokens_in: number | null
   tokens_out: number | null
   avg_latency_ms: number | null
+  // Absent in older payloads and pruned runs.
+  cost?: number | null
+  batch_cost?: number | null
+  cost_partial?: boolean
 }
 
 export interface JobFile {
@@ -322,6 +326,7 @@ export interface RunnerConfig {
   max_concurrency: number
   timeout_s: number
   reasoning: Reasoning // 'default' sends no field; an agy runner ignores it
+  batch: boolean // draft stage through OpenRouter's batch API; only an openrouter.ai API runner
 }
 
 export type RunnerView = RunnerConfig & { has_key: boolean }

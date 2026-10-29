@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { PipelineStrip } from './PipelineStrip'
 import { job, project } from '../../test/factories'
-import type { JobStage } from '../../types'
+import type { JobOut, JobStage } from '../../types'
 
 const stats = (n: number) => ({
   lines_processed: n,
@@ -319,4 +319,36 @@ test('counts of a thousand or more get a thousands separator in every item', () 
   ]) {
     expect(screen.getByText(text)).toBeInTheDocument()
   }
+})
+
+const batchJob = (batch: unknown, over: Partial<JobOut> = {}) =>
+  job({
+    status: 'running',
+    stages: [
+      { key: 'draft', label: 'Draft', state: 'current', done: 0, total: 980 },
+      { key: 'qc', label: 'QC', state: 'waiting', done: 0, total: null },
+    ],
+    summary: { stage: 'draft', batch },
+    ...over,
+  })
+const row = (over: Record<string, unknown> = {}) => ({ id: 'b1', chunks: [0, 9], status: 'in_progress', done: 412, total: 980, ...over })
+
+test('strip reads "Draft · waiting for batch, 412 of 980" while a batch is out', () => {
+  render(<PipelineStrip job={batchJob([row()])} progress={null} />)
+  expect(screen.getByText('Draft · waiting for batch, 412 of 980')).toHaveClass('bg-indigo-tint')
+  expect(screen.getByText('QC 0 checked')).toBeInTheDocument()
+})
+
+test('strip says "in progress" when a batch reports no count', () => {
+  render(<PipelineStrip job={batchJob([row({ done: null, total: null })])} progress={null} />)
+  expect(screen.getByText('Draft · waiting for batch, in progress')).toBeInTheDocument()
+})
+
+test('strip ignores a missing or malformed batch summary', () => {
+  const { rerender } = render(<PipelineStrip job={batchJob(undefined)} progress={null} />)
+  expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
+  rerender(<PipelineStrip job={batchJob({ id: 'b' })} progress={null} />)
+  expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
+  rerender(<PipelineStrip job={batchJob([row({ status: 'completed' })])} progress={null} />)
+  expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
 })
