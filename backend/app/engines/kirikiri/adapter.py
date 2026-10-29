@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from operator import itemgetter
 from pathlib import Path
 
@@ -64,6 +64,15 @@ def _safe_relative(name: str) -> str:
     if name.startswith("/") or any(p in ("", ".", "..") or ":" in p or "\x00" in p for p in parts):
         raise ImportFailed(name, 0, "unsafe entry name")
     return name
+
+
+def _check_unique_basenames(paths: Iterable[str]) -> None:
+    seen: set[str] = set()
+    for rel in paths:
+        key = rel.rsplit("/", 1)[-1].lower()
+        if key in seen:
+            raise ImportFailed(rel, 0, f"duplicate script name: {key}")
+        seen.add(key)
 
 
 def _is_text(data: bytes) -> bool:
@@ -135,7 +144,12 @@ class KirikiriAdapter(EngineAdapter):
         if any(is_scn(rel) for rel, _ in scripts):  # all of them are: _prefer_scn dropped the .ks files
             files = self._stage_scn_files(stage, scripts)
         else:
-            files = [self._stage_and_parse(stage, rel, data, config, extracted_dir is None) for rel, data in scripts]
+            files = [
+                f
+                for rel, data in scripts
+                if (f := self._stage_and_parse(stage, rel, data, config, extracted_dir is None)) is not None
+            ]
+            _check_unique_basenames(f.relative_path for f in files)
         return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found)
 
     def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
@@ -157,26 +171,25 @@ class KirikiriAdapter(EngineAdapter):
                 index_failed = True
                 continue
             listed += [(archive, entry) for entry in entries if entry.name.lower().endswith((".ks", ".scn"))]
-        chosen: dict[str, tuple[Path, Xp3Entry, str]] = {}
-        seen: set[tuple[Path, str]] = set()  # a name twice in one archive is ambiguous; in a later archive, it wins
+        chosen: dict[str, tuple[Path, list[tuple[Xp3Entry, str]]]] = {}
         for archive, entry in _prefer_scn(listed, lambda item: item[1].name):
             rel = _safe_relative(entry.name)
             key = rel.rsplit("/", 1)[-1].lower()
-            if (archive, key) in seen:
-                raise ImportFailed(rel, 0, f"duplicate script name: {key}")
-            seen.add((archive, key))
-            chosen[key] = (archive, entry, rel)
+            if key not in chosen or chosen[key][0] != archive:
+                chosen[key] = (archive, [])
+            chosen[key][1].append((entry, rel))
         scripts = []
-        for archive, entry, rel in chosen.values():
-            try:
-                scripts.append((rel, read_entry(archive, entry)))
-            except Xp3FormatError as e:
-                raise ImportFailed(rel, 0, f"cannot read from {archive.name}: {e}") from e
+        for archive, entries_in_archive in chosen.values():
+            for entry, rel in entries_in_archive:
+                try:
+                    scripts.append((rel, read_entry(archive, entry)))
+                except Xp3FormatError as e:
+                    raise ImportFailed(rel, 0, f"cannot read from {archive.name}: {e}") from e
         return scripts, index_failed
 
     def _stage_and_parse(
         self, stage: Path, rel: str, data: bytes, config: ParserConfig, from_archive: bool
-    ) -> ExtractedFile:
+    ) -> ExtractedFile | None:
         target = _stage_bytes(stage, rel, data)
         if data.startswith(_SCRAMBLED):
             try:
@@ -194,12 +207,16 @@ class KirikiriAdapter(EngineAdapter):
             regions = parse(text, config)
         except ParseError as e:
             raise ImportFailed(rel, e.line_no, e.reason) from e
+        if not regions:
+            target.unlink()
+            return None
         messages = [ExtractedMessage(r.ordinal, r.line_type, r.speaker_raw, r.body_raw, r.source_hash) for r in regions]
         return ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages)
 
     def _stage_scn_files(self, stage: Path, scripts: list[tuple[str, bytes]]) -> list[ExtractedFile]:
         """Spec 2.3: stage each .scn as is, extract them all in one VNTextPatch run (it takes a flat folder of
         .scn files) and keep its JSON next to each as `<name>.scn.json`, for the export to start from."""
+        _check_unique_basenames(rel for rel, _ in scripts)
         targets = {rel: _stage_bytes(stage, rel, data) for rel, data in scripts}
         with tempfile.TemporaryDirectory(dir=stage) as tmp:
             scn_dir, json_dir = Path(tmp, "scn"), Path(tmp, "json")
@@ -397,12 +414,4 @@ def _scn_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dic
 def _folder_scripts(folder: Path) -> list[tuple[str, bytes]]:
     """Dropped system .ks files first, so only names that would be imported must be unique."""
     paths = [p for p in sorted(folder.rglob("*")) if p.suffix.lower() in (".ks", ".scn") and p.is_file()]
-    scripts, seen = [], set()
-    for path in _prefer_scn(paths, lambda p: p.name):
-        rel = path.relative_to(folder).as_posix()
-        key = path.name.lower()
-        if key in seen:
-            raise ImportFailed(rel, 0, f"duplicate script name: {key}")
-        seen.add(key)
-        scripts.append((rel, path.read_bytes()))
-    return scripts
+    return [(p.relative_to(folder).as_posix(), p.read_bytes()) for p in _prefer_scn(paths, lambda p: p.name)]
