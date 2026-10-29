@@ -56,6 +56,18 @@ describe('token usage guards', () => {
     ).toEqual([]);
   });
 
+  it('prohibits text-why, text-need-why and text-bad-why (they are background tints)', () => {
+    const pattern = /\btext-(?:need-|bad-)?why\b/;
+    const offendingFiles = targetFiles
+      .filter(({ content }) => pattern.test(content))
+      .map(({ relPath }) => relPath);
+
+    expect(
+      offendingFiles,
+      `Found a why token used as text colour (use bg-why with text-ink):\n${offendingFiles.join('\n')}`
+    ).toEqual([]);
+  });
+
   it('prohibits hard-coded hex colors', () => {
     const pattern = /#[0-9a-fA-F]{6}\b/;
     const offendingFiles = targetFiles

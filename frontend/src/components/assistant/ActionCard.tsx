@@ -22,7 +22,7 @@ export function ActionCard({ slug, row, disabled, onAnswer }: {
     <Card className="flex flex-col gap-2 p-3 text-body text-ink">
       <p className="font-semibold">{row.label ?? card.tool}</p>
       <p className="whitespace-pre-wrap break-words">{linkify(card.summary, slug)}</p>
-      <p className="text-meta text-why">Why: {card.reason}</p>
+      {card.reason.trim() && <p className="rounded-control bg-why px-2 py-1 text-meta text-ink">Why: {card.reason}</p>}
       {card.notice?.split('\n').map((line, i) => (
         <div key={i} className="rounded-control bg-ochre-tint px-2 py-1 text-meta text-ochre-ink">{line}</div>
       ))}
