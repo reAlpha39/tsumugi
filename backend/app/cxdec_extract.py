@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import update
 
 from app.api.projects import _project_lock
+from app import cxdec_process
 from app.core.config import Settings
 from app.core import proc as procs
 from app.core.tools import tool_path
@@ -117,8 +118,11 @@ class _ToolStillRunning(OSError):
 
 
 def _run_tool(ctx: ProjectContext, job_id: int, command: list[str]) -> tuple[str | None, list[str], dict | None]:
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            encoding="utf-8", errors="replace", **procs.NEW_GROUP)
+    with cxdec_process.launched(command) as (proc, job):
+        return _follow_tool(ctx, job_id, proc, job)
+
+
+def _follow_tool(ctx, job_id, proc, job):
     tail = deque(maxlen=TAIL_LINES)
     pending = queue.Queue(maxsize=256)
     abort_reader = threading.Event()
@@ -172,7 +176,7 @@ def _run_tool(ctx: ProjectContext, job_id: int, command: list[str]) -> tuple[str
     def kill_and_wait():
         try:
             # Also kill the group when its leader exited but a child holds stdout open.
-            procs.kill_tree(proc)
+            cxdec_process.kill(proc, job)
             proc.wait(timeout=KILL_WAIT_S)
         except (OSError, subprocess.TimeoutExpired) as e:
             abort_reader.set()

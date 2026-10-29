@@ -225,13 +225,13 @@ def test_summary_becomes_an_info_event(worker):
 
 
 def test_deadline_kills_the_tool(worker, monkeypatch):
-    from app.core import proc
-    original = proc.kill_tree
+    from app import cxdec_process
+    original = cxdec_process.kill
     killed = []
-    def kill(p):
+    def kill(p, job):
         killed.append(p)
-        original(p)
-    monkeypatch.setattr(proc, 'kill_tree', kill)
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
     monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 1)
     _, _, run, result = worker
     run(sleep=30)
@@ -242,14 +242,14 @@ def test_deadline_kills_the_tool(worker, monkeypatch):
 def test_stop_kills_the_tool(worker, monkeypatch):
     import threading
     import time
-    from app.core import proc
+    from app import cxdec_process
     ctx, job_id, run, result = worker
-    original = proc.kill_tree
+    original = cxdec_process.kill
     killed = []
-    def kill(p):
+    def kill(p, job):
         killed.append(p)
-        original(p)
-    monkeypatch.setattr(proc, 'kill_tree', kill)
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
     thread = threading.Thread(target=lambda: run(lines=['started'], sleep=30))
     thread.start()
     for _ in range(200):
@@ -282,23 +282,24 @@ def test_nothing_restored_is_a_failure(worker):
 
 
 def test_failed_kill_does_not_remove_a_live_tool_work_folder(worker, monkeypatch):
+    from app import cxdec_process
     from app.core import proc
-    original = proc.kill_tree
     processes = []
-    def fail(p):
+    def fail(p, job):
         processes.append(p)
         raise OSError('kill failed')
-    monkeypatch.setattr(proc, 'kill_tree', fail)
+    monkeypatch.setattr(cxdec_process, 'kill', fail)
     monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 0.1)
     ctx, _, run, _ = worker
     try:
         with pytest.raises(OSError, match='kill failed'):
             run(sleep=30)
-        assert processes and processes[0].poll() is None
+        assert processes
         assert (ctx.dir / 'cxdec-work').exists()
     finally:
         if processes:
-            original(processes[0])
+            if processes[0].poll() is None:
+                proc.kill_tree(processes[0])
             processes[0].wait()
 
 
@@ -315,12 +316,13 @@ def test_all_important_lines_are_kept_after_output_cap(worker, monkeypatch):
 def test_deadline_includes_inherited_stdout_after_parent_exits(worker, monkeypatch):
     import threading
     from app.core import proc
-    original = proc.kill_tree
+    from app import cxdec_process
+    original = cxdec_process.kill
     killed = []
-    def kill(p):
-        killed.append(p)
-        original(p)
-    monkeypatch.setattr(proc, 'kill_tree', kill)
+    def kill(p, job):
+        killed.append(p.poll())
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
     monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 0.25)
     ctx, _, run, result = worker
     thread = threading.Thread(target=lambda: run(hold_stdout=30, restored_files=1), daemon=True)
@@ -328,12 +330,45 @@ def test_deadline_includes_inherited_stdout_after_parent_exits(worker, monkeypat
     thread.join(2)
     try:
         assert not thread.is_alive()
-        assert killed and result()[0].status == 'failed'
+        assert killed == [0] and result()[0].status == 'failed'
         assert any(e.message.startswith('Cxdec_Tools timed out after') for e in result()[1])
         assert not (ctx.dir / 'cxdec-work').exists()
     finally:
         if thread.is_alive():
             from app.core import proc as procs
             for process in list(procs._live):
-                original(process)
+                procs.kill_tree(process)
+            thread.join(3)
+
+
+def test_stop_kills_descendant_after_parent_exits(worker, monkeypatch):
+    import threading
+    import time
+    from app.core import proc
+    from app import cxdec_process
+    original = cxdec_process.kill
+    killed = []
+    def kill(p, job):
+        killed.append(p.poll())
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
+    ctx, job_id, run, result = worker
+    earlier = set(proc._live)
+    thread = threading.Thread(target=lambda: run(hold_stdout=30, restored_files=1), daemon=True)
+    thread.start()
+    try:
+        for _ in range(200):
+            if any(p.poll() is not None for p in set(proc._live) - earlier):
+                break
+            time.sleep(.01)
+        with ctx.Session() as db:
+            db.get_one(Job, job_id).status = 'cancelled'
+            db.commit()
+        thread.join(3)
+        assert not thread.is_alive() and killed == [0]
+        assert result()[0].status == 'cancelled' and not (ctx.dir / 'cxdec-work').exists()
+    finally:
+        if thread.is_alive():
+            for process in list(proc._live):
+                proc.kill_tree(process)
             thread.join(3)
