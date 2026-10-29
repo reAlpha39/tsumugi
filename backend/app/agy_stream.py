@@ -20,6 +20,8 @@ def describe(line: str) -> tuple[str, str, dict | None] | None:
         return "output", line, None
     if event.get("event") == "init":
         return None
+    if event.get("event") == "result" and isinstance(event.get("result"), dict):
+        return _result(event["result"])
     step = event.get("step_update")
     if event.get("event") != "step_update" or not isinstance(step, dict):
         return "output", line, None
@@ -31,6 +33,12 @@ def describe(line: str) -> tuple[str, str, dict | None] | None:
     if kind == "tool":
         return _tool(step)
     return "output", line, None
+
+
+def _result(result: dict) -> tuple[str, str, dict | None]:
+    """agy's last line: how the run ended, with the agent's closing reply folded under it."""
+    reply = str(result.get("response") or "").strip()
+    return "output", f"Agent finished: {result.get('status', 'unknown')}", {"detail": reply[:DETAIL_MAX]} if reply else None
 
 
 def _turn(step: dict) -> str:

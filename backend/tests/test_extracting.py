@@ -315,6 +315,36 @@ def test_run_extract_reports_game_folder_changes_and_downloads(ctx, settings, sa
     assert any("t.exe" in e.message and sha in e.message for e in events)
 
 
+def test_run_extract_logs_only_this_runs_downloads(ctx, settings, sample_game, agy, start):
+    downloads = ctx.dir / "agent-extract" / "downloads"
+    downloads.mkdir(parents=True)
+    (downloads / "old.rar").write_bytes(b"from an earlier run")
+    (downloads / "again.zip").write_bytes(b"v1")
+
+    def work():
+        (downloads / "again.zip").write_bytes(b"v2")  # downloaded again with new content
+        (downloads / "new.exe").write_bytes(b"new")
+
+    agy(act=work)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    _, events = _job(ctx, job_id)
+    [listed] = [e for e in events if e.message.startswith("Downloaded: ")]
+    assert set(listed.data["downloads"]) == {"again.zip", "new.exe"}
+    assert "old.rar" not in listed.message
+
+
+def test_run_extract_with_only_earlier_downloads_logs_none(ctx, settings, sample_game, agy, start):
+    downloads = ctx.dir / "agent-extract" / "downloads"
+    downloads.mkdir(parents=True)
+    (downloads / "old.rar").write_bytes(b"from an earlier run")
+    agy()
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    _, events = _job(ctx, job_id)
+    assert not [e for e in events if e.message.startswith("Downloaded: ")]
+
+
 @pytest.mark.parametrize("case", ["timeout", "stop"])
 def test_run_extract_timeout_and_stop(case, ctx, settings, agy, start, kills, monkeypatch):
     job_id = start(ctx, settings)

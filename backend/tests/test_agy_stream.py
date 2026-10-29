@@ -80,6 +80,22 @@ def test_a_long_detail_is_cut():
     assert len(data["detail"]) == 4000
 
 
+def test_the_final_result_says_how_the_agent_ended_and_folds_its_reply():
+    reply = "The story scripts for **D.C.5 Future Link** have been extracted.\n\n283 files in dump."
+    line = json.dumps({"event": "result", "result": {"conversation_id": CID, "status": "SUCCESS", "response": reply}})
+    assert describe(line) == ("output", "Agent finished: SUCCESS", {"detail": reply})
+
+
+def test_a_result_with_no_reply_has_no_detail():
+    line = json.dumps({"event": "result", "result": {"conversation_id": CID, "status": "ERROR"}})
+    assert describe(line) == ("output", "Agent finished: ERROR", None)
+
+
+def test_a_long_reply_is_cut():
+    line = json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "r" * 5000}})
+    assert len(describe(line)[2]["detail"]) == 4000
+
+
 @pytest.mark.parametrize("line", ["plain text from agy", '{"type": "init"}', "[1, 2]", '{"event": "unknown"}'])
 def test_anything_else_is_kept_as_it_came(line):
     assert describe(line) == ("output", line, None)
