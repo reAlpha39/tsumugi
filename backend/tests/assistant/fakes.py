@@ -1,0 +1,51 @@
+"""Offline chat and tools shared by assistant tests."""
+import json
+
+from app.assistant.registry import ToolRegistry
+from app.assistant.tools.base import Tool, ToolResult
+from app.translation.chat import ChatResult, ToolCall
+
+
+class ScriptedChat:
+    name = 'fake'
+    model = 'fake'
+
+    def __init__(self, steps):
+        self.steps = iter(steps)
+        self.requests = []
+
+    def chat(self, req, on_retry=None):
+        self.requests.append(req)
+        step = next(self.steps)
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+def text(t, **kw):
+    return ChatResult(t, tuple(kw.pop('tool_calls', ())), kw.pop('tokens_in', 10), kw.pop('tokens_out', 20),
+                      kw.pop('cost', .5), kw.pop('latency_ms', 100), kw.pop('model', 'fake'), **kw)
+
+
+def calls(*pairs):
+    return text(None, tool_calls=tuple(
+        ToolCall(f'call-{i}', name, args if isinstance(args, dict) else None,
+                 json.dumps(args) if isinstance(args, dict) else args)
+        for i, (name, args) in enumerate(pairs, 1)
+    ))
+
+
+def read_tool(name='read', run=None, **kwargs):
+    return Tool(name, kwargs.pop('group', 'read'), kwargs.pop('label', name), kwargs.pop('description', ''),
+                kwargs.pop('parameters', {'type': 'object', 'properties': {}}),
+                run or (lambda env, args: ToolResult('read', {})), writes=False, **kwargs)
+
+
+def write_tool(name='write', run=None, **kwargs):
+    return Tool(name, kwargs.pop('group', 'run_control'), kwargs.pop('label', name), kwargs.pop('description', ''),
+                kwargs.pop('parameters', {'type': 'object', 'properties': {'reason': {'type': 'string'}}}),
+                run or (lambda env, args: ToolResult('written', {})), writes=True, **kwargs)
+
+
+def registry_of(*tools):
+    return ToolRegistry(tools)

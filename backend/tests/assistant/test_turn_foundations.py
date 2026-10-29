@@ -10,6 +10,7 @@ from app.db.models import AssistantMessage, Project
 from app.db.session import open_db
 from app.projects import ProjectContext
 from app.translation.chat import ChatResult, ToolCall
+from tests.assistant.fakes import ScriptedChat
 
 
 def test_prompt_context_and_whole_turn_trimming():
@@ -215,16 +216,7 @@ def exercise(tmp_path, monkeypatch, steps, tools=(), settings=None, mode='yolo')
         add_message(db, 'user', text='go')
         db.commit()
     app = SimpleNamespace(state=SimpleNamespace(settings=settings or Settings()))
-    class Runner:
-        def __init__(self):
-            self.requests = []
-        def chat(self, req):
-            self.requests.append(req)
-            step = steps[len(self.requests) - 1]
-            if isinstance(step, Exception):
-                raise step
-            return step
-    runner = Runner()
+    runner = ScriptedChat(steps)
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: runner)
     advance(app, ctx, Caller(True), TurnHandle(), registry=ToolRegistry(tools))
     with session() as db:
@@ -382,3 +374,69 @@ def test_stop_before_step_never_calls_runner(tmp_path, monkeypatch):
     advance(app, ctx, Caller(True), handle)
     with session() as db:
         assert history(db) == []
+
+
+def test_runner_error_scrubs_token_before_truncating(tmp_path, monkeypatch):
+    from app.assistant.engine import TurnHandle, advance
+    from app.translation.runners import RunnerError
+    session = open_db(tmp_path / 'boundary.db')
+    ctx = ProjectContext('p', tmp_path, session)
+    app = SimpleNamespace(state=SimpleNamespace(settings=Settings(access_token='token-test-long')))
+    class Runner:
+        _api_key = 'key-test'
+        def chat(self, req):
+            raise RunnerError('x' * 290 + 'token-test-long')
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
+    advance(app, ctx, Caller(True), TurnHandle())
+    with session() as db:
+        assert history(db)[-1].text == 'x' * 290 + '***'
+
+
+def test_nested_tuple_result_scrubs_selected_key(tmp_path, monkeypatch):
+    from app.assistant.engine import TurnHandle, advance
+    from app.assistant.registry import ToolRegistry
+    session = open_db(tmp_path / 'tuple.db')
+    ctx = ProjectContext('p', tmp_path, session)
+    with session() as db:
+        db.add(Project(id='p', title='P', game_path='.'))
+        add_message(db, 'user', text='go')
+        db.commit()
+    app = SimpleNamespace(state=SimpleNamespace(settings=Settings()))
+    tool = Tool('read', 'read', 'Read', '', {'properties': {}},
+                lambda env, args: ToolResult('ok', {'items': [({'tuple': ('key-test',)},)]}), writes=False)
+    class Runner:
+        _api_key = 'key-test'
+        requests = []
+        def chat(self, req):
+            self.requests.append(req)
+            return reply(calls=[ToolCall('c', 'read', {}, '{}')]) if len(self.requests) == 1 else reply('done')
+    runner = Runner()
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: runner)
+    advance(app, ctx, Caller(True), TurnHandle(), registry=ToolRegistry([tool]))
+    with session() as db:
+        assert 'key-test' not in json.dumps(history(db)[2].result)
+    assert 'key-test' not in runner.requests[1].messages[-1]['content']
+
+
+@pytest.mark.parametrize('exception', ['tool', 'http'])
+def test_failure_result_wire_is_bounded(tmp_path, monkeypatch, exception):
+    from fastapi import HTTPException
+    from app.assistant.tools.base import MAX_RESULT_CHARS, ToolError
+    def fail(env, args):
+        if exception == 'http':
+            raise HTTPException(status_code=400, detail='x' * 9000)
+        raise ToolError('x' * 9000)
+    tool = Tool('read', 'read', 'Read', '', {'properties': {}}, fail, writes=False)
+    rows, requests = exercise(tmp_path, monkeypatch, [reply(calls=[ToolCall('c', 'read', {}, '{}')]), reply('done')], [tool])
+    assert rows[2].ok is False
+    assert len(requests[1].messages[-1]['content']) <= MAX_RESULT_CHARS
+
+
+def test_reusable_fakes_supply_scripted_chat_and_tools():
+    from tests.assistant.fakes import ScriptedChat, text, calls, read_tool, write_tool, registry_of
+    from app.translation.chat import ChatRequest
+    runner = ScriptedChat([calls(('read', {})), text('done')])
+    req = ChatRequest('', [], [])
+    assert runner.chat(req).tool_calls[0].name == 'read'
+    assert runner.chat(req).text == 'done' and runner.requests == [req, req]
+    assert [tool.name for tool in registry_of(read_tool(), write_tool()).offered(Settings())] == ['read', 'write']
