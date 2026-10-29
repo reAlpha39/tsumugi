@@ -39,9 +39,13 @@ def _describe_run(db, args):
     file_ids = body.scope.file_ids
     scope = 'all files' if file_ids is None else f"file{'s' if len(file_ids) > 1 else ''} {', '.join(map(str, file_ids))}"
     stage_runners = db.query(Project).one().stage_runners or {}
-    # select_lines takes untranslated lines, and drafted and accepted ones with include_drafted; drafted lines are
-    # also what the review, fluency and escalate stages work on, so they count either way.
-    statuses = ('untranslated', 'drafted', 'accepted') if body.options.include_drafted else ('untranslated', 'drafted')
+    # select_lines takes untranslated lines, and drafted and accepted ones with include_drafted. Drafted lines are
+    # also what the review, fluency and escalate stages work on, and a stage with its runner set and its
+    # *_accepted option on works on accepted lines too, so all of those count.
+    options = body.options
+    accepted = options.include_drafted or any(
+        getattr(options, f'{stage}_accepted') and stage_runners.get(stage) for stage in ('review', 'fluency'))
+    statuses = ('untranslated', 'drafted', 'accepted') if accepted else ('untranslated', 'drafted')
     count = select(func.count(Line.id)).where(Line.status.in_(statuses))
     if file_ids is not None:
         count = count.where(Line.file_id.in_(file_ids))

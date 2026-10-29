@@ -253,3 +253,26 @@ def test_card_counts_accepted_lines_and_names_options_when_include_drafted_is_on
             assert row.card['summary'] == f'Run pipeline on all files, about {count} lines{suffix}'
             row.card = {**row.card, 'state': 'declined'}
             db.commit()
+
+
+@pytest.mark.parametrize('stage,option', [('review', 'review_accepted'), ('fluency', 'fluency_accepted')])
+def test_card_counts_accepted_lines_when_a_stage_will_work_on_them(setup, stage, option):
+    app, ctx = setup
+    from app.assistant.store import pending_card
+    with ctx.Session() as db:
+        db.query(Line).filter(Line.ordinal <= 2).update({'status': 'accepted'})
+        db.commit()
+        plain = db.query(Line).filter(Line.status.in_(('untranslated', 'drafted'))).count()
+        total = plain + db.query(Line).filter(Line.status == 'accepted').count()
+    assert total > plain
+    for runner, count in [(False, plain), (True, total)]:
+        with ctx.Session() as db:
+            db.get(Project, ctx.slug).stage_runners = {stage: 'r'} if runner else {}
+            db.commit()
+        assert invoke(app, ctx, 'start_run', {'reason': 'go', 'options': {option: True}}, 'approval')[2] == 'card'
+        with ctx.Session() as db:
+            row = pending_card(db)
+            stage_text = f', {stage} on' if runner else ''
+            assert row.card['summary'] == f'Run pipeline on all files{stage_text}, about {count} lines, options: {option}'
+            row.card = {**row.card, 'state': 'declined'}
+            db.commit()

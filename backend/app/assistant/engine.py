@@ -1,5 +1,6 @@
 import logging
 import threading
+import traceback
 
 from fastapi import HTTPException
 
@@ -189,7 +190,8 @@ def tool_error_text(exc, secrets):
     elif isinstance(exc, ToolError):
         message = str(exc)
     else:
-        logger.error('assistant tool failed: %s', type(exc).__name__, exc_info=exc)
+        # Formatted and scrubbed by hand: exc_info would log the exception's own text, which may hold a token or key.
+        logger.error('assistant tool failed: %s', _scrub(''.join(traceback.format_exception(exc)), secrets))
         message = f'Tool failed: {type(exc).__name__}'
     return _scrub(message, secrets)
 
