@@ -319,12 +319,12 @@ export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported
   return (
     <div className="flex flex-col gap-4">
       <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />
-      {!loading && dumpReady && <><ExtractJob method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
+      {!loading && dumpReady && <><ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
+        intro="Unpacks the scripts from the game's archives with the bundled Cxdec_Tools, without playing the game."
+        buttonLabel="Extract with Cxdec_Tools" workingText="Cxdec_Tools is working. Stop ends it without importing anything." failureText="Cxdec_Tools could not extract the scripts." showNotes={false} />
+      <ExtractJob method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
-        buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes />
-      <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
-        intro="Unpacks the scripts from the game's archives with the bundled Cxdec_Tools, without playing the game. Works for games protected the way D.C.5 is."
-        buttonLabel="Extract with Cxdec_Tools" workingText="Cxdec_Tools is working. Stop ends it without importing anything." failureText="Cxdec_Tools could not extract the scripts." showNotes={false} /></>}
+        buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}
       {error && <p role="alert" className="text-crimson">{error}</p>}
     </div>
   )

@@ -328,13 +328,20 @@ test('shows and starts Cxdec_Tools, locking the other ways', async () => {
   const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
   const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
-  expect(await screen.findByText("Unpacks the scripts from the game's archives with the bundled Cxdec_Tools, without playing the game. Works for games protected the way D.C.5 is.")).toBeInTheDocument()
+  expect(await screen.findByText("Unpacks the scripts from the game's archives with the bundled Cxdec_Tools, without playing the game.")).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' }))
   expect(start).toHaveBeenCalledWith('s')
   expect(await screen.findByText(/Cxdec_Tools is working/)).toBeInTheDocument()
   expect(open).toHaveBeenCalledWith('s', 7, 0, expect.any(Object))
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
+})
+
+test('lists Let an agent extract last', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await screen.findByRole('button', { name: 'Let an agent extract' })
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Dump by playing', 'Extract with Cxdec_Tools', 'Let an agent extract'])
 })
 
 test('follows a running cxdec job in its own section', async () => {
