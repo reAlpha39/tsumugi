@@ -28,9 +28,8 @@ NOT recorded. `delete.json` is the 409 for a batch that is not finished. Re-poll
   `deepseek/deepseek-v4.1-flash:batch` was accepted (`create.json`, HTTP 202), used as both
   the batch-level `model` and each request's `body.model`. The reply's `model` is the
   canonical slug `deepseek/deepseek-v4.1-flash-20260910` (no suffix). The `:batch` model's
-  pricing is 5e-8 prompt and 1.5e-7 completion per token. The preset's own system prompt and
-  settings do not apply to a batch (the chat call showed about 1,040 prompt tokens for a
-  15-token prompt, so the preset adds prompt text).
+  pricing is 5e-8 prompt and 1.5e-7 completion per token. The chat call on the preset showed about 1,040 prompt tokens for a 15-token prompt, so the
+  preset adds prompt text; a batch on the plain model will not carry it (not tested).
 - **Create request that worked:** `{"endpoint": "/v1/chat/completions", "model": M,
   "requests": [{"custom_id": "1", "body": {model, messages, max_tokens, response_format}}, ...]}`.
   Note the third request was deliberately invalid (`max_tokens` 10000000); create still
