@@ -216,6 +216,22 @@ def test_batch_refused_on_other_host(client):
     assert load_settings().runners == []
 
 
+def test_batch_refused_on_a_preset_model(client):
+    r = client.put("/api/settings/runners", json=[{**OPENROUTER, "model": "@preset/my-preset", "batch": True}])
+    assert (r.status_code, r.json()["detail"]) == (422, "batch needs a model id, not a preset")
+    assert load_settings().runners == []
+
+
+def test_batch_accepted_on_an_openrouter_subdomain(client):
+    r = client.put("/api/settings/runners", json=[{**OPENROUTER, "base_url": "https://foo.openrouter.ai/api/v1", "batch": True}])
+    assert r.status_code == 200
+
+
+def test_batch_refused_on_a_lookalike_host(client):
+    r = client.put("/api/settings/runners", json=[{**OPENROUTER, "base_url": "https://openrouter.ai.evil.com/v1", "batch": True}])
+    assert (r.status_code, r.json()["detail"]) == (422, BATCH_REFUSED)
+
+
 def test_batch_defaults_off(client):
     config_dir().mkdir(parents=True, exist_ok=True)
     (config_dir() / SETTINGS_FILE).write_text(json.dumps({"runners": [RUNNER]}), encoding="utf-8")
