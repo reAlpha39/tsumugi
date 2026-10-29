@@ -26,4 +26,5 @@ class ToolRegistry:
 def default_registry() -> ToolRegistry:
     from app.assistant.tools.read import read_tools
     from app.assistant.tools.run_control import run_control_tools
-    return ToolRegistry([*read_tools(), *run_control_tools()])
+    from app.assistant.tools.setup_names import setup_names_tools
+    return ToolRegistry([*read_tools(), *run_control_tools(), *setup_names_tools()])

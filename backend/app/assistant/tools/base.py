@@ -11,6 +11,7 @@ from app.core.security import is_host
 from app.projects import ProjectContext
 
 MAX_RESULT_CHARS = 8000
+MAX_ID = 2**63 - 1  # SQLite integers are 64-bit signed
 
 
 @dataclass(frozen=True)
@@ -97,3 +98,36 @@ def trim_result(data: dict) -> dict:
         else:
             hi = mid - 1
     return {'truncated': True, 'text': encoded[:lo]}
+
+
+def bounded_id(value, name):
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 < value <= MAX_ID:
+        raise ToolError(f'422: invalid {name}')
+    return value
+
+
+def build_body(model, data):
+    """A route's own pydantic body from a model's arguments, so the route's 422 rules are the tool's."""
+    if not isinstance(data, dict):
+        raise ToolError('422: invalid arguments')
+    unknown = data.keys() - model.model_fields.keys()
+    if unknown:
+        raise ToolError(f'422: unknown field: {str(sorted(unknown)[0])[:40]}')
+    try:
+        return model(**data)
+    except ValidationError as exc:
+        raise ToolError('422: ' + '; '.join(': '.join(filter(None, ('.'.join(map(str, e['loc'])), e['msg']))) for e in exc.errors())) from exc
+
+
+_REASON = {'type': 'string', 'description': 'Why you are doing this, in one sentence'}
+
+
+def action_tool(group, name, label, description, run, route, properties=None, required=(), *, writes=True, describe=None):
+    properties = {**({'reason': _REASON} if writes else {}), **(properties or {})}
+    needed = [*(['reason'] if writes else []), *required]
+    params = {'type': 'object', 'properties': properties, 'additionalProperties': False, **({'required': needed} if needed else {})}
+    return Tool(name, group, label, description, params, run, route=route, writes=writes, describe=describe)
+
+
+def started(label, job):
+    return ToolResult(f"Started {label} #{job['id']}", {'job_id': job['id']}, job_id=job['id'])

@@ -1,8 +1,10 @@
 """Offline chat and tools shared by assistant tests."""
 import json
 
-from app.assistant.registry import ToolRegistry
-from app.assistant.tools.base import Tool, ToolResult
+from app.assistant.engine import TurnHandle, _call
+from app.assistant.registry import ToolRegistry, default_registry
+from app.assistant.tools.base import Caller, Tool, ToolResult
+from app.db.models import Project
 from app.translation.chat import ChatResult, ToolCall
 
 
@@ -62,3 +64,10 @@ def wait_idle(client, slug, timeout=5):
             return result
         time.sleep(.01)
     raise AssertionError('assistant turn did not finish')
+
+
+def invoke(app, ctx, name, args, mode='yolo'):
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).assistant_mode = mode
+        db.commit()
+    return _call(app, ctx, Caller(True), default_registry(), ToolCall('c', name, args, '{}'), TurnHandle(), ())
