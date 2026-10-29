@@ -41,7 +41,7 @@ ENCRYPTED_MESSAGE = (
     "The game's scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
     "or extract them with GARbro or KrkrExtract and set the extracted folder."
 )
-_HIDDEN_COLUMNS = {"installed_patch_sha256", "dump_state"}
+_HIDDEN_COLUMNS = {"installed_patch_sha256", "dump_state", "assistant_mode"}
 
 # One lock per project, held by import, run start, patch build, install, uninstall and dump start and finish.
 # ponytail: in-process locks, enough for the single-worker server.

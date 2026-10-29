@@ -1,5 +1,7 @@
-from app.db.models import Job, Line, Proposal
-from tests.fakes import PrepareRunner
+from app.api import projects as projects_api
+from app.db.models import Character, Job, Line, Proposal
+from app.translation.name_job import run_name_speakers
+from tests.fakes import FakeRunner, PrepareRunner
 from tests.prepare_helpers import add_glossary_entry, seed, seed_character, seed_style_guide
 
 
@@ -244,3 +246,108 @@ def test_accept_all_with_every_proposal_skipped_writes_no_record(client, project
     proj = client.get(f"/api/projects/{project_slug}").json()
     assert proj.get("last_qc_recheck") is None
 
+
+
+# The name-speakers job (A1a Task 9)
+
+
+def tag_a_line(db_for, slug, tag="少女"):
+    with db_for(slug) as db:
+        db.query(Line).update({Line.speaker_raw: None})  # the sample game has speakers of its own
+        db.query(Line).first().speaker_raw = tag
+        db.commit()
+
+
+def stub_name_runner(monkeypatch, runner=None):
+    """The draft runner is the fake and the thread does nothing, so the job stays queued."""
+    monkeypatch.setattr("app.api.setup.runner_for", lambda settings, project, stage: runner or FakeRunner(names={1: "Girl"}))
+    monkeypatch.setattr("app.api.setup.run_name_speakers", lambda *a, **k: None)
+
+
+def test_nothing_to_name_route_is_409(client, project_slug, db_for, monkeypatch):
+    stub_name_runner(monkeypatch)
+    with db_for(project_slug) as db:
+        db.query(Line).update({Line.speaker_raw: None})
+        db.commit()
+    res = client.post(f"/api/projects/{project_slug}/name-speakers")
+    assert (res.status_code, res.json()["detail"]) == (409, "no speakers to name")
+    with db_for(project_slug) as db:
+        assert db.query(Job).count() == 0
+
+
+def test_a_tag_a_character_holds_is_nothing_to_name(client, project_slug, db_for, monkeypatch):
+    stub_name_runner(monkeypatch)
+    with db_for(project_slug) as db:
+        db.query(Line).update({Line.speaker_raw: None})
+        first = db.query(Line).first()
+        first.speaker_raw = "少女"
+        character = Character(name_jp="少女", name_en="Girl")
+        db.add(character)
+        db.flush()
+        first.character_id = character.id
+        db.commit()
+    res = client.post(f"/api/projects/{project_slug}/name-speakers")
+    assert (res.status_code, res.json()["detail"]) == (409, "no speakers to name")
+
+
+def test_the_route_starts_a_names_job_and_a_second_start_is_refused(client, project_slug, db_for, monkeypatch):
+    stub_name_runner(monkeypatch)
+    tag_a_line(db_for, project_slug)
+    first = client.post(f"/api/projects/{project_slug}/name-speakers")
+    assert first.status_code == 201
+    with db_for(project_slug) as db:
+        job = db.get(Job, first.json()["id"])
+        assert (job.stage, job.status, job.options) == ("names", "queued", {"name_speakers": True})
+        assert job.runner == {"name": "fake", "model": "fake-model"}
+    second = client.post(f"/api/projects/{project_slug}/name-speakers")
+    assert (second.status_code, second.json()["detail"]) == (409, "a run is already active")
+
+
+def test_route_409_when_a_run_is_active_or_busy_or_no_runner(client, app, project_slug, db_for, ctx_for, monkeypatch):
+    url = f"/api/projects/{project_slug}/name-speakers"
+    tag_a_line(db_for, project_slug)
+
+    no_runner = client.post(url)  # nothing stubbed: the project has no draft runner
+    assert (no_runner.status_code, no_runner.json()["detail"]) == (409, "no draft runner")
+
+    agy = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini-3.8-flash-medium"}
+    assert client.put("/api/settings/runners", json=[agy]).status_code == 200
+    app.state.settings = app.state.settings.model_copy(update={"agy_path": None})
+    assert client.patch(f"/api/projects/{project_slug}", json={"stage_runners": {"draft": "agy"}}).status_code == 200
+    agy_res = client.post(url)
+    assert (agy_res.status_code, agy_res.json()["detail"]) == (409, "set the agy path in Settings")
+
+    stub_name_runner(monkeypatch)
+    with projects_api._import_lock(ctx_for(project_slug).dir):
+        busy = client.post(url)
+    assert (busy.status_code, busy.json()["detail"]) == (409, projects_api.BUSY)
+
+    with db_for(project_slug) as db:
+        db.add(Job(stage="draft", status="running", options={"pipeline": True}, runner={}, scope={}, log=[]))
+        db.commit()
+    active = client.post(url)
+    assert (active.status_code, active.json()["detail"]) == (409, "a run is already active")
+    with db_for(project_slug) as db:
+        assert db.query(Job).filter(Job.stage == "names").count() == 0
+
+
+def test_a_names_job_blocks_a_draft_run(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        db.add(Job(stage="names", status="running", options={"name_speakers": True}, runner={}, scope={}, log=[]))
+        db.commit()
+    res = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert (res.status_code, res.json()["detail"]) == (409, "a run is already active")
+
+
+def test_job_is_not_a_pipeline_run(client, project_slug, db_for, ctx_for, monkeypatch):
+    stub_name_runner(monkeypatch)
+    tag_a_line(db_for, project_slug)
+    job_id = client.post(f"/api/projects/{project_slug}/name-speakers").json()["id"]
+
+    run_name_speakers(ctx_for(project_slug), job_id, FakeRunner(names={1: "Girl"}))
+
+    assert client.get(f"/api/projects/{project_slug}/jobs").json() == {"items": [], "total": 0}
+    log = client.get(f"/api/projects/{project_slug}/jobs/{job_id}/log").json()
+    assert [e["message"] for e in log] == ["Naming 1 speaker", "Named 1 speaker: 少女 → Girl"]
+    job = client.get(f"/api/projects/{project_slug}/jobs/{job_id}").json()
+    assert (job["stage"], job["status"]) == ("names", "done")

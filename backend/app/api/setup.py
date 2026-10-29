@@ -27,7 +27,10 @@ from app.proposals import (
 from app.qc.recheck import recheck_terms
 from app.queries import latest_prepare_job
 from app.translation.candidates import plain_text
+from app.translation.name_job import run_name_speakers, speaker_lines
+from app.translation.pipeline import runner_for
 from app.translation.prepare import prepare_runner_for, run_prepare
+from app.translation.speakers import unnamed_tags
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -139,6 +142,42 @@ def start_prepare(
         lock.release()
 
     threading.Thread(target=run_prepare, args=(ctx, job_id, runner), daemon=True).start()
+    return {"id": job_id}
+
+
+@router.post("/name-speakers", status_code=201)
+def start_name_speakers(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    lock = _import_lock(ctx.dir)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail=BUSY)
+    try:
+        with ctx.Session() as db:
+            project = _project(db, ctx)
+            if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+                raise HTTPException(status_code=409, detail="a run is already active")
+            try:
+                runner = runner_for(request.app.state.settings, project, "draft")
+            except AgyPathError as e:
+                raise HTTPException(status_code=409, detail=str(e)) from None
+            except LookupError:
+                raise HTTPException(status_code=409, detail="no draft runner") from None
+            if not unnamed_tags(speaker_lines(db, parser_config(project))):
+                raise HTTPException(status_code=409, detail="no speakers to name")
+
+            job = Job(
+                stage="names",
+                runner={"name": getattr(runner, "name", "unknown"), "model": getattr(runner, "model", "unknown")},
+                scope={},
+                options={"name_speakers": True},
+                log=[],
+            )
+            db.add(job)
+            db.commit()
+            job_id = job.id
+    finally:
+        lock.release()
+
+    threading.Thread(target=run_name_speakers, args=(ctx, job_id, runner), daemon=True).start()
     return {"id": job_id}
 
 

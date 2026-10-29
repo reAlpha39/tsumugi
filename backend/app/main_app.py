@@ -5,6 +5,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from app.api import (
+    assistant,
     characters,
     dump,
     extract,
@@ -21,6 +22,7 @@ from app.api import (
     spot_check,
     vndb,
 )
+from app.assistant.engine import TurnRegistry
 from app.core.config import Settings
 from app.core.security import host_origin_middleware, require_session
 
@@ -29,11 +31,13 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="Game Translator")
+    app.state.assistant_turns = TurnRegistry()
     app.state.settings = settings
     app.state.sessions = set()
     app.state.settings_lock = threading.Lock()
     app.middleware("http")(host_origin_middleware)
     app.include_router(session.router)
+    app.include_router(assistant.router, dependencies=[Depends(require_session)])
     app.include_router(projects.router, dependencies=[Depends(require_session)])
     app.include_router(lines.router, dependencies=[Depends(require_session)])
     app.include_router(prompts.router, dependencies=[Depends(require_session)])

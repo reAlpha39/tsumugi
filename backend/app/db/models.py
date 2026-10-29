@@ -5,6 +5,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Float,
     Index,
     Integer,
     String,
@@ -71,6 +72,7 @@ class Project(Base):
     # playing is open. game_path is the folder the dump started in; Finish works there, whatever the project says now.
     dump_state: Mapped[dict | None] = mapped_column(JsonObject, default=None)
     last_qc_recheck: Mapped[dict | None] = mapped_column(JsonObject, default=None)
+    assistant_mode: Mapped[str | None] = mapped_column(String, default=None)
     fluency_guard_standalone_honorifics: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
@@ -242,7 +244,29 @@ class AiResponse(Base):
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     stage: Mapped[str] = mapped_column(String)
     author: Mapped[str] = mapped_column(String)
-    action: Mapped[str] = mapped_column(String)  # translated | kept | rewrote | flagged | fixed | restored
+    action: Mapped[str] = mapped_column(String)  # translated | kept | rewrote | flagged | fixed | restored | edited
     note: Mapped[str | None] = mapped_column(Text, default=None)
     revision_id: Mapped[int | None] = mapped_column(ForeignKey("revision.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+
+class AssistantMessage(Base):
+    __tablename__ = "assistant_message"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    role: Mapped[str] = mapped_column(String)
+    kind: Mapped[str] = mapped_column(String, default="text")
+    text: Mapped[str | None] = mapped_column(Text, default=None)
+    tool_calls: Mapped[list | None] = mapped_column(JsonList, default=None)
+    tool_call_id: Mapped[str | None] = mapped_column(String, default=None)
+    tool_name: Mapped[str | None] = mapped_column(String, default=None)
+    result: Mapped[dict | None] = mapped_column(JsonObject, default=None)
+    summary: Mapped[str | None] = mapped_column(Text, default=None)
+    ok: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    card: Mapped[dict | None] = mapped_column(JsonObject, default=None)
+    context: Mapped[dict | None] = mapped_column(JsonObject, default=None)
+    tokens_in: Mapped[int | None] = mapped_column(Integer, default=None)
+    tokens_out: Mapped[int | None] = mapped_column(Integer, default=None)
+    cost: Mapped[float | None] = mapped_column(Float, default=None)
+    model: Mapped[str | None] = mapped_column(String, default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)

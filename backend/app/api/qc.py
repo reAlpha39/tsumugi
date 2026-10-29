@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.lines import _locked_line, line_outs
+from app.api.lines import _locked_line, expect_unchanged, line_outs
 from app.api.projects import _project, project_ctx
 from app.db.models import AiResponse, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -56,8 +56,13 @@ def apply_qc_recheck(ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 @router.post("/lines/{line_id}/qc/fix-punctuation")
 def fix_punctuation(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    return fix_punctuation_line(line_id, ctx)
+
+
+def fix_punctuation_line(line_id: int, ctx: ProjectContext, expect: dict | None = None) -> dict:
     with ctx.Session() as db:
         line = _locked_line(db, line_id)
+        expect_unchanged(line, expect)
         project, config, env = _settings(db, ctx)  # read under the lock, so a save that landed first is seen
         if line.status == ORPHANED or line.file_id is None:
             raise HTTPException(status_code=409, detail="orphaned lines cannot be edited")

@@ -482,3 +482,107 @@ def test_runners_save_and_token_regenerate_keep_the_switch(app, client):
     assert client.put("/api/settings/runners", json=[]).status_code == 200
     assert client.post("/api/settings/token/regenerate").status_code == 200
     assert app.state.settings.lan_host_actions is True and load_settings().lan_host_actions is True
+
+
+ASSISTANT_DEFAULTS = {
+    "runner": None, "default_mode": "approval", "max_tool_calls": 10,
+    "groups": {"run_control": True, "setup_names": True, "line_repair": True,
+               "line_edit": True, "try_prompt": True, "spot_check": True},
+}
+
+
+def test_assistant_defaults(client):
+    assert client.get("/api/settings/assistant").json() == {**ASSISTANT_DEFAULTS, "runner_ok": False}
+    assert "assistant" not in client.get("/api/settings").json()
+
+
+def test_put_assistant_saves_and_applies_live(client, app):
+    client.put("/api/settings/runners", json=[RUNNER])
+    body = {**ASSISTANT_DEFAULTS, "runner": "local", "default_mode": "yolo", "max_tool_calls": 5,
+            "groups": {**ASSISTANT_DEFAULTS["groups"], "line_edit": False}}
+    response = client.put("/api/settings/assistant", json=body)
+    assert response.status_code == 200
+    assert response.json() == {**body, "runner_ok": True}
+    assert load_settings().assistant.model_dump() == body
+    assert app.state.settings.assistant.model_dump() == body
+    assert client.get("/api/settings/assistant").json() == response.json()
+
+
+def test_put_assistant_unknown_runner_422(client):
+    response = client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "missing"})
+    assert response.status_code == 422 and response.json()["detail"] == "unknown runner"
+    assert load_settings().assistant.runner is None
+
+
+def test_put_assistant_batch_runner_422(client):
+    batch = {**RUNNER, "base_url": "https://openrouter.ai/api/v1", "batch": True}
+    assert client.put("/api/settings/runners", json=[batch]).status_code == 200
+    response = client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
+    assert response.status_code == 422 and response.json()["detail"] == "a batch runner cannot be the assistant"
+
+
+def test_put_assistant_agy_runner_422_says_agy_comes_in_a1c(client):
+    assert client.put("/api/settings/runners", json=[{"name": "agy", "type": "agy", "model": "m"}]).status_code == 200
+    response = client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "agy"})
+    assert response.status_code == 422 and "agy comes in A1c" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("count,status", [(0, 422), (31, 422), (1, 200), (30, 200)])
+def test_put_assistant_tool_calls_bounds(client, count, status):
+    assert client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "max_tool_calls": count}).status_code == status
+
+
+def test_put_assistant_null_runner_turns_it_off(client):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
+    response = client.put("/api/settings/assistant", json=ASSISTANT_DEFAULTS)
+    assert response.json() == {**ASSISTANT_DEFAULTS, "runner_ok": False}
+    assert load_settings().assistant.runner is None
+
+
+def test_lan_session_may_change_assistant_settings(lan_client):
+    assert lan_client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "default_mode": "yolo"}).status_code == 200
+    assert lan_client.get("/api/settings/assistant").json()["default_mode"] == "yolo"
+
+
+def test_runner_save_keeps_assistant_block(client, app):
+    client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "default_mode": "yolo"})
+    assert client.put("/api/settings/runners", json=[RUNNER]).status_code == 200
+    assert load_settings().assistant.default_mode == app.state.settings.assistant.default_mode == "yolo"
+
+
+def test_runner_ok_false_after_the_runner_is_removed(client):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
+    client.put("/api/settings/runners", json=[])
+    assert client.get("/api/settings/assistant").json()["runner_ok"] is False
+    assert client.get("/api/settings/assistant").json()["runner"] == "local"
+
+
+def test_assistant_response_has_no_key_or_token(client, app):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/runners/local/key", json={"key": "dummy-secret"})
+    response = client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
+    for text in (response.text, client.get("/api/settings/assistant").text):
+        assert "dummy-secret" not in text and app.state.settings.access_token not in text
+        assert "key" not in text and "token" not in text
+
+
+def test_assistant_groups_reject_unknown_fields(client):
+    body = {**ASSISTANT_DEFAULTS, "groups": {**ASSISTANT_DEFAULTS["groups"], "read": False}}
+    assert client.put("/api/settings/assistant", json=body).status_code == 422
+
+
+def test_assistant_invalid_mode_rejected(client):
+    assert client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "default_mode": "other"}).status_code == 422
+
+
+@pytest.mark.parametrize("replacement", [
+    {"name": "local", "type": "agy", "model": "m"},
+    {**RUNNER, "base_url": "https://openrouter.ai/api/v1", "batch": True},
+])
+def test_runner_ok_false_when_selected_runner_becomes_unsupported(client, replacement):
+    client.put("/api/settings/runners", json=[RUNNER])
+    client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
+    assert client.put("/api/settings/runners", json=[replacement]).status_code == 200
+    assert client.get("/api/settings/assistant").json()["runner_ok"] is False
