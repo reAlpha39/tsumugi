@@ -113,7 +113,10 @@ def test_decline_pending_pairs_all_remaining_calls(setup):
     run(setup)
     with setup[1].Session() as db:
         assert decline_pending(db)
+        add_message(db, 'user', text='do something else')
         db.commit()
+    assert rows(setup)[2].card['state'] == 'declined'
+    assert rows(setup)[-1].text == 'do something else'
     assert [r.result['error'] for r in rows(setup) if r.role == 'tool'] == ['The owner declined this action.', 'Not run: the owner sent a new message.']
 
 
@@ -263,3 +266,98 @@ def test_old_spot_check_item_does_not_claim_live_membership(setup):
         db.commit()
     run(setup)
     assert 'In a Spot-check sample' not in (card(setup)[1]['notice'] or '')
+
+
+def test_turn_ends_at_a_card_with_no_thread_left_running(setup, monkeypatch):
+    import time
+    from app.assistant.engine import TurnRegistry, start_turn
+    turns = TurnRegistry()
+    setup[0].state.assistant_turns = turns
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: setup[4])
+    handle = turns.start('p')
+    start_turn(setup[0], setup[1], Caller(True), handle)
+    deadline = time.monotonic() + 3
+    while turns.running('p') and time.monotonic() < deadline:
+        time.sleep(.01)
+    assert not turns.running('p')
+    assert card(setup) and not setup[3]
+    assert turns.start('p') is not None
+
+
+def test_pending_card_survives_a_fresh_registry_and_still_answers(setup):
+    from app.assistant.engine import TurnRegistry
+    run(setup)
+    cid = card(setup)[0]
+    fresh_app = SimpleNamespace(state=SimpleNamespace(settings=Settings(), assistant_turns=TurnRegistry()))
+    fresh_ctx = ProjectContext('p', setup[1].dir, setup[1].Session)
+    handle = fresh_app.state.assistant_turns.start('p')
+    advance(fresh_app, fresh_ctx, Caller(True), handle,
+            registry=registry_of(setup[4].get('write')), answer=(cid, 'run'))
+    fresh_app.state.assistant_turns.finish('p', handle)
+    assert setup[3] == [{'reason': 'why', 'line_id': 1}]
+    assert rows(setup)[-1].text == 'done'
+    assert card(setup) is None
+
+
+def test_run_executes_the_stored_args_not_changed_assistant_call(setup):
+    run(setup)
+    cid = card(setup)[0]
+    with setup[1].Session() as db:
+        step = next(row for row in history(db) if row.tool_calls)
+        step.tool_calls = [{**step.tool_calls[0], 'args': {'reason': 'different', 'line_id': 1}}]
+        db.commit()
+    run(setup, (cid, 'run'))
+    assert setup[3] == [{'reason': 'why', 'line_id': 1}]
+
+
+@pytest.mark.parametrize('status', ['reviewed', 'approved'])
+def test_protected_line_in_yolo_asks_with_notice(setup, status):
+    with setup[1].Session() as db:
+        db.get(Project, 'p').assistant_mode = 'yolo'
+        db.get(Line, 1).status = status
+        db.commit()
+    run(setup)
+    assert not setup[3]
+    assert card(setup)[1]['notice'] == f'This replaces a line you {status}'
+
+
+def test_protected_drafted_line_in_yolo_runs_without_card(setup):
+    with setup[1].Session() as db:
+        db.get(Project, 'p').assistant_mode = 'yolo'
+        db.commit()
+    run(setup)
+    assert setup[3] == [{'reason': 'why', 'line_id': 1}]
+    assert card(setup) is None
+    assert rows(setup)[-1].text == 'done'
+
+
+def test_approved_result_is_redacted_capped_and_recorded(setup):
+    import json
+    from app.assistant.tools.base import MAX_RESULT_CHARS
+    setup[0].state.settings.access_token = 'secret-token'
+    setup[2]._api_key = 'secret-key'
+    tool = write_tool(parameters={'properties': {'reason': {}, 'line_id': {}}},
+                      run=lambda env, args: ToolResult('secret-key', {'data': 'secret-token' + 'x' * 10000}))
+    reg = registry_of(tool)
+    run(setup, registry=reg)
+    run(setup, (card(setup)[0], 'run'), registry=reg)
+    result = rows(setup)[3]
+    assert result.ok and result.summary == '***'
+    assert len(json.dumps(result.result)) <= MAX_RESULT_CHARS
+    assert 'secret-token' not in json.dumps(result.result)
+    with setup[1].Session() as db:
+        assert db.query(JobEvent).one().data['via'] == 'approved'
+
+
+def test_card_contains_description_reason_diff_and_line_snapshot(setup):
+    from app.assistant.tools.base import CardText
+    tool = write_tool(parameters={'properties': {'reason': {}, 'line_id': {}}},
+                      describe=lambda db, args: CardText('Edit line', 'Careful',
+                                                          {'japanese': 'jp', 'current': 'old', 'proposed': 'new'}))
+    run(setup, registry=registry_of(tool))
+    data = card(setup)[1]
+    assert data['summary'] == 'Edit line' and data['reason'] == 'why'
+    assert data['notice'] == 'Careful'
+    assert data['diff'] == {'japanese': 'jp', 'current': 'old', 'proposed': 'new'}
+    assert data['snapshot'] == {'status': 'drafted', 'translation': 'old'}
+    assert data['ask'] == 'mode' and data['state'] == 'pending' and data['outcome'] is None
