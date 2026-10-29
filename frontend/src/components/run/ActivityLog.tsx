@@ -23,6 +23,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
   const [stage, setStage] = useState('all')
   const [follow, setFollow] = useState(true)
   const region = useRef<HTMLDivElement>(null)
+  const lastTop = useRef(0)
 
   const stages = [...new Set(events.map((event) => event.stage))]
   const shown = events.filter(
@@ -36,8 +37,11 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
   }, [events, follow])
 
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
+    // Only scrolling up unfollows: a burst of new rows also fires a scroll event far from the new bottom.
     const el = e.currentTarget
-    if (el.scrollHeight - el.scrollTop - el.clientHeight > UNFOLLOW_PX) setFollow(false)
+    const up = el.scrollTop < lastTop.current
+    lastTop.current = el.scrollTop
+    if (up && el.scrollHeight - el.scrollTop - el.clientHeight > UNFOLLOW_PX) setFollow(false)
   }
 
   return (
