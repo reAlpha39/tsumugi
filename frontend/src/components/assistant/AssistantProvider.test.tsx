@@ -232,6 +232,41 @@ test('a foreign clear (last_id below the cursor) refetches from 0', async () => 
   expect(latest.messages[1].text).toBe('new')
 })
 
+test('a refetch from 0 after a foreign clear replaces stale rows', async () => {
+  mount()
+  await flush()
+  getChat.mockResolvedValueOnce(chat([msg(1, { role: 'user', text: 'fresh' })])) // delta after=2: restarted chat, last_id 1
+  getChat.mockResolvedValueOnce(chat([msg(1, { role: 'user', text: 'fresh' })])) // the refetch from 0: shorter than held
+  await act(async () => latest.reload())
+  await flush()
+  expect(getChat).toHaveBeenLastCalledWith('dc5', 0)
+  expect(ids()).toBe('1')
+  expect(latest.messages[0].text).toBe('fresh')
+})
+
+test('a refetch from 0 of a chat cleared and left empty empties the messages', async () => {
+  mount()
+  await flush()
+  getChat.mockResolvedValue(chat([])) // last_id null for the delta and for the refetch
+  await act(async () => latest.reload())
+  await flush()
+  expect(getChat).toHaveBeenLastCalledWith('dc5', 0)
+  expect(ids()).toBe('')
+})
+
+test('a send answered with after=0 still only upserts', async () => {
+  getChat.mockResolvedValue(chat([]))
+  const post = Promise.withResolvers<ChatState>()
+  vi.spyOn(api, 'sendMessage').mockReturnValue(post.promise)
+  mount()
+  await flush()
+  act(() => { void latest.send('hi') }) // after=0
+  getChat.mockResolvedValueOnce(chat([msg(1, { role: 'user' }), msg(2)]))
+  await act(async () => latest.reload())
+  await act(async () => post.resolve(chat([msg(1, { role: 'user' })])))
+  expect(ids()).toBe('1,2')
+})
+
 test('a slug change drops the old project\'s chat', async () => {
   const view = (slug: string) => (
     <MemoryRouter initialEntries={['/p/dc5/run']}>

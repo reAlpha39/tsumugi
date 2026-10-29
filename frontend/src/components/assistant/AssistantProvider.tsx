@@ -77,7 +77,7 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
       const n = ++l.issued
       getChat(slug, after).then(
         (res) => {
-          if (accept(gen, n)) fold(after, res)
+          if (accept(gen, n)) fold(after, res, after === 0)
         },
         (err: unknown) => {
           if (gen === ledger.current.gen && n > ledger.current.applied) setLoadError(detailMessage(err, 'Could not load the assistant.'))
@@ -90,13 +90,13 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
 
   // An answer holds the chat after `after`. Its last id below that cursor (or none) means the chat was cleared elsewhere
   // and this is a partial: read it whole instead. This is the only reset check: an answer that is older than a read already
-  // applied (its last id is below the cursor held now) is still a plain upsert, never a reset.
-  const fold = (after: number, res: ChatState) => {
+  // applied (its last id is below the cursor held now) is still a plain upsert, never a reset. A read from 0 is the whole chat and replaces the held rows; an action answer only ever upserts.
+  const fold = (after: number, res: ChatState, whole: boolean) => {
     if (after > 0 && (res.last_id === null || res.last_id < after)) {
       load(0)
       return
     }
-    show({ slug, chat: res, messages: upsertMessages(viewRef.current.messages, res.messages) })
+    show({ slug, chat: res, messages: whole ? res.messages : upsertMessages(viewRef.current.messages, res.messages) })
     setLoadError(null)
   }
 
@@ -153,7 +153,7 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
 
   // The answer of a send, an answer or a stop is the chat after the cursor it was sent with.
   const apply = (gen: number, after: number, res: ChatState) => {
-    if (accept(gen, ++ledger.current.issued)) fold(after, res)
+    if (accept(gen, ++ledger.current.issued)) fold(after, res, false)
   }
 
   const api = useMemo<AssistantApi>(
