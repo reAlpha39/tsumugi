@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '../../services/api'
 import { job } from '../../test/factories'
+import type { JobOut } from '../../types'
 import { RunHeader } from './RunHeader'
 
 test('header buttons follow job state', async () => {
@@ -482,4 +483,33 @@ describe('the polish-accepted checkbox', () => {
     rerender(header({ reviewReady: true, fluencyReady: true }))
     expect(screen.getByLabelText(POLISH)).not.toBeChecked()
   })
+})
+
+const batchJob = (batch: unknown, over: Partial<JobOut> = {}) =>
+  job({
+    status: 'running',
+    stages: [
+      { key: 'draft', label: 'Draft', state: 'current', done: 0, total: 980 },
+      { key: 'qc', label: 'QC', state: 'waiting', done: 0, total: null },
+    ],
+    summary: { stage: 'draft', batch },
+    ...over,
+  })
+const row = (over: Record<string, unknown> = {}) => ({ id: 'b1', chunks: [0, 9], status: 'in_progress', done: 412, total: 980, ...over })
+
+const noop = { reviewReady: false, fluencyReady: false, onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
+
+test('header shows a Waiting for batch pill beside the stage word while a batch is out', () => {
+  render(<RunHeader job={batchJob([row()])} {...noop} />)
+  expect(screen.getByText('Running, draft stage')).toBeInTheDocument()
+  expect(screen.getByText('Waiting for batch')).toBeInTheDocument()
+})
+
+test('header shows no batch pill for a missing or malformed batch summary, or a stopped run', () => {
+  const { rerender } = render(<RunHeader job={batchJob(undefined)} {...noop} />)
+  expect(screen.queryByText('Waiting for batch')).toBeNull()
+  rerender(<RunHeader job={batchJob('junk')} {...noop} />)
+  expect(screen.queryByText('Waiting for batch')).toBeNull()
+  rerender(<RunHeader job={batchJob([row()], { status: 'cancelled' })} {...noop} />)
+  expect(screen.queryByText('Waiting for batch')).toBeNull()
 })

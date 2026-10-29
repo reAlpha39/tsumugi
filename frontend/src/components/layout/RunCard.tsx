@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { Link } from 'react-router'
+import { batchFigure } from '../run/stages'
 import type { RunStatus } from './useRunStatus'
 
 export function RunCard({ slug, status }: { slug: string; status: RunStatus }): JSX.Element | null {
@@ -10,8 +11,9 @@ export function RunCard({ slug, status }: { slug: string; status: RunStatus }): 
   const isRunning = status.state === 'running'
   const stage = status.stage ? status.stage.charAt(0).toUpperCase() + status.stage.slice(1) : ''
   const percent = status.total > 0 ? Math.min(100, Math.max(0, (status.processed / status.total) * 100)) : 0
-  const progressText =
-    status.total === 0
+  const progressText = status.batch
+    ? batchFigure(status.batch)
+    : status.total === 0
       ? 'Starting'
       : `${status.processed.toLocaleString('en-US')} of ${status.total.toLocaleString('en-US')} lines`
 
@@ -30,7 +32,7 @@ export function RunCard({ slug, status }: { slug: string; status: RunStatus }): 
           />
           <span className="font-medium">{isRunning ? 'Running' : 'Paused'}</span>
         </div>
-        {stage ? <span className="text-meta text-muted">{stage}</span> : null}
+        {stage ? <span className="text-meta text-muted">{status.batch ? `${stage}, waiting for batch` : stage}</span> : null}
       </div>
       <div
         role="progressbar"

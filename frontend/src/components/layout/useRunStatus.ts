@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { ApiError, getLatestJob } from '../../services/api'
 import type { JobOut } from '../../types'
-import { currentStage } from '../run/stages'
+import { batchWait, currentStage, type BatchWait } from '../run/stages'
 
 export interface RunStatus {
   state: 'idle' | 'running' | 'paused' | 'unknown'
   stage: string
   processed: number
   total: number
+  /** Draft is waiting for its batches (set only then). */
+  batch?: BatchWait
 }
 
 export function runStatusOf(job: JobOut | null): RunStatus {
@@ -37,7 +39,8 @@ export function runStatusOf(job: JobOut | null): RunStatus {
     state = 'idle'
   }
 
-  return { state, stage, processed, total }
+  const wait = batchWait(job)
+  return wait ? { state, stage, processed, total, batch: wait } : { state, stage, processed, total }
 }
 
 export function useRunStatus(slug: string, key?: string, pollMs = 3000): RunStatus {

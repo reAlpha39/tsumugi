@@ -172,3 +172,38 @@ describe('RunCard', () => {
     })
   })
 })
+
+describe('RunCard waiting for a batch', () => {
+  const waiting = (batch: unknown) =>
+    job({
+      status: 'running',
+      stages: [{ key: 'draft', label: 'Draft', state: 'current', done: 0, total: 980 }],
+      summary: { stage: 'draft', batch },
+    })
+  const row = (over: Record<string, unknown> = {}) => ({ id: 'b1', chunks: [0, 9], status: 'in_progress', done: 412, total: 980, ...over })
+  const show = (j: ReturnType<typeof job>) =>
+    render(
+      <MemoryRouter>
+        <RunCard slug="s" status={runStatusOf(j)} />
+      </MemoryRouter>,
+    )
+
+  it('reads Running, Draft, waiting for batch, 412 of 980', () => {
+    show(waiting([row()]))
+    expect(screen.getByText('Running')).toBeInTheDocument()
+    expect(screen.getByText('Draft, waiting for batch')).toBeInTheDocument()
+    expect(screen.getByText('412 of 980')).toBeInTheDocument()
+  })
+
+  it('says in progress when no count is known', () => {
+    show(waiting([row({ done: null })]))
+    expect(screen.getByText('in progress')).toBeInTheDocument()
+  })
+
+  it('keeps the plain Draft text for a malformed batch summary', () => {
+    show(waiting('junk'))
+    expect(screen.getByText('Draft')).toBeInTheDocument()
+    expect(screen.queryByText(/waiting for batch/)).toBeNull()
+  })
+})
+
