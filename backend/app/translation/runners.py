@@ -50,6 +50,7 @@ class RunnerResult:
     latency_ms: int | None
     model: str
     cost: float | None = None  # USD, as OpenRouter reports it in usage.cost
+    batch: bool = False  # answered by an OpenRouter batch: no latency of its own
 
 
 class RunnerError(Exception):

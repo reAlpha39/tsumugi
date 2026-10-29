@@ -17,7 +17,15 @@ from app.translation import pipeline
 from app.translation.chunker import build_context
 from app.translation.events import record
 from app.translation.openrouter_batch import BatchClient, BatchError, BatchState, Submitted
-from app.translation.runners import ApiRunner, ChunkRequest, Runner
+from app.translation.runners import (
+    ApiRunner,
+    ChunkRequest,
+    Runner,
+    RunnerResult,
+    is_openrouter,
+    redact,
+    result_from_completion,
+)
 
 BATCH_POLL_S = 30
 POLL_ERROR_LIMIT = 10  # failed polls in a row, per batch, that fail the stage
@@ -31,6 +39,55 @@ def is_batch_runner(runner: Runner) -> bool:
     return isinstance(runner, ApiRunner) and runner.config.batch
 
 
+def _took(seconds: float) -> str:
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
+def _money(cost: float) -> str:
+    return f"${cost:.2f}" if cost >= 0.01 or cost == 0 else f"${cost:.3g}"
+
+
+def _error_text(error: object) -> str:
+    if isinstance(error, dict):
+        parts = (error.get("code") or error.get("type"), error.get("message"))
+        return ": ".join(str(part) for part in parts if part) or str(error)
+    return str(error)
+
+
+def _completion(entry: dict) -> tuple[dict | None, str]:
+    """A result entry's chat completion, or (None, why not). `response` is the completion itself or a
+    {status_code, body} wrapper (a non-2xx status is an error)."""
+    if entry.get("error"):
+        return None, _error_text(entry["error"])
+    response = entry.get("response")
+    if isinstance(response, dict) and ("status_code" in response or "body" in response):
+        status, body = response.get("status_code"), response.get("body")
+        if isinstance(status, int) and not 200 <= status < 300:
+            detail = _error_text(body["error"]) if isinstance(body, dict) and body.get("error") else str(body)
+            return None, f"{status}: {detail}"
+        response = body
+    if isinstance(response, dict) and response:
+        return response, ""
+    return None, "no response"
+
+
+def _sort(ids) -> list[str]:
+    return sorted(ids, key=int)
+
+
+def _guard(batch_id: str, state: BatchState, bad: int, total: int) -> str | None:
+    """Why the batch's failed chunks are not sent as normal calls (a systematic failure would cost a call each)."""
+    if state.status != "completed":
+        why = f" ({state.error})" if state.error else ""
+        verb = "was" if bad == 1 else "were"
+        return f"Batch {batch_id} {state.status}{why}; {_count(bad, 'chunk')} {verb} not sent as normal calls"
+    if bad * 2 > total:
+        chunks, sent = ("chunk", "it was") if total == 1 else ("chunks", "they were")
+        return f"Batch {batch_id}: {bad} of {total} {chunks} failed; {sent} not sent as normal calls"
+    return None
+
+
 def save_batch(
     ctx: ProjectContext,
     run: "pipeline._Run",
@@ -41,8 +98,85 @@ def save_batch(
     batch_id: str,
     elapsed_s: float,
 ) -> None:
-    """Saves an ended batch's answers, falls back for a few failed chunks, deletes the batch (Task 5)."""
-    raise NotImplementedError
+    """Saves an ended batch's answers like a normal draft, sends the few failed chunks as normal calls after them,
+    then deletes a completed batch. A systematic failure, or a run already halted, makes no normal call."""
+    entries = {str(e.get("custom_id")): e for e in state.results or [] if isinstance(e, dict)}
+    answers: dict[str, RunnerResult] = {}
+    problems: dict[str, str | None] = {}  # chunk -> why its entry is no answer (None: no entry at all)
+    key = getattr(run.runner, "_api_key", None)
+    for cid, (_, chunk) in chunks_by_id.items():
+        entry = entries.get(cid)
+        completion, why = _completion(entry) if entry is not None else (None, "")
+        if completion is None:
+            problems[cid] = redact(why, key, 200) if entry is not None else None
+            continue
+        request = ChunkRequest("", "", tuple(line.id for line in chunk))  # only the ids are read to parse a reply
+        result = result_from_completion(
+            completion, request, model=run.runner.model, latency_ms=None, openrouter=is_openrouter(run.runner.config.base_url)
+        )
+        answers[cid] = replace(result, batch=True)
+    guard = _guard(batch_id, state, len(problems), len(chunks_by_id))
+    no_calls = guard is not None or run.streaks.halted.is_set()
+    own_cost = any(result.cost is not None for result in answers.values())
+    with ctx.Session() as db:
+        job = db.get(Job, run.job_id)
+        project = db.get(Project, ctx.slug)
+        message = f"Batch {batch_id} {state.status} in {_took(elapsed_s)}: {len(answers)} answered, {len(problems)} failed"
+        if state.cost is not None:
+            message += f", cost {_money(state.cost)}"
+        data = {"batch_id": batch_id, "cost": state.cost, "counted": not own_cost, "batch": True}
+        record(db, run.job_id, run.stage, "batch_done", message, data=data)
+        db.commit()
+        for cid in _sort(answers):
+            index, chunk = chunks_by_id[cid]
+            db.expire_all()  # fresh neighbour lines, parser settings and style guide, as in a worker
+            config = parser_config(project)
+            chunk_run = replace(run, chunk_index=index)
+            results, failures = [answers[cid]], []
+            if not no_calls:  # lines the answer left out are retried alone
+                try:
+                    results, failures = pipeline._finish(db, chunk_run, job, project, config, chunk, answers[cid])
+                except pipeline._Stopped:
+                    pass  # the answer is paid for: keep it
+            pipeline._save(db, chunk_run, job, chunk, config, results, failures)
+        if guard is not None:
+            _halt(run, f"{run.streaks.message}; {guard}" if run.streaks.message else guard)
+        elif not no_calls:
+            _fall_back(db, run, job, project, chunks_by_id, problems)
+        if state.status == "completed":
+            _delete(db, run, client, batch_id)
+        db.commit()
+
+
+def _fall_back(
+    db: Session,
+    run: "pipeline._Run",
+    job: Job,
+    project: Project,
+    chunks_by_id: dict[str, ChunkEntry],
+    problems: dict[str, str | None],
+) -> None:
+    """The chunks the batch did not answer, as normal calls with fresh history, in file order."""
+    for cid in _sort(problems):
+        if not pipeline._proceed(db, job, run):
+            return
+        index, chunk = chunks_by_id[cid]
+        what = "returned no answer for" if problems[cid] is None else "failed"
+        why = "" if problems[cid] is None else f" ({problems[cid]})"
+        message = f"Batch {what} chunk {index}{why}. Sending it as a normal call"
+        record(db, run.job_id, run.stage, "info", message, line_ids=[line.id for line in chunk], chunk_index=index)
+        db.commit()
+        db.expire_all()
+        pipeline._chunk(db, run, job, project, index, chunk)
+
+
+def _delete(db: Session, run: "pipeline._Run", client: BatchClient, batch_id: str) -> None:
+    """So the prompts do not sit at OpenRouter for 30 days; a refusal is only worth a line in the log."""
+    try:
+        client.delete(batch_id)
+    except BatchError as e:
+        message = f"Batch {batch_id}: could not delete it at OpenRouter ({e})"
+        record(db, run.job_id, run.stage, "info", message)
 
 
 def _halt(run: "pipeline._Run", message: str) -> None:

@@ -513,7 +513,11 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
     tokens = ""
     if result.tokens_in is not None and result.tokens_out is not None:
         tokens = f", {result.tokens_in} tokens in, {result.tokens_out} out"
-    data = {"latency_ms": result.latency_ms, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
+    data = {"tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
+    if result.batch:
+        data["batch"] = True  # a batch has no latency per chunk, so its replies stay out of the average
+    else:
+        data["latency_ms"] = result.latency_ms
     if result.cost is not None:
         data["cost"] = result.cost
     took = "Reply" if result.latency_ms is None else f"Reply in {result.latency_ms / 1000:.1f} s"
