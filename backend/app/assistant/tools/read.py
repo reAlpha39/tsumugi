@@ -95,8 +95,9 @@ def _style(env, args):
 
 
 def _count_summary(data):
-    items = data if isinstance(data, list) else next((v for v in data.values() if isinstance(v, list)), None)
-    return 'Done' if items is None else f'{len(items)} found'
+    # a list is a count; a dict counts only through its `items` key (a run or a line holds other lists that are not results)
+    items = data if isinstance(data, list) else data.get('items')
+    return f'{len(items)} found' if isinstance(items, list) else 'Done'
 
 
 def _tool(name, description, path, fn, properties=None, required=()):

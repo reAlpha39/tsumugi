@@ -6,7 +6,8 @@ from app.assistant.registry import default_registry
 from app.assistant.store import add_message, history
 from app.assistant.tools.base import Caller
 from app.core.config import Settings
-from app.db.models import Line, Project, Revision
+from app.assistant.tools.read import _count_summary
+from app.db.models import Job, Line, Project, Revision
 from app.translation.chat import ToolCall
 from tests.assistant.fakes import ScriptedChat, calls, text
 
@@ -219,3 +220,21 @@ def test_read_tool_summary_is_a_count(ctx_with_lines):
     assert len(result['items']) >= 2 and summary == f"{len(result['items'])} found"
     assert invoke(ctx, 'project_status', {})[1] == 'Done'
     assert invoke(ctx, 'search_lines', {})[1].endswith(' found')
+
+
+def test_read_tool_summary_counts_a_list_or_an_items_key_only(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    # get_run holds lists (files, decisions) beside its own fields: not a count of anything
+    with ctx.Session() as db:
+        job = Job(stage='draft', status='done', options={'pipeline': True})
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    assert invoke(ctx, 'get_run', {'job_id': job_id})[1] == 'Done'
+    # explain_line holds a history dict and a line dict, never a count
+    assert invoke(ctx, 'explain_line', {'line_id': lines[0].id})[1] == 'Done'
+    # a dict counts only through `items`
+    assert _count_summary({'other': [1, 2, 3]}) == 'Done'
+    assert _count_summary({'items': [1, 2, 3]}) == '3 found'
+    assert _count_summary([1, 2]) == '2 found'
+    assert _count_summary({'items': 'x'}) == 'Done'
