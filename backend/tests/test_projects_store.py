@@ -171,3 +171,26 @@ def test_open_db_adds_fluency_guard_standalone_honorifics(tmp_path):
     with open_db(path)() as db:
         project = db.get(Project, "old")
         assert project.fluency_guard_standalone_honorifics is True
+
+
+def test_open_db_adds_assistant_mode_to_an_older_database(tmp_path):
+    path = tmp_path / 'old-assistant.sqlite'
+    with open_db(path)() as db:
+        db.add(Project(id='old', title='Old', game_path='/g'))
+        db.commit()
+    with sqlite3.connect(path) as conn:
+        conn.execute('ALTER TABLE project DROP COLUMN assistant_mode')
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        assert db.get(Project, 'old').assistant_mode is None
+    with sqlite3.connect(path) as conn:
+        assert 'assistant_mode' in {row[1] for row in conn.execute('PRAGMA table_info(project)')}
+
+
+def test_project_out_shape_unchanged(tmp_path):
+    from app.api.projects import project_out
+    with open_db(tmp_path / 'project.sqlite')() as db:
+        project = Project(id='test', title='Test', game_path='/g')
+        db.add(project)
+        db.flush()
+        assert 'assistant_mode' not in project_out(db, project)
