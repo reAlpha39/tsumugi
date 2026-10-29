@@ -82,6 +82,26 @@ def test_parse_reply_keeps_extra_keys():  # test_runners.py
     assert replies[2].extra == {} and replies[2] == Reply("B", None)
 
 
+def test_parse_reply_reads_entries_that_carry_their_id():
+    # Index-Translate mirrors the request's list shape: one {"id": ...} object per line, a bare sequence or a list
+    one = '{"id": "30", "text": "Kako-chan\'s smiling!", "note": "Kept -chan."}'
+    assert parse_reply(one, (30,)) == {30: Reply("Kako-chan's smiling!", "Kept -chan.")}
+    assert parse_reply(one, (30,))[30].extra == {}
+    seq = '{"id": "30", "text": "A"}\n{"id": 31, "text": "B", "note": "n"}, {"id": "32", "text": "C"}'
+    assert parse_reply(seq, (30, 31, 32)) == {30: Reply("A", None), 31: Reply("B", "n"), 32: Reply("C", None)}
+    assert parse_reply('[{"id": "30", "text": "A"}, {"id": "31", "text": "B"}]', (30, 31)) == {
+        30: Reply("A", None),
+        31: Reply("B", None),
+    }
+    assert parse_reply('{"id": "30", "action": "flag", "note": "n"}', (30,), review=True)[30].note == "n"
+
+
+def test_parse_reply_entry_form_skips_unknown_ids_and_keeps_the_first_answer():
+    content = '{"id": "99", "text": "x"} {"id": "y", "text": "x"} {"id": "30", "text": "A"} {"id": "30", "text": "B"}'
+    assert parse_reply(content, (30,)) == {30: Reply("A", None)}
+    assert parse_reply('{"30": "A"} {"30": "B", "31": "C"}', (30, 31)) == {30: Reply("A", None), 31: Reply("C", None)}
+
+
 def test_parse_reply_keeps_newlines_and_reflow_tags_for_downstream_unmask():
     assert parse_reply('{"1": "a\\nb[r]c"}', (1,)) == {1: Reply("a\nb[r]c", None)}
 
