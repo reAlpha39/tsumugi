@@ -166,4 +166,6 @@ def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:
             job.status = "failed"
             job.finished_at = datetime.now(UTC)
             job.log.append({"line_ids": [], "error": "server restarted"})
+        for job in db.query(Job).filter(Job.status == "cancelled", Job.finished_at.is_(None), Job.options["extract"].as_boolean()):
+            job.finished_at = datetime.now(UTC)
         db.commit()

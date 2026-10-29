@@ -27,6 +27,7 @@ from app.dumping import count_scripts, dump_dir, seed_dump_from
 from app.extract_checks import after_run_events
 from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
 from app.projects import ProjectContext, check_inputs
+from app.queries import active_extract_job_id
 from app.translation.events import record
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
 
@@ -208,7 +209,7 @@ def start_extract(ctx: ProjectContext, settings: Settings) -> int:
         check_inputs(Path(project.game_path), None, None)
         if project.dump_state is not None:  # the dump's files in the game folder would read as the agent's changes
             raise HTTPException(status_code=409, detail="finish the dump before letting an agent extract")
-        if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+        if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first() or active_extract_job_id(db) is not None:
             raise HTTPException(status_code=409, detail="a run is already active")
         job = Job(stage=STAGE, runner={"name": "agy"}, scope={}, options={"extract": True}, log=[])
         db.add(job)

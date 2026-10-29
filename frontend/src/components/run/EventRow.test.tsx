@@ -73,7 +73,7 @@ describe('EventRow', () => {
   })
 
   test('data.detail of a failed event shows in verbose and not in decisions', () => {
-    const detail = 'Traceback failure details'
+    const detail = 'Cxdec output line 1\nCxdec output line 2'
     const failedEv = ev({ kind: 'failed', data: { detail } })
 
     const { rerender } = render(
@@ -88,7 +88,7 @@ describe('EventRow', () => {
         <EventRow event={failedEv} view="verbose" />
       </ol>,
     )
-    expect(screen.getByText(detail)).toBeInTheDocument()
+    expect(screen.getByText(/Cxdec output line 1/)).toHaveTextContent('Cxdec output line 2')
   })
 
   test('data.detail of an agent output event folds under a Show more toggle, closed', () => {

@@ -38,7 +38,10 @@ def active_extract(db: Session) -> tuple[int | None, str | None]:
 
 
 def active_extract_job_id(db: Session) -> int | None:
-    return active_extract(db)[0]
+    return db.scalars(select(Job.id).where(
+        Job.options["extract"].as_boolean(),
+        or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None))),
+    ).order_by(Job.id.desc()).limit(1)).first()
 
 
 def failed_line_ids(db: Session) -> set[int]:

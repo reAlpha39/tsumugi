@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from threading import Thread
 
 import pytest
 
@@ -234,7 +235,8 @@ def test_deadline_kills_the_tool(worker, monkeypatch):
     monkeypatch.setattr(cxdec_process, 'kill', kill)
     monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 1)
     _, _, run, result = worker
-    run(sleep=30)
+    run(lines=['before timeout'], sleep=30)
+    assert next(e for e in result()[1] if e.kind == 'failed').data['detail'] == 'before timeout'
     assert killed and killed[0].poll() is not None and result()[0].status == 'failed'
     assert any(e.kind == 'failed' and e.message.startswith('Cxdec_Tools timed out after') for e in result()[1])
 
@@ -270,7 +272,7 @@ def test_a_failed_tool_quotes_its_last_lines(worker):
     job, events = result()
     failed = next(e for e in events if e.kind == 'failed')
     assert job.status == 'done_with_errors' and failed.message.endswith('Try Let an agent extract or Dump by playing.')
-    assert failed.data['detail'] == [f'line {n}' for n in range(2, 12)]
+    assert failed.data['detail'] == '\n'.join(f'line {n}' for n in range(2, 12))
 
 
 def test_nothing_restored_is_a_failure(worker):
@@ -504,3 +506,82 @@ def test_stop_after_tool_does_not_import(worker, monkeypatch):
     run(files={'data.xp3/a.ks': [1]}, restored_files=1)
     assert result()[0].status == 'cancelled'
     assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_no_scripts_failure_keeps_the_tool_tail(worker):
+    _, _, run, result = worker
+    run(lines=['first', 'last'], restored_files=1, summary=False)
+    failed = next(e for e in result()[1] if e.kind == 'failed')
+    assert failed.data['detail'] == 'first\nlast'
+
+
+def test_cancelled_worker_owns_extract_resources_until_finished(ready, client, project_slug, monkeypatch, tmp_path, db_for):
+    import json
+    import sys
+    import threading
+    import time
+    from pathlib import Path
+    from app import cxdec_extract as cx
+
+    url, started = ready
+    plan = tmp_path / 'held-plan.json'
+    plan.write_text(json.dumps({'lines': ['started'], 'sleep': 30}))
+    monkeypatch.setenv('FAKE_CXDEC_PLAN', str(plan))
+    monkeypatch.setattr(cx, 'POLL_S', 0.02)
+    monkeypatch.setattr(cx, 'tool_command', lambda settings, work: [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')])
+    monkeypatch.setattr('app.extracting.resolve_agy', lambda _: 'fake-agy')
+    original = cx._run_tool
+    held, release = threading.Event(), threading.Event()
+    def hold(*args):
+        result = original(*args)
+        held.set()
+        assert release.wait(10)
+        return result
+    monkeypatch.setattr(cx, '_run_tool', hold)
+    job_id = client.post(url + '/cxdec').json()['job_id']
+    monkeypatch.setattr(threading, 'Thread', Thread)
+    thread = Thread(target=cx.run_cxdec, args=started[0]['args'])
+    thread.start()
+    try:
+        for _ in range(200):
+            from app.db.models import JobEvent
+            with db_for(project_slug) as db:
+                if db.query(JobEvent).filter_by(job_id=job_id, message='started').first():
+                    break
+            time.sleep(0.02)
+        assert client.post(f'/api/projects/{project_slug}/jobs/{job_id}/stop').status_code == 200
+        assert held.wait(5)
+        assert client.post(url + '/cxdec').status_code == 409
+        assert client.post(url).status_code == 409
+        assert client.post(f'/api/projects/{project_slug}/dump/start').status_code == 409
+    finally:
+        release.set()
+        thread.join(10)
+    assert not thread.is_alive()
+    monkeypatch.setattr(threading, 'Thread', lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    monkeypatch.setattr('app.dumping.dll_to_place', lambda *args: None)
+    monkeypatch.setattr('app.dumping.patching.launch', lambda *args: None)
+    assert client.post(f'/api/projects/{project_slug}/dump/start').status_code == 200
+    with db_for(project_slug) as db:
+        db.get_one(Project, project_slug).dump_state = None
+        db.commit()
+    agent = client.post(url)
+    assert agent.status_code == 201
+    from datetime import UTC, datetime
+    with db_for(project_slug) as db:
+        job = db.get_one(Job, agent.json()['job_id'])
+        job.status, job.finished_at = 'done', datetime.now(UTC)
+        db.commit()
+    assert client.post(url + '/cxdec').status_code == 201
+
+
+def test_restart_finalizes_cancelled_unfinished_extract(worker):
+    from app.db.session import _fail_interrupted_jobs
+    ctx, job_id, _, _ = worker
+    with ctx.Session() as db:
+        db.get_one(Job, job_id).status = 'cancelled'
+        db.commit()
+    _fail_interrupted_jobs(ctx.Session)
+    with ctx.Session() as db:
+        job = db.get_one(Job, job_id)
+        assert job.status == 'cancelled' and job.finished_at is not None

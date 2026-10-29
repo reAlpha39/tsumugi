@@ -24,6 +24,7 @@ from app.db.models import Job, JobEvent, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.engines.kirikiri.adapter import archive_order
 from app.projects import ProjectContext, check_inputs
+from app.queries import active_extract_job_id
 from app.extract_checks import _files, _is_link, remove_leftover, scan_unnamed, SCAN_LIMIT
 from app.dumping import count_scripts, dump_dir
 from app.extracting import KILL_WAIT_S, _import_dump, _log
@@ -53,7 +54,7 @@ def start_cxdec(ctx: ProjectContext, settings: Settings) -> int:
         project = db.get_one(Project, ctx.slug)
         if project.dump_state is not None:
             raise HTTPException(status_code=409, detail='finish the dump before extracting')
-        if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+        if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first() or active_extract_job_id(db) is not None:
             raise HTTPException(status_code=409, detail='a run is already active')
         if not project.game_exe:
             raise HTTPException(status_code=409, detail='set the game exe first')
@@ -221,11 +222,11 @@ def _follow_tool(ctx, job_id, proc, job):
     if summary is not None:
         _log(ctx, job_id, "info", f"Cxdec_Tools named {summary['restored']} of {summary['restored'] + summary['unrestored']} entries")
     if outcome == "failed":
-        _log(ctx, job_id, "failed", f"Cxdec_Tools timed out after {CXDEC_TIMEOUT_S // 60} minutes")
+        _log(ctx, job_id, "failed", f"Cxdec_Tools timed out after {CXDEC_TIMEOUT_S // 60} minutes", {"detail": "\n".join(tail)})
     if _status(ctx, job_id) == "cancelled":
         outcome = "cancelled"
     if outcome is None and (proc.returncode != 0 or (summary is not None and summary["restored"] == 0)):
-        _log(ctx, job_id, "failed", "Cxdec_Tools could not extract the archive. Try Let an agent extract or Dump by playing.", {"detail": list(tail)})
+        _log(ctx, job_id, "failed", "Cxdec_Tools could not extract the archive. Try Let an agent extract or Dump by playing.", {"detail": "\n".join(tail)})
         outcome = "failed"
     return outcome, list(tail), summary
 
@@ -274,7 +275,7 @@ def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
                         archives = data_archives(game_path)
                         if _copy_inputs(ctx, job_id, game_path / game_exe, archives, work / "in"):
                             (work / "out").mkdir()
-                            outcome, _, _ = _run_tool(ctx, job_id, tool_command(settings, work))
+                            outcome, tail, _ = _run_tool(ctx, job_id, tool_command(settings, work))
                             if outcome == "failed":
                                 with ctx.Session() as db:
                                     timed_out = db.query(JobEvent.id).filter_by(job_id=job_id, kind="failed").filter(
@@ -300,7 +301,7 @@ def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
                                     _log(ctx, job_id, "info", message)
                                     outcome = "import"
                                 else:
-                                    _log(ctx, job_id, "failed", "Cxdec_Tools could not extract the archive. Try Let an agent extract or Dump by playing.")
+                                    _log(ctx, job_id, "failed", "Cxdec_Tools could not extract the archive. Try Let an agent extract or Dump by playing.", {"detail": "\n".join(tail)})
                                     outcome = "done_with_errors"
                             elif outcome is None:
                                 outcome = "cancelled"
