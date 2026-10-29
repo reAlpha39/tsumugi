@@ -47,8 +47,9 @@ class RunnerResult:
     replies: dict[int, Reply]
     tokens_in: int | None
     tokens_out: int | None
-    latency_ms: int
+    latency_ms: int | None
     model: str
+    cost: float | None = None  # USD, as OpenRouter reports it in usage.cost
 
 
 class RunnerError(Exception):
@@ -145,6 +146,41 @@ def is_openrouter(base_url: str | None) -> bool:
     return host == "openrouter.ai" or host.endswith(".openrouter.ai")
 
 
+def _valid_cost(value: object) -> float | None:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+    return float(value) if ok else None
+
+
+def result_from_completion(
+    data: dict, req: ChunkRequest, *, model: str, latency_ms: int | None, openrouter: bool
+) -> RunnerResult:
+    """The parse half of an OpenAI-style chat completion: replies, token counts and (OpenRouter only) cost."""
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        data, content = {}, ""
+    try:
+        replies = parse_reply(
+            content if isinstance(content, str) else "",
+            req.line_ids,
+            review=req.review,
+            note_optional=req.note_optional,
+            restore=req.restore,
+        )
+    except InvalidReply:  # the pipeline treats every id as missing and retries once
+        replies = {}
+    usage = data.get("usage") if isinstance(data, dict) else None
+    usage = usage if isinstance(usage, dict) else {}
+    return RunnerResult(
+        replies=replies,
+        tokens_in=usage.get("prompt_tokens"),
+        tokens_out=usage.get("completion_tokens"),
+        latency_ms=latency_ms,
+        model=model,
+        cost=_valid_cost(usage.get("cost")) if openrouter else None,
+    )
+
+
 def _retry_after(response: httpx.Response) -> float | None:
     try:
         wait = float(response.headers["retry-after"])
@@ -236,25 +272,12 @@ class ApiRunner:
             response, started, finished = self._post(client, self._payload(req), on_retry)
         try:
             data = response.json()
-            content = data["choices"][0]["message"]["content"]
-        except (ValueError, KeyError, IndexError, TypeError):
-            data, content = {}, ""
-        try:
-            replies = parse_reply(
-                content if isinstance(content, str) else "",
-                req.line_ids,
-                review=req.review,
-                note_optional=req.note_optional,
-                restore=req.restore,
-            )
-        except InvalidReply:  # the pipeline treats every id as missing and retries once
-            replies = {}
-        usage = data.get("usage") if isinstance(data, dict) else None
-        usage = usage if isinstance(usage, dict) else {}
-        return RunnerResult(
-            replies=replies,
-            tokens_in=usage.get("prompt_tokens"),
-            tokens_out=usage.get("completion_tokens"),
-            latency_ms=round((finished - started) * 1000),
+        except ValueError:
+            data = {}
+        return result_from_completion(
+            data,
+            req,
             model=self.model,
+            latency_ms=round((finished - started) * 1000),
+            openrouter=is_openrouter(self._config.base_url),
         )

@@ -514,7 +514,10 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
     if result.tokens_in is not None and result.tokens_out is not None:
         tokens = f", {result.tokens_in} tokens in, {result.tokens_out} out"
     data = {"latency_ms": result.latency_ms, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out}
-    message = f"Reply in {result.latency_ms / 1000:.1f} s: {count} lines{tokens}"
+    if result.cost is not None:
+        data["cost"] = result.cost
+    took = "Reply" if result.latency_ms is None else f"Reply in {result.latency_ms / 1000:.1f} s"
+    message = f"{took}: {count} lines{tokens}"
     record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
 
 

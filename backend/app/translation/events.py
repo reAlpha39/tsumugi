@@ -41,23 +41,38 @@ def record(
     return event
 
 
-def event_figures(db: Session, job_id: int) -> dict[str, int | None]:
-    reply = JobEvent.kind == "reply"
+def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | None]:
+    reply, batch_done = JobEvent.kind == "reply", JobEvent.kind == "batch_done"
+    cost = JobEvent.data["cost"].as_float()
+    is_batch = JobEvent.data["batch"].as_boolean().is_(True)
+    counted_done = batch_done & JobEvent.data["counted"].as_boolean().is_(True)  # a batch cost no reply carries
     query = (
         select(
             func.count().filter(JobEvent.kind == "retry"),
             func.sum(JobEvent.data["tokens_in"].as_integer()).filter(reply),
             func.sum(JobEvent.data["tokens_out"].as_integer()).filter(reply),
             func.avg(JobEvent.data["latency_ms"].as_integer()).filter(reply),
+            func.sum(cost).filter(reply),
+            func.sum(cost).filter(counted_done),
+            func.sum(cost).filter(reply & is_batch),
+            func.count().filter(batch_done | (reply & is_batch)),
+            func.count().filter(reply & ~is_batch & JobEvent.data["tokens_in"].as_integer().is_not(None) & cost.is_(None)),
         )
         .where(JobEvent.job_id == job_id)
     )
-    retries, tokens_in, tokens_out, latency = db.execute(query).one()
+    retries, tokens_in, tokens_out, latency, reply_cost, done_cost, batch_reply_cost, batch_events, unpriced = (
+        db.execute(query).one()
+    )
+    costs = [c for c in (reply_cost, done_cost) if c is not None]
+    batch_costs = [c for c in (batch_reply_cost, done_cost) if c is not None]
     return {
         "retries": retries,
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
         "avg_latency_ms": None if latency is None else round(latency),
+        "cost": sum(costs) if costs else None,
+        "batch_cost": (sum(batch_costs) if batch_costs else 0.0) if batch_events else None,
+        "cost_partial": unpriced > 0,
     }
 
 

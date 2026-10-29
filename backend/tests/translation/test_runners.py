@@ -1,10 +1,11 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
 from app.core.config import RunnerConfig
-from app.translation.runners import ApiRunner, ChunkRequest, InvalidReply, Reply, RunnerError, parse_reply
+from app.translation.runners import ApiRunner, ChunkRequest, InvalidReply, Reply, RunnerError, parse_reply, result_from_completion
 
 
 def _runner(handler, key=None, **kw):
@@ -251,3 +252,40 @@ def test_prompt_chars_counts_the_joined_prompt():
     req = ChunkRequest("ab", "cde", (1,))
     assert req.prompt_chars == 7
 
+
+
+def _cost_result(base_url, cost):
+    usage = {"prompt_tokens": 10, "completion_tokens": 5, **({} if cost is _MISSING else {"cost": cost})}
+    body = {"choices": [{"message": {"content": '{"1": "A"}'}}], "usage": usage}
+    raw = json.dumps(body).replace('"cost": "NaN"', '"cost": NaN')
+
+    def handler(req):
+        return httpx.Response(200, content=raw, headers={"content-type": "application/json"})
+
+    cfg = RunnerConfig(name="x", base_url=base_url, model="m")
+    return ApiRunner(cfg, None, httpx.MockTransport(handler)).translate(ChunkRequest("s", "u", (1,)))
+
+
+_MISSING = object()
+
+
+def test_cost_read_from_openrouter_usage():
+    assert _cost_result("https://openrouter.ai/api/v1", 0.0042).cost == 0.0042
+
+
+def test_cost_none_for_other_hosts():
+    assert _cost_result("http://localhost:11434/v1", 0.0042).cost is None
+
+
+@pytest.mark.parametrize("bad", ["0.1", -1, "NaN", True, _MISSING])
+def test_cost_ignores_bad_values(bad):
+    assert _cost_result("https://openrouter.ai/api/v1", bad).cost is None
+
+
+def test_result_from_completion_reads_the_recorded_openrouter_reply():
+    data = json.loads((Path(__file__).parents[1] / "data" / "openrouter_batch" / "chat_reply.json").read_text())
+    result = result_from_completion(
+        data, ChunkRequest("s", "u", (1,)), model="m", latency_ms=None, openrouter=True
+    )
+    assert result.replies[1].text == "hi" and result.cost == 2.693592e-05
+    assert (result.tokens_in, result.tokens_out, result.latency_ms) == (1041, 8, None)

@@ -1292,6 +1292,9 @@ def test_a_finished_run_saves_its_figures_in_the_summary(ctx_with_lines, make_jo
             "tokens_in": 100,
             "tokens_out": 20,
             "avg_latency_ms": 5,
+            "cost": None,
+            "batch_cost": None,
+            "cost_partial": True,
         }
 
 
@@ -1306,7 +1309,9 @@ def test_a_run_that_stops_early_saves_its_figures_too(ctx_with_lines, make_job_c
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         assert job.status == "failed"
-        assert set(job.summary["figures"]) == {"retries", "tokens_in", "tokens_out", "avg_latency_ms"}
+        assert set(job.summary["figures"]) == {
+            "retries", "tokens_in", "tokens_out", "avg_latency_ms", "cost", "batch_cost", "cost_partial"
+        }
         assert job.summary["figures"]["tokens_in"] is None
 
 

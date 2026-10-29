@@ -131,7 +131,8 @@ def test_single_stage_job_runs_without_acceptance(client, project_slug, monkeypa
     stream(client, project_slug, r.json()["id"])
     job = client.get(f"/api/projects/{project_slug}/jobs/{r.json()['id']}").json()
     assert r.status_code == 201 and job["status"] == "done" and job["stats"] == {
-        "lines_processed": 7, "accepted": 0, "retries": 2, "tokens_in": 100, "tokens_out": 20, "avg_latency_ms": 5}
+        "lines_processed": 7, "accepted": 0, "retries": 2, "tokens_in": 100, "tokens_out": 20, "avg_latency_ms": 5,
+        "cost": None, "batch_cost": None, "cost_partial": True}
     assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404  # latest is pipeline runs only
 
 def test_retranslate_refuses_orphans(client, project_slug, db_for, monkeypatch):
@@ -450,6 +451,9 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
         "tokens_in": 200,
         "tokens_out": 40,
         "avg_latency_ms": 5,
+        "cost": None,
+        "batch_cost": None,
+        "cost_partial": True,
     }
     first = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
     assert first["stats"] == expected_stats
@@ -463,6 +467,9 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
         "tokens_in": 200,
         "tokens_out": 40,
         "avg_latency_ms": 5,
+        "cost": None,
+        "batch_cost": None,
+        "cost_partial": True,
     }
 
 
@@ -478,6 +485,9 @@ def test_a_run_pruned_before_this_change_returns_null_figures(client, project_sl
         "tokens_in": None,
         "tokens_out": None,
         "avg_latency_ms": None,
+        "cost": None,
+        "batch_cost": None,
+        "cost_partial": False,
     }
 
 
