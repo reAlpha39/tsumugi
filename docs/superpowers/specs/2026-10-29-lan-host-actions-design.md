@@ -2,7 +2,7 @@
 
 **Design Specification**
 **Date:** 2026-10-29
-**Status:** Direction approved by the owner in chat, 2026-10-29 (option 1 of three: a switch on the host; Launch and Dump by playing stay host-only and show disabled; Let an agent extract works from the LAN; host settings and the token stay host-only).
+**Status:** Done, merged and field-checked on D.C.5, 2026-10-29 (details in the master plan's L1). Direction approved by the owner in chat, 2026-10-29 (option 1 of three: a switch on the host; Launch and Dump by playing stay host-only and show disabled; Let an agent extract works from the LAN; host settings and the token stay host-only).
 **Extends:** the v1 spec (`2026-10-21-game-translator-design.md`), section on LAN access. Everything not mentioned here stays as it says.
 
 ---

@@ -222,13 +222,20 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 - **Done when:** a new API runner saves with a key and saves without one; the saved row shows the read-only dots only when a key exists; Replace and Clear work; a changed endpoint or kind still deletes the stored key and shows the empty field; no response or log line carries the key. Each of these has a test.
 - **Decided:** the mask is fixed dots with no part of the key shown (the owner's call, 2026-10-24).
 
+### L1 Host actions from the LAN (added by the owner, 2026-10-29)
+
+**Status: done, merged and field-checked on D.C.5, 2026-10-29.** Spec `specs/2026-10-29-lan-host-actions-design.md`, plan `plans/2026-10-29-l1-lan-host-actions.md`; built subagent-driven on sonnet, four task reviews and a final whole-branch review, no Critical or Important findings.
+
+- **Adds:** a switch "Allow host actions from the LAN" in Settings › Host and access (host only, off by default, saved in `settings.json`, live without a restart). With it on, a LAN session can create a project, change the game paths, install and uninstall the patch and start Let an agent extract (`require_host_action`). Launch, Dump by playing, host settings, the token and the switch stay host-only (`require_host`); on a LAN device Launch and Dump by playing show disabled with a note. `GET /api/session` returns `host_actions` beside `is_host`.
+- **Done when (met):** route tests for both checks and a route-table test that pins which routes carry which check; screen tests for host, LAN with the switch on, and LAN with it off; field check from the Mac over Tailscale against the Windows server: the session followed the switch without a restart, the Patch, Game and scripts, New project and Host and access screens read right, Install then Uninstall worked (the game is back to no patch), Save game kept the paths, and extract job 37 started and was stopped (`cancelled`, nothing imported). A LAN request to turn the switch on was not sent (blocked by the tool's permission check); tests cover the 403. The switch-off screens on a LAN device were seen only through the session reply (the owner turned the switch on first); tests cover them. Backend 2,003 (2 skipped) and frontend 1,341 tests passed; e2e 3 passed.
+
 ## Later, after the last part
 
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d and R1 are done and field-checked.) Next: none scheduled; the owner picks (the deferred "Name these speakers" button, or a parked part). F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1 and L1 are done and field-checked.) Next: none scheduled; the owner picks (the deferred "Name these speakers" button, or a parked part). F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
