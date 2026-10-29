@@ -107,6 +107,18 @@ def test_edit_and_approve_clear_flags(client, project_slug, db_for):  # spec 11:
     approved = client.post(f"/api/projects/{project_slug}/lines/{items[1]['id']}/approve").json()
     assert approved["status"] == "approved" and approved["flags"] == []
 
+def test_plain_edit_and_approve_write_no_ai_response(client, project_slug, db_for):  # the assistant's note is opt-in
+    items = client.get(f"/api/projects/{project_slug}/lines").json()["items"]
+    client.patch(f"/api/projects/{project_slug}/lines/{items[0]['id']}", json={"translation": '[[T0]]"Back!"'})
+    with db_for(project_slug) as db:
+        db.get(Line, items[1]["id"]).translation = "Y"
+        db.commit()
+    client.post(f"/api/projects/{project_slug}/lines/{items[1]['id']}/approve")
+    with db_for(project_slug) as db:
+        assert db.query(AiResponse).count() == 0
+    entry = client.get(f"/api/projects/{project_slug}/lines/{items[0]['id']}/history").json()["entries"][0]
+    assert (entry["author"], entry["action"], entry["note"]) == ("human", "edited", None)
+
 def test_edit_dropping_tag_flags_error(client, project_slug):
     first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
     out = client.patch(f"/api/projects/{project_slug}/lines/{first['id']}", json={"translation": "Get back!"}).json()
