@@ -9,6 +9,7 @@ from app.assistant.registry import default_registry
 from app.assistant.tools.base import Caller
 from app.db.models import Job, JobEvent, Line, Project, Revision, ScriptFile
 from app.translation.chat import ToolCall
+from tests.assistant.fakes import invoke
 from tests.fakes import FakeRunner
 
 NAMES = ['start_run', 'pause_run', 'resume_run', 'stop_run', 'start_prepare', 'qc_recheck_preview', 'qc_recheck_apply']
@@ -24,13 +25,6 @@ class GateRunner(FakeRunner):
     def translate(self, req, on_retry=None):
         assert self.gate.wait(10)
         return super().translate(req, on_retry)
-
-
-def invoke(app, ctx, name, args, mode='yolo'):
-    with ctx.Session() as db:
-        db.get(Project, ctx.slug).assistant_mode = mode
-        db.commit()
-    return _call(app, ctx, Caller(True), default_registry(), ToolCall('c', name, args, '{}'), TurnHandle(), ())
 
 
 @pytest.fixture

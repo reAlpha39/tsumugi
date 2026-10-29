@@ -1,20 +1,13 @@
 from sqlalchemy import func, select
 
 from app.api import jobs, qc, setup
-from app.assistant.tools.base import AppRequest, CardText, Tool, ToolError, ToolResult, call_route
+from app.assistant.tools.base import AppRequest, CardText, ToolError, ToolResult, action_tool, bounded_id as _id, call_route, started
 from app.db.models import Line, Project
 
-MAX_ID = 2**63 - 1  # SQLite integers are 64-bit signed
 MAX_FILES = 100
 # `overwrite_reviewed` is left out on purpose: an assistant run never replaces a line a person reviewed.
 RUN_OPTIONS = ('include_drafted', 'review_accepted', 'review_again', 'fluency_accepted', 'fluency_again', 'escalate_again')
 OPTIONAL_STAGES = ('review', 'fluency', 'escalate')
-
-
-def _id(value, name):
-    if not isinstance(value, int) or isinstance(value, bool) or not 0 < value <= MAX_ID:
-        raise ToolError(f'422: invalid {name}')
-    return value
 
 
 def _run_body(args):
@@ -55,12 +48,8 @@ def _describe_run(db, args):
     return CardText(f"Run pipeline on {', '.join(parts)}" + (f", options: {', '.join(enabled)}" if enabled else ''))
 
 
-def _started(label, job):
-    return ToolResult(f"Started {label} #{job['id']}", {'job_id': job['id']}, job_id=job['id'])
-
-
 def _start_run(env, args):
-    return _started('run', call_route(jobs.start_pipeline, body=_run_body(args), request=AppRequest(env.app), ctx=env.ctx))
+    return started('run', call_route(jobs.start_pipeline, body=_run_body(args), request=AppRequest(env.app), ctx=env.ctx))
 
 
 def _include_declined(args):
@@ -72,7 +61,7 @@ def _include_declined(args):
 
 def _start_prepare(env, args):
     body = setup.PrepareIn(include_declined=_include_declined(args))
-    return _started('prepare', call_route(setup.start_prepare, request=AppRequest(env.app), body=body, ctx=env.ctx))
+    return started('prepare', call_route(setup.start_prepare, request=AppRequest(env.app), body=body, ctx=env.ctx))
 
 
 def _control(fn, past):
@@ -97,16 +86,12 @@ def _apply(env, args):
     return ToolResult(f"Re-checked {data['checked']} lines, sent back {data['sent_back']}", data)
 
 
-_REASON = {'type': 'string', 'description': 'Why you are doing this, in one sentence'}
 _JOB_ID = {'job_id': {'type': 'integer', 'description': 'The run id'}}
 _BASE = '/api/projects/{slug}'
 
 
-def _tool(name, label, description, run, route, properties=None, required=(), *, writes=True, describe=None):
-    properties = {**({'reason': _REASON} if writes else {}), **(properties or {})}
-    needed = [*(['reason'] if writes else []), *required]
-    params = {'type': 'object', 'properties': properties, 'additionalProperties': False, **({'required': needed} if needed else {})}
-    return Tool(name, 'run_control', label, description, params, run, route=route, writes=writes, describe=describe)
+def _tool(*args, **kwargs):
+    return action_tool('run_control', *args, **kwargs)
 
 
 def run_control_tools():
