@@ -127,8 +127,15 @@ def test_message_out_omits_result_and_has_no_secret_fields(db):
     m = add_message(db, 'tool', tool_call_id='c1', tool_name='find', result={'private': 'hidden'}, summary='Found', ok=True,
                     tokens_in=10, tokens_out=5, cost=0.1, model='example')
     out = message_out(m)
-    assert set(out) == {'id', 'role', 'kind', 'text', 'tool_calls', 'card', 'context', 'summary', 'ok', 'tool',
-                        'tokens_in', 'tokens_out', 'cost', 'model', 'created_at'}
-    assert out['tool'] == 'find'
+    assert set(out) == {'id', 'label', 'role', 'kind', 'text', 'tool_calls', 'card', 'context', 'summary', 'ok', 'tool',
+                        'tool_call_id', 'tokens_in', 'tokens_out', 'cost', 'model', 'created_at'}
+    assert out['tool'] == 'find' and out['tool_call_id'] == 'c1'
     assert out['summary'] == 'Found' and out['ok'] is True
     assert 'hidden' not in str(out)
+
+
+def test_message_out_carries_the_label_it_is_given(db):
+    from app.assistant.store import add_message, message_out
+    row = add_message(db, 'user', text='hi')
+    assert message_out(row)['label'] is None
+    assert message_out(row, 'Search lines')['label'] == 'Search lines'

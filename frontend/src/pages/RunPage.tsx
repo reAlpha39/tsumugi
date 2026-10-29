@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAssistantFocus } from '../components/assistant/assistantContext'
 import { ActivityLog, type LogView } from '../components/run/ActivityLog'
 import { PipelineStrip } from '../components/run/PipelineStrip'
 import { RunHeader } from '../components/run/RunHeader'
@@ -25,6 +26,7 @@ export function RunPage({ slug }: { slug: string }) {
   const [fluencyReady, setFluencyReady] = useState(false)
   const [reads, setReads] = useState(0)
   const refreshShell = useShellRefresh()
+  useAssistantFocus({ job_id: run.job?.id })
   const status = run.job?.status
   const finishedAt = run.job?.finished_at
   const active = status === 'queued' || status === 'running' || status === 'paused'

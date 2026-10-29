@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react'
 import { Link } from 'react-router'
+import { useAssistantFocus } from '../components/assistant/assistantContext'
 import { secondaryButton } from '../components/common/buttons'
 import { Card } from '../components/common/Card'
 import { filterRuns, pickRun, type RunFilter } from '../components/logs/filters'
@@ -21,6 +22,7 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
 
   const visible = filterRuns(runs, filter)
   const selectedId = pickRun(visible, picked)
+  useAssistantFocus({ job_id: selectedId ?? undefined })
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">

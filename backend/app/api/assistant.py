@@ -2,10 +2,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.projects import project_ctx
 from app.assistant import cards, engine, store
+from app.assistant.registry import default_registry
 from app.assistant.scrub import scrub
 from app.assistant.tools.base import caller_from_request
 from app.core.secrets import get_key
@@ -15,6 +16,8 @@ from app.projects import list_projects, open_project
 router = APIRouter()
 MAX_ID = 2**63 - 1
 Id = Annotated[int, Field(ge=0, le=MAX_ID)]
+After = Annotated[int, Query(ge=0, le=MAX_ID)]
+_LABELS = {tool.name: tool.label for tool in default_registry()._tools.values()}
 
 
 class Context(BaseModel):
@@ -48,6 +51,10 @@ def runner_state(settings):
     return {'name': name, 'ok': bool(config and config.type == 'api' and not config.batch)}
 
 
+def _label(row):
+    return _LABELS.get(row.tool_name if row.role == 'tool' else (row.card or {}).get('tool') if row.role == 'card' else None)
+
+
 def state(request, ctx, after=0):
     turns = request.app.state.assistant_turns
     settings = request.app.state.settings
@@ -55,22 +62,28 @@ def state(request, ctx, after=0):
         if not turns.running(ctx.slug) and not turns.winding_down(ctx.slug) and store.settle_interrupted(db):
             db.commit()
         rows = db.scalars(select(AssistantMessage).where(AssistantMessage.id > after).order_by(AssistantMessage.id)).all()
+        # A card row changes in place, and each change but pending -> running comes with a tool row of its call id.
+        called = {row.tool_call_id for row in rows if row.role == 'tool'}
+        older = db.scalars(select(AssistantMessage).where(AssistantMessage.id <= after, AssistantMessage.role == 'card')).all()
+        resent = [row for row in older if row.card.get('state') == 'running' or row.card.get('tool_call_id') in called]
+        rows = sorted([*resent, *rows], key=lambda row: row.id)
         card = store.pending_card(db)
-        return {'messages': [store.message_out(row) for row in rows], 'turn': {'running': turns.running(ctx.slug)},
-                'card': store.message_out(card) if card else None,
+        return {'messages': [store.message_out(row, _label(row)) for row in rows], 'turn': {'running': turns.running(ctx.slug)},
+                'last_id': db.scalar(select(func.max(AssistantMessage.id))),
+                'card': store.message_out(card, _label(card)) if card else None,
                 'mode': store.effective_mode(db.get(Project, ctx.slug), settings),
                 'runner': runner_state(settings), 'limits': {'max_tool_calls': settings.assistant.max_tool_calls}}
 
 
 @router.get('/api/projects/{slug}/assistant')
-def get_chat(slug: str, request: Request, after: int = Query(default=0, ge=0, le=MAX_ID)):
+def get_chat(slug: str, request: Request, after: After = 0):
     ctx = project_ctx(slug, request)
     with request.app.state.assistant_turns.locked():
         return state(request, ctx, after)
 
 
 @router.post('/api/projects/{slug}/assistant/messages', status_code=202)
-def post_message(slug: str, body: Message, request: Request):
+def post_message(slug: str, body: Message, request: Request, after: After = 0):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
     with turns.locked():
@@ -92,11 +105,11 @@ def post_message(slug: str, body: Message, request: Request):
         except BaseException:
             turns.finish(slug, handle)
             raise
-        return state(request, ctx)
+        return state(request, ctx, after)
 
 
 @router.post('/api/projects/{slug}/assistant/cards/{card_id}', status_code=202)
-def answer_card(slug: str, body: Answer, request: Request, card_id: int = Path(ge=0, le=MAX_ID)):
+def answer_card(slug: str, body: Answer, request: Request, card_id: int = Path(ge=0, le=MAX_ID), after: After = 0):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
     with turns.locked():
@@ -114,11 +127,11 @@ def answer_card(slug: str, body: Answer, request: Request, card_id: int = Path(g
         except BaseException:
             turns.finish(slug, handle)
             raise
-        return state(request, ctx)
+        return state(request, ctx, after)
 
 
 @router.post('/api/projects/{slug}/assistant/stop')
-def stop(slug: str, request: Request):
+def stop(slug: str, request: Request, after: After = 0):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
     with turns.locked():
@@ -126,7 +139,7 @@ def stop(slug: str, request: Request):
             with ctx.Session() as db:
                 store.add_message(db, 'assistant', kind='note', text='Stopped.')
                 db.commit()
-        return state(request, ctx)
+        return state(request, ctx, after)
 
 
 @router.put('/api/projects/{slug}/assistant/mode')

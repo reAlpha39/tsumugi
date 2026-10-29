@@ -2,6 +2,9 @@ import { characterProposal, job, proposal, proposalsOut, spotCheck, spotItem, st
 import {
   acceptAllProposals,
   acceptProposal,
+  answerCard,
+  clearChat,
+  getChat,
   applyQcRecheck,
   dismissQcIssue,
   fixPunctuation,
@@ -383,4 +386,29 @@ test('prompt client uses the stage routes and bodies', async () => {
     ['/api/projects/s/prompts/review/try/abc', 'GET', undefined],
     ['/api/projects/s/prompts/review/try/abc/stop', 'POST', undefined],
   ])
+})
+
+test('getChat sends after', async () => {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({})))
+  vi.stubGlobal('fetch', fetchMock)
+  await getChat('s')
+  await getChat('s', 7)
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/projects/s/assistant?after=0', '/api/projects/s/assistant?after=7'])
+})
+
+test('answerCard posts the answer with after', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({}))
+  vi.stubGlobal('fetch', fetchMock)
+  await answerCard('s', 5, 'run', 9)
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/assistant/cards/5?after=9')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+  expect(JSON.parse(fetchMock.mock.calls[0][1]?.body)).toEqual({ answer: 'run' })
+})
+
+test('clearChat sends DELETE', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetchMock)
+  await clearChat('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/assistant')
+  expect(fetchMock.mock.calls[0][1]?.method).toBe('DELETE')
 })
