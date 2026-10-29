@@ -99,7 +99,8 @@ export const startDump = (slug: string) => request<DumpStatus>('POST', `${base(s
 export const finishDump = (slug: string) => request<DumpFinish>('POST', `${base(slug)}/dump/finish`)
 
 // Let an agent extract: the running job, if any, and starting one. Its live log and Stop are the jobs routes'.
-export const getExtract = (slug: string) => request<{ job_id: number | null }>('GET', `${base(slug)}/extract`)
+export const getExtract = (slug: string) => request<{ job_id: number | null; method?: 'agent' | 'cxdec' | null }>('GET', `${base(slug)}/extract`)
+export const startCxdecExtract = (slug: string) => request<{ job_id: number }>('POST', `${base(slug)}/extract/cxdec`)
 export const startExtract = (slug: string) => request<{ job_id: number }>('POST', `${base(slug)}/extract`)
 
 // Lines
