@@ -572,3 +572,32 @@ export interface TryCell {
   reason: string | null; tokens_in: number | null; tokens_out: number | null
 }
 export interface TryOut { id: string; stage: PromptStage; done: boolean; cells: TryCell[] }
+
+// Assistant
+export type AssistantMode = 'approval' | 'yolo'
+export type CardState = 'pending' | 'running' | 'ran' | 'cancelled' | 'declined' | 'failed'
+export interface AssistantCard {
+  tool_call_id: string; tool: string; args: Record<string, unknown>; summary: string; reason: string
+  ask: 'mode' | 'always' | 'locked'; notice: string | null
+  diff: { japanese: string; current: string | null; proposed: string } | null
+  snapshot: Record<string, unknown>; state: CardState; outcome: string | null
+}
+export interface PageContext { page?: string; line_id?: number; job_id?: number; file_id?: number }
+export interface AssistantMessage {
+  id: number; role: 'user' | 'assistant' | 'tool' | 'card'; kind: 'text' | 'error' | 'note' | 'limit' | 'late'
+  text: string | null; tool_calls: { id: string; name: string; arguments?: unknown }[] | null
+  card: AssistantCard | null; context: PageContext | null; summary: string | null; ok: boolean | null
+  tool: string | null; label: string | null
+  tokens_in: number | null; tokens_out: number | null; cost: number | null; model: string | null; created_at: string
+}
+export interface ChatState {
+  messages: AssistantMessage[]; turn: { running: boolean }; card: AssistantMessage | null; mode: AssistantMode
+  runner: { name: string | null; ok: boolean }; limits: { max_tool_calls: number }; last_id: number | null
+}
+export interface AssistantGroups {
+  run_control: boolean; setup_names: boolean; line_repair: boolean; line_edit: boolean; try_prompt: boolean; spot_check: boolean
+}
+export interface AssistantSettings {
+  runner: string | null; default_mode: AssistantMode; max_tool_calls: number; groups: AssistantGroups
+}
+export type AssistantSettingsOut = AssistantSettings & { runner_ok: boolean }
