@@ -20,7 +20,7 @@ from app import cxdec_process
 from app.core.config import Settings
 from app.core import proc as procs
 from app.core.tools import tool_path
-from app.db.models import Job, JobEvent, Project
+from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.engines.kirikiri.adapter import archive_order
 from app.projects import ProjectContext, check_inputs
@@ -37,6 +37,8 @@ OUTPUT_CAP = 300
 TAIL_LINES = 10
 SPACE_FACTOR = 2.2
 REMOVE_TRIES = 3
+# How a tool outcome ends the job: a timeout is a hard failure, any other tool failure keeps the run's work.
+TOOL_OUTCOMES = {"timed_out": "failed", "failed": "done_with_errors"}
 
 
 def data_archives(game_path: Path) -> list[Path]:
@@ -85,17 +87,18 @@ def _status(ctx: ProjectContext, job_id: int) -> str:
         return db.get_one(Job, job_id).status
 
 
-def _cleanup(ctx: ProjectContext, job_id: int) -> bool:
+def _cleanup(ctx: ProjectContext, job_id: int) -> tuple[str, str, dict] | None:
+    """Removes the old work folder; an event whose data has `left` means it is still there."""
     for attempt in range(REMOVE_TRIES):
         event = remove_leftover(ctx.dir, "cxdec-work")
         if event is None or not event[2].get("left"):
             if event:
                 _log(ctx, job_id, *event)
-            return True
+            return None
         if attempt + 1 < REMOVE_TRIES:
             time.sleep(POLL_S)
     _log(ctx, job_id, *event)
-    return False
+    return event
 
 
 def _copy_inputs(ctx: ProjectContext, job_id: int, game_exe: Path, archives: list[Path], into: Path) -> bool:
@@ -109,7 +112,8 @@ def _copy_inputs(ctx: ProjectContext, job_id: int, game_exe: Path, archives: lis
                 if not chunk:
                     break
                 dst.write(chunk)
-    names = " and ".join([game_exe.name, ", ".join(p.name for p in archives)])
+    copies = [game_exe.name, *(p.name for p in archives)]
+    names = " and ".join([", ".join(copies[:-1]), copies[-1]]) if len(copies) > 1 else copies[0]
     size = round(sum(p.stat().st_size for p in [game_exe, *archives]) / (1024 * 1024))
     _log(ctx, job_id, "info", f"Copied {names} ({size} MB) into the work folder; other archives are not read")
     return _status(ctx, job_id) != "cancelled"
@@ -203,7 +207,7 @@ def _follow_tool(ctx, job_id, proc, job):
                     outcome = "cancelled"
                     break
                 if time.monotonic() >= deadline:
-                    outcome = "failed"
+                    outcome = "timed_out"
                     break
                 time.sleep(min(POLL_S, max(0, deadline - time.monotonic())))
             if outcome:
@@ -221,7 +225,7 @@ def _follow_tool(ctx, job_id, proc, job):
         _log(ctx, job_id, "info", f"{omitted} more lines not shown")
     if summary is not None:
         _log(ctx, job_id, "info", f"Cxdec_Tools named {summary['restored']} of {summary['restored'] + summary['unrestored']} entries")
-    if outcome == "failed":
+    if outcome == "timed_out":
         _log(ctx, job_id, "failed", f"Cxdec_Tools timed out after {CXDEC_TIMEOUT_S // 60} minutes", {"detail": "\n".join(tail)})
     if _status(ctx, job_id) == "cancelled":
         outcome = "cancelled"
@@ -245,14 +249,17 @@ def _take_scripts(out: Path, archives: list[Path], dump: Path) -> tuple[int, str
     scn = [p for p in scripts if p.name.lower().endswith('.scn')]
     ks = [p for p in scripts if p.name.lower().endswith('.ks')]
     selected, kind, left = (scn, '.scn', len(ks)) if scn else (ks, '.ks', 0)
+    taken = {}
     if selected:
+        # One name is one file in dump: the same basename in two archives is taken once, the later archive winning.
+        taken = {p.name: p for p in selected}
         dump.mkdir(parents=True, exist_ok=True)
-        for source in selected:
-            target = dump / source.name
+        for name, source in taken.items():
+            target = dump / name
             if _is_link(target):
                 target.unlink()
             shutil.copyfile(source, target)
-    return len(selected), kind, left
+    return len(taken), kind, left
 
 
 def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
@@ -268,20 +275,19 @@ def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
                 game_path, game_exe = Path(project.game_path), project.game_exe
             outcome = "cancelled"
             if _status(ctx, job_id) != "cancelled":
-                if not _cleanup(ctx, job_id):
-                    outcome = "done_with_errors"
+                leftover = _cleanup(ctx, job_id)
+                if leftover:
+                    # Nothing was copied and the tool never ran; abort, since a stale archive in in/ would be read.
+                    _log(ctx, job_id, "failed", leftover[1])
+                    outcome = "failed"
                 else:
                     try:
                         archives = data_archives(game_path)
                         if _copy_inputs(ctx, job_id, game_path / game_exe, archives, work / "in"):
                             (work / "out").mkdir()
                             outcome, tail, _ = _run_tool(ctx, job_id, tool_command(settings, work))
-                            if outcome == "failed":
-                                with ctx.Session() as db:
-                                    timed_out = db.query(JobEvent.id).filter_by(job_id=job_id, kind="failed").filter(
-                                        JobEvent.message.like("Cxdec_Tools timed out after%")
-                                    ).first()
-                                outcome = "failed" if timed_out else "done_with_errors"
+                            if outcome in TOOL_OUTCOMES:
+                                outcome = TOOL_OUTCOMES[outcome]
                             if outcome is None and _status(ctx, job_id) != "cancelled":
                                 dump = dump_dir(ctx)
                                 existing = count_scripts(dump)

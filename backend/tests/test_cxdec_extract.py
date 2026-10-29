@@ -169,6 +169,13 @@ def test_copy_logs_what_it_copied(worker):
     assert not (ctx.dir / 'cxdec-work').exists()
 
 
+def test_copy_log_names_only_what_it_copied(worker, sample_game):
+    ctx, _, run, result = worker
+    (sample_game / 'data.xp3').unlink()
+    run(restored_files=1)
+    assert any(e.message.startswith('Copied game.exe (') for e in result()[1])
+
+
 def test_stop_during_the_copy(worker, monkeypatch):
     ctx, job_id, run, result = worker
     import app.cxdec_extract as cx
@@ -443,6 +450,55 @@ def test_a_link_in_the_work_folder_is_not_followed(tmp_path):
     (archive / 'linked').symlink_to(outside, target_is_directory=True)
     assert _take_scripts(out, [tmp_path / 'data.xp3'], tmp_path / 'dump')[0] == 0
     assert (outside / 'a.ks').read_bytes() == b'outside'
+
+
+def test_a_work_folder_that_cannot_be_removed_fails_with_its_reason(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, _, run, result = worker
+    (ctx.dir / 'cxdec-work').mkdir()
+    monkeypatch.setattr(cx, 'remove_leftover', lambda parent, name: ('guard', f'could not remove {name}', {'left': str(parent / name)}))
+    monkeypatch.setattr(cx, '_run_tool', lambda *args: pytest.fail('tool started'))
+    run()
+    job, events = result()
+    assert job.status == 'failed'
+    assert any(e.kind == 'failed' and e.message == 'could not remove cxdec-work' for e in events)
+    assert not any('could not extract the archive' in e.message for e in events)
+
+
+def test_the_tool_reports_a_timeout_as_timed_out(worker, monkeypatch, tmp_path):
+    import json
+    import sys
+    from pathlib import Path
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    plan = tmp_path / 'slow.json'
+    plan.write_text(json.dumps({'lines': ['working'], 'sleep': 30}))
+    monkeypatch.setenv('FAKE_CXDEC_PLAN', str(plan))
+    monkeypatch.setattr(cx, 'CXDEC_TIMEOUT_S', 0.2)
+    command = [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp',
+               str(ctx.dir / 'cxdec-work' / 'in'), str(ctx.dir / 'cxdec-work' / 'out')]
+    outcome, _, _ = cx._run_tool(ctx, job_id, command)
+    assert outcome == 'timed_out'
+
+
+def test_a_timed_out_tool_ends_the_run_failed(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, _, run, result = worker
+    monkeypatch.setattr(cx, '_run_tool', lambda *args: ('timed_out', [], None))
+    monkeypatch.setattr(cx, '_import_dump', lambda *a: pytest.fail('imported'))
+    run(restored_files=1)
+    assert result()[0].status == 'failed'
+
+
+def test_the_same_name_in_two_archives_is_taken_once(tmp_path):
+    from app.cxdec_extract import _take_scripts
+    out = tmp_path / 'out'
+    for archive in ('data.xp3', 'data2.xp3'):
+        (out / archive / 'scn').mkdir(parents=True)
+        (out / archive / 'scn' / 'a.ks.scn').write_bytes(archive.encode())
+    taken, kind, left = _take_scripts(out, [tmp_path / 'data.xp3', tmp_path / 'data2.xp3'], tmp_path / 'dump')
+    assert (taken, kind, left) == (1, '.scn', 0)
+    assert sorted(p.name for p in (tmp_path / 'dump').iterdir()) == ['a.ks.scn']
 
 
 def test_removal_retries_then_warns(worker, monkeypatch):
