@@ -94,6 +94,12 @@ def _style(env, args):
     return {'style_guide': call_route(projects.get_one, ctx=env.ctx)['style_guide']}
 
 
+def _count_summary(data):
+    # a list is a count; a dict counts only through its `items` key (a run or a line holds other lists that are not results)
+    items = data if isinstance(data, list) else data.get('items')
+    return f'{len(items)} found' if isinstance(items, list) else 'Done'
+
+
 def _tool(name, description, path, fn, properties=None, required=()):
     params = {'type': 'object', 'properties': properties or {}, 'additionalProperties': False}
     if required:
@@ -105,8 +111,9 @@ def _tool(name, description, path, fn, properties=None, required=()):
                 raise ToolError(f'422: invalid {key}')
             if kind == 'integer' and key != 'limit' and not -(2**63) <= value < 2**63:
                 raise ToolError(f'422: invalid {key}')
-        return ToolResult(description, jsonable_encoder(fn(env, args)))
-    return Tool(name, 'read', name.replace('_', ' ').title(), description, params, run,
+        data = jsonable_encoder(fn(env, args))
+        return ToolResult(_count_summary(data), data)
+    return Tool(name, 'read', name.replace('_', ' ').capitalize(), description, params, run,
                 route=('GET', '/api/projects/{slug}' + path), writes=False)
 
 

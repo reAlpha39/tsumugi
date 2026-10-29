@@ -1,4 +1,5 @@
 import type {
+  AssistantMode, AssistantSettings, AssistantSettingsOut, ChatState, PageContext,
   AutofixResult,
   PromptStage, PromptStageOut, TemplateText, RenderOut, TryOut,
   CharacterBody,
@@ -243,3 +244,18 @@ export const getTry = (slug: string, stage: PromptStage, id: string) =>
   request<TryOut>('GET', `${base(slug)}/prompts/${stage}/try/${encodeURIComponent(id)}`)
 export const stopTry = (slug: string, stage: PromptStage, id: string) =>
   request<{ stopped: boolean }>('POST', `${base(slug)}/prompts/${stage}/try/${encodeURIComponent(id)}/stop`)
+
+// Assistant: `after` is the last message id the page holds; the answer carries the rows since then.
+const assistant = (slug: string) => `${base(slug)}/assistant`
+export const getChat = (slug: string, after = 0) => request<ChatState>('GET', `${assistant(slug)}${query({ after })}`)
+export const sendMessage = (slug: string, text: string, context: PageContext | null, after: number) =>
+  request<ChatState>('POST', `${assistant(slug)}/messages${query({ after })}`, { text, context })
+export const answerCard = (slug: string, cardId: number, answer: 'run' | 'cancel', after: number) =>
+  request<ChatState>('POST', `${assistant(slug)}/cards/${cardId}${query({ after })}`, { answer })
+export const stopTurn = (slug: string, after: number) => request<ChatState>('POST', `${assistant(slug)}/stop${query({ after })}`)
+export const putAssistantMode = (slug: string, mode: AssistantMode) =>
+  request<{ mode: AssistantMode }>('PUT', `${assistant(slug)}/mode`, { mode })
+export const clearChat = (slug: string) => request<void>('DELETE', assistant(slug))
+export const getAssistantSettings = () => request<AssistantSettingsOut>('GET', '/api/settings/assistant')
+export const putAssistantSettings = (body: AssistantSettings) => request<AssistantSettingsOut>('PUT', '/api/settings/assistant', body)
+export const clearAllChats = () => request<{ cleared: number }>('DELETE', '/api/assistant/chats')

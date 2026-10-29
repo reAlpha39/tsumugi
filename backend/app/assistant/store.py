@@ -71,11 +71,11 @@ def clear(db: Session) -> int:
     return db.execute(delete(AssistantMessage)).rowcount
 
 
-def message_out(m: AssistantMessage) -> dict:
+def message_out(m: AssistantMessage, label: str | None = None) -> dict:
     return {
-        "id": m.id, "role": m.role, "kind": m.kind, "text": m.text,
+        "id": m.id, "label": label, "role": m.role, "kind": m.kind, "text": m.text,
         "tool_calls": m.tool_calls, "card": m.card, "context": m.context,
-        "summary": m.summary, "ok": m.ok, "tool": m.tool_name,
+        "summary": m.summary, "ok": m.ok, "tool": m.tool_name, "tool_call_id": m.tool_call_id,
         "tokens_in": m.tokens_in, "tokens_out": m.tokens_out, "cost": m.cost,
         "model": m.model, "created_at": m.created_at,
     }

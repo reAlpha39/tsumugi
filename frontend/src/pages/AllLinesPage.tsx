@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { useAssistantFocus } from '../components/assistant/assistantContext'
 import { Card } from '../components/common/Card'
 import { FilterBar } from '../components/lines/FilterBar'
 import type { AutofixNote } from '../components/lines/autofixMessage'
@@ -56,6 +57,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     setNotesFor(shownId)
     setAutofixNotes({})
   }
+  useAssistantFocus({ line_id: shownId ?? undefined, file_id: filters.file_id })
   const forgetNotes = (ids: Iterable<number>) => setAutofixNotes((prev) => withoutNotes(prev, ids))
 
   useEffect(() => {

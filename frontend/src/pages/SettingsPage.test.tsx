@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getCharacters').mockResolvedValue([])
   vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
   vi.spyOn(api, 'getGlossary').mockResolvedValue([])
+  vi.spyOn(api, 'getAssistantSettings').mockResolvedValue({ runner: null, default_mode: 'approval', max_tool_calls: 12, runner_ok: true, groups: { run_control: true, setup_names: true, line_repair: true, line_edit: true, try_prompt: true, spot_check: true } })
 })
 
 afterEach(() => {
@@ -68,7 +69,7 @@ test('the sub-navigation lists the groups and sections in order', async () => {
   renderSettings('game')
   const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
 
-  const groupNames = ['Project', 'Translation', 'Assistance', 'Access']
+  const groupNames = ['Project', 'Translation', 'Assistance', 'App']
   for (const name of groupNames) {
     expect(within(nav).getByText(name)).toBeInTheDocument()
   }
@@ -83,8 +84,18 @@ test('the sub-navigation lists the groups and sections in order', async () => {
     'Characters 0',
     'Glossary 0',
     'Speaker names',
+    'Assistant',
     'Host and access',
   ])
+})
+
+test('the last group is App with Assistant and Host and access', async () => {
+  renderSettings('game')
+  const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
+  const groups = Array.from(nav.children)
+  const last = groups[groups.length - 1] as HTMLElement
+  expect(last.firstElementChild).toHaveTextContent('App')
+  expect(within(last).getAllByRole('link').map((link) => link.textContent)).toEqual(['Assistant', 'Host and access'])
 })
 
 const SECTIONS: [id: SectionId, title: string][] = [
@@ -95,6 +106,7 @@ const SECTIONS: [id: SectionId, title: string][] = [
   ['characters', 'Characters'],
   ['glossary', 'Glossary'],
   ['speakers', 'Speaker names'],
+  ['assistant', 'Assistant'],
   ['access', 'Host and access'],
 ]
 

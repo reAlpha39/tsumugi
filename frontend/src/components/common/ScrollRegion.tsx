@@ -6,6 +6,7 @@ export interface ScrollRegionProps {
   children: ReactNode
   onScroll?: UIEventHandler<HTMLDivElement>
   innerRef?: Ref<HTMLDivElement>
+  'aria-live'?: 'polite' | 'assertive'
 }
 
 export function ScrollRegion({
@@ -14,11 +15,13 @@ export function ScrollRegion({
   children,
   onScroll,
   innerRef,
+  'aria-live': ariaLive,
 }: ScrollRegionProps): JSX.Element {
   return (
     <div
       role="region"
       aria-label={label}
+      aria-live={ariaLive}
       tabIndex={0}
       ref={innerRef}
       onScroll={onScroll}
