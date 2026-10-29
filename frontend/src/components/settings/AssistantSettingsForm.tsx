@@ -32,6 +32,7 @@ function runnerOption(runner: RunnerView) {
 }
 
 function ChatsBlock() {
+  const { reload } = useAssistant()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<string | null>(null)
@@ -44,6 +45,7 @@ function ChatsBlock() {
     try {
       const { cleared } = await clearAllChats()
       setResult(`Cleared ${cleared} messages.`)
+      reload() // an open panel holds this project's rows: read again so it empties
     } catch (err) {
       setError(err instanceof ApiError && err.status === 409 ? 'A turn is running in a project. Stop it first.' : detailMessage(err, 'Could not clear the chats.'))
     } finally {

@@ -23,6 +23,10 @@ function Focus({ line_id, job_id, file_id }: { line_id?: number; job_id?: number
   useAssistantFocus({ line_id, job_id, file_id })
   return null
 }
+function Opener() {
+  const { setOpen } = useAssistant()
+  return <button onClick={() => setOpen(true)}>open assistant</button>
+}
 function Reload() {
   const { reload } = useAssistant()
   return <button onClick={reload}>reload</button>
@@ -35,6 +39,7 @@ const mount = (state: ChatState = chat(), path = '/p/dc5/lines', focus: Paramete
         <Focus {...focus} />
         <button>page</button>
         <Reload />
+        <Opener />
         <AssistantPanel slug="dc5" />
       </AssistantProvider>
     </MemoryRouter>,
@@ -248,4 +253,35 @@ test('Continue is clickable on the newest limit row only, and not while a turn r
 test('Continue is disabled while a turn runs', async () => {
   mount(chat([msg(1, { kind: 'limit', text: 'stop' })], { turn: { running: true } }))
   expect(await screen.findByRole('button', { name: 'Continue' })).toBeDisabled()
+})
+
+test('opening the panel from the page puts the cursor in the message box', async () => {
+  localStorage.setItem('tsumugi.assistant.open', 'false')
+  mount()
+  await act(async () => {})
+  await userEvent.click(screen.getByRole('button', { name: 'open assistant' }))
+  expect(await screen.findByRole('textbox')).toHaveFocus()
+})
+
+test('a panel that is open from before does not take focus on load', async () => {
+  mount()
+  expect(await screen.findByRole('textbox')).not.toHaveFocus()
+})
+
+test('a panel opened before the chat has loaded takes focus once it shows', async () => {
+  localStorage.setItem('tsumugi.assistant.open', 'false')
+  const loaded = Promise.withResolvers<ChatState>()
+  vi.spyOn(api, 'getChat').mockReturnValue(loaded.promise)
+  render(
+    <MemoryRouter initialEntries={['/p/dc5/lines']}>
+      <AssistantProvider slug="dc5">
+        <Opener />
+        <AssistantPanel slug="dc5" />
+      </AssistantProvider>
+    </MemoryRouter>,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'open assistant' }))
+  expect(screen.queryByRole('textbox')).toBeNull()
+  await act(async () => loaded.resolve(chat()))
+  expect(await screen.findByRole('textbox')).toHaveFocus()
 })

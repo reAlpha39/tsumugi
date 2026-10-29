@@ -147,15 +147,20 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
       return true
     } catch (err) {
       setActionError(detailMessage(err, 'That did not work.'))
+      read() // a refusal often means the chat moved on elsewhere (a card answered, a turn running): show what is there now
       return false
     } finally {
       setPending((n) => n - 1)
     }
-  }, [])
+  }, [read])
 
-  // The answer of a send, an answer or a stop is the chat after the cursor it was sent with.
+  // The answer of a send, an answer or a stop is the chat after the cursor it was sent with. One whose last id is below
+  // the rows held now was served before a read that already landed: it would put a card back to an older state (and
+  // the server never resends a settled card), so it is dropped for a read from the cursor held.
   const apply = (gen: number, after: number, res: ChatState) => {
-    if (accept(gen, ++ledger.current.issued)) fold(after, res, false)
+    if (!accept(gen, ++ledger.current.issued)) return
+    if (res.last_id !== null && res.last_id < cursorOf(viewRef.current.messages)) read()
+    else fold(after, res, false)
   }
 
   const api = useMemo<AssistantApi>(

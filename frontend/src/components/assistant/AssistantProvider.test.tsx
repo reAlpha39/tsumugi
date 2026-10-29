@@ -149,9 +149,11 @@ test('an action answer that lands after a newer read does not wipe history', asy
   getChat.mockResolvedValueOnce(chat([msg(3, { role: 'user' }), msg(4), msg(5)])) // a read issued later lands first
   await act(async () => latest.reload())
   expect(ids()).toBe('1,2,3,4,5')
+  getChat.mockResolvedValue(chat([], { last_id: 5 })) // the read the dropped answer asks for: nothing new
   await act(async () => post.resolve(chat([msg(3, { role: 'user' })]))) // last_id 3 is below the cursor held now (5)
   expect(ids()).toBe('1,2,3,4,5')
-  expect(getChat).toHaveBeenCalledTimes(2) // no refetch from 0 either
+  expect(getChat).toHaveBeenCalledTimes(3) // the dropped answer asks for a delta read, from the cursor held, never from 0
+  expect(getChat).toHaveBeenLastCalledWith('dc5', 5)
 })
 
 test('a poll issued before an action that lands after it does not undo the answer', async () => {
@@ -168,6 +170,42 @@ test('a poll issued before an action that lands after it does not undo the answe
   await act(async () => poll.resolve(chat([], { last_id: 2, turn: { running: false } }))) // served before the POST
   expect(latest.chat?.turn.running).toBe(true)
   expect(ids()).toBe('1,2,3')
+})
+
+test('an action answer older than the rows held is dropped for a read, so a card is not put back to running', async () => {
+  getChat.mockResolvedValue(chat([msg(1, { role: 'user' }), card(2, 'pending')]))
+  const post = Promise.withResolvers<ChatState>()
+  vi.spyOn(api, 'answerCard').mockReturnValue(post.promise)
+  mount()
+  await flush()
+  act(() => { void latest.answer(2, 'run') }) // after=2
+  getChat.mockResolvedValueOnce(chat([card(2, 'ran'), msg(3, { role: 'tool' })])) // a poll served after the handler finished, arriving first
+  await act(async () => latest.reload())
+  expect(latest.messages[1].card?.state).toBe('ran')
+  getChat.mockResolvedValue(chat([], { last_id: 3 }))
+  await act(async () => post.resolve(chat([card(2, 'running')], { turn: { running: true } }))) // served before the poll: last_id 2 < 3
+  expect(latest.messages[1].card?.state).toBe('ran')
+  expect(latest.chat?.turn.running).toBe(false)
+  expect(getChat).toHaveBeenLastCalledWith('dc5', 3)
+  const calls = getChat.mock.calls.length
+  await tick(5000) // nothing runs any more, so nothing polls
+  expect(getChat).toHaveBeenCalledTimes(calls)
+})
+
+test('an action that fails reads the chat, so a card another tab answered is not left pending', async () => {
+  getChat.mockResolvedValue(chat([msg(1, { role: 'user' }), card(2, 'pending')]))
+  vi.spyOn(api, 'answerCard').mockRejectedValue(new api.ApiError(409, { detail: 'That card was already answered.' }))
+  mount()
+  await flush()
+  getChat.mockResolvedValue(chat([card(2, 'running')], { turn: { running: true } }))
+  await act(async () => { await latest.answer(2, 'run') })
+  expect(latest.actionError).toBe('That card was already answered.')
+  expect(getChat).toHaveBeenLastCalledWith('dc5', 2)
+  expect(latest.messages[1].card?.state).toBe('running')
+  expect(latest.chat?.turn.running).toBe(true)
+  const calls = getChat.mock.calls.length
+  await tick() // and polling has started
+  expect(getChat.mock.calls.length).toBeGreaterThan(calls)
 })
 
 test('a 409 on send shows the server\'s detail', async () => {
@@ -261,7 +299,7 @@ test('a send answered with after=0 still only upserts', async () => {
   mount()
   await flush()
   act(() => { void latest.send('hi') }) // after=0
-  getChat.mockResolvedValueOnce(chat([msg(1, { role: 'user' }), msg(2)]))
+  getChat.mockResolvedValue(chat([msg(1, { role: 'user' }), msg(2)]))
   await act(async () => latest.reload())
   await act(async () => post.resolve(chat([msg(1, { role: 'user' })])))
   expect(ids()).toBe('1,2')
