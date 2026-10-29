@@ -79,9 +79,33 @@ test('Enter sends and Shift+Enter adds a line', async () => {
   expect(send).not.toHaveBeenCalled()
   expect((box as HTMLTextAreaElement).value).toBe('one\ntwo')
   await userEvent.keyboard('{Enter}')
-  expect(send).toHaveBeenCalledWith('dc5', 'one\ntwo', { page: 'lines' }, 0)
+  expect(send).toHaveBeenCalledWith('dc5', 'one\ntwo', { page: 'All lines' }, 0)
   expect((box as HTMLTextAreaElement).value).toBe('')
   expect(box.getAttribute('maxlength')).toBe('4000')
+})
+
+test('a refused send keeps the typed text', async () => {
+  vi.spyOn(api, 'sendMessage').mockRejectedValue(new api.ApiError(409, { detail: 'The assistant is still answering.' }))
+  mount()
+  const box = await screen.findByRole('textbox')
+  await userEvent.type(box, 'keep me{Enter}')
+  await screen.findByRole('alert')
+  expect((box as HTMLTextAreaElement).value).toBe('keep me')
+})
+
+test('Enter does not send while another action is out', async () => {
+  const send = vi.spyOn(api, 'sendMessage').mockResolvedValue(chat())
+  let release: (c: ChatState) => void = () => {}
+  vi.spyOn(api, 'putAssistantMode').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(api, 'answerCard').mockReturnValue(new Promise((r) => { release = r }))
+  mount()
+  const box = await screen.findByRole('textbox')
+  await userEvent.type(box, 'hi')
+  await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
+  await userEvent.type(box, '{Enter}')
+  expect(send).not.toHaveBeenCalled()
+  expect((box as HTMLTextAreaElement).value).toBe('hi')
+  release(chat())
 })
 
 test('an empty message is not sent', async () => {
@@ -138,6 +162,23 @@ test('Clear asks first and Keep leaves the chat', async () => {
   expect(clear).toHaveBeenCalledWith('dc5')
   await act(async () => {})
   expect(screen.queryByText(/Clear this chat/)).toBeNull()
+})
+
+test('Clear keeps its confirm open when the clear failed', async () => {
+  vi.spyOn(api, 'clearChat').mockRejectedValue(new api.ApiError(409, { detail: 'A turn is running.' }))
+  mount(chat([msg(1, { text: 'hello there' })]))
+  await userEvent.click(await screen.findByRole('button', { name: 'Clear' }))
+  const confirm = screen.getByText(/Clear this chat/).parentElement as HTMLElement
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Clear' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('A turn is running.')
+  expect(screen.getByText(/Clear this chat/)).toBeTruthy()
+})
+
+test('the panel floats at the bottom right over the page', async () => {
+  mount()
+  const dialog = await panel()
+  for (const cls of ['fixed', 'bottom-4', 'right-4', 'w-[380px]', 'h-[520px]']) expect(dialog.className).toContain(cls)
+  expect(dialog.className).not.toMatch(/shrink-0|border-l|shadow/)
 })
 
 test('Clear is disabled while a turn runs', async () => {

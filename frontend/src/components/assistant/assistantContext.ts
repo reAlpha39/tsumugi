@@ -4,7 +4,7 @@ import type { AssistantMessage, AssistantMode, ChatState, PageContext } from '..
 /** How often the provider reads the chat while a turn or a card is running. */
 export const ASSISTANT_POLL_MS = 1000
 
-/** The page names after `/p/<slug>/`, as the panel and the model's context line say them. */
+/** The page names after `/p/<slug>/`, as the panel and the model's context line say them. Keyed by the path segment. */
 export const PAGE_LABELS: Record<string, string> = {
   run: 'Run',
   'needs-you': 'Needs you',
@@ -27,20 +27,22 @@ export interface AssistantApi {
   open: boolean
   setOpen(open: boolean): void
   context: PageContext
-  send(text: string): Promise<void>
+  /** Resolves true when the server took the message, false when it was refused (the reason is `actionError`). */
+  send(text: string): Promise<boolean>
   answer(cardId: number, answer: 'run' | 'cancel'): Promise<void>
   stop(): Promise<void>
-  clear(): Promise<void>
+  clear(): Promise<boolean>
   setMode(mode: AssistantMode): Promise<void>
   reload(): void
 }
 
 const none = async () => {}
+const never = async () => false
 
 /** What a component outside the provider (a page in its own test) sees: an empty, closed assistant. */
 const OUTSIDE: AssistantApi = {
   chat: null, messages: [], loadError: null, actionError: null, busy: false, open: false, setOpen: () => {}, context: {},
-  send: none, answer: none, stop: none, clear: none, setMode: none, reload: () => {},
+  send: never, answer: none, stop: none, clear: never, setMode: none, reload: () => {},
 }
 
 export const AssistantContext = createContext<AssistantApi>(OUTSIDE)
