@@ -84,7 +84,12 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
     settings = app.state.settings
     count = 0
     try:
-        runner = resolve_chat_runner(settings)
+        runner = None
+        runner_error = None
+        try:
+            runner = resolve_chat_runner(settings)
+        except (AssistantRunnerError, RunnerError) as exc:
+            runner_error = exc
         secrets = (settings.access_token, getattr(runner, '_api_key', None))
         handle._assistant_key = secrets[1]
         pending_calls = []
@@ -114,6 +119,8 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                 calls_to_run = pending_calls
                 pending_calls = []
             else:
+                if runner_error is not None:
+                    raise runner_error
                 with ctx.Session() as db:
                     messages = trim_history(to_wire(store.history(db)))
                 response = runner.chat(ChatRequest(SYSTEM_PROMPT, messages, registry.wire(settings)))
