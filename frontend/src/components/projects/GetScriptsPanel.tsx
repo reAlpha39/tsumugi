@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   ApiError,
   finishDump,
@@ -6,14 +6,15 @@ import {
   getExtract,
   openJobStream,
   startDump,
+  startCxdecExtract,
   startExtract,
   stopJob,
 } from '../../services/api'
-import { IsHostContext } from '../../context'
+import { HostActionsContext, IsHostContext } from '../../context'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage, importErrorMessage } from '../common/errors'
-import { DUMP_HOST_ONLY } from '../common/hostActions'
+import { DUMP_HOST_ONLY, LAN_HINT } from '../common/hostActions'
 import { ActivityLog, type LogView } from '../run/ActivityLog'
 import { ImportResult } from './ImportResult'
 
@@ -36,11 +37,15 @@ function DumpByPlaying({
   onImported,
   locked,
   onRunningChange,
+  onReady,
+  ready,
 }: {
   slug: string
   onImported: (summary: ImportSummary) => void
   locked: boolean
   onRunningChange: (running: boolean) => void
+  onReady: () => void
+  ready: boolean
 }) {
   const isHost = useContext(IsHostContext) // the dump starts and ends the game on the server's own screen
   const [status, setStatus] = useState<DumpStatus | null>(null)
@@ -49,13 +54,13 @@ function DumpByPlaying({
   const [busy, setBusy] = useState(false)
   const running = status?.running ?? false
 
-  useEffect(() => onRunningChange(running), [onRunningChange, running])
+  useEffect(() => { onRunningChange(status === null || running || busy); if (status !== null) onReady() }, [onRunningChange, onReady, status, running, busy])
 
   useEffect(() => {
     let live = true
     getDump(slug).then(
       (s) => live && setStatus(s),
-      (err) => live && setError(detailMessage(err, 'Could not read the dump status.')),
+      (err) => { if (live) { setError(detailMessage(err, 'Could not read the dump status.')); setStatus(NOT_RUNNING) } },
     )
     return () => {
       live = false
@@ -108,7 +113,7 @@ function DumpByPlaying({
 
   return (
     <div className="flex flex-col gap-2">
-      {status && !running && (
+      {ready && status && !running && (
         <>
           <p className="text-muted">Starts the game and saves the scripts it reads while you play.</p>
           <div>
@@ -118,7 +123,7 @@ function DumpByPlaying({
           </div>
         </>
       )}
-      {status?.running && (
+      {ready && status?.running && (
         <>
           <p>{runningText(status)}</p>
           <div>
@@ -146,7 +151,7 @@ function importedBy(events: EventOut[]): ImportSummary | null {
 }
 
 /** How a finished extract job ended: the notes the agent left, then the import or the reason there is none. */
-function Outcome({ status, events, summary }: { status: JobOut['status']; events: EventOut[]; summary: ImportSummary | null }) {
+function Outcome({ status, events, summary, failureText, showNotes }: { status: JobOut['status']; events: EventOut[]; summary: ImportSummary | null; failureText: string; showNotes: boolean }) {
   const note = events.filter((event) => event.kind === 'extracted').at(-1)?.data.note
   const failure = events.filter((event) => event.kind === 'failed').at(-1)?.message
   return (
@@ -154,10 +159,10 @@ function Outcome({ status, events, summary }: { status: JobOut['status']; events
       {status === 'cancelled' && <p role="status">Stopped. Nothing was imported.</p>}
       {(status === 'done_with_errors' || status === 'failed') && (
         <p role="alert" className="text-crimson">
-          {failure ?? 'The agent run failed.'}
+          {failure ?? failureText}
         </p>
       )}
-      {typeof note === 'string' && (
+      {showNotes && typeof note === 'string' && (
         <section aria-labelledby="agent-notes">
           <h4 id="agent-notes" className="text-body font-semibold">
             The agent&apos;s notes
@@ -173,17 +178,21 @@ function Outcome({ status, events, summary }: { status: JobOut['status']; events
 /** Runs an agent as a job that gets the scripts out of the archives and imports them; follows its log until it
  * ends, and picks it up again when the panel is opened while it works. `onBusyChange` tells the panel when the other
  * way has to wait; `disabled` is for as long as the other way is going. */
-function AgentExtract({
-  slug,
-  onImported,
-  onBusyChange,
-  disabled,
-}: {
+function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method }: {
   slug: string
   onImported: (summary: ImportSummary) => void
   onBusyChange: (busy: boolean) => void
-  disabled: boolean
+  locked: boolean
+  followJobId: number | null
+  intro: string
+  buttonLabel: string
+  workingText: string
+  failureText: string
+  showNotes: boolean
+  startJob: (slug: string) => Promise<{ job_id: number }>
+  method: 'agent' | 'cxdec'
 }) {
+  const hostActions = useContext(HostActionsContext)
   const [jobId, setJobId] = useState<number | null>(null)
   const [job, setJob] = useState<JobOut | null>(null)
   const [events, setEvents] = useState<EventOut[]>([])
@@ -193,32 +202,25 @@ function AgentExtract({
   const [stopping, setStopping] = useState(false) // stays set until the job ends, so a Stop is sent once
   const reported = useRef<number | null>(null) // the job whose import onImported has been told
   const finishedAt = job?.finished_at
-  const running = jobId !== null && !finishedAt
+  const activeId = jobId ?? followJobId
+  const running = activeId !== null && !finishedAt
   const summary = job?.status === 'done' ? importedBy(events) : null
 
   useEffect(() => onBusyChange(busy || running), [onBusyChange, busy, running])
 
-  // An agent that was started before this panel opened: follow it, as the stream replays its log from the start.
   useEffect(() => {
-    let live = true
-    getExtract(slug).then(
-      ({ job_id }) => live && setJobId((current) => current ?? job_id), // not over a start made meanwhile
-      (err) => live && setError(detailMessage(err, 'Could not check whether an agent is working.')),
-    )
-    return () => {
-      live = false
-    }
-  }, [slug])
+    if (followJobId !== null) setJobId((current) => current ?? followJobId)
+  }, [followJobId])
 
   // openJobStream closes itself once the job has finished; this closes it for a new run and on leaving.
   useEffect(() => {
-    if (jobId === null) return
-    return openJobStream(slug, jobId, 0, {
+    if (activeId === null) return
+    return openJobStream(slug, activeId, 0, {
       onLog: (event) => setEvents((previous) => [...previous, event]),
       onJob: setJob,
-      onError: (err) => setError(detailMessage(err, 'Could not follow the agent.')),
+      onError: (err) => setError(detailMessage(err, method === 'agent' ? 'Could not follow the agent.' : 'Could not follow Cxdec_Tools.')),
     })
-  }, [slug, jobId])
+  }, [slug, activeId, method])
 
   // Once, when the job ends: its events are all in by then, as the stream sends them before the job's last update.
   useEffect(() => {
@@ -235,9 +237,9 @@ function AgentExtract({
     setEvents([])
     setStopping(false)
     try {
-      setJobId((await startExtract(slug)).job_id)
+      setJobId((await startJob(slug)).job_id)
     } catch (err) {
-      setError(detailMessage(err, 'Could not start the agent.'))
+      setError(detailMessage(err, method === 'agent' ? 'Could not start the agent.' : 'Could not start Cxdec_Tools.'))
     } finally {
       setBusy(false)
     }
@@ -251,24 +253,21 @@ function AgentExtract({
       await stopJob(slug, jobId) // the job's end comes through the stream
     } catch (err) {
       setStopping(false)
-      setError(detailMessage(err, 'Could not stop the agent.'))
+      setError(detailMessage(err, method === 'agent' ? 'Could not stop the agent.' : 'Could not stop Cxdec_Tools.'))
     }
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-muted">
-        An agent works out how to get the scripts out of the archives, without playing the game. It may download tools,
-        and everything it downloads is logged.
-      </p>
+      <p className="text-muted">{intro}</p>
       <div className="flex gap-2">
         <button
           type="button"
           className={primaryButton}
-          disabled={busy || running || disabled}
+          disabled={busy || running || locked || !hostActions}
           onClick={() => void start()}
         >
-          Let an agent extract
+          {buttonLabel}
         </button>
         {running && (
           <button type="button" className={secondaryButton} disabled={stopping} onClick={() => void stop()}>
@@ -276,13 +275,14 @@ function AgentExtract({
           </button>
         )}
       </div>
-      {running && <p role="status">The agent is working. Stop ends it without importing anything.</p>}
+      {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
+      {running && <p role="status">{workingText}</p>}
       {jobId !== null && (
         <div className="flex h-96 border border-rule">
           <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />
         </div>
       )}
-      {job?.finished_at && <Outcome status={job.status} events={events} summary={summary} />}
+      {job?.finished_at && <Outcome status={job.status} events={events} summary={summary} failureText={failureText} showNotes={showNotes} />}
       {error && (
         <p role="alert" className="text-crimson">
           {error}
@@ -295,11 +295,37 @@ function AgentExtract({
 /** The ways to get the scripts of an encrypted game. `onImported` gets the import the chosen way ended with. */
 export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
   const [agentBusy, setAgentBusy] = useState(false)
-  const [dumping, setDumping] = useState(false)
+  const [cxdecBusy, setCxdecBusy] = useState(false)
+  const [dumping, setDumping] = useState(true)
+  const [dumpReady, setDumpReady] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [follow, setFollow] = useState<{ job_id: number | null; method?: 'agent' | 'cxdec' | null }>({ job_id: null })
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    setLoading(true)
+    getExtract(slug).then(
+      (result) => { if (live) setFollow(result) },
+      (err) => { if (live) setError(detailMessage(err, 'Could not check whether an agent is working.')) },
+    ).finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [slug])
+  useEffect(() => {
+    if (follow.job_id !== null && ((follow.method === 'cxdec' && cxdecBusy) || (follow.method !== 'cxdec' && agentBusy))) setFollow({ job_id: null })
+  }, [follow, agentBusy, cxdecBusy])
+  const markDumpReady = useCallback(() => setDumpReady(true), [])
+  const agentId = follow.method !== 'cxdec' ? follow.job_id : null
+  const cxdecId = follow.method === 'cxdec' ? follow.job_id : null
   return (
     <div className="flex flex-col gap-4">
-      <DumpByPlaying slug={slug} onImported={onImported} locked={agentBusy} onRunningChange={setDumping} />
-      <AgentExtract slug={slug} onImported={onImported} onBusyChange={setAgentBusy} disabled={dumping} />
+      <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />
+      {!loading && dumpReady && <><ExtractJob method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
+        intro="An agent works out how to get the scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
+        buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes />
+      <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
+        intro="Unpacks the scripts from the game's archives with the bundled Cxdec_Tools, without playing the game. Works for games protected the way D.C.5 is."
+        buttonLabel="Extract with Cxdec_Tools" workingText="Cxdec_Tools is working. Stop ends it without importing anything." failureText="Cxdec_Tools could not extract the scripts." showNotes={false} /></>}
+      {error && <p role="alert" className="text-crimson">{error}</p>}
     </div>
   )
 }

@@ -38,7 +38,7 @@ def start_dump(ctx: ProjectContext, settings: Settings) -> dict:
         if project.dump_state is not None:
             raise DumpRefused("a dump is already running")
         if active_extract_job_id(db) is not None:
-            raise DumpRefused("an agent is extracting; stop it or let it finish first")
+            raise DumpRefused("an extract is running; stop it or let it finish first")
         bundled = dll_to_place(settings, game_path)
         folder, was_ours = game_path / OVERRIDE_DIR, project.installed_dll
         # Committed before anything is written, so a Finish after any failure below still removes the trigger.

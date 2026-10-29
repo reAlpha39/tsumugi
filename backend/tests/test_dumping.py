@@ -79,7 +79,7 @@ def test_start_refuses_when_running(ctx, sample_game, launched):
 
 def test_start_refuses_while_an_agent_extracts(ctx, sample_game, launched, make_job_ctx):
     job_id = make_job_ctx(ctx, stage="extract", options={"extract": True}, status="running")
-    with pytest.raises(DumpRefused, match="an agent is extracting; stop it or let it finish first"):
+    with pytest.raises(DumpRefused, match="an extract is running; stop it or let it finish first"):
         start_dump(ctx, load_settings())
     _nothing_written(ctx, sample_game, launched)
     assert _project(ctx).dump_state is None

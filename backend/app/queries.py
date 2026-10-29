@@ -30,10 +30,18 @@ def latest_prepare_job(db: Session) -> Job | None:
     return db.scalars(query).first()
 
 
-def active_extract_job_id(db: Session) -> int | None:
-    """The agent's job while it is queued, running or paused. A dump and an agent never run together."""
+def active_extract(db: Session) -> tuple[int | None, str | None]:
+    """The live extraction job and its method, including legacy agent jobs."""
     live = Job.options["extract"].as_boolean() & Job.status.in_(INTERRUPTED_STATUSES)
-    return db.scalars(select(Job.id).where(live).order_by(Job.id.desc()).limit(1)).first()
+    job = db.scalars(select(Job).where(live).order_by(Job.id.desc()).limit(1)).first()
+    return (job.id, job.options.get("method") or "agent") if job else (None, None)
+
+
+def active_extract_job_id(db: Session) -> int | None:
+    return db.scalars(select(Job.id).where(
+        Job.options["extract"].as_boolean(),
+        or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None))),
+    ).order_by(Job.id.desc()).limit(1)).first()
 
 
 def failed_line_ids(db: Session) -> set[int]:

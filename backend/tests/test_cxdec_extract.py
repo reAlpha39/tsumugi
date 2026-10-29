@@ -1,0 +1,587 @@
+from types import SimpleNamespace
+from threading import Thread
+
+import pytest
+
+from app.db.models import Job, Project
+
+
+@pytest.fixture
+def ready(app, client, project_slug, tmp_path, monkeypatch):
+    tool = tmp_path / 'tools' / 'Cxdec_Tools' / 'cxdec-tools.exe'
+    tool.parent.mkdir(parents=True)
+    tool.write_bytes(b'fake')
+    app.state.settings = app.state.settings.model_copy(update={'tool_dir': tool.parent.parent})
+    started = []
+    monkeypatch.setattr('threading.Thread', lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    return f'/api/projects/{project_slug}/extract', started
+
+
+def test_start_refuses_while_a_job_is_active(ready, client, project_slug, db_for):
+    url, _ = ready
+    with db_for(project_slug) as db:
+        db.add(Job(stage='draft', status='paused', runner={}, scope={}, options={}, log=[]))
+        db.commit()
+    r = client.post(url + '/cxdec')
+    assert (r.status_code, r.json()['detail']) == (409, 'a run is already active')
+
+
+def test_start_refuses_while_a_dump_is_running(ready, client, project_slug, db_for):
+    url, _ = ready
+    with db_for(project_slug) as db:
+        db.get_one(Project, project_slug).dump_state = {'started_at': 'now', 'preexisting': []}
+        db.commit()
+    assert client.post(url + '/cxdec').status_code == 409
+
+
+def test_start_needs_the_game_exe(ready, client, project_slug, db_for):
+    url, _ = ready
+    with db_for(project_slug) as db:
+        db.get_one(Project, project_slug).game_exe = None
+        db.commit()
+    r = client.post(url + '/cxdec')
+    assert (r.status_code, r.json()['detail']) == (409, 'set the game exe first')
+
+
+def test_start_needs_a_data_archive(ready, client, sample_game):
+    url, _ = ready
+    (sample_game / 'data.xp3').unlink()
+    r = client.post(url + '/cxdec')
+    assert (r.status_code, r.json()['detail']) == (409, 'no data*.xp3 in the game folder')
+
+
+def test_start_needs_free_space(ready, client, sample_game, monkeypatch):
+    url, _ = ready
+    (sample_game / 'data.xp3').write_bytes(b'x' * (2 * 1024 * 1024))
+    monkeypatch.setattr('app.cxdec_extract.shutil.disk_usage', lambda _: SimpleNamespace(free=1024 * 1024))
+    r = client.post(url + '/cxdec')
+    assert r.status_code == 409 and '1 MB' in r.json()['detail'] and '5 MB' in r.json()['detail']
+
+
+def test_start_without_the_tool_is_424(ready, client, tmp_path, app):
+    url, _ = ready
+    app.state.settings = app.state.settings.model_copy(update={'tool_dir': tmp_path})
+    assert client.post(url + '/cxdec').status_code == 424
+
+
+def test_start_creates_the_job_and_its_thread(ready, client, lan_client, project_slug, db_for):
+    from app.cxdec_extract import run_cxdec
+    url, started = ready
+    assert lan_client.post(url + '/cxdec').status_code == 403
+    r = client.post(url + '/cxdec')
+    assert r.status_code == 201
+    job_id = r.json()['job_id']
+    assert len(started) == 1 and started[0]['target'] is run_cxdec and started[0]['daemon']
+    assert started[0]['args'][2] == job_id
+    with db_for(project_slug) as db:
+        job = db.get_one(Job, job_id)
+        assert (job.stage, job.status, job.options) == ('extract', 'queued', {'extract': True, 'method': 'cxdec'})
+    assert client.get(url).json() == {'job_id': job_id, 'method': 'cxdec'}
+
+
+def test_data_archives_match_case_insensitively_in_load_order(tmp_path):
+    from app.cxdec_extract import data_archives
+    for name in ('DATA.XP3', 'data2.xp3', 'bgimage.xp3', 'patch.xp3'):
+        (tmp_path / name).touch()
+    assert [p.name for p in data_archives(tmp_path)] == ['DATA.XP3', 'data2.xp3']
+
+
+@pytest.mark.parametrize('options,method', [({'extract': True, 'method': 'agent'}, 'agent'), ({'extract': True, 'method': 'cxdec'}, 'cxdec'), ({'extract': True}, 'agent')])
+def test_get_extract_reports_the_method(ready, client, project_slug, db_for, options, method):
+    url, _ = ready
+    assert client.get(url).json() == {'job_id': None, 'method': None}
+    with db_for(project_slug) as db:
+        job = Job(stage='extract', status='running', runner={}, scope={}, options=options, log=[])
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    assert client.get(url).json() == {'job_id': job_id, 'method': method}
+
+
+def test_fake_tool_plan(tmp_path):
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    plan = tmp_path / 'plan.json'
+    plan.write_text(json.dumps({'files': {'data.xp3/scn/a.scn': [0, 255]}, 'lines': ['working'],
+                                'restored_files': 1, 'unrestored_files': 2, 'exit_code': 3}))
+    out = tmp_path / 'out'
+    fake = Path(__file__).parent / 'fake_cxdec.py'
+    result = subprocess.run([sys.executable, str(fake), 'recover', 'xp3hnp', str(tmp_path / 'in'), str(out)],
+                            env={**os.environ, 'FAKE_CXDEC_PLAN': str(plan)}, capture_output=True, text=True)
+    assert result.returncode == 3
+    assert (out / 'data.xp3/scn/a.scn').read_bytes() == b'\x00\xff'
+    assert result.stdout.splitlines() == ['working', 'final summary game=Cxdec HxCrypt restored_files=1 unrestored_files=2']
+
+
+def test_tool_command_uses_bundled_tool(ready, app, tmp_path):
+    from app.cxdec_extract import tool_command
+    work = tmp_path / 'work'
+    assert tool_command(app.state.settings, work) == [str(app.state.settings.tool_dir / 'Cxdec_Tools/cxdec-tools.exe'),
+                                                     'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')]
+
+
+def test_stub_preserves_stop(ready, client, project_slug, db_for):
+    from app.cxdec_extract import run_cxdec
+    url, started = ready
+    job_id = client.post(url + '/cxdec').json()['job_id']
+    client.post(f'/api/projects/{project_slug}/jobs/{job_id}/stop')
+    run_cxdec(*started[0]['args'])
+    with db_for(project_slug) as db:
+        assert db.get_one(Job, job_id).status == 'cancelled'
+
+@pytest.fixture
+def worker(sample_game, tmp_path, monkeypatch):
+    import json
+    import sys
+    from pathlib import Path
+    from app.core.config import load_settings
+    from app.projects import create_project
+    from app.cxdec_extract import run_cxdec
+
+    ctx = create_project(load_settings(), title='Cxdec worker', game_path=sample_game, extracted_dir=None, game_exe='game.exe')
+    with ctx.Session() as db:
+        job = Job(stage='extract', runner={}, scope={}, options={'extract': True, 'method': 'cxdec'}, log=[])
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    plan = tmp_path / 'plan.json'
+    def run(**options):
+        plan.write_text(json.dumps(options))
+        monkeypatch.setenv('FAKE_CXDEC_PLAN', str(plan))
+        monkeypatch.setattr('app.cxdec_extract.tool_command', lambda settings, work: [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')])
+        run_cxdec(ctx, load_settings(), job_id)
+    def result():
+        from app.db.models import JobEvent
+        with ctx.Session() as db:
+            return db.get_one(Job, job_id), db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
+    monkeypatch.setattr('app.cxdec_extract.POLL_S', 0.02)
+    return ctx, job_id, run, result
+
+
+def test_copy_logs_what_it_copied(worker):
+    ctx, _, run, result = worker
+    run(restored_files=1)
+    assert any(e.message.startswith('Copied game.exe and data.xp3 (') and e.message.endswith(' MB) into the work folder; other archives are not read') for e in result()[1])
+    assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_stop_during_the_copy(worker, monkeypatch):
+    ctx, job_id, run, result = worker
+    import app.cxdec_extract as cx
+    original = cx._status
+    calls = 0
+    def stop(ctx, job_id):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            with ctx.Session() as db:
+                db.get_one(Job, job_id).status = 'cancelled'
+                db.commit()
+        return original(ctx, job_id)
+    monkeypatch.setattr(cx, 'COPY_CHUNK', 1)
+    monkeypatch.setattr(cx, '_status', stop)
+    monkeypatch.setattr(cx, '_run_tool', lambda *args: pytest.fail('tool started'))
+    run(restored_files=1)
+    assert result()[0].status == 'cancelled'
+    assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_a_full_disk_ends_the_run_with_its_reason(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    def fail(*args):
+        raise OSError(28, 'No space left on device')
+    monkeypatch.setattr(cx, '_copy_inputs', fail)
+    _, _, run, result = worker
+    run()
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert any(e.kind == 'failed' and 'No space left on device' in e.message and 'Internal error' not in e.message for e in events)
+
+
+def test_tool_output_is_logged_without_colour_codes(worker):
+    _, _, run, result = worker
+    run(lines=['\x1b[32m INFO\x1b[0m stage done', 'a\rb'], restored_files=1)
+    output = [e.message for e in result()[1] if e.kind == 'output']
+    assert ' INFO stage done' in output and 'a' in output and 'b' in output
+    assert all('\x1b' not in line for line in output)
+
+
+def test_output_is_capped(worker, monkeypatch):
+    monkeypatch.setattr('app.cxdec_extract.OUTPUT_CAP', 3)
+    _, _, run, result = worker
+    run(lines=['one', 'two', 'three', 'four', 'warn five', 'six'], summary=False)
+    output = [e.message for e in result()[1] if e.kind == 'output']
+    assert output == ['one', 'two', 'three', 'warn five']
+    assert any(e.message == '2 more lines not shown' for e in result()[1])
+
+
+def test_summary_becomes_an_info_event(worker):
+    _, _, run, result = worker
+    run(restored_files=1219, unrestored_files=1342)
+    assert any(e.message == 'Cxdec_Tools named 1219 of 2561 entries' for e in result()[1])
+
+
+def test_deadline_kills_the_tool(worker, monkeypatch):
+    from app import cxdec_process
+    original = cxdec_process.kill
+    killed = []
+    def kill(p, job):
+        killed.append(p)
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
+    monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 1)
+    _, _, run, result = worker
+    run(lines=['before timeout'], sleep=30)
+    assert next(e for e in result()[1] if e.kind == 'failed').data['detail'] == 'before timeout'
+    assert killed and killed[0].poll() is not None and result()[0].status == 'failed'
+    assert any(e.kind == 'failed' and e.message.startswith('Cxdec_Tools timed out after') for e in result()[1])
+
+
+def test_stop_kills_the_tool(worker, monkeypatch):
+    import threading
+    import time
+    from app import cxdec_process
+    ctx, job_id, run, result = worker
+    original = cxdec_process.kill
+    killed = []
+    def kill(p, job):
+        killed.append(p)
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
+    thread = threading.Thread(target=lambda: run(lines=['started'], sleep=30))
+    thread.start()
+    for _ in range(200):
+        if any(e.message == 'started' for e in result()[1]):
+            break
+        time.sleep(0.02)
+    with ctx.Session() as db:
+        db.get_one(Job, job_id).status = 'cancelled'
+        db.commit()
+    thread.join(5)
+    assert not thread.is_alive() and killed and killed[0].poll() is not None
+    assert result()[0].status == 'cancelled' and not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_a_failed_tool_quotes_its_last_lines(worker):
+    _, _, run, result = worker
+    run(lines=[f'line {n}' for n in range(12)], exit_code=1, summary=False)
+    job, events = result()
+    failed = next(e for e in events if e.kind == 'failed')
+    assert job.status == 'done_with_errors' and failed.message.endswith('Try Let an agent extract or Dump by playing.')
+    assert failed.data['detail'] == '\n'.join(f'line {n}' for n in range(2, 12))
+
+
+def test_nothing_restored_is_a_failure(worker):
+    _, _, run, result = worker
+    run(restored_files=0)
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert any(e.kind == 'failed' and e.message.endswith('Try Let an agent extract or Dump by playing.') for e in events)
+
+
+def test_failed_kill_does_not_remove_a_live_tool_work_folder(worker, monkeypatch):
+    from app import cxdec_process
+    from app.core import proc
+    processes = []
+    def fail(p, job):
+        processes.append(p)
+        raise OSError('kill failed')
+    monkeypatch.setattr(cxdec_process, 'kill', fail)
+    monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 0.1)
+    ctx, _, run, _ = worker
+    try:
+        with pytest.raises(OSError, match='kill failed'):
+            run(sleep=30)
+        assert processes
+        assert (ctx.dir / 'cxdec-work').exists()
+    finally:
+        if processes:
+            if processes[0].poll() is None:
+                proc.kill_tree(processes[0])
+            processes[0].wait()
+
+
+def test_all_important_lines_are_kept_after_output_cap(worker, monkeypatch):
+    monkeypatch.setattr('app.cxdec_extract.OUTPUT_CAP', 2)
+    _, _, run, result = worker
+    important = ['ERROR disk', 'Warn one', 'warn two', 'WARN three', 'failed step', 'SUMMARY progress']
+    run(lines=['first', 'second', 'ignored', *important], summary=False)
+    output = [e.message for e in result()[1] if e.kind == 'output']
+    assert output == ['first', 'second', *important]
+    assert any(e.message == '1 more lines not shown' for e in result()[1])
+
+
+def test_deadline_includes_inherited_stdout_after_parent_exits(worker, monkeypatch):
+    import threading
+    from app.core import proc
+    from app import cxdec_process
+    original = cxdec_process.kill
+    killed = []
+    def kill(p, job):
+        killed.append(p.poll())
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
+    monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 0.25)
+    ctx, _, run, result = worker
+    thread = threading.Thread(target=lambda: run(hold_stdout=30, restored_files=1), daemon=True)
+    thread.start()
+    thread.join(2)
+    try:
+        assert not thread.is_alive()
+        assert killed == [0] and result()[0].status == 'failed'
+        assert any(e.message.startswith('Cxdec_Tools timed out after') for e in result()[1])
+        assert not (ctx.dir / 'cxdec-work').exists()
+    finally:
+        if thread.is_alive():
+            from app.core import proc as procs
+            for process in list(procs._live):
+                procs.kill_tree(process)
+            thread.join(3)
+
+
+def test_stop_kills_descendant_after_parent_exits(worker, monkeypatch):
+    import threading
+    import time
+    from app.core import proc
+    from app import cxdec_process
+    original = cxdec_process.kill
+    killed = []
+    def kill(p, job):
+        killed.append(p.poll())
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
+    ctx, job_id, run, result = worker
+    earlier = set(proc._live)
+    thread = threading.Thread(target=lambda: run(hold_stdout=30, restored_files=1), daemon=True)
+    thread.start()
+    try:
+        for _ in range(200):
+            if any(p.poll() is not None for p in set(proc._live) - earlier):
+                break
+            time.sleep(.01)
+        with ctx.Session() as db:
+            db.get_one(Job, job_id).status = 'cancelled'
+            db.commit()
+        thread.join(3)
+        assert not thread.is_alive() and killed == [0]
+        assert result()[0].status == 'cancelled' and not (ctx.dir / 'cxdec-work').exists()
+    finally:
+        if thread.is_alive():
+            for process in list(proc._live):
+                proc.kill_tree(process)
+            thread.join(3)
+
+
+def test_happy_path_takes_scn_and_imports(worker, vntextpatch):
+    from app.dumping import dump_dir
+    from tests.fakes import fake_scn
+    ctx, _, run, result = worker
+    scn = list(fake_scn([{'message': 'あ'}]))
+    run(files={'data.xp3/scn/a.ks.scn': scn, 'data.xp3/scn/b.ks.scn': scn,
+               'data.xp3/main/custom.ks': [65]}, restored_files=3)
+    job, events = result()
+    assert job.status == 'done'
+    assert any(e.message == '2 .scn taken; 1 .ks left out (a game with .scn keeps its story there)' for e in events)
+    assert any(e.message.startswith('Imported:') for e in events)
+    assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ['a.ks.scn', 'b.ks.scn']
+    with ctx.Session() as db:
+        assert db.get_one(Project, ctx.slug).extracted_dir == str(dump_dir(ctx))
+
+
+def test_ks_only_takes_ks(worker):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    run(files={'data.xp3/main/a.ks': list('あ[p]'.encode('utf-16'))}, restored_files=1)
+    assert (dump_dir(ctx) / 'a.ks').exists()
+    assert any(e.message == '1 .ks taken' for e in result()[1])
+
+
+def test_later_archive_wins(worker, sample_game):
+    from app.dumping import dump_dir
+    ctx, _, run, _ = worker
+    (sample_game / 'data2.xp3').touch()
+    run(files={'data.xp3/scn/a.ks.scn': [1], 'DATA2.XP3/scn/a.ks.scn': [2]}, restored_files=2)
+    assert (dump_dir(ctx) / 'a.ks.scn').read_bytes() == bytes([2])
+
+
+def test_dump_keeps_earlier_scripts(worker):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    dump_dir(ctx).mkdir(parents=True)
+    (dump_dir(ctx) / 'old.ks.scn').write_bytes(b'old')
+    run(files={'data.xp3/scn/new.ks.scn': [1]}, restored_files=1)
+    assert (dump_dir(ctx) / 'old.ks.scn').read_bytes() == b'old'
+    assert any('1 script' in e.message and 'already in dump' in e.message for e in result()[1])
+
+
+def test_no_scripts_is_a_failure(worker, monkeypatch):
+    monkeypatch.setattr('app.cxdec_extract._import_dump', lambda *a: pytest.fail('imported'))
+    _, _, run, result = worker
+    run(files={'data.xp3/image.png': [1]}, restored_files=1)
+    assert result()[0].status == 'done_with_errors'
+    assert any(e.kind == 'failed' and 'Try Let an agent extract or Dump by playing.' in e.message for e in result()[1])
+
+
+def test_unnamed_scenes_warn(worker):
+    _, _, run, result = worker
+    run(files={'data.xp3/123': list(b'PSB\0')}, restored_files=1)
+    assert any(e.kind == 'guard' and '1 possible scenes were left without a name in cxdec-work' in e.message for e in result()[1])
+
+
+def test_a_link_in_the_work_folder_is_not_followed(tmp_path):
+    from app.cxdec_extract import _take_scripts
+    out = tmp_path / 'out'
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'a.ks').write_bytes(b'outside')
+    archive = out / 'data.xp3'
+    archive.mkdir(parents=True)
+    (archive / 'linked').symlink_to(outside, target_is_directory=True)
+    assert _take_scripts(out, [tmp_path / 'data.xp3'], tmp_path / 'dump')[0] == 0
+    assert (outside / 'a.ks').read_bytes() == b'outside'
+
+
+def test_removal_retries_then_warns(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, _, run, result = worker
+    original = cx.remove_leftover
+    calls = []
+    def refuse(parent, name):
+        if (parent / name).exists():
+            calls.append(name)
+            return ('guard', 'could not remove', {'left': str(parent / name)})
+        return original(parent, name)
+    monkeypatch.setattr(cx, 'remove_leftover', refuse)
+    monkeypatch.setattr(cx, '_import_dump', lambda *a: 'done')
+    run(files={'data.xp3/a.ks': [1]}, restored_files=1)
+    assert len(calls) == cx.REMOVE_TRIES and result()[0].status == 'done'
+    assert any(e.message == 'could not remove' for e in result()[1])
+
+
+def test_leftover_work_folder_is_removed_first(worker):
+    ctx, _, run, result = worker
+    (ctx.dir / 'cxdec-work').mkdir()
+    (ctx.dir / 'cxdec-work' / 'old').touch()
+    run(restored_files=0)
+    assert not (ctx.dir / 'cxdec-work').exists()
+    assert sum('The app removed cxdec-work' in e.message for e in result()[1]) == 2
+
+
+def test_cleanup_does_not_follow_nested_link(worker, tmp_path, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, _, run, result = worker
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'keep').write_bytes(b'keep')
+    original = cx._run_tool
+    def link(*args):
+        work_in = ctx.dir / 'cxdec-work' / 'in'
+        import shutil
+        shutil.rmtree(work_in)
+        work_in.symlink_to(outside, target_is_directory=True)
+        return original(*args)
+    monkeypatch.setattr(cx, '_run_tool', link)
+    run(restored_files=0)
+    assert (outside / 'keep').read_bytes() == b'keep'
+    assert not (ctx.dir / 'cxdec-work').exists()
+    assert any('The app removed cxdec-work' in e.message for e in result()[1])
+
+
+def test_stop_after_tool_does_not_import(worker, monkeypatch):
+    import app.cxdec_extract as cx
+    ctx, job_id, run, result = worker
+    original = cx._run_tool
+    def stop(*args):
+        answer = original(*args)
+        with ctx.Session() as db:
+            db.get_one(Job, job_id).status = 'cancelled'
+            db.commit()
+        return answer
+    monkeypatch.setattr(cx, '_run_tool', stop)
+    monkeypatch.setattr(cx, '_import_dump', lambda *a: pytest.fail('imported'))
+    run(files={'data.xp3/a.ks': [1]}, restored_files=1)
+    assert result()[0].status == 'cancelled'
+    assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_no_scripts_failure_keeps_the_tool_tail(worker):
+    _, _, run, result = worker
+    run(lines=['first', 'last'], restored_files=1, summary=False)
+    failed = next(e for e in result()[1] if e.kind == 'failed')
+    assert failed.data['detail'] == 'first\nlast'
+
+
+def test_cancelled_worker_owns_extract_resources_until_finished(ready, client, project_slug, monkeypatch, tmp_path, db_for):
+    import json
+    import sys
+    import threading
+    import time
+    from pathlib import Path
+    from app import cxdec_extract as cx
+
+    url, started = ready
+    plan = tmp_path / 'held-plan.json'
+    plan.write_text(json.dumps({'lines': ['started'], 'sleep': 30}))
+    monkeypatch.setenv('FAKE_CXDEC_PLAN', str(plan))
+    monkeypatch.setattr(cx, 'POLL_S', 0.02)
+    monkeypatch.setattr(cx, 'tool_command', lambda settings, work: [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')])
+    monkeypatch.setattr('app.extracting.resolve_agy', lambda _: 'fake-agy')
+    original = cx._run_tool
+    held, release = threading.Event(), threading.Event()
+    def hold(*args):
+        result = original(*args)
+        held.set()
+        assert release.wait(10)
+        return result
+    monkeypatch.setattr(cx, '_run_tool', hold)
+    job_id = client.post(url + '/cxdec').json()['job_id']
+    monkeypatch.setattr(threading, 'Thread', Thread)
+    thread = Thread(target=cx.run_cxdec, args=started[0]['args'])
+    thread.start()
+    try:
+        for _ in range(200):
+            from app.db.models import JobEvent
+            with db_for(project_slug) as db:
+                if db.query(JobEvent).filter_by(job_id=job_id, message='started').first():
+                    break
+            time.sleep(0.02)
+        assert client.post(f'/api/projects/{project_slug}/jobs/{job_id}/stop').status_code == 200
+        assert held.wait(5)
+        assert client.post(url + '/cxdec').status_code == 409
+        assert client.post(url).status_code == 409
+        assert client.post(f'/api/projects/{project_slug}/dump/start').status_code == 409
+    finally:
+        release.set()
+        thread.join(10)
+    assert not thread.is_alive()
+    monkeypatch.setattr(threading, 'Thread', lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    monkeypatch.setattr('app.dumping.dll_to_place', lambda *args: None)
+    monkeypatch.setattr('app.dumping.patching.launch', lambda *args: None)
+    assert client.post(f'/api/projects/{project_slug}/dump/start').status_code == 200
+    with db_for(project_slug) as db:
+        db.get_one(Project, project_slug).dump_state = None
+        db.commit()
+    agent = client.post(url)
+    assert agent.status_code == 201
+    from datetime import UTC, datetime
+    with db_for(project_slug) as db:
+        job = db.get_one(Job, agent.json()['job_id'])
+        job.status, job.finished_at = 'done', datetime.now(UTC)
+        db.commit()
+    assert client.post(url + '/cxdec').status_code == 201
+
+
+def test_restart_finalizes_cancelled_unfinished_extract(worker):
+    from app.db.session import _fail_interrupted_jobs
+    ctx, job_id, _, _ = worker
+    with ctx.Session() as db:
+        db.get_one(Job, job_id).status = 'cancelled'
+        db.commit()
+    _fail_interrupted_jobs(ctx.Session)
+    with ctx.Session() as db:
+        job = db.get_one(Job, job_id)
+        assert job.status == 'cancelled' and job.finished_at is not None

@@ -48,7 +48,7 @@ _SCRAMBLED = b"\xfe\xfe"
 _PATCH_NAME = re.compile(r"patch(\d*)\.xp3")
 
 
-def _archive_order(path: Path) -> tuple:
+def archive_order(path: Path) -> tuple:
     """Decision 9: data.xp3, other archives alphabetically, then patch.xp3, patch2.xp3, ... numerically."""
     name = path.name.lower()
     if name == "data.xp3":
@@ -84,7 +84,7 @@ class KirikiriAdapter(EngineAdapter):
     def describe_archives(self, game_path: Path) -> list[str]:
         """One line per archive, in load order, for the agent's instructions (spec 2.6)."""
         lines = []
-        for archive in sorted(game_path.glob("*.xp3"), key=_archive_order):
+        for archive in sorted(game_path.glob("*.xp3"), key=archive_order):
             try:
                 entries = read_index(archive)
             except Xp3FormatError:
@@ -115,7 +115,7 @@ class KirikiriAdapter(EngineAdapter):
 
     def _import(self, game_path, extracted_dir, stage, config, exclude_archives, encrypted) -> ImportResult:
         excluded = {n.lower() for n in exclude_archives}
-        archives = sorted((p for p in game_path.glob("*.xp3") if p.name.lower() not in excluded), key=_archive_order)
+        archives = sorted((p for p in game_path.glob("*.xp3") if p.name.lower() not in excluded), key=archive_order)
         archive_scripts, index_failed = self._archive_scripts(archives, encrypted)
 
         # Encryption check always runs on the archives, even when a folder was given. A scrambled
