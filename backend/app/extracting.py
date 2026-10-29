@@ -241,6 +241,7 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
     if (agent_dir / NOTES).is_file():  # an earlier run's notes stay, but are never shown as this run's
         (agent_dir / NOTES).replace(agent_dir / f"extract-notes.before-job-{job_id}.md")
     before = snapshot(game_path)
+    downloaded_before = _downloads(agent_dir / DOWNLOADS)  # earlier runs' downloads stay; only this run's are logged
     command = agy_command(settings, ctx, game_path)
     _log(ctx, job_id, "info", "Agent started", {"command": command})
     proc = subprocess.Popen(
@@ -254,7 +255,7 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
         **procs.NEW_GROUP,
     )
     outcome = _watch(ctx, job_id, proc)
-    _report(ctx, job_id, game_path, before)
+    _report(ctx, job_id, game_path, before, downloaded_before)
     try:
         events = after_run_events(agent_dir, dump_dir(ctx), stopped=outcome is not None)
         with ctx.Session() as db:
@@ -327,13 +328,25 @@ def _flush(ctx: ProjectContext, job_id: int, pending: queue.SimpleQueue) -> str:
         return db.get_one(Job, job_id).status
 
 
-def _report(ctx: ProjectContext, job_id: int, game_path: Path, before: dict[str, tuple[int, int]]) -> None:
-    """Logs what the run left: changes in the game folder, as a warning; each download with its SHA-256, so the
-    record does not rest on the agent's notes alone; and the notes, as the job's decision."""
+def _downloads(folder: Path) -> dict[str, str]:
+    """Each file in the downloads folder, by relative path, with its SHA-256."""
+    return {p.relative_to(folder).as_posix(): _sha256(p) for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def _report(
+    ctx: ProjectContext,
+    job_id: int,
+    game_path: Path,
+    before: dict[str, tuple[int, int]],
+    downloaded_before: dict[str, str],
+) -> None:
+    """Logs what the run left: changes in the game folder, as a warning; each file this run downloaded (new, or
+    changed since the run began) with its SHA-256, so the record does not rest on the agent's notes alone; and the
+    notes, as the job's decision."""
     agent_dir = ctx.dir / AGENT_DIR
     changes = diff_snapshots(before, snapshot(game_path))
-    folder = agent_dir / DOWNLOADS
-    downloads = {p.relative_to(folder).as_posix(): _sha256(p) for p in sorted(folder.rglob("*")) if p.is_file()}
+    after = _downloads(agent_dir / DOWNLOADS)
+    downloads = {name: sha for name, sha in after.items() if downloaded_before.get(name) != sha}
     notes = agent_dir / NOTES
     text = notes.read_text(encoding="utf-8-sig", errors="replace")[:NOTES_MAX] if notes.is_file() else ""
     with ctx.Session() as db:
