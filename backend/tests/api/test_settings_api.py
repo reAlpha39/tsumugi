@@ -27,7 +27,7 @@ def test_get_settings_shape(client):
     body = client.get("/api/settings").json()
     assert body["runners"] == [
         {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120,
-         "reasoning": "default", "has_key": False}
+         "reasoning": "default", "batch": False, "has_key": False}
     ]
     assert set(body["host"]) == {
         "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir",
@@ -192,6 +192,34 @@ def test_changed_base_url_drops_key(lan_client):  # a LAN client must not redire
 
 
 AGY = {"name": "agy", "type": "agy", "base_url": None, "model": "gemini"}
+
+
+OPENROUTER = {"name": "or", "base_url": "https://openrouter.ai/api/v1", "model": "m"}
+BATCH_REFUSED = "batch needs an OpenRouter API runner"
+
+
+def test_batch_saves_on_an_openrouter_runner(client):
+    assert client.put("/api/settings/runners", json=[{**OPENROUTER, "batch": True}]).status_code == 200
+    assert client.get("/api/settings").json()["runners"][0]["batch"] is True
+    assert load_settings().runners[0].batch is True
+
+
+def test_batch_refused_on_agy(client):
+    r = client.put("/api/settings/runners", json=[{**AGY, "batch": True}])
+    assert (r.status_code, r.json()["detail"]) == (422, BATCH_REFUSED)
+    assert load_settings().runners == []
+
+
+def test_batch_refused_on_other_host(client):
+    r = client.put("/api/settings/runners", json=[{**RUNNER, "base_url": "http://localhost:8080/v1", "batch": True}])
+    assert (r.status_code, r.json()["detail"]) == (422, BATCH_REFUSED)
+    assert load_settings().runners == []
+
+
+def test_batch_defaults_off(client):
+    config_dir().mkdir(parents=True, exist_ok=True)
+    (config_dir() / SETTINGS_FILE).write_text(json.dumps({"runners": [RUNNER]}), encoding="utf-8")
+    assert load_settings().runners[0].batch is False
 
 
 def test_put_agy_runner_round_trips(client):

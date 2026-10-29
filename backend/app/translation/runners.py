@@ -140,7 +140,7 @@ def parse_reply(
     return replies
 
 
-def _is_openrouter(base_url: str | None) -> bool:
+def is_openrouter(base_url: str | None) -> bool:
     host = (urlsplit(base_url).hostname or "") if base_url else ""
     return host == "openrouter.ai" or host.endswith(".openrouter.ai")
 
@@ -184,7 +184,7 @@ class ApiRunner:
         level = self._config.reasoning
         if level != "default":
             effort = "none" if level == "off" else level
-            if _is_openrouter(self._config.base_url):
+            if is_openrouter(self._config.base_url):
                 body["reasoning"] = {"effort": effort}
             else:
                 body["reasoning_effort"] = effort

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from app.core.config import RunnerConfig, Settings, load_settings, save_changes
 from app.core.secrets import delete_key, get_key, set_key
 from app.core.security import require_host
+from app.translation.runners import is_openrouter
 
 router = APIRouter(prefix="/api/settings")
 
@@ -75,6 +76,8 @@ def get_settings(request: Request) -> dict:
 @router.put("/runners")
 def put_runners(updates: list[RunnerUpdate], request: Request) -> list[dict]:
     runners = [RunnerConfig(**r.model_dump(exclude={"previous_name"})) for r in updates]
+    if any(r.batch and not (r.type == "api" and is_openrouter(r.base_url)) for r in runners):
+        raise HTTPException(status_code=422, detail="batch needs an OpenRouter API runner")
     names = [r.name for r in runners]
     if any(n.strip(".") == "" for n in names):  # /runners/../key is normalised away, so its key could never be stored
         raise HTTPException(status_code=422, detail="runner name cannot be only dots")
