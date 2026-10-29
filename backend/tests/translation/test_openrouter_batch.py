@@ -80,6 +80,28 @@ def test_submit_splits_on_413():
     assert out == [Submitted("batch-2", ("1", "2")), Submitted("batch-3", ("3", "4", "5"))]
 
 
+def test_a_failed_split_carries_the_batches_already_created():
+    posts = []
+
+    def handler(req):
+        posts.append(1)
+        if len(posts) == 1:
+            return httpx.Response(413, text="too large")
+        if len(posts) == 2:
+            return httpx.Response(202, json={"id": "batch-a"})
+        return httpx.Response(402, text="no credits")
+
+    with pytest.raises(BatchError, match="no credits") as e:
+        _client(handler).submit([(str(i), {"messages": []}) for i in range(1, 5)])
+    assert e.value.submitted == (Submitted("batch-a", ("1", "2")),)
+
+
+def test_a_plain_submit_failure_carries_no_batches():
+    with pytest.raises(BatchError) as e:
+        _client(lambda req: httpx.Response(402, text="no credits")).submit([("1", {})])
+    assert e.value.submitted == ()
+
+
 def test_submit_413_on_one_request_is_fatal():
     with pytest.raises(BatchError) as e:
         _client(lambda req: httpx.Response(413, text="too large")).submit([("1", {"messages": []})])

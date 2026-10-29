@@ -14,19 +14,23 @@ BATCH_SUFFIX = ":batch"
 CHAT_ENDPOINT = "/v1/chat/completions"
 
 
-class BatchError(RunnerError):
-    """fatal: the request itself was refused (4xx, such as 402 or 400): retrying will not help."""
-
-    def __init__(self, message: str, *, fatal: bool = False, status: int | None = None) -> None:
-        super().__init__(message)
-        self.fatal = fatal
-        self.status = status
-
-
 @dataclass(frozen=True)
 class Submitted:
     id: str
     custom_ids: tuple[str, ...]
+
+
+class BatchError(RunnerError):
+    """fatal: the request itself was refused (4xx, such as 402 or 400): retrying will not help.
+    submitted: batches a split submit had already created (and that are billed) before this error."""
+
+    def __init__(
+        self, message: str, *, fatal: bool = False, status: int | None = None, submitted: tuple[Submitted, ...] = ()
+    ) -> None:
+        super().__init__(message)
+        self.fatal = fatal
+        self.status = status
+        self.submitted = submitted
 
 
 @dataclass(frozen=True)
@@ -118,7 +122,12 @@ class BatchClient:
             if e.status != 413 or len(bodies) < 2:
                 raise
             mid = len(bodies) // 2
-            return self._submit(client, bodies[:mid]) + self._submit(client, bodies[mid:])
+            first = self._submit(client, bodies[:mid])
+            try:
+                return first + self._submit(client, bodies[mid:])
+            except BatchError as failed:
+                failed.submitted = (*first, *failed.submitted)
+                raise
         batch_id = self._json(response).get("id")
         if not isinstance(batch_id, str) or not batch_id:
             raise BatchError("reply has no batch id")

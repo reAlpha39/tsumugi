@@ -258,6 +258,16 @@ class ApiRunner:
         self.model = config.model
         self.max_concurrency = config.max_concurrency
 
+    @property
+    def config(self) -> RunnerConfig:
+        return self._config
+
+    def batch_client(self):
+        """The batch endpoints of this runner's OpenRouter account: same config, key, transport and clock."""
+        from app.translation.openrouter_batch import BatchClient  # that module imports this one
+
+        return BatchClient(self._config, self._api_key, self._transport, self._sleep, self._clock)
+
     def _payload(self, req: ChunkRequest) -> dict:
         body: dict = {
             "model": self.model,

@@ -1180,8 +1180,13 @@ def _run(
     repairs_only: bool = False,
 ) -> Outcome:
     run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
-    with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
-        list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
+    from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
+
+    if stage == "draft" and is_batch_runner(runner):  # the other stages make normal calls even with a batch runner
+        run_batch_draft(ctx, run, by_file, runner.batch_client(), sleep=sleep)
+    else:
+        with ThreadPoolExecutor(runner.max_concurrency) as pool:  # files in parallel, each file's chunks in order
+            list(pool.map(lambda chunks: _work_file(ctx, run, chunks), by_file))  # list() re-raises a worker's error
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         if job.status == "cancelled":
