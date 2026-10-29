@@ -32,7 +32,7 @@ def _files(folder: Path):
                 continue
 
 
-def _scan(output: Path) -> tuple[int, bool]:
+def scan_unnamed(output: Path) -> tuple[int, bool]:
     if _is_link(output) or not output.is_dir():
         return 0, False
     count = visited = 0
@@ -49,7 +49,7 @@ def _scan(output: Path) -> tuple[int, bool]:
     return count, False
 
 
-def _size(folder: Path) -> int:
+def size_mb(folder: Path) -> int:
     size = 0
     for path in _files(folder):
         try:
@@ -66,7 +66,7 @@ def after_run_events(agent_dir: Path, dump: Path, stopped: bool) -> list[tuple[s
         message += "; not imported: the run did not end on its own"
     events = [("info", message, {"scripts": scripts})]
 
-    count, capped = _scan(agent_dir / "cxdec-out")
+    count, capped = scan_unnamed(agent_dir / "cxdec-out")
     if count:
         message = f"{count} possible scenes were left without a name in cxdec-out"
         if capped:
@@ -74,24 +74,33 @@ def after_run_events(agent_dir: Path, dump: Path, stopped: bool) -> list[tuple[s
         events.append(("guard", message, {"unnamed_scenes": count}))
 
     for name in LEFTOVERS:
-        path = agent_dir / name
-        link = _is_link(path)
-        if not link and not path.exists():
-            continue
-        size = 0 if link else _size(path)
-        try:
-            if path.is_symlink():
-                path.unlink()
-            elif link:
-                os.rmdir(path)
-            else:
-                shutil.rmtree(path, ignore_errors=True)
-        except OSError:
-            pass
-        if path.exists() or _is_link(path):
-            events.append(("guard", f"The app could not remove {name}; delete it by hand: {path}", {"left": str(path)}))
-        elif link:
-            events.append(("guard", f"{name} was a link; the app unlinked it and did not follow it", {"unlinked": name}))
-        else:
-            events.append(("info", f"The app removed {name} ({size} MB)", {"removed": name}))
+        if event := remove_leftover(agent_dir, name):
+            events.append(event)
     return events
+
+
+def remove_leftover(parent: Path, name: str) -> tuple[str, str, dict] | None:
+    path = parent / name
+    link = _is_link(path)
+    if not link and not path.exists():
+        return None
+    size = 0 if link else size_mb(path)
+    try:
+        if path.is_symlink():
+            path.unlink()
+        elif link:
+            os.rmdir(path)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+    except OSError:
+        pass
+    if path.exists() or _is_link(path):
+        return ("guard", f"The app could not remove {name}; delete it by hand: {path}", {"left": str(path)})
+    if link:
+        return ("guard", f"{name} was a link; the app unlinked it and did not follow it", {"unlinked": name})
+    return ("info", f"The app removed {name} ({size} MB)", {"removed": name})
+
+
+# Existing callers of the private helpers remain supported.
+_scan = scan_unnamed
+_size = size_mb

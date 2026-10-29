@@ -77,7 +77,7 @@ def test_dump_and_agent_keep_apart(app, client, project_slug, sample_game, tmp_p
     assert client.post(f"{base}/dump/finish").status_code == 200
     assert client.post(f"{base}/extract").status_code == 201
     r = client.post(f"{base}/dump/start")
-    assert (r.status_code, r.json()) == (409, {"detail": "an agent is extracting; stop it or let it finish first"})
+    assert (r.status_code, r.json()) == (409, {"detail": "an extract is running; stop it or let it finish first"})
 
 
 def test_stopped_extract_job_ends_without_starting_agy(app, client, project_slug, tmp_path, threads):

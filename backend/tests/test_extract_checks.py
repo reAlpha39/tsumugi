@@ -184,3 +184,22 @@ def test_metadata_error_skips_one_file_and_continues(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "is_file", is_file)
     assert extract_checks._scan(output) == (1, False)
+
+
+def test_public_scan_counts_unnamed_scene(tmp_path):
+    (tmp_path / "scene").write_bytes(b"PSB\0")
+    assert extract_checks.scan_unnamed(tmp_path) == (1, False)
+
+
+def test_public_size_measures_folder(tmp_path):
+    (tmp_path / "data").write_bytes(b"x" * (1024 * 1024))
+    assert extract_checks.size_mb(tmp_path) == 1
+
+
+def test_public_remove_leftover(tmp_path):
+    assert extract_checks.remove_leftover(tmp_path, "x") is None
+    (tmp_path / "x").mkdir()
+    assert extract_checks.remove_leftover(tmp_path, "x") == (
+        "info", "The app removed x (0 MB)", {"removed": "x"}
+    )
+    assert not (tmp_path / "x").exists()

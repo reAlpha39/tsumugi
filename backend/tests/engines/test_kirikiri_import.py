@@ -276,3 +276,12 @@ def test_tool_path_missing(tmp_path):
     s = load_settings().model_copy(update={"tool_dir": tmp_path})
     with pytest.raises(ToolMissing, match=r"Nope\.exe not found"):
         tool_path(s, "Nope.exe")
+
+
+def test_public_archive_order():
+    from app.engines.kirikiri import adapter
+
+    names = ["patch10.xp3", "voice.xp3", "data.xp3", "patch2.xp3"]
+    assert [path.name for path in sorted(map(Path, names), key=adapter.archive_order)] == [
+        "data.xp3", "voice.xp3", "patch2.xp3", "patch10.xp3"
+    ]
