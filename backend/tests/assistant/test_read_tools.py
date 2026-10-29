@@ -179,3 +179,30 @@ def test_proposal_sample_lines_are_capped_across_items(ctx_with_lines):
         db.commit()
     result, _, _ = invoke(ctx, 'list_proposals', {'kind': 'glossary'})
     assert sum(len(item['samples']) for item in result['items']) == 20
+
+
+@pytest.mark.parametrize('name,args', [
+    ('search_lines', {'file_id': 1208925819614629174706176}),
+    ('search_lines', {'file_id': -(2**63)-1}),
+    ('search_lines', {'offset': 1208925819614629174706176}),
+    ('needs_you', {'offset': 1208925819614629174706176}),
+    ('explain_line', {'line_id': 1208925819614629174706176}),
+    ('get_run', {'job_id': 1208925819614629174706176}),
+])
+def test_sqlite_integer_overflow_returns_tool_error(ctx_with_lines, name, args):
+    result, _, ok = invoke(ctx_with_lines[0], name, args)
+    assert ok is False and '422' in result['error']
+
+
+def test_integer_boundaries_and_large_limit(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    for args in ({'file_id': -(2**63)}, {'file_id': 2**63-1}, {'offset': 2**63-1}, {'offset': 0}, {'limit': 2**80}):
+        _, _, ok = invoke(ctx, 'search_lines', args)
+        assert ok is None
+    for name, key in [('explain_line', 'line_id'), ('get_run', 'job_id')]:
+        result, _, ok = invoke(ctx, name, {key: 0})
+        assert ok is False and '422' in result['error']
+        result, _, ok = invoke(ctx, name, {key: 2**63-1})
+        assert ok is False and '404' in result['error']
+    result, _, ok = invoke(ctx, 'explain_line', {'line_id': lines[0].id})
+    assert ok is None and result['line']['id'] == lines[0].id
