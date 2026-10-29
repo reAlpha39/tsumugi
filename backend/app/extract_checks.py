@@ -14,39 +14,48 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
+def _files(folder: Path):
+    for root, dirs, files in os.walk(folder, followlinks=False):
+        directory = Path(root)
+        for name in dirs[:]:
+            try:
+                if _is_link(directory / name):
+                    dirs.remove(name)
+            except OSError:
+                dirs.remove(name)
+        for name in files:
+            path = directory / name
+            try:
+                if not _is_link(path) and path.is_file():
+                    yield path
+            except OSError:
+                continue
+
+
 def _scan(output: Path) -> tuple[int, bool]:
     if _is_link(output) or not output.is_dir():
         return 0, False
     count = visited = 0
-    try:
-        for path in output.rglob("*"):
-            if _is_link(path) or not path.is_file():
-                continue
-            visited += 1
-            if not path.suffix:
-                try:
-                    with path.open("rb") as file:
-                        count += file.read(4) in (b"PSB\0", b"mdf\0")
-                except OSError:
-                    pass
-            if visited >= SCAN_LIMIT:
-                return count, True
-    except OSError:
-        pass
+    for path in _files(output):
+        visited += 1
+        if not path.suffix:
+            try:
+                with path.open("rb") as file:
+                    count += file.read(4) in (b"PSB\0", b"mdf\0")
+            except OSError:
+                pass
+        if visited >= SCAN_LIMIT:
+            return count, True
     return count, False
 
 
 def _size(folder: Path) -> int:
     size = 0
-    try:
-        for path in folder.rglob("*"):
-            try:
-                if not _is_link(path) and path.is_file():
-                    size += path.stat().st_size
-            except OSError:
-                pass
-    except OSError:
-        pass
+    for path in _files(folder):
+        try:
+            size += path.stat().st_size
+        except OSError:
+            pass
     return round(size / (1024 * 1024))
 
 

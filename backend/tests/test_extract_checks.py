@@ -156,3 +156,31 @@ def test_junction_is_removed_with_rmdir_without_scanning(tmp_path, monkeypatch):
     events = extract_checks.after_run_events(agent, tmp_path / "dump", False)
     assert events[1:] == [("guard", "cxdec-out was a link; the app unlinked it and did not follow it", {"unlinked": "cxdec-out"})]
     assert not junction.exists()
+
+
+def test_nested_junction_is_not_scanned_or_measured(tmp_path, monkeypatch):
+    output = tmp_path / "cxdec-out"
+    junction = output / "junction"
+    junction.mkdir(parents=True)
+    (junction / "scene").write_bytes(b"PSB\0" + b"x" * (1024 * 1024))
+    original = Path.is_junction
+    monkeypatch.setattr(Path, "is_junction", lambda path: path == junction or original(path))
+    assert extract_checks._scan(output) == (0, False)
+    assert extract_checks._size(output) == 0
+
+
+def test_metadata_error_skips_one_file_and_continues(tmp_path, monkeypatch):
+    output = tmp_path / "cxdec-out"
+    output.mkdir()
+    bad = output / "bad"
+    bad.write_bytes(b"bad")
+    (output / "good").write_bytes(b"PSB\0")
+    original = Path.is_file
+
+    def is_file(path):
+        if path == bad:
+            raise PermissionError("unreadable metadata")
+        return original(path)
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+    assert extract_checks._scan(output) == (1, False)
