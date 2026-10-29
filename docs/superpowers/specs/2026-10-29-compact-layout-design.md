@@ -104,9 +104,10 @@ two-pane pages; 44 shots, 2026-10-30) found these beyond the items above. All ar
 in both layouts wherever the pane is narrow. Nothing is moved into a menu or hidden (anti-goal); where the review
 suggested an overflow menu, the fix below wraps instead (my call).
 
-- **Needs you and Spot-check.** The keyboard hint beside the action bar is dropped, not moved under it: the page header
-  already says the same shortcuts, so the bar stays one row and the context grid keeps its height (my call; replaces
-  shared fix 1's "own row" for these two bars). The detail title (file name) wraps instead of truncating at about 15
+- **Needs you and Spot-check.** The keyboard hint beside the action bar is dropped, not moved under it: the Needs you
+  page header already says the same shortcuts, and Spot-check's header gains them ("G looks good, S sends back, J / K
+  next, previous"), so the bar stays one row and the context grid keeps its height (my call; replaces shared fix 1's
+  "own row" for these two bars). The detail title (file name) wraps instead of truncating at about 15
   characters, and its state pill drops to its own line when narrow. The context-grid stacking also covers the selected
   row (it has its own padding; at 896 the Orphaned detail showed a 1-character Japanese column). Spot-check's reason
   field stays above the buttons (minor; left).
