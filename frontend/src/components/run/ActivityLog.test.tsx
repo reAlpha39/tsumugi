@@ -150,6 +150,18 @@ test('scrolling up 40px keeps Follow live on, 41px turns it off', () => {
   expect(toggle).not.toBeChecked()
 })
 
+test('rows arriving faster than the log follows them keep Follow live on', () => {
+  render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
+  const region = log()
+  Object.defineProperty(region, 'clientHeight', { configurable: true, value: 400 })
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+  region.scrollTop = 600 // at the bottom
+  fireEvent.scroll(region)
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 2000 }) // a burst of rows, not yet followed
+  fireEvent.scroll(region) // the scroll event of the previous jump lands now
+  expect(screen.getByRole('switch', { name: 'Follow live' })).toBeChecked()
+})
+
 
 test('with a slug, a line id of an event links to that line in All lines', () => {
   const events = [ev({ id: 1, decision: true, message: 'Lines #3366 failed: boom', line_ids: [3366] })]
