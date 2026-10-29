@@ -271,7 +271,7 @@ class ApiRunner:
 
     def _payload(self, req: ChunkRequest) -> dict:
         body: dict = {
-            "model": self.model,
+            "model": self.model.removesuffix(":batch"),  # the suffix is for /batches only; BatchClient adds it back
             "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.user}],
         }
         if self._config.json_mode:

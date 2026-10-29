@@ -58,11 +58,13 @@ def test_submit_keeps_an_existing_batch_suffix():
     seen = {}
 
     def handler(req):
-        seen["model"] = json.loads(req.content)["model"]
+        sent = json.loads(req.content)
+        seen["model"], seen["body_model"] = sent["model"], sent["requests"][0]["body"]["model"]
         return httpx.Response(202, json=_fixture("create.json"))
 
-    _client(handler, model="a/b:batch").submit([("1", {"model": "x", "messages": []})])
-    assert seen["model"] == "a/b:batch"
+    cfg = _cfg(model="a/b:batch")
+    _client(handler, model="a/b:batch").submit([("1", _chat_body(cfg, 1))])
+    assert seen["model"] == "a/b:batch" and seen["body_model"] == "a/b:batch"
 
 
 def test_submit_splits_on_413():

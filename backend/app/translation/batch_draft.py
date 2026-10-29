@@ -80,6 +80,8 @@ def _guard(batch_id: str, state: BatchState, bad: int, total: int) -> str | None
     """Why the batch's failed chunks are not sent as normal calls (a systematic failure would cost a call each)."""
     if state.status != "completed":
         why = f" ({state.error})" if state.error else ""
+        if bad == 0:
+            return f"Batch {batch_id} {state.status}{why}; its answers were saved"
         verb = "was" if bad == 1 else "were"
         return f"Batch {batch_id} {state.status}{why}; {_count(bad, 'chunk')} {verb} not sent as normal calls"
     if bad * 2 > total:

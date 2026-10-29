@@ -336,6 +336,22 @@ def test_a_failed_late_submit_names_the_batches_already_created(two_files, make_
         assert db.get(Job, job_id).summary["batch"][0]["id"] == "batch-a"
 
 
+@pytest.mark.parametrize("entry", [run_job, run_pipeline])
+def test_a_crash_in_the_batch_stage_fails_the_job(two_files, make_job_ctx, saved, entry):
+    ctx = two_files
+    client = FakeBatchClient([RuntimeError("boom")])
+    job_id = _job(make_job_ctx, ctx)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        entry(ctx, job_id, BatchRunner(FakeRunner(), client))
+
+    assert saved == []
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed" and job.finished_at is not None
+        assert job.log == [{"line_ids": [], "error": "Internal error: RuntimeError: boom"}]
+
+
 def test_a_plain_submit_failure_fails_the_stage(two_files, make_job_ctx, saved):
     ctx = two_files
     client = FakeBatchClient(submit_error=BatchError("HTTP 402: no credits", fatal=True, status=402))
@@ -613,6 +629,21 @@ def test_expired_batch_keeps_the_answers_it_has_and_names_its_error(two_files, m
     assert failed.message == "Run stopped: Batch batch-1 expired (ran out of time); 4 chunks were not sent as normal calls"
     with ctx.Session() as db:
         assert db.query(Line).filter_by(status="drafted").count() == 4
+
+
+def test_an_ended_badly_batch_with_every_answer_says_its_answers_were_saved(two_files, make_job_ctx):
+    ctx = two_files
+    chunks = _chunk_ids(ctx)
+    state = BatchState("expired", 3, 3, [_ok(n, ids) for n, ids in enumerate(chunks, 1)], None, None)
+    job_id = _job(make_job_ctx, ctx)
+
+    outcome = _run(ctx, job_id, BatchRunner(FakeRunner(), FakeBatchClient([state])))
+
+    assert outcome == "failed"
+    (failed,) = _events(ctx, job_id, "failed")
+    assert failed.message == "Run stopped: Batch batch-1 expired; its answers were saved"
+    with ctx.Session() as db:
+        assert db.query(Line).filter_by(status="drafted").count() == len(chunks) * 2
 
 
 def test_batch_answer_keeps_a_person_edit(two_files, make_job_ctx):

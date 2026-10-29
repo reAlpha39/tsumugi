@@ -53,6 +53,15 @@ def test_other_host_reasoning_effort(level, effort, base_url):
     assert body["reasoning_effort"] == effort and "reasoning" not in body
 
 
+def test_payload_strips_batch_suffix():
+    # a model saved as "x:batch" is for /batches only; normal chat calls get the plain id
+    for model in ("a/b:batch", "a/b"):
+        cfg = RunnerConfig(name="x", base_url="https://openrouter.ai/api/v1", model=model)
+        assert ApiRunner(cfg, None)._payload(ChunkRequest("s", "u", (1,)))["model"] == "a/b"
+    cfg = RunnerConfig(name="x", base_url="https://openrouter.ai/api/v1", model="a/b:batch:batch")
+    assert ApiRunner(cfg, None)._payload(ChunkRequest("s", "u", (1,)))["model"] == "a/b:batch"
+
+
 def test_parse_reply_tolerates_fences_and_prose():  # Review Focus 1
     assert parse_reply('```json\n{"1": "A", "2": "B"}\n```', (1, 2)) == {1: Reply("A", None), 2: Reply("B", None)}
     assert parse_reply('Sure! {"1": "A", "9": "x", "2": "", "id": "y"}', (1, 2)) == {1: Reply("A", None)}
