@@ -22,7 +22,7 @@ interface ActivityLogProps {
 export function ActivityLog({ events, view, onViewChange, running = false, slug, className }: ActivityLogProps) {
   const [stage, setStage] = useState('all')
   const [follow, setFollow] = useState(true)
-  const end = useRef<HTMLDivElement>(null)
+  const region = useRef<HTMLDivElement>(null)
 
   const stages = [...new Set(events.map((event) => event.stage))]
   const shown = events.filter(
@@ -30,7 +30,9 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
   )
 
   useEffect(() => {
-    if (follow) end.current?.scrollIntoView?.({ block: 'end' }) // jsdom has no scrollIntoView
+    // Only the log scrolls: scrollIntoView would also scroll the page around a log that sits in a scrolling page.
+    const el = region.current
+    if (follow && el) el.scrollTop = el.scrollHeight
   }, [events, follow])
 
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
@@ -109,6 +111,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
         label="Live log entries"
         className="flex-1 px-4 py-2"
         onScroll={onScroll}
+        innerRef={region}
       >
         {shown.length === 0 && (
           <p className="text-muted">
@@ -128,7 +131,6 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
             </li>
           )}
         </ol>
-        <div ref={end} />
       </ScrollRegion>
     </Card>
   )

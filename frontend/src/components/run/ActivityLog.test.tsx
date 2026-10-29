@@ -30,16 +30,19 @@ test('empty decisions view points to Verbose', () => {
   expect(screen.getByText('No decisions yet. Switch to Verbose to see every step.')).toBeInTheDocument()
 })
 
-test('follow live scrolls to the newest row until switched off', async () => {
-  const scroll = vi.fn()
-  Element.prototype.scrollIntoView = scroll
+test('follow live scrolls the log itself to the newest row until switched off, never the page', async () => {
+  const intoView = vi.fn()
+  Element.prototype.scrollIntoView = intoView // scrolls every scrollable ancestor, the page too
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, value: 1000 })
   const { rerender } = render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
-  expect(scroll).toHaveBeenLastCalledWith({ block: 'end' })
+  expect(log().scrollTop).toBe(1000)
   await userEvent.click(screen.getByRole('switch', { name: 'Follow live' }))
-  scroll.mockClear()
+  log().scrollTop = 0
   rerender(<ActivityLog events={[ev({ id: 1 }), ev({ id: 2 })]} view="verbose" onViewChange={() => {}} />)
-  expect(scroll).not.toHaveBeenCalled()
+  expect(log().scrollTop).toBe(0)
+  expect(intoView).not.toHaveBeenCalled()
   delete (Element.prototype as Partial<Element>).scrollIntoView
+  delete (HTMLElement.prototype as Partial<HTMLElement>).scrollHeight
 })
 
 test('a live run with no decisions still points to Verbose', () => {
