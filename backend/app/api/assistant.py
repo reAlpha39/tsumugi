@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.api.projects import project_ctx
 from app.assistant import cards, engine, store
+from app.assistant.scrub import scrub
 from app.assistant.tools.base import caller_from_request
 from app.core.secrets import get_key
 from app.db.models import AssistantMessage, Project
@@ -64,7 +65,7 @@ def state(request, ctx, after=0):
 @router.get('/api/projects/{slug}/assistant')
 def get_chat(slug: str, request: Request, after: int = Query(default=0, ge=0, le=MAX_ID)):
     ctx = project_ctx(slug, request)
-    with request.app.state.assistant_turns._lock:
+    with request.app.state.assistant_turns.locked():
         return state(request, ctx, after)
 
 
@@ -72,7 +73,7 @@ def get_chat(slug: str, request: Request, after: int = Query(default=0, ge=0, le
 def post_message(slug: str, body: Message, request: Request):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
-    with turns._lock:
+    with turns.locked():
         if turns.running(slug):
             raise HTTPException(409, 'a turn is already running')
         settings = request.app.state.settings
@@ -85,7 +86,7 @@ def post_message(slug: str, body: Message, request: Request):
             with ctx.Session() as db:
                 cards.decline_pending(db)
                 context = body.context.model_dump(exclude_none=True) if body.context else None
-                store.add_message(db, 'user', text=engine._scrub(body.text, secrets), context=engine._scrub(context, secrets))
+                store.add_message(db, 'user', text=scrub(body.text, secrets), context=scrub(context, secrets))
                 db.commit()
             engine.start_turn(request.app, ctx, caller_from_request(request), handle)
         except BaseException:
@@ -98,7 +99,7 @@ def post_message(slug: str, body: Message, request: Request):
 def answer_card(slug: str, body: Answer, request: Request, card_id: int = Path(ge=0, le=MAX_ID)):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
-    with turns._lock:
+    with turns.locked():
         if turns.running(slug):
             raise HTTPException(409, 'a turn is already running')
         with ctx.Session() as db:
@@ -120,7 +121,7 @@ def answer_card(slug: str, body: Answer, request: Request, card_id: int = Path(g
 def stop(slug: str, request: Request):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
-    with turns._lock:
+    with turns.locked():
         if turns.stop(slug):
             with ctx.Session() as db:
                 store.add_message(db, 'assistant', kind='note', text='Stopped.')
@@ -141,7 +142,7 @@ def put_mode(slug: str, body: Mode, request: Request):
 def clear_chat(slug: str, request: Request):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
-    with turns._lock:
+    with turns.locked():
         if turns.running(slug):
             raise HTTPException(409, 'stop the turn first')
         with ctx.Session() as db:
@@ -153,8 +154,8 @@ def clear_chat(slug: str, request: Request):
 @router.delete('/api/assistant/chats')
 def clear_all(request: Request):
     turns = request.app.state.assistant_turns
-    with turns._lock:
-        if turns._turns:
+    with turns.locked():
+        if turns.running_any():
             raise HTTPException(409, 'stop the turn first')
         settings = request.app.state.settings
         count = 0

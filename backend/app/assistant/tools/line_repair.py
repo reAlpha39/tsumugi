@@ -1,5 +1,5 @@
 from app.api import lines, qc
-from app.assistant.tools.base import CardText, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route
+from app.assistant.tools.base import CardText, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route, checked_snapshot, line_snapshot
 from app.db.models import Line
 from app.qc.punctuation import to_ascii
 
@@ -22,11 +22,11 @@ def _current(db, args):
 def _expect(env, line_id):
     """The line's state the write must still find. The engine and the card hand over a server-taken snapshot; if
     there is none, take it here, before any runner call."""
-    if env.approval_snapshot:
-        return env.approval_snapshot
+    if env.approval_snapshot is not None:
+        return checked_snapshot(env.approval_snapshot)
     with env.ctx.Session() as db:
         line = db.get(Line, line_id)
-        return None if line is None else {'status': line.status, 'translation': line.translation}
+        return None if line is None else line_snapshot(line)
 
 
 def _outcome(line, **extra):

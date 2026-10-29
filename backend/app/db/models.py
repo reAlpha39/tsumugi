@@ -244,7 +244,7 @@ class AiResponse(Base):
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     stage: Mapped[str] = mapped_column(String)
     author: Mapped[str] = mapped_column(String)
-    action: Mapped[str] = mapped_column(String)  # translated | kept | rewrote | flagged | fixed | restored
+    action: Mapped[str] = mapped_column(String)  # translated | kept | rewrote | flagged | fixed | restored | edited
     note: Mapped[str | None] = mapped_column(Text, default=None)
     revision_id: Mapped[int | None] = mapped_column(ForeignKey("revision.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
