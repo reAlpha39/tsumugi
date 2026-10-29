@@ -89,7 +89,13 @@ export const tokensText = (stats: Pick<JobStats, 'tokens_in' | 'tokens_out'>): s
     ? 'n/a'
     : `${compact(stats.tokens_in)} in, ${compact(stats.tokens_out)} out`
 
-const usd = (n: number): string => `$${n > 0 && n < 0.01 ? n.toPrecision(2) : n.toFixed(2)}`
+function usd(n: number): string {
+  if (n >= 0.01) return `$${n.toFixed(2)}`
+  if (n <= 0) return '$0.00'
+  const r = Number(n.toPrecision(2)) // two significant figures, so 0.00999 becomes 0.01
+  if (r >= 0.01) return `$${r.toFixed(2)}`
+  return r < 0.0001 ? '<$0.0001' : `$${r}`
+}
 
 /** "$2.05 (batch $1.84)", "$0.03 + agy" when some calls report no cost, a dash when none do. */
 export const costText = (

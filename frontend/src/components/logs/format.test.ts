@@ -154,6 +154,13 @@ describe('format', () => {
       expect(costText({ cost: 2.05, batch_cost: 1.84, cost_partial: true })).toBe('$2.05 (batch $1.84) + agy')
       expect(costText({ cost: 0.0042 })).toBe('$0.0042')
     })
+    it('rounds sub-cent costs to two significant figures', () => {
+      expect(costText({ cost: 0.00999 })).toBe('$0.01')
+      expect(costText({ cost: 0.01 })).toBe('$0.01')
+      expect(costText({ cost: 0.005 })).toBe('$0.005')
+      expect(costText({ cost: 0.00004 })).toBe('<$0.0001')
+      expect(costText({ cost: 1e-7 })).toBe('<$0.0001')
+    })
     it('shows zero cost', () => {
       expect(costText({ cost: 0 })).toBe('$0.00')
     })
