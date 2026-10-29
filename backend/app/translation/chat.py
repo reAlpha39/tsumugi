@@ -46,19 +46,25 @@ def chat_payload(config: RunnerConfig, req: ChatRequest) -> dict:
 def parse_chat(data: dict, *, model: str, latency_ms: int | None, openrouter: bool) -> ChatResult:
     try:
         message = data['choices'][0]['message']
-        text = message.get('content')
-        text = text if isinstance(text, str) and text else None
-        calls = []
-        for call in message.get('tool_calls') or []:
-            function = call['function']
-            raw = function['arguments']
-            try:
-                arguments = json.loads(raw)
-            except (ValueError, TypeError):
-                arguments = None
-            calls.append(ToolCall(call['id'], function['name'], arguments if isinstance(arguments, dict) else None, raw))
-    except (KeyError, IndexError, TypeError, AttributeError):
-        text, calls = None, []
+    except (KeyError, IndexError, TypeError):
+        message = {}
+    message = message if isinstance(message, dict) else {}
+    text = message.get('content')
+    text = text if isinstance(text, str) and text else None
+    raw_calls = message.get('tool_calls')
+    calls = []
+    for call in raw_calls if isinstance(raw_calls, list) else []:
+        if not isinstance(call, dict) or not isinstance(call.get('function'), dict):
+            continue
+        function = call['function']
+        call_id, name, raw = call.get('id'), function.get('name'), function.get('arguments')
+        if not all(isinstance(value, str) for value in (call_id, name, raw)):
+            continue
+        try:
+            arguments = json.loads(raw)
+        except ValueError:
+            arguments = None
+        calls.append(ToolCall(call_id, name, arguments if isinstance(arguments, dict) else None, raw))
     if not text and not calls:
         raise RunnerError('the model sent no answer')
     usage = data.get('usage') if isinstance(data, dict) else None
