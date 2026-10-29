@@ -206,3 +206,16 @@ def test_integer_boundaries_and_large_limit(ctx_with_lines):
         assert ok is False and '404' in result['error']
     result, _, ok = invoke(ctx, 'explain_line', {'line_id': lines[0].id})
     assert ok is None and result['line']['id'] == lines[0].id
+
+
+def test_read_tool_summary_is_a_count(ctx_with_lines):
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        for i, tag in enumerate(('A', 'B')):
+            db.add(Line(file_id=db.query(Line).first().file_id, ordinal=100 + i, line_type='dialogue', source_hash=tag,
+                        source_raw='x', speaker_raw=tag, status='untranslated'))
+        db.commit()
+    result, summary, _ = invoke(ctx, 'speakers_without_character', {})
+    assert len(result['items']) >= 2 and summary == f"{len(result['items'])} found"
+    assert invoke(ctx, 'project_status', {})[1] == 'Done'
+    assert invoke(ctx, 'search_lines', {})[1].endswith(' found')

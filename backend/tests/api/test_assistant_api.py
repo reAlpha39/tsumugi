@@ -18,7 +18,7 @@ def ready(app, monkeypatch):
 
 
 def test_chat_starts_empty_with_mode_and_runner_state(client, project_slug):
-    assert client.get(url(project_slug)).json() == {'messages': [], 'turn': {'running': False}, 'card': None, 'mode': 'approval', 'runner': {'name': None, 'ok': False}, 'limits': {'max_tool_calls': 10}}
+    assert client.get(url(project_slug)).json() == {'messages': [], 'turn': {'running': False}, 'card': None, 'mode': 'approval', 'runner': {'name': None, 'ok': False}, 'limits': {'max_tool_calls': 10}, 'last_id': None}
 
 
 def test_post_message_runs_a_turn_and_the_answer_is_listed(client, project_slug, ready):
@@ -412,3 +412,81 @@ def test_token_and_key_are_scrubbed_from_text_and_context_but_normal_text_is_not
     sent = str([r.messages for r in ready.requests])
     for secret in (token, key):
         assert secret not in stored and secret not in sent
+
+
+def _pending_card(client, slug, ready, monkeypatch):
+    monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(write_tool()))
+    ready.steps = iter([calls(('write', {'reason': 'test'})), text('done')])
+    client.post(url(slug) + '/messages', json={'text': 'do it'})
+    return wait_idle(client, slug)
+
+
+def test_after_resends_a_card_that_settled(client, project_slug, ready, monkeypatch):
+    state = _pending_card(client, project_slug, ready, monkeypatch)
+    card_id, seen = state['card']['id'], state['last_id']
+    client.post(url(project_slug) + f'/cards/{card_id}', json={'answer': 'cancel'})
+    wait_idle(client, project_slug)
+    rows = client.get(url(project_slug), params={'after': seen}).json()
+    ids = [r['id'] for r in rows['messages']]
+    assert card_id in ids and ids == sorted(set(ids))
+    assert next(r for r in rows['messages'] if r['id'] == card_id)['card']['state'] == 'cancelled'
+    assert any(r['role'] == 'tool' for r in rows['messages'])
+    again = client.get(url(project_slug), params={'after': rows['last_id']}).json()
+    assert again['messages'] == []
+
+
+def test_after_resends_a_running_card_on_every_poll(client, project_slug, ready, monkeypatch, ctx_for):
+    state = _pending_card(client, project_slug, ready, monkeypatch)
+    card_id, last = state['card']['id'], state['last_id']
+    with ctx_for(project_slug).Session() as db:
+        row = db.get(store.AssistantMessage, card_id)
+        row.card = {**row.card, 'state': 'running'}
+        db.commit()
+    for _ in range(2):
+        rows = client.get(url(project_slug), params={'after': last}).json()['messages']
+        assert [r['id'] for r in rows if r['id'] <= last] == [card_id]
+
+
+def test_last_id_is_none_when_empty_and_max_id_otherwise(client, project_slug, ready):
+    assert client.get(url(project_slug)).json()['last_id'] is None
+    client.post(url(project_slug) + '/messages', json={'text': 'hello'})
+    state = wait_idle(client, project_slug)
+    assert state['last_id'] == max(r['id'] for r in state['messages'])
+
+
+def test_last_id_drops_after_clear(client, project_slug, ready, ctx_for):
+    client.post(url(project_slug) + '/messages', json={'text': 'hello'})
+    before = wait_idle(client, project_slug)['last_id']
+    assert client.delete(url(project_slug)).status_code == 204
+    with ctx_for(project_slug).Session() as db:
+        store.add_message(db, 'assistant', kind='note', text='fresh'); db.commit()
+    assert client.get(url(project_slug)).json()['last_id'] < before
+
+
+def test_post_routes_honour_after(client, project_slug, ready, monkeypatch):
+    state = _pending_card(client, project_slug, ready, monkeypatch)
+    last, card_id = state['last_id'], state['card']['id']
+    ready.steps = iter([text('next')])
+    posted = client.post(url(project_slug) + '/messages', params={'after': last}, json={'text': 'more'}).json()
+    assert all(r['id'] > last or r['id'] == card_id for r in posted['messages'])
+    wait_idle(client, project_slug)
+    state = _pending_card(client, project_slug, ready, monkeypatch)
+    last, card_id = state['last_id'], state['card']['id']
+    ready.steps = iter([text('ok')])
+    answered = client.post(url(project_slug) + f'/cards/{card_id}', params={'after': last}, json={'answer': 'cancel'}).json()
+    assert all(r['id'] > last or r['id'] == card_id for r in answered['messages'])
+    wait_idle(client, project_slug)
+    stopped = client.post(url(project_slug) + '/stop', params={'after': 10**6}).json()
+    assert stopped['messages'] == []
+
+
+def test_message_out_has_label_for_tool_and_card_rows(client, project_slug, ready, ctx_for):
+    ready.steps = iter([calls(('search_lines', {})), text('done')])
+    client.post(url(project_slug) + '/messages', json={'text': 'find'})
+    with ctx_for(project_slug).Session() as db:
+        store.add_message(db, 'card', card={'tool': 'edit_line', 'state': 'ran'})
+        store.add_message(db, 'card', card={'tool': 'gone_tool', 'state': 'ran'})
+        db.commit()
+    rows = wait_idle(client, project_slug)['messages']
+    assert [(r['role'], r['label']) for r in rows if r['role'] != 'assistant'] == [
+        ('user', None), ('tool', 'Search lines'), ('card', 'Edit line'), ('card', None)]
