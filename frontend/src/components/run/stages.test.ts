@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { currentStage, STAGES, stageOf } from './stages'
+import { batchWait, currentStage, STAGES, stageOf } from './stages'
 import { job } from '../../test/factories'
 
 describe('stageOf', () => {
@@ -102,5 +102,43 @@ describe('currentStage', () => {
       ],
     })
     expect(currentStage(j)).toBeNull()
+  })
+})
+
+describe('batchWait', () => {
+  const draftStages = [{ key: 'draft' as const, label: 'Draft', state: 'current' as const, done: 0, total: 980 }]
+  const row = (over: Record<string, unknown> = {}) => ({ id: 'b1', chunks: [0, 9], status: 'in_progress', done: 412, total: 980, ...over })
+  const waiting = (batch: unknown, over: Parameters<typeof job>[0] = {}) =>
+    job({ status: 'running', stages: draftStages, summary: { stage: 'draft', batch }, ...over })
+
+  test('returns null when summary.batch is missing or malformed', () => {
+    expect(batchWait(job({ stages: draftStages }))).toBeNull()
+    expect(batchWait(waiting('nope'))).toBeNull()
+    expect(batchWait(waiting([null, 3, { id: 'x' }]))).toBeNull()
+    expect(batchWait(null)).toBeNull()
+  })
+
+  test('returns null when every batch is terminal', () => {
+    expect(batchWait(waiting([row({ status: 'completed' }), row({ status: 'failed' }), row({ status: 'expired' })]))).toBeNull()
+  })
+
+  test('returns null when the current stage is not draft', () => {
+    const review = [{ key: 'review' as const, label: 'Review', state: 'current' as const, done: 1, total: 2 }]
+    expect(batchWait(waiting([row()], { stages: review }))).toBeNull()
+  })
+
+  test('returns null for a cancelled job that still has an in_progress batch row', () => {
+    expect(batchWait(waiting([row()], { status: 'cancelled' }))).toBeNull()
+    expect(batchWait(waiting([row()], { status: 'failed' }))).toBeNull()
+  })
+
+  test('sums progress over several unfinished batches only', () => {
+    const rows = [row({ done: 100, total: 300 }), row({ status: 'validating', done: 12, total: 680 }), row({ status: 'completed', done: 50, total: 50 })]
+    expect(batchWait(waiting(rows))).toEqual({ done: 112, total: 980 })
+    expect(batchWait(waiting([row()], { status: 'paused' }))).toEqual({ done: 412, total: 980 })
+  })
+
+  test('has no count when an unfinished batch reports none', () => {
+    expect(batchWait(waiting([row(), row({ done: null, total: null })]))).toEqual({ done: null, total: null })
   })
 })

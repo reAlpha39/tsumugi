@@ -1,8 +1,12 @@
 from copy import deepcopy
 
+import pytest
+
 from app.db.models import JobEvent
 from app.translation.events import BULKY_KINDS, event_figures, prune_old_runs, record
 
+NO_COST = {"cost": None, "batch_cost": None, "cost_partial": False}
+UNPRICED = {**NO_COST, "cost_partial": True}  # replies with tokens and no cost
 ALL = ("chunk_sent", "context", "reply", "info", "retry", "failed", "qc")
 
 
@@ -28,7 +32,7 @@ def test_event_figures_sum_the_replies_and_count_the_retries(db, make_job):
         record(db, j.id, "draft", "retry", "m")
     record(db, j.id, "draft", "info", "m")
 
-    assert event_figures(db, j.id) == {"retries": 3, "tokens_in": 150, "tokens_out": 30, "avg_latency_ms": 5000}
+    assert event_figures(db, j.id) == {"retries": 3, "tokens_in": 150, "tokens_out": 30, "avg_latency_ms": 5000, **UNPRICED}
 
 
 def test_event_figures_of_a_run_with_no_events(db, make_job):
@@ -36,7 +40,7 @@ def test_event_figures_of_a_run_with_no_events(db, make_job):
     other = make_job(stage="draft", options={"pipeline": True})
     record(db, other.id, "draft", "reply", "m", data={"latency_ms": 4000, "tokens_in": 100, "tokens_out": 20, "lines": 3})
 
-    assert event_figures(db, j.id) == {"retries": 0, "tokens_in": None, "tokens_out": None, "avg_latency_ms": None}
+    assert event_figures(db, j.id) == {"retries": 0, "tokens_in": None, "tokens_out": None, "avg_latency_ms": None, **NO_COST}
 
 
 def test_prune_deletes_only_the_bulky_events_of_older_runs(db, make_job):
@@ -91,7 +95,7 @@ def test_prune_saves_the_figures_before_it_deletes_the_replies(db, make_job):
 
     prune_old_runs(db, keep=5)
 
-    assert oldest.summary["figures"] == {"retries": 3, "tokens_in": 150, "tokens_out": 30, "avg_latency_ms": 5000}
+    assert oldest.summary["figures"] == {"retries": 3, "tokens_in": 150, "tokens_out": 30, "avg_latency_ms": 5000, **UNPRICED}
     assert oldest.summary["trimmed"] is True
     assert "reply" not in kinds_of(db, oldest)
 
@@ -99,7 +103,7 @@ def test_prune_saves_the_figures_before_it_deletes_the_replies(db, make_job):
 def test_prune_keeps_figures_a_finished_run_already_saved(db, make_job):
     jobs = [make_job(stage="draft", options={"pipeline": True}) for _ in range(6)]
     oldest = jobs[0]
-    preset_figures = {"retries": 9, "tokens_in": 1, "tokens_out": 2, "avg_latency_ms": 3}
+    preset_figures = {"retries": 9, "tokens_in": 1, "tokens_out": 2, "avg_latency_ms": 3, **NO_COST}
     oldest.summary = {"figures": preset_figures}
     record(db, oldest.id, "draft", "reply", "m", data={"latency_ms": 4000, "tokens_in": 100, "tokens_out": 20, "lines": 3})
     record(db, oldest.id, "draft", "retry", "m")
@@ -142,3 +146,67 @@ def test_prune_twice_changes_nothing_and_marks_only_trimmed_runs(db, make_job):
 def test_restored_is_a_decision_kind(db, make_job):
     job = make_job(stage="draft", options={"pipeline": True})
     assert record(db, job.id, "review", "restored", "Restored").decision is True
+
+
+def _reply(db, job, **data):
+    record(db, job.id, "draft", "reply", "m", data={"latency_ms": 1, "lines": 1, **data})
+
+
+def test_figures_sum_cost(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    _reply(db, j, tokens_in=1, tokens_out=1, cost=0.01)
+    _reply(db, j, tokens_in=1, tokens_out=1, cost=0.02)
+
+    figures = event_figures(db, j.id)
+    assert figures["cost"] == pytest.approx(0.03)
+    assert figures["batch_cost"] is None and figures["cost_partial"] is False
+
+
+def test_figures_batch_cost_counted_once(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    _reply(db, j, tokens_in=1, tokens_out=1, cost=0.01, batch=True)
+    _reply(db, j, tokens_in=1, tokens_out=1, cost=0.02, batch=True)
+    record(db, j.id, "draft", "batch_done", "m", data={"cost": 0.03, "counted": False})
+
+    figures = event_figures(db, j.id)
+    assert figures["cost"] == pytest.approx(0.03) and figures["batch_cost"] == pytest.approx(0.03)
+
+    k = make_job(stage="draft", options={"pipeline": True})
+    _reply(db, k, tokens_in=1, tokens_out=1, batch=True)
+    record(db, k.id, "draft", "batch_done", "m", data={"cost": 0.05, "counted": True})
+
+    figures = event_figures(db, k.id)
+    assert figures["cost"] == pytest.approx(0.05) and figures["batch_cost"] == pytest.approx(0.05)
+    assert figures["cost_partial"] is False  # a batch reply without a cost is not partial
+
+
+def test_figures_partial_with_agy(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    _reply(db, j, tokens_in=10, tokens_out=1)
+    _reply(db, j, tokens_in=10, tokens_out=1, cost=0.02)
+
+    figures = event_figures(db, j.id)
+    assert figures["cost"] == pytest.approx(0.02) and figures["cost_partial"] is True
+
+
+def test_figures_no_cost_is_none(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    _reply(db, j, tokens_in=10, tokens_out=1)
+
+    figures = event_figures(db, j.id)
+    assert figures["cost"] is None and figures["cost_partial"] is True
+
+
+def test_prune_keeps_cost(db, make_job):
+    oldest = make_job(stage="draft", options={"pipeline": True})
+    _reply(db, oldest, tokens_in=1, tokens_out=1, cost=0.01, batch=True)
+    _reply(db, oldest, tokens_in=1, tokens_out=1)
+    for _ in range(5):
+        make_job(stage="draft", options={"pipeline": True})
+    db.commit()
+
+    prune_old_runs(db, keep=5)
+
+    figures = oldest.summary["figures"]
+    assert figures["cost"] == pytest.approx(0.01) and figures["batch_cost"] == pytest.approx(0.01)
+    assert figures["cost_partial"] is True

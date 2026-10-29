@@ -14,6 +14,17 @@ const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
 const PARALLEL = '2'
 const REASONING_HINT = 'Higher levels answer slower; raise the timeout if calls time out.'
 const SLOW_LEVELS: Reasoning[] = ['low', 'medium', 'high']
+const BATCH_LABEL = 'Batch: about half price, answers in minutes to hours. Draft stage only; other stages make normal calls.'
+
+/** Mirrors the backend: the host is openrouter.ai or a subdomain of it. */
+function isOpenRouter(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname
+    return host === 'openrouter.ai' || host.endsWith('.openrouter.ai')
+  } catch {
+    return false
+  }
+}
 
 /** A row as typed: the numbers stay text while editing, and `saved` is the runner as the server holds it. */
 interface Row {
@@ -26,6 +37,7 @@ interface Row {
   max_concurrency: string
   timeout_s: string
   reasoning: Reasoning
+  batch: boolean
   saved: RunnerView | null
   /** A key typed but not yet sent. Held in the page only until Save is clicked. */
   key: string
@@ -43,6 +55,7 @@ interface RowSnapshot {
   max_concurrency: string
   timeout_s: string
   reasoning: Reasoning
+  batch: boolean
   /** A typed key counts as an edit; the key itself never leaves the page. */
   keyTyped: boolean
 }
@@ -57,6 +70,7 @@ function toSnapshots(rows: Row[]): RowSnapshot[] {
     max_concurrency: r.max_concurrency,
     timeout_s: r.timeout_s,
     reasoning: r.reasoning,
+    batch: r.batch,
     keyTyped: r.key !== '',
   }))
 }
@@ -72,6 +86,7 @@ function toRow(id: number, runner: RunnerView): Row {
     max_concurrency: String(runner.max_concurrency),
     timeout_s: String(runner.timeout_s),
     reasoning: runner.reasoning,
+    batch: runner.batch,
     saved: runner,
     key: '',
     replacing: false,
@@ -91,11 +106,11 @@ function toConfigs(rows: Row[]): RunnerUpdate[] | string {
       name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout,
       ...(row.saved && row.saved.name !== row.name ? { previous_name: row.saved.name } : {}),
     }
-    // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores.
+    // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores, and it never batches.
     configs.push(
       row.type === 'agy'
-        ? { ...common, type: 'agy', base_url: null, json_mode: true, reasoning: 'default' }
-        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode, reasoning: row.reasoning },
+        ? { ...common, type: 'agy', base_url: null, json_mode: true, reasoning: 'default', batch: false }
+        : { ...common, type: 'api', base_url: row.base_url, json_mode: row.json_mode, reasoning: row.reasoning, batch: row.batch },
     )
   }
   return configs
@@ -109,7 +124,7 @@ function withKind(row: Row, type: Row['type']): Row {
   // A typed key belongs to the kind it was typed on, so switching kind drops it and opens the field, even on a switch back.
   const next = { ...row, type, key: '', keyError: null, replacing: true }
   if (type === 'agy') {
-    const agy = { ...next, reasoning: 'default' as const }
+    const agy = { ...next, reasoning: 'default' as const, batch: false }
     return row.timeout_s === API_TIMEOUT ? { ...agy, timeout_s: AGY_TIMEOUT, max_concurrency: PARALLEL } : agy
   }
   if (row.timeout_s === AGY_TIMEOUT) return { ...next, timeout_s: API_TIMEOUT }
@@ -147,7 +162,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setSaved(false)
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, reasoning: 'default', saved: null, key: '', replacing: false, keyError: null },
+      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
     ])
   }
   const remove = (id: number) => {
@@ -325,7 +340,11 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                         aria-label={`Runner ${n} endpoint`}
                         className={input}
                         value={row.base_url}
-                        onChange={(e) => edit(row.id, { base_url: e.target.value })}
+                        onChange={(e) => {
+                          const base_url = e.target.value
+                          // The box is hidden off OpenRouter, so a leftover tick would be saved unseen.
+                          edit(row.id, isOpenRouter(base_url) ? { base_url } : { base_url, batch: false })
+                        }}
                       />
                     </label>
                     <label className="flex items-center gap-2 pt-[21px]">
@@ -371,6 +390,18 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                     onReplace={() => edit(row.id, { replacing: true })}
                     onClear={() => void clear(row.id, row.saved?.name ?? row.name)}
                   />
+                )}
+
+                {isApi && isOpenRouter(row.base_url) && (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Runner ${n} batch`}
+                      checked={row.batch}
+                      onChange={(e) => edit(row.id, { batch: e.target.checked })}
+                    />
+                    <span>{BATCH_LABEL}</span>
+                  </label>
                 )}
 
                 {isUsedByDraft && (

@@ -131,7 +131,8 @@ def test_single_stage_job_runs_without_acceptance(client, project_slug, monkeypa
     stream(client, project_slug, r.json()["id"])
     job = client.get(f"/api/projects/{project_slug}/jobs/{r.json()['id']}").json()
     assert r.status_code == 201 and job["status"] == "done" and job["stats"] == {
-        "lines_processed": 7, "accepted": 0, "retries": 2, "tokens_in": 100, "tokens_out": 20, "avg_latency_ms": 5}
+        "lines_processed": 7, "accepted": 0, "retries": 2, "tokens_in": 100, "tokens_out": 20, "avg_latency_ms": 5,
+        "cost": None, "batch_cost": None, "cost_partial": True}
     assert client.get(f"/api/projects/{project_slug}/jobs/latest").status_code == 404  # latest is pipeline runs only
 
 def test_retranslate_refuses_orphans(client, project_slug, db_for, monkeypatch):
@@ -450,6 +451,9 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
         "tokens_in": 200,
         "tokens_out": 40,
         "avg_latency_ms": 5,
+        "cost": None,
+        "batch_cost": None,
+        "cost_partial": True,
     }
     first = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
     assert first["stats"] == expected_stats
@@ -463,6 +467,9 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
         "tokens_in": 200,
         "tokens_out": 40,
         "avg_latency_ms": 5,
+        "cost": None,
+        "batch_cost": None,
+        "cost_partial": True,
     }
 
 
@@ -478,6 +485,9 @@ def test_a_run_pruned_before_this_change_returns_null_figures(client, project_sl
         "tokens_in": None,
         "tokens_out": None,
         "avg_latency_ms": None,
+        "cost": None,
+        "batch_cost": None,
+        "cost_partial": False,
     }
 
 
@@ -1254,3 +1264,49 @@ def test_job_out_carries_stages(client, project_slug, db_for):
     assert [s["key"] for s in data["stages"]] == ["draft", "review", "qc"]
     assert data["stages"][0] == {"key": "draft", "label": "Draft", "state": "current", "done": 0, "total": 10}
 
+
+
+def _record_replies(db_for, slug, jid, *replies):
+    from app.translation.events import record
+
+    with db_for(slug) as db:
+        for data in replies:
+            record(db, jid, "draft", "reply", "reply", data=data)
+        db.commit()
+
+
+def test_job_out_has_cost_figures(client, project_slug, ctx_for, db_for, make_job_ctx):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="done")
+    _record_replies(
+        db_for,
+        project_slug,
+        jid,
+        {"latency_ms": 1000, "tokens_in": 10, "tokens_out": 5, "cost": 0.25},
+        {"tokens_in": 10, "tokens_out": 5, "cost": 0.5, "batch": True},
+    )
+    stats = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["stats"]
+    assert stats["cost"] == pytest.approx(0.75)
+    assert stats["batch_cost"] == pytest.approx(0.5)
+    assert stats["cost_partial"] is False
+
+
+def test_job_out_summary_batch_passes_through(client, project_slug, ctx_for):
+    batch = [{"id": "b1", "chunks": 3, "status": "in_progress", "done": 1, "total": 3}]
+    jid = add_job(ctx_for(project_slug), status="running", summary={"batch": batch})
+    assert client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["summary"]["batch"] == batch
+
+
+def test_a_batch_reply_without_latency_does_not_count_in_the_average_reply(
+    client, project_slug, ctx_for, db_for, make_job_ctx
+):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={"pipeline": True}, status="done")
+    _record_replies(
+        db_for,
+        project_slug,
+        jid,
+        {"latency_ms": 2000, "tokens_in": 1, "tokens_out": 1},
+        {"tokens_in": 1, "tokens_out": 1, "batch": True},
+    )
+    stats = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["stats"]
+    assert stats["avg_latency_ms"] == 2000
+    assert stats["tokens_in"] == 2

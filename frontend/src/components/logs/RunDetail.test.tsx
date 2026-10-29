@@ -124,6 +124,22 @@ describe('RunDetail', () => {
     expect(matches?.length).toBe(2)
   })
 
+  it('shows the cost under the tokens', async () => {
+    showRun(
+      job({
+        id: 16,
+        stats: {
+          lines_processed: 1, accepted: 1, retries: 0, tokens_in: 1_200_000, tokens_out: 88_000,
+          avg_latency_ms: 3400, cost: 2.05, batch_cost: 1.84, cost_partial: false,
+        },
+      }),
+    )
+    await waitFor(() => expect(entries()).toBeInTheDocument())
+    expect(screen.getByText('Average reply').nextElementSibling).toHaveTextContent(
+      '1.2M in, 88k out$2.05 (batch $1.84)',
+    )
+  })
+
   it('the default view is Failures when the run had failures, else Decisions', async () => {
     const jWithFailures = job({
       id: 15,
