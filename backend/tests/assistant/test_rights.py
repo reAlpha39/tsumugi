@@ -1,8 +1,12 @@
 """The assistant never offers or reaches a host action, and a tool never looks like the host."""
+import importlib
+import pkgutil
+
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from app.assistant.registry import default_registry
+from app.assistant import tools as tools_package
 from app.assistant.tools import base
 from app.assistant.tools.base import AppRequest, ToolResult
 from app.core.config import Settings
@@ -14,6 +18,51 @@ from tests.core.test_security import HOST_ACTION, HOST_ONLY
 FORBIDDEN_WORDS = {'install', 'uninstall', 'launch', 'dump', 'extract',
                    'cxdec', 'token', 'lan', 'runners', 'settings', 'verdict', 'template'}
 HOST_NAMES = ('install_patch', 'create_project', 'launch')
+
+
+# Every tool and the route it wraps. Adding a tool or a route is a deliberate edit here: a route that is open to any
+# session (a template save, text box or parser settings, a re-import) must not slip in as a tool by accident.
+EXPECTED_TOOLS = {
+    ('project_status', ('GET', '/api/projects/{slug}')),
+    ('needs_you', ('GET', '/api/projects/{slug}/lines')),
+    ('search_lines', ('GET', '/api/projects/{slug}/lines')),
+    ('list_files', ('GET', '/api/projects/{slug}/files')),
+    ('explain_line', ('GET', '/api/projects/{slug}/lines/{line_id}/detail')),
+    ('list_runs', ('GET', '/api/projects/{slug}/jobs')),
+    ('get_run', ('GET', '/api/projects/{slug}/jobs/{job_id}')),
+    ('list_characters', ('GET', '/api/projects/{slug}/characters')),
+    ('speakers_without_character', ('GET', '/api/projects/{slug}/speakers')),
+    ('list_glossary', ('GET', '/api/projects/{slug}/glossary')),
+    ('list_proposals', ('GET', '/api/projects/{slug}/proposals')),
+    ('get_style_guide', ('GET', '/api/projects/{slug}')),
+    ('start_run', ('POST', '/api/projects/{slug}/pipeline')),
+    ('pause_run', ('POST', '/api/projects/{slug}/jobs/{job_id}/pause')),
+    ('resume_run', ('POST', '/api/projects/{slug}/jobs/{job_id}/resume')),
+    ('stop_run', ('POST', '/api/projects/{slug}/jobs/{job_id}/stop')),
+    ('start_prepare', ('POST', '/api/projects/{slug}/prepare')),
+    ('qc_recheck_preview', ('POST', '/api/projects/{slug}/qc/recheck/preview')),
+    ('qc_recheck_apply', ('POST', '/api/projects/{slug}/qc/recheck')),
+    ('name_speakers', ('POST', '/api/projects/{slug}/name-speakers')),
+    ('accept_proposal', ('POST', '/api/projects/{slug}/proposals/{proposal_id}/accept')),
+    ('reject_proposal', ('POST', '/api/projects/{slug}/proposals/{proposal_id}/reject')),
+    ('accept_all_proposals', ('POST', '/api/projects/{slug}/proposals/accept-all')),
+    ('reject_remaining_proposals', ('POST', '/api/projects/{slug}/proposals/reject-remaining')),
+    ('add_glossary_entry', ('POST', '/api/projects/{slug}/glossary')),
+    ('edit_glossary_entry', ('PATCH', '/api/projects/{slug}/glossary/{entry_id}')),
+    ('delete_glossary_entry', ('DELETE', '/api/projects/{slug}/glossary/{entry_id}')),
+    ('edit_character', ('PATCH', '/api/projects/{slug}/characters/{character_id}')),
+    ('vndb_import', ('POST', '/api/projects/{slug}/vndb/import')),
+    ('retranslate_line', ('POST', '/api/projects/{slug}/lines/{line_id}/retranslate')),
+    ('autofix_line', ('POST', '/api/projects/{slug}/lines/{line_id}/autofix')),
+    ('fix_punctuation', ('POST', '/api/projects/{slug}/lines/{line_id}/qc/fix-punctuation')),
+    ('dismiss_qc_issue', ('POST', '/api/projects/{slug}/lines/{line_id}/qc/dismiss')),
+    ('edit_line', ('PATCH', '/api/projects/{slug}/lines/{line_id}')),
+    ('approve_line', ('POST', '/api/projects/{slug}/lines/{line_id}/approve')),
+    ('spot_check_status', ('GET', '/api/projects/{slug}/spot-check')),
+    ('draw_spot_check_sample', ('POST', '/api/projects/{slug}/spot-check/sample')),
+    ('try_prompt', ('POST', '/api/projects/{slug}/prompts/{stage}/try')),
+    ('get_try', ('GET', '/api/projects/{slug}/prompts/{stage}/try/{try_id}')),
+}
 
 
 def url(slug):
@@ -40,6 +89,12 @@ def test_registry_offers_no_host_action_tool():
     assert all(tool.needs is None for tool in tools)
     for tool in tools:
         assert not tool.route[1].startswith('/api/settings') and '/verdict' not in tool.route[1], tool.name
+
+
+def test_tool_set_and_routes_are_exactly_the_expected_allowlist():
+    _, tools = all_tools()
+    assert len(tools) == len(EXPECTED_TOOLS)
+    assert {(tool.name, tool.route) for tool in tools} == EXPECTED_TOOLS
 
 
 def test_every_tool_route_is_not_host_gated_and_exists(app):
@@ -103,8 +158,13 @@ def test_tools_never_see_a_loopback_address(app, project_slug, ctx_for, monkeypa
         seen.append((fn.__name__, kwargs))
         return base.call_route(fn, **kwargs)
 
-    for module in ('line_edit', 'line_repair', 'read', 'run_control', 'setup_names', 'spot_check', 'try_prompt'):
-        monkeypatch.setattr(f'app.assistant.tools.{module}.call_route', spy)
+    modules = [m for m in (importlib.import_module(f'{tools_package.__name__}.{info.name}')
+                           for info in pkgutil.iter_modules(tools_package.__path__) if info.name != 'base')
+               if hasattr(m, 'call_route')]
+    assert {m.__name__.rsplit('.', 1)[1] for m in modules} == {'line_edit', 'line_repair', 'read', 'run_control',
+                                                                'setup_names', 'spot_check', 'try_prompt'}
+    for module in modules:  # every tool module, found from the package, so a new one cannot go unseen
+        monkeypatch.setattr(module, 'call_route', spy)
     ctx = ctx_for(project_slug)
     with ctx.Session() as db:
         line_id = db.query(Line).order_by(Line.id).first().id
