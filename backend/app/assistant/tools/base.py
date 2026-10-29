@@ -27,6 +27,7 @@ class ToolEnv:
     app: object
     ctx: ProjectContext
     caller: Caller
+    approval_snapshot: dict | None = None
 
     @property
     def settings(self) -> Settings:

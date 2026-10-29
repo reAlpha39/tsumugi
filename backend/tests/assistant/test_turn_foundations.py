@@ -118,7 +118,7 @@ def test_approval_write_does_not_run(tmp_path, monkeypatch):
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
     advance(app, ctx, Caller(True), TurnHandle(), registry=ToolRegistry([tool]))
     with session() as db:
-        assert history(db)[2].ok is False
+        assert history(db)[2].card['state'] == 'pending'
     assert ran == []
 
 
@@ -182,7 +182,8 @@ def test_mode_is_read_again_before_each_call(tmp_path, monkeypatch):
     advance(app, ctx, Caller(True), TurnHandle(), registry=ToolRegistry([tool]))
     with session() as db:
         assert ran == ['0']
-        assert [row.ok for row in history(db) if row.role == 'tool'] == [True, False]
+        assert [row.ok for row in history(db) if row.role == 'tool'] == [True]
+        assert history(db)[-1].card['state'] == 'pending'
         assert db.query(JobEvent).count() == 1
 
 
