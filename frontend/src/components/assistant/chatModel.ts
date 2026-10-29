@@ -9,8 +9,13 @@ export const cursorOf = (messages: AssistantMessage[]): number => messages.reduc
  */
 export function mergeChat(held: AssistantMessage[], incoming: ChatState): AssistantMessage[] {
   if (incoming.last_id === null || incoming.last_id < cursorOf(held)) return incoming.messages
+  return upsertMessages(held, incoming.messages)
+}
+
+/** The held rows with `incoming` folded in by id, in id order. It never drops a row: the caller has already decided there was no reset. */
+export function upsertMessages(held: AssistantMessage[], incoming: AssistantMessage[]): AssistantMessage[] {
   const byId = new Map(held.map((m) => [m.id, m]))
-  for (const m of incoming.messages) byId.set(m.id, m)
+  for (const m of incoming) byId.set(m.id, m)
   return [...byId.values()].sort((a, b) => a.id - b.id)
 }
 

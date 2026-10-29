@@ -8,7 +8,7 @@ import { detailMessage } from '../common/errors'
 import {
   ASSISTANT_POLL_MS, AssistantContext, AssistantFocusContext, PAGE_LABELS, type AssistantApi, type AssistantFocus,
 } from './assistantContext'
-import { cursorOf, mergeChat } from './chatModel'
+import { cursorOf, upsertMessages } from './chatModel'
 
 const OPEN_KEY = 'tsumugi.assistant.open'
 
@@ -89,13 +89,14 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
   )
 
   // An answer holds the chat after `after`. Its last id below that cursor (or none) means the chat was cleared elsewhere
-  // and this is a partial: read it whole instead.
+  // and this is a partial: read it whole instead. This is the only reset check: an answer that is older than a read already
+  // applied (its last id is below the cursor held now) is still a plain upsert, never a reset.
   const fold = (after: number, res: ChatState) => {
     if (after > 0 && (res.last_id === null || res.last_id < after)) {
       load(0)
       return
     }
-    show({ slug, chat: res, messages: mergeChat(viewRef.current.messages, res) })
+    show({ slug, chat: res, messages: upsertMessages(viewRef.current.messages, res.messages) })
     setLoadError(null)
   }
 
