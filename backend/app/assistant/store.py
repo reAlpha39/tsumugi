@@ -16,12 +16,21 @@ def history(db: Session) -> list[AssistantMessage]:
     return list(db.scalars(select(AssistantMessage).order_by(AssistantMessage.id)))
 
 
-def pending_card(db: Session) -> AssistantMessage | None:
+def _card_in_state(db: Session, state: str) -> AssistantMessage | None:
     return db.scalars(
         select(AssistantMessage).where(
-            AssistantMessage.role == "card", AssistantMessage.card["state"].as_string() == "pending"
+            AssistantMessage.role == "card", AssistantMessage.card["state"].as_string() == state
         ).order_by(AssistantMessage.id)
     ).first()
+
+
+def pending_card(db: Session) -> AssistantMessage | None:
+    return _card_in_state(db, "pending")
+
+
+def has_call(db: Session, call_id: str) -> bool:
+    return any(r.role == "assistant" and r.tool_calls and any(c["id"] == call_id for c in r.tool_calls)
+               for r in history(db))
 
 
 def effective_mode(project: Project, settings: Settings) -> str:
@@ -29,11 +38,21 @@ def effective_mode(project: Project, settings: Settings) -> str:
 
 
 def settle_interrupted(db: Session) -> bool:
+    changed = False
+    stuck = _card_in_state(db, "running")
+    if stuck:
+        # A card whose action was executing when the server died: it may or may not have run, and it must never run twice.
+        message = "The server restarted while this action was running. Check the result before asking again."
+        stuck.card = {**stuck.card, "state": "failed", "outcome": message}
+        add_message(db, "tool", tool_call_id=stuck.card["tool_call_id"], tool_name=stuck.card["tool"],
+                    result={"error": message}, summary=message, ok=False)
+        changed = True
     if pending_card(db):
-        return False
-    rows = history(db)
+        return changed
+    # A late result (kind "late", written by a stopped worker) is not part of the turn that is current.
+    rows = [r for r in history(db) if not (r.role == "tool" and r.kind == "late")]
     if not rows:
-        return False
+        return changed
     interrupted = rows[-1].role == "user"
     for row in reversed(rows):
         if row.role == "assistant":
@@ -42,7 +61,7 @@ def settle_interrupted(db: Session) -> bool:
             interrupted = True
             break
     if not interrupted:
-        return False
+        return changed
     add_message(db, "assistant", kind="error", text="The server restarted during this turn. Send your message again.")
     return True
 

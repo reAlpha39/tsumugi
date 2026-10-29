@@ -227,3 +227,188 @@ def test_next_message_pairs_calls_interrupted_by_stop(client, project_slug, read
         assert wire[step + 2]['content'] == 'Stopped.'
     finally:
         release.set()
+
+
+# --- Stop writes nothing afterwards (fix round 1) ---------------------------------------------------------
+
+def wind_down(app, slug, timeout=5):
+    """Wait until a stopped worker has ended: the registry drops its handle in the worker's finally."""
+    turns = app.state.assistant_turns
+    deadline = time.monotonic() + timeout
+    while turns.winding_down(slug) or turns.running(slug):
+        assert time.monotonic() < deadline, 'worker did not end'
+        time.sleep(.01)
+
+
+def assert_valid_wire(messages):
+    """Providers reject a tool message that does not answer the call just before it."""
+    expected = set()
+    for m in messages:
+        if m['role'] == 'tool':
+            assert m['tool_call_id'] in expected, f'orphan tool message {m}'
+            expected.discard(m['tool_call_id'])
+        else:
+            assert not expected, 'a call has no result'
+            expected = {c['id'] for c in m.get('tool_calls', [])}
+    assert not expected
+
+
+def tool_content(messages, call_id='call-1'):
+    return next(m['content'] for m in messages if m['role'] == 'tool' and m['tool_call_id'] == call_id)
+
+
+@pytest.fixture
+def blocked(monkeypatch):
+    """A tool that blocks inside run until released; `make(factory)` registers it."""
+    from app.assistant.tools.base import ToolResult
+    entered, release = threading.Event(), threading.Event()
+    def run(env, args):
+        entered.set(); release.wait(5)
+        return ToolResult('ran it', {'seen': 'real result'})
+    def make(factory):
+        monkeypatch.setattr('app.assistant.engine.default_registry', lambda: registry_of(factory(run=run)))
+    yield make, entered, release
+    release.set()
+
+
+def test_late_tool_result_after_stop_is_paired_and_no_false_restart_error(client, project_slug, ready, app, blocked):
+    make, entered, release = blocked
+    from tests.assistant.fakes import read_tool
+    make(read_tool)
+    ready.steps = iter([calls(('read', {})), text('second answer'), text('third answer')])
+    client.post(url(project_slug) + '/messages', json={'text': 'one'})
+    assert entered.wait(2)
+    client.post(url(project_slug) + '/stop')
+    assert client.post(url(project_slug) + '/messages', json={'text': 'two'}).status_code == 202
+    wait_idle(client, project_slug)
+    assert_valid_wire(ready.requests[1].messages)
+    release.set(); wind_down(app, project_slug)
+    rows = client.get(url(project_slug)).json()['messages']
+    assert [r['kind'] for r in rows if r['role'] == 'assistant'] == ['text', 'note', 'text']
+    assert [r['kind'] for r in rows if r['role'] == 'tool'] == ['late']
+    client.post(url(project_slug) + '/messages', json={'text': 'three'}); wait_idle(client, project_slug)
+    wire = ready.requests[-1].messages
+    assert_valid_wire(wire)
+    assert 'real result' in tool_content(wire) and 'Not run' not in tool_content(wire)
+
+
+def test_late_yolo_write_after_stop_keeps_its_trace_and_result(client, project_slug, ready, app, blocked, ctx_for):
+    from app.db.models import JobEvent
+    from tests.assistant.fakes import write_tool
+    make, entered, release = blocked
+    make(write_tool)
+    client.put(url(project_slug) + '/mode', json={'mode': 'yolo'})
+    ready.steps = iter([calls(('write', {'reason': 'test'})), text('second answer'), text('third answer')])
+    client.post(url(project_slug) + '/messages', json={'text': 'one'})
+    assert entered.wait(2)
+    client.post(url(project_slug) + '/stop')
+    client.post(url(project_slug) + '/messages', json={'text': 'two'}); wait_idle(client, project_slug)
+    release.set(); wind_down(app, project_slug)
+    with ctx_for(project_slug).Session() as db: assert db.query(JobEvent).count() == 1
+    client.post(url(project_slug) + '/messages', json={'text': 'three'}); wait_idle(client, project_slug)
+    wire = ready.requests[-1].messages
+    assert_valid_wire(wire)
+    assert 'real result' in tool_content(wire)
+    assert not [r for r in client.get(url(project_slug)).json()['messages'] if r['kind'] == 'error']
+
+
+def test_late_write_after_stop_and_clear_keeps_only_its_trace(client, project_slug, ready, app, blocked, ctx_for):
+    from app.db.models import JobEvent
+    from tests.assistant.fakes import write_tool
+    make, entered, release = blocked
+    make(write_tool)
+    client.put(url(project_slug) + '/mode', json={'mode': 'yolo'})
+    ready.steps = iter([calls(('write', {'reason': 'test'}))])
+    client.post(url(project_slug) + '/messages', json={'text': 'one'})
+    assert entered.wait(2)
+    client.post(url(project_slug) + '/stop')
+    assert client.delete(url(project_slug)).status_code == 204
+    release.set(); wind_down(app, project_slug)
+    assert client.get(url(project_slug)).json()['messages'] == []
+    with ctx_for(project_slug).Session() as db: assert db.query(JobEvent).count() == 1
+
+
+def test_card_executing_at_stop_is_not_declined_and_commits_once(client, project_slug, ready, app, blocked):
+    from tests.assistant.fakes import write_tool
+    make, entered, release = blocked
+    make(write_tool)
+    ready.steps = iter([calls(('write', {'reason': 'test'})), text('second answer'), text('third answer')])
+    client.post(url(project_slug) + '/messages', json={'text': 'one'})
+    card = wait_idle(client, project_slug)['card']
+    assert client.post(url(project_slug) + f"/cards/{card['id']}", json={'answer': 'run'}).status_code == 202
+    assert entered.wait(2)
+    state = client.get(url(project_slug)).json()
+    assert state['card'] is None and next(r for r in state['messages'] if r['id'] == card['id'])['card']['state'] == 'running'
+    client.post(url(project_slug) + '/stop')
+    assert client.post(url(project_slug) + f"/cards/{card['id']}", json={'answer': 'run'}).status_code == 409
+    client.post(url(project_slug) + '/messages', json={'text': 'two'}); wait_idle(client, project_slug)
+    assert_valid_wire(ready.requests[1].messages)
+    # winding down: a GET must not settle the running card as if the server had restarted
+    assert next(r for r in client.get(url(project_slug)).json()['messages'] if r['id'] == card['id'])['card']['state'] == 'running'
+    release.set(); wind_down(app, project_slug)
+    rows = client.get(url(project_slug)).json()['messages']
+    assert next(r for r in rows if r['id'] == card['id'])['card']['state'] == 'ran'
+    assert [r['kind'] for r in rows if r['role'] == 'tool'] == ['late']
+    assert not [r for r in rows if r['kind'] == 'error']
+    client.post(url(project_slug) + '/messages', json={'text': 'three'}); wait_idle(client, project_slug)
+    wire = ready.requests[-1].messages
+    assert_valid_wire(wire)
+    assert 'real result' in tool_content(wire)
+
+
+def test_card_left_running_by_a_restart_settles_failed_and_never_reruns(client, project_slug, ctx_for):
+    from app.assistant.cards import build_card  # noqa: F401  (a card row shaped like a real one)
+    with ctx_for(project_slug).Session() as db:
+        store.add_message(db, 'assistant', tool_calls=[{'id': 'call-1', 'name': 'write', 'args': {}, 'raw': '{}'}])
+        store.add_message(db, 'card', card={'tool_call_id': 'call-1', 'tool': 'write', 'args': {}, 'state': 'running', 'outcome': None})
+        db.commit()
+    rows = client.get(url(project_slug)).json()['messages']
+    assert next(r for r in rows if r['role'] == 'card')['card']['state'] == 'failed'
+    assert [r['ok'] for r in rows if r['role'] == 'tool'] == [False]
+    assert rows[-1]['kind'] == 'error'
+    assert client.get(url(project_slug)).json()['messages'] == rows
+    assert client.post(url(project_slug) + f"/cards/{rows[1]['id']}", json={'answer': 'run'}).status_code == 409
+
+
+def test_stopped_worker_adds_no_limit_note(client, project_slug, ready, app, blocked):
+    from tests.assistant.fakes import read_tool
+    make, entered, release = blocked
+    make(read_tool)
+    app.state.settings.assistant.max_tool_calls = 1
+    ready.steps = iter([calls(('read', {}))])
+    client.post(url(project_slug) + '/messages', json={'text': 'one'})
+    assert entered.wait(2)
+    client.post(url(project_slug) + '/stop')
+    release.set(); wind_down(app, project_slug)
+    assert not [r for r in client.get(url(project_slug)).json()['messages'] if r['kind'] == 'limit']
+
+
+def test_limit_note_is_still_written_when_not_stopped(client, project_slug, ready, app, blocked):
+    from tests.assistant.fakes import read_tool
+    make, entered, release = blocked
+    make(read_tool); release.set()
+    app.state.settings.assistant.max_tool_calls = 1
+    ready.steps = iter([calls(('read', {}))])
+    client.post(url(project_slug) + '/messages', json={'text': 'one'})
+    assert [r['kind'] for r in wait_idle(client, project_slug)['messages'] if r['role'] == 'assistant'][-1] == 'limit'
+
+
+def test_token_and_key_are_scrubbed_from_text_and_context_but_normal_text_is_not(client, project_slug, ready, app, monkeypatch):
+    token, key = 'tok-0123456789abcdef', 'sk-test-key-98765'
+    app.state.settings.access_token = token
+    monkeypatch.setattr('app.api.assistant.get_key', lambda name, base_url: key)
+    ready.steps = iter([text('a'), text('b'), text('c')])
+    client.post(url(project_slug) + '/messages', json={'text': f'use {token} and {key} now', 'context': {'page': token}})
+    wait_idle(client, project_slug)
+    client.post(url(project_slug) + '/messages', json={'text': 'second', 'context': {'page': key}})
+    wait_idle(client, project_slug)
+    client.post(url(project_slug) + '/messages', json={'text': 'plain text, 100%', 'context': {'page': 'All lines'}})
+    rows = wait_idle(client, project_slug)['messages']
+    users = [r for r in rows if r['role'] == 'user']
+    assert users[0]['text'] == 'use *** and *** now' and users[0]['context'] == {'page': '***'}
+    assert users[1]['context'] == {'page': '***'}
+    assert users[2]['text'] == 'plain text, 100%' and users[2]['context'] == {'page': 'All lines'}
+    stored = str([(r['text'], r['context']) for r in rows])
+    sent = str([r.messages for r in ready.requests])
+    for secret in (token, key):
+        assert secret not in stored and secret not in sent

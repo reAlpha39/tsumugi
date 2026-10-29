@@ -26,6 +26,7 @@ def render_context(context: dict | None) -> str:
 def to_wire(rows: Sequence[AssistantMessage]) -> list[dict]:
     messages = []
     consumed = set()
+    unpaired = {}
     for index, row in enumerate(rows):
         if index in consumed:
             continue
@@ -57,9 +58,11 @@ def to_wire(rows: Sequence[AssistantMessage]) -> list[dict]:
                         content = json.dumps(result.result)
                     else:
                         content = json.dumps({'error': 'Not run: turn stopped or interrupted.'})
+                        unpaired.setdefault(call['id'], []).append(len(messages))
                     messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': content})
-        elif row.role == 'tool':
-            messages.append({'role': 'tool', 'tool_call_id': row.tool_call_id, 'content': json.dumps(row.result)})
+        elif row.role == 'tool' and unpaired.get(row.tool_call_id):
+            # A stopped worker's late result: it replaces the stand-in of its own call. Never a bare tool message.
+            messages[unpaired[row.tool_call_id].pop()]['content'] = json.dumps(row.result)
     return messages
 
 

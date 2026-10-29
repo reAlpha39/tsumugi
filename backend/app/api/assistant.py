@@ -51,7 +51,7 @@ def state(request, ctx, after=0):
     turns = request.app.state.assistant_turns
     settings = request.app.state.settings
     with ctx.Session() as db:
-        if not turns.running(ctx.slug) and store.settle_interrupted(db):
+        if not turns.running(ctx.slug) and not turns.winding_down(ctx.slug) and store.settle_interrupted(db):
             db.commit()
         rows = db.scalars(select(AssistantMessage).where(AssistantMessage.id > after).order_by(AssistantMessage.id)).all()
         card = store.pending_card(db)
