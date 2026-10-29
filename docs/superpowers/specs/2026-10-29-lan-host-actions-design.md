@@ -44,7 +44,7 @@ A refused `require_host_action` answers 403 `host only`, as now.
 - `Settings.lan_host_actions: bool = False`, saved in `settings.json`, read at start.
 - `PUT /api/settings/lan-host-actions` with `{enabled: bool}`, behind `require_host`. It saves the value and replaces `app.state.settings` at once (unlike the other host settings, it needs no restart), under `settings_lock`.
 - `GET /api/settings` reports it in `host` as `lan_host_actions` (saved and live are the same for this field).
-- Shown only on the host, in Settings › Host and access, as a checkbox with the risk under it in plain words: anyone with the token can then set the game exe or install files into the game folder from another device.
+- Shown only on the host, in Settings › Host and access, as a checkbox with the risk under it in plain words: anyone with the token can then create projects, set the game exe, install files into the game folder and start an agent that may download tools, from another device (extract warning added by the owner, 2026-10-29).
 
 ## 4. What the screens know
 

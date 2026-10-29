@@ -125,7 +125,7 @@ test('onDirtyChange follows the six fields against what was last saved', async (
 })
 
 
-const RISK = 'Anyone with the access token can then create projects, set the game exe and install files into the game folder from another device.'
+const RISK = 'Anyone with the access token can then create projects, set the game exe, install files into the game folder and start an agent that may download tools, from another device.'
 
 test('the LAN host actions switch starts as saved and shows the risk', () => {
   render(<HostAccess host={host} />)

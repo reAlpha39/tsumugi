@@ -14,7 +14,7 @@
 
 - The switch is off by default; only a loopback request may change it.
 - A refused check answers 403 with detail `host only`.
-- Copy, verbatim: checkbox label `Allow host actions from the LAN`; risk note under it `Anyone with the access token can then create projects, set the game exe and install files into the game folder from another device.`; LAN hint `Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here.`; `Dump by playing works only on the machine that runs the server.`; `Launch works only on the machine that runs the server.`
+- Copy, verbatim: checkbox label `Allow host actions from the LAN`; risk note under it `Anyone with the access token can then create projects, set the game exe, install files into the game folder and start an agent that may download tools, from another device.`; LAN hint `Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here.`; `Dump by playing works only on the machine that runs the server.`; `Launch works only on the machine that runs the server.`
 - UI rules (AGENTS.md): no all-caps labels, no icons added, IBM Plex Sans, existing `fieldLabel`/button classes.
 - Commits: `<type>: <description>`. Tests first.
 

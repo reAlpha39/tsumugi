@@ -177,8 +177,8 @@ export function HostAccess({
           Allow host actions from the LAN
         </label>
         <p className="mt-1 text-muted">
-          Anyone with the access token can then create projects, set the game exe and install files into the game
-          folder from another device.
+          Anyone with the access token can then create projects, set the game exe, install files into the game folder
+          and start an agent that may download tools, from another device.
         </p>
         {lanError && (
           <p role="alert" className="mt-2 text-crimson">
