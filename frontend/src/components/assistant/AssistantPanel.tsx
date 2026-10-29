@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { ActionCard } from './ActionCard'
 import { useAssistant } from './assistantContext'
@@ -27,7 +27,21 @@ export function AssistantPanel({ slug }: { slug: string }) {
   const { chat, messages, loadError, actionError, busy, open, setOpen, context, send, answer, stop, clear, setMode } = useAssistant()
   const [draft, setDraft] = useState('')
   const [confirming, setConfirming] = useState(false)
-  if (!open || !chat?.runner.ok) return null
+  const composer = useRef<HTMLTextAreaElement>(null)
+  // The message box takes focus when the person opens the panel, not when it is open from the last visit.
+  const openedByPerson = useRef(false)
+  const wasOpen = useRef(open)
+  const shown = open && !!chat?.runner.ok
+  useEffect(() => {
+    openedByPerson.current = open && (openedByPerson.current || !wasOpen.current)
+    wasOpen.current = open
+  }, [open])
+  useEffect(() => {
+    if (!shown || !openedByPerson.current) return
+    openedByPerson.current = false
+    composer.current?.focus()
+  }, [shown])
+  if (!shown) return null
 
   const running = chat.turn.running
   const chip = contextText(context)
@@ -92,6 +106,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
       <div className="flex flex-col gap-2 border-t border-rule p-3">
         {error && <p role="alert" className="text-meta text-crimson">{error}</p>}
         <textarea
+          ref={composer}
           aria-label="Message"
           rows={3}
           maxLength={MAX_MESSAGE_CHARS}

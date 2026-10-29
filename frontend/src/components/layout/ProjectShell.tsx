@@ -53,7 +53,7 @@ export function ProjectShell() {
         <main className="min-w-0 flex-1 overflow-auto bg-paper">
           <Outlet context={context} />
         </main>
-        <AssistantPanel slug={slug} />
+        <AssistantPanel key={slug} slug={slug} />
       </div>
     </AssistantProvider>
   )

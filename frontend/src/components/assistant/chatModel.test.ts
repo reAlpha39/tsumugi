@@ -1,32 +1,12 @@
-import type { AssistantMessage, ChatState } from '../../types'
-import { cardTools, cursorOf, mergeChat, turnTokens, upsertMessages } from './chatModel'
+import type { AssistantMessage } from '../../types'
+import { cardTools, cursorOf, turnTokens, upsertMessages } from './chatModel'
 
 const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id, role: 'assistant', kind: 'text', text: null, tool_calls: null, card: null, context: null, summary: null, ok: null,
   tool: null, label: null, tokens_in: null, tokens_out: null, cost: null, model: null, created_at: '2026-10-29T00:00:00', ...over,
 })
-const chat = (messages: AssistantMessage[], last_id: number | null): ChatState => ({
-  messages, turn: { running: false }, card: null, mode: 'approval', runner: { name: 'r', ok: true },
-  limits: { max_tool_calls: 10 }, last_id,
-})
 const card = (id: number, state: 'pending' | 'ran') =>
   msg(id, { role: 'card', card: { tool_call_id: `c${id}`, tool: 't', args: {}, summary: '', reason: '', ask: 'mode', notice: null, diff: null, snapshot: {}, state, outcome: null } })
-
-test('mergeChat upserts a changed card by id and keeps order', () => {
-  const held = [msg(1, { role: 'user' }), card(2, 'pending')]
-  const merged = mergeChat(held, chat([card(2, 'ran'), msg(3)], 3))
-  expect(merged.map((m) => m.id)).toEqual([1, 2, 3])
-  expect(merged[1].card?.state).toBe('ran')
-})
-
-test('mergeChat resets when last_id is below the cursor', () => {
-  const held = [msg(1), msg(2), msg(3)]
-  expect(mergeChat(held, chat([msg(1, { role: 'user' })], 1)).map((m) => m.id)).toEqual([1])
-})
-
-test('mergeChat resets when last_id is null', () => {
-  expect(mergeChat([msg(1), msg(2)], chat([], null))).toEqual([])
-})
 
 test('cursorOf is the highest id, 0 when empty', () => {
   expect(cursorOf([])).toBe(0)

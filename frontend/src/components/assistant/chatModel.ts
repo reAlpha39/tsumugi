@@ -1,16 +1,7 @@
-import type { AssistantMessage, ChatState } from '../../types'
+import type { AssistantMessage } from '../../types'
 
 /** The highest message id held, 0 for none. */
 export const cursorOf = (messages: AssistantMessage[]): number => messages.reduce((max, m) => Math.max(max, m.id), 0)
-
-/**
- * Folds a chat answer into the held rows: by id, so a card that changed in place replaces its old row. An empty
- * chat, or one whose last id is below the cursor, was cleared elsewhere (ids restart at 1): the answer replaces all.
- */
-export function mergeChat(held: AssistantMessage[], incoming: ChatState): AssistantMessage[] {
-  if (incoming.last_id === null || incoming.last_id < cursorOf(held)) return incoming.messages
-  return upsertMessages(held, incoming.messages)
-}
 
 /** The held rows with `incoming` folded in by id, in id order. It never drops a row: the caller has already decided there was no reset. */
 export function upsertMessages(held: AssistantMessage[], incoming: AssistantMessage[]): AssistantMessage[] {

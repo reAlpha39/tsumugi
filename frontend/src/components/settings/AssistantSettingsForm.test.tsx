@@ -1,6 +1,8 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AssistantContext, type AssistantApi } from '../assistant/assistantContext'
+import { MemoryRouter } from 'react-router'
+import { AssistantProvider } from '../assistant/AssistantProvider'
+import { AssistantContext, useAssistant, type AssistantApi } from '../assistant/assistantContext'
 import * as api from '../../services/api'
 import type { AssistantSettingsOut, RunnerView } from '../../types'
 import { AssistantSettingsForm } from './AssistantSettingsForm'
@@ -135,6 +137,51 @@ test("clear every project's chat asks, then says how many", async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
   expect(clear).toHaveBeenCalledTimes(1)
   expect(await screen.findByText('Cleared 7 messages.')).toBeInTheDocument()
+})
+
+test("clearing every chat reads the open project's chat again", async () => {
+  vi.spyOn(api, 'clearAllChats').mockResolvedValue({ cleared: 2 })
+  const reload = vi.fn()
+  renderForm({}, reload)
+  await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  await screen.findByText('Cleared 2 messages.')
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test("a failed clear-all does not read the chat", async () => {
+  vi.spyOn(api, 'clearAllChats').mockRejectedValue(new api.ApiError(409, { detail: 'stop the turn first' }))
+  const reload = vi.fn()
+  renderForm({}, reload)
+  await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  await screen.findByRole('alert')
+  expect(reload).not.toHaveBeenCalled()
+})
+
+test("clearing every chat empties an open panel's rows", async () => {
+  const row = { id: 1, role: 'user', kind: 'text', text: 'old question', tool_calls: null, card: null, context: null, summary: null, ok: null, tool: null, label: null, tokens_in: null, tokens_out: null, cost: null, model: null, created_at: '2026-10-29T00:00:00' } as const
+  const chatOf = (messages: (typeof row)[], last_id: number | null) => ({
+    messages, turn: { running: false }, card: null, mode: 'approval' as const, runner: { name: 'local', ok: true }, limits: { max_tool_calls: 10 }, last_id,
+  })
+  const getChat = vi.spyOn(api, 'getChat').mockResolvedValue(chatOf([row], 1))
+  vi.spyOn(api, 'clearAllChats').mockResolvedValue({ cleared: 1 })
+  function Rows() {
+    return <p data-testid="rows">{useAssistant().messages.length}</p>
+  }
+  render(
+    <MemoryRouter initialEntries={['/p/dc5/settings/assistant']}>
+      <AssistantProvider slug="dc5">
+        <Rows />
+        <AssistantSettingsForm value={value} runners={runners} onSaved={() => {}} />
+      </AssistantProvider>
+    </MemoryRouter>,
+  )
+  await waitFor(() => expect(screen.getByTestId('rows')).toHaveTextContent('1'))
+  getChat.mockResolvedValue(chatOf([], null)) // cleared, and nothing said since
+  await userEvent.click(screen.getByRole('button', { name: "Clear every project's chat" }))
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  await waitFor(() => expect(screen.getByTestId('rows')).toHaveTextContent('0'))
 })
 
 test('clear all 409 says to stop the turn first', async () => {
