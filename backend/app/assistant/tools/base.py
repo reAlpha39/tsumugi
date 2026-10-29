@@ -122,11 +122,12 @@ def build_body(model, data):
 _REASON = {'type': 'string', 'description': 'Why you are doing this, in one sentence'}
 
 
-def action_tool(group, name, label, description, run, route, properties=None, required=(), *, writes=True, describe=None):
+def action_tool(group, name, label, description, run, route, properties=None, required=(), *, writes=True, describe=None, protects_person_lines=False):
     properties = {**({'reason': _REASON} if writes else {}), **(properties or {})}
     needed = [*(['reason'] if writes else []), *required]
     params = {'type': 'object', 'properties': properties, 'additionalProperties': False, **({'required': needed} if needed else {})}
-    return Tool(name, group, label, description, params, run, route=route, writes=writes, describe=describe)
+    return Tool(name, group, label, description, params, run, route=route, writes=writes, describe=describe,
+                protects_person_lines=protects_person_lines)
 
 
 def started(label, job):
