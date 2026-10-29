@@ -15,6 +15,7 @@ from app.core.config import RunnerConfig
 
 MAX_ATTEMPTS = 5
 MAX_RETRY_AFTER_S = 60
+USER_AGENT = "Tsumugi/1.0"  # bilibili's Index-Translate WAF answers 412 to httpx's python-httpx default
 
 Reason = Literal["failed", "timeout", "too_long", "blocked"]
 
@@ -300,7 +301,9 @@ class ApiRunner:
         )
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
-        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        headers = {"User-Agent": USER_AGENT}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
         with httpx.Client(
             base_url=self._config.base_url.rstrip("/"),
             headers=headers,

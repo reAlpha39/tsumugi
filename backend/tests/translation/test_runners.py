@@ -133,6 +133,17 @@ def test_no_key_no_auth_header_and_no_json_mode():
     assert "response_format" not in seen["body"] and seen["auth"] is None
 
 
+def test_sends_the_app_user_agent():
+    # bilibili's Index-Translate WAF answers 412 to any User-Agent naming python (httpx's default included)
+    seen = {}
+
+    def handler(req):
+        seen["ua"] = req.headers.get("user-agent")
+        return _ok('{"1": "A"}')
+    _runner(handler).translate(ChunkRequest("s", "u", (1,)))
+    assert seen["ua"] == "Tsumugi/1.0"
+
+
 def test_unparseable_reply_returns_no_replies():
     assert _runner(lambda req: _ok("Sorry, I can't.")).translate(ChunkRequest("s", "u", (1, 2))).replies == {}
 
