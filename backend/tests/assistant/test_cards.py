@@ -361,3 +361,23 @@ def test_card_contains_description_reason_diff_and_line_snapshot(setup):
     assert data['diff'] == {'japanese': 'jp', 'current': 'old', 'proposed': 'new'}
     assert data['snapshot'] == {'status': 'drafted', 'translation': 'old'}
     assert data['ask'] == 'mode' and data['state'] == 'pending' and data['outcome'] is None
+
+
+@pytest.mark.parametrize('answer', ['cancel', 'run'])
+@pytest.mark.parametrize('error_type', ['configuration', 'runner'])
+def test_card_answer_settles_when_chat_runner_is_unavailable(setup, monkeypatch, answer, error_type):
+    from app.assistant.engine import AssistantRunnerError
+    from app.translation.runners import RunnerError
+    run(setup)
+    cid = card(setup)[0]
+    def unavailable(settings):
+        exc_type = AssistantRunnerError if error_type == 'configuration' else RunnerError
+        raise exc_type('No assistant runner is set.')
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', unavailable)
+    run(setup, (cid, answer))
+    result = rows(setup)
+    assert card(setup) is None
+    assert result[2].card['state'] == ('cancelled' if answer == 'cancel' else 'ran')
+    assert result[3].result == ({'error': 'The owner declined this action.'} if answer == 'cancel' else {'saved': True})
+    assert setup[3] == ([] if answer == 'cancel' else [{'reason': 'why', 'line_id': 1}])
+    assert result[-1].kind == 'error' and result[-1].text == 'No assistant runner is set.'
