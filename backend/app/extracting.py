@@ -16,6 +16,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import update
 
+from app.agy_stream import describe
 from app.api.projects import _project_lock, import_error_body, run_import
 from app.core import proc as procs  # not `proc`: that is what this module calls its subprocess
 from app.core.agy import NO_AGY, resolve_agy
@@ -241,7 +242,7 @@ def _stop_after_error(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) 
 def _follow(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> str | None:
     """Commits agy's output as `output` events, one batch per poll, until agy exits; kills it on a Stop or the
     timeout. Returns "cancelled" or "failed" (timed out) when it was killed, None when it ended on its own."""
-    pending: queue.SimpleQueue[str] = queue.SimpleQueue()
+    pending: queue.SimpleQueue[tuple[str, str, dict | None]] = queue.SimpleQueue()
     reader = threading.Thread(target=_read, args=(proc.stdout, pending), daemon=True)
     reader.start()
     deadline, outcome = time.monotonic() + EXTRACT_TIMEOUT_S, None
@@ -261,15 +262,17 @@ def _follow(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> str | N
 
 def _read(stream: Iterable[str], pending: queue.SimpleQueue) -> None:
     for line in stream:
-        if line := line.rstrip():
-            pending.put(line[:OUTPUT_MAX])
+        if (line := line.rstrip()) and (described := describe(line)):
+            kind, message, data = described
+            pending.put((kind, message[:OUTPUT_MAX], data))
 
 
 def _flush(ctx: ProjectContext, job_id: int, pending: queue.SimpleQueue) -> str:
     """Commits the lines read so far in one transaction; returns the job's status, read fresh."""
     with ctx.Session() as db:
         while not pending.empty():
-            record(db, job_id, STAGE, "output", pending.get())
+            kind, message, data = pending.get()
+            record(db, job_id, STAGE, kind, message, data=data)
         db.commit()
         return db.get_one(Job, job_id).status
 

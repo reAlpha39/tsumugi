@@ -91,6 +91,35 @@ describe('EventRow', () => {
     expect(screen.getByText(detail)).toBeInTheDocument()
   })
 
+  test('data.detail of an agent output event folds under a Show more toggle, closed', () => {
+    const detail = 'Command exited with code 0.\nDirectory: D:\\tools'
+    render(
+      <ol>
+        <EventRow event={ev({ kind: 'output', data: { detail } })} view="verbose" />
+      </ol>,
+    )
+    const toggle = screen.getByText('Show more')
+    expect(toggle.closest('details')).not.toHaveAttribute('open')
+    expect(screen.getByText(/Directory: D:\\tools/)).toBeInTheDocument()
+  })
+
+  test('the rest of a multi-line agent tool call folds too, in verbose only', () => {
+    const detail = 'python -c "\nprint(1)"'
+    const call = ev({ kind: 'tool', decision: true, message: 'run_command: python -c " …', data: { detail } })
+    const { rerender } = render(
+      <ol>
+        <EventRow event={call} view="decisions" />
+      </ol>,
+    )
+    expect(screen.queryByText('Show more')).toBeNull()
+    rerender(
+      <ol>
+        <EventRow event={call} view="verbose" />
+      </ol>,
+    )
+    expect(screen.getByText('Show more')).toBeInTheDocument()
+  })
+
   test('detail on a retry event shows in neither', () => {
     const detail = 'Retry details'
     const retryEv = ev({ kind: 'retry', data: { detail } })

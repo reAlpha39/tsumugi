@@ -1,4 +1,5 @@
 import hashlib
+import json
 import subprocess
 import sys
 import threading
@@ -221,7 +222,18 @@ def test_run_extract_success(ctx, settings, sample_game, agy, start, vntextpatch
         (dump_dir(ctx) / "a.ks.scn").write_bytes(scn)
         (ctx.dir / "agent-extract" / "extract-notes.md").write_text("Used KrkrExtractForCxdecV2.", encoding="utf-8")
 
-    fake = agy(lines=['{"type": "init"}', "x" * 3000], act=work)
+    long_output = "Command exited with code 0.\n" + "y" * 3000  # whole, the line is over the 2,000 cut
+    info = {"name": "run_command", "parameters": {"CommandLine": "dir"}, "output": long_output}
+    step = {"state": "DONE", "step_type": "tool", "tool_name": "run_command", "tool_info": info}
+    call = {**step, "state": "ACTIVE", "tool_info": {"name": "run_command", "parameters": {"CommandLine": "dir"}}}
+    lines = [
+        '{"type": "init"}',
+        "x" * 3000,
+        '{"event": "init"}',
+        json.dumps({"event": "step_update", "step_update": call}),
+        json.dumps({"event": "step_update", "step_update": step}),
+    ]
+    fake = agy(lines=lines, act=work)
     job_id = start(ctx, settings)
     run_extract(ctx, settings, job_id)
     assert fake.args == agy_command(settings, ctx, sample_game)
@@ -229,7 +241,11 @@ def test_run_extract_success(ctx, settings, sample_game, agy, start, vntextpatch
     assert fake.kwargs == {"cwd": ctx.dir / "agent-extract", **common, "errors": "replace", **NEW_GROUP}
     job, events = _job(ctx, job_id)
     assert job.status == "done" and job.started_at is not None and job.finished_at is not None
-    assert [e.message for e in events if e.kind == "output"] == ['{"type": "init"}', "x" * 2000]
+    output = [e for e in events if e.kind == "output"]
+    assert [e.message for e in output] == ['{"type": "init"}', "x" * 2000, "run_command: Command exited with code 0."]
+    assert output[2].data == {"detail": long_output} and not output[2].decision
+    [call_event] = [e for e in events if e.kind == "tool"]
+    assert call_event.message == "run_command: dir" and call_event.decision
     [notes] = [e for e in events if e.kind == "extracted"]
     assert notes.decision and notes.data["note"] == "Used KrkrExtractForCxdecV2."
     assert [e.data["new"] for e in events if e.kind == "info" and "new" in e.data] == [2]
