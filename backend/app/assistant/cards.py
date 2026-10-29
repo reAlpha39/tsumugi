@@ -1,12 +1,16 @@
+import logging
 from typing import Literal
 
 from app.assistant import events, policy, store
-from app.assistant.tools.base import CardText, ToolEnv, ToolError, trim_result
+from app.assistant.scrub import scrub, scrubbed_traceback, tool_error_text
+from app.assistant.tools.base import CardText, ToolEnv, ToolError, line_snapshot, trim_result
 from app.db.models import AssistantMessage, Line, Project
 from app.spot_check import current_sample, live_items
 
 DECLINED = 'The owner declined this action.'
 CHANGED = 'The line changed since this card was made. Ask again.'
+RECORD_FAILED = 'The action ran, but could not be recorded in full ({kind}). Check its result before trying again.'
+logger = logging.getLogger(__name__)
 
 
 def build_card(db, tool, call, args, reason, decision):
@@ -15,7 +19,7 @@ def build_card(db, tool, call, args, reason, decision):
     if tool.ask == 'always':
         notices.append('Line edits always ask, even in Yolo')
     line = db.get(Line, args['line_id']) if 'line_id' in args else None
-    snapshot = {'status': line.status, 'translation': line.translation} if line else {}
+    snapshot = line_snapshot(line) if line else {}
     if line and (tool.group == 'line_edit' or tool.protects_person_lines):
         sample = current_sample(db)
         if sample and any(item.line_id == line.id for item, _ in live_items(db, sample)):
@@ -72,7 +76,7 @@ def answer_card(app, ctx, caller, handle, card_row, answer: Literal['run', 'canc
             if fresh['snapshot'] != data['snapshot'] or any(n not in (data['notice'] or '') for n in (fresh['notice'] or '').splitlines()):
                 raise ToolError(CHANGED)
         except Exception as exc:
-            error = _error_text(exc, secrets)
+            error = tool_error_text(exc, secrets)
         with handle.lock:
             if handle.stop.is_set():
                 return
@@ -88,17 +92,15 @@ def answer_card(app, ctx, caller, handle, card_row, answer: Literal['run', 'canc
     try:
         value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=data['snapshot']), data['args'])
     except Exception as exc:
-        error = _error_text(exc, secrets)
-    _finish(ctx, handle, card_row.id, data, tool, value, error, secrets)
-
-
-def _error_text(exc, secrets):
-    from app.assistant.engine import tool_error_text
-    return tool_error_text(exc, secrets)
+        error = tool_error_text(exc, secrets)
+    try:
+        _finish(ctx, handle, card_row.id, data, tool, value, error, secrets)
+    except Exception as exc:
+        logger.error('assistant could not record a card run: %s', scrubbed_traceback(exc, secrets))
+        _finish_unrecorded(ctx, handle, card_row.id, data, tool, value, error, secrets, exc)
 
 
 def _finish(ctx, handle, card_id, data, tool, value, error, secrets):
-    from app.assistant.engine import _scrub
     # After a Stop the action has still run: its trace is kept and its result row is marked late (to_wire pairs it
     # with its call). A Clear leaves no card, so only the trace remains.
     with handle.lock, ctx.Session() as db:
@@ -108,12 +110,33 @@ def _finish(ctx, handle, card_id, data, tool, value, error, secrets):
             if card is not None:
                 _result(db, card, error, 'failed', kind='late' if late else 'text')
         else:
-            summary = _scrub(value.summary, secrets)
+            summary = scrub(value.summary, secrets)
             if card is not None:
                 card.card = {**data, 'state': 'ran', 'outcome': summary}
                 store.add_message(db, 'tool', kind='late' if late else 'text', tool_call_id=data['tool_call_id'],
-                                  tool_name=data['tool'], result=trim_result(_scrub(value.data, secrets)),
+                                  tool_name=data['tool'], result=trim_result(scrub(value.data, secrets)),
                                   summary=summary, ok=True)
             if tool.writes:
                 events.record_action(db, tool, data['args'], data['reason'], value, 'approved')
         db.commit()
+
+
+def _finish_unrecorded(ctx, handle, card_id, data, tool, value, error, secrets, exc):
+    """_finish failed after the tool ran (or failed): never leave the card running. The card and its paired tool row
+    say what happened; the action's trace is tried on its own."""
+    late = handle.stop.is_set()
+    try:
+        with handle.lock, ctx.Session() as db:
+            card = db.get(AssistantMessage, card_id)
+            if card is not None:
+                if error is not None:
+                    _result(db, card, error, 'failed', kind='late' if late else 'text')
+                else:
+                    _result(db, card, scrub(RECORD_FAILED.format(kind=type(exc).__name__), secrets), 'ran', kind='late' if late else 'text')
+            db.commit()
+        if error is None and tool.writes:
+            with handle.lock, ctx.Session() as db:
+                events.record_action(db, tool, data['args'], data['reason'], value, 'approved')
+                db.commit()
+    except Exception as again:
+        logger.error('assistant could not settle a card run: %s', scrubbed_traceback(again, secrets))

@@ -1,13 +1,12 @@
+import contextlib
 import logging
 import threading
-import traceback
-
-from fastapi import HTTPException
 
 from app.assistant import cards, events, policy, store
 from app.assistant.prompt import SYSTEM_PROMPT, to_wire, trim_history
 from app.assistant.registry import default_registry
-from app.assistant.tools.base import ToolEnv, ToolError, trim_result
+from app.assistant.scrub import scrub, scrubbed_traceback, tool_error_text
+from app.assistant.tools.base import ToolEnv, ToolError, line_snapshot, trim_result
 from app.core.secrets import get_key
 from app.db.models import Line, Project
 from app.translation.chat import ChatRequest, ToolCall
@@ -15,6 +14,7 @@ from app.translation.runners import ApiRunner, RunnerError, redact
 
 
 logger = logging.getLogger(__name__)
+RECORD_FAILED = 'The action ran, but could not be recorded ({kind}). Check its result before trying again.'
 
 
 class AssistantRunnerError(Exception):
@@ -66,6 +66,16 @@ class TurnRegistry:
         with self._lock:
             return slug in self._turns
 
+    def running_any(self):
+        with self._lock:
+            return bool(self._turns)
+
+    @contextlib.contextmanager
+    def locked(self):
+        """Hold the registry still while a route checks and starts a turn."""
+        with self._lock:
+            yield
+
 
 def resolve_chat_runner(settings):
     name = settings.assistant.runner
@@ -81,25 +91,13 @@ def resolve_chat_runner(settings):
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 
-def _scrub(value, secrets):
-    if isinstance(value, str):
-        for secret in secrets:
-            if secret:
-                value = value.replace(secret, '***')
-        return value
-    if isinstance(value, dict):
-        return {_scrub(k, secrets): _scrub(v, secrets) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_scrub(v, secrets) for v in value]
-    return value
-
-
 def advance(app, ctx, caller, handle, *, registry=None, answer=None):
     registry = registry if registry is not None else default_registry()
     settings = app.state.settings
     count = 0
+    runner = None
+    secrets = (settings.access_token, None)
     try:
-        runner = None
         runner_error = None
         try:
             runner = resolve_chat_runner(settings)
@@ -145,9 +143,9 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                     if handle.stop.is_set():
                         return
                     calls = [{'id': c.id, 'name': c.name, 'args': c.arguments, 'raw': c.raw} for c in response.tool_calls]
-                    store.add_message(db, 'assistant', text=_scrub(response.text, secrets), tool_calls=_scrub(calls, secrets) or None,
+                    store.add_message(db, 'assistant', text=scrub(response.text, secrets), tool_calls=scrub(calls, secrets) or None,
                                       tokens_in=response.tokens_in, tokens_out=response.tokens_out,
-                                      cost=response.cost, model=_scrub(response.model, secrets))
+                                      cost=response.cost, model=scrub(response.model, secrets))
                     db.commit()
                 if not response.tool_calls:
                     return
@@ -166,7 +164,7 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                     with handle.lock, ctx.Session() as db:
                         if handle.stop.is_set():
                             return
-                        store.add_message(db, 'tool', tool_call_id=_scrub(call.id, secrets), tool_name=_scrub(call.name, secrets),
+                        store.add_message(db, 'tool', tool_call_id=scrub(call.id, secrets), tool_name=scrub(call.name, secrets),
                                           result=result, summary=summary, ok=ok)
                         db.commit()
             if limited or count >= settings.assistant.max_tool_calls or handle.stop.is_set():
@@ -174,26 +172,18 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                     _limit_note(ctx, handle, settings.assistant.max_tool_calls)
                 return
     except (AssistantRunnerError, RunnerError) as exc:
-        with handle.lock, ctx.Session() as db:
-            if not handle.stop.is_set():
-                key = getattr(locals().get('runner'), '_api_key', None)
-                message = redact(_scrub(str(exc), (settings.access_token, key)), key)
-                store.add_message(db, 'assistant', kind='error', text=message)
-                db.commit()
+        _error_row(ctx, handle, redact(scrub(str(exc), secrets), secrets[1]))
+    except Exception as exc:
+        # Not a runner error: a crash must show as one, or the next read would call it "server restarted".
+        logger.error('assistant turn failed: %s', scrubbed_traceback(exc, secrets))
+        _error_row(ctx, handle, f'The assistant turn failed ({type(exc).__name__}). Check the result of any action before asking again.')
 
 
-def tool_error_text(exc, secrets):
-    """What the model is told when a tool fails. A route's own error text is passed on; any other exception is logged
-    here and reported by type only, so nothing it carries (a path, a token) reaches the chat."""
-    if isinstance(exc, HTTPException):
-        message = str(exc.detail)
-    elif isinstance(exc, ToolError):
-        message = str(exc)
-    else:
-        # Formatted and scrubbed by hand: exc_info would log the exception's own text, which may hold a token or key.
-        logger.error('assistant tool failed: %s', _scrub(''.join(traceback.format_exception(exc)), secrets))
-        message = f'Tool failed: {type(exc).__name__}'
-    return _scrub(message, secrets)
+def _error_row(ctx, handle, message):
+    with handle.lock, ctx.Session() as db:
+        if not handle.stop.is_set():
+            store.add_message(db, 'assistant', kind='error', text=message)
+            db.commit()
 
 
 def _limit_note(ctx, handle, limit):
@@ -217,33 +207,39 @@ def _call(app, ctx, caller, registry, call, handle, secrets):
             mode = store.effective_mode(db.get(Project, ctx.slug), app.state.settings)
             line = db.get(Line, call.arguments['line_id']) if tool.protects_person_lines and 'line_id' in call.arguments else None
             decision = policy.decide(tool, call.arguments, mode, db)
-            snapshot = {'status': line.status, 'translation': line.translation} if line else None
+            snapshot = line_snapshot(line) if line else None
         if decision.action == 'ask':
             with handle.lock, ctx.Session() as db:
                 if handle.stop.is_set():
                     return None, None, None
                 card = cards.build_card(db, tool, call, call.arguments, call.arguments['reason'], decision)
-                store.add_message(db, 'card', card=_scrub(card, secrets))
+                store.add_message(db, 'card', card=scrub(card, secrets))
                 db.commit()
             return None, None, 'card'
         if handle.stop.is_set():
             raise ToolError('Not run: turn stopped.')
         value = tool.run(ToolEnv(app, ctx, caller, approval_snapshot=snapshot), call.arguments)
-        result = trim_result(_scrub(value.data, secrets))
-        summary = _scrub(value.summary, secrets)
+    except Exception as exc:
+        message = tool_error_text(exc, secrets)
+        return trim_result({'error': message}), message, False
+    # From here the action has run: a failure to record it must not read as "Tool failed", or the model may retry it.
+    try:
+        result = trim_result(scrub(value.data, secrets))
+        summary = scrub(value.summary, secrets)
         # Tool result and trace must be committed atomically. After a Stop the tool has still run, so its trace
         # is kept; its result row is marked late (prompt.to_wire pairs it with its call) and skipped if the chat was cleared.
         with handle.lock, ctx.Session() as db:
             late = handle.stop.is_set()
             if not late or store.has_call(db, call.id):
-                store.add_message(db, 'tool', kind='late' if late else 'text', tool_call_id=_scrub(call.id, secrets),
-                                  tool_name=_scrub(call.name, secrets), result=result, summary=summary, ok=True)
+                store.add_message(db, 'tool', kind='late' if late else 'text', tool_call_id=scrub(call.id, secrets),
+                                  tool_name=scrub(call.name, secrets), result=result, summary=summary, ok=True)
             if tool.writes:
-                events.record_action(db, tool, _scrub(call.arguments, secrets), _scrub(call.arguments['reason'], secrets), value, 'yolo')
+                events.record_action(db, tool, scrub(call.arguments, secrets), scrub(call.arguments['reason'], secrets), value, 'yolo')
             db.commit()
         return result, summary, None
     except Exception as exc:
-        message = tool_error_text(exc, secrets)
+        logger.error('assistant could not record an action: %s', scrubbed_traceback(exc, secrets))
+        message = scrub(RECORD_FAILED.format(kind=type(exc).__name__), secrets)
         return trim_result({'error': message}), message, False
 
 

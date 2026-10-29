@@ -67,6 +67,36 @@ def test_settle_interrupted_after_tool_row(db):
     assert history(db)[-1].kind == 'error'
 
 
+def test_settle_interrupted_after_tool_call_step_with_no_result(db):
+    from app.assistant.store import add_message, history, settle_interrupted
+    add_message(db, 'user', text='hello')
+    add_message(db, 'assistant', tool_calls=[{'id': 'c1', 'name': 'retranslate_line', 'args': {}}])
+    assert settle_interrupted(db)
+    last = history(db)[-1]
+    assert (last.role, last.kind) == ('assistant', 'error')
+    assert 'may or may not have run' in last.text
+    assert not settle_interrupted(db)
+
+
+def test_settle_interrupted_when_a_later_call_of_the_step_has_no_result(db):
+    from app.assistant.store import add_message, history, settle_interrupted
+    add_message(db, 'user', text='hello')
+    add_message(db, 'assistant', tool_calls=[{'id': 'c1', 'name': 'a', 'args': {}}, {'id': 'c2', 'name': 'b', 'args': {}}])
+    add_message(db, 'tool', tool_call_id='c1', result={})
+    assert settle_interrupted(db)
+    assert 'may or may not have run' in history(db)[-1].text
+
+
+def test_a_stopped_note_after_the_step_is_not_an_interruption(db):
+    from app.assistant.store import add_message, history, settle_interrupted
+    add_message(db, 'user', text='hello')
+    add_message(db, 'assistant', tool_calls=[{'id': 'c1', 'name': 'a', 'args': {}}])
+    add_message(db, 'assistant', kind='note', text='Stopped.')
+    add_message(db, 'tool', kind='late', tool_call_id='c1', result={})
+    assert not settle_interrupted(db)
+    assert history(db)[-1].kind == 'late'
+
+
 def test_settle_interrupted_leaves_a_pending_card_alone(db):
     from app.assistant.store import add_message, history, settle_interrupted
     add_message(db, 'user', text='hello')

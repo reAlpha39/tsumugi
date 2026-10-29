@@ -84,6 +84,18 @@ class Tool:
     needs: Literal['host_action'] | None = None
 
 
+def line_snapshot(line) -> dict:
+    """What a person-line write must still find; the one place that says which fields count."""
+    return {'status': line.status, 'translation': line.translation}
+
+
+def checked_snapshot(snapshot: dict | None) -> dict | None:
+    """None means no check was asked for; anything else must be complete, so an empty one cannot disable the check."""
+    if snapshot is not None and not {'status', 'translation'} <= snapshot.keys():
+        raise ToolError('409: the line snapshot is incomplete')
+    return snapshot
+
+
 def trim_result(data: dict) -> dict:
     encoded = json.dumps(data)
     if len(encoded) <= MAX_RESULT_CHARS:

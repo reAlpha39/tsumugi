@@ -4,7 +4,7 @@ import pytest
 
 from app.assistant.engine import TurnHandle, advance
 from app.assistant.store import add_message, history, pending_card
-from app.assistant.tools.base import Caller
+from app.assistant.tools.base import Caller, ToolResult
 from app.core.config import Settings
 from app.db.models import Project
 from app.db.session import open_db
@@ -106,3 +106,89 @@ def test_a_describe_raising_at_answer_time_fails_the_card(setup):
     run(setup, registry, (cid, 'run'))
     result = rows(setup[1])
     assert result[2].card['state'] == 'failed' and result[3].result == {'error': 'Tool failed: RuntimeError'}
+
+
+def test_an_unexpected_exception_in_a_turn_writes_a_scrubbed_error_row(setup, monkeypatch, caplog):
+    def broken(settings):
+        raise RuntimeError(f'keyring exploded {SECRET} {KEY}')
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', broken)
+    run(setup, registry_of(write_tool()))
+    result = rows(setup[1])
+    assert [(r.role, r.kind) for r in result] == [('user', 'text'), ('assistant', 'error')]
+    assert 'RuntimeError' in result[-1].text and 'restarted' not in result[-1].text
+    assert SECRET not in result[-1].text and KEY not in result[-1].text
+    assert 'RuntimeError' in caplog.text and SECRET not in caplog.text
+    with setup[1].Session() as db:
+        from app.assistant.store import settle_interrupted
+        assert not settle_interrupted(db)  # a crash is not relabelled "server restarted"
+
+
+def test_an_unexpected_exception_after_a_stop_writes_nothing(setup, monkeypatch):
+    handle = TurnHandle()
+    handle.stop.set()
+    def broken(settings):
+        raise RuntimeError('late')
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', broken)
+    advance(setup[0], setup[1], Caller(True), handle, registry=registry_of(write_tool()))
+    assert [r.role for r in rows(setup[1])] == ['user']
+
+
+def _fail_record_once(monkeypatch):
+    """The first trace write raises; later ones work."""
+    import app.assistant.events as events
+    real = events.record_action
+    seen = []
+
+    def flaky(*args, **kwargs):
+        seen.append(1)
+        if len(seen) == 1:
+            raise RuntimeError(f'commit failed {SECRET}')
+        return real(*args, **kwargs)
+    monkeypatch.setattr(events, 'record_action', flaky)
+
+
+def test_a_failure_recording_a_yolo_action_says_it_ran_not_tool_failed(setup, monkeypatch):
+    mode(setup[1], 'yolo')
+    ran = []
+    _fail_record_once(monkeypatch)
+    run(setup, registry_of(write_tool(run=lambda env, args: (ran.append(1) or ToolResult('written', {})))))
+    result = rows(setup[1])
+    tool_row = next(r for r in result if r.role == 'tool')
+    assert ran == [1] and tool_row.ok is False
+    assert 'ran' in tool_row.summary and 'could not be recorded' in tool_row.summary and 'Tool failed' not in tool_row.summary
+    assert SECRET not in tool_row.summary
+
+
+def test_a_failure_finishing_a_card_run_ends_the_card_ran_with_a_note_and_a_trace(setup, monkeypatch):
+    registry = registry_of(write_tool())
+    run(setup, registry)
+    cid = card_id(setup[1])
+    _fail_record_once(monkeypatch)
+    run(setup, registry, (cid, 'run'))
+    result = rows(setup[1])
+    card = next(r for r in result if r.role == 'card')
+    assert card.card['state'] == 'ran' and 'could not be recorded' in card.card['outcome']
+    tool_rows = [r for r in result if r.role == 'tool']
+    assert len(tool_rows) == 1 and tool_rows[0].tool_call_id == 'call-1' and 'could not be recorded' in tool_rows[0].summary
+    with setup[1].Session() as db:
+        from app.db.models import JobEvent
+        assert db.query(JobEvent).filter_by(kind='assistant').count() == 1  # the action's trace
+    assert result[-1].text == 'done'
+
+
+def test_a_failure_finishing_a_failed_card_still_ends_it_failed(setup, monkeypatch):
+    registry = registry_of(write_tool(run=boom))
+    run(setup, registry)
+    cid = card_id(setup[1])
+    import app.assistant.cards as cards_module
+    real = cards_module._result
+    state = {'n': 0}
+    def flaky(*args, **kwargs):
+        state['n'] += 1
+        if state['n'] == 1:
+            raise RuntimeError('write failed')
+        return real(*args, **kwargs)
+    monkeypatch.setattr(cards_module, '_result', flaky)
+    run(setup, registry, (cid, 'run'))
+    card = next(r for r in rows(setup[1]) if r.role == 'card')
+    assert card.card['state'] == 'failed'

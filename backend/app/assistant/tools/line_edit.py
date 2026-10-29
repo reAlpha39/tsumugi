@@ -1,5 +1,5 @@
 from app.api import lines
-from app.assistant.tools.base import CardText, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route
+from app.assistant.tools.base import CardText, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route, checked_snapshot
 from app.db.models import Line, Project
 from app.projects import parser_config
 
@@ -11,7 +11,7 @@ _TEXT = {'translation': {'type': 'string', 'description': 'The new English text;
 
 def _expect(env):
     """The state the owner saw on the card; the route refuses the write if the line moved since."""
-    return env.approval_snapshot or None
+    return checked_snapshot(env.approval_snapshot)
 
 
 def _outcome(line):

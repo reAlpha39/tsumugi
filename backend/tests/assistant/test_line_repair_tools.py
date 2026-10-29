@@ -302,6 +302,18 @@ def test_tool_run_refuses_when_the_line_differs_from_the_given_snapshot(setup, n
     assert (state(ctx, line_id), counts(ctx, line_id)) == before
 
 
+@pytest.mark.parametrize('name', ['retranslate_line', 'autofix_line', 'fix_punctuation'])
+@pytest.mark.parametrize('snapshot', [{}, {'status': 'drafted'}])
+def test_an_empty_or_incomplete_snapshot_is_refused_not_replaced_by_a_fresh_one(setup, name, snapshot):
+    app, ctx, _, _, line_id = setup
+    set_line(ctx, line_id, 'drafted', 'Hello。', overflow=name == 'autofix_line')
+    before = (state(ctx, line_id), counts(ctx, line_id))
+    env = ToolEnv(app, ctx, Caller(True), approval_snapshot=snapshot)
+    with pytest.raises(ToolError, match='409'):
+        default_registry().get(name).run(env, {'reason': 'x', 'line_id': line_id})
+    assert (state(ctx, line_id), counts(ctx, line_id)) == before
+
+
 def test_tool_run_with_a_matching_snapshot_writes(setup):
     app, ctx, _, _, line_id = setup
     set_line(ctx, line_id, 'drafted', 'Hello。')

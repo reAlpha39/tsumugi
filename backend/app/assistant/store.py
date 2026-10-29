@@ -53,16 +53,17 @@ def settle_interrupted(db: Session) -> bool:
     rows = [r for r in history(db) if not (r.role == "tool" and r.kind == "late")]
     if not rows:
         return changed
-    interrupted = rows[-1].role == "user"
-    for row in reversed(rows):
-        if row.role == "assistant":
-            break
-        if row.role == "tool":
-            interrupted = True
-            break
-    if not interrupted:
+    step_at = next((i for i in range(len(rows) - 1, -1, -1) if rows[i].role == "assistant"), None)
+    step = rows[step_at] if step_at is not None else None
+    tail = rows if step is None else rows[step_at + 1:]
+    # A step whose calls have no result: the server died while a tool ran, so the action may or may not have happened.
+    answered = {r.tool_call_id for r in history(db) if r.role == "tool" and step is not None and r.id > step.id}
+    unanswered = bool(step and step.tool_calls and any(c["id"] not in answered for c in step.tool_calls))
+    if not (unanswered or rows[-1].role == "user" or any(r.role == "tool" for r in tail)):
         return changed
-    add_message(db, "assistant", kind="error", text="The server restarted during this turn. Send your message again.")
+    text = ("The server restarted while an action was running. It may or may not have run: check before asking again."
+            if unanswered else "The server restarted during this turn. Send your message again.")
+    add_message(db, "assistant", kind="error", text=text)
     return True
 
 

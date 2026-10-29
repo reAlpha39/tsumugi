@@ -294,3 +294,54 @@ def test_unknown_line_is_a_404_tool_error_without_a_card(setup):
         assert ok is False and '404' in result['error']
     with ctx.Session() as db:
         assert pending_card(db) is None
+
+
+@pytest.mark.parametrize('name', NAMES)
+@pytest.mark.parametrize('snapshot', [{}, {'status': 'drafted'}, {'translation': 'Night'}])
+def test_an_empty_or_incomplete_snapshot_is_refused_not_ignored(setup, name, snapshot):
+    app, ctx, _, _, line_id = setup
+    set_line(ctx, line_id)
+    before = (state(ctx, line_id), counts(ctx, line_id))
+    env = ToolEnv(app, ctx, Caller(True), approval_snapshot=snapshot)
+    with pytest.raises(ToolError, match='409'):
+        default_registry().get(name).run(env, args_for(name, line_id))
+    assert (state(ctx, line_id), counts(ctx, line_id)) == before
+
+
+def test_a_token_and_key_in_the_reason_and_text_reach_no_stored_row(setup, monkeypatch):
+    from app.assistant.engine import advance
+    from tests.assistant.fakes import ScriptedChat, calls, text
+    app, ctx, _, _, line_id = setup
+    token, key = app.state.settings.access_token, 'fixture-runner-key'
+    set_line(ctx, line_id)
+    runner = ScriptedChat([calls(('edit_line', args_for('edit_line', line_id, reason=f'because {token} and {key}',
+                                                        translation=f'Night {token} {key}'))), text('done')])
+    runner._api_key = key
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: runner)
+    advance(app, ctx, Caller(True), TurnHandle())
+    advance(app, ctx, Caller(True), TurnHandle(), answer=(pending_id(ctx), 'run'))
+    with ctx.Session() as db:
+        stored = [str((m.role, m.text, m.tool_calls, m.card, m.result, m.summary)) for m in db.query(store.AssistantMessage)]
+        stored += [str((e.message, e.data)) for e in db.query(JobEvent)]
+        stored += [str(r.note) for r in db.query(AiResponse)]
+        stored += [str(db.get(Line, line_id).translation)]
+    assert any('***' in row for row in stored) and state(ctx, line_id)[0] == 'reviewed'
+    assert not [row for row in stored if token in row or key in row]
+
+
+def test_switching_the_line_edit_group_off_hides_both_tools_and_refuses_a_pending_card(setup):
+    app, ctx, _, _, line_id = setup
+    set_line(ctx, line_id)
+    registry = default_registry()
+    assert {'edit_line', 'approve_line'} <= {t.name for t in registry.offered(app.state.settings)}
+    invoke(app, ctx, 'edit_line', args_for('edit_line', line_id), 'approval')
+    card_id = pending_id(ctx)
+    app.state.settings.assistant.groups.line_edit = False
+    try:
+        assert not {'edit_line', 'approve_line'} & {t.name for t in registry.offered(app.state.settings)}
+        assert not {'edit_line', 'approve_line'} & {w['function']['name'] for w in registry.wire(app.state.settings)}
+        answer(app, ctx, card_id)
+    finally:
+        app.state.settings.assistant.groups.line_edit = True
+    assert state(ctx, line_id) == ('drafted', 'Night')
+    assert last_tool_result(ctx) == {'error': 'Unknown or disabled tool.'}
