@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ApiError, approveLine, autofixLine, editLine, getLineDetail, retranslateLine } from '../../services/api'
 import type { LineDetail, LineOut } from '../../types'
+import { ButtonSpinner } from '../common/ButtonSpinner'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { MaskedText } from '../common/MaskedText'
@@ -278,7 +279,8 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {orphaned ? (
-              <button type="button" className={primary} disabled={busy !== null} onClick={discard}>
+              <button type="button" className={primary} disabled={busy !== null} aria-busy={busy === 'discard'} onClick={discard}>
+                <ButtonSpinner on={busy === 'discard'} />
                 Discard translation
               </button>
             ) : (
@@ -287,20 +289,25 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
                   type="button"
                   className={primary}
                   disabled={!canApprove}
+                  aria-busy={busy === 'approve'}
                   onClick={approveAndNext}
                 >
+                  <ButtonSpinner on={busy === 'approve'} />
                   Approve and next
                 </button>
-                <button type="button" className={secondary} disabled={!canRetranslate} onClick={retranslate}>
+                <button type="button" className={secondary} disabled={!canRetranslate} aria-busy={busy === 'retranslate'} onClick={retranslate}>
+                  <ButtonSpinner on={busy === 'retranslate'} />
                   Re-translate
                 </button>
                 <button
                   type="button"
                   className={secondary}
                   disabled={!canAutofix}
+                  aria-busy={busy === 'autofix'}
                   title={canRetranslate && !canAutofix ? 'Nothing to fix: no open QC issue' : undefined}
                   onClick={autofix}
                 >
+                  <ButtonSpinner on={busy === 'autofix'} />
                   Auto-fix
                 </button>
                 {line.qc_status === 'error' && !edited && (

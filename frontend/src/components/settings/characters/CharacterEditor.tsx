@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type JSX } from 'react'
+import { BusyButton } from '../../../components/common/BusyButton'
 import { dangerButton, primaryButton, secondaryButton } from '../../../components/common/buttons'
 import { Card } from '../../../components/common/Card'
 import { detailMessage } from '../../../components/common/errors'
@@ -117,23 +118,21 @@ export function CharacterEditor({
             </span>
           )}
           {character && (
-            <button
-              type="button"
+            <BusyButton
               disabled={saving || deleting}
-              onClick={handleDelete}
+              onClick={() => handleDelete()}
               className={dangerButton}
             >
               Delete
-            </button>
+            </BusyButton>
           )}
-          <button
-            type="button"
+          <BusyButton
             disabled={saving || deleting}
-            onClick={handleSave}
+            onClick={() => handleSave()}
             className={primaryButton}
           >
             Save
-          </button>
+          </BusyButton>
         </div>
       </div>
 

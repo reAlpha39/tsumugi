@@ -12,6 +12,7 @@ import {
 } from '../../services/api'
 import { HostActionsContext, IsHostContext } from '../../context'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage, importErrorMessage } from '../common/errors'
 import { DUMP_HOST_ONLY, LAN_HINT } from '../common/hostActions'
@@ -117,9 +118,9 @@ function DumpByPlaying({
         <>
           <p className="text-muted">Starts the game and saves the scripts it reads while you play.</p>
           <div>
-            <button type="button" className={primaryButton} disabled={busy || locked || !isHost} onClick={() => void start()}>
+            <BusyButton className={primaryButton} disabled={busy || locked || !isHost} onClick={() => start()}>
               Dump by playing
-            </button>
+            </BusyButton>
           </div>
         </>
       )}
@@ -127,9 +128,9 @@ function DumpByPlaying({
         <>
           <p>{runningText(status)}</p>
           <div>
-            <button type="button" className={primaryButton} disabled={busy || locked || !isHost} onClick={() => void finish()}>
+            <BusyButton className={primaryButton} disabled={busy || locked || !isHost} onClick={() => finish()}>
               Finish dump
-            </button>
+            </BusyButton>
           </div>
         </>
       )}
@@ -261,18 +262,17 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     <div className="flex flex-col gap-2">
       <p className="text-muted">{intro}</p>
       <div className="flex gap-2">
-        <button
-          type="button"
+        <BusyButton
           className={primaryButton}
           disabled={busy || running || locked || !hostActions}
-          onClick={() => void start()}
+          onClick={() => start()}
         >
           {buttonLabel}
-        </button>
+        </BusyButton>
         {running && (
-          <button type="button" className={secondaryButton} disabled={stopping} onClick={() => void stop()}>
+          <BusyButton className={secondaryButton} disabled={stopping} onClick={() => stop()}>
             Stop
-          </button>
+          </BusyButton>
         )}
       </div>
       {!hostActions && <p className="text-muted">{LAN_HINT}</p>}

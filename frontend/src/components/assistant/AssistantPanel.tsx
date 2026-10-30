@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { BusyButton } from '../common/BusyButton'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { ActionCard } from './ActionCard'
 import { useAssistant } from './assistantContext'
@@ -84,14 +85,13 @@ export function AssistantPanel({ slug }: { slug: string }) {
         <div className="flex flex-col gap-2 border-b border-rule px-4 py-3 text-body">
           <p>Clear this chat? Actions already done stay in the Activity log and History.</p>
           <div className="flex gap-2">
-            <button
-              type="button"
+            <BusyButton
               className={dangerButton}
               disabled={running || busy}
-              onClick={() => void clear().then((cleared) => cleared && setConfirming(false))}
+              onClick={() => clear().then((cleared) => cleared && setConfirming(false))}
             >
               Clear
-            </button>
+            </BusyButton>
             <button type="button" className={secondaryButton} onClick={() => setConfirming(false)}>Keep</button>
           </div>
         </div>
@@ -102,7 +102,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
         partial={running ? chat.turn.partial : null}
         working={running && !messages.some((m) => m.card?.state === 'running')}
         renderCard={(row) => (
-          <ActionCard slug={slug} row={row} disabled={busy || running} onAnswer={(choice) => void answer(row.id, choice)} />
+          <ActionCard slug={slug} row={row} disabled={busy || running} onAnswer={(choice) => answer(row.id, choice)} />
         )}
       />
       <div className="flex flex-col gap-2 border-t border-rule p-3">
@@ -123,9 +123,9 @@ export function AssistantPanel({ slug }: { slug: string }) {
           {chat.card && <p className="flex-1 text-meta text-muted">Sending declines the waiting card.</p>}
           <div className="ml-auto">
             {running ? (
-              <button type="button" className={dangerButton} disabled={busy} onClick={() => void stop()}>Stop</button>
+              <BusyButton className={dangerButton} disabled={busy} onClick={() => stop()}>Stop</BusyButton>
             ) : (
-              <button type="button" className={primaryButton} disabled={busy || !draft.trim()} onClick={() => void submit()}>Send</button>
+              <BusyButton className={primaryButton} disabled={busy || !draft.trim()} onClick={() => submit()}>Send</BusyButton>
             )}
           </div>
         </div>

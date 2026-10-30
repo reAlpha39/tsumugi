@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { putHostSettings, putLanHostActions, regenerateToken } from '../../services/api'
 import type { HostSettings } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
@@ -149,9 +150,9 @@ export function HostAccess({
         </div>
       </div>
       <div className="flex items-center gap-3">
-        <button type="button" className={primaryButton} disabled={busy} onClick={() => void save()}>
+        <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>
           Save host settings
-        </button>
+        </BusyButton>
         {saved ? (
           <span role="status" className="text-muted">
             Saved. Takes effect after restart.
@@ -191,9 +192,9 @@ export function HostAccess({
         <p className="mt-1 text-muted">
           Regenerating the token ends every session, including this one. You will need the new link to get back in.
         </p>
-        <button type="button" className={`${secondaryButton} mt-2`} disabled={busy} onClick={() => void regenerate()}>
+        <BusyButton className={`${secondaryButton} mt-2`} disabled={busy} onClick={() => regenerate()}>
           Regenerate token
-        </button>
+        </BusyButton>
         {tokenError && (
           <p role="alert" className="mt-2 text-crimson">
             {tokenError}
