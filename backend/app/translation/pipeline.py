@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -344,26 +344,35 @@ class _Stopped(Exception):
     """Raised when a job is cancelled between runner calls or during a runner error."""
 
 
-def _call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> RunnerResult:
-    db.refresh(job)
-    if job.status == "cancelled":
-        raise _Stopped()
-    # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
-    on_retry = _retry_hook(db, run.job_id, run.stage, run.runner, chunk_index=run.chunk_index)
-    try:
-        result = run.runner.translate(request, on_retry)
-        if result.replies:
-            run.streaks.reply()
-        return result
-    except RunnerError as e:
+def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runner | None = None) -> RunnerResult:
+    """One runner call: the stage's own runner, or the fallback when it is passed (capped by the run's fallback gate)."""
+    runner = runner or run.runner
+    is_fallback = runner is not run.runner
+    with run.fallback_gate if is_fallback else nullcontext():
         db.refresh(job)
         if job.status == "cancelled":
             raise _Stopped()
-        if e.reason in ("failed", "timeout"):
-            run.streaks.failed(str(e)[:200])
-        elif e.reason == "blocked":
-            run.streaks.blocked((e.detail or str(e))[:200])
-        raise
+        # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
+        on_retry = _retry_hook(db, run.job_id, run.stage, runner, chunk_index=run.chunk_index)
+        try:
+            result = runner.translate(request, on_retry)
+        except RunnerError as e:
+            db.refresh(job)
+            if job.status == "cancelled":
+                raise _Stopped()
+            if e.reason in ("failed", "timeout"):
+                run.streaks.failed(str(e)[:200])
+            elif e.reason == "blocked":
+                run.streaks.blocked((e.detail or str(e))[:200])
+            raise
+    if is_fallback:  # an id nobody asked for is not an answer
+        asked = set(request.line_ids)
+        result = replace(result, replies={lid: r for lid, r in result.replies.items() if lid in asked})
+        if result.replies:
+            run.streaks.rescued()  # a block it rescued is no reason to halt; a failing stage runner still is
+    elif result.replies:
+        run.streaks.reply()
+    return result
 
 
 def _note(
@@ -375,8 +384,11 @@ def _note(
     db.commit()
 
 
-def _failure(piece: list[Line], error: RunnerError) -> Failure:
-    return Failure([line.id for line in piece], f"Runner error: {error}", error.detail)
+def _failure(piece: list[Line], error: RunnerError, fallback_error: tuple[str, RunnerError] | None = None) -> Failure:
+    text = f"Runner error: {error}"
+    if fallback_error:
+        text += f" (fallback {fallback_error[0]} also failed: {fallback_error[1]})"
+    return Failure([line.id for line in piece], text, error.detail)
 
 
 def _finish(
@@ -387,21 +399,73 @@ def _finish(
     config: ParserConfig,
     piece: list[Line],
     result: RunnerResult,
+    runner: Runner | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    runner = runner or run.runner
     results = [result]
     sent = [line for line in piece if line.id not in result.replies]
     if sent:
         ids = [line.id for line in sent]
         retry_req = run.build_request(db, project, sent, config, None, True)
-        text = f"{run.runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
+        text = f"{runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
         _note(db, run, ids, text, retry_req, "missing ids", 1)
         try:
-            results.append(_call(db, run, job, retry_req))
+            results.append(_call(db, run, job, retry_req, runner))
         except RunnerError as e:
             return results, [_failure(sent, e)]
     replied = {line_id for r in results for line_id in r.replies}
     missing = [line.id for line in piece if line.id not in replied]
     return results, [Failure(missing, MISSING_ERROR)] if missing else []
+
+
+def _hand_off(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    config: ParserConfig,
+    piece: list[Line],
+    request: ChunkRequest,
+    kind: Literal["blocked", "failed"],
+    error: RunnerError,
+) -> tuple[list[RunnerResult], list[Failure]] | RunnerError:
+    """Sends the piece, unchanged, to the fallback runner once. Returns what the solver returns when the fallback
+    answered (or the run halted), else the fallback's own error. Never splits, never walks a ladder."""
+    fallback = run.fallback
+    ids = [line.id for line in piece]
+    if run.streaks.halted.is_set():
+        return [], [Failure(ids, f"Run stopped: {run.streaks.message}")]
+    if not _proceed(db, job, run):
+        raise _Stopped()
+    lines, name = describe_lines(ids), run.runner.name
+    if kind == "blocked":
+        text = f"{name} blocked the prompt for {lines}. Sending it to {fallback.name} with the full prompt, {request.prompt_chars:,} characters"
+        sentence = f"(Answered by {fallback.name}: {name} blocked the prompt.)"
+    else:
+        text = f"{name} still failed on {lines} ({str(error)[:120]}). Sending them to {fallback.name}"
+        sentence = f"(Answered by {fallback.name}: {name} failed.)"
+    data = {"kind": kind, "fallback": fallback.name, "prompt_chars": request.prompt_chars}
+    record(db, run.job_id, run.stage, "fallback", text, line_ids=ids, data=data, chunk_index=run.chunk_index)
+    db.commit()
+    try:
+        result = _call(db, run, job, request, fallback)
+        if not result.replies:
+            raise RunnerError(f"{fallback.name} answered none of the asked lines")
+        results, failures = _finish(db, run, job, project, config, piece, result, fallback)
+    except RunnerError as e:
+        return e
+    tagged = [
+        replace(
+            r,
+            fallback=kind,
+            replies={
+                lid: replace(reply, answered_by=fallback.author, answered_with=sentence)
+                for lid, reply in r.replies.items()
+            },
+        )
+        for r in results
+    ]
+    return tagged, failures
 
 
 def _solve(
@@ -412,17 +476,26 @@ def _solve(
     config: ParserConfig,
     piece: list[Line],
     request: ChunkRequest,
+    use_fallback: bool = True,
+    fallback_error: tuple[str, RunnerError] | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    """Solves one piece. The fallback runner is asked at most once per piece `_solve` is first given: split parts
+    are solved with `use_fallback=False` and carry the fallback's error only for the failure text."""
     if run.streaks.halted.is_set():
         return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
     try:
         return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
     except RunnerError as first:
         error = first
-    if error.reason is None:
+    fallback = run.fallback if use_fallback else None
+    if error.reason is None and not fallback:
         return [], [_failure(piece, error)]
     ladder_exhausted = False
     if error.reason == "blocked":
+        if fallback:
+            handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error)
+            if isinstance(handed, tuple):
+                return handed
         for attempt, step in enumerate(run.blocked_steps, 1):
             if run.streaks.halted.is_set():
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
@@ -449,24 +522,30 @@ def _solve(
         else:
             # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
             ladder_exhausted = bool(run.blocked_steps) and not run.streaks.halted.is_set()
-    elif error.reason == "failed":
-        if run.streaks.halted.is_set():
-            return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
-        if not _proceed(db, job, run):
-            raise _Stopped()
-        ids = [line.id for line in piece]
-        text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
-        _note(db, run, ids, text, request, error.reason, 1)
-        try:
-            return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
-        except RunnerError as e:
-            error = e
-            if e.reason is None:
-                return [], [_failure(piece, e)]
+    else:
+        if error.reason == "failed":
+            if run.streaks.halted.is_set():
+                return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
+            if not _proceed(db, job, run):
+                raise _Stopped()
+            ids = [line.id for line in piece]
+            text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
+            _note(db, run, ids, text, request, error.reason, 1)
+            try:
+                return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
+            except RunnerError as e:
+                error = e
+        if fallback:
+            handed = _hand_off(db, run, job, project, config, piece, request, "failed", error)
+            if isinstance(handed, tuple):
+                return handed
+            fallback_error = (fallback.name, handed)
+        if error.reason is None:  # no reason to split on
+            return [], [_failure(piece, error, fallback_error)]
     if len(piece) == 1:
         if error.reason == "blocked" and ladder_exhausted:
             return [], [Failure([piece[0].id], "Runner error: blocked by agy's prompt filter", error.detail, blocked=True)]
-        return [], [_failure(piece, error)]
+        return [], [_failure(piece, error, fallback_error)]
     results: list[RunnerResult] = []
     failures: list[Failure] = []
     for part in split(piece):
@@ -482,7 +561,7 @@ def _solve(
             f"sending {describe_lines(ids_part)}"
         )
         _note(db, run, ids_part, text, req, "split", 1)
-        r, f = _solve(db, run, job, project, config, part, req)
+        r, f = _solve(db, run, job, project, config, part, req, False, fallback_error)
         results.extend(r)
         failures.extend(f)
     return results, failures

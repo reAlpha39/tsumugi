@@ -120,3 +120,21 @@ def test_threads_failing_together_halt_once(monkeypatch):
 
 
 
+
+
+def test_streaks_rescued_resets_only_blocked(monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 3)
+    monkeypatch.setattr(ladder, "BLOCKED_LIMIT", 2)
+    s = Streaks()
+    s.failed("err 1")
+    s.failed("err 2")
+    s.rescued()
+    assert not s.halted.is_set()
+    s.failed("err 3")  # the failed count survived the rescue
+    assert s.halted.is_set()
+
+    s = Streaks()
+    s.blocked("filter")
+    s.rescued()
+    s.blocked("filter")  # the blocked count went back to 0
+    assert not s.halted.is_set()
