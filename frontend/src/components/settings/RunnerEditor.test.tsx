@@ -4,8 +4,8 @@ import * as api from '../../services/api'
 import type { RunnerUpdate, RunnerView } from '../../types'
 import { RunnerEditor } from './RunnerEditor'
 
-const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
-const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
+const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
+const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
 
 /** The runners route answers with the configs it was sent, as the server does, each with the given key state. */
 function echoRunners(configs: RunnerUpdate[], hasKey: (name: string) => boolean = () => false): RunnerView[] {
@@ -466,7 +466,7 @@ test('choosing agy on a runner still at the API timeout sets parallel 2 too, and
   expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(600)
   expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(2)
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', batch: false }])
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 600, reasoning: 'default', batch: false }])
 })
 
 test('a changed timeout keeps its parallel too when the runner is switched to agy and saved', async () => {
@@ -476,7 +476,7 @@ test('a changed timeout keeps its parallel too when the runner is switched to ag
   expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(300)
   expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(4)
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 4, timeout_s: 300, reasoning: 'default', batch: false }])
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 4, chunk_lines: 30, timeout_s: 300, reasoning: 'default', batch: false }])
 })
 
 test('the footnote says a changed endpoint or kind, or a removed runner, deletes its stored key', () => {
@@ -509,7 +509,7 @@ test('saving an agy row sends type agy, base_url null and the typed model', asyn
   await userEvent.type(screen.getByLabelText('Runner 1 model'), 'gemini-3.8-flash-medium')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(put).toHaveBeenCalledWith([
-    { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', batch: false },
+    { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 600, reasoning: 'default', batch: false },
   ])
   expect(await screen.findByText('Saved')).toBeInTheDocument()
 })
@@ -761,4 +761,49 @@ test('shows the server refusal of a batch runner like any save error', async () 
   await userEvent.click(screen.getByLabelText(batchLabel()))
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('batch needs a model id, not a preset')
+})
+
+test('shows saved lines per call and sends an edit', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockImplementation(async (configs) => echoRunners(configs))
+  render(<RunnerEditor runners={[{ ...local, chunk_lines: 8 }]} onSaved={() => {}} />)
+  const field = screen.getByLabelText('Runner 1 lines per call')
+  expect(field).toHaveValue(8)
+  fireEvent.change(field, { target: { value: '12' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put.mock.calls[0][0][0]).toMatchObject({ chunk_lines: 12 })
+})
+
+test('starts a new runner at 30 lines per call', async () => {
+  render(<RunnerEditor runners={[]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveValue(30)
+})
+
+test.each(['', '0', '51', '8.5'])('refuses lines per call %j', async (value) => {
+  const put = vi.spyOn(api, 'putRunners')
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  fireEvent.change(screen.getByLabelText('Runner 1 lines per call'), { target: { value } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Runner 1: lines per call must be 1 to 50.')
+  expect(put).not.toHaveBeenCalled()
+})
+
+test('counts a lines per call edit as unsaved', () => {
+  const onDirtyChange = vi.fn()
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} onDirtyChange={onDirtyChange} />)
+  fireEvent.change(screen.getByLabelText('Runner 1 lines per call'), { target: { value: '12' } })
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+})
+
+test('shows the lines per call tooltip text', () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveAttribute('title', 'How many lines go in one request. Lower it for a small model that drops lines; raise Parallel to keep the speed.')
+})
+
+test('keeps lines per call when switching runner kind', async () => {
+  render(<RunnerEditor runners={[{ ...local, chunk_lines: 8 }]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveValue(8)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'api')
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveValue(8)
 })

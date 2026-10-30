@@ -5,11 +5,11 @@ import { project } from '../../test/factories'
 import type { RunnerView } from '../../types'
 import { PipelineStages } from './PipelineStages'
 
-const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
+const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
 
 test('draft runner select saves on change', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
-  const runner = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', batch: false, has_key: false } as const
+  const runner = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false } as const
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[runner]} />)
   await userEvent.selectOptions(screen.getByLabelText('Draft runner'), 'local')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local' } })
@@ -34,7 +34,7 @@ test('a stage runner that left the settings is flagged, not replaced by the firs
 })
 
 test('an agy runner is listed by name in the stage runner choices', () => {
-  const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
+  const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local, agy]} />)
   expect(within(screen.getByLabelText('Draft runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
   expect(within(screen.getByLabelText('Auto-fix runner')).getByRole('option', { name: 'gemini' })).toBeInTheDocument()
