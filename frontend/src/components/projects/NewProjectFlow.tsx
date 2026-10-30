@@ -123,8 +123,8 @@ export function NewProjectFlow() {
             />
             <Field
               id="extracted-dir"
-              label="Extracted scripts folder (optional)"
-              help="Only for encrypted games. Get the scripts first: dump by playing, or extract with GARbro or KrkrExtract."
+              label="Raw scripts folder (optional)"
+              help="Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract."
               value={extractedDir}
               disabled={creating}
               onChange={setExtractedDir}
@@ -133,7 +133,7 @@ export function NewProjectFlow() {
           </Step>
           <Step number={2} title="Import and prepare">
             <p className="text-muted">
-              The game's scripts are read and split into lines. Your game files are never changed.
+              The game's raw scripts are read and split into lines. Your game files are never changed.
             </p>
             {slug && (
               <ImportPanel
@@ -145,7 +145,7 @@ export function NewProjectFlow() {
             )}
             {slug && importFailed && (
               <p>
-                {'The project was created, but its scripts were not imported. '}
+                {'The project was created, but its raw scripts were not imported. '}
                 <Link to={`/p/${slug}/settings/game`} className="text-indigo underline">
                   Open its settings
                 </Link>

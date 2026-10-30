@@ -27,7 +27,7 @@ export const SECTION_GROUPS: SectionGroup[] = [
   {
     name: 'Project',
     items: [
-      { id: 'game', label: 'Game and scripts' },
+      { id: 'game', label: 'Game and raw scripts' },
       { id: 'text-box', label: 'Text box and parser' },
     ],
   },

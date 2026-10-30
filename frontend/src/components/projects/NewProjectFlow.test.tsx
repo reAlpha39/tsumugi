@@ -57,14 +57,14 @@ test('creates the project, imports, then opens the run page', async () => {
 test('a failed import says the project exists and links to its game settings', async () => {
   vi.spyOn(api, 'createProject').mockResolvedValue(project())
   const message =
-    "The game's scripts are encrypted. Get them with Dump by playing or Let an agent extract, or extract them with GARbro or KrkrExtract and set the extracted folder."
+    "The game's raw scripts are encrypted. Get them with Dump by playing or Let an agent extract, or extract them with GARbro or KrkrExtract and set the extracted folder."
   vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 }) // the host sees Dump by playing under the message
   vi.spyOn(api, 'importProject').mockRejectedValue(new ApiError(409, { detail: 'encrypted', message }))
   renderFlow()
   await fillRequired()
   await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
-  expect(screen.getByText(/The project was created, but its scripts were not imported/)).toBeInTheDocument()
+  expect(screen.getByText(/The project was created, but its raw scripts were not imported/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Open its settings' })).toHaveAttribute('href', '/p/s/settings/game')
 })
 

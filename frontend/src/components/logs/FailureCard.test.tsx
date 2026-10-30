@@ -171,7 +171,7 @@ describe('FailureCard', () => {
     expect(screen.getByText('Lines #42')).toBeInTheDocument()
   })
 
-  it('with a slug, each listed line id links to that line in All lines and "and N more" stays text', () => {
+  it('with a slug, each listed line id links to that line in Scripts and "and N more" stays text', () => {
     const lineIds = Array.from({ length: 10 }, (_, i) => i + 1)
     render(
       <MemoryRouter>

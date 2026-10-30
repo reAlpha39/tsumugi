@@ -45,7 +45,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
     { to: `/p/${slug}/needs-you`, label: 'Triage', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
     { to: `/p/${slug}/setup`, label: 'Setup', icon: SlidersHorizontal },
-    { to: `/p/${slug}/lines`, label: 'All lines', icon: List },
+    { to: `/p/${slug}/lines`, label: 'Scripts', icon: List },
     { to: `/p/${slug}/patch`, label: 'Patch', icon: Package },
     { to: `/p/${slug}/logs`, label: 'Logs', icon: Clock },
     { to: `/p/${slug}/settings`, label: 'Settings', icon: Settings },

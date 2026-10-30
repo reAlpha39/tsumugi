@@ -60,7 +60,7 @@ test('autoStart imports once on mount and reports the summary', async () => {
 })
 
 describe('an encrypted game', () => {
-  const encrypted = new ApiError(409, { detail: 'encrypted', message: 'The scripts are encrypted.' })
+  const encrypted = new ApiError(409, { detail: 'encrypted', message: 'The raw scripts are encrypted.' })
 
   function renderPanel(isHost: boolean, onImported = vi.fn(), hostActions = isHost) {
     vi.spyOn(api, 'importProject').mockRejectedValue(encrypted)
@@ -76,11 +76,11 @@ describe('an encrypted game', () => {
     return userEvent.click(screen.getByRole('button', { name: /import/i }))
   }
 
-  test('offers the host a way to get the scripts, and takes the import it made', async () => {
+  test('offers the host a way to get the raw scripts, and takes the import it made', async () => {
     const summary = { kept: 0, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false }
     const onImported = vi.fn()
     await renderPanel(true, onImported)
-    expect(await screen.findByText('The scripts are encrypted.')).toBeInTheDocument()
+    expect(await screen.findByText('The raw scripts are encrypted.')).toBeInTheDocument()
     vi.spyOn(api, 'startDump').mockResolvedValue({ running: true, started_at: '2026-10-22T14:05:00+00:00', scripts_seen: 0 })
     vi.spyOn(api, 'finishDump').mockResolvedValue({ dump: { moved: 0, copied: 5, deleted: 5 }, import: summary })
     await userEvent.click(await screen.findByRole('button', { name: 'Dump by playing' }))
@@ -111,7 +111,7 @@ describe('an encrypted game', () => {
     expect(onImported).toHaveBeenCalledWith(summary)
     expect(within(screen.getByRole('region', { name: "The agent's notes" })).getByText(notes)).toBeInTheDocument()
     expect(screen.getByText('Kept 0, moved 0, new 5, orphaned 0')).toBeInTheDocument() // one result, not two
-    expect(screen.queryByText('The scripts are encrypted.')).not.toBeInTheDocument()
+    expect(screen.queryByText('The raw scripts are encrypted.')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
   })
 
@@ -119,7 +119,7 @@ describe('an encrypted game', () => {
     await renderPanel(true)
     expect(await screen.findByRole('button', { name: 'Let an agent extract' })).toBeInTheDocument()
     vi.spyOn(api, 'importProject').mockResolvedValue({ kept: 1, moved: 0, new: 0, orphaned: 0, needs_unencrypted_dll: false })
-    await userEvent.click(screen.getByRole('button', { name: 'Import scripts' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Import raw scripts' }))
     expect(await screen.findByText('Kept 1, moved 0, new 0, orphaned 0')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
   })
@@ -132,7 +132,7 @@ describe('an encrypted game', () => {
 
   test('offers a LAN viewer nothing, since getting the scripts needs host actions', async () => {
     await renderPanel(false)
-    expect(await screen.findByText('The scripts are encrypted.')).toBeInTheDocument()
+    expect(await screen.findByText('The raw scripts are encrypted.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
     expect(api.getDump).not.toHaveBeenCalled()
   })

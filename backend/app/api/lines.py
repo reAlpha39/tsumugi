@@ -1,4 +1,4 @@
-"""Lines routes: the All lines window, the Triage queue and detail, human edit and approve.
+"""Lines routes: the Scripts window, the Triage queue and detail, human edit and approve.
 The session requirement is added where main_app includes the router."""
 
 import re
@@ -243,7 +243,7 @@ def detail(line_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
         line = _line(db, line_id)
         live = db.query(Line).filter(Line.file_id == line.file_id, Line.status != ORPHANED)
         before = live.filter(Line.ordinal < line.ordinal).order_by(Line.ordinal.desc()).limit(2).all()[::-1]
-        # The row index in the All lines window filtered to this file (to Orphaned, for an orphan), so a link can scroll to it.
+        # The row index in the Scripts window filtered to this file (to Orphaned, for an orphan), so a link can scroll to it.
         same_kind = Line.status == ORPHANED if line.status == ORPHANED else Line.status != ORPHANED
         position = db.query(Line).filter(Line.file_id == line.file_id, same_kind, Line.ordinal < line.ordinal).count()
         after = live.filter(Line.ordinal > line.ordinal).order_by(Line.ordinal).limit(1).all()

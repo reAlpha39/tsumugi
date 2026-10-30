@@ -147,7 +147,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     <div className="flex h-full min-h-0">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
         <div className="flex flex-wrap items-baseline gap-x-4">
-          <h2 className="whitespace-nowrap text-page font-semibold">All lines</h2>
+          <h2 className="whitespace-nowrap text-page font-semibold">Scripts</h2>
           <p className="text-meta text-muted">Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate, Alt+Q auto-fix</p>
         </div>
         {notice && (

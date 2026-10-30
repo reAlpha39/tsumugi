@@ -38,7 +38,7 @@ from app.queries import latest_pipeline_job, pending_proposal_count, progress
 router = APIRouter(prefix="/api/projects")
 
 ENCRYPTED_MESSAGE = (
-    "The game's scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
+    "The game's raw scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
     "or extract them with GARbro or KrkrExtract and set the extracted folder."
 )
 _HIDDEN_COLUMNS = {"installed_patch_sha256", "dump_state", "assistant_mode"}

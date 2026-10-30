@@ -6,7 +6,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const ODD_ESCAPE = /\\|%2e|%5c/i // a backslash or an encoded dot is read as a path separator or dot-segment by browsers
 
 /**
- * The model's text as nodes: `#<id>` (up to 15 digits, like the All lines search) links to the line, and a path
+ * The model's text as nodes: `#<id>` (up to 15 digits, like the Scripts search) links to the line, and a path
  * under this project, bare or as `[label](path)`, is a router link. Anything else stays text: no HTML,
  * and no link to another project or site (a foreign markdown link shows its label and its raw URL).
  */

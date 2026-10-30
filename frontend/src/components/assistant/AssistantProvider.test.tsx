@@ -114,7 +114,7 @@ test('reads a delta on navigation and on open', async () => {
   await act(async () => latest.setOpen(true))
   await flush()
   expect(getChat).toHaveBeenCalledTimes(3)
-  expect(latest.context.page).toBe('All lines')
+  expect(latest.context.page).toBe('Scripts')
 })
 
 test('ignores a response older than the last one applied', async () => {
@@ -136,7 +136,7 @@ test('send posts the page context and the cursor', async () => {
   mount('dc5', '/p/dc5/lines', <Focus />)
   await flush()
   await act(async () => { await latest.send('hi') })
-  expect(send).toHaveBeenCalledWith('dc5', 'hi', { page: 'All lines', line_id: 7 }, 2)
+  expect(send).toHaveBeenCalledWith('dc5', 'hi', { page: 'Scripts', line_id: 7 }, 2)
   expect(ids()).toBe('1,2,3')
   expect(latest.chat?.turn.running).toBe(true)
 })
@@ -368,10 +368,10 @@ test('useAssistantFocus sets and clears the line id', async () => {
   )
   const { rerender } = render(view(true))
   await flush()
-  expect(latest.context).toEqual({ page: 'All lines', line_id: 7 })
+  expect(latest.context).toEqual({ page: 'Scripts', line_id: 7 })
   rerender(view(false))
   await flush()
-  expect(latest.context).toEqual({ page: 'All lines' })
+  expect(latest.context).toEqual({ page: 'Scripts' })
 })
 
 test('a new tool row that wrote tells the page behind; reads, failures, old rows and the first read do not', async () => {

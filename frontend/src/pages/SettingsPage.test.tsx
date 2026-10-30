@@ -76,7 +76,7 @@ test('the sub-navigation lists the groups and sections in order', async () => {
 
   const linkNames = within(nav).getAllByRole('link').map((link) => link.textContent)
   expect(linkNames).toEqual([
-    'Game and scripts',
+    'Game and raw scripts',
     'Text box and parser',
     'Pipeline and runners',
     'Style guide',
@@ -99,7 +99,7 @@ test('the last group is App with Assistant and Host and access', async () => {
 })
 
 const SECTIONS: [id: SectionId, title: string][] = [
-  ['game', 'Game and scripts'],
+  ['game', 'Game and raw scripts'],
   ['text-box', 'Text box and parser'],
   ['pipeline', 'Pipeline and runners'],
   ['style-guide', 'Style guide'],
@@ -135,12 +135,12 @@ test('counts come from the characters and the glossary', async () => {
   vi.spyOn(api, 'getCharacters').mockRejectedValue(new Error('Rejected'))
   renderSettings('game')
   expect(await screen.findByRole('link', { name: 'Characters' })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 2, name: 'Game and scripts' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Game and raw scripts' })).toBeInTheDocument()
 })
 
 test('/settings redirects to game and keeps the hash', async () => {
   const { router } = renderSettings('#reimport')
-  await screen.findByRole('heading', { level: 2, name: 'Game and scripts' })
+  await screen.findByRole('heading', { level: 2, name: 'Game and raw scripts' })
   expect(router.state.location.pathname).toBe('/p/s/settings/game')
   expect(router.state.location.hash).toBe('#reimport')
 })
@@ -156,7 +156,7 @@ test('#reimport at /p/s/settings/game#reimport scrolls the reimport element into
 
 test('the old link form /p/s/settings#get-scripts lands on game and scrolls the get-scripts element', async () => {
   const { router } = renderSettings('#get-scripts')
-  await screen.findByRole('heading', { level: 3, name: 'Get the scripts' })
+  await screen.findByRole('heading', { level: 3, name: 'Get the raw scripts' })
   expect(router.state.location.pathname).toBe('/p/s/settings/game')
   const getScripts = document.getElementById('get-scripts')
   expect(getScripts).not.toBeNull()
@@ -203,7 +203,7 @@ test('going from #reimport to #get-scripts inside the page scrolls again', async
 
 test('an unknown section goes to game too', async () => {
   const { router } = renderSettings('nope')
-  await screen.findByRole('heading', { level: 2, name: 'Game and scripts' })
+  await screen.findByRole('heading', { level: 2, name: 'Game and raw scripts' })
   expect(router.state.location.pathname).toBe('/p/s/settings/game')
 })
 
@@ -243,7 +243,7 @@ test('a failed load says so and the sub-navigation stays', async () => {
   renderSettings('game')
   expect(await screen.findByText('Could not load the settings.')).toBeInTheDocument()
   expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Game and scripts' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Game and raw scripts' })).toBeInTheDocument()
 })
 
 test('the host sees host and access, a LAN client sees why not', async () => {
@@ -282,7 +282,7 @@ test('path inputs show their end after loading and blur while remaining editable
   vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500)
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), extracted_dir: 'D:/long/path/scripts' })
   renderSettings('game', { isHost: true })
-  const folder = await screen.findByLabelText('Extracted scripts folder') as HTMLInputElement
+  const folder = await screen.findByLabelText('Raw scripts folder') as HTMLInputElement
   expect(folder.scrollLeft).toBe(500)
   folder.scrollLeft = 0
   await userEvent.click(folder)
@@ -304,28 +304,28 @@ test('the host changes the game folders; a refusal shows the backend detail', as
     .spyOn(api, 'updateGame')
     .mockRejectedValueOnce(new api.ApiError(422, { detail: 'extracted folder not found: D:/x' }))
     .mockResolvedValueOnce({ ...project(), extracted_dir: 'D:/scripts', game_exe: 'game.exe' })
-  await userEvent.type(await screen.findByLabelText('Extracted scripts folder'), 'D:/x')
+  await userEvent.type(await screen.findByLabelText('Raw scripts folder'), 'D:/x')
   await userEvent.click(screen.getByRole('button', { name: 'Save game' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('extracted folder not found: D:/x')
-  await userEvent.clear(screen.getByLabelText('Extracted scripts folder'))
-  await userEvent.type(screen.getByLabelText('Extracted scripts folder'), 'D:/scripts')
+  await userEvent.clear(screen.getByLabelText('Raw scripts folder'))
+  await userEvent.type(screen.getByLabelText('Raw scripts folder'), 'D:/scripts')
   await userEvent.type(screen.getByLabelText('Game exe'), 'game.exe')
   await userEvent.click(screen.getByRole('button', { name: 'Save game' }))
   expect(upd).toHaveBeenLastCalledWith('s', { game_path: 'C:/games/sample', extracted_dir: 'D:/scripts', game_exe: 'game.exe' })
-  expect(await screen.findByRole('status')).toHaveTextContent('Saved. Import again below to read the scripts from the new folder.')
+  expect(await screen.findByRole('status')).toHaveTextContent('Saved. Import again below to read the raw scripts from the new folder.')
 })
 
 test('a LAN client sees why the game folders cannot be changed', async () => {
   renderSettings('game', { isHost: false })
   expect(await screen.findByText(/^The game folders can be changed only on the machine that runs the server\./)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save game' })).not.toBeInTheDocument()
-  expect(screen.getAllByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toHaveLength(2) // under the game folders and under Get the scripts
+  expect(screen.getAllByText(/Turn on Allow host actions from the LAN in Settings › Host and access on that machine to use it here\./)).toHaveLength(2) // under the game folders and under Get the raw scripts
 })
 
 test('a LAN device with host actions on edits the game folders and gets the scripts', async () => {
   renderSettings('game', { isHost: false, hostActions: true, dump: running })
   expect(await screen.findByLabelText('Game folder')).toBeInTheDocument()
-  expect(screen.getByLabelText('Extracted scripts folder')).toBeInTheDocument()
+  expect(screen.getByLabelText('Raw scripts folder')).toBeInTheDocument()
   expect(screen.getByLabelText('Game exe')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save game' })).toBeEnabled()
   expect(await screen.findByRole('button', { name: 'Finish dump' })).toBeDisabled() // a dump started at the host
@@ -344,7 +344,7 @@ test('the host can start a dump; a LAN client sees why not and has no buttons', 
   expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeInTheDocument()
   unmount()
   renderSettings('game', { isHost: false })
-  expect(await screen.findByText(/^Getting the scripts works only on the machine that runs the server\./)).toBeInTheDocument()
+  expect(await screen.findByText(/^Getting the raw scripts works only on the machine that runs the server\./)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Finish dump' })).not.toBeInTheDocument()
   expect(api.getDump).toHaveBeenCalledTimes(1)
@@ -352,20 +352,20 @@ test('the host can start a dump; a LAN client sees why not and has no buttons', 
 
 test('a finished dump fills in the extracted folder, so saving the game does not clear it', async () => {
   renderSettings('game', { isHost: true, dump: running })
-  await screen.findByLabelText('Extracted scripts folder')
+  await screen.findByLabelText('Raw scripts folder')
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), extracted_dir: 'D:/ws/s/dump' })
   vi.spyOn(api, 'finishDump').mockResolvedValue({
     dump: { moved: 0, copied: 5, deleted: 5 },
     import: { kept: 0, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: true },
   })
   await userEvent.click(await screen.findByRole('button', { name: 'Finish dump' }))
-  expect(await screen.findByDisplayValue('D:/ws/s/dump')).toHaveAccessibleName('Extracted scripts folder')
+  expect(await screen.findByDisplayValue('D:/ws/s/dump')).toHaveAccessibleName('Raw scripts folder')
 })
 
 test('the re-import runs from Settings', async () => {
   renderSettings('game', { isHost: false })
   const imp = vi.spyOn(api, 'importProject').mockResolvedValue({ kept: 6, moved: 0, new: 1, orphaned: 0, needs_unencrypted_dll: false })
-  await userEvent.click(await screen.findByRole('button', { name: 'Import scripts' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import raw scripts' }))
   expect(imp).toHaveBeenCalledWith('s', undefined)
   expect(await screen.findByText(/Kept 6, moved 0, new 1, orphaned 0/)).toBeInTheDocument()
 })
@@ -449,14 +449,14 @@ describe('unsaved edits', () => {
   const CASES = [
     {
       id: 'game',
-      fieldLabel: 'Extracted scripts folder',
+      fieldLabel: 'Raw scripts folder',
       originalValue: '',
       typeText: 'D:/x',
       saveButton: 'Save game',
       leaveLink: 'Style guide',
       targetHeading: 'Style guide',
-      returnLink: 'Game and scripts',
-      returnHeading: 'Game and scripts',
+      returnLink: 'Game and raw scripts',
+      returnHeading: 'Game and raw scripts',
       setupSave: () => vi.spyOn(api, 'updateGame').mockResolvedValue({ ...project(), extracted_dir: 'D:/x' }),
     },
     {
@@ -490,8 +490,8 @@ describe('unsaved edits', () => {
       originalValue: 'Be terse.',
       typeText: 'x',
       saveButton: 'Save style guide',
-      leaveLink: 'Game and scripts',
-      targetHeading: 'Game and scripts',
+      leaveLink: 'Game and raw scripts',
+      targetHeading: 'Game and raw scripts',
       returnLink: 'Style guide',
       returnHeading: 'Style guide',
       setupSave: () => vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), style_guide: 'Be terse.x' }),
@@ -650,7 +650,7 @@ describe('unsaved edits', () => {
 
   test('a hash change inside the section is not held', async () => {
     const { router } = renderSettings('game', { isHost: true })
-    const folder = await screen.findByLabelText('Extracted scripts folder')
+    const folder = await screen.findByLabelText('Raw scripts folder')
     await userEvent.type(folder, 'D:/x')
 
     await act(async () => {

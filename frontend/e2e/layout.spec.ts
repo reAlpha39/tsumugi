@@ -206,7 +206,7 @@ test.describe('layout sweep', () => {
     }
   })
 
-  test('All lines grid has no overflow around either stacking boundary', async ({ page }) => {
+  test('Scripts grid has no overflow around either stacking boundary', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.goto('/p/layout/lines')
     const card = page.getByRole('region', { name: 'Lines' })
@@ -264,7 +264,7 @@ test.describe('layout sweep', () => {
   })
 
   for (const width of INSPECTOR_WIDTHS) {
-    test(`All lines grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
+    test(`Scripts grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
       await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
       await page.goto('/p/layout/lines')

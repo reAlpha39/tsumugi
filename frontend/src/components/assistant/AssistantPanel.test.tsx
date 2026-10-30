@@ -65,10 +65,10 @@ test('nothing is drawn when the runner is not ok', async () => {
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-test('panel shows the context chip for All lines and a line', async () => {
+test('panel shows the context chip for Scripts and a line', async () => {
   mount(chat(), '/p/dc5/lines', { line_id: 1478, file_id: 9 })
   const dialog = await panel()
-  expect(within(dialog).getByText('Looking at All lines · #1478 · file 9')).toBeTruthy()
+  expect(within(dialog).getByText('Looking at Scripts · #1478 · file 9')).toBeTruthy()
 })
 
 test('the context chip names a run', async () => {
@@ -89,7 +89,7 @@ test('Enter sends and Shift+Enter adds a line', async () => {
   expect(send).not.toHaveBeenCalled()
   expect((box as HTMLTextAreaElement).value).toBe('one\ntwo')
   await userEvent.keyboard('{Enter}')
-  expect(send).toHaveBeenCalledWith('dc5', 'one\ntwo', { page: 'All lines' }, 0)
+  expect(send).toHaveBeenCalledWith('dc5', 'one\ntwo', { page: 'Scripts' }, 0)
   expect((box as HTMLTextAreaElement).value).toBe('')
   expect(box.getAttribute('maxlength')).toBe('4000')
 })

@@ -56,7 +56,7 @@ test('starting a dump says what to do next and offers to finish it', async () =>
   await userEvent.click(await screen.findByRole('button', { name: 'Dump by playing' }))
   expect(start).toHaveBeenCalledWith('s')
   expect(
-    await screen.findByText(/^Dump running since .+, 0 scripts so far\. Skip through every route, then close the game\.$/),
+    await screen.findByText(/^Dump running since .+, 0 raw scripts so far\. Skip through every route, then close the game\.$/),
   ).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Finish dump' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
@@ -67,12 +67,12 @@ test('a dump already running is shown, and its count follows every 5 seconds', a
   const get = vi.spyOn(api, 'getDump').mockResolvedValueOnce(running(1)).mockResolvedValue(running(4))
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
   await act(() => vi.advanceTimersByTimeAsync(0))
-  expect(screen.getByText(/1 script so far/)).toBeInTheDocument()
+  expect(screen.getByText(/1 raw script so far/)).toBeInTheDocument()
   await act(() => vi.advanceTimersByTimeAsync(4900))
   expect(get).toHaveBeenCalledTimes(1)
   await act(() => vi.advanceTimersByTimeAsync(100))
   expect(get).toHaveBeenCalledTimes(2)
-  expect(screen.getByText(/4 scripts so far/)).toBeInTheDocument()
+  expect(screen.getByText(/4 raw scripts so far/)).toBeInTheDocument()
 })
 
 test('finishing the dump shows what was imported and reports it', async () => {
@@ -218,10 +218,10 @@ test('a job that ends with errors says why, keeps the notes, and keeps both ways
   const { stream, onImported } = await startAgent()
   act(() => {
     stream.onLog(extracted)
-    stream.onLog(ev({ id: 4, stage: 'extract', kind: 'failed', decision: true, message: 'The agent found no scripts. Try Dump by playing.' }))
+    stream.onLog(ev({ id: 4, stage: 'extract', kind: 'failed', decision: true, message: 'The agent found no raw scripts. Try Dump by playing.' }))
     stream.onJob(finish('done_with_errors'))
   })
-  expect(screen.getByRole('alert')).toHaveTextContent('The agent found no scripts. Try Dump by playing.')
+  expect(screen.getByRole('alert')).toHaveTextContent('The agent found no raw scripts. Try Dump by playing.')
   expect(within(screen.getByRole('region', { name: "The agent's notes" })).getByText(notes)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()
@@ -329,7 +329,7 @@ test('shows and starts Cxdec_Tools, locking the other ways', async () => {
   const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
   const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
-  expect(await screen.findByText("Unpacks the scripts from the game's archives with the bundled Cxdec_Tools, without playing the game.")).toBeInTheDocument()
+  expect(await screen.findByText("Unpacks the raw scripts from the game's archives with the bundled Cxdec_Tools, without playing the game.")).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' }))
   expect(start).toHaveBeenCalledWith('s')
   expect(await screen.findByText(/Cxdec_Tools is working/)).toBeInTheDocument()
@@ -370,7 +370,7 @@ test('cxdec failure omits agent notes and a done job reports its import', async 
   render(<GetScriptsPanel slug="s" onImported={onImported} />)
   await screen.findByText(/Cxdec_Tools is working/)
   act(() => { stream!.onLog(extracted); stream!.onJob(finish('failed')) })
-  expect(screen.getByRole('alert')).toHaveTextContent('Cxdec_Tools could not extract the scripts.')
+  expect(screen.getByRole('alert')).toHaveTextContent('Cxdec_Tools could not extract the raw scripts.')
   expect(screen.queryByRole('region', { name: "The agent's notes" })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' }))
   await screen.findByText(/Cxdec_Tools is working/)

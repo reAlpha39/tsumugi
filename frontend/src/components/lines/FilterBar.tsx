@@ -53,7 +53,7 @@ interface FilterBarProps {
   onChange: (patch: Partial<LineFilters>) => void
 }
 
-/** File, speaker, status, QC and text filters for the All lines grid. */
+/** File, speaker, status, QC and text filters for the Scripts grid. */
 export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
   const [files, setFiles] = useState<FileOut[]>([])
   const [filesFailed, setFilesFailed] = useState(false)

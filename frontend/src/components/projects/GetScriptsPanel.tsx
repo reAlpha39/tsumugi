@@ -27,7 +27,7 @@ function runningText({ started_at, scripts_seen }: DumpStatus): string {
   const since = started_at
     ? ` since ${new Date(started_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     : ''
-  const scripts = `${scripts_seen} ${scripts_seen === 1 ? 'script' : 'scripts'}`
+  const scripts = `${scripts_seen} ${scripts_seen === 1 ? 'raw script' : 'raw scripts'}`
   return `Dump running${since}, ${scripts} so far. Skip through every route, then close the game.`
 }
 
@@ -116,7 +116,7 @@ function DumpByPlaying({
     <div className="flex flex-col gap-2">
       {ready && status && !running && (
         <>
-          <p className="text-muted">Starts the game and saves the scripts it reads while you play.</p>
+          <p className="text-muted">Starts the game and saves the raw scripts it reads while you play.</p>
           <div>
             <BusyButton className={primaryButton} disabled={busy || locked || !isHost} onClick={() => start()}>
               Dump by playing
@@ -292,7 +292,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   )
 }
 
-/** The ways to get the scripts of an encrypted game. `onImported` gets the import the chosen way ended with. */
+/** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with. */
 export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
   const [agentBusy, setAgentBusy] = useState(false)
   const [cxdecBusy, setCxdecBusy] = useState(false)
@@ -320,10 +320,10 @@ export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported
     <div className="flex flex-col gap-4">
       <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />
       {!loading && dumpReady && <><ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
-        intro="Unpacks the scripts from the game's archives with the bundled Cxdec_Tools, without playing the game."
-        buttonLabel="Extract with Cxdec_Tools" workingText="Cxdec_Tools is working. Stop ends it without importing anything." failureText="Cxdec_Tools could not extract the scripts." showNotes={false} />
+        intro="Unpacks the raw scripts from the game's archives with the bundled Cxdec_Tools, without playing the game."
+        buttonLabel="Extract with Cxdec_Tools" workingText="Cxdec_Tools is working. Stop ends it without importing anything." failureText="Cxdec_Tools could not extract the raw scripts." showNotes={false} />
       <ExtractJob method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
-        intro="An agent works out how to get the scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
+        intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
         buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}
       {error && <p role="alert" className="text-crimson">{error}</p>}
     </div>

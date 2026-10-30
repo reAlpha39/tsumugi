@@ -424,7 +424,7 @@ test('the inspector is 360px, flat, and its message window is the 11px pane size
 test('the grid sits in the Lines card, the inspector beside it', async () => {
   await renderPage([line(0), line(1)])
   const card = screen.getByRole('region', { name: 'Lines' })
-  const heading = screen.getByRole('heading', { level: 2, name: 'All lines' })
+  const heading = screen.getByRole('heading', { level: 2, name: 'Scripts' })
 
   expect(card).toContainElement(screen.getByText('Speaker'))
   const box = screen.getAllByRole('textbox')[0]
