@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import proc
+from app.core.agy import AGY_NO_TOOLS
 from app.core.config import RunnerConfig
 from app.translation.agy_runner import (
     BLOCKED,
@@ -89,11 +90,18 @@ def test_command_is_one_argument_per_value():
     prompt = '「こんにちは」 "quotes" %f;\nsecond line'
     assert runner().command(prompt) == [
         AGY, "-p", prompt, "--model", MODEL, "--output-format", "json", "--print-timeout", "600s",
+        "--settings", AGY_NO_TOOLS,
     ]
 
 
+def test_command_pins_an_empty_allow_list():
+    command = runner().command("P")
+    assert command[-2:] == ["--settings", AGY_NO_TOOLS]
+    assert "--dangerously-skip-permissions" not in command
+
+
 def test_the_print_timeout_rounds_up_to_whole_seconds():
-    assert runner(timeout_s=90.2).command("p")[-1] == "91s"
+    assert runner(timeout_s=90.2).command("p")[-3] == "91s"
 
 
 def test_no_dangerous_flags():

@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 
 from app.core import proc
-from app.core.agy import NO_AGY
+from app.core.agy import AGY_NO_TOOLS, NO_AGY
 from app.core.config import RunnerConfig
 from app.translation.runners import (
     ChunkRequest,
@@ -77,7 +77,7 @@ class AgyRunner:
         """One argument per value and no shell, so quotes, %, newlines and Japanese reach agy as they are."""
         return [
             self._agy_path, "-p", prompt, "--model", self.model, "--output-format", "json",
-            "--print-timeout", f"{math.ceil(self._config.timeout_s)}s",
+            "--print-timeout", f"{math.ceil(self._config.timeout_s)}s", "--settings", AGY_NO_TOOLS,
         ]
 
     def _run(self, argv: list[str]) -> tuple[str, str, int]:
