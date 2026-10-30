@@ -281,13 +281,18 @@ def send_with_retry(
             break
         if on_retry:
             on_retry(attempt, wait, reason)
-        end_wait = clock() + wait
-        while clock() < end_wait:
+        if sleep is time.sleep:
+            end_wait = clock() + wait
+            while clock() < end_wait:
+                if proc.is_cancelled():
+                    raise make_error("run stopped by user", None)
+                slice_wait = min(0.1, end_wait - clock())
+                if slice_wait > 0:
+                    sleep(slice_wait)
+        else:
             if proc.is_cancelled():
                 raise make_error("run stopped by user", None)
-            slice_wait = min(0.1, end_wait - clock())
-            if slice_wait > 0:
-                sleep(slice_wait)
+            sleep(wait)
     if proc.is_cancelled():
         raise make_error("run stopped by user", None)
     raise make_error(f"gave up after {MAX_ATTEMPTS} attempts: {reason}", None)
