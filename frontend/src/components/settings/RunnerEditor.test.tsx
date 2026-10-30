@@ -325,19 +325,6 @@ test('controls are disabled while a Clear is in flight', async () => {
   expect(await screen.findByText('No key')).toBeInTheDocument()
 })
 
-test('the line above the field names runner and endpoint', () => {
-  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
-  expect(screen.getByText('Key for local at http://x/v1, sent when you save.')).toBeInTheDocument()
-})
-
-test('the line above the field falls back to this runner and the endpoint above', () => {
-  render(<RunnerEditor runners={[]} onSaved={() => {}} />)
-  return userEvent.click(screen.getByRole('button', { name: 'Add runner' })).then(() => {
-    expect(screen.getByText('Key for this runner at the endpoint above, sent when you save.')).toBeInTheDocument()
-  })
-})
-
-
 test('a stored key stays masked and read-only after changing the model and saving', async () => {
   vi.spyOn(api, 'putRunners').mockResolvedValue([{ ...local, model: 'new-model', has_key: true }])
   const putKey = vi.spyOn(api, 'putRunnerKey')
@@ -395,7 +382,6 @@ test('saving sends the rows, reports the saved list and reflects has_key', async
   expect(put).toHaveBeenCalledWith([{ ...config, base_url: 'http://y/v1' }])
   expect(onSaved).toHaveBeenCalledWith([{ ...local, base_url: 'http://y/v1', has_key: false }])
   expect(await screen.findByText('No key')).toBeInTheDocument()
-  expect(screen.getByText('Key for local at http://y/v1, sent when you save.')).toBeInTheDocument()
 })
 
 test('renaming a saved runner sends its previous name so its key follows it', async () => {

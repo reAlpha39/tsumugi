@@ -23,6 +23,7 @@ from app.proposals import (
     reject,
     reject_remaining,
     restore,
+    rollback,
 )
 from app.qc.recheck import recheck_terms
 from app.queries import latest_prepare_job
@@ -302,6 +303,26 @@ def restore_proposal(
             restore(db, proposal)
         except ProposalConflict as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
+        db.commit()
+        return _proposal_out(db, project, proposal)
+
+
+@router.post("/proposals/{proposal_id}/rollback")
+def rollback_proposal(
+    proposal_id: int,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        proposal = db.get(Proposal, proposal_id)
+        if proposal is None:
+            raise HTTPException(status_code=404, detail="proposal not found")
+        try:
+            rollback(db, proposal)
+        except ProposalConflict as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        if proposal.kind == "glossary":
+            recheck_terms(db, [proposal.key], "glossary entry")
         db.commit()
         return _proposal_out(db, project, proposal)
 

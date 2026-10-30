@@ -36,6 +36,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -81,6 +82,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -123,6 +125,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -138,6 +141,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -145,8 +149,9 @@ describe('ProposalDetail', () => {
     expect(screen.getByLabelText('English')).toHaveValue('Owner modified')
   })
 
-  it('ProposalDetail offers Restore for a rejected proposal and nothing for an accepted one', async () => {
+  it('ProposalDetail offers Restore for a rejected proposal and Roll back for an accepted one', async () => {
     const onRestore = vi.fn()
+    const onRollback = vi.fn()
     const rejectedItem = proposal(1, { status: 'rejected' })
 
     const { rerender } = render(
@@ -157,6 +162,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={onRestore}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -177,12 +183,17 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={onRestore}
+        onRollback={onRollback}
       />,
     )
 
     expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Roll back' }))
+    expect(onRollback).toHaveBeenCalledWith(1)
+    expect(onRestore).toHaveBeenCalledTimes(1)
   })
 
   it('ProposalDetail keys: a accepts, r rejects, and typing in a field does not', async () => {
@@ -207,6 +218,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={onReject}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -245,6 +257,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={onReject}
         onRestore={onRestore}
+        onRollback={vi.fn()}
       />
     )
 
@@ -290,6 +303,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />
     )
 
@@ -338,6 +352,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -365,6 +380,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />
     )
 
@@ -390,6 +406,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={onReject}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />
     )
 
@@ -417,6 +434,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={onReject}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
     await userEvent.keyboard('ar')
@@ -429,6 +447,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={onReject}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
     await userEvent.keyboard('ar')
@@ -459,6 +478,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -492,6 +512,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -525,6 +546,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -562,6 +584,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />,
     )
 
@@ -598,6 +621,7 @@ describe('ProposalDetail', () => {
         onAccept={onAccept}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />
     )
 
@@ -633,6 +657,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />
     )
 
@@ -663,6 +688,7 @@ describe('ProposalDetail', () => {
         onAccept={vi.fn()}
         onReject={vi.fn()}
         onRestore={vi.fn()}
+        onRollback={vi.fn()}
       />
     )
 
