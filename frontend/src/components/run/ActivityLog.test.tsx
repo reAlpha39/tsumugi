@@ -30,13 +30,13 @@ test('empty decisions view points to Verbose', () => {
   expect(screen.getByText('No decisions yet. Switch to Verbose to see every step.')).toBeInTheDocument()
 })
 
-test('follow live scrolls the log itself to the newest row until switched off, never the page', async () => {
+test('auto-scroll scrolls the log itself to the newest row until switched off, never the page', async () => {
   const intoView = vi.fn()
   Element.prototype.scrollIntoView = intoView // scrolls every scrollable ancestor, the page too
   Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, value: 1000 })
   const { rerender } = render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
   expect(log().scrollTop).toBe(1000)
-  await userEvent.click(screen.getByRole('switch', { name: 'Follow live' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Auto-scroll' }))
   log().scrollTop = 0
   rerender(<ActivityLog events={[ev({ id: 1 }), ev({ id: 2 })]} view="verbose" onViewChange={() => {}} />)
   expect(log().scrollTop).toBe(0)
@@ -130,10 +130,10 @@ test('only the entries scroll', () => {
   expect(region.contains(screen.getByRole('heading', { name: 'Live log' }))).toBe(false)
   expect(region.contains(screen.getByRole('button', { name: 'Verbose' }))).toBe(false)
   expect(region.contains(screen.getByRole('button', { name: 'All' }))).toBe(false)
-  expect(region.contains(screen.getByRole('switch', { name: 'Follow live' }))).toBe(false)
+  expect(region.contains(screen.getByRole('switch', { name: 'Auto-scroll' }))).toBe(false)
 })
 
-test('scrolling up 40px keeps Follow live on, 41px turns it off', () => {
+test('scrolling up 40px keeps Auto-scroll on, 41px turns it off', () => {
   render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
   const region = log()
   const scrolledTo = (d: number) => {
@@ -142,7 +142,7 @@ test('scrolling up 40px keeps Follow live on, 41px turns it off', () => {
     region.scrollTop = 1000 - 400 - d
     fireEvent.scroll(region)
   }
-  const toggle = screen.getByRole('switch', { name: 'Follow live' })
+  const toggle = screen.getByRole('switch', { name: 'Auto-scroll' })
   expect(toggle).toBeChecked()
   scrolledTo(40)
   expect(toggle).toBeChecked()
@@ -150,7 +150,33 @@ test('scrolling up 40px keeps Follow live on, 41px turns it off', () => {
   expect(toggle).not.toBeChecked()
 })
 
-test('rows arriving faster than the log follows them keep Follow live on', () => {
+test('scrolling back to the bottom turns Auto-scroll on again', () => {
+  render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
+  const region = log()
+  Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 1000 })
+  Object.defineProperty(region, 'clientHeight', { configurable: true, value: 400 })
+  const toggle = screen.getByRole('switch', { name: 'Auto-scroll' })
+  region.scrollTop = 600
+  fireEvent.scroll(region)
+  region.scrollTop = 100
+  fireEvent.scroll(region)
+  expect(toggle).not.toBeChecked()
+  region.scrollTop = 550 // 50px short of the bottom
+  fireEvent.scroll(region)
+  expect(toggle).not.toBeChecked()
+  region.scrollTop = 600
+  fireEvent.scroll(region)
+  expect(toggle).toBeChecked()
+})
+
+test('the log keeps no scroll anchor while following, so rows dropped at the top cannot scroll it up', async () => {
+  render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
+  expect(log()).toHaveStyle({ overflowAnchor: 'none' })
+  await userEvent.click(screen.getByRole('switch', { name: 'Auto-scroll' }))
+  expect(log()).not.toHaveStyle({ overflowAnchor: 'none' })
+})
+
+test('rows arriving faster than the log follows them keep Auto-scroll on', () => {
   render(<ActivityLog events={[ev({ id: 1 })]} view="verbose" onViewChange={() => {}} />)
   const region = log()
   Object.defineProperty(region, 'clientHeight', { configurable: true, value: 400 })
@@ -159,7 +185,7 @@ test('rows arriving faster than the log follows them keep Follow live on', () =>
   fireEvent.scroll(region)
   Object.defineProperty(region, 'scrollHeight', { configurable: true, value: 2000 }) // a burst of rows, not yet followed
   fireEvent.scroll(region) // the scroll event of the previous jump lands now
-  expect(screen.getByRole('switch', { name: 'Follow live' })).toBeChecked()
+  expect(screen.getByRole('switch', { name: 'Auto-scroll' })).toBeChecked()
 })
 
 
@@ -173,10 +199,10 @@ test('with a slug, a line id of an event links to that line in All lines', () =>
   expect(screen.getByRole('link', { name: 'Open line #3366' })).toHaveAttribute('href', '/p/s/lines?line=3366')
 })
 
-test('stage chips and Follow live are separate wrapping items', () => {
+test('stage chips and Auto-scroll are separate wrapping items', () => {
   render(<ActivityLog events={[ev({ stage: 'draft' })]} view="verbose" onViewChange={() => {}} />)
   const chips = screen.getByRole('button', { name: 'All' }).parentElement!
-  const follow = screen.getByText('Follow live')
+  const follow = screen.getByText('Auto-scroll')
   expect(chips.parentElement).toBe(follow.parentElement)
   expect(chips.parentElement).toHaveClass('flex-wrap')
   expect(follow).toHaveClass('ml-auto')
