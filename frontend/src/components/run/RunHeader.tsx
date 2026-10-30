@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../../services/api'
 import type { JobOut } from '../../types'
 import { primaryButton, secondaryButton } from '../common/buttons'
+import { ButtonSpinner } from '../common/ButtonSpinner'
 import { Pill, type PillTone } from '../common/Pill'
 import { formatElapsed } from './figures'
 import { batchWait, currentStage } from './stages'
@@ -78,7 +79,7 @@ export function RunHeader({
   onResume,
   onStop,
 }: RunHeaderProps) {
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<string | null>(null) // the label of the button whose request is out
   const [error, setError] = useState<string | null>(null)
   const [reviewAccepted, setReviewAccepted] = useState(false)
   const [fluencyAccepted, setFluencyAccepted] = useState(false)
@@ -91,15 +92,15 @@ export function RunHeader({
   const begun = job ? (job.started_at ?? job.created_at) : null
   const elapsed = begun ? (job?.finished_at ? Date.parse(job.finished_at) : now) - Date.parse(begun) : 0
 
-  const act = async (action: () => Promise<void> | void) => {
-    setPending(true)
+  const act = async (label: string, action: () => Promise<void> | void) => {
+    setPending(label)
     setError(null)
     try {
       await action()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
-      setPending(false)
+      setPending(null)
     }
   }
 
@@ -107,10 +108,11 @@ export function RunHeader({
     <button
       type="button"
       className={`${className} inline-flex items-center gap-1.5`}
-      disabled={pending}
-      onClick={() => void act(action)}
+      disabled={pending !== null}
+      aria-busy={pending === label}
+      onClick={() => void act(label, action)}
     >
-      <Icon size={14} aria-hidden="true" />
+      {pending === label ? <ButtonSpinner on /> : <Icon size={14} aria-hidden="true" />}
       {label}
     </button>
   )
@@ -172,7 +174,7 @@ export function RunHeader({
               <input
                 type="checkbox"
                 className="accent-indigo-solid"
-                disabled={pending}
+                disabled={pending !== null}
                 checked={reviewAccepted}
                 onChange={(e) => setReviewAccepted(e.target.checked)}
               />
@@ -184,7 +186,7 @@ export function RunHeader({
               <input
                 type="checkbox"
                 className="accent-indigo-solid"
-                disabled={pending}
+                disabled={pending !== null}
                 checked={fluencyAccepted}
                 onChange={(e) => setFluencyAccepted(e.target.checked)}
               />

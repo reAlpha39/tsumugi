@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ApiError, clearAllChats, putAssistantSettings } from '../../services/api'
 import type { AssistantGroups, AssistantMode, AssistantSettingsOut, RunnerView } from '../../types'
 import { useAssistant } from '../assistant/assistantContext'
+import { BusyButton } from '../common/BusyButton'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { fieldLabel, input } from './fieldStyles'
@@ -61,7 +62,7 @@ function ChatsBlock() {
       <div className="mt-2 flex items-center gap-2">
         {asking ? (
           <>
-            <button type="button" className={dangerButton} disabled={busy} onClick={() => void clearAll()}>Clear</button>
+            <BusyButton className={dangerButton} disabled={busy} onClick={() => clearAll()}>Clear</BusyButton>
             <button type="button" className={secondaryButton} disabled={busy} onClick={() => setAsking(false)}>Keep</button>
           </>
         ) : (
@@ -201,7 +202,7 @@ export function AssistantSettingsForm({
         </table>
       </div>
       <div className="flex items-center gap-3">
-        <button type="button" className={primaryButton} disabled={busy} onClick={() => void save()}>Save</button>
+        <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>Save</BusyButton>
         {saved && !dirty && <span role="status" className="text-muted">Saved</span>}
       </div>
       {error && <p role="alert" className="text-crimson">{error}</p>}

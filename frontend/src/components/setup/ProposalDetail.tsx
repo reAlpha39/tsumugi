@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import type { Proposal, ProposalEdit } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { isTyping } from '../common/isTyping'
@@ -33,9 +34,9 @@ export interface ProposalDetailProps {
   item: Proposal
   busy: boolean
   error: string | null
-  onAccept: (id: number, edit: ProposalEdit) => void
-  onReject: (id: number) => void
-  onRestore: (id: number) => void
+  onAccept: (id: number, edit: ProposalEdit) => void | Promise<void>
+  onReject: (id: number) => void | Promise<void>
+  onRestore: (id: number) => void | Promise<void>
 }
 
 export function ProposalDetail({
@@ -209,22 +210,20 @@ export function ProposalDetail({
       {item.status === 'pending' && (
         <div className="flex items-center justify-between gap-2 border-t border-rule bg-surface px-5 py-3">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <BusyButton
               className={primaryButton}
               disabled={busy}
               onClick={() => onAccept(item.id, edit)}
             >
               Accept
-            </button>
-            <button
-              type="button"
+            </BusyButton>
+            <BusyButton
               className={secondaryButton}
               disabled={busy}
               onClick={() => onReject(item.id)}
             >
               Reject
-            </button>
+            </BusyButton>
           </div>
           <span className="text-meta text-muted">A accepts, R rejects</span>
         </div>
@@ -232,14 +231,13 @@ export function ProposalDetail({
 
       {item.status === 'rejected' && (
         <div className="flex items-center gap-2 border-t border-rule bg-surface px-5 py-3">
-          <button
-            type="button"
+          <BusyButton
             className={secondaryButton}
             disabled={busy}
             onClick={() => onRestore(item.id)}
           >
             Restore
-          </button>
+          </BusyButton>
         </div>
       )}
     </Card>

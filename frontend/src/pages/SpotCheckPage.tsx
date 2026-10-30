@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import { useAssistantFocus } from '../components/assistant/assistantContext'
+import { BusyButton } from '../components/common/BusyButton'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
@@ -122,7 +123,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     setBusy(true)
     setError(null)
     setStartError(null)
-    startSpotSample(slug).then(
+    return startSpotSample(slug).then(
       (data) => {
         setBusy(false)
         const selectedId =
@@ -173,7 +174,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     if (busy || state?.selectedId === null || !state?.sample) return
     const lineId = state.selectedId
     setBusy(true)
-    judgeLine(slug, lineId, verdict, reason).then(
+    return judgeLine(slug, lineId, verdict, reason).then(
       (res) => {
         setBusy(false)
         setError(null)
@@ -247,14 +248,13 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
         <p className="mt-2 text-muted">
           {state.pool.toLocaleString('en-US')} {state.pool === 1 ? 'line' : 'lines'} waiting to be sampled.
         </p>
-        <button
-          type="button"
+        <BusyButton
           className={`mt-4 ${primaryButton}`}
-          onClick={handleStartSample}
+          onClick={() => handleStartSample()}
           disabled={busy}
         >
           Start a sample
-        </button>
+        </BusyButton>
         {startError && (
           <p role="alert" className="mt-3 text-body text-crimson">
             {startError}
@@ -296,14 +296,13 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
           <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
           <p className="text-body text-muted">Audit a random sample of auto-accepted lines. G looks good, S sends back, J / K next, previous.</p>
         </div>
-        <button
-          type="button"
+        <BusyButton
           className={finished ? primaryButton : secondaryButton}
-          onClick={handleStartSample}
+          onClick={() => handleStartSample()}
           disabled={busy}
         >
           Next sample
-        </button>
+        </BusyButton>
       </div>
 
       {startError && (

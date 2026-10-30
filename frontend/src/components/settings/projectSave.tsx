@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ButtonSpinner } from '../common/ButtonSpinner'
 import { primaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import type { ProjectOut } from '../../types'
@@ -44,7 +45,8 @@ export function SaveRow({ label, state, onSave, note }: SaveRowProps) {
   return (
     <div className="mt-2">
       <div className="flex items-center gap-3">
-        <button type="button" className={primaryButton} disabled={state.busy} onClick={onSave}>
+        <button type="button" className={primaryButton} disabled={state.busy} aria-busy={state.busy} onClick={onSave}>
+          <ButtonSpinner on={state.busy} />
           {label}
         </button>
         {state.saved && <span role="status">{note ? `Saved. ${note}` : 'Saved'}</span>}

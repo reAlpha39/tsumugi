@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import type { PrepareJob } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { formatStarted } from '../logs/format'
 
@@ -9,11 +10,11 @@ export interface SetupHeaderProps {
   acceptAllCount: number
   hasProposals: boolean
   busy: boolean
-  onRun: () => void
-  onRunDeclined: () => void
-  onStop: () => void
-  onAcceptAll: () => void
-  onRejectRemaining: () => void
+  onRun: () => void | Promise<void>
+  onRunDeclined: () => void | Promise<void>
+  onStop: () => void | Promise<void>
+  onAcceptAll: () => void | Promise<void>
+  onRejectRemaining: () => void | Promise<void>
 }
 
 function progressText(job: PrepareJob): string {
@@ -67,52 +68,47 @@ export function SetupHeader({
           )}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <BusyButton
             className={`${primaryButton} order-4`}
             disabled={busy || isRunning || acceptAllCount === 0}
-            onClick={onAcceptAll}
+            onClick={() => onAcceptAll()}
           >
             Accept all {acceptAllCount}
-          </button>
+          </BusyButton>
           {isRunning ? (
-            <button
-              type="button"
+            <BusyButton
               className={`${dangerButton} order-1`}
               disabled={busy}
-              onClick={onStop}
+              onClick={() => onStop()}
             >
               Stop
-            </button>
+            </BusyButton>
           ) : (
-            <button
-              type="button"
+            <BusyButton
               className={`${secondaryButton} order-1`}
               disabled={busy}
-              onClick={onRun}
+              onClick={() => onRun()}
             >
               {hasProposals ? 'Run prepare again' : 'Run prepare'}
-            </button>
+            </BusyButton>
           )}
           {(hasProposals || job !== null) && (
-            <button
-              type="button"
+            <BusyButton
               className={`${secondaryButton} order-2`}
               disabled={busy || isRunning}
               title="Ask about terms the agent declined before"
-              onClick={onRunDeclined}
+              onClick={() => onRunDeclined()}
             >
               Ask declined terms again
-            </button>
+            </BusyButton>
           )}
-          <button
-            type="button"
+          <BusyButton
             className={`${secondaryButton} order-3`}
             disabled={busy || isRunning || pendingCount === 0}
-            onClick={onRejectRemaining}
+            onClick={() => onRejectRemaining()}
           >
             Reject remaining
-          </button>
+          </BusyButton>
         </div>
       </div>
       {errorLine && (

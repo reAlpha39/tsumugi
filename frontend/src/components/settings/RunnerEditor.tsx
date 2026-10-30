@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
 import type { Reasoning, RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { detailMessage } from '../common/errors'
@@ -404,7 +405,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                     busy={busy}
                     onKeyChange={(key) => edit(row.id, { key, keyError: null })}
                     onReplace={() => edit(row.id, { replacing: true })}
-                    onClear={() => void clear(row.id, row.saved?.name ?? row.name)}
+                    onClear={() => clear(row.id, row.saved?.name ?? row.name)}
                   />
                 )}
 
@@ -433,9 +434,9 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
 
       <p className="text-muted">Changing a runner's endpoint or kind, or removing it, deletes its stored key.</p>
       <div className="flex items-center gap-3">
-        <button type="button" className={primaryButton} disabled={busy} onClick={() => void save()}>
+        <BusyButton className={primaryButton} disabled={busy} onClick={() => save()}>
           Save runners
-        </button>
+        </BusyButton>
         {saved && <span role="status">Saved</span>}
       </div>
       {error && (

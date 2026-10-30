@@ -1,6 +1,7 @@
 import { Check, CheckCheck, CircleAlert, Diamond, Flag, Minus, type LucideIcon } from 'lucide-react'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { BusyButton } from '../components/common/BusyButton'
 import { Card } from '../components/common/Card'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
@@ -160,43 +161,40 @@ function PatchScreen({ slug }: { slug: string }) {
           Build and install
         </h3>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={primaryButton} disabled={busy} onClick={() => void build()}>
+          <BusyButton className={primaryButton} disabled={busy} onClick={() => build()}>
             Build
-          </button>
-          <button
-            type="button"
+          </BusyButton>
+          <BusyButton
             className={secondaryButton}
             {...actionProps}
-            onClick={() => void hostAction(async () => `Installed as ${(await installPatch(slug)).name}`, 'The install failed.')}
+            onClick={() => hostAction(async () => `Installed as ${(await installPatch(slug)).name}`, 'The install failed.')}
           >
             Install
-          </button>
-          <button
-            type="button"
+          </BusyButton>
+          <BusyButton
             className={secondaryButton}
             {...actionProps}
             onClick={() =>
-              void hostAction(async () => {
+              hostAction(async () => {
                 await uninstallPatch(slug)
                 return 'Patch removed from the game folder.'
               }, 'The uninstall failed.')
             }
           >
             Uninstall
-          </button>
-          <button
-            type="button"
+          </BusyButton>
+          <BusyButton
             className={secondaryButton}
             {...launchProps}
             onClick={() =>
-              void act(async () => {
+              act(async () => {
                 await launchGame(slug)
                 return 'Game launched.'
               }, (err) => launchError(err, slug))
             }
           >
             Launch
-          </button>
+          </BusyButton>
         </div>
         {!hostActions && (
           <p className="mt-2 text-muted">

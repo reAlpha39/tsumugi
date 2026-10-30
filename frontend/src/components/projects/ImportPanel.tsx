@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { HostActionsContext } from '../../context'
 import { ApiError, importProject } from '../../services/api'
 import type { ImportSummary } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { importErrorMessage } from '../common/errors'
 import { GetScriptsPanel } from './GetScriptsPanel'
 import { ImportResult } from './ImportResult'
@@ -74,16 +75,16 @@ export function ImportPanel({
             This game uses encrypted archives
           </label>
           <div>
-            <button type="button" className={buttonClass} onClick={() => void run(encrypted)}>
+            <BusyButton className={buttonClass} onClick={() => run(encrypted)}>
               Continue
-            </button>
+            </BusyButton>
           </div>
         </div>
       ) : (
         <div>
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => void run()}>
+          <BusyButton className={buttonClass} disabled={busy} onClick={() => run()}>
             {busy ? 'Importing' : 'Import scripts'}
-          </button>
+          </BusyButton>
         </div>
       )}
       {state.kind === 'done' && !state.viaScripts && <ImportResult summary={state.summary} />}

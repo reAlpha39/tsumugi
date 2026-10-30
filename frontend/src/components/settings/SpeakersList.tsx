@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { createCharacter, updateCharacter } from '../../services/api'
 import type { CharacterOut, SpeakerOut } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { control } from './fieldStyles'
@@ -39,9 +40,9 @@ function SpeakerRow({ slug, speaker, characters, onChanged }: SpeakerRowProps) {
       <td className="py-2 pr-4">{speaker.lines}</td>
       <td className="py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={secondaryButton} disabled={busy} onClick={() => void run(() => createCharacter(slug, { name_jp: tag }))}>
+          <BusyButton className={secondaryButton} disabled={busy} onClick={() => run(() => createCharacter(slug, { name_jp: tag }))}>
             {`Add ${tag} as character`}
-          </button>
+          </BusyButton>
           <select aria-label={`Add ${tag} as alias of`} className={input} value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Choose a character</option>
             {characters.map((c) => (
@@ -50,14 +51,13 @@ function SpeakerRow({ slug, speaker, characters, onChanged }: SpeakerRowProps) {
               </option>
             ))}
           </select>
-          <button
-            type="button"
+          <BusyButton
             className={secondaryButton}
             disabled={busy || !character}
-            onClick={() => character && void run(() => updateCharacter(slug, character.id, { aliases: [...character.aliases, tag] }))}
+            onClick={() => character && run(() => updateCharacter(slug, character.id, { aliases: [...character.aliases, tag] }))}
           >
             Add as alias
-          </button>
+          </BusyButton>
         </div>
         {error && (
           <p role="alert" className="mt-1 text-crimson">

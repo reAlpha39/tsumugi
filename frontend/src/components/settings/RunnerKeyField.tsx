@@ -1,6 +1,7 @@
 import { Check, Minus } from 'lucide-react'
 import { useId } from 'react'
 import type { RunnerConfig, RunnerView } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { fieldLabel, input } from './fieldStyles'
 
@@ -45,7 +46,7 @@ interface RunnerKeyFieldProps {
   busy: boolean
   onKeyChange: (key: string) => void
   onReplace: () => void
-  onClear: () => void
+  onClear: () => void | Promise<void>
 }
 
 /**
@@ -80,9 +81,9 @@ export function RunnerKeyField({ row, busy, onKeyChange, onReplace, onClear }: R
             <button type="button" className={secondaryButton} disabled={busy} aria-describedby={describedBy} onClick={onReplace}>
               Replace
             </button>
-            <button type="button" className={secondaryButton} disabled={busy} aria-describedby={describedBy} onClick={onClear}>
+            <BusyButton className={secondaryButton} disabled={busy} aria-describedby={describedBy} onClick={onClear}>
               Clear
-            </button>
+            </BusyButton>
           </>
         )}
         <span className="flex items-center gap-1">

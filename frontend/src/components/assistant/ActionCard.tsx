@@ -1,5 +1,6 @@
 import { LoaderCircle } from 'lucide-react'
 import type { AssistantMessage } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { Card } from '../common/Card'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
@@ -14,7 +15,7 @@ export function ActionCard({ slug, row, disabled, onAnswer }: {
   slug: string
   row: AssistantMessage
   disabled: boolean
-  onAnswer: (answer: 'run' | 'cancel') => void
+  onAnswer: (answer: 'run' | 'cancel') => void | Promise<void>
 }) {
   const card = row.card
   if (!card) return null
@@ -34,10 +35,10 @@ export function ActionCard({ slug, row, disabled, onAnswer }: {
       )}
       {card.state === 'pending' && (
         <div className="flex gap-2">
-          <button type="button" className={primaryButton} disabled={disabled} onClick={() => onAnswer('run')}>
+          <BusyButton className={primaryButton} disabled={disabled} onClick={() => onAnswer('run')}>
             {RUN_LABEL[card.tool] ?? 'Allow'}
-          </button>
-          <button type="button" className={secondaryButton} disabled={disabled} onClick={() => onAnswer('cancel')}>Cancel</button>
+          </BusyButton>
+          <BusyButton className={secondaryButton} disabled={disabled} onClick={() => onAnswer('cancel')}>Cancel</BusyButton>
         </div>
       )}
       {card.state === 'running' && (

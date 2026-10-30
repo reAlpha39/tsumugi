@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { BusyButton } from '../components/common/BusyButton'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
@@ -334,9 +335,9 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       <p role="alert" className="text-body text-crimson">
         Could not load proposals.
       </p>
-      <button type="button" className={secondaryButton} onClick={() => void reload()}>
+      <BusyButton className={secondaryButton} onClick={() => reload()}>
         Retry
-      </button>
+      </BusyButton>
     </div>
   )
 
@@ -348,14 +349,13 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
           <p className="mt-2 text-body text-muted">No proposals yet.</p>
         </div>
         <div>
-          <button
-            type="button"
+          <BusyButton
             className={primaryButton}
             onClick={() => handleRun(false)}
             disabled={busy}
           >
             Run prepare
-          </button>
+          </BusyButton>
         </div>
         {actionError && (
           <p role="alert" className="text-body text-crimson">

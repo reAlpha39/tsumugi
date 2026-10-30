@@ -1,5 +1,6 @@
 import { CircleAlert } from 'lucide-react'
 import type { AssistantMessage } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { useAssistant } from './assistantContext'
 import { linkify, linkifyBold } from './linkify'
@@ -53,9 +54,9 @@ export function MessageRow({ slug, row, tokens, canContinue = true }: {
       <div className="flex flex-col items-start gap-2 rounded-card bg-ochre-tint px-3 py-2 text-body text-ochre-ink">
         <p className="whitespace-pre-wrap break-words">{text}</p>
         {canContinue && (
-          <button type="button" className={secondaryButton} disabled={busy || !!chat?.turn.running} onClick={() => void send('continue')}>
+          <BusyButton className={secondaryButton} disabled={busy || !!chat?.turn.running} onClick={() => send('continue')}>
             Continue
-          </button>
+          </BusyButton>
         )}
       </div>
     )

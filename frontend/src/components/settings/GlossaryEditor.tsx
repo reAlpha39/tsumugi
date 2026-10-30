@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createGlossaryEntry, deleteGlossaryEntry, getGlossary, updateGlossaryEntry } from '../../services/api'
 import type { GlossaryBody, GlossaryCategory, GlossaryOut } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { control, input } from './fieldStyles'
@@ -163,13 +164,13 @@ export function GlossaryEditor({
                 </td>
                 <td className="py-2 @max-[760px]:col-span-2">
                   <div className="flex items-center gap-2">
-                    <button type="button" className={primaryButton} aria-label={`Save term ${n}`} disabled={row.busy} onClick={() => void save(row)}>
+                    <BusyButton className={primaryButton} aria-label={`Save term ${n}`} disabled={row.busy} onClick={() => save(row)}>
                       Save
-                    </button>
+                    </BusyButton>
                     {savedId !== undefined && (
-                      <button type="button" className={secondaryButton} aria-label={`Delete term ${n}`} disabled={row.busy} onClick={() => void remove(row.key, savedId)}>
+                      <BusyButton className={secondaryButton} aria-label={`Delete term ${n}`} disabled={row.busy} onClick={() => remove(row.key, savedId)}>
                         Delete
-                      </button>
+                      </BusyButton>
                     )}
                     {row.justSaved && <span role="status">Saved</span>}
                   </div>

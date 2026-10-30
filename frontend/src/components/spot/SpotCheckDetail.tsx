@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react'
 import { getLineDetail } from '../../services/api'
 import type { LineContext, SpotItem, SpotVerdict } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { dangerButton, primaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { isTyping } from '../common/isTyping'
@@ -21,7 +22,7 @@ export interface SpotCheckDetailProps {
   item: SpotItem
   busy: boolean
   error: string | null
-  onVerdict: (verdict: SpotVerdict, reason: string | null) => void
+  onVerdict: (verdict: SpotVerdict, reason: string | null) => void | Promise<void>
 }
 
 /** One spot-check line: location, verdict status, surrounding context, message window, history, and verdict controls. */
@@ -139,25 +140,23 @@ export function SpotCheckDetail({
         </div>
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
+            <BusyButton
               className={primaryButton}
               disabled={item.verdict === 'good' || busy}
               onClick={() => onVerdict('good', null)}
             >
               Looks good
-            </button>
-            <button
-              type="button"
+            </BusyButton>
+            <BusyButton
               className={dangerButton}
               disabled={item.verdict === 'back' || busy}
               onClick={() => {
                 const trimmed = reason.trim()
-                onVerdict('back', trimmed.length > 0 ? trimmed : null)
+                return onVerdict('back', trimmed.length > 0 ? trimmed : null)
               }}
             >
               Send back
-            </button>
+            </BusyButton>
           </div>
         </div>
       </div>

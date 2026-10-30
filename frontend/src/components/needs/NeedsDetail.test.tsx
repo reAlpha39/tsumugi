@@ -35,6 +35,24 @@ describe('NeedsDetail Auto-fix', () => {
     expect(subtitle).not.toHaveClass('truncate')
   })
 
+  test('only the clicked button spins while its request is out', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1, { line: line(1, { translation: 'Hi', qc_status: 'clean' }) }))
+    let finish: (value: unknown) => void = () => {}
+    vi.spyOn(api, 'approveLine').mockReturnValue(new Promise((resolve) => (finish = resolve)) as never)
+    renderDetail()
+    const approve = await screen.findByRole('button', { name: 'Approve and next' })
+    expect(screen.queryByTestId('button-spinner')).toBeNull()
+
+    fireEvent.click(approve)
+    expect(await screen.findByTestId('button-spinner')).toBeInTheDocument()
+    expect(approve).toContainElement(screen.getByTestId('button-spinner'))
+    expect(approve).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Re-translate' })).toHaveAttribute('aria-busy', 'false')
+
+    await act(async () => finish(line(1)))
+    expect(screen.queryByTestId('button-spinner')).toBeNull()
+  })
+
   test('Auto-fix button is disabled for a clean line', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, { line: line(1, { translation: 'Hi', qc_status: 'clean' }) }),
