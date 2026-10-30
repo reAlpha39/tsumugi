@@ -292,3 +292,50 @@ def test_a_hung_cancelled_kill_does_not_block_another_owner(monkeypatch):
     finally:
         release.set()
         thread.join(2)
+
+
+def test_tracked_persists_live_pids(tmp_path, monkeypatch):
+    pid_file = tmp_path / 'live_pids.json'
+    monkeypatch.setattr(proc, '_pid_file', lambda: pid_file)
+    monkeypatch.setattr(proc, '_live', {})
+    fake = FakeProc(1234, ended=False)
+    with proc.tracked(fake):
+        assert pid_file.is_file()
+        import json
+        assert json.loads(pid_file.read_text(encoding='utf-8')) == [1234]
+
+    fake.ended = True
+    with proc._live_lock:
+        proc._live.pop(fake, None)
+        proc._sync_pids_locked()
+    assert not pid_file.exists()
+
+
+def test_kill_orphans_kills_recorded_pids(tmp_path, monkeypatch):
+    pid_file = tmp_path / 'live_pids.json'
+    import json
+    pid_file.write_text(json.dumps([4321, 5678]), encoding='utf-8')
+    monkeypatch.setattr(proc, '_pid_file', lambda: pid_file)
+
+    killed = []
+    monkeypatch.setattr(proc, 'kill_tree_by_pid', killed.append)
+    proc.kill_orphans()
+    assert killed == [4321, 5678]
+    assert not pid_file.exists()
+
+
+def test_kill_orphans_handles_missing_and_corrupt(tmp_path, monkeypatch):
+    pid_file = tmp_path / 'live_pids.json'
+    monkeypatch.setattr(proc, '_pid_file', lambda: pid_file)
+    proc.kill_orphans()
+
+    pid_file.write_text('not json', encoding='utf-8')
+    proc.kill_orphans()
+    assert not pid_file.exists()
+
+
+def test_console_ctrl_handler_triggers_kill_live(kills, monkeypatch):
+    first = FakeProc(99)
+    monkeypatch.setattr(proc, '_live', {first: None})
+    proc._console_ctrl_handler(2)
+    assert kills == [first]
