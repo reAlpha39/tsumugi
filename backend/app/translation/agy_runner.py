@@ -71,6 +71,7 @@ class AgyRunner:
         self.name = config.name
         self.model = config.model
         self.max_concurrency = config.max_concurrency
+        self.chunk_size = config.chunk_size
 
     def command(self, prompt: str) -> list[str]:
         """One argument per value and no shell, so quotes, %, newlines and Japanese reach agy as they are."""

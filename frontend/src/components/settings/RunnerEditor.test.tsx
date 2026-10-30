@@ -4,8 +4,8 @@ import * as api from '../../services/api'
 import type { RunnerUpdate, RunnerView } from '../../types'
 import { RunnerEditor } from './RunnerEditor'
 
-const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
-const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
+const local: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
+const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
 
 /** The runners route answers with the configs it was sent, as the server does, each with the given key state. */
 function echoRunners(configs: RunnerUpdate[], hasKey: (name: string) => boolean = () => false): RunnerView[] {
@@ -466,7 +466,7 @@ test('choosing agy on a runner still at the API timeout sets parallel 2 too, and
   expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(600)
   expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(2)
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', batch: false }])
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 600, reasoning: 'default', batch: false }])
 })
 
 test('a changed timeout keeps its parallel too when the runner is switched to agy and saved', async () => {
@@ -476,7 +476,7 @@ test('a changed timeout keeps its parallel too when the runner is switched to ag
   expect(screen.getByLabelText('Runner 1 timeout')).toHaveValue(300)
   expect(screen.getByLabelText('Runner 1 parallel')).toHaveValue(4)
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
-  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 4, timeout_s: 300, reasoning: 'default', batch: false }])
+  expect(put).toHaveBeenCalledWith([{ name: 'local', type: 'agy', base_url: null, model: 'm', json_mode: true, max_concurrency: 4, chunk_size: 30, timeout_s: 300, reasoning: 'default', batch: false }])
 })
 
 test('the footnote says a changed endpoint or kind, or a removed runner, deletes its stored key', () => {
@@ -509,7 +509,7 @@ test('saving an agy row sends type agy, base_url null and the typed model', asyn
   await userEvent.type(screen.getByLabelText('Runner 1 model'), 'gemini-3.8-flash-medium')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(put).toHaveBeenCalledWith([
-    { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, timeout_s: 600, reasoning: 'default', batch: false },
+    { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 600, reasoning: 'default', batch: false },
   ])
   expect(await screen.findByText('Saved')).toBeInTheDocument()
 })
