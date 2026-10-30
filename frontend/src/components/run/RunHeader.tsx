@@ -6,7 +6,7 @@ import { primaryButton, secondaryButton } from '../common/buttons'
 import { ButtonSpinner } from '../common/ButtonSpinner'
 import { Pill, type PillTone } from '../common/Pill'
 import { formatElapsed } from './figures'
-import { batchWait, currentStage } from './stages'
+import { batchWait } from './stages'
 
 const stopClass = 'h-8 rounded-control border border-crimson bg-surface px-4 text-body font-medium text-crimson disabled:opacity-50'
 
@@ -29,11 +29,8 @@ function runState(job: JobOut | null): { word: string; tone: PillTone; Icon?: Lu
   if (!job) return { word: 'Not run yet', tone: 'neutral', hollow: true }
   switch (job.status) {
     case 'queued':
-    case 'running': {
-      const current = currentStage(job)
-      const stageName = current ? current.label.toLowerCase() : job.stage
-      return { word: `Running, ${stageName} stage`, tone: 'indigo' }
-    }
+    case 'running':
+      return { word: 'Running', tone: 'indigo' }
     case 'paused':
       return { word: 'Paused', tone: 'ochre' }
     case 'cancelled':
