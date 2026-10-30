@@ -1,9 +1,8 @@
 import { Check, Minus } from 'lucide-react'
-import { useId } from 'react'
 import type { RunnerConfig, RunnerView } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
-import { fieldLabel, input } from './fieldStyles'
+import { input } from './fieldStyles'
 
 /** The stored key shows only as this fixed mask, never as its characters. */
 const KEY_MASK = '••••••••'
@@ -51,25 +50,21 @@ interface RunnerKeyFieldProps {
 
 /**
  * Write-only key entry for an API card. A stored key shows a fixed mask, read-only, with Replace and Clear; a typed key
- * is sent by Save runners, never on its own. The line above names the runner and the endpoint the key will bind to.
+ * is sent by Save runners, never on its own.
  */
 export function RunnerKeyField({ row, busy, onKeyChange, onReplace, onClear }: RunnerKeyFieldProps) {
-  const describedBy = useId()
   const locked = keyState(row) === 'locked'
   const name = row.name === '' ? 'this runner' : row.name
-  const endpoint = row.base_url === '' ? 'the endpoint above' : row.base_url
   const status = keyStatus(row)
   const Icon = status === 'Key set' ? Check : Minus
 
   return (
     <div className="flex flex-col gap-1">
-      <p id={describedBy} className={fieldLabel}>{`Key for ${name} at ${endpoint}, sent when you save.`}</p>
       <div className="flex items-center gap-2">
         <input
           type="password"
           autoComplete="new-password"
           aria-label={`API key for ${name}`}
-          aria-describedby={describedBy}
           value={locked ? KEY_MASK : row.key}
           readOnly={locked}
           disabled={busy} // a key typed during a save would be dropped when the saved rows replace these
@@ -78,10 +73,10 @@ export function RunnerKeyField({ row, busy, onKeyChange, onReplace, onClear }: R
         />
         {locked && (
           <>
-            <button type="button" className={secondaryButton} disabled={busy} aria-describedby={describedBy} onClick={onReplace}>
+            <button type="button" className={secondaryButton} disabled={busy} onClick={onReplace}>
               Replace
             </button>
-            <BusyButton className={secondaryButton} disabled={busy} aria-describedby={describedBy} onClick={onClear}>
+            <BusyButton className={secondaryButton} disabled={busy} onClick={onClear}>
               Clear
             </BusyButton>
           </>
