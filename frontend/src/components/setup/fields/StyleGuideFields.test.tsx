@@ -25,6 +25,9 @@ describe('StyleGuideFields', () => {
     )
 
     const current = screen.getByLabelText('Current guide')
+    const grid = current.parentElement!.parentElement!
+    expect(grid).toHaveClass('@min-[720px]:grid-cols-2')
+    expect(grid.parentElement).toHaveClass('@container')
     expect(current).toHaveValue('Current guide text')
     expect(current).toHaveAttribute('readOnly')
 

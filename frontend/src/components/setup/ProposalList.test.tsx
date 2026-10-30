@@ -125,6 +125,7 @@ describe('ProposalList', () => {
     // Row selection and aria-current
     const row1 = within(queue).getByText('秤事').closest('button')
     const row2 = within(queue).getByText('聖杯').closest('button')
+    expect(row1).toHaveAttribute('data-layout-multiline')
     expect(row1).toHaveAttribute('aria-current', 'true')
     expect(row2).not.toHaveAttribute('aria-current')
 

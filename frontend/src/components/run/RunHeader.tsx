@@ -117,30 +117,6 @@ export function RunHeader({
   if (!live) {
     buttons = (
       <>
-        {reviewReady && (
-          <label className="flex items-center gap-2 text-meta text-muted">
-            <input
-              type="checkbox"
-              className="accent-indigo-solid"
-              disabled={pending}
-              checked={reviewAccepted}
-              onChange={(e) => setReviewAccepted(e.target.checked)}
-            />
-            Also review lines already accepted
-          </label>
-        )}
-        {fluencyReady && (
-          <label className="flex items-center gap-2 text-meta text-muted">
-            <input
-              type="checkbox"
-              className="accent-indigo-solid"
-              disabled={pending}
-              checked={fluencyAccepted}
-              onChange={(e) => setFluencyAccepted(e.target.checked)}
-            />
-            Also polish lines already accepted
-          </label>
-        )}
         {button(primaryButton, Play, 'Run pipeline', () =>
           onStart({
             review_accepted: reviewReady && reviewAccepted,
@@ -168,7 +144,7 @@ export function RunHeader({
   return (
     <header>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-page font-semibold">Run</h1>
+        <h1 className="whitespace-nowrap text-page font-semibold">Run</h1>
         <Pill tone={tone}>
           {StateIcon ? (
             <StateIcon size={14} aria-hidden="true" className="shrink-0" />
@@ -188,6 +164,34 @@ export function RunHeader({
         )}
         <div className="ml-auto flex items-center gap-2">{buttons}</div>
       </div>
+      {!live && (reviewReady || fluencyReady) && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {reviewReady && (
+            <label className="flex items-center gap-2 text-meta text-muted">
+              <input
+                type="checkbox"
+                className="accent-indigo-solid"
+                disabled={pending}
+                checked={reviewAccepted}
+                onChange={(e) => setReviewAccepted(e.target.checked)}
+              />
+              Also review lines already accepted
+            </label>
+          )}
+          {fluencyReady && (
+            <label className="flex items-center gap-2 text-meta text-muted">
+              <input
+                type="checkbox"
+                className="accent-indigo-solid"
+                disabled={pending}
+                checked={fluencyAccepted}
+                onChange={(e) => setFluencyAccepted(e.target.checked)}
+              />
+              Also polish lines already accepted
+            </label>
+          )}
+        </div>
+      )}
       <p className="mt-1 text-meta text-muted">
         Pause finishes the current chunk and waits. Stop ends the run; finished work is kept.
       </p>

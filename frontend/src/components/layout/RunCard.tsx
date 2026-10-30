@@ -55,3 +55,8 @@ export function RunCard({ slug, status }: { slug: string; status: RunStatus }): 
     </Link>
   )
 }
+
+export function RunMark({ status }: { status: RunStatus }): JSX.Element | null {
+  if (status.state === 'idle' || status.state === 'unknown') return null
+  return <span role="img" aria-label={`Run ${status.state}`} className={`absolute right-1 top-0 size-2 rounded-full xl:hidden ${status.state === 'running' ? 'bg-indigo-solid motion-safe:animate-pulse' : 'bg-ochre'}`} />
+}

@@ -172,3 +172,13 @@ test('with a slug, a line id of an event links to that line in All lines', () =>
   )
   expect(screen.getByRole('link', { name: 'Open line #3366' })).toHaveAttribute('href', '/p/s/lines?line=3366')
 })
+
+test('stage chips and Follow live are separate wrapping items', () => {
+  render(<ActivityLog events={[ev({ stage: 'draft' })]} view="verbose" onViewChange={() => {}} />)
+  const chips = screen.getByRole('button', { name: 'All' }).parentElement!
+  const follow = screen.getByText('Follow live')
+  expect(chips.parentElement).toBe(follow.parentElement)
+  expect(chips.parentElement).toHaveClass('flex-wrap')
+  expect(follow).toHaveClass('ml-auto')
+  expect(screen.getByRole('region', { name: 'Live log entries' })).toHaveClass('@container')
+})

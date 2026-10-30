@@ -14,11 +14,12 @@ async function renderGrid(
   lines: LineOut[],
   refreshOrProps: (() => void) | Partial<React.ComponentProps<typeof LineGrid>> = () => {},
   extraProps: Partial<React.ComponentProps<typeof LineGrid>> = {},
+  rowHeight = 64,
 ) {
   const refresh = typeof refreshOrProps === 'function' ? refreshOrProps : () => {}
   const gridProps = typeof refreshOrProps === 'function' ? extraProps : refreshOrProps
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: lines.length, items: lines })
-  mockViewport(1000, 800, 64)
+  mockViewport(1000, 800, rowHeight)
   const view = render(
     <MemoryRouter>
       <Routes>
@@ -305,17 +306,6 @@ test('a row with QC warning, flag and note keeps three marks, the pill and Appro
   expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
 })
 
-test("full and compact modes set their respective grid minimum widths for horizontal scroll", async () => {
-  const { container: fullContainer, unmount } = await renderGrid([line(0)], { compact: false })
-  expect(fullContainer.querySelector('.min-w-\\[890px\\]')).not.toBeNull()
-  expect(fullContainer.querySelector('.min-w-\\[770px\\]')).toBeNull()
-  unmount()
-
-  const { container: compactContainer } = await renderGrid([line(0)], { compact: true })
-  expect(compactContainer.querySelector('.min-w-\\[770px\\]')).not.toBeNull()
-  expect(compactContainer.querySelector('.min-w-\\[890px\\]')).toBeNull()
-})
-
 const altQ = { altKey: true, code: 'KeyQ', key: 'q' }
 const warn = (id: number, overrides: Partial<LineOut> = {}) => line(id, { qc_status: 'warning', ...overrides })
 
@@ -540,4 +530,36 @@ test('a call with a report callback still clears the grid banners of an earlier 
 
   await act(async () => handle.current!.autofix(warn(0), () => {}))
   expect(screen.queryByRole('status')).toBeNull()
+})
+
+test.each([false, true])('rows stack at the grid container threshold (compact=%s)', async (compact) => {
+  const { container } = await renderGrid([line(0, { translation: 'Hi', speaker_raw: 'Alice' })], { compact })
+  const row = container.querySelector('[data-index="0"]') as HTMLElement
+  const threshold = compact ? '790' : '920'
+  expect(container.innerHTML).not.toContain(`min-w-[${threshold}px]`)
+  expect(row.className).toContain(`@max-[${threshold}px]:grid-cols-1`)
+  expect(screen.getByText('Speaker').parentElement?.className).toContain(`@max-[${threshold}px]:hidden`)
+  expect(screen.getByText('Alice').parentElement).toContainElement(screen.getByText('Drafted'))
+  expect(screen.getByRole('textbox').parentElement).toContainElement(screen.getByRole('button', { name: 'Approve' }))
+})
+
+test.each([false, true])('column form puts Approve in its own row under the state cell (compact=%s)', async (compact) => {
+  const { container } = await renderGrid([line(0, { translation: 'Hi', qc_status: 'warning', flags: [{ note: 'x' }], note: 'n' })], { compact })
+  const state = screen.getByText('Drafted').closest('.rounded-full')!.parentElement!
+  const approve = screen.getByRole('button', { name: 'Approve' })
+  const column = compact ? 'col-start-4' : 'col-start-5'
+  expect(state).toHaveClass(column, 'row-start-1')
+  expect(approve).toHaveClass(column, 'row-start-2')
+  expect(approve.className).not.toContain('mt-7')
+  // the Japanese and English cells span both rows, so a wrapped state cell grows row 1 instead of meeting Approve
+  expect(container.querySelector('[lang="ja"]')).toHaveClass('row-span-2')
+  expect(screen.getByRole('textbox')).toHaveClass('row-span-2')
+})
+
+test.each([64, 140])('Alt+Down focuses the next row with measured height %i', async (height) => {
+  await renderGrid([line(0), line(1)], {}, {}, height)
+  const [first, second] = boxes()
+  first.focus()
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+  expect(second).toHaveFocus()
 })

@@ -105,20 +105,20 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
   }
 
   return (
-    <div>
-      <table className="w-full text-left">
-        <thead className="text-meta text-muted">
+    <div className="@container">
+      <table className="w-full text-left @max-[720px]:block">
+        <thead className="text-meta text-muted @max-[720px]:hidden">
           <tr>
             <th className="py-1 pr-4 font-medium">Stage</th>
             <th className="py-1 pr-4 font-medium">What it does</th>
             <th className="py-1 font-medium">Runner</th>
           </tr>
         </thead>
-        <tbody>
-          <tr className="border-t border-rule">
-            <td className="py-2 pr-4">Draft</td>
-            <td className="py-2 pr-4">Translates every line from the Japanese. Also the default for Auto-fix and Setup.</td>
-            <td className="py-2">
+        <tbody className="@max-[720px]:block">
+          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Draft</td>
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Translates every line from the Japanese. Also the default for Auto-fix and Setup.</td>
+            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
               <StageRunnerSelect
                 label="Draft runner"
                 value={draft}
@@ -129,10 +129,10 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
               />
             </td>
           </tr>
-          <tr className="border-t border-rule">
-            <td className="py-2 pr-4">Auto-fix</td>
-            <td className="py-2 pr-4">Repairs lines that QC flags, once per run</td>
-            <td className="py-2">
+          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Auto-fix</td>
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Repairs lines that QC flags, once per run</td>
+            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
               <StageRunnerSelect
                 label="Auto-fix runner"
                 value={autofix}
@@ -143,10 +143,10 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
               />
             </td>
           </tr>
-          <tr className="border-t border-rule">
-            <td className="py-2 pr-4">Review</td>
-            <td className="py-2 pr-4">Checks each draft against the Japanese; keeps, rewrites or flags it</td>
-            <td className="py-2">
+          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Review</td>
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Checks each draft against the Japanese; keeps, rewrites or flags it</td>
+            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
               <StageRunnerSelect
                 label="Review runner"
                 value={review}
@@ -157,9 +157,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
               />
             </td>
           </tr>
-          <tr className="border-t border-rule">
-            <td className="py-2 pr-4">Fluency</td>
-            <td className="py-2 pr-4">
+          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Fluency</td>
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">
               Polishes the English alone, without the Japanese. Works best with Review on, since nothing else checks a
               rewrite against the source
               <label className="mt-2 flex items-center gap-2 text-meta text-muted">
@@ -173,7 +173,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
                 Protect standalone honorifics (Senpai, Sensei)
               </label>
             </td>
-            <td className="py-2">
+            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
               <StageRunnerSelect
                 label="Fluency runner"
                 value={fluency}
@@ -184,13 +184,13 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
               />
             </td>
           </tr>
-          <tr className="border-t border-rule">
-            <td className="py-2 pr-4">Escalate</td>
-            <td className="py-2 pr-4">
+          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Escalate</td>
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">
               Re-reads each line that still holds a flag or a QC issue with up to 150 lines of the scene before it and
               50 after, and settles what it can
             </td>
-            <td className="py-2">
+            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
               <StageRunnerSelect
                 label="Escalate runner"
                 value={escalate}
