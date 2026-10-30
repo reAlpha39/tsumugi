@@ -29,7 +29,7 @@ export function RunPage({ slug }: { slug: string }) {
   useAssistantFocus({ job_id: run.job?.id })
   const status = run.job?.status
   const finishedAt = run.job?.finished_at
-  const active = status === 'queued' || status === 'running' || status === 'paused'
+  const active = status === 'queued' || status === 'running' || status === 'paused' || (status === 'cancelled' && finishedAt === null)
 
   // The reads started so far and the newest one applied, for this project. A read may take longer than the poll
   // interval, so a newer read being started does not cancel an older one: an answer is applied unless a read

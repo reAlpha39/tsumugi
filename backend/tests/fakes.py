@@ -18,7 +18,7 @@ class FakeRunner:
     is answered from `names` (number -> name; no replies when it is None) and kept in `naming_requests`, so `requests`
     holds only the chunk requests."""
 
-    author, name, model, max_concurrency = "api:fake", "fake", "fake-model", 2
+    author, name, model, max_concurrency, chunk_size = "api:fake", "fake", "fake-model", 2, 30
 
     def __init__(self, drop=(), retries=0, names: dict[int, str] | None = None):
         self.drop, self.retries, self.names = set(drop), retries, names

@@ -35,6 +35,7 @@ interface Row {
   model: string
   json_mode: boolean
   max_concurrency: string
+  chunk_size: string
   timeout_s: string
   reasoning: Reasoning
   batch: boolean
@@ -53,6 +54,7 @@ interface RowSnapshot {
   model: string
   json_mode: boolean
   max_concurrency: string
+  chunk_size: string
   timeout_s: string
   reasoning: Reasoning
   batch: boolean
@@ -68,6 +70,7 @@ function toSnapshots(rows: Row[]): RowSnapshot[] {
     model: r.model,
     json_mode: r.json_mode,
     max_concurrency: r.max_concurrency,
+    chunk_size: r.chunk_size,
     timeout_s: r.timeout_s,
     reasoning: r.reasoning,
     batch: r.batch,
@@ -84,6 +87,7 @@ function toRow(id: number, runner: RunnerView): Row {
     model: runner.model,
     json_mode: runner.json_mode,
     max_concurrency: String(runner.max_concurrency),
+    chunk_size: String(runner.chunk_size ?? 30),
     timeout_s: String(runner.timeout_s),
     reasoning: runner.reasoning,
     batch: runner.batch,
@@ -100,10 +104,12 @@ function toConfigs(rows: Row[]): RunnerUpdate[] | string {
   for (const [i, row] of rows.entries()) {
     const parallel = Number(row.max_concurrency)
     const timeout = Number(row.timeout_s)
+    const chunk = Number(row.chunk_size)
     if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) return `Runner ${i + 1}: parallel must be a whole number from 1 to 8.`
     if (!Number.isFinite(timeout) || timeout <= 0 || row.timeout_s.trim() === '') return `Runner ${i + 1}: timeout must be more than 0 seconds.`
+    if (!Number.isInteger(chunk) || chunk < 1 || chunk > 100) return `Runner ${i + 1}: chunk size must be a whole number from 1 to 100.`
     const common = {
-      name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout,
+      name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout, chunk_size: chunk,
       ...(row.saved && row.saved.name !== row.name ? { previous_name: row.saved.name } : {}),
     }
     // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores, and it never batches.
@@ -162,7 +168,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setSaved(false)
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
+      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, chunk_size: '30', reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
     ])
   }
   const remove = (id: number) => {
@@ -318,6 +324,16 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       className={input}
                       value={row.timeout_s}
                       onChange={(e) => edit(row.id, { timeout_s: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex w-24 flex-col gap-1">
+                    <span className={fieldLabel}>Lines/chunk</span>
+                    <input
+                      type="number"
+                      aria-label={`Runner ${n} chunk size`}
+                      className={input}
+                      value={row.chunk_size}
+                      onChange={(e) => edit(row.id, { chunk_size: e.target.value })}
                     />
                   </label>
                   <div className="pt-[21px]">
