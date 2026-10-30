@@ -30,13 +30,14 @@ describe('NavRail', () => {
     )
     expect(screen.getByRole('link', { name: /needs you/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('29')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Needs you\s*29$/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /spot-check/i })).toHaveAttribute('href', '/p/s/spot-check')
   })
 
   test('compact rail keeps named and titled navigation items', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>)
     for (const label of ['Run', 'Needs you', 'Spot-check', 'Setup', 'All lines', 'Patch', 'Logs', 'Settings', 'All projects']) {
-      const link = screen.getByRole('link', { name: label })
+      const link = screen.getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })
       expect(link).toHaveAttribute('title', label)
       expect(screen.getByText(label)).toHaveClass('sr-only', 'xl:not-sr-only')
     }
@@ -47,7 +48,7 @@ describe('NavRail', () => {
   test('running mark is inside the Run link', async () => {
     vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'running' }))
     await renderRail(<MemoryRouter initialEntries={['/p/s/run']}><NavRail slug="s" project={project()} /></MemoryRouter>)
-    expect(screen.getByRole('link', { name: 'Run' })).toContainElement(await screen.findByLabelText('Run running'))
+    expect(screen.getByRole('link', { name: /^Run/ })).toContainElement(await screen.findByLabelText('Run running'))
   })
 
   test('subtitle is gone', async () => {
