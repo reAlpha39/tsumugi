@@ -36,6 +36,7 @@ class RunnerConfig(BaseModel):
     reasoning: Literal["default", "off", "low", "medium", "high"] = "default"  # default sends no field
     batch: bool = False  # draft by OpenRouter batch; put_runners refuses it on any other runner
     max_concurrency: int = Field(default=2, ge=1, le=8)
+    chunk_lines: int = Field(default=30, ge=1, le=50)
     timeout_s: float = 120
 
     @field_validator("base_url")

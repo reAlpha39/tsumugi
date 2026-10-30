@@ -27,7 +27,7 @@ def test_get_settings_shape(client):
     body = client.get("/api/settings").json()
     assert body["runners"] == [
         {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120,
-         "reasoning": "default", "batch": False, "has_key": False}
+         "reasoning": "default", "batch": False, "chunk_lines": 30, "has_key": False}
     ]
     assert set(body["host"]) == {
         "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir",
@@ -586,3 +586,17 @@ def test_runner_ok_false_when_selected_runner_becomes_unsupported(client, replac
     client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
     assert client.put("/api/settings/runners", json=[replacement]).status_code == 200
     assert client.get("/api/settings/assistant").json()["runner_ok"] is False
+
+
+def test_put_runners_refuses_chunk_lines_51(client):
+    assert client.put("/api/settings/runners", json=[RUNNER]).status_code == 200
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "chunk_lines": 51}]).status_code == 422
+    assert load_settings().runners[0].chunk_lines == 30
+
+
+def test_put_runners_rename_keeps_chunk_lines(client):
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "chunk_lines": 8}]).status_code == 200
+    assert client.put("/api/settings/runners", json=[{
+        **RUNNER, "name": "renamed", "previous_name": "local", "chunk_lines": 8,
+    }]).status_code == 200
+    assert client.get("/api/settings").json()["runners"][0]["chunk_lines"] == 8
