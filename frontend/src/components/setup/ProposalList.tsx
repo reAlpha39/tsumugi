@@ -93,6 +93,7 @@ function ProposalRow({
     >
       <button
         ref={buttonRef}
+        data-layout-multiline
         type="button"
         aria-current={selected ? 'true' : undefined}
         onClick={() => onSelect(item.id)}

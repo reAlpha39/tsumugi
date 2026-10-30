@@ -36,6 +36,14 @@ test('character rows allow separate labels but still detect wrapped labels and o
   expect(problems.some(p => p.includes('wrapped ordinary button'))).toBe(true)
 })
 
+test('proposal rows allow their separate title and subtitle but catch a wrapped title', async ({ page }) => {
+  await page.setContent(`<button data-layout-multiline><div><span>Term</span><span>Drift</span></div><span>Translation</span></button>
+    <button data-layout-multiline><div><span style="display:block;width:40px">wrapped proposal title</span></div><span>Translation</span></button>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('TermDriftTranslation'))).toBe(false)
+  expect(problems.some(p => p.includes('wrapped proposal title'))).toBe(true)
+})
+
 test('partial seed and unsuccessful pipeline are rejected', () => {
   expect(() => assertSeedState(true, false)).toThrow()
   expect(() => assertSeedState(false, true)).toThrow()
@@ -71,7 +79,7 @@ test('sweep detects overflow and wrapped text while allowing the message floor',
 
 import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 
-export const PAGES: { path: string; name: string; skip?: ('grid')[] }[] = [
+export const PAGES: { path: string; name: string }[] = [
   ...['run', 'needs-you', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
@@ -247,8 +255,7 @@ test.describe('layout sweep', () => {
           await expect(message).toBeVisible()
           expect(await message.evaluate(el => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBeLessThanOrEqual(2)
         }
-        const deferred = entry.skip?.includes('grid') ? 'lines' : undefined
-        expect(await sweep(page, deferred)).toEqual([])
+        expect(await sweep(page)).toEqual([])
       })
     }
   }
