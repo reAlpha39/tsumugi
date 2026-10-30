@@ -14,7 +14,7 @@ import {
 import { NavLink, useLocation } from 'react-router'
 import type { ProjectOut } from '../../types'
 import { useAssistant } from '../assistant/assistantContext'
-import { RunCard } from './RunCard'
+import { RunCard, RunMark } from './RunCard'
 import { ThemeSwitch } from './ThemeSwitch'
 import { useRunStatus } from './useRunStatus'
 
@@ -26,7 +26,7 @@ interface Item {
 }
 
 const itemClass = ({ isActive }: { isActive: boolean }) =>
-  `flex h-8 items-center gap-2 rounded-control px-2.5 text-body ${
+  `relative flex h-8 items-center justify-center xl:justify-start gap-2 rounded-control px-2.5 text-body ${
     isActive ? 'bg-indigo-tint text-indigo font-medium' : 'text-muted hover:bg-paper'
   }`
 
@@ -50,39 +50,40 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const showRunCard = !pathname.startsWith(`/p/${slug}/run`)
 
   return (
-    <nav aria-label="Project" className="flex w-52 shrink-0 flex-col border-r border-rule bg-surface">
+    <nav aria-label="Project" className="flex w-14 xl:w-52 shrink-0 flex-col border-r border-rule bg-surface">
       <div className="px-4 py-4">
-        <h1 className="text-pane font-semibold">{project.title}</h1>
+        <h1 className="hidden xl:block text-pane font-semibold">{project.title}</h1>
       </div>
       <div className="flex flex-col gap-0.5 px-2">
         {items.map(({ to, label, icon: Icon, count }) => (
-          <NavLink key={to} to={to} className={itemClass}>
+          <NavLink key={to} to={to} title={label} aria-label={label} className={itemClass}>
             <Icon size={16} aria-hidden="true" />
-            <span className="flex-1">{label}</span>
+            <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
+            {label === 'Run' ? <RunMark slug={slug} status={status} /> : null}
             {count && count > 0 ? (
-              <span className="min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold text-ochre-ink">
+              <span className="absolute right-0 top-0 xl:static min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold text-ochre-ink">
                 {count}
               </span>
             ) : null}
           </NavLink>
         ))}
         {chat?.runner.ok && (
-          <button type="button" aria-pressed={open} onClick={() => setOpen(!open)} className={`${itemClass({ isActive: open })} w-full text-left`}>
+          <button type="button" title="Assistant" aria-label="Assistant" aria-pressed={open} onClick={() => setOpen(!open)} className={`${itemClass({ isActive: open })} w-full text-left`}>
             <MessageSquare size={16} aria-hidden="true" />
-            <span className="flex-1">Assistant</span>
+            <span className="sr-only xl:not-sr-only xl:flex-1">Assistant</span>
             {chat.turn.running ? (
-              <span role="img" aria-label="Turn running" className="size-2 rounded-full bg-indigo-solid" />
+              <span role="img" aria-label="Turn running" className="absolute right-1 top-0 xl:static size-2 rounded-full bg-indigo-solid" />
             ) : chat.card ? (
-              <span role="img" aria-label="Waiting for you" className="size-2 rounded-full bg-ochre" />
+              <span role="img" aria-label="Waiting for you" className="absolute right-1 top-0 xl:static size-2 rounded-full bg-ochre" />
             ) : null}
           </button>
         )}
       </div>
       <div className="mt-auto flex flex-col gap-2 border-t border-rule px-2 py-2">
-        {showRunCard ? <RunCard slug={slug} status={status} /> : null}
-        <NavLink to="/" end className={itemClass}>
+        {showRunCard ? <div className="hidden xl:block"><RunCard slug={slug} status={status} /></div> : null}
+        <NavLink to="/" end title="All projects" aria-label="All projects" className={itemClass}>
           <FolderOpen size={16} aria-hidden="true" />
-          <span>All projects</span>
+          <span className="sr-only xl:not-sr-only">All projects</span>
         </NavLink>
         <ThemeSwitch />
       </div>

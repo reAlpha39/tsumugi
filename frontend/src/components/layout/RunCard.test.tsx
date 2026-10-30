@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { job } from '../../test/factories'
-import { RunCard } from './RunCard'
+import { RunCard, RunMark } from './RunCard'
 import { runStatusOf } from './useRunStatus'
 
 describe('RunCard', () => {
@@ -219,5 +219,19 @@ describe('RunCard waiting for a batch', () => {
     const bar = screen.getByRole('progressbar', { name: 'Run progress' })
     expect(bar).toHaveAttribute('aria-valuenow', '0')
     expect((bar.firstChild as HTMLElement).style.width).toBe('0%')
+  })
+})
+
+describe('RunMark', () => {
+  it('renders nothing for idle and unknown', () => {
+    for (const state of ['idle', 'unknown'] as const) {
+      const { container, unmount } = render(<RunMark slug="s" status={{ state, stage: '', processed: 0, total: 0 }} />)
+      expect(container.firstChild).toBeNull()
+      unmount()
+    }
+  })
+  it.each(['running', 'paused'] as const)('labels the %s dot', (state) => {
+    render(<RunMark slug="s" status={{ state, stage: '', processed: 0, total: 0 }} />)
+    expect(screen.getByLabelText(`Run ${state}`)).toBeInTheDocument()
   })
 })
