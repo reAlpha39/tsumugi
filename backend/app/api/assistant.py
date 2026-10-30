@@ -18,6 +18,7 @@ MAX_ID = 2**63 - 1
 Id = Annotated[int, Field(ge=0, le=MAX_ID)]
 After = Annotated[int, Query(ge=0, le=MAX_ID)]
 _LABELS = {tool.name: tool.label for tool in default_registry()._tools.values()}
+_WRITES = {tool.name for tool in default_registry()._tools.values() if tool.writes}
 
 
 class Context(BaseModel):
@@ -66,6 +67,11 @@ def _label(row):
     return _LABELS.get(row.tool_name if row.role == 'tool' else (row.card or {}).get('tool') if row.role == 'card' else None)
 
 
+def _out(row):
+    # writes: a tool row of a tool that changes project data, so a page showing that data reads it again.
+    return {**store.message_out(row, _label(row)), 'writes': row.role == 'tool' and row.tool_name in _WRITES}
+
+
 def state(request, ctx, after=0):
     turns = request.app.state.assistant_turns
     settings = request.app.state.settings
@@ -79,9 +85,9 @@ def state(request, ctx, after=0):
         resent = [row for row in older if row.card.get('state') == 'running' or row.card.get('tool_call_id') in called]
         rows = sorted([*resent, *rows], key=lambda row: row.id)
         card = store.pending_card(db)
-        return {'messages': [store.message_out(row, _label(row)) for row in rows], 'turn': {'running': turns.running(ctx.slug), 'partial': turns.partial(ctx.slug)},
+        return {'messages': [_out(row) for row in rows], 'turn': {'running': turns.running(ctx.slug), 'partial': turns.partial(ctx.slug)},
                 'last_id': db.scalar(select(func.max(AssistantMessage.id))),
-                'card': store.message_out(card, _label(card)) if card else None,
+                'card': _out(card) if card else None,
                 'mode': store.effective_mode(db.get(Project, ctx.slug), settings),
                 'runner': runner_state(settings), 'limits': {'max_tool_calls': settings.assistant.max_tool_calls}}
 

@@ -11,6 +11,7 @@ import {
 } from '../../services/api'
 import { useShellRefresh } from '../../context'
 import type { EventOut, JobOut } from '../../types'
+import { useAssistantChanges } from '../assistant/assistantContext'
 
 const LOG_PAGE = 500 // the log route's largest page: a full page means there may be more
 
@@ -94,6 +95,21 @@ export function useRunStream(slug: string): RunStream {
     },
     [slug, follow],
   )
+
+  // A run the assistant started (or resumed) is not this stream's: read the latest run and follow it when it is new.
+  const jobId = job?.id
+  useAssistantChanges(() => {
+    getLatestJob(slug).then(
+      async (latest) => {
+        if (latest.id === jobId) return
+        const history = await fullLog(slug, latest.id)
+        setJob(latest)
+        setEvents(history)
+        if (latest.finished_at === null) follow(latest.id, history.at(-1)?.id ?? 0)
+      },
+      () => {}, // no run yet, or a failed read: the run on screen stays
+    )
+  })
 
   const control = useCallback(
     async (action: typeof pauseJob) => {

@@ -591,6 +591,8 @@ export interface AssistantMessage {
   tool: string | null; label: string | null
   /** The call a tool row answers; it is how a tool row is paired with its card. */
   tool_call_id?: string | null
+  /** A tool row of a tool that changes project data. */
+  writes?: boolean
   tokens_in: number | null; tokens_out: number | null; cost: number | null; model: string | null; created_at: string
 }
 export interface ChatState {

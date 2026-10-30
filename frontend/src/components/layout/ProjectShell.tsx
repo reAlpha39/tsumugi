@@ -6,7 +6,14 @@ import { OPEN_LINK_MESSAGE } from '../../services/session'
 import type { ProjectOut } from '../../types'
 import { AssistantPanel } from '../assistant/AssistantPanel'
 import { AssistantProvider } from '../assistant/AssistantProvider'
+import { useAssistantChanges } from '../assistant/assistantContext'
 import { NavRail } from './NavRail'
+
+/** Reads the project again (the rail's counts) after the assistant changes project data. */
+function RefreshOnAssistantChange({ refresh }: { refresh: () => void }) {
+  useAssistantChanges(refresh)
+  return null
+}
 
 /**
  * The nav rail plus the page. The project is read again on every navigation, and whenever a page calls `refresh()`
@@ -48,6 +55,7 @@ export function ProjectShell() {
   const context: ShellContext = { refresh }
   return (
     <AssistantProvider slug={slug}>
+      <RefreshOnAssistantChange refresh={refresh} />
       <div className="flex h-screen">
         <NavRail slug={slug} project={project} />
         <main className="min-w-0 flex-1 overflow-auto bg-paper">

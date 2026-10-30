@@ -492,6 +492,17 @@ def test_message_out_has_label_for_tool_and_card_rows(client, project_slug, read
         ('user', None), ('tool', 'Search lines'), ('card', 'Edit line'), ('card', None)]
 
 
+def test_a_tool_row_says_whether_its_tool_writes(client, project_slug, ready, ctx_for):
+    with ctx_for(project_slug).Session() as db:
+        for name in ('search_lines', 'add_glossary_entry', 'gone_tool'):
+            store.add_message(db, 'tool', tool_name=name, ok=True)
+        store.add_message(db, 'card', card={'tool': 'edit_line', 'state': 'ran'})
+        db.commit()
+    rows = client.get(url(project_slug)).json()['messages']
+    assert [(r['tool'] or r['role'], r['writes']) for r in rows if r['role'] != 'assistant'] == [
+        ('search_lines', False), ('add_glossary_entry', True), ('gone_tool', False), ('card', False)]
+
+
 def test_partial_answer_shows_while_streaming_and_goes_with_the_row(client, project_slug, ready):
     streamed, release = threading.Event(), threading.Event()
     def streaming(req, on_text=None, **_):

@@ -7,6 +7,7 @@ import { groupCharacters } from './characters/characterDraft'
 import { useReportDirty } from './useDirty'
 import { VndbPanel } from './VndbPanel'
 import { getCharacters } from '../../services/api'
+import { useAssistantChanges } from '../assistant/assistantContext'
 import type { CharacterOut } from '../../types'
 
 export interface CharactersSectionProps {
@@ -34,6 +35,12 @@ export function CharactersSection({
   const [linked, setLinked] = useState<string | null>(vndbId)
 
   useReportDirty(dirty, onDirtyChange)
+  // An assistant change is read only while the editor holds no unsaved edit; the editor then shows the new values.
+  useAssistantChanges(() => {
+    if (dirty) return
+    setVersion((v) => v + 1)
+    setEditorKey((k) => k + 1)
+  })
 
   useEffect(() => {
     if (loaded) {

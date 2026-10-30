@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import type { AssistantMessage, ChatState } from '../../types'
 import { AssistantProvider } from './AssistantProvider'
-import { TURN_POLL_MS, useAssistant, useAssistantFocus, type AssistantApi } from './assistantContext'
+import { TURN_POLL_MS, useAssistant, useAssistantChanges, useAssistantFocus, type AssistantApi } from './assistantContext'
 
 const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id, role: 'assistant', kind: 'text', text: null, tool_calls: null, card: null, context: null, summary: null, ok: null,
@@ -372,4 +372,30 @@ test('useAssistantFocus sets and clears the line id', async () => {
   rerender(view(false))
   await flush()
   expect(latest.context).toEqual({ page: 'All lines' })
+})
+
+test('a new tool row that wrote tells the page behind; reads, failures, old rows and the first read do not', async () => {
+  const seen = vi.fn()
+  function Page() {
+    useAssistantChanges(seen)
+    return <Probe />
+  }
+  getChat.mockResolvedValue(chat([msg(1, { role: 'tool', tool: 'add_glossary_entry', ok: true, writes: true })]))
+  mount('dc5', '/p/dc5/setup', <Page />)
+  await flush()
+  expect(seen).not.toHaveBeenCalled() // the whole chat on load is history, not news
+
+  const deltas: AssistantMessage[][] = [
+    [msg(2, { role: 'tool', tool: 'search_lines', ok: true, writes: false })],
+    [msg(3, { role: 'tool', tool: 'edit_line', ok: false, writes: true })],
+    [msg(4, { role: 'tool', tool: 'add_glossary_entry', ok: true, writes: true })],
+  ]
+  for (const rows of deltas) {
+    getChat.mockResolvedValue(chat(rows))
+    await act(async () => latest.reload())
+  }
+  expect(seen).toHaveBeenCalledTimes(1)
+  getChat.mockResolvedValue(chat([msg(4, { role: 'tool', tool: 'add_glossary_entry', ok: true, writes: true })], { last_id: 4 }))
+  await act(async () => latest.reload())
+  expect(seen).toHaveBeenCalledTimes(1) // a row already held is not news again
 })
