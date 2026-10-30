@@ -7,8 +7,8 @@ import { sweep } from './layoutSweep.js'
 test('deferred layout checks leave unrelated scrolling visible', async ({ page }) => {
   await page.setContent(`<div style="width:50px;overflow-x:auto"><div data-testid="message-text" style="width:100px">message</div></div>
     <div style="width:50px;overflow-x:auto"><div style="width:100px">unrelated</div></div>`)
-  const problems = await sweep(page, 'message')
-  expect(problems.some(p => p.includes('message'))).toBe(false)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('message'))).toBe(true)
   expect(problems.some(p => p.includes('unrelated'))).toBe(true)
   await page.setContent(`<div style="width:50px;overflow-x:auto"><div class="min-w-[890px]" style="width:100px">line grid</div></div>
     <div style="width:50px;overflow-x:auto"><div style="width:100px">unrelated</div></div>`)
@@ -74,8 +74,8 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 export const PAGES: { path: string; name: string; skip?: ('grid')[] }[] = [
   ...['run', 'needs-you', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
-    // U2b owns the message window; U2c owns the All lines grid.
-    skip: (['needs-you', 'spot-check', 'lines'].includes(id) ? ['grid'] : []) as ('grid')[],
+    // U2b Task 4 owns the All lines grid.
+    skip: (id === 'lines' ? ['grid'] : []) as ('grid')[],
   })),
   ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
 ]
@@ -96,6 +96,8 @@ test.describe('layout sweep', () => {
     await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
     await page.getByRole('button', { name: /create project and import/i }).click()
     await expect(page).toHaveURL(/\/p\/layout\/run$/)
+    const boxSize = await page.request.patch('/api/projects/layout', { headers: { origin: 'http://127.0.0.1:8765' }, data: { chars_per_line: 46 } })
+    expect(boxSize.ok()).toBeTruthy()
     await page.goto('/p/layout/settings/pipeline')
     await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/projects/layout') && r.request().method() === 'PATCH' && r.ok()),
@@ -128,7 +130,13 @@ test.describe('layout sweep', () => {
         await page.goto(entry.path)
         await expect(page).toHaveURL(`http://127.0.0.1:8765${entry.path}`)
         await page.waitForLoadState('networkidle')
-        const deferred = entry.skip?.includes('grid') ? (entry.name === 'lines' ? 'lines' : 'message') : undefined
+        if (entry.name === 'lines') await page.getByRole('textbox', { name: /^English, line/ }).nth(1).click()
+        if (['needs-you', 'spot-check', 'lines'].includes(entry.name)) {
+          const message = page.getByTestId('message-text')
+          await expect(message).toBeVisible()
+          expect(await message.evaluate(el => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBeLessThanOrEqual(2)
+        }
+        const deferred = entry.skip?.includes('grid') ? 'lines' : undefined
         expect(await sweep(page, deferred)).toEqual([])
       })
     }
