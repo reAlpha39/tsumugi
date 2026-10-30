@@ -145,7 +145,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           </p>
         )}
         <FilterBar slug={slug} filters={filters} onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))} />
-        <Card as="section" aria-label="Lines" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Card as="section" aria-label="Lines" className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
           <LineGrid
             slug={slug}
             filters={filters}
