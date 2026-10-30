@@ -32,7 +32,7 @@ from app.translation.names import (
     _speakers,
 )
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
-from app.translation.runners import ChunkRequest, Reply
+from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
 def select_fluency_lines(
@@ -217,6 +217,7 @@ def apply_fluency(
     action = raw_action.strip() if isinstance(raw_action, str) else ""
     if action not in ("keep", "rewrite", "flag"):
         return None
+    note = with_answered(reply.note, reply)
     if action == "rewrite" and not (reply.text and reply.text.strip()):
         return None
     if action == "flag" and not (reply.note and reply.note.strip()):
@@ -229,13 +230,13 @@ def apply_fluency(
             stage="fluency",
             author=author,
             action="kept",
-            note=reply.note,
+            note=note,
             revision_id=None,
         )
         db.add(ai_resp)
         return FluencyOutcome(
             action="kept",
-            note=reply.note,
+            note=note,
             before=selected,
             after=selected,
         )
@@ -252,13 +253,13 @@ def apply_fluency(
                 stage="fluency",
                 author=author,
                 action="kept",
-                note=reply.note,
+                note=note,
                 revision_id=None,
             )
             db.add(ai_resp)
             return FluencyOutcome(
                 action="kept",
-                note=reply.note,
+                note=note,
                 before=selected,
                 after=selected,
             )
@@ -271,7 +272,7 @@ def apply_fluency(
         )
         if not guard.ok:
             dropped_desc = ", ".join(guard.dropped)
-            guard_note = f"Dropped {dropped_desc}; proposed: {reply.text}"
+            guard_note = with_answered(f"Dropped {dropped_desc}; proposed: {reply.text}", reply)
             now = datetime.now(UTC)
 
             if line.status == "drafted":
@@ -337,7 +338,7 @@ def apply_fluency(
                     else:
                         added_items.append(rule or label)
                     added_counts[iid] -= 1
-            qc_note = f"QC: would add {', '.join(added_items)}"
+            qc_note = with_answered(f"QC: would add {', '.join(added_items)}", reply)
             ai_resp = AiResponse(
                 line_id=line.id,
                 job_id=job_id,
@@ -379,14 +380,14 @@ def apply_fluency(
             stage="fluency",
             author=author,
             action="rewrote",
-            note=reply.note,
+            note=note,
             revision_id=revision.id,
             created_at=now,
         )
         db.add(ai_resp)
         return FluencyOutcome(
             action="rewrote",
-            note=reply.note,
+            note=note,
             before=selected,
             after=text,
         )
@@ -397,7 +398,7 @@ def apply_fluency(
         flag = {
             "stage": "fluency",
             "author": author,
-            "note": reply.note,
+            "note": note,
             "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         line.flags = [*list(line.flags or []), flag]
@@ -407,14 +408,14 @@ def apply_fluency(
             stage="fluency",
             author=author,
             action="flagged",
-            note=reply.note,
+            note=note,
             revision_id=None,
             created_at=now,
         )
         db.add(ai_resp)
         return FluencyOutcome(
             action="flagged",
-            note=reply.note,
+            note=note,
             before=selected,
             after=selected,
         )
@@ -426,14 +427,14 @@ def apply_fluency(
         stage="fluency",
         author=author,
         action="kept",
-        note=reply.note,
+        note=note,
         revision_id=None,
         created_at=now,
     )
     db.add(ai_resp)
     return FluencyOutcome(
         action="flagged",
-        note=reply.note,
+        note=note,
         before=selected,
         after=selected,
     )

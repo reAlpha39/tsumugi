@@ -404,3 +404,216 @@ def test_no_fallback_is_unchanged(ctx_with_lines, make_job_ctx, monkeypatch):
     assert "with 4 lines of history" in _events(ctx, job_id, "retry")[0]
     results, _ = _flatten(captured)
     assert all(r.fallback is None for r in results)
+
+
+# --- saving what the fallback answered ---------------------------------------------------------------------------
+
+BLOCKED = "(Answered by fb: {} blocked the prompt.)"
+
+
+def _fb_review(cls, actions=None):
+    """A fallback of the same kind as the stage's runner, named fb."""
+
+    class Fb(cls):
+        author, name, model = "api:fb", "fb", "fb-model"
+
+    return Fb(actions=actions)
+
+
+def _blocked(cls):
+    return cls(fail=lambda req, n: "blocked")
+
+
+def _run_stage(ctx, make_job_ctx, runner, fb, stage, **kwargs):
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    gate = threading.Semaphore(fb.max_concurrency)
+    outcome = run_job(ctx, job_id, runner, stage=stage, fallback=fb, fallback_gate=gate, sleep=lambda s: None, **kwargs)
+    return job_id, outcome
+
+
+def _drafted(ctx, texts):
+    from app.qc.rules import apply_qc
+    from tests.fixtures import SAMPLE_CONFIG
+
+    with ctx.Session() as db:
+        for lid, text in texts.items():
+            line = db.get(Line, lid)
+            line.status, line.translation = "drafted", text
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+
+
+def _responses(ctx, line_id, stage):
+    from app.db.models import AiResponse
+
+    with ctx.Session() as db:
+        return [(r.author, r.action, r.note) for r in db.query(AiResponse).filter_by(line_id=line_id, stage=stage)]
+
+
+def _revision_authors(ctx, line_id, stage):
+    with ctx.Session() as db:
+        return [r.author for r in db.query(Revision).filter_by(line_id=line_id, stage=stage)]
+
+
+def test_draft_from_the_fallback(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "blocked")
+    fb = FB(fail=lambda req, n: None)
+
+    _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    lid = lines[1].id
+    assert _revision_authors(ctx, lid, "draft") == ["api:fb"]
+    # FakeRunner's replies carry a note of their own: the sentence follows it
+    assert _responses(ctx, lid, "draft") == [("api:fb", "translated", f"note {lid} " + BLOCKED.format("fake"))]
+
+
+def test_a_note_less_draft_reply_gets_the_sentence_alone(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "blocked")
+
+    class Bare(FB):
+        def translate(self, req, on_retry=None):
+            result = super().translate(req, on_retry)
+            return RunnerResult({i: Reply(r.text, None) for i, r in result.replies.items()}, 1, 1, 1, self.model)
+
+    _go(ctx, make_job_ctx, monkeypatch, runner, Bare(fail=lambda req, n: None))
+
+    assert _responses(ctx, lines[1].id, "draft") == [("api:fb", "translated", BLOCKED.format("fake"))]
+
+
+def test_failed_sentence(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "failed")
+    fb = FB(fail=lambda req, n: None)
+
+    _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    (_, _, note) = _responses(ctx, lines[1].id, "draft")[0]
+    assert note.endswith("(Answered by fb: fake failed.)")
+
+
+def test_review_rewrite_from_the_fallback(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    lid = lines[1].id
+    _drafted(ctx, {lid: "Original draft"})
+    fb = _fb_review(FakeReviewRunner, {lid: {"action": "rewrite", "text": "Better", "note": "wrong subject"}})
+
+    _run_stage(ctx, make_job_ctx, _blocked(FakeReviewRunner), fb, "review")
+
+    assert _revision_authors(ctx, lid, "review") == ["api:fb"]
+    assert _responses(ctx, lid, "review") == [("api:fb", "rewrote", "wrong subject " + BLOCKED.format("fake-review"))]
+
+
+def test_review_flag_from_the_fallback_keeps_the_sentence_in_the_flag(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    lid = lines[1].id
+    _drafted(ctx, {lid: "Original draft"})
+    fb = _fb_review(FakeReviewRunner, {lid: {"action": "flag", "note": "unclear"}})
+
+    _run_stage(ctx, make_job_ctx, _blocked(FakeReviewRunner), fb, "review")
+
+    with ctx.Session() as db:
+        (flag,) = db.get(Line, lid).flags
+    assert (flag["author"], flag["note"]) == ("api:fb", "unclear " + BLOCKED.format("fake-review"))
+
+
+def test_fluency_rewrite_from_the_fallback(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    lid = lines[1].id
+    _drafted(ctx, {lid: "Original draft text."})
+    fb = _fb_review(FakeFluencyRunner, {lid: {"action": "rewrite", "text": "Polished text.", "note": "smoother"}})
+
+    _run_stage(ctx, make_job_ctx, _blocked(FakeFluencyRunner), fb, "fluency")
+
+    assert _revision_authors(ctx, lid, "fluency") == ["api:fb"]
+    assert _responses(ctx, lid, "fluency") == [("api:fb", "rewrote", "smoother " + BLOCKED.format("fake-fluency"))]
+
+
+def test_fluency_guard_trip_from_the_fallback_keeps_the_sentence(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    lid = lines[1].id
+    _drafted(ctx, {lid: "Good morning, Tanaka-san."})
+    fb = _fb_review(FakeFluencyRunner, {lid: {"action": "rewrite", "text": "Good morning, Tanaka.", "note": "x"}})
+
+    job_id, _ = _run_stage(ctx, make_job_ctx, _blocked(FakeFluencyRunner), fb, "fluency")
+
+    sentence = BLOCKED.format("fake-fluency")
+    with ctx.Session() as db:
+        (flag,) = db.get(Line, lid).flags
+        assert flag["author"] == "api:fb" and flag["note"].endswith(sentence) and "Tanaka-san" in flag["note"]
+    (author, action, note) = _responses(ctx, lid, "fluency")[0]
+    assert (author, action) == ("api:fb", "flagged") and note.endswith(sentence)
+
+
+def test_autofix_repair_from_the_fallback(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    lid = lines[1].id
+    _drafted(ctx, {lid: "word " * 60})  # overflows the box
+    runner = FlakyRunner(fail=lambda req, n: "blocked")
+    fb = FB(fail=lambda req, n: None)
+
+    _run_stage(ctx, make_job_ctx, runner, fb, "autofix")
+
+    assert _revision_authors(ctx, lid, "autofix") == ["api:fb"]
+    ((author, action, note),) = _responses(ctx, lid, "autofix")
+    assert (author, action) == ("api:fb", "fixed") and note.endswith(BLOCKED.format("fake"))
+
+
+def test_escalate_noteless_reply_from_the_fallback(ctx_with_lines, make_job_ctx):
+    from tests.translation.test_pipeline_escalate import _flag_lines
+
+    ctx, lines = ctx_with_lines
+    lid = lines[1].id
+    _flag_lines(ctx, [lid])
+    fb = _fb_review(FakeEscalateRunner)  # a keep with no note
+
+    _run_stage(ctx, make_job_ctx, _blocked(FakeEscalateRunner), fb, "escalate")
+
+    with ctx.Session() as db:
+        (new_flag,) = db.get(Line, lid).flags
+    sentence = BLOCKED.format("fake-escalate")
+    assert new_flag["author"] == "api:fb" and "no reason" in new_flag["note"] and new_flag["note"].endswith(sentence)
+    ((author, action, note),) = _responses(ctx, lid, "escalate")
+    assert (author, action) == ("api:fb", "flagged") and note.endswith(sentence)
+
+
+def test_summary_counts_fallback_lines(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    first = lines[1].id  # chunks of 3: the first is blocked, the second fails
+    runner = FlakyRunner(fail=lambda req, n: "blocked" if req.line_ids[0] == first else "failed")
+    fb = FB(fail=lambda req, n: None)
+
+    job_id, _ = _run_stage(ctx, make_job_ctx, runner, fb, "draft", chunk_size=3)
+
+    with ctx.Session() as db:
+        assert db.get(Job, job_id).summary["fallback"] == {"answered": 6, "blocked": 3, "failed": 3}
+
+
+def test_summary_counts_a_blocked_chunk_and_a_failed_line(ctx_with_lines, make_job_ctx):
+    from app.translation.pipeline import _count_fallback
+
+    class FakeJob:
+        summary = {"stage": "draft"}
+
+    job = FakeJob()
+    reply = Reply("x", None)
+    _count_fallback(
+        job,
+        [
+            RunnerResult({1: reply, 2: reply, 3: reply}, 1, 1, 1, "m", fallback="blocked"),
+            RunnerResult({4: reply}, 1, 1, 1, "m", fallback="failed"),
+            RunnerResult({5: reply}, 1, 1, 1, "m"),  # the stage runner's own
+        ],
+    )
+    assert job.summary == {"stage": "draft", "fallback": {"answered": 4, "blocked": 3, "failed": 1}}
+    _count_fallback(job, [RunnerResult({6: reply}, 1, 1, 1, "m", fallback="failed")])  # a later chunk adds to it
+    assert job.summary["fallback"] == {"answered": 5, "blocked": 3, "failed": 2}
+
+
+def test_no_fallback_answers_leaves_no_fallback_key(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines
+    job_id, _, _ = _go(ctx, make_job_ctx, monkeypatch, FlakyRunner(fail=lambda req, n: None), FB(fail=lambda r, n: None))
+
+    with ctx.Session() as db:
+        assert "fallback" not in db.get(Job, job_id).summary

@@ -76,6 +76,7 @@ from app.translation.runners import (
     Runner,
     RunnerError,
     RunnerResult,
+    with_answered,
 )
 from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
 
@@ -211,7 +212,7 @@ def save_translation(
             stage=stage,
             author=author,
             action="translated",
-            note=reply.note,
+            note=with_answered(reply.note, reply),
             revision_id=revision.id,
         )
     )
@@ -632,6 +633,27 @@ def _record_failures(db: Session, run: _Run, job: Job, failures: list[Failure]) 
         )
 
 
+def _author(run: _Run, reply: Reply) -> str:
+    """Who wrote the reply: the fallback runner when it answered, else the stage's own runner."""
+    return reply.answered_by or run.runner.author
+
+
+def _count_fallback(job: Job, results: list[RunnerResult]) -> None:
+    """Adds the lines the fallback runner answered to `summary["fallback"]`; the key exists only once one did."""
+    tally = dict(job.summary.get("fallback") or {})
+    for result in results:
+        if result.fallback is None:
+            continue
+        count = len(result.replies)
+        tally = {
+            "answered": tally.get("answered", 0) + count,
+            "blocked": tally.get("blocked", 0) + (count if result.fallback == "blocked" else 0),
+            "failed": tally.get("failed", 0) + (count if result.fallback == "failed" else 0),
+        }
+    if tally:
+        job.summary = {**job.summary, "fallback": tally}
+
+
 def _save_draft(
     db: Session,
     run: _Run,
@@ -646,7 +668,13 @@ def _save_draft(
     saved = [line for line in fresh if _writable(line, job)]
     for line in saved:
         save_translation(
-            db, line, replies[line.id], stage=run.stage, author=run.runner.author, job_id=run.job_id, config=config
+            db,
+            line,
+            replies[line.id],
+            stage=run.stage,
+            author=_author(run, replies[line.id]),
+            job_id=run.job_id,
+            config=config,
         )
     if saved:
         record(db, run.job_id, run.stage, "info", f"Translated {len(saved)} lines", chunk_index=run.chunk_index)
@@ -686,7 +714,7 @@ def _save_autofix(
             db,
             line,
             replies[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
         )
@@ -788,7 +816,7 @@ def _save_review(
             line,
             replies[line.id],
             selected=selected_translations[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
             include_accepted=include_accepted,
@@ -824,7 +852,7 @@ def _save_fluency(
             line,
             replies[line.id],
             selected=selected_translations[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
             include_accepted=include_accepted,
@@ -855,7 +883,7 @@ def _save_escalate(
             line,
             replies[line.id],
             selected=selected_translations[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
         )
@@ -878,6 +906,7 @@ def _save(
     db.refresh(job)  # the log as of the lock, since other workers append to it too
     for result in results:
         _record_reply(db, run, result)
+    _count_fallback(job, results)
     if run.stage == "autofix":
         _save_autofix(db, run, job, chunk, config, results)
     elif run.stage == "review":
