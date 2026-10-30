@@ -69,7 +69,7 @@ def _host_view(settings: Settings) -> dict:
 
 def _assistant_view(settings: Settings) -> dict:
     runner = next((r for r in settings.runners if r.name == settings.assistant.runner), None)
-    return {**settings.assistant.model_dump(), "runner_ok": bool(runner and not runner.batch and runner.type != "agy")}
+    return {**settings.assistant.model_dump(), "runner_ok": bool(runner and not runner.batch and runner.type in ("api", "agy"))}
 
 
 @router.get("/assistant")
@@ -88,8 +88,6 @@ def put_assistant(body: AssistantSettings, request: Request) -> dict:
                 raise HTTPException(status_code=422, detail="unknown runner")
             if runner.batch:
                 raise HTTPException(status_code=422, detail="a batch runner cannot be the assistant")
-            if runner.type == "agy":
-                raise HTTPException(status_code=422, detail="agy comes in A1c")
         save_changes(assistant=body)
         app.state.settings = app.state.settings.model_copy(update={"assistant": body})
         return _assistant_view(app.state.settings)

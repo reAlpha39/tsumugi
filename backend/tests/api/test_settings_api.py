@@ -521,10 +521,10 @@ def test_put_assistant_batch_runner_422(client):
     assert response.status_code == 422 and response.json()["detail"] == "a batch runner cannot be the assistant"
 
 
-def test_put_assistant_agy_runner_422_says_agy_comes_in_a1c(client):
+def test_put_assistant_accepts_agy_runner(client):
     assert client.put("/api/settings/runners", json=[{"name": "agy", "type": "agy", "model": "m"}]).status_code == 200
     response = client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "agy"})
-    assert response.status_code == 422 and "agy comes in A1c" in response.json()["detail"]
+    assert response.status_code == 200 and response.json()["runner_ok"] is True
 
 
 @pytest.mark.parametrize("count,status", [(0, 422), (31, 422), (1, 200), (30, 200)])
@@ -578,7 +578,6 @@ def test_assistant_invalid_mode_rejected(client):
 
 
 @pytest.mark.parametrize("replacement", [
-    {"name": "local", "type": "agy", "model": "m"},
     {**RUNNER, "base_url": "https://openrouter.ai/api/v1", "batch": True},
 ])
 def test_runner_ok_false_when_selected_runner_becomes_unsupported(client, replacement):

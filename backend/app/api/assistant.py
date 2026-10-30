@@ -9,6 +9,7 @@ from app.assistant import cards, engine, store
 from app.assistant.registry import default_registry
 from app.assistant.scrub import scrub
 from app.assistant.tools.base import caller_from_request
+from app.core import proc
 from app.core.secrets import get_key
 from app.db.models import AssistantMessage, Project, Proposal
 from app.projects import list_projects, open_project
@@ -60,7 +61,7 @@ class Mode(BaseModel):
 def runner_state(settings):
     name = settings.assistant.runner
     config = next((r for r in settings.runners if r.name == name), None)
-    return {'name': name, 'ok': bool(config and config.type == 'api' and not config.batch)}
+    return {'name': name, 'ok': bool(config and config.type in ('api', 'agy') and not config.batch)}
 
 
 def _label(row):
@@ -112,7 +113,7 @@ def post_message(slug: str, body: Message, request: Request, after: After = 0):
         handle = turns.start(slug)
         try:
             config = next(r for r in settings.runners if r.name == settings.assistant.runner)
-            secrets = (settings.access_token, get_key(config.name, config.base_url))
+            secrets = (settings.access_token, get_key(config.name, config.base_url) if config.type == 'api' else None)
             with ctx.Session() as db:
                 cards.decline_pending(db)
                 context = with_proposal(db, body.context.model_dump(exclude_none=True) if body.context else None)
@@ -152,11 +153,15 @@ def stop(slug: str, request: Request, after: After = 0):
     ctx = project_ctx(slug, request)
     turns = request.app.state.assistant_turns
     with turns.locked():
-        if turns.stop(slug):
+        handle = turns.stop(slug)
+        if handle:
             with ctx.Session() as db:
                 store.add_message(db, 'assistant', kind='note', text='Stopped.')
                 db.commit()
-        return state(request, ctx, after)
+        result = state(request, ctx, after)
+    if handle:
+        proc.kill_owned(engine.turn_owner(slug, handle))
+    return result
 
 
 @router.put('/api/projects/{slug}/assistant/mode')
