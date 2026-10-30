@@ -71,7 +71,7 @@ test('empty queue shows the plain message', async () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
   vi.spyOn(api, 'getProject').mockResolvedValue(project({ accepted: 6, needs_you: 0 }))
   page()
-  expect(await screen.findByText('Nothing needs you. 6 lines accepted.')).toBeInTheDocument()
+  expect(await screen.findByText('Nothing to triage. 6 lines accepted.')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Go to Run' })).toHaveAttribute('href', '/p/s/run')
 })
 
@@ -577,7 +577,7 @@ test('a group that empties falls back to All, and stays there', async () => {
   const allBtn = await screen.findByRole('button', { name: 'All 5' })
   expect(allBtn).toHaveAttribute('aria-pressed', 'true')
   expect(within(queue()).getByText('原文2')).toBeInTheDocument()
-  expect(screen.queryByText(/Nothing needs you/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Nothing to triage/)).not.toBeInTheDocument()
 
   // Trigger a third counts answer that has Flag again
   // (e.g. re-translate line 2 bumps countReads)

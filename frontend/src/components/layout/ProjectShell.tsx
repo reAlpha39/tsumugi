@@ -17,7 +17,7 @@ function RefreshOnAssistantChange({ refresh }: { refresh: () => void }) {
 
 /**
  * The nav rail plus the page. The project is read again on every navigation, and whenever a page calls `refresh()`
- * through the Outlet context, so the Needs you count stays current.
+ * through the Outlet context, so the Triage count stays current.
  */
 export function ProjectShell() {
   const { slug = '' } = useParams()

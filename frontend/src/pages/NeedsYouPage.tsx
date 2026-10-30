@@ -183,11 +183,11 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   if (empty) {
     return (
       <div className="p-6 text-body">
-        <h2 className="whitespace-nowrap text-page font-semibold">Needs you</h2>
+        <h2 className="whitespace-nowrap text-page font-semibold">Triage</h2>
         <p className="mt-2">
           {accepted === null
-            ? 'Nothing needs you.'
-            : `Nothing needs you. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
+            ? 'Nothing to triage.'
+            : `Nothing to triage. ${accepted.toLocaleString('en-US')} ${accepted === 1 ? 'line' : 'lines'} accepted.`}
         </p>
         <div className="mt-4">
           <QcRecheck
@@ -221,7 +221,7 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
       <div className="flex flex-col gap-2">
-        <h2 className="whitespace-nowrap text-page font-semibold">Needs you</h2>
+        <h2 className="whitespace-nowrap text-page font-semibold">Triage</h2>
         <p className="text-body text-muted">
           {totalCount.toLocaleString('en-US')} {totalCount === 1 ? 'line' : 'lines'} the agents could not settle. Ctrl+Enter approves and moves on, Alt+R re-translates, Alt+Q auto-fixes.
         </p>

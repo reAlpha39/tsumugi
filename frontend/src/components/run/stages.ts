@@ -7,9 +7,9 @@ export const STAGES: Record<string, { label: string; text: string; bar: string }
   review: { label: 'Review', text: 'text-indigo', bar: 'border-indigo' },
   fluency: { label: 'Fluency', text: 'text-indigo', bar: 'border-indigo' },
   qc: { label: 'QC', text: 'text-moss', bar: 'border-moss' },
-  autofix: { label: 'Auto-fix', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Needs you only
+  autofix: { label: 'Auto-fix', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Triage only
   rereview: { label: 'Re-review', text: 'text-indigo', bar: 'border-indigo' },
-  escalate: { label: 'Escalate', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Needs you only
+  escalate: { label: 'Escalate', text: 'text-indigo', bar: 'border-indigo' }, // like Draft: ochre is for Triage only
 }
 
 /** The word and colours a pipeline stage is shown with. */

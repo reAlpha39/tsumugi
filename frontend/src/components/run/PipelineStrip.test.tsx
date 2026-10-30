@@ -44,12 +44,12 @@ test('done job shows Draft text without tint and has done label', () => {
   expect(screen.getByLabelText('done')).toBeInTheDocument()
 })
 
-test('progress shows formatted accepted and need you totals', () => {
+test('progress shows formatted accepted and in-triage totals', () => {
   const prog = project({ accepted: 1376, needs_you: 24 }).progress
   render(<PipelineStrip job={null} progress={prog} />)
   const accepted = screen.getByText('1,376 accepted')
   expect(accepted).toHaveClass('text-moss')
-  const needsYou = screen.getByText('24 need you')
+  const needsYou = screen.getByText('24 in triage')
   expect(needsYou).toHaveClass('text-ochre-ink')
 })
 

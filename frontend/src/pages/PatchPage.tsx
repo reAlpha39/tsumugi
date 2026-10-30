@@ -67,9 +67,9 @@ function shares(readiness: Readiness, slug: string): Share[] {
       bar: 'bg-ochre',
       text: (
         <>
-          {`${needs_you} still need you. They ship as the agent's current version. `}
+          {`${needs_you} still in triage. They ship as the agent's current version. `}
           <Link to={`/p/${slug}/needs-you`} className="text-indigo underline">
-            Needs you
+            Triage
           </Link>
         </>
       ),
@@ -81,7 +81,7 @@ function shares(readiness: Readiness, slug: string): Share[] {
 
 function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) {
   const items = shares(readiness, slug)
-  // The counts can overlap (a line with an error can also need you), so the bar is scaled to whichever is larger.
+  // The counts can overlap (a line with an error can also be in triage), so the bar is scaled to whichever is larger.
   const scale = Math.max(readiness.total, items.reduce((sum, item) => sum + item.count, 0))
   return (
     <Card as="section" aria-labelledby="what-ships" className="px-5 py-4">

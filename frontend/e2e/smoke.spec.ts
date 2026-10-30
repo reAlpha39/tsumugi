@@ -86,11 +86,11 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' }).click()
   expect(await page.locator('*').evaluateAll(els => els.filter(el => getComputedStyle(el).boxShadow !== 'none').map(el => el.outerHTML))).toEqual([])
   await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click()
-  await page.getByRole('link', { name: /needs you/i }).click()
+  await page.getByRole('link', { name: /triage/i }).click()
   await expect(page.getByRole('region', { name: 'Line detail' }).getByText(/Missing voice tag: /)).toBeVisible()
   await page.getByRole('textbox', { name: 'Translation' }).fill('[[T0]]EN fixed')
   await page.getByRole('button', { name: 'Approve and next' }).click()
-  await expect(page.getByText(/Nothing needs you/)).toBeVisible()
+  await expect(page.getByText(/Nothing to triage/)).toBeVisible()
   await page.getByRole('link', { name: 'All lines' }).click()
   await page.getByRole('textbox', { name: /^English, line/ }).first().click()
   const pane = page.getByRole('complementary', { name: 'Line inspector' })
@@ -107,7 +107,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   expect(await page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
   await page.getByRole('link', { name: 'Patch' }).click()
   await expect(page.getByText(/5 accepted by the pipeline/)).toBeVisible()
-  await expect(page.getByText('1 approved by you')).toBeVisible() // the line fixed in Needs you
+  await expect(page.getByText('1 approved by you')).toBeVisible() // the line fixed in Triage
   // Building needs Xp3Pack.exe from tools/, which only runs on Windows.
   if (process.platform === 'win32') {
     await page.getByRole('button', { name: 'Build' }).click()

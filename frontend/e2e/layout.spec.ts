@@ -19,10 +19,10 @@ test('deferred layout checks leave unrelated scrolling visible', async ({ page }
 
 test('sweep ignores visually hidden labels while checking visible text', async ({ page }) => {
   await page.setContent(`<style>.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border-width:0 }</style>
-    <a style="position:relative;display:block;height:32px"><span class="sr-only" style="top:16px">Needs you</span><span style="position:absolute;top:0;right:0">29</span></a>
+    <a style="position:relative;display:block;height:32px"><span class="sr-only" style="top:16px">Triage</span><span style="position:absolute;top:0;right:0">29</span></a>
     <a style="display:block;width:50px">wrapped link words</a>`)
   const problems = await sweep(page)
-  expect(problems.some(p => p.includes('Needs you'))).toBe(false)
+  expect(problems.some(p => p.includes('Triage'))).toBe(false)
   expect(problems.some(p => p.includes('wrapped link words'))).toBe(true)
 })
 

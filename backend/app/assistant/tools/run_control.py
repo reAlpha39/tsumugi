@@ -123,7 +123,7 @@ def run_control_tools():
               _start_prepare, ('POST', f'{_BASE}/prepare'), {'include_declined': {'type': 'boolean'}}),
         _tool('qc_recheck_preview', 'Preview QC re-check', f'Count how many translated lines a QC re-check would send back; changes nothing; {_QC_IN_CODE}',
               _preview, ('POST', f'{_BASE}/qc/recheck/preview'), writes=False),
-        _tool('qc_recheck_apply', 'Re-check QC', f'Re-check every translated line and send an accepted one with a QC issue back to drafted (Needs you); {_QC_IN_CODE}. '
+        _tool('qc_recheck_apply', 'Re-check QC', f'Re-check every translated line and send an accepted one with a QC issue back to drafted (Triage); {_QC_IN_CODE}. '
               'The next pipeline run auto-fixes them with the Auto-fix runner',
               _apply, ('POST', f'{_BASE}/qc/recheck')),
         _tool('build_patch', 'Build patch', 'Build the game patch from the translated lines into the workspace; installing it is the owner\'s',

@@ -1,4 +1,4 @@
-"""Reason groups and counts for the Needs you queue and reason filter."""
+"""Reason groups and counts for the Triage queue and reason filter."""
 
 from collections import Counter
 from collections.abc import Iterable, Mapping

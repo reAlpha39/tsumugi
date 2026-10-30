@@ -20,7 +20,7 @@ export interface QcRecheckProps {
   onApplied: () => void
 }
 
-/** The Re-check QC trigger, preview, and latest recheck note for Needs you. */
+/** The Re-check QC trigger, preview, and latest recheck note for Triage. */
 export function QcRecheck({
   slug,
   record,

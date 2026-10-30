@@ -1,4 +1,4 @@
-"""Lines routes: the All lines window, the Needs you queue and detail, human edit and approve.
+"""Lines routes: the All lines window, the Triage queue and detail, human edit and approve.
 The session requirement is added where main_app includes the router."""
 
 import re
@@ -208,7 +208,7 @@ def window(
             if reason is not None:
                 matching_ids = [id for id, labels in queue_reasons(db).items() if reason in line_groups(labels)]
                 query = query.filter(line_id_in(matching_ids, "reason_line_ids"))
-        elif status != ORPHANED:  # orphans are part of Needs you
+        elif status != ORPHANED:  # orphans are part of Triage
             query = query.filter(Line.status != ORPHANED)
         if file_id is not None:
             query = query.filter(Line.file_id == file_id)

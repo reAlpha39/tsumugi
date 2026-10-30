@@ -85,7 +85,7 @@ export function ProjectsPage() {
               <tr className="border-b border-rule text-meta text-muted">
                 <th className="py-2 pr-4 font-medium">Title</th>
                 <th className="py-2 pr-4 font-medium">Progress</th>
-                <th className="py-2 pr-4 font-medium">Needs you</th>
+                <th className="py-2 pr-4 font-medium">Triage</th>
                 <th className="py-2 font-medium">Last run</th>
               </tr>
             </thead>
