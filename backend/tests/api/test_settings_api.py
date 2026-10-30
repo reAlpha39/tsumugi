@@ -26,7 +26,7 @@ def test_get_settings_shape(client):
     client.put("/api/settings/runners", json=[RUNNER])
     body = client.get("/api/settings").json()
     assert body["runners"] == [
-        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120,
+        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "chunk_size": 30, "timeout_s": 120,
          "reasoning": "default", "batch": False, "has_key": False}
     ]
     assert set(body["host"]) == {
@@ -586,3 +586,13 @@ def test_runner_ok_false_when_selected_runner_becomes_unsupported(client, replac
     client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
     assert client.put("/api/settings/runners", json=[replacement]).status_code == 200
     assert client.get("/api/settings/assistant").json()["runner_ok"] is False
+
+
+def test_put_runners_preserves_or_updates_chunk_size(client):
+    client.put("/api/settings/runners", json=[{**RUNNER, "chunk_size": 10}])
+    body = client.get("/api/settings").json()
+    assert body["runners"][0]["chunk_size"] == 10
+    # Omitting chunk_size preserves existing 10
+    client.put("/api/settings/runners", json=[RUNNER])
+    body = client.get("/api/settings").json()
+    assert body["runners"][0]["chunk_size"] == 10

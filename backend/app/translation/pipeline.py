@@ -1217,16 +1217,17 @@ def run_job(
     job_id: int,
     runner: Runner,
     *,
-    chunk_size: int = CHUNK_SIZE,
+    chunk_size: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
     finish: bool = True,
     stage: str = "draft",
     repairs_only: bool = False,
 ) -> Outcome:
+    size = chunk_size if chunk_size is not None else getattr(runner, "chunk_size", CHUNK_SIZE)
     if not finish:  # run_pipeline finishes the job, and fails it on an error
-        return _run(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
+        return _run(ctx, job_id, runner, size, sleep, stage=stage, repairs_only=repairs_only)
     with _fails_job_on_error(ctx, job_id):
-        outcome = _run(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
+        outcome = _run(ctx, job_id, runner, size, sleep, stage=stage, repairs_only=repairs_only)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             outcome = "cancelled" if job.status == "cancelled" else outcome  # never overwrite a Stop
@@ -1458,7 +1459,7 @@ def run_pipeline(
     review_runner: Runner | None = None,
     fluency_runner: Runner | None = None,
     escalate_runner: Runner | None = None,
-    chunk_size: int = CHUNK_SIZE,
+    chunk_size: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     with _fails_job_on_error(ctx, job_id):
