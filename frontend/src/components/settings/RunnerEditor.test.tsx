@@ -837,6 +837,7 @@ test('removes a runner from the header button', async () => {
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   const button = screen.getByRole('button', { name: 'Remove runner 1' })
   expect(button).toHaveAttribute('title', 'Remove runner')
+  expect(button.querySelector('svg.lucide-trash-2')).toHaveAttribute('aria-hidden', 'true')
   await userEvent.click(button)
   expect(screen.getByText('No runners yet.')).toBeInTheDocument()
 })
