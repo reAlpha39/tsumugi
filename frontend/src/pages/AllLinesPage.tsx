@@ -124,7 +124,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     setActive((prev) => (prev?.id === line.id ? line : prev))
     setUpdatedLine(line)
     forgetNotes([line.id])
-    refreshRail() // a Fix or Dismiss can move the line out of Needs you, like the grid's own edits
+    refreshRail() // a Fix or Dismiss can move the line out of Triage, like the grid's own edits
   }
 
   // An auto-fix says its note after it has put its line here, so that note survives this clearing.

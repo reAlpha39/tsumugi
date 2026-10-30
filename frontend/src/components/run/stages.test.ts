@@ -3,7 +3,7 @@ import { batchWait, currentStage, STAGES, stageOf } from './stages'
 import { job } from '../../test/factories'
 
 describe('stageOf', () => {
-  test('stageOf("autofix") is coloured like Draft and never ochre, which belongs to Needs you', () => {
+  test('stageOf("autofix") is coloured like Draft and never ochre, which belongs to Triage', () => {
     const autofix = stageOf('autofix')
     const draft = stageOf('draft')
     expect(autofix.label).toBe('Auto-fix')
@@ -50,7 +50,7 @@ describe('stageOf', () => {
     const expected = { label: 'Escalate', text: 'text-indigo', bar: 'border-indigo' }
     expect(stageOf('escalate')).toEqual(expected)
     expect(STAGES.escalate).toEqual(expected)
-    // Ochre is the Needs you colour: no stage borrows it.
+    // Ochre is the Triage colour: no stage borrows it.
     expect(`${stageOf('escalate').text} ${stageOf('escalate').bar}`).not.toContain('ochre')
   })
 

@@ -28,9 +28,9 @@ describe('NavRail', () => {
         <NavRail slug="s" project={project({ needs_you: 29 })} />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('link', { name: /needs you/i })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: /triage/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('29')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^Needs you\s*29$/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Triage\s*29$/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /spot-check/i })).toHaveAttribute('href', '/p/s/spot-check')
   })
 
@@ -38,12 +38,12 @@ describe('NavRail', () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 1026 })} /></MemoryRouter>)
     expect(screen.getByText('99+')).toHaveClass('xl:hidden')
     expect(screen.getByText('1026')).toHaveClass('sr-only', 'xl:not-sr-only')
-    expect(screen.getByRole('link', { name: /^Needs you\s*1026$/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Triage\s*1026$/ })).toBeInTheDocument()
   })
 
   test('compact rail keeps named and titled navigation items', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>)
-    for (const label of ['Run', 'Needs you', 'Spot-check', 'Setup', 'All lines', 'Patch', 'Logs', 'Settings', 'All projects']) {
+    for (const label of ['Run', 'Triage', 'Spot-check', 'Setup', 'All lines', 'Patch', 'Logs', 'Settings', 'All projects']) {
       const link = screen.getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })
       expect(link).toHaveAttribute('title', label)
       expect(screen.getByText(label)).toHaveClass('sr-only', 'xl:not-sr-only')
@@ -84,7 +84,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Run, Needs you, Spot-check, Setup, All lines, Patch, Logs, Settings, then All projects', async () => {
+  test('order of links is Run, Triage, Spot-check, Setup, All lines, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -93,7 +93,7 @@ describe('NavRail', () => {
     const links = screen.getAllByRole('link')
     expect(links.map((link) => link.textContent?.trim())).toEqual([
       'Run',
-      'Needs you',
+      'Triage',
       'Spot-check',
       'Setup',
       'All lines',
@@ -133,7 +133,7 @@ describe('NavRail', () => {
         <NavRail slug="s" project={project({ needs_you: 0 })} />
       </MemoryRouter>,
     )
-    const activeLink = screen.getByRole('link', { name: /needs you/i })
+    const activeLink = screen.getByRole('link', { name: /triage/i })
     expect(activeLink.className).toContain('bg-indigo-tint')
     expect(activeLink.className).not.toMatch(/border-l/)
   })

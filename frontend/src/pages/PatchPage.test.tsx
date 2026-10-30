@@ -23,7 +23,7 @@ test('LAN client cannot install or launch but can build', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue({ total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 })
   renderPatch(false)
   expect(await screen.findByText(/4 accepted by the pipeline/)).toBeInTheDocument()
-  expect(screen.getByText(/1 still need you/)).toBeInTheDocument()
+  expect(screen.getByText(/1 still in triage/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Install' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Uninstall' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Launch' })).toBeDisabled()
@@ -58,7 +58,7 @@ test('the shares list the untranslated lines and what ships for the others', asy
   expect(screen.getByText('1 edited by you')).toBeInTheDocument() // human edits are counted, so the shares add up
   expect(screen.getByText(/1 errors\. They ship as the original Japanese/)).toBeInTheDocument()
   expect(screen.getByText(/1 untranslated/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Needs you' })).toHaveAttribute('href', '/p/s/needs-you')
+  expect(screen.getByRole('link', { name: 'Triage' })).toHaveAttribute('href', '/p/s/needs-you')
 })
 
 test('a built patch shows its path and the fresh counts', async () => {

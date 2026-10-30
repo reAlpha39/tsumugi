@@ -71,10 +71,10 @@ def test_done_when_script(client, project_slug, ready, lines, monkeypatch):
     line_a, line_b, line_c = ids[1], ids[2], ids[3]
     set_line(ctx, line_a, translation='Too long text …', overflow=True)
 
-    # 1. Read: why is this line in Needs you
+    # 1. Read: why is this line in Triage
     state = say(client, project_slug, ready, [calls(('explain_line', {'line_id': line_a})),
-                                              text(f'#{line_a} is in Needs you because it is too long for the box.')],
-                'why is this line in Needs you', context={'page': 'All lines', 'line_id': line_a})
+                                              text(f'#{line_a} is in Triage because it is too long for the box.')],
+                'why is this line in Triage', context={'page': 'All lines', 'line_id': line_a})
     assert state['card'] is None and [t['tool'] for t in tools(state)] == ['explain_line'] and tools(state)[0]['ok']
     assert f'#{line_a}' in state['messages'][-1]['text']
 

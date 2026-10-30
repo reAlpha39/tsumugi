@@ -56,7 +56,7 @@ function renderSettings(
         <Routes>
           <Route path="/p/:slug">{settingsRoute}</Route>
           <Route path="/p/:slug/run" element={<div>Run page</div>} />
-          <Route path="/p/:slug/needs-you" element={<div>Needs you page</div>} />
+          <Route path="/p/:slug/needs-you" element={<div>Triage page</div>} />
         </Routes>
       </HostActionsContext.Provider>
     </IsHostContext.Provider>,

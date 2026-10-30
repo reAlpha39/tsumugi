@@ -37,7 +37,7 @@ export function RunPage({ slug }: { slug: string }) {
   const reading = useRef({ slug, started: 0, applied: 0 })
 
   // The accepted and needs-you totals are project-wide, so they are read again whenever the run changes state
-  // and, while it is active, every few seconds (the agents keep sending lines to Needs you or repairing them).
+  // and, while it is active, every few seconds (the agents keep sending lines to Triage or repairing them).
   useEffect(() => {
     const ledger = reading.current
     if (ledger.slug !== slug) {

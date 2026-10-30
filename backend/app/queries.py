@@ -1,4 +1,4 @@
-"""The one home of the Needs you rule and the line counts (Tasks 13 and 18 import these)."""
+"""The one home of the Triage rule and the line counts (Tasks 13 and 18 import these)."""
 
 from collections.abc import Iterable
 

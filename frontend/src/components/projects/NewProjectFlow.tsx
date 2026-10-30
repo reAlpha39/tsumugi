@@ -155,7 +155,7 @@ export function NewProjectFlow() {
           </Step>
           <Step number={3} title="Run the pipeline">
             <p className="text-muted">
-              Translate the lines, then review the ones that need you.
+              Translate the lines, then triage the ones the agents hold back.
             </p>
           </Step>
         </ol>

@@ -28,7 +28,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
   const progressBlock = progress ? (
     <div className="ml-auto flex gap-4 font-medium">
       <span className="text-moss">{`${progress.accepted.toLocaleString('en-US')} accepted`}</span>
-      <span className="text-ochre-ink">{`${progress.needs_you.toLocaleString('en-US')} need you`}</span>
+      <span className="text-ochre-ink">{`${progress.needs_you.toLocaleString('en-US')} in triage`}</span>
     </div>
   ) : null
 
