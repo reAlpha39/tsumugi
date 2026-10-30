@@ -14,6 +14,15 @@ function stageText(s: JobStage, wait: BatchWait | null = null): string {
   return `${s.label} ${count(s.done ?? 0)} of ${count(s.total)}`
 }
 
+/** Narrow `summary.fallback` (typed loosely) to its counts; null when the run never used the fallback runner. */
+function fallbackCounts(job: JobOut | null) {
+  const f = job?.summary?.fallback
+  if (typeof f !== 'object' || f === null) return null
+  const { answered, blocked, failed } = f as Record<string, unknown>
+  const n = (v: unknown) => (typeof v === 'number' ? v : 0)
+  return { answered: n(answered), blocked: n(blocked), failed: n(failed) }
+}
+
 /** One line: each stage with its count, then the accepted and needs-you totals. */
 export function PipelineStrip({ job, progress }: { job: JobOut | null; progress: Progress | null }) {
   const progressBlock = progress ? (
@@ -21,6 +30,14 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
       <span className="text-moss">{`${progress.accepted.toLocaleString('en-US')} accepted`}</span>
       <span className="text-ochre-ink">{`${progress.needs_you.toLocaleString('en-US')} need you`}</span>
     </div>
+  ) : null
+
+  const fb = fallbackCounts(job)
+  const fallbackBlock = fb ? (
+    <span>
+      <span className="text-indigo">{`${fb.answered.toLocaleString('en-US')} answered by fallback`}</span>{' '}
+      <span className="text-indigo">{`(${fb.blocked} blocked, ${fb.failed} failed)`}</span>
+    </span>
   ) : null
 
   if (!job?.stages || job.stages.length === 0) {
@@ -43,6 +60,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
           ›
         </span>
         <span className="rounded-control px-2.5 py-0.5 text-muted">{`QC ${processed} checked`}</span>
+        {fallbackBlock}
         {progressBlock}
       </Card>
     )
@@ -75,6 +93,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
           </Fragment>
         )
       })}
+      {fallbackBlock}
       {progressBlock}
     </Card>
   )
