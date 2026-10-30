@@ -166,7 +166,7 @@ export function RunHeader({
         <div className="ml-auto flex items-center gap-2">{buttons}</div>
       </div>
       {!live && (reviewReady || fluencyReady) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           {reviewReady && (
             <label className="flex items-center gap-2 text-meta text-muted">
               <input
@@ -193,9 +193,6 @@ export function RunHeader({
           )}
         </div>
       )}
-      <p className="mt-1 text-meta text-muted">
-        Pause finishes the current chunk and waits. Stop ends the run; finished work is kept.
-      </p>
       {error && (
         <p role="alert" className="mt-1 text-crimson">
           {error}
