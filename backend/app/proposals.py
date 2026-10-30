@@ -29,8 +29,9 @@ class ProposalInvalid(ValueError):
     """The owner's edit is unusable; message is the 422 text."""
 
 
-def _already_in_glossary(term: str) -> ProposalConflict:
-    return ProposalConflict(f'"{term}" is already in the glossary')
+def _already_in_glossary(term: str, english: str | None = None) -> ProposalConflict:
+    held = f' as "{english}"' if english else ""
+    return ProposalConflict(f'"{term}" is already in the glossary{held}')
 
 
 def _merged_fields(payload: Mapping[str, object], edits: Mapping[str, str | None]) -> tuple[str, str, str]:
@@ -65,8 +66,12 @@ def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] |
     payload = dict(proposal.payload or {})
     english, category, entry_note = _merged_fields(payload, dict(edits or {}))
 
-    if db.query(GlossaryEntry.id).filter_by(source_term=proposal.key).first():
-        raise _already_in_glossary(proposal.key)
+    if held := db.query(GlossaryEntry).filter_by(source_term=proposal.key).first():
+        # The entry came in another way (Settings, the assistant) while the proposal sat pending. When it says the same,
+        # Accept only settles the proposal, so a re-run's leftover is cleared with one click instead of a refusal.
+        if held.target_term.strip().casefold() != english.casefold():
+            raise _already_in_glossary(proposal.key, held.target_term)
+        return {"english": held.target_term, "category": held.category, "entry_note": held.notes or ""}
 
     entry = GlossaryEntry(source_term=proposal.key, target_term=english, category=category, notes=entry_note)
     try:
