@@ -28,7 +28,7 @@ test('pending run card shows summary, reason and Run and Cancel', () => {
   const why = screen.getByText('Why: You asked for a draft.')
   expect(why.className).toContain('bg-why')
   expect(why.className).not.toContain('text-why')
-  expect(screen.getByRole('button', { name: 'Run' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
 })
 
@@ -62,7 +62,7 @@ test('every notice line is shown', () => {
 
 test('Run and Cancel call onAnswer', async () => {
   const onAnswer = show(row())
-  await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
   expect(onAnswer).toHaveBeenLastCalledWith('run')
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(onAnswer).toHaveBeenLastCalledWith('cancel')
@@ -70,7 +70,7 @@ test('Run and Cancel call onAnswer', async () => {
 
 test('disabled pending card cannot be clicked', async () => {
   const onAnswer = show(row(), true)
-  const run = screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement
+  const run = screen.getByRole('button', { name: 'Allow' }) as HTMLButtonElement
   const cancel = screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement
   expect(run.disabled).toBe(true)
   expect(cancel.disabled).toBe(true)

@@ -35,7 +35,7 @@ export function ActionCard({ slug, row, disabled, onAnswer }: {
       {card.state === 'pending' && (
         <div className="flex gap-2">
           <button type="button" className={primaryButton} disabled={disabled} onClick={() => onAnswer('run')}>
-            {RUN_LABEL[card.tool] ?? 'Run'}
+            {RUN_LABEL[card.tool] ?? 'Allow'}
           </button>
           <button type="button" className={secondaryButton} disabled={disabled} onClick={() => onAnswer('cancel')}>Cancel</button>
         </div>

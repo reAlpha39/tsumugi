@@ -226,7 +226,7 @@ test('the close button closes the panel', async () => {
 test('waiting card note shows when a card is pending', async () => {
   mount(chat([pendingCard(2)], { card: pendingCard(2) }))
   expect(await screen.findByText('Sending declines the waiting card.')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled()
 })
 
 test('no waiting card note without a pending card', async () => {
@@ -237,7 +237,7 @@ test('no waiting card note without a pending card', async () => {
 
 test('a card is disabled while a turn runs', async () => {
   mount(chat([pendingCard(2)], { card: pendingCard(2), turn: { running: true } }))
-  expect(await screen.findByRole('button', { name: 'Run' })).toBeDisabled()
+  expect(await screen.findByRole('button', { name: 'Allow' })).toBeDisabled()
 })
 
 test('Continue is clickable on the newest limit row only, and not while a turn runs', async () => {
