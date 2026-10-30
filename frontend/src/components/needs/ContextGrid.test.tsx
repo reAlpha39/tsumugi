@@ -58,6 +58,20 @@ describe('ContextGrid', () => {
     }
   })
 
+  it('stacks every context row in a narrow container', () => {
+    render(<ContextGrid before={beforeLines} line={currentLine} after={afterLines} />)
+    for (const row of Array.from(screen.getByRole('group', { name: 'Context' }).children)) {
+      expect(row).toHaveClass('grid-cols-[64px_1fr_1fr]', '@max-[520px]:grid-cols-1')
+    }
+  })
+
+  it('wraps speaker labels without truncation', () => {
+    render(<ContextGrid before={beforeLines} line={currentLine} after={afterLines} />)
+    const speaker = screen.getByText('Spk3')
+    expect(speaker).toHaveClass('wrap-anywhere')
+    expect(speaker).not.toHaveClass('truncate')
+  })
+
   it('renders [[T0]] in a source as a font-mono chip', () => {
     render(<ContextGrid before={beforeLines} line={currentLine} after={afterLines} />)
 

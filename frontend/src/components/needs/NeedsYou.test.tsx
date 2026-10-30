@@ -732,8 +732,8 @@ describe('the detail card', () => {
 
     page()
     const pane = await screen.findByRole('region', { name: 'Line detail' })
-    const body = within(pane).getByRole('region', { name: 'Detail body' })
 
+    const body = within(pane).getByRole('region', { name: 'Detail body' })
     expect(body).toHaveAttribute('tabindex', '0')
     expect(body.className).toContain('@container')
 
@@ -891,20 +891,18 @@ describe('Ctrl+Enter and Alt+R keyboard shortcuts', () => {
     })
   })
 
-  test('the hint is in the bar and the header names the keys', async () => {
+  test('the header names the keys without a detail-bar hint', async () => {
     vi.spyOn(api, 'getLines').mockResolvedValue({ total: 2, items: [line(1), line(2)] })
     vi.spyOn(api, 'getLineDetail').mockImplementation(withTranslation)
     const { unmount } = page()
     const pane = await screen.findByRole('region', { name: 'Line detail' })
-    const body = within(pane).getByRole('region', { name: 'Detail body' })
 
     expect(
       screen.getByText(/the agents could not settle\. Ctrl\+Enter approves and moves on, Alt\+R re-translates, Alt\+Q auto-fixes\./),
     ).toBeInTheDocument()
 
     const hintText = 'Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes'
-    expect(within(pane).getByText(hintText)).toBeInTheDocument()
-    expect(within(body).queryByText(hintText)).not.toBeInTheDocument()
+    expect(within(pane).queryByText(hintText)).not.toBeInTheDocument()
 
     unmount()
 

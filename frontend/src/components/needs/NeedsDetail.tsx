@@ -191,10 +191,10 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
 
   return (
     <Card as="section" aria-label="Line detail" className="flex min-h-0 flex-col overflow-hidden">
-      <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
         <div className="min-w-0">
-          <h3 className="truncate text-pane font-semibold">{title}</h3>
-          <p className="truncate text-meta text-muted">{subtitle}</p>
+          <h3 className="wrap-anywhere text-pane font-semibold">{title}</h3>
+          <p className="wrap-anywhere text-meta text-muted">{subtitle}</p>
         </div>
         {firstReason && <Pill tone={reasonTone(firstReason.label)}>{firstReason.label}</Pill>}
       </div>
@@ -276,7 +276,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
           </p>
         )}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {orphaned ? (
               <button type="button" className={primary} disabled={busy !== null} onClick={discard}>
                 Discard translation
@@ -313,9 +313,6 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
             {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
             {busy === 'autofix' && <span className="text-meta text-muted">Waiting for the auto-fix runner</span>}
           </div>
-          {!orphaned && (
-            <span className="text-meta text-muted">Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes</span>
-          )}
         </div>
       </div>
     </Card>

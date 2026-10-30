@@ -8,7 +8,11 @@ import { stageOf } from './stages'
 
 export type LogView = 'decisions' | 'verbose'
 
-const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre-ink', failed: 'text-crimson' }
+const MESSAGE_TEXT: Record<string, string> = {
+  retry: 'text-ochre-ink',
+  failed: 'text-crimson',
+  fallback: 'text-indigo',
+}
 
 interface Sides {
   before?: unknown
@@ -28,7 +32,7 @@ function Note({ event }: { event: EventOut }) {
   )
   if (!note && !change) return null
   return (
-    <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
+    <div className={`mt-1 ml-36 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
       {note && <p>{note}</p>}
       {change && <HistoryDiff diff={change} />}
     </div>
@@ -36,28 +40,32 @@ function Note({ event }: { event: EventOut }) {
 }
 
 const LINE_REF = /(#\d+)/
+const BREAKABLE_ID = /^(?:[a-fA-F0-9]{16,}|(?=[a-zA-Z0-9_-]{16,}$)(?=[a-zA-Z0-9_-]*[_0-9])[a-zA-Z0-9_-]+)$/
+const breakable = (token: string) => /[\\/]/.test(token) || BREAKABLE_ID.test(token.replace(/^[^a-zA-Z0-9_]+|[^a-zA-Z0-9_]+$/g, ''))
+
+/** Paths and long identifiers containing digits or underscores may wrap; ordinary prose remains whole. */
+function BreakableText({ text }: { text: string }) {
+  return <>{text.split(/(\s+)/).map((part, i) =>
+    breakable(part) ? <span key={i} className="wrap-anywhere">{part}</span> : part,
+  )}</>
+}
 
 /** The message with each `#<id>` of the event's own line_ids as a link to that line in All lines. */
 function Message({ event, slug }: { event: EventOut; slug?: string }) {
-  if (!slug || event.line_ids.length === 0) return <>{event.message}</>
-  return (
-    <>
-      {event.message.split(LINE_REF).map((part, i) => {
-        const id = Number(part.slice(1))
-        if (i % 2 === 0 || !event.line_ids.includes(id)) return part
-        return <LineLink key={i} slug={slug} id={id} />
-      })}
-    </>
-  )
+  return <>{event.message.split(LINE_REF).map((part, i) => {
+    const id = Number(part.slice(1))
+    if (slug && i % 2 === 1 && event.line_ids.includes(id)) return <LineLink key={i} slug={slug} id={id} />
+    return <BreakableText key={i} text={part} />
+  })}</>
 }
 
 // folded: an agent's tool output can run to thousands of characters, so it opens on a click
 function Detail({ event, folded = false }: { event: EventOut; folded?: boolean }) {
   const detail = typeof event.data.detail === 'string' ? event.data.detail : null
   if (!detail) return null
-  const text = <p className="whitespace-pre-wrap break-words text-muted">{detail}</p>
+  const text = <p className="whitespace-pre-wrap text-muted"><BreakableText text={detail} /></p>
   return (
-    <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
+    <div className={`mt-1 ml-36 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
       {folded ? (
         <details>
           <summary className="cursor-pointer text-meta text-muted hover:text-ink">Show more</summary>
@@ -83,11 +91,10 @@ export const EventRow = memo(function EventRow({
   const stage = stageOf(event.stage)
   return (
     <li className="py-1">
-      <div className="flex gap-3">
+      <div className="flex gap-3 @max-[480px]:flex-wrap">
         <span className="w-16 shrink-0 text-muted">{formatTime(event.created_at)}</span>
         <span className={`w-14 shrink-0 font-medium ${stage.text}`}>{stage.label}</span>
-        {/* wrap-anywhere: an agent's Windows paths have no spaces to break at */}
-        <span className={`min-w-0 wrap-anywhere ${MESSAGE_TEXT[event.kind] ?? ''}`}>
+        <span className={`min-w-0 @max-[480px]:basis-full ${MESSAGE_TEXT[event.kind] ?? ''}`}>
           <Message event={event} slug={slug} />
         </span>
       </div>

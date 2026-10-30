@@ -69,8 +69,9 @@ describe('RunDetail', () => {
     expect(card).toHaveClass('@container')
 
     const dl = container.querySelector('dl')
-    expect(dl).toHaveClass('grid-cols-3')
-    expect(dl).toHaveClass('@min-[560px]:grid-cols-5')
+    expect(dl).toHaveClass('grid', 'grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]')
+    expect(dl?.querySelectorAll('dd')).toHaveLength(7)
+    dl?.querySelectorAll('dd').forEach((value) => expect(value).toHaveClass('break-normal'))
 
     expect(screen.getByText('Started').nextElementSibling).toHaveTextContent('24 Oct 12:38')
     expect(screen.getByText('Runner').nextElementSibling).toHaveTextContent('agy-gemini')
@@ -81,8 +82,8 @@ describe('RunDetail', () => {
     expect(failedChunksDd).toHaveClass('text-crimson')
 
     const avgReplyDd = screen.getByText('Average reply').nextElementSibling
-    expect(avgReplyDd).toHaveTextContent('54 s')
-    expect(avgReplyDd).toHaveTextContent('1.2M in, 88k out')
+    expect(avgReplyDd).toHaveTextContent(/^54 s$/)
+    expect(screen.getByText('Tokens').nextElementSibling).toHaveTextContent('1.2M in, 88k out')
 
     // With no failed chunks: 0 and not crimson
     const jClean = job({
@@ -119,12 +120,11 @@ describe('RunDetail', () => {
 
     const avgDd = screen.getByText('Average reply').nextElementSibling
     expect(avgDd).toHaveTextContent('n/a')
-    // contains n/a twice (once for reply, once for tokensText)
-    const matches = avgDd?.textContent?.match(/n\/a/g)
-    expect(matches?.length).toBe(2)
+    expect(avgDd).toHaveTextContent(/^n\/a$/)
+    expect(screen.getByText('Tokens').nextElementSibling).toHaveTextContent('n/a')
   })
 
-  it('shows the cost under the tokens', async () => {
+  it('shows tokens and cost in separate cells', async () => {
     showRun(
       job({
         id: 16,
@@ -135,9 +135,8 @@ describe('RunDetail', () => {
       }),
     )
     await waitFor(() => expect(entries()).toBeInTheDocument())
-    expect(screen.getByText('Average reply').nextElementSibling).toHaveTextContent(
-      '1.2M in, 88k out$2.05 (batch $1.84)',
-    )
+    expect(screen.getByText('Tokens').nextElementSibling).toHaveTextContent('1.2M in, 88k out')
+    expect(screen.getByText('Cost').nextElementSibling).toHaveTextContent('$2.05 (batch $1.84)')
   })
 
   it('the default view is Failures when the run had failures, else Decisions', async () => {

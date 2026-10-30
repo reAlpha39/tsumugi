@@ -13,6 +13,17 @@ describe('ThemeSwitch', () => {
     delete document.documentElement.dataset.theme
   })
 
+  it('offers a compact theme toggle and a wide segmented control', () => {
+    document.documentElement.dataset.theme = 'dark'
+    render(<ThemeSwitch />)
+    const toggle = screen.getByRole('button', { name: 'Switch to light theme' })
+    expect(toggle).toHaveClass('xl:hidden')
+    expect(screen.getByRole('group', { name: 'Theme' })).toHaveClass('hidden', 'xl:flex')
+    fireEvent.click(toggle)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument()
+  })
+
   it('shows two buttons and marks the one matching document attribute as aria-pressed="true"', () => {
     document.documentElement.dataset.theme = 'light'
     render(<ThemeSwitch />)

@@ -181,3 +181,20 @@ test('onCountChange gets loaded count, then +1 after created term and -1 after d
   expect(onCountChange).toHaveBeenLastCalledWith(2)
 })
 
+
+
+test('compact rows retain field and action order with errors under their entry', async () => {
+  vi.spyOn(api, 'updateGlossaryEntry').mockRejectedValue(new api.ApiError(409, { detail: 'Conflict' }))
+  renderEditor([school])
+  const japanese = await screen.findByLabelText('Term 1 Japanese')
+  const table = japanese.closest('table')!
+  expect(table.parentElement).toHaveClass('@container')
+  expect(table.querySelector('thead')).toHaveClass('@max-[760px]:hidden')
+  const row = japanese.closest('tr')!
+  expect(row).toHaveClass('@max-[760px]:grid', '@max-[760px]:grid-cols-6')
+  expect(Array.from(row.querySelectorAll('input, select, button')).map((el) => el.getAttribute('aria-label'))).toEqual([
+    'Term 1 Japanese', 'Term 1 English', 'Term 1 category', 'Term 1 notes', 'Save term 1', 'Delete term 1',
+  ])
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  expect((await screen.findByRole('alert')).closest('tr')).toBe(row.nextElementSibling)
+})

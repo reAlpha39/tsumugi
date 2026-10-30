@@ -303,6 +303,25 @@ test('a 409 no escalate runner explains what to do', async () => {
   ).toBeInTheDocument()
 })
 
+test('a 409 no fallback runner explains what to do', async () => {
+  const onStart = vi.fn().mockRejectedValueOnce(new ApiError(409, { detail: 'no fallback runner' }))
+  render(
+    <RunHeader
+      job={null}
+      reviewReady={false}
+      fluencyReady={false}
+      onStart={onStart}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(
+    await screen.findByText('Choose a fallback runner in Settings, or turn Fallback off.'),
+  ).toBeInTheDocument()
+})
+
 describe('the review-accepted checkbox does not carry over', () => {
   const LABEL = 'Also review lines already accepted'
   const handlers = { onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
@@ -512,4 +531,14 @@ test('header shows no batch pill for a missing or malformed batch summary, or a 
   expect(screen.queryByText('Waiting for batch')).toBeNull()
   rerender(<RunHeader job={batchJob([row()], { status: 'cancelled' })} {...noop} />)
   expect(screen.queryByText('Waiting for batch')).toBeNull()
+})
+
+test('accepted-line options sit below the title and button row', () => {
+  render(<RunHeader job={null} reviewReady fluencyReady onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  const titleRow = screen.getByRole('heading', { name: 'Run' }).parentElement!
+  const options = screen.getByText('Also review lines already accepted').parentElement!
+  expect(options).toBe(screen.getByText('Also polish lines already accepted').parentElement)
+  expect(titleRow.nextElementSibling).toBe(options)
+  expect(titleRow).toContainElement(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(options).toHaveClass('flex-wrap')
 })

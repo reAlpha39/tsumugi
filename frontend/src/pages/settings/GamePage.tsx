@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type JSX } from 'react'
+import { useContext, useEffect, useRef, useState, type JSX } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { LAN_HINT } from '../../components/common/hostActions'
 import { GetScriptsPanel } from '../../components/projects/GetScriptsPanel'
@@ -27,12 +27,17 @@ function Path({
   value: string
   onChange: (value: string) => void
 }) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.scrollLeft = ref.current.scrollWidth
+  }, [])
+
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className={fieldLabel}>
         {label}
       </label>
-      <input id={id} className={input} value={value} onChange={(e) => onChange(e.target.value)} />
+      <input ref={ref} id={id} className={input} value={value} onChange={(e) => onChange(e.target.value)} onBlur={(e) => { e.currentTarget.scrollLeft = e.currentTarget.scrollWidth }} />
       {help && <p className="text-meta text-muted">{help}</p>}
     </div>
   )

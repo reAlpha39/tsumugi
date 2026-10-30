@@ -16,7 +16,7 @@ from app.qc.rules import TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
 from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
-from app.translation.runners import ChunkRequest, Reply
+from app.translation.runners import ChunkRequest, Reply, with_answered
 
 BEFORE_LINES = 2
 
@@ -200,13 +200,13 @@ def apply_fix(
                 stage="autofix",
                 author=author,
                 action="fixed",
-                note=reply.note,
+                note=with_answered(reply.note, reply),
                 revision_id=revision.id,
             )
         )
         return FixOutcome(
             action="fixed",
-            note=reply.note,
+            note=with_answered(reply.note, reply),
             before=before,
             after=text,
             cleared=cleared,
@@ -219,6 +219,7 @@ def apply_fix(
         note = f"Kept the old text. Still open: {', '.join(still_open)}"
         if added:
             note += f" The rewrite also added: {', '.join(added)}"
+        note = with_answered(note, reply)
 
         db.add(
             AiResponse(

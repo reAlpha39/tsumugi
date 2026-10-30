@@ -30,7 +30,7 @@ export function FilterChips({
             aria-pressed={isActive}
             onClick={() => onChange(chip.key)}
             className={[
-              'inline-flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 text-meta',
+              'inline-flex min-h-[26px] whitespace-nowrap items-center gap-1.5 rounded-full border px-2.5 text-meta',
               isActive
                 ? 'border-indigo-line bg-indigo-tint font-medium text-indigo'
                 : 'border-rule text-muted hover:bg-paper',

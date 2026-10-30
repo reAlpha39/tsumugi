@@ -98,10 +98,10 @@ export function SpotCheckDetail({
 
   return (
     <Card as="section" aria-label="Line detail" className="flex min-h-0 flex-col overflow-hidden">
-      <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
         <div className="min-w-0">
-          <h3 className="truncate text-pane font-semibold">{title}</h3>
-          <p className="truncate text-meta text-muted">{subtitle}</p>
+          <h3 className="wrap-anywhere text-pane font-semibold">{title}</h3>
+          <p className="wrap-anywhere text-meta text-muted">{subtitle}</p>
         </div>
         <Pill tone={pill.tone}>{pill.label}</Pill>
       </div>
@@ -138,7 +138,7 @@ export function SpotCheckDetail({
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               className={primaryButton}
@@ -159,7 +159,6 @@ export function SpotCheckDetail({
               Send back
             </button>
           </div>
-          <span className="text-meta text-muted">G looks good, S sends back</span>
         </div>
       </div>
     </Card>

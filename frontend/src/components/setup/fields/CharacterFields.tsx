@@ -53,7 +53,7 @@ export function CharacterFields({
       )}
 
       <div>
-        <div className="mb-1 flex items-baseline justify-between gap-2">
+        <div className="mb-1 flex flex-col gap-1">
           <label htmlFor={styleId} className="text-meta text-muted">
             Speaking style
           </label>

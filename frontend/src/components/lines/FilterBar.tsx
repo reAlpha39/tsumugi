@@ -4,7 +4,7 @@ import type { FileOut } from '../../types'
 import type { LineFilters } from './useLinePages'
 
 const DEBOUNCE_MS = 300
-const control = 'h-8 rounded-control border border-rule bg-input px-2 text-body placeholder:text-muted'
+const control = 'h-8 rounded-control border border-rule bg-input px-2 text-body placeholder:text-muted flex-1 basis-40 min-w-0'
 
 const STATUSES = [
   ['untranslated', 'Untranslated'],
@@ -44,7 +44,7 @@ function DebouncedInput({
     const timer = setTimeout(() => onCommit(text), DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [text, value, onCommit])
-  return <input type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control} w-44`} />
+  return <input type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control}`} />
 }
 
 interface FilterBarProps {
@@ -75,7 +75,7 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
         aria-label="File"
         value={filters.file_id ?? ''}
         onChange={(e) => onChange({ file_id: e.target.value ? Number(e.target.value) : undefined })}
-        className={`${control} max-w-64`}
+        className={`${control}`}
       >
         <option value="">All files</option>
         {files.map((file) => (

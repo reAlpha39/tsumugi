@@ -25,6 +25,10 @@ describe('FilterChips', () => {
 
     const buttons = within(group).getAllByRole('button')
     expect(buttons).toHaveLength(3)
+    buttons.forEach((button) => {
+      expect(button).toHaveClass('min-h-[26px]', 'whitespace-nowrap')
+      expect(button).not.toHaveClass('h-[26px]')
+    })
 
     expect(within(group).getByRole('button', { name: 'All 24' })).toBeInTheDocument()
     expect(within(group).getByRole('button', { name: 'Flag 9' })).toBeInTheDocument()

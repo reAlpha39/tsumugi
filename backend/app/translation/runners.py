@@ -44,7 +44,8 @@ class Reply:
     text: str
     note: str | None
     extra: dict = field(default_factory=dict)
-    answered_with: str | None = None  # set by the pipeline for a blocked-ladder step, never read from the model
+    answered_with: str | None = None  # set by the pipeline for a blocked-ladder step or a fallback, never read from the model
+    answered_by: str | None = None  # the author of the fallback runner that answered; None for the stage's own runner
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,14 @@ class RunnerResult:
     model: str
     cost: float | None = None  # USD, as OpenRouter reports it in usage.cost
     batch: bool = False  # answered by an OpenRouter batch: no latency of its own
+    fallback: Literal["blocked", "failed"] | None = None  # set by the pipeline when the fallback runner answered
+
+
+def with_answered(note: str | None, reply: Reply) -> str | None:
+    """`note` with the reply's "(Answered ...)" sentence after it; the sentence alone when there is no note."""
+    if reply.answered_with is None:
+        return note
+    return f"{note} {reply.answered_with}" if note else reply.answered_with
 
 
 class RunnerError(Exception):

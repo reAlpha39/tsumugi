@@ -21,11 +21,11 @@ export function ContextGrid({ before, line, after }: ContextGridProps): JSX.Elem
         <div
           key={row.id}
           aria-current={row.isCurrent ? 'true' : undefined}
-          className={`grid grid-cols-[64px_1fr_1fr] gap-3 rounded-r-control border-l-[3px] px-2.5 py-1.5 ${
+          className={`grid grid-cols-[64px_1fr_1fr] @max-[520px]:grid-cols-1 gap-3 rounded-r-control border-l-[3px] px-2.5 py-1.5 ${
             row.isCurrent ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'
           }`}
         >
-          <div className="truncate text-meta text-muted">{row.speaker_raw ?? ''}</div>
+          <div className="wrap-anywhere text-meta text-muted">{row.speaker_raw ?? ''}</div>
           <div lang="ja" className="text-jp">
             <MaskedText text={row.source} />
           </div>

@@ -418,7 +418,7 @@ test('the inspector is 360px, flat, and its message window is the 11px pane size
   expect(inspector.className).toContain('w-[360px]')
   expect(inspector.className).not.toContain('w-[340px]')
   const messageText = screen.getByTestId('message-text')
-  expect(messageText.parentElement?.className).toContain('text-[11px]')
+  expect(messageText.parentElement?.style.fontSize).toContain('min(11px,')
 })
 
 test('the grid sits in the Lines card, the inspector beside it', async () => {
