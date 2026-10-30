@@ -9,6 +9,19 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await page.setViewportSize({ width: 1440, height: 800 })
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page).toHaveURL(/\/p\/smoke\/settings\/game$/)
+  await page.setViewportSize({ width: 896, height: 800 })
+  await page.goto('/p/smoke/settings/glossary')
+  await page.getByRole('button', { name: 'Add term' }).click()
+  await page.getByRole('button', { name: 'Save term 1' }).click()
+  const error = page.getByRole('alert').filter({ hasText: /at least 1 character/i })
+  await expect(error).toBeVisible()
+  const rowWidths = await error.evaluate(el => {
+    const errorRow = el.closest('tr')!
+    return { error: errorRow.getBoundingClientRect().width, entry: errorRow.previousElementSibling!.getBoundingClientRect().width }
+  })
+  expect(rowWidths.error).toBeCloseTo(rowWidths.entry, 0)
+  await page.reload()
+  await page.setViewportSize({ width: 1440, height: 800 })
   await page.getByRole('link', { name: 'Pipeline and runners' }).click()
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/api/projects/smoke') && r.request().method() === 'PATCH' && r.ok()),
