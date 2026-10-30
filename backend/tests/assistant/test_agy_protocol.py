@@ -1,0 +1,86 @@
+import pytest
+
+from app.assistant.agy_protocol import AGY_RESULT_CHARS, TOO_LONG_CHAT, parse_agy_reply, render_prompt, render_tools
+from app.assistant.registry import default_registry
+from app.core.config import Settings
+from app.translation.chat import ChatRequest
+from app.translation.runners import RunnerError
+
+
+def request(messages, tools=None):
+    return ChatRequest('SYSTEM', messages, tools or [])
+
+
+def test_render_tools_is_compact_and_marks_optional_args():
+    wire = [{'type': 'function', 'function': {'name': 'search_lines', 'description': 'Find lines',
+        'parameters': {'type': 'object', 'properties': {'query': {'type': 'string'},
+        'status': {'type': 'string', 'enum': ['drafted', 'accepted']},
+        'ids': {'type': 'array', 'items': {'type': 'integer'}}}, 'required': ['query']}}}]
+    assert render_tools(wire) == 'search_lines(query: string, status?: drafted|accepted, ids?: integer[]) - Find lines'
+
+
+def test_registered_tools_fit():
+    assert len(render_tools(default_registry().wire(Settings()))) < 8_000
+
+
+def test_prompt_order_and_protocol():
+    tool = [{'function': {'name': 'find', 'description': 'Find', 'parameters': {}}}]
+    prompt = render_prompt(request([{'role': 'user', 'content': 'Hello'}], tool))
+    assert prompt.startswith('SYSTEM')
+    assert prompt.index('You have no tools of your own in this session') < prompt.index('find() - Find') < prompt.index('user: Hello')
+    assert prompt.endswith('Reply with one JSON object.')
+
+
+def test_transcript_renders_calls_and_results():
+    messages = [{'role': 'user', 'content': 'find Hakarigoto'},
+        {'role': 'assistant', 'content': 'Searching', 'tool_calls': [{'id': '1', 'function': {'name': 'search_lines', 'arguments': '{"query": "Hakarigoto"}'}}]},
+        {'role': 'tool', 'tool_call_id': '1', 'content': '{"items": []}'}]
+    prompt = render_prompt(request(messages))
+    for part in ['user: find Hakarigoto', 'you: Searching', 'you called search_lines {"query": "Hakarigoto"}', 'result of search_lines: {"items": []}']:
+        assert part in prompt
+
+
+def test_tool_result_is_cut():
+    messages = [{'role': 'user', 'content': 'x'}, {'role': 'assistant', 'tool_calls': [{'id': '1', 'function': {'name': 'x', 'arguments': '{}'}}]},
+        {'role': 'tool', 'tool_call_id': '1', 'content': 'z' * 10_000}]
+    assert 'z' * AGY_RESULT_CHARS + ' …(cut)' in render_prompt(request(messages))
+
+
+def test_oldest_turns_dropped_to_fit():
+    messages = [{'role': 'user', 'content': c * 5_000} for c in 'abc']
+    prompt = render_prompt(request(messages), budget=14_000)
+    assert 'a' * 5_000 not in prompt
+    assert 'b' * 5_000 in prompt and 'c' * 5_000 in prompt
+
+
+def test_one_turn_over_budget_raises():
+    with pytest.raises(RunnerError) as exc:
+        render_prompt(request([{'role': 'user', 'content': 'x' * 40_000}]))
+    assert str(exc.value) == TOO_LONG_CHAT and exc.value.reason == 'too_long'
+
+
+def test_parse_answer():
+    assert parse_agy_reply('{"kind":"answer","text":"Hi"}') == ('Hi', None)
+
+
+def test_parse_tool_call():
+    text = '{"kind":"tool","tool":"search_lines","args":{"query":"x"}}'
+    answer, call = parse_agy_reply(text)
+    assert answer is None and call.name == 'search_lines' and call.arguments == {'query': 'x'}
+    assert call.raw == '{"query": "x"}' and call.id.startswith('agy-')
+    assert parse_agy_reply(text)[1].id != call.id
+
+
+@pytest.mark.parametrize('text', ['```json\n{"kind":"answer","text":"A"}\n```', '{"kind":"answer","text":"A"}\n{"kind":"answer","text":"B"}'])
+def test_parse_first_object(text):
+    assert parse_agy_reply(text) == ('A', None)
+
+
+def test_parse_non_object_args():
+    assert parse_agy_reply('{"kind":"tool","tool":"x","args":[1]}')[1].arguments is None
+
+
+@pytest.mark.parametrize('text', ['', 'hello', '{"kind":"other"}', '{"kind":"answer","text":""}', '{"kind":"tool"}', '[1]'])
+def test_parse_refuses_unusable_replies(text):
+    with pytest.raises(RunnerError, match='agy sent no usable answer'):
+        parse_agy_reply(text)
