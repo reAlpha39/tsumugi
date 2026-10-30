@@ -248,15 +248,20 @@ def send_with_retry(
     sleep: Callable[[float], None],
     clock: Callable[[], float],
     make_error: Callable[[str, int | None], RunnerError],
+    stream: bool = False,
 ) -> tuple[httpx.Response, float, float]:
     """Send with retries on timeout, network error, 429 and 5xx; returns the successful response and the clock
-    before/after it. Any other failure goes through make_error(message, http_status or None)."""
+    before/after it. Any other failure goes through make_error(message, http_status or None). With stream, the
+    successful response is returned unread and the caller closes it."""
     reason = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         wait = float(2 ** (attempt - 1))
         started = clock()
         try:
-            response = client.request(method, path, json=body)
+            if stream:
+                response = client.send(client.build_request(method, path, json=body), stream=True)
+            else:
+                response = client.request(method, path, json=body)
         except httpx.TimeoutException:
             reason = "timeout"
         except httpx.TransportError:
@@ -266,6 +271,13 @@ def send_with_retry(
             status = response.status_code
             if 200 <= status < 300:
                 return response, started, finished
+            if stream:
+                try:
+                    response.read()
+                except httpx.TransportError:
+                    pass  # the status is enough to go on; the body only adds detail to the error
+                finally:
+                    response.close()
             if status != 429 and not 500 <= status <= 599:
                 raise make_error(f"HTTP {status}: {redact(response.text, api_key)}", status)
             reason = str(status)
@@ -277,6 +289,24 @@ def send_with_retry(
             on_retry(attempt, wait, reason)
         sleep(wait)
     raise make_error(f"gave up after {MAX_ATTEMPTS} attempts: {reason}", None)
+
+
+def _read_streamed(response: httpx.Response, on_text: Callable[[str], None]) -> dict:
+    """The answer of a streamed chat call: SSE chunks folded into one completion, or the JSON a server sent instead."""
+    from app.translation.chat import read_stream  # that module imports this one
+
+    try:
+        if "text/event-stream" in response.headers.get("content-type", ""):
+            return read_stream(response.iter_lines(), on_text)
+        response.read()
+    except httpx.TimeoutException:
+        raise RunnerError("timeout while streaming the answer") from None
+    except httpx.TransportError:
+        raise RunnerError("network error while streaming the answer") from None
+    try:
+        return response.json()
+    except ValueError:
+        return {}
 
 
 class ApiRunner:
@@ -318,7 +348,8 @@ class ApiRunner:
         body.update(reasoning_fields(self._config))
         return body
 
-    def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None) -> tuple[httpx.Response, float, float]:
+    def _post(self, client: httpx.Client, body: dict, on_retry: RetryHook | None,
+              stream: bool = False) -> tuple[httpx.Response, float, float]:
         """POST with retries; returns the successful response and the clock before/after it."""
         return send_with_retry(
             client,
@@ -330,6 +361,7 @@ class ApiRunner:
             sleep=self._sleep,
             clock=self._clock,
             make_error=lambda message, status: RunnerError(message),
+            stream=stream,
         )
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult:
@@ -355,22 +387,35 @@ class ApiRunner:
             openrouter=is_openrouter(self._config.base_url),
         )
 
-    def chat(self, req: "ChatRequest", on_retry: RetryHook | None = None) -> "ChatResult":
+    def chat(self, req: "ChatRequest", on_retry: RetryHook | None = None,
+             on_text: Callable[[str], None] | None = None) -> "ChatResult":
+        """One chat step. With on_text the answer is streamed and on_text gets the text so far; a server that
+        answers with plain JSON instead still works."""
         from app.translation.chat import chat_payload, parse_chat
 
         headers = {"User-Agent": USER_AGENT}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
+        body = chat_payload(self._config, req)
+        if on_text:
+            body = {**body, "stream": True, "stream_options": {"include_usage": True}}
         with httpx.Client(
             base_url=self._config.base_url.rstrip("/"),
             headers=headers,
             timeout=self._config.timeout_s,
             transport=self._transport,
         ) as client:
-            response, started, finished = self._post(client, chat_payload(self._config, req), on_retry)
-        try:
-            data = response.json()
-        except ValueError:
-            data = {}
+            response, started, finished = self._post(client, body, on_retry, stream=bool(on_text))
+            if on_text:
+                try:
+                    data = _read_streamed(response, on_text)
+                finally:
+                    response.close()
+                finished = self._clock()
+        if not on_text:
+            try:
+                data = response.json()
+            except ValueError:
+                data = {}
         return parse_chat(data, model=self.model, latency_ms=round((finished - started) * 1000),
                           openrouter=is_openrouter(self._config.base_url))

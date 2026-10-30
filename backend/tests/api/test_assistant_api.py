@@ -18,7 +18,7 @@ def ready(app, monkeypatch):
 
 
 def test_chat_starts_empty_with_mode_and_runner_state(client, project_slug):
-    assert client.get(url(project_slug)).json() == {'messages': [], 'turn': {'running': False}, 'card': None, 'mode': 'approval', 'runner': {'name': None, 'ok': False}, 'limits': {'max_tool_calls': 10}, 'last_id': None}
+    assert client.get(url(project_slug)).json() == {'messages': [], 'turn': {'running': False, 'partial': None}, 'card': None, 'mode': 'approval', 'runner': {'name': None, 'ok': False}, 'limits': {'max_tool_calls': 10}, 'last_id': None}
 
 
 def test_post_message_runs_a_turn_and_the_answer_is_listed(client, project_slug, ready):
@@ -32,7 +32,7 @@ def test_post_message_runs_a_turn_and_the_answer_is_listed(client, project_slug,
 def test_running_stop_and_late_reply(client, project_slug, ready):
     first, release, second, release2 = (threading.Event() for _ in range(4))
     n = iter([1, 2])
-    def gated(req):
+    def gated(req, **_):
         if next(n) == 1:
             first.set(); release.wait(5); return text('late')
         second.set(); release2.wait(5); return text('new')
@@ -490,3 +490,59 @@ def test_message_out_has_label_for_tool_and_card_rows(client, project_slug, read
     rows = wait_idle(client, project_slug)['messages']
     assert [(r['role'], r['label']) for r in rows if r['role'] != 'assistant'] == [
         ('user', None), ('tool', 'Search lines'), ('card', 'Edit line'), ('card', None)]
+
+
+def test_partial_answer_shows_while_streaming_and_goes_with_the_row(client, project_slug, ready):
+    streamed, release = threading.Event(), threading.Event()
+    def streaming(req, on_text=None, **_):
+        on_text('Hel')
+        on_text('Hello')
+        streamed.set(); release.wait(5)
+        return text('Hello there')
+    ready.chat = streaming
+    try:
+        client.post(url(project_slug) + '/messages', json={'text': 'hi'})
+        assert streamed.wait(2)
+        state = client.get(url(project_slug)).json()
+        assert state['turn'] == {'running': True, 'partial': 'Hello'}
+        assert [r['role'] for r in state['messages']] == ['user']
+    finally:
+        release.set()
+    state = wait_idle(client, project_slug)
+    assert state['turn'] == {'running': False, 'partial': None}
+    assert state['messages'][-1]['text'] == 'Hello there'
+
+
+def test_partial_answer_is_scrubbed_of_the_access_token(client, project_slug, ready, app):
+    streamed, release = threading.Event(), threading.Event()
+    token = app.state.settings.access_token
+    def streaming(req, on_text=None, **_):
+        on_text(f'token {token}')
+        streamed.set(); release.wait(5)
+        return text('done')
+    ready.chat = streaming
+    try:
+        client.post(url(project_slug) + '/messages', json={'text': 'hi'})
+        assert streamed.wait(2)
+        assert client.get(url(project_slug)).json()['turn']['partial'] == 'token ***'
+    finally:
+        release.set()
+        wait_idle(client, project_slug)
+
+
+def test_stop_drops_the_partial_answer(client, project_slug, ready):
+    streamed, release = threading.Event(), threading.Event()
+    def streaming(req, on_text=None, **_):
+        on_text('half')
+        streamed.set(); release.wait(5)
+        on_text('half and more')
+        return text('late')
+    ready.chat = streaming
+    try:
+        client.post(url(project_slug) + '/messages', json={'text': 'hi'})
+        assert streamed.wait(2)
+        assert client.post(url(project_slug) + '/stop').json()['turn'] == {'running': False, 'partial': None}
+    finally:
+        release.set()
+    time.sleep(.1)
+    assert client.get(url(project_slug)).json()['turn']['partial'] is None

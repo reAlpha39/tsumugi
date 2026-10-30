@@ -1,7 +1,7 @@
 """OpenAI-style chat requests and tool-call responses."""
 import json
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Callable, Iterable, Protocol
 
 from app.core.config import RunnerConfig
 from app.translation.runners import RetryHook, RunnerError, _valid_cost, reasoning_fields
@@ -32,7 +32,8 @@ class ChatResult:
 class ChatRunner(Protocol):
     name: str
     model: str
-    def chat(self, req: ChatRequest, on_retry: RetryHook | None = None) -> ChatResult: ...
+    def chat(self, req: ChatRequest, on_retry: RetryHook | None = None,
+             on_text: Callable[[str], None] | None = None) -> ChatResult: ...
 
 def chat_payload(config: RunnerConfig, req: ChatRequest) -> dict:
     body = {'model': config.model.removesuffix(':batch'),
@@ -42,6 +43,46 @@ def chat_payload(config: RunnerConfig, req: ChatRequest) -> dict:
         body['tools'] = req.tools
         body['tool_choice'] = 'auto'
     return body
+
+def read_stream(lines: Iterable[str], on_text: Callable[[str], None]) -> dict:
+    """Fold OpenAI-style stream chunks into one completion, in the shape parse_chat reads. on_text gets the text so far."""
+    text, calls, usage = '', {}, {}
+    for line in lines:
+        if not line.startswith('data:'):
+            continue
+        payload = line[5:].strip()
+        if payload == '[DONE]':
+            break
+        try:
+            chunk = json.loads(payload)
+        except ValueError:
+            continue
+        if not isinstance(chunk, dict):
+            continue
+        if chunk.get('error'):
+            raise RunnerError(f'stream error: {json.dumps(chunk["error"])[:300]}')
+        if isinstance(chunk.get('usage'), dict):
+            usage = chunk['usage']
+        choices = chunk.get('choices')
+        delta = choices[0].get('delta') if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
+        if not isinstance(delta, dict):
+            continue
+        if isinstance(delta.get('content'), str) and delta['content']:
+            text += delta['content']
+            on_text(text)
+        for part in delta.get('tool_calls') or []:
+            if not isinstance(part, dict):
+                continue
+            index = part['index'] if isinstance(part.get('index'), int) else len(calls)
+            slot = calls.setdefault(index, {'id': None, 'type': 'function', 'function': {'name': '', 'arguments': ''}})
+            if isinstance(part.get('id'), str):
+                slot['id'] = part['id']
+            function = part.get('function') if isinstance(part.get('function'), dict) else {}
+            for key in ('name', 'arguments'):
+                if isinstance(function.get(key), str):
+                    slot['function'][key] += function[key]
+    message = {'content': text or None, 'tool_calls': [calls[i] for i in sorted(calls)]}
+    return {'choices': [{'message': message}], 'usage': usage}
 
 def parse_chat(data: dict, *, model: str, latency_ms: int | None, openrouter: bool) -> ChatResult:
     try:

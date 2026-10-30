@@ -25,6 +25,8 @@ class TurnHandle:
     def __init__(self):
         self.stop = threading.Event()
         self.lock = threading.Lock()
+        # The answer text streamed so far, scrubbed; None between answers. Guarded by `lock`.
+        self.partial = None
 
 
 class TurnRegistry:
@@ -65,6 +67,11 @@ class TurnRegistry:
     def running(self, slug):
         with self._lock:
             return slug in self._turns
+
+    def partial(self, slug):
+        with self._lock:
+            handle = self._turns.get(slug)
+            return handle.partial if handle else None
 
     def running_any(self):
         with self._lock:
@@ -138,8 +145,11 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
                     raise runner_error
                 with ctx.Session() as db:
                     messages = trim_history(to_wire(store.history(db)))
-                response = runner.chat(ChatRequest(SYSTEM_PROMPT, messages, registry.wire(settings)))
+                response = runner.chat(ChatRequest(SYSTEM_PROMPT, messages, registry.wire(settings)),
+                                       on_text=lambda so_far: _show_partial(handle, scrub(so_far, secrets)))
                 with handle.lock, ctx.Session() as db:
+                    # Cleared before the row commits: a read sees the partial or the row, never both.
+                    handle.partial = None
                     if handle.stop.is_set():
                         return
                     calls = [{'id': c.id, 'name': c.name, 'args': c.arguments, 'raw': c.raw} for c in response.tool_calls]
@@ -179,8 +189,15 @@ def advance(app, ctx, caller, handle, *, registry=None, answer=None):
         _error_row(ctx, handle, f'The assistant turn failed ({type(exc).__name__}). Check the result of any action before asking again.')
 
 
+def _show_partial(handle, text):
+    with handle.lock:
+        if not handle.stop.is_set():
+            handle.partial = text
+
+
 def _error_row(ctx, handle, message):
     with handle.lock, ctx.Session() as db:
+        handle.partial = None  # a failed answer leaves only its error
         if not handle.stop.is_set():
             store.add_message(db, 'assistant', kind='error', text=message)
             db.commit()

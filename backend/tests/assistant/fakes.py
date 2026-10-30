@@ -16,7 +16,7 @@ class ScriptedChat:
         self.steps = iter(steps)
         self.requests = []
 
-    def chat(self, req, on_retry=None):
+    def chat(self, req, on_retry=None, on_text=None):
         self.requests.append(req)
         step = next(self.steps)
         if isinstance(step, Exception):

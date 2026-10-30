@@ -52,3 +52,29 @@ test('the list scrolls to the end when a row is added', () => {
   expect(region.scrollTop).toBe(500)
   scrollHeight.mockRestore()
 })
+
+const live = (messages: AssistantMessage[], partial: string | null, working: boolean) => (
+  <MemoryRouter>
+    <MessageList slug="dc5" messages={messages} renderCard={() => null} partial={partial} working={working} />
+  </MemoryRouter>
+)
+
+test('a running turn with no answer yet shows Working', () => {
+  render(live([msg(1, { role: 'user', text: 'go' })], null, true))
+  expect(screen.getByText('Working')).toBeTruthy()
+  expect(screen.queryByText('Writing')).toBeNull()
+})
+
+test('a streaming answer shows its text so far and Writing', () => {
+  render(live([msg(1, { role: 'user', text: 'go' })], 'Line **#12** is', true))
+  expect(screen.getByText('Writing')).toBeTruthy()
+  const streamed = screen.getByText('#12').closest('p')!
+  expect(streamed.textContent).toBe('Line #12 is')
+  expect(streamed.hasAttribute('inert')).toBe(true)
+})
+
+test('an idle chat shows no indicator', () => {
+  render(live([msg(1, { role: 'user', text: 'go' }), msg(2, { text: 'ok' })], null, false))
+  expect(screen.queryByText('Working')).toBeNull()
+  expect(screen.queryByText('Writing')).toBeNull()
+})

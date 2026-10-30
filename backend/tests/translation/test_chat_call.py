@@ -140,3 +140,65 @@ def test_non_list_tool_calls_preserves_text():
 def test_invalid_tool_call_fields_are_not_returned(bad_call):
     result = runner(lambda _: answer({'content': 'usable', 'tool_calls': [bad_call]})).chat(REQUEST)
     assert result.text == 'usable' and result.tool_calls == ()
+
+def sse(*chunks, done=True):
+    lines = [f'data: {json.dumps(c)}' for c in chunks] + (['data: [DONE]'] if done else [])
+    return httpx.Response(200, headers={'content-type': 'text/event-stream'}, content='\n\n'.join(lines).encode())
+
+def delta(**fields):
+    return {'choices': [{'delta': fields}]}
+
+def test_streaming_sends_stream_and_reports_growing_text():
+    seen = []
+    def handler(request):
+        body = json.loads(request.content)
+        assert body['stream'] is True and body['stream_options'] == {'include_usage': True}
+        return sse(delta(content='Hel'), delta(content='lo'), {'choices': [], 'usage': {'prompt_tokens': 3, 'completion_tokens': 2}})
+    result = runner(handler).chat(REQUEST, on_text=seen.append)
+    assert seen == ['Hel', 'Hello']
+    assert result.text == 'Hello' and result.tool_calls == ()
+    assert (result.tokens_in, result.tokens_out) == (3, 2)
+
+def test_streaming_joins_tool_call_fragments_by_index():
+    first = {'index': 0, 'id': 'call-1', 'type': 'function', 'function': {'name': 'lookup', 'arguments': '{"id"'}}
+    rest = {'index': 0, 'function': {'arguments': ': 2}'}}
+    other = {'index': 1, 'id': 'call-2', 'function': {'name': 'other', 'arguments': '{}'}}
+    result = runner(lambda _: sse(delta(tool_calls=[first]), delta(tool_calls=[rest, other]))).chat(REQUEST, on_text=lambda _: None)
+    assert [(c.id, c.name, c.arguments) for c in result.tool_calls] == [('call-1', 'lookup', {'id': 2}), ('call-2', 'other', {})]
+
+def test_streaming_reads_openrouter_cost():
+    result = runner(lambda _: sse(delta(content='ok'), {'choices': [], 'usage': {'cost': 0.25}}),
+                    base_url='https://openrouter.ai/api/v1').chat(REQUEST, on_text=lambda _: None)
+    assert result.cost == 0.25
+
+def test_streaming_falls_back_to_a_plain_json_answer():
+    seen = []
+    result = runner(lambda _: answer({'content': 'whole'})).chat(REQUEST, on_text=seen.append)
+    assert result.text == 'whole' and seen == []
+
+def test_streaming_error_chunk_is_a_runner_error():
+    with pytest.raises(RunnerError, match='overloaded'):
+        runner(lambda _: sse(delta(content='a'), {'error': {'message': 'overloaded'}})).chat(REQUEST, on_text=lambda _: None)
+
+def test_streaming_with_no_answer_is_a_runner_error():
+    with pytest.raises(RunnerError, match='no answer'):
+        runner(lambda _: sse()).chat(REQUEST, on_text=lambda _: None)
+
+def test_streaming_read_timeout_is_a_runner_error():
+    class Stalls(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'data: ' + json.dumps(delta(content='a')).encode() + b'\n\n'
+            raise httpx.ReadTimeout('stalled')
+    handler = lambda _: httpx.Response(200, headers={'content-type': 'text/event-stream'}, stream=Stalls())
+    with pytest.raises(RunnerError, match='timeout'):
+        runner(handler).chat(REQUEST, on_text=lambda _: None)
+
+def test_streaming_retries_a_5xx_before_the_stream():
+    answers = iter([httpx.Response(503, text='busy'), sse(delta(content='ok'))])
+    assert runner(lambda _: next(answers)).chat(REQUEST, on_text=lambda _: None).text == 'ok'
+
+def test_no_stream_without_on_text():
+    def handler(request):
+        assert 'stream' not in json.loads(request.content)
+        return answer({'content': 'ok'})
+    runner(handler).chat(REQUEST)

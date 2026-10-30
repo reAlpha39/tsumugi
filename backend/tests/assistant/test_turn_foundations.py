@@ -40,7 +40,7 @@ def test_turn_executes_calls_and_records_result(tmp_path, monkeypatch):
                 lambda env, args: ToolResult('found', {'value': 4}), writes=False)
     class Runner:
         requests = []
-        def chat(self, req):
+        def chat(self, req, **_):
             self.requests.append(req)
             if len(self.requests) == 1:
                 return ChatResult(None, (ToolCall('c', 'lookup', {}, '{}'),), 1, 2, .1, 1, 'fake')
@@ -83,7 +83,7 @@ def test_refused_and_over_limit_calls_get_paired_results(tmp_path, monkeypatch):
     settings.assistant.max_tool_calls = 2
     app = SimpleNamespace(state=SimpleNamespace(settings=settings))
     class Runner:
-        def chat(self, req):
+        def chat(self, req, **_):
             return ChatResult(None, tuple(ToolCall(str(i), 'missing', {}, '{}') for i in range(3)), None, None, None, None, 'fake')
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
     advance(app, ctx, Caller(True), TurnHandle(), registry=ToolRegistry([]))
@@ -111,7 +111,7 @@ def test_approval_write_does_not_run(tmp_path, monkeypatch):
                 lambda env, args: ran.append(True))
     class Runner:
         n = 0
-        def chat(self, req):
+        def chat(self, req, **_):
             self.n += 1
             return (ChatResult(None, (ToolCall('c', 'write', {'reason': 'why'}, '{"reason":"why"}'),), None, None, None, None, 'fake')
                     if self.n == 1 else ChatResult('done', (), None, None, None, None, 'fake'))
@@ -144,7 +144,7 @@ def test_runner_error_redacts_credentials(tmp_path, monkeypatch):
     app = SimpleNamespace(state=SimpleNamespace(settings=Settings(access_token='token-test')))
     class Runner:
         _api_key = 'key-test'
-        def chat(self, req):
+        def chat(self, req, **_):
             raise RunnerError('key-test token-test failed')
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
     advance(app, ctx, Caller(True), TurnHandle())
@@ -173,7 +173,7 @@ def test_mode_is_read_again_before_each_call(tmp_path, monkeypatch):
     tool = Tool('write', 'run_control', 'Write', '', {'properties': {'reason': {}}}, run)
     class Runner:
         n = 0
-        def chat(self, req):
+        def chat(self, req, **_):
             self.n += 1
             if self.n == 1:
                 return ChatResult(None, tuple(ToolCall(str(i), 'write', {'reason': str(i)}, '{"reason":"x"}') for i in range(2)), None, None, None, None, 'fake')
@@ -198,7 +198,7 @@ def test_late_response_after_stop_is_discarded(tmp_path, monkeypatch):
     app = SimpleNamespace(state=SimpleNamespace(settings=Settings()))
     handle = TurnHandle()
     class Runner:
-        def chat(self, req):
+        def chat(self, req, **_):
             handle.stop.set()
             return ChatResult('late', (), None, None, None, None, 'fake')
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
@@ -347,7 +347,7 @@ def test_result_and_action_trace_redact_credentials(tmp_path, monkeypatch):
     class Runner:
         _api_key = 'key-test'
         n = 0
-        def chat(self, req):
+        def chat(self, req, **_):
             self.n += 1
             if self.n == 1:
                 return reply('key-test', [ToolCall('c', 'write', {'reason': 'token-test'}, '{"reason":"token-test"}')])
@@ -369,7 +369,7 @@ def test_stop_before_step_never_calls_runner(tmp_path, monkeypatch):
     handle = TurnHandle()
     handle.stop.set()
     class Runner:
-        def chat(self, req):
+        def chat(self, req, **_):
             raise AssertionError('called after stop')
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
     advance(app, ctx, Caller(True), handle)
@@ -385,7 +385,7 @@ def test_runner_error_scrubs_token_before_truncating(tmp_path, monkeypatch):
     app = SimpleNamespace(state=SimpleNamespace(settings=Settings(access_token='token-test-long')))
     class Runner:
         _api_key = 'key-test'
-        def chat(self, req):
+        def chat(self, req, **_):
             raise RunnerError('x' * 290 + 'token-test-long')
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
     advance(app, ctx, Caller(True), TurnHandle())
@@ -408,7 +408,7 @@ def test_nested_tuple_result_scrubs_selected_key(tmp_path, monkeypatch):
     class Runner:
         _api_key = 'key-test'
         requests = []
-        def chat(self, req):
+        def chat(self, req, **_):
             self.requests.append(req)
             return reply(calls=[ToolCall('c', 'read', {}, '{}')]) if len(self.requests) == 1 else reply('done')
     runner = Runner()

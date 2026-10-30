@@ -1,8 +1,10 @@
 import { createContext, useContext, useEffect } from 'react'
 import type { AssistantMessage, AssistantMode, ChatState, PageContext } from '../../types'
 
-/** How often the provider reads the chat while a turn or a card is running. */
+/** How often the provider reads the chat while a card is running. */
 export const ASSISTANT_POLL_MS = 1000
+/** How often it reads while a turn runs, so the answer shows as it streams (`turn.partial`). */
+export const TURN_POLL_MS = 250
 
 /** The page names after `/p/<slug>/`, as the panel and the model's context line say them. Keyed by the path segment. */
 export const PAGE_LABELS: Record<string, string> = {
