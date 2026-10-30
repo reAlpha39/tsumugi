@@ -57,7 +57,10 @@ def test_several_left_out_lines_are_split_in_halves(ctx_with_lines, make_job_ctx
     job = make_job_ctx(ctx, stage="draft", options={})
     run_job(ctx, job, runner)
     assert requests(runner) == [ids, ids[1:3], ids[3:]]
-    assert len([note for note in notes(ctx, job) if "Splitting: sending" in note]) == 2
+    assert notes(ctx, job) == [
+        f"{runner.name} left 5 lines, #{ids[1]} to #{ids[-1]} out of its reply. Splitting: sending lines #{ids[1]}, #{ids[2]}, prompt {runner.requests[1].prompt_chars:,} characters",
+        f"{runner.name} left 5 lines, #{ids[1]} to #{ids[-1]} out of its reply. Splitting: sending lines #{ids[3]}, #{ids[4]}, #{ids[5]}, prompt {runner.requests[2].prompt_chars:,} characters",
+    ]
 
 
 def test_a_line_never_answered_fails_once_and_is_not_sent_alone_twice(ctx_with_lines, make_job_ctx):

@@ -491,7 +491,9 @@ def _hand_off(
         result = _call(db, run, job, request, fallback)
         if not result.replies:
             raise RunnerError(f"{fallback.name} answered none of the asked lines")
-        results, failures = _finish(db, run, job, project, config, piece, result, fallback)
+        results = [result]
+        left = [line.id for line in piece if line.id not in result.replies]
+        failures = [Failure([lid], MISSING_ERROR) for lid in left]
     except RunnerError as e:
         return e
     tagged = [

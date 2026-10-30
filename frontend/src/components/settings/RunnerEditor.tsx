@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
 import type { Reasoning, RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
@@ -276,7 +277,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                     <span className="shrink-0 text-muted">· {isApi ? 'API' : 'AGY'}</span>
                   </div>
                   <button type="button" className={dangerButton} aria-label={`Remove runner ${n}`} title="Remove runner" onClick={() => remove(row.id)}>
-                    Remove
+                    <Trash2 size={16} aria-hidden="true" />
                   </button>
                 </div>
                 <div className="grid grid-cols-[176px_96px_minmax(192px,1fr)_80px_96px_96px] gap-3 @max-[850px]:grid-cols-3">
