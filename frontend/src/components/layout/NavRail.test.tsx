@@ -34,6 +34,13 @@ describe('NavRail', () => {
     expect(screen.getByRole('link', { name: /spot-check/i })).toHaveAttribute('href', '/p/s/spot-check')
   })
 
+  test('a count over 99 shows 99+ in compact and the full count in the name', async () => {
+    await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 1026 })} /></MemoryRouter>)
+    expect(screen.getByText('99+')).toHaveClass('xl:hidden')
+    expect(screen.getByText('1026')).toHaveClass('sr-only', 'xl:not-sr-only')
+    expect(screen.getByRole('link', { name: /^Needs you\s*1026$/ })).toBeInTheDocument()
+  })
+
   test('compact rail keeps named and titled navigation items', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>)
     for (const label of ['Run', 'Needs you', 'Spot-check', 'Setup', 'All lines', 'Patch', 'Logs', 'Settings', 'All projects']) {
