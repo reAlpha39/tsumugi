@@ -61,7 +61,7 @@ export function SetupHeader({
     <header className="flex flex-col gap-1 border-b border-rule pb-4">
       <div className="flex flex-wrap items-center gap-4">
         <div>
-          <h1 className="text-page font-semibold">Setup</h1>
+          <h1 className="whitespace-nowrap text-page font-semibold">Setup</h1>
           {summaryText && (
             <p className="text-meta text-muted">{summaryText}</p>
           )}

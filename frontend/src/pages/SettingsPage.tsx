@@ -66,7 +66,7 @@ function SettingsLayout({ slug }: { slug: string }): JSX.Element {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-      <h2 className="text-page font-semibold">Settings</h2>
+      <h2 className="whitespace-nowrap text-page font-semibold">Settings</h2>
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-5 xl:grid-cols-[232px_minmax(0,1fr)] xl:grid-rows-1">
         <SettingsNav slug={slug} counts={counts} />
         <Outlet context={context} />

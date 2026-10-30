@@ -153,7 +153,7 @@ function PatchScreen({ slug }: { slug: string }) {
   const launchProps = gate(isHost)
   return (
     <div className="flex min-h-full flex-col gap-3 bg-paper p-5">
-      <h2 className="text-page font-semibold">Patch</h2>
+      <h2 className="whitespace-nowrap text-page font-semibold">Patch</h2>
       <WhatShips readiness={readiness} slug={slug} />
       <Card as="section" aria-labelledby="build-install" className="px-5 py-4">
         <h3 id="build-install" className="mb-2 text-pane font-semibold">
