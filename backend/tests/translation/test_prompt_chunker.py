@@ -5,6 +5,7 @@ from app.db.models import AiResponse, Character, Line, ScriptFile
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.translation.chunker import (
     ContextLine,
+    chunks_phrase,
     build_context,
     format_context,
     lines_json,
@@ -170,3 +171,10 @@ def test_build_context_takes_history_and_preview_sizes(db, many_lines):
 def test_build_context_defaults_stay_ten_and_three(db, many_lines):
     ctx = build_context(db, many_lines[30:35], ParserConfig())
     assert len(ctx.history) == 10 and len(ctx.preview) == 3
+
+
+@pytest.mark.parametrize("count, size, text", [
+    (1, 30, "1 chunk"), (4, 1, "4 chunks"), (15, 8, "15 chunks of up to 8 lines"),
+])
+def test_chunks_phrase(count, size, text):
+    assert chunks_phrase(count, size) == text
