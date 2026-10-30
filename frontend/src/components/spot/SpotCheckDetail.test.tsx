@@ -70,6 +70,9 @@ describe('SpotCheckDetail', () => {
     expect(title).toHaveClass('wrap-anywhere')
     expect(title).not.toHaveClass('truncate')
     expect(title.parentElement?.parentElement).toHaveClass('flex-wrap')
+    const subtitle = title.nextElementSibling
+    expect(subtitle).toHaveClass('wrap-anywhere')
+    expect(subtitle).not.toHaveClass('truncate')
   })
 
   it('renders context lines loaded from getLineDetail in ContextGrid', async () => {

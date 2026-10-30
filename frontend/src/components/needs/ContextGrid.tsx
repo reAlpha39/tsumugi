@@ -25,7 +25,7 @@ export function ContextGrid({ before, line, after }: ContextGridProps): JSX.Elem
             row.isCurrent ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'
           }`}
         >
-          <div className="truncate text-meta text-muted">{row.speaker_raw ?? ''}</div>
+          <div className="wrap-anywhere text-meta text-muted">{row.speaker_raw ?? ''}</div>
           <div lang="ja" className="text-jp">
             <MaskedText text={row.source} />
           </div>
