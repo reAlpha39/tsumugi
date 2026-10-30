@@ -161,11 +161,14 @@ def _seed_autofix_template(maker: sessionmaker[Session]) -> None:
 
 def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:
     """Decision 15: jobs a dead server left running, queued or paused are failed."""
+    from app.core.proc import kill_orphans
+
+    kill_orphans()
     with maker() as db:
         for job in db.query(Job).filter(Job.status.in_(INTERRUPTED_STATUSES)):
             job.status = "failed"
             job.finished_at = datetime.now(UTC)
             job.log.append({"line_ids": [], "error": "server restarted"})
-        for job in db.query(Job).filter(Job.status == "cancelled", Job.finished_at.is_(None), Job.options["extract"].as_boolean()):
+        for job in db.query(Job).filter(Job.status == "cancelled", Job.finished_at.is_(None)):
             job.finished_at = datetime.now(UTC)
         db.commit()
