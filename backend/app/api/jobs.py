@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.api.lines import MAX_LIMIT
@@ -161,7 +161,8 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
     try:
         with ctx.Session() as db:
             project = _project(db, ctx)
-            if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
+            live = or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == "cancelled", Job.finished_at.is_(None)))
+            if db.query(Job.id).filter(live).first():
                 raise HTTPException(status_code=409, detail="a run is already active")
             try:
                 runner = runner_for(request.app.state.settings, project, "draft")
