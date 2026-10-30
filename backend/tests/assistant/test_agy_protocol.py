@@ -84,3 +84,9 @@ def test_parse_non_object_args():
 def test_parse_refuses_unusable_replies(text):
     with pytest.raises(RunnerError, match='agy sent no usable answer'):
         parse_agy_reply(text)
+
+
+def test_explicit_budget_cannot_exceed_runner_limit():
+    with pytest.raises(RunnerError) as exc:
+        render_prompt(request([{'role': 'user', 'content': 'x' * 31_000}]), budget=50_000)
+    assert exc.value.reason == 'too_long'
