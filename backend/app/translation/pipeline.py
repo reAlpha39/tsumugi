@@ -392,6 +392,56 @@ def _failure(piece: list[Line], error: RunnerError, fallback_error: tuple[str, R
     return Failure([line.id for line in piece], text, error.detail)
 
 
+def _resend_missing(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    config: ParserConfig,
+    lines: list[Line],
+    left: list[Line],
+    runner: Runner,
+) -> tuple[list[RunnerResult], list[Failure]]:
+    results: list[RunnerResult] = []
+    failures: list[Failure] = []
+
+    def send(part: list[Line], missing: list[Line]) -> None:
+        ids = [line.id for line in part]
+        if run.streaks.halted.is_set():
+            failures.append(Failure(ids, f"Run stopped: {run.streaks.message}"))
+            return
+        if not _proceed(db, job, run):
+            raise _Stopped()
+        request = run.build_request(db, project, part, config, None, True)
+        left_ids = [line.id for line in missing]
+        action = "Retrying them alone" if len(missing) == 1 else f"Splitting: sending {describe_lines(ids)}"
+        text = f"{runner.name} left {describe_lines(left_ids)} out of its reply. {action}"
+        _note(db, run, ids, text, request, "missing ids", 1)
+        try:
+            result = _call(db, run, job, request, runner)
+        except RunnerError as error:
+            failures.append(_failure(part, error))
+            return
+        results.append(result)
+        still = [line for line in part if line.id not in result.replies]
+        if not still:
+            return
+        if len(part) == 1:
+            failures.append(Failure(ids, MISSING_ERROR))
+        elif len(still) == 1:
+            send(still, still)
+        else:
+            for half in split(still):
+                send(half, still)
+
+    if len(left) == 1:
+        send(left, left)
+    elif left:
+        for part in split(left):
+            send(part, left)
+    return results, failures
+
+
 def _finish(
     db: Session,
     run: _Run,
@@ -403,20 +453,9 @@ def _finish(
     runner: Runner | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     runner = runner or run.runner
-    results = [result]
-    sent = [line for line in piece if line.id not in result.replies]
-    if sent:
-        ids = [line.id for line in sent]
-        retry_req = run.build_request(db, project, sent, config, None, True)
-        text = f"{runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
-        _note(db, run, ids, text, retry_req, "missing ids", 1)
-        try:
-            results.append(_call(db, run, job, retry_req, runner))
-        except RunnerError as e:
-            return results, [_failure(sent, e)]
-    replied = {line_id for r in results for line_id in r.replies}
-    missing = [line.id for line in piece if line.id not in replied]
-    return results, [Failure(missing, MISSING_ERROR)] if missing else []
+    left = [line for line in piece if line.id not in result.replies]
+    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner)
+    return [result, *results], failures
 
 
 def _hand_off(
