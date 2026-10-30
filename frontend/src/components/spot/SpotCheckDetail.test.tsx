@@ -103,6 +103,7 @@ describe('SpotCheckDetail', () => {
     )
 
     const goodBtn = await screen.findByRole('button', { name: 'Looks good' })
+    expect(screen.queryByText('G looks good, S sends back')).toBeNull()
     await userEvent.click(goodBtn)
 
     expect(onVerdict).toHaveBeenCalledTimes(1)

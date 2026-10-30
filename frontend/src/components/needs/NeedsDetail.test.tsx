@@ -407,7 +407,7 @@ describe('NeedsDetail Auto-fix', () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
-  test('shortcut hint includes Alt+Q auto-fixes', async () => {
+  test('does not show shortcut hints in the action bar', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, {
         line: line(1, { translation: 'Hi', ...qcWarn }),
@@ -423,8 +423,7 @@ describe('NeedsDetail Auto-fix', () => {
         onDraft={vi.fn()}
       />,
     )
-    expect(
-      await screen.findByText('Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes'),
-    ).toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Auto-fix' })
+    expect(screen.queryByText('Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes')).toBeNull()
   })
 })

@@ -294,7 +294,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-page font-semibold">Spot-check</h2>
-          <p className="text-body text-muted">Audit a random sample of auto-accepted lines.</p>
+          <p className="text-body text-muted">Audit a random sample of auto-accepted lines. G looks good, S sends back, J / K next, previous.</p>
         </div>
         <button
           type="button"
