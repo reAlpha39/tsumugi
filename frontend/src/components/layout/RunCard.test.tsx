@@ -225,13 +225,13 @@ describe('RunCard waiting for a batch', () => {
 describe('RunMark', () => {
   it('renders nothing for idle and unknown', () => {
     for (const state of ['idle', 'unknown'] as const) {
-      const { container, unmount } = render(<RunMark slug="s" status={{ state, stage: '', processed: 0, total: 0 }} />)
+      const { container, unmount } = render(<RunMark status={{ state, stage: '', processed: 0, total: 0 }} />)
       expect(container.firstChild).toBeNull()
       unmount()
     }
   })
   it.each(['running', 'paused'] as const)('labels the %s dot', (state) => {
-    render(<RunMark slug="s" status={{ state, stage: '', processed: 0, total: 0 }} />)
+    render(<RunMark status={{ state, stage: '', processed: 0, total: 0 }} />)
     expect(screen.getByLabelText(`Run ${state}`)).toBeInTheDocument()
   })
 })

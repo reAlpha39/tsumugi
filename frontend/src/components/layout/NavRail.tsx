@@ -23,6 +23,7 @@ interface Item {
   label: string
   icon: LucideIcon
   count?: number
+  runMark?: boolean
 }
 
 const itemClass = ({ isActive }: { isActive: boolean }) =>
@@ -37,7 +38,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const { chat, open, setOpen } = useAssistant()
 
   const items: Item[] = [
-    { to: `/p/${slug}/run`, label: 'Run', icon: Play },
+    { to: `/p/${slug}/run`, label: 'Run', icon: Play, runMark: true },
     { to: `/p/${slug}/needs-you`, label: 'Needs you', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
     { to: `/p/${slug}/setup`, label: 'Setup', icon: SlidersHorizontal },
@@ -55,11 +56,11 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
         <h1 className="hidden xl:block text-pane font-semibold">{project.title}</h1>
       </div>
       <div className="flex flex-col gap-0.5 px-2">
-        {items.map(({ to, label, icon: Icon, count }) => (
+        {items.map(({ to, label, icon: Icon, count, runMark }) => (
           <NavLink key={to} to={to} title={label} className={itemClass}>
             <Icon size={16} aria-hidden="true" />
             <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
-            {label === 'Run' ? <RunMark slug={slug} status={status} /> : null}
+            {runMark ? <RunMark status={status} /> : null}
             {count && count > 0 ? (
               <span className="absolute right-0 top-0 xl:static min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold text-ochre-ink">
                 {count}
