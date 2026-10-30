@@ -92,7 +92,7 @@ def test_accept_conflict_is_the_routes_409_as_a_tool_error(setup):
         db.commit()
         proposal_id = proposal.id
     result, _, ok = invoke(app, ctx, 'accept_proposal', {'reason': 'x', 'proposal_id': proposal_id})
-    assert ok is False and result == {'error': '409: "戦う" is already in the glossary'}
+    assert ok is False and result == {'error': '409: "戦う" is already in the glossary as "Battle"'}
     with ctx.Session() as db:
         assert db.get(Proposal, proposal_id).status == 'pending' and db.query(GlossaryEntry).count() == 1
 

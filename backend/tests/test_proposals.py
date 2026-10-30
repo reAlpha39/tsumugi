@@ -66,9 +66,24 @@ def test_accept_refuses_a_term_added_meanwhile(db):
     p = glossary_proposal(db, "秤事")
     db.add(GlossaryEntry(source_term="秤事", target_term="x"))
     db.flush()
-    with pytest.raises(ProposalConflict, match="already in the glossary"):
+    with pytest.raises(ProposalConflict, match='^"秤事" is already in the glossary as "x"$'):
         accept(db, p)
     assert p.status == "pending"
+
+
+def test_accept_of_a_term_the_glossary_already_holds_the_same_way_settles_it(db):
+    # The entry came in another way (Settings, the assistant) while the proposal sat pending.
+    db.add(GlossaryEntry(source_term="香々見学園", target_term="Kagami Academy", category="location", notes="The school."))
+    p = glossary_proposal(db, "香々見学園", english="Kagami Academy", category="other")
+    db.flush()
+    accept(db, p, {"english": " kagami academy "})
+    assert p.status == "accepted"
+    assert [(e.target_term, e.category, e.notes) for e in db.query(GlossaryEntry)] == [
+        ("Kagami Academy", "location", "The school.")
+    ]
+    assert (p.payload["english"], p.payload["category"], p.payload["entry_note"]) == (
+        "Kagami Academy", "location", "The school."
+    )
 
 
 def test_reject_restore_and_wrong_status(db):

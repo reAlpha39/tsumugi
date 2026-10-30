@@ -97,7 +97,7 @@ def test_accept_conflict_is_409_and_an_invalid_edit_is_422(client, project_slug,
     ids = seed(db_for, project_slug, [("甲", "pending"), ("乙", "pending")])
     add_glossary_entry(db_for, project_slug, "甲")
     taken = client.post(f"/api/projects/{project_slug}/proposals/{ids['甲']}/accept", json={})
-    assert taken.status_code == 409 and taken.json()["detail"] == '"甲" is already in the glossary'
+    assert taken.status_code == 409 and taken.json()["detail"] == '"甲" is already in the glossary as "x"'
     bad = client.post(f"/api/projects/{project_slug}/proposals/{ids['乙']}/accept", json={"english": " "})
     assert bad.status_code == 422
 
