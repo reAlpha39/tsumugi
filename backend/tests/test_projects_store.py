@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from app.core.config import load_settings
 from app.db import session
-from app.db.models import Job, Line, Project, PromptTemplate, ScriptFile
+from app.db.models import AiResponse, Job, Line, Project, PromptTemplate, ScriptFile
 from app.db.session import open_db
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import create_project, list_projects, open_project, parser_config, slugify
@@ -194,3 +194,14 @@ def test_project_out_shape_unchanged(tmp_path):
         db.add(project)
         db.flush()
         assert 'assistant_mode' not in project_out(db, project)
+
+
+def test_open_db_adds_missing_indexes(tmp_path):
+    # The review and polish checks look up ai_response by line_id once per line; without the index each lookup
+    # scans the whole table, so a run's selection and finish grow with lines times responses.
+    path = tmp_path / "old.sqlite"
+    _create_old_table(path, AiResponse.__table__, without="")
+    open_db(path)
+    with sqlite3.connect(path) as conn:
+        names = {row[1] for row in conn.execute("PRAGMA index_list(ai_response)")}
+    assert "ix_ai_response_line_id" in names

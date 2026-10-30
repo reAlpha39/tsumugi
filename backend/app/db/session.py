@@ -41,6 +41,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
 
     _create_tables(engine)
     _add_missing_columns(engine)
+    _add_missing_indexes(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _migrate_character_names(maker)
     _seed_template(maker, "autofix")
@@ -108,6 +109,18 @@ def _add_missing_columns(engine: Engine) -> None:
                     # Another thread opening the same database added it between our read and this ALTER.
                     if "duplicate column name" not in str(exc.orig):
                         raise
+
+
+def _add_missing_indexes(engine: Engine) -> None:
+    """create_all skips the indexes of a table that already exists, so a database an older build made gains them here."""
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            try:
+                index.create(engine, checkfirst=True)
+            except OperationalError as exc:
+                # Another process opening the same database created it between the check and the CREATE.
+                if "already exists" not in str(exc.orig):
+                    raise
 
 
 def _table_columns(conn: Connection, table: Table) -> set[str]:
