@@ -1353,7 +1353,7 @@ def test_save_translation_removes_review_flags_and_keeps_spot_check_flags(ctx_wi
 def test_each_stage_chunks_by_its_own_runner(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     draft, review = FakeRunner(), FakeReviewRunner()
-    draft.chunk_lines, review.chunk_lines = 2, 3
+    draft.chunk_size, review.chunk_size = 2, 3
     run_pipeline(ctx, make_job_ctx(ctx, stage="draft", options={}), draft, review_runner=review)
     assert [len(req.line_ids) for req in draft.requests] == [2, 2, 2]
     assert [len(req.line_ids) for req in review.requests] == [3, 3]
@@ -1365,7 +1365,7 @@ def test_draft_logs_its_stage_line(ctx_with_lines, make_job_ctx):
         db.get(Line, lines[1].id).status = "approved"
         db.commit()
     runner = FakeRunner()
-    runner.chunk_lines = 2
+    runner.chunk_size = 2
     job_id = make_job_ctx(ctx, stage="draft", options={})
     run_job(ctx, job_id, runner)
     with ctx.Session() as db:
@@ -1379,7 +1379,7 @@ def test_queued_stage_line_names_the_size(ctx_with_lines, make_job_ctx):
             db.get(Line, line.id).status = "approved"
         db.commit()
     review = FakeReviewRunner()
-    review.chunk_lines = 2
+    review.chunk_size = 2
     job_id = make_job_ctx(ctx, stage="draft", options={})
     run_pipeline(ctx, job_id, FakeRunner(), review_runner=review)
     with ctx.Session() as db:

@@ -37,7 +37,7 @@ interface Row {
   model: string
   json_mode: boolean
   max_concurrency: string
-  chunk_lines: string
+  chunk_size: string
   timeout_s: string
   reasoning: Reasoning
   batch: boolean
@@ -56,7 +56,7 @@ interface RowSnapshot {
   model: string
   json_mode: boolean
   max_concurrency: string
-  chunk_lines: string
+  chunk_size: string
   timeout_s: string
   reasoning: Reasoning
   batch: boolean
@@ -72,7 +72,7 @@ function toSnapshots(rows: Row[]): RowSnapshot[] {
     model: r.model,
     json_mode: r.json_mode,
     max_concurrency: r.max_concurrency,
-    chunk_lines: r.chunk_lines,
+    chunk_size: r.chunk_size,
     timeout_s: r.timeout_s,
     reasoning: r.reasoning,
     batch: r.batch,
@@ -89,7 +89,7 @@ function toRow(id: number, runner: RunnerView): Row {
     model: runner.model,
     json_mode: runner.json_mode,
     max_concurrency: String(runner.max_concurrency),
-    chunk_lines: String(runner.chunk_lines),
+    chunk_size: String(runner.chunk_size),
     timeout_s: String(runner.timeout_s),
     reasoning: runner.reasoning,
     batch: runner.batch,
@@ -106,12 +106,12 @@ function toConfigs(rows: Row[]): RunnerUpdate[] | string {
   for (const [i, row] of rows.entries()) {
     const parallel = Number(row.max_concurrency)
     const timeout = Number(row.timeout_s)
-    const lines = Number(row.chunk_lines)
+    const lines = Number(row.chunk_size)
     if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) return `Runner ${i + 1}: parallel must be a whole number from 1 to 8.`
     if (!Number.isFinite(timeout) || timeout <= 0 || row.timeout_s.trim() === '') return `Runner ${i + 1}: timeout must be more than 0 seconds.`
-    if (row.chunk_lines.trim() === '' || !Number.isInteger(lines) || lines < 1 || lines > 50) return `Runner ${i + 1}: lines per call must be 1 to 50.`
+    if (row.chunk_size.trim() === '' || !Number.isInteger(lines) || lines < 1 || lines > 100) return `Runner ${i + 1}: lines per call must be 1 to 100.`
     const common = {
-      name: row.name, model: row.model, max_concurrency: parallel, chunk_lines: lines, timeout_s: timeout,
+      name: row.name, model: row.model, max_concurrency: parallel, chunk_size: lines, timeout_s: timeout,
       ...(row.saved && row.saved.name !== row.name ? { previous_name: row.saved.name } : {}),
     }
     // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores, and it never batches.
@@ -170,7 +170,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setSaved(false)
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, chunk_lines: LINES_PER_CALL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
+      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, chunk_size: LINES_PER_CALL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
     ])
   }
   const remove = (id: number) => {
@@ -336,8 +336,8 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       aria-label={`Runner ${n} lines per call`}
                       title="How many lines go in one request. Lower it for a small model that drops lines; raise Parallel to keep the speed."
                       className={input}
-                      value={row.chunk_lines}
-                      onChange={(e) => edit(row.id, { chunk_lines: e.target.value })}
+                      value={row.chunk_size}
+                      onChange={(e) => edit(row.id, { chunk_size: e.target.value })}
                     />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1">

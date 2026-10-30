@@ -7,7 +7,7 @@ import * as api from '../../services/api'
 import type { AssistantSettingsOut, RunnerView } from '../../types'
 import { AssistantSettingsForm } from './AssistantSettingsForm'
 
-const apiRunner: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_lines: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: true }
+const apiRunner: RunnerView = { name: 'local', type: 'api', base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: true }
 const batch: RunnerView = { ...apiRunner, name: 'bulk', batch: true }
 const agy: RunnerView = { ...apiRunner, name: 'gemini', type: 'agy', base_url: null }
 const runners = [apiRunner, batch, agy]
