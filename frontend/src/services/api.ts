@@ -118,7 +118,7 @@ export const autofixLine = (slug: string, id: number) =>
 export const getLineHistory = (slug: string, id: number) =>
   request<{ entries: HistoryEntry[] }>('GET', `${base(slug)}/lines/${id}/history`)
 export const getNeedsCounts = (slug: string) =>
-  request<NeedsCounts>('GET', `${base(slug)}/needs-you/counts`)
+  request<NeedsCounts>('GET', `${base(slug)}/triage/counts`)
 export const fixPunctuation = (slug: string, lineId: number) =>
   request<LineOut>('POST', `${base(slug)}/lines/${lineId}/qc/fix-punctuation`)
 export const dismissQcIssue = (slug: string, lineId: number, rule: string, key?: string) =>

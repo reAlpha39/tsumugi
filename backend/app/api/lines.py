@@ -228,7 +228,7 @@ def window(
         return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
 
 
-@router.get("/needs-you/counts")
+@router.get("/triage/counts")
 def needs_you_counts(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         by_line = queue_reasons(db)

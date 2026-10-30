@@ -24,7 +24,7 @@ describe('NavRail', () => {
 
   test('nav rail shows needs-you count and marks active item', async () => {
     await renderRail(
-      <MemoryRouter initialEntries={['/p/s/needs-you']}>
+      <MemoryRouter initialEntries={['/p/s/triage']}>
         <NavRail slug="s" project={project({ needs_you: 29 })} />
       </MemoryRouter>,
     )
@@ -129,7 +129,7 @@ describe('NavRail', () => {
 
   test('active link has bg-indigo-tint and no left-border class', async () => {
     await renderRail(
-      <MemoryRouter initialEntries={['/p/s/needs-you']}>
+      <MemoryRouter initialEntries={['/p/s/triage']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
       </MemoryRouter>,
     )

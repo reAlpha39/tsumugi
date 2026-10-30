@@ -92,7 +92,7 @@ def test_back_verdict_lands_in_needs_you(client, project_slug, db_for, monkeypat
         assert len(line.flags) == 1
         assert line.flags[0]["note"] == "wrong name"
 
-    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     assert any(g["key"] == "sent-back" and g["label"] == "Sent back" and g["count"] == 1 for g in counts["groups"])
 
     lines_res = client.get(
@@ -117,7 +117,7 @@ def test_verdict_changes_back(client, project_slug, db_for, monkeypatch):
     )
     assert back_res.status_code == 200
 
-    counts_back = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts_back = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     assert counts_back["total"] == 1
 
     good_res = client.post(
@@ -132,7 +132,7 @@ def test_verdict_changes_back(client, project_slug, db_for, monkeypatch):
         assert line.status == "approved"
         assert line.flags == []
 
-    counts_good = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts_good = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     assert counts_good["total"] == 0
 
     sc = client.get(f"/api/projects/{project_slug}/spot-check").json()
