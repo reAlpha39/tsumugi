@@ -136,3 +136,10 @@ test('the count is crimson only when it is over the limit, not at it', async () 
   await advance()
   expect(screen.getByText('30,001 of 30,000 characters')).toHaveClass('text-crimson')
 })
+
+test('the line input fits its placeholder and its row can wrap', () => {
+  render(<PromptPane {...props} />)
+  const input = screen.getByLabelText('Line for the prompt')
+  expect(input).toHaveClass('w-28')
+  expect(input.parentElement).toHaveClass('flex-wrap')
+})

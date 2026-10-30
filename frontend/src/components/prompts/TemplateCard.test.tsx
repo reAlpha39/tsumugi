@@ -103,3 +103,12 @@ test('an edit equal to the saved text is not an unsaved edit', () => {
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   expect(screen.queryByText('Unsaved edit')).not.toBeInTheDocument()
 })
+
+test('stacks editor and preview in narrow cards and wraps variable chips', () => {
+  const state = initialStage({ system: 'system', user: 'user' })
+  render(<TemplateCard {...baseProps} state={state} part="system" variables={['name']}><div>Preview</div></TemplateCard>)
+  const grid = screen.getByLabelText('System prompt').parentElement?.parentElement
+  expect(grid).toHaveClass('grid-cols-1', '@min-[900px]:grid-cols-2')
+  expect(grid?.parentElement).toHaveClass('@container')
+  expect(screen.getByText('{{name}}').parentElement).toHaveClass('flex', 'flex-wrap')
+})
