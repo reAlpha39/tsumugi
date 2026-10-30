@@ -11,7 +11,7 @@ from app.translation.agy_runner import AgyRunner
 from app.translation.pipeline import run_job, run_pipeline, runner_for, save_translation
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
-from tests.fakes import FakeRunner, FlakyRunner
+from tests.fakes import FakeReviewRunner, FakeRunner, FlakyRunner
 from tests.fixtures import SAMPLE_CONFIG
 
 
@@ -40,7 +40,7 @@ def test_chunk_events_in_order_with_tokens(ctx_with_lines, make_job_ctx):
     job_id = make_job_ctx(ctx, stage="draft", options={})
     run_job(ctx, job_id, FakeRunner(retries=1))
     with ctx.Session() as db:
-        assert kinds(db, job_id) == ["chunk_sent", "context", "retry", "reply", "info", "qc"]
+        assert kinds(db, job_id) == ["info", "chunk_sent", "context", "retry", "reply", "info", "qc"]
         by_kind = {e.kind: e for e in db.query(JobEvent).filter_by(job_id=job_id)}
         assert by_kind["chunk_sent"].message == "Chunk 1 of 1 sent: scenario/first.ks, lines 1 to 6, fake (fake-model)"
         assert by_kind["retry"].message == "fake returned 429. Retry 1 of 4 in 1 s"
@@ -55,7 +55,7 @@ def test_chunk_sent_visible_while_waiting(ctx_with_lines, make_job_ctx):  # spec
             with ctx.Session() as db: seen.extend(e.kind for e in db.query(JobEvent).order_by(JobEvent.id))
             return super().translate(req, on_retry)
     run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), Peek())
-    assert seen == ["chunk_sent", "context"]
+    assert seen == ["info", "chunk_sent", "context"]
 
 
 def test_missing_ids_retried_once_then_failed_event(ctx_with_lines, make_job_ctx):
@@ -100,7 +100,7 @@ def test_pause_waits_then_resumes(ctx_with_lines, make_job_ctx):
     with ctx.Session() as db:
         ks = kinds(db, job_id)
         assert ks[:2] == ["info", "info"] and db.get(Job, job_id).status == "done"
-        assert [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")][:2] == ["Paused", "Resumed"]
+        assert [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info")][1:3] == ["Paused", "Resumed"]
 
 
 def test_prompt_contains_masked_lines_and_style_guide(ctx_with_lines, make_job_ctx):
@@ -214,7 +214,7 @@ def test_runner_error_fails_its_chunk_and_the_job_goes_on(ctx_with_lines, make_j
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         assert job.log == [{"line_ids": [l.id for l in lines[1:4]], "error": error}] and job.chunks_done == 2
-        assert kinds(db, job_id)[:3] == ["chunk_sent", "context", "failed"]
+        assert kinds(db, job_id)[:4] == ["info", "chunk_sent", "context", "failed"]
         assert db.query(AiResponse).filter(AiResponse.line_id.in_([l.id for l in lines[1:4]])).count() == 0
         assert {l.id for l in db.query(Line).filter_by(status="drafted")} == {l.id for l in lines[4:]}
 
@@ -521,8 +521,8 @@ def test_a_run_names_unplaced_speakers_before_drafting(ctx_with_lines, make_job_
         girl = db.query(Character).one()
         assert (girl.name_jp, girl.name_en, girl.given_en, girl.auto_named) == ("少女", "Girl", "Girl", True)
         assert db.get(Line, lines[4].id).character_id == girl.id
-        assert messages(db, job_id)[:4] == [
-            "Run started", "Naming 1 speaker", "Named 1 speaker: 少女 → Girl", "Chunk 1 of 1 sent: scenario/first.ks, lines 1 to 6, fake (fake-model)"
+        assert messages(db, job_id)[:5] == [
+            "Run started", "Naming 1 speaker", "Named 1 speaker: 少女 → Girl", "Draft: 6 lines, 1 chunk", "Chunk 1 of 1 sent: scenario/first.ks, lines 1 to 6, fake (fake-model)"
         ]
         (named,) = db.query(JobEvent).filter(JobEvent.message.startswith("Named"))
         assert (named.kind, named.stage, named.decision) == ("info", "draft", False)
@@ -605,7 +605,7 @@ def test_a_stopped_job_makes_no_naming_call(ctx_with_lines, make_job_ctx):
     run_pipeline(ctx, job_id, runner)
     with ctx.Session() as db:
         assert runner.naming_requests == [] and db.query(Character).count() == 0
-        assert messages(db, job_id) == ["Run started", "Stopped. Finished lines are kept; nothing was accepted."]
+        assert messages(db, job_id) == ["Run started", "Draft: 6 lines, 1 chunk", "Stopped. Finished lines are kept; nothing was accepted."]
 
 
 def test_direct_job_runs_do_not_name_speakers(ctx_with_lines, make_job_ctx):
@@ -1181,7 +1181,7 @@ def test_every_chunk_event_carries_its_chunk_index(ctx_with_lines, make_job_ctx)
             for i in (1, 2, 3)
             for kind in ("chunk_sent", "context", "retry", "reply", "info", "qc")
         ]
-        assert actual == expected
+        assert actual == [("info", None), *expected]
 
 
 def test_ladder_events_carry_the_chunk_index(ctx_with_lines, make_job_ctx):
@@ -1348,6 +1348,50 @@ def test_save_translation_removes_review_flags_and_keeps_spot_check_flags(ctx_wi
 
 
 
+
+
+def test_each_stage_chunks_by_its_own_runner(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    draft, review = FakeRunner(), FakeReviewRunner()
+    draft.chunk_size, review.chunk_size = 2, 3
+    run_pipeline(ctx, make_job_ctx(ctx, stage="draft", options={}), draft, review_runner=review)
+    assert [len(req.line_ids) for req in draft.requests] == [2, 2, 2]
+    assert [len(req.line_ids) for req in review.requests] == [3, 3]
+
+
+def test_draft_logs_its_stage_line(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        db.get(Line, lines[1].id).status = "approved"
+        db.commit()
+    runner = FakeRunner()
+    runner.chunk_size = 2
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_job(ctx, job_id, runner)
+    with ctx.Session() as db:
+        assert db.query(JobEvent).filter_by(job_id=job_id, kind="info", message="Draft: 5 lines, 3 chunks of up to 2 lines").count() == 1
+
+
+def test_queued_stage_line_names_the_size(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        for line in lines[1:4]:
+            db.get(Line, line.id).status = "approved"
+        db.commit()
+    review = FakeReviewRunner()
+    review.chunk_size = 2
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    run_pipeline(ctx, job_id, FakeRunner(), review_runner=review)
+    with ctx.Session() as db:
+        event = db.query(JobEvent).filter_by(job_id=job_id, kind="review_queued").one()
+        assert event.message == "Review: 3 lines, 2 chunks of up to 2 lines"
+
+
+def test_chunk_size_argument_still_overrides(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    runner = FakeRunner()
+    run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), runner, chunk_size=1)
+    assert [len(req.line_ids) for req in runner.requests] == [1] * 6
 
 
 def test_runner_chunk_size_is_respected(ctx_with_lines, make_job_ctx):

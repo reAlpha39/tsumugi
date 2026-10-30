@@ -411,7 +411,5 @@ def test_detail_is_cut_to_2000_and_hides_the_prompt(agy):
     assert len(str(err)) < 350
 
 
-def test_agy_runner_chunk_size():
-    cfg = RunnerConfig(name="g", type="agy", model="gemini-3.8-flash-medium", chunk_size=15)
-    runner = AgyRunner(cfg, "/usr/bin/agy")
-    assert runner.chunk_size == 15
+def test_agy_runner_carries_chunk_size():
+    assert runner().chunk_size == 30

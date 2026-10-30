@@ -324,7 +324,7 @@ export interface RunnerConfig {
   model: string
   json_mode: boolean
   max_concurrency: number
-  chunk_size?: number
+  chunk_size: number
   timeout_s: number
   reasoning: Reasoning // 'default' sends no field; an agy runner ignores it
   batch: boolean // draft stage through OpenRouter's batch API; only an openrouter.ai API runner

@@ -28,7 +28,7 @@ class KeyBody(BaseModel):
 
 
 class RunnerUpdate(RunnerConfig):
-    chunk_size: int | None = Field(default=None, ge=1, le=100)
+    chunk_size: int | None = Field(default=None, ge=1, le=100, strict=True)  # omitted keeps the saved value
     previous_name: str | None = None  # identifies a saved row during a rename; never persisted
 
 

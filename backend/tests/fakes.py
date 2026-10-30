@@ -18,7 +18,8 @@ class FakeRunner:
     is answered from `names` (number -> name; no replies when it is None) and kept in `naming_requests`, so `requests`
     holds only the chunk requests."""
 
-    author, name, model, max_concurrency, chunk_size = "api:fake", "fake", "fake-model", 2, 30
+    author, name, model, max_concurrency = "api:fake", "fake", "fake-model", 2
+    chunk_size = 30
 
     def __init__(self, drop=(), retries=0, names: dict[int, str] | None = None):
         self.drop, self.retries, self.names = set(drop), retries, names
@@ -65,6 +66,7 @@ class PrepareRunner:
     """Test double for prepare jobs; returns answer(req) or raises if it returns a RunnerError."""
 
     author, name, model = "api:fake", "fake", "fake-model"
+    chunk_size = 30
 
     def __init__(self, answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError], max_concurrency: int = 1):
         self.answer = answer
@@ -84,6 +86,7 @@ class FakeReviewRunner:
     actions[id] gives {"action", "text", "note"}; records requests."""
 
     author, name, model, max_concurrency = "api:fake", "fake-review", "fake-review-model", 2
+    chunk_size = 30
 
     def __init__(
         self,

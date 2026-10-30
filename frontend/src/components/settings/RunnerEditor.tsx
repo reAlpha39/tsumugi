@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
 import type { Reasoning, RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
@@ -13,6 +14,7 @@ import { useBaseline, useReportDirty } from './useDirty'
 const API_TIMEOUT = '120'
 const AGY_TIMEOUT = '600' // the spec's 10 minutes for an agy chunk
 const PARALLEL = '2'
+const LINES_PER_CALL = '30'
 const REASONING_HINT = 'Higher levels answer slower; raise the timeout if calls time out.'
 const SLOW_LEVELS: Reasoning[] = ['low', 'medium', 'high']
 const BATCH_LABEL = 'Batch: about half price, answers in minutes to hours. Draft stage only; other stages make normal calls.'
@@ -88,7 +90,7 @@ function toRow(id: number, runner: RunnerView): Row {
     model: runner.model,
     json_mode: runner.json_mode,
     max_concurrency: String(runner.max_concurrency),
-    chunk_size: String(runner.chunk_size ?? 30),
+    chunk_size: String(runner.chunk_size),
     timeout_s: String(runner.timeout_s),
     reasoning: runner.reasoning,
     batch: runner.batch,
@@ -105,12 +107,12 @@ function toConfigs(rows: Row[]): RunnerUpdate[] | string {
   for (const [i, row] of rows.entries()) {
     const parallel = Number(row.max_concurrency)
     const timeout = Number(row.timeout_s)
-    const chunk = Number(row.chunk_size)
+    const lines = Number(row.chunk_size)
     if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) return `Runner ${i + 1}: parallel must be a whole number from 1 to 8.`
     if (!Number.isFinite(timeout) || timeout <= 0 || row.timeout_s.trim() === '') return `Runner ${i + 1}: timeout must be more than 0 seconds.`
-    if (!Number.isInteger(chunk) || chunk < 1 || chunk > 100) return `Runner ${i + 1}: chunk size must be a whole number from 1 to 100.`
+    if (row.chunk_size.trim() === '' || !Number.isInteger(lines) || lines < 1 || lines > 100) return `Runner ${i + 1}: lines per call must be 1 to 100.`
     const common = {
-      name: row.name, model: row.model, max_concurrency: parallel, timeout_s: timeout, chunk_size: chunk,
+      name: row.name, model: row.model, max_concurrency: parallel, chunk_size: lines, timeout_s: timeout,
       ...(row.saved && row.saved.name !== row.name ? { previous_name: row.saved.name } : {}),
     }
     // An agy runner has no endpoint; its json_mode and reasoning are placeholders the backend ignores, and it never batches.
@@ -169,7 +171,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     setSaved(false)
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, timeout_s: API_TIMEOUT, chunk_size: '30', reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
+      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, chunk_size: LINES_PER_CALL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
     ])
   }
   const remove = (id: number) => {
@@ -269,9 +271,18 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
             const isUsedByDraft = Boolean(usedByDraft && row.saved && row.saved.name === usedByDraft)
 
             return (
-              <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="flex flex-col gap-3 p-4">
-                <div className="flex flex-wrap items-start gap-3">
-                  <label className="flex w-44 flex-col gap-1">
+              <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="@container flex flex-col gap-3 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-1">
+                    <span className="truncate font-semibold">{row.name || 'New runner'}</span>
+                    <span className="shrink-0 text-muted">· {isApi ? 'API' : 'AGY'}</span>
+                  </div>
+                  <button type="button" className={dangerButton} aria-label={`Remove runner ${n}`} title="Remove runner" onClick={() => remove(row.id)}>
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-[176px_96px_minmax(192px,1fr)_80px_96px_96px] gap-3 @max-[850px]:grid-cols-3">
+                  <label className="flex min-w-0 flex-col gap-1 @max-[850px]:col-span-2">
                     <span className={fieldLabel}>Name</span>
                     <input
                       aria-label={`Runner ${n} name`}
@@ -280,7 +291,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => edit(row.id, { name: e.target.value })}
                     />
                   </label>
-                  <label className="flex w-24 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1">
                     <span className={fieldLabel}>Kind</span>
                     <select
                       aria-label={`Runner ${n} kind`}
@@ -289,10 +300,10 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => setKind(row.id, e.target.value as Row['type'])}
                     >
                       <option value="api">API</option>
-                      <option value="agy">agy</option>
+                      <option value="agy">AGY</option>
                     </select>
                   </label>
-                  <label className="flex min-w-48 flex-1 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1 @max-[850px]:col-span-3">
                     <span className={fieldLabel}>Model</span>
                     <input
                       aria-label={`Runner ${n} model`}
@@ -307,7 +318,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       </p>
                     )}
                   </label>
-                  <label className="flex w-20 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1">
                     <span className={fieldLabel}>Parallel</span>
                     <input
                       type="number"
@@ -317,7 +328,20 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => edit(row.id, { max_concurrency: e.target.value })}
                     />
                   </label>
-                  <label className="flex w-24 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1">
+                    <span className={fieldLabel}>Lines per call</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      aria-label={`Runner ${n} lines per call`}
+                      title="How many lines go in one request. Lower it for a small model that drops lines; raise Parallel to keep the speed."
+                      className={input}
+                      value={row.chunk_size}
+                      onChange={(e) => edit(row.id, { chunk_size: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1">
                     <span className={fieldLabel}>Timeout (s)</span>
                     <input
                       type="number"
@@ -327,31 +351,11 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => edit(row.id, { timeout_s: e.target.value })}
                     />
                   </label>
-                  <label className="flex w-24 flex-col gap-1">
-                    <span className={fieldLabel}>Lines/chunk</span>
-                    <input
-                      type="number"
-                      aria-label={`Runner ${n} chunk size`}
-                      className={input}
-                      value={row.chunk_size}
-                      onChange={(e) => edit(row.id, { chunk_size: e.target.value })}
-                    />
-                  </label>
-                  <div className="pt-[21px]">
-                    <button
-                      type="button"
-                      className={dangerButton}
-                      aria-label={`Remove runner ${n}`}
-                      onClick={() => remove(row.id)}
-                    >
-                      Remove
-                    </button>
-                  </div>
                 </div>
 
                 {isApi && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="flex min-w-64 flex-1 flex-col gap-1">
+                  <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-3">
+                    <label className="flex min-w-0 flex-col gap-1">
                       <span className={fieldLabel}>Endpoint</span>
                       <input
                         aria-label={`Runner ${n} endpoint`}
@@ -363,15 +367,6 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                           edit(row.id, isOpenRouter(base_url) ? { base_url } : { base_url, batch: false })
                         }}
                       />
-                    </label>
-                    <label className="flex items-center gap-2 pt-[21px]">
-                      <input
-                        type="checkbox"
-                        aria-label={`Runner ${n} JSON mode`}
-                        checked={row.json_mode}
-                        onChange={(e) => edit(row.id, { json_mode: e.target.checked })}
-                      />
-                      <span className={fieldLabel}>JSON mode</span>
                     </label>
                     <label className="flex w-32 flex-col gap-1">
                       <span className={fieldLabel}>Reasoning</span>
@@ -392,11 +387,21 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                   </div>
                 )}
 
-                {/* Under the row, not in the Reasoning column: a taller column would shift the row's centred fields. */}
+                {/* Keep the slow-level hint below the endpoint and reasoning row. */}
                 {isApi && SLOW_LEVELS.includes(row.reasoning) && (
                   <p id={reasoningHint} className="text-meta text-muted">
                     {REASONING_HINT}
                   </p>
+                )}
+
+                {isApi && (
+                  <div>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" aria-label={`Runner ${n} JSON mode`} checked={row.json_mode} onChange={(e) => edit(row.id, { json_mode: e.target.checked })} />
+                      <span>JSON mode</span>
+                    </label>
+                    <p className="pl-6 text-meta text-muted">Asks for a JSON reply. Turn it off if replies fail or come back short.</p>
+                  </div>
                 )}
 
                 {isApi && (

@@ -439,7 +439,7 @@ test('a new row defaults to API with timeout 120', async () => {
 test('the kind select offers API and agy', () => {
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   const options = within(screen.getByLabelText('Runner 1 kind')).getAllByRole('option').map((option) => option.textContent)
-  expect(options).toEqual(['API', 'agy'])
+  expect(options).toEqual(['API', 'AGY'])
 })
 
 test('choosing agy hides the endpoint, JSON mode and key controls and sets timeout 600 and parallel 2', async () => {
@@ -761,4 +761,83 @@ test('shows the server refusal of a batch runner like any save error', async () 
   await userEvent.click(screen.getByLabelText(batchLabel()))
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('batch needs a model id, not a preset')
+})
+
+test('shows saved lines per call and sends an edit', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockImplementation(async (configs) => echoRunners(configs))
+  render(<RunnerEditor runners={[{ ...local, chunk_size: 8 }]} onSaved={() => {}} />)
+  const field = screen.getByLabelText('Runner 1 lines per call')
+  expect(field).toHaveValue(8)
+  fireEvent.change(field, { target: { value: '12' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put.mock.calls[0][0][0]).toMatchObject({ chunk_size: 12 })
+})
+
+test('starts a new runner at 30 lines per call', async () => {
+  render(<RunnerEditor runners={[]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveValue(30)
+})
+
+test.each(['', '0', '101', '8.5'])('refuses lines per call %j', async (value) => {
+  const put = vi.spyOn(api, 'putRunners')
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  fireEvent.change(screen.getByLabelText('Runner 1 lines per call'), { target: { value } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Runner 1: lines per call must be 1 to 100.')
+  expect(put).not.toHaveBeenCalled()
+})
+
+test('counts a lines per call edit as unsaved', () => {
+  const onDirtyChange = vi.fn()
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} onDirtyChange={onDirtyChange} />)
+  fireEvent.change(screen.getByLabelText('Runner 1 lines per call'), { target: { value: '12' } })
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+})
+
+test('shows the lines per call tooltip text', () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveAttribute('title', 'How many lines go in one request. Lower it for a small model that drops lines; raise Parallel to keep the speed.')
+})
+
+test('keeps lines per call when switching runner kind', async () => {
+  render(<RunnerEditor runners={[{ ...local, chunk_size: 8 }]} onSaved={() => {}} />)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveValue(8)
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'api')
+  expect(screen.getByLabelText('Runner 1 lines per call')).toHaveValue(8)
+})
+
+test('heads cards with the name and kind, including a new runner', async () => {
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
+  expect(within(screen.getByRole('region', { name: 'Runner 1' })).getByText('local')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Runner 1' })).getByText('· API')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Runner 2' })).getByText('· AGY')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  expect(screen.getByText('New runner')).toBeInTheDocument()
+})
+
+test('labels the agy kind AGY and still sends agy', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockImplementation(async (configs) => echoRunners(configs))
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  expect(screen.getByRole('option', { name: 'AGY' })).toHaveValue('agy')
+  await userEvent.selectOptions(screen.getByLabelText('Runner 1 kind'), 'agy')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(put.mock.calls[0][0][0].type).toBe('agy')
+})
+
+test('shows the JSON mode hint on an API card only', () => {
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
+  const hint = 'Asks for a JSON reply. Turn it off if replies fail or come back short.'
+  expect(within(screen.getByRole('region', { name: 'Runner 1' })).getByText(hint)).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Runner 2' })).queryByText(hint)).not.toBeInTheDocument()
+})
+
+test('removes a runner from the header button', async () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  const button = screen.getByRole('button', { name: 'Remove runner 1' })
+  expect(button).toHaveAttribute('title', 'Remove runner')
+  expect(button.querySelector('svg.lucide-trash-2')).toHaveAttribute('aria-hidden', 'true')
+  await userEvent.click(button)
+  expect(screen.getByText('No runners yet.')).toBeInTheDocument()
 })

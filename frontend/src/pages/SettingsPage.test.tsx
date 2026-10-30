@@ -9,7 +9,7 @@ import { settingsRoute } from './settings/settingsRoute'
 import type { SectionId } from '../components/settings/sections'
 
 const settings = {
-  runners: [{ name: 'local', type: 'api' as const, base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }],
+  runners: [{ name: 'local', type: 'api' as const, base_url: 'http://x/v1', model: 'm', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }],
   host: { bind_host: '0.0.0.0', port: 8765, workspace_root: 'C:/ws', locale_emulator_path: null, agy_path: null, user_tools_dir: null, lan_host_actions: false },
 }
 
@@ -710,7 +710,7 @@ describe('Pipeline and runners', () => {
   })
 
   test('Used by Draft pill tracks current draft runner and moves on select or stays on failed save', async () => {
-    const other = { name: 'other', type: 'api' as const, base_url: 'http://y/v1', model: 'm2', json_mode: true, max_concurrency: 2, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
+    const other = { name: 'other', type: 'api' as const, base_url: 'http://y/v1', model: 'm2', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 120, reasoning: 'default', batch: false, has_key: false }
     vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
     vi.spyOn(api, 'getSettings').mockResolvedValue({
       ...settings,
