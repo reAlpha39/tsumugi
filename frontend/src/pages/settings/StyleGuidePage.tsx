@@ -33,8 +33,7 @@ function StyleGuideSection({
     <Card className="px-5 py-4">
       <textarea
         aria-label="Style guide"
-        rows={6}
-        className={textarea}
+        className={`${textarea} min-h-[12rem] h-[calc(100vh-16rem)]`}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />

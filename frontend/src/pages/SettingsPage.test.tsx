@@ -278,6 +278,26 @@ test('the glossary section loads this project\'s terms', async () => {
   expect(screen.getByText(/^Characters and terms apply to chunks sent from now on\./)).toBeInTheDocument()
 })
 
+test('path inputs show their end after loading and blur while remaining editable', async () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500)
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), extracted_dir: 'D:/long/path/scripts' })
+  renderSettings('game', { isHost: true })
+  const folder = await screen.findByLabelText('Extracted scripts folder') as HTMLInputElement
+  expect(folder.scrollLeft).toBe(500)
+  folder.scrollLeft = 0
+  await userEvent.click(folder)
+  await userEvent.type(folder, '/more')
+  expect(folder.value).toBe('D:/long/path/scripts/more')
+  await userEvent.tab()
+  expect(folder.scrollLeft).toBe(500)
+})
+
+test('style guide uses the available viewport height with a minimum', async () => {
+  renderSettings('style-guide')
+  const box = await screen.findByRole('textbox', { name: 'Style guide' })
+  expect(box).toHaveClass('min-h-[12rem]', 'h-[calc(100vh-16rem)]')
+})
+
 test('the host changes the game folders; a refusal shows the backend detail', async () => {
   renderSettings('game', { isHost: true })
   const upd = vi
