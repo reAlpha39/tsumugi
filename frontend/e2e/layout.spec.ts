@@ -74,8 +74,6 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 export const PAGES: { path: string; name: string; skip?: ('grid')[] }[] = [
   ...['run', 'needs-you', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
-    // U2b Task 4 owns the All lines grid.
-    skip: (id === 'lines' ? ['grid'] : []) as ('grid')[],
   })),
   ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
 ]
@@ -151,6 +149,26 @@ test.describe('layout sweep', () => {
       }
     }
   })
+
+  for (const width of [896, 1024, 1280]) {
+    test(`All lines grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      await page.goto('/p/layout/lines')
+      const card = page.getByRole('region', { name: 'Lines' })
+      const check = async () => {
+        const overflow = await card.locator('*').evaluateAll(elements => elements.some(el => {
+          const style = getComputedStyle(el)
+          return /auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 2
+        }))
+        expect(overflow).toBe(false)
+      }
+      await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
+      await check()
+      await page.getByRole('textbox', { name: /^English, line/ }).first().click()
+      await check()
+    })
+  }
 
   for (const width of [896, 1024, 1280, 1440]) {
     for (const entry of PAGES) {
