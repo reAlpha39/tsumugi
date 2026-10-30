@@ -52,6 +52,7 @@ def _transcript(messages: list[dict]) -> str:
 
 
 def render_prompt(req: ChatRequest, budget: int = MAX_PROMPT_CHARS) -> str:
+    budget = min(budget, MAX_PROMPT_CHARS)
     fixed = (req.system + '\n\n'
         'You have no tools of your own in this session: no shell, no files, no web. Do not call any tool. You only write one JSON object as your reply, and the app outside runs it.\n'
         'The app offers these actions, one per reply:\n' + render_tools(req.tools) + '\n'
