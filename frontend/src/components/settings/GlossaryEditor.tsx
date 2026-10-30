@@ -116,14 +116,14 @@ export function GlossaryEditor({
   }
 
   return (
-    <div>
+    <div className="@container">
       {loadError && (
         <p role="alert" className="mb-2 text-crimson">
           {loadError}
         </p>
       )}
-      <table className="w-full text-left">
-        <thead className="text-meta text-muted">
+      <table className="w-full text-left @max-[760px]:block">
+        <thead className="text-meta text-muted @max-[760px]:hidden">
           <tr>
             <th className="py-1 pr-2 font-medium">Japanese</th>
             <th className="py-1 pr-2 font-medium">English</th>
@@ -136,15 +136,15 @@ export function GlossaryEditor({
           const n = i + 1
           const savedId = row.saved?.id
           return (
-            <tbody key={row.key} className="border-t border-rule">
-              <tr className="align-top">
-                <td className="py-2 pr-2">
+            <tbody key={row.key} className="border-t border-rule @max-[760px]:block">
+              <tr className="align-top @max-[760px]:grid @max-[760px]:grid-cols-6">
+                <td className="py-2 pr-2 @max-[760px]:col-span-3 @max-[760px]:min-w-0">
                   <input aria-label={`Term ${n} Japanese`} className={input} value={row.source_term} onChange={(e) => edit(row.key, { source_term: e.target.value })} />
                 </td>
-                <td className="py-2 pr-2">
+                <td className="py-2 pr-2 @max-[760px]:col-span-3 @max-[760px]:min-w-0">
                   <input aria-label={`Term ${n} English`} className={input} value={row.target_term} onChange={(e) => edit(row.key, { target_term: e.target.value })} />
                 </td>
-                <td className="w-32 py-2 pr-2">
+                <td className="w-32 py-2 pr-2 @max-[760px]:col-span-2 @max-[760px]:w-auto @max-[760px]:min-w-0">
                   <select
                     aria-label={`Term ${n} category`}
                     className={`${control} w-full`}
@@ -158,10 +158,10 @@ export function GlossaryEditor({
                     ))}
                   </select>
                 </td>
-                <td className="py-2 pr-2">
+                <td className="py-2 pr-2 @max-[760px]:col-span-2 @max-[760px]:min-w-0">
                   <input aria-label={`Term ${n} notes`} className={input} value={row.notes} onChange={(e) => edit(row.key, { notes: e.target.value })} />
                 </td>
-                <td className="py-2">
+                <td className="py-2 @max-[760px]:col-span-2">
                   <div className="flex items-center gap-2">
                     <button type="button" className={primaryButton} aria-label={`Save term ${n}`} disabled={row.busy} onClick={() => void save(row)}>
                       Save
