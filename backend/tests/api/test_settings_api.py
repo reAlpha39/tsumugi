@@ -600,3 +600,10 @@ def test_put_runners_rename_keeps_chunk_lines(client):
         **RUNNER, "name": "renamed", "previous_name": "local", "chunk_lines": 8,
     }]).status_code == 200
     assert client.get("/api/settings").json()["runners"][0]["chunk_lines"] == 8
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_put_runners_refuses_boolean_chunk_lines(client, bad):
+    assert client.put("/api/settings/runners", json=[RUNNER]).status_code == 200
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "chunk_lines": bad}]).status_code == 422
+    assert load_settings().runners[0].chunk_lines == 30

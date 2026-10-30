@@ -86,3 +86,9 @@ def test_settings_file_without_chunk_lines_loads_30():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('{"runners": [{"name": "x", "type": "agy", "model": "m"}]}', encoding="utf-8")
     assert load_settings().runners[0].chunk_lines == 30
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_runner_config_refuses_boolean_chunk_lines(bad):
+    with pytest.raises(ValidationError):
+        RunnerConfig(name="x", type="agy", model="m", chunk_lines=bad)
