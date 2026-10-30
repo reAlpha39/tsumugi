@@ -42,7 +42,7 @@ from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
 from app.translation.chunker import (
-    CHUNK_SIZE,
+    chunks_phrase,
     ChunkContext,
     build_context,
     format_context,
@@ -1073,7 +1073,7 @@ def _start_queued_stage(
         return run, [], 1
     n, k = len(lines), len(make_chunks(lines, chunk_size))
     lines_word = "1 line" if n == 1 else f"{n} lines"
-    chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
+    chunks_word = chunks_phrase(k, chunk_size)
     start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
     chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
         db, job, stage, lines, skipped, chunk_size, paths, f"{label}: {lines_word}, {chunks_word}", summary_key
@@ -1129,7 +1129,7 @@ def _start(
                 return _carry_fallback(run, runner, fallback, fallback_gate), [], len(job.log)
             n, k = len(lines), len(make_chunks(lines, chunk_size))
             lines_word = "1 line" if n == 1 else f"{n} lines"
-            chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
+            chunks_word = chunks_phrase(k, chunk_size)
             queued_msg = f"Auto-fix: {lines_word} with QC issues, {chunks_word}"
             chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
                 db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix"
@@ -1212,6 +1212,9 @@ def _start(
                 lines_word = "line" if skipped == 1 else "lines"
                 reason = "whose source no longer parses with the parser settings — re-import needed"
                 record(db, job_id, job.stage, "info", f"Skipped {skipped} {lines_word} {reason}")
+            if lines:
+                lines_word = "1 line" if len(lines) == 1 else f"{len(lines)} lines"
+                record(db, job_id, job.stage, "info", f"Draft: {lines_word}, {chunks_phrase(len(chunks), chunk_size)}")
             job.started_at = job.started_at or datetime.now(UTC)
             db.commit()
             run = _Run(
@@ -1309,18 +1312,19 @@ def _run(
     ctx: ProjectContext,
     job_id: int,
     runner: Runner,
-    chunk_size: int,
+    chunk_size: int | None,
     sleep: Callable[[float], None],
     stage: str = "draft",
     repairs_only: bool = False,
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
+    size = chunk_size if chunk_size is not None else runner.chunk_lines
     run, by_file, logged = _start(
         ctx,
         job_id,
         runner,
-        chunk_size,
+        size,
         sleep,
         stage=stage,
         repairs_only=repairs_only,
@@ -1360,7 +1364,7 @@ def run_job(
     job_id: int,
     runner: Runner,
     *,
-    chunk_size: int = CHUNK_SIZE,
+    chunk_size: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
     finish: bool = True,
     stage: str = "draft",
@@ -1582,7 +1586,7 @@ def _run_escalate(
     ctx: ProjectContext,
     job_id: int,
     runner: Runner,
-    chunk_size: int,
+    chunk_size: int | None,
     sleep: Callable[[float], None],
     outcome: Outcome,
     *,
@@ -1629,7 +1633,7 @@ def run_pipeline(
     fluency_runner: Runner | None = None,
     escalate_runner: Runner | None = None,
     fallback_runner: Runner | None = None,
-    chunk_size: int = CHUNK_SIZE,
+    chunk_size: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     fb = {

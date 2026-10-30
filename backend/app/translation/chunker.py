@@ -62,6 +62,14 @@ def select_lines(db: Session, job: Job) -> tuple[list[Line], int]:
     return lines, len(candidates) - len(lines)
 
 
+def chunks_phrase(count: int, size: int) -> str:
+    if count == 1:
+        return "1 chunk"
+    if size == 1:
+        return f"{count} chunks"
+    return f"{count} chunks of up to {size} lines"
+
+
 def make_chunks(lines: list[Line], size: int = CHUNK_SIZE) -> list[list[Line]]:
     ordered = sorted(lines, key=lambda line: (line.file_id, line.ordinal))
     chunks = []
