@@ -269,9 +269,18 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
             const isUsedByDraft = Boolean(usedByDraft && row.saved && row.saved.name === usedByDraft)
 
             return (
-              <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="flex flex-col gap-3 p-4">
-                <div className="flex flex-wrap items-start gap-3">
-                  <label className="flex w-44 flex-col gap-1">
+              <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="@container flex flex-col gap-3 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-1">
+                    <span className="truncate font-semibold">{row.name || 'New runner'}</span>
+                    <span className="shrink-0 text-muted">· {isApi ? 'API' : 'AGY'}</span>
+                  </div>
+                  <button type="button" className={dangerButton} aria-label={`Remove runner ${n}`} title="Remove runner" onClick={() => remove(row.id)}>
+                    Remove
+                  </button>
+                </div>
+                <div className="grid grid-cols-[176px_96px_minmax(192px,1fr)_80px_96px_96px] gap-3 @max-[850px]:grid-cols-3">
+                  <label className="flex min-w-0 flex-col gap-1 @max-[850px]:col-span-2">
                     <span className={fieldLabel}>Name</span>
                     <input
                       aria-label={`Runner ${n} name`}
@@ -280,7 +289,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => edit(row.id, { name: e.target.value })}
                     />
                   </label>
-                  <label className="flex w-24 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1">
                     <span className={fieldLabel}>Kind</span>
                     <select
                       aria-label={`Runner ${n} kind`}
@@ -289,10 +298,10 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => setKind(row.id, e.target.value as Row['type'])}
                     >
                       <option value="api">API</option>
-                      <option value="agy">agy</option>
+                      <option value="agy">AGY</option>
                     </select>
                   </label>
-                  <label className="flex min-w-48 flex-1 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1 @max-[850px]:col-span-3">
                     <span className={fieldLabel}>Model</span>
                     <input
                       aria-label={`Runner ${n} model`}
@@ -307,7 +316,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       </p>
                     )}
                   </label>
-                  <label className="flex w-20 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1">
                     <span className={fieldLabel}>Parallel</span>
                     <input
                       type="number"
@@ -317,7 +326,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => edit(row.id, { max_concurrency: e.target.value })}
                     />
                   </label>
-                  <label className="flex w-24 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1">
                     <span className={fieldLabel}>Lines per call</span>
                     <input
                       type="number"
@@ -330,7 +339,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => edit(row.id, { chunk_lines: e.target.value })}
                     />
                   </label>
-                  <label className="flex w-24 flex-col gap-1">
+                  <label className="flex min-w-0 flex-col gap-1">
                     <span className={fieldLabel}>Timeout (s)</span>
                     <input
                       type="number"
@@ -340,21 +349,11 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                       onChange={(e) => edit(row.id, { timeout_s: e.target.value })}
                     />
                   </label>
-                  <div className="pt-[21px]">
-                    <button
-                      type="button"
-                      className={dangerButton}
-                      aria-label={`Remove runner ${n}`}
-                      onClick={() => remove(row.id)}
-                    >
-                      Remove
-                    </button>
-                  </div>
                 </div>
 
                 {isApi && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="flex min-w-64 flex-1 flex-col gap-1">
+                  <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-3">
+                    <label className="flex min-w-0 flex-col gap-1">
                       <span className={fieldLabel}>Endpoint</span>
                       <input
                         aria-label={`Runner ${n} endpoint`}
@@ -366,15 +365,6 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                           edit(row.id, isOpenRouter(base_url) ? { base_url } : { base_url, batch: false })
                         }}
                       />
-                    </label>
-                    <label className="flex items-center gap-2 pt-[21px]">
-                      <input
-                        type="checkbox"
-                        aria-label={`Runner ${n} JSON mode`}
-                        checked={row.json_mode}
-                        onChange={(e) => edit(row.id, { json_mode: e.target.checked })}
-                      />
-                      <span className={fieldLabel}>JSON mode</span>
                     </label>
                     <label className="flex w-32 flex-col gap-1">
                       <span className={fieldLabel}>Reasoning</span>
@@ -395,11 +385,21 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                   </div>
                 )}
 
-                {/* Under the row, not in the Reasoning column: a taller column would shift the row's centred fields. */}
+                {/* Keep the slow-level hint below the endpoint and reasoning row. */}
                 {isApi && SLOW_LEVELS.includes(row.reasoning) && (
                   <p id={reasoningHint} className="text-meta text-muted">
                     {REASONING_HINT}
                   </p>
+                )}
+
+                {isApi && (
+                  <div>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" aria-label={`Runner ${n} JSON mode`} checked={row.json_mode} onChange={(e) => edit(row.id, { json_mode: e.target.checked })} />
+                      <span>JSON mode</span>
+                    </label>
+                    <p className="pl-6 text-meta text-muted">Asks for a JSON reply. Turn it off if replies fail or come back short.</p>
+                  </div>
                 )}
 
                 {isApi && (
