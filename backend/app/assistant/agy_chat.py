@@ -66,10 +66,14 @@ class AgyChatRunner:
                             continue
                         if not isinstance(event, dict):
                             continue
-                        if event.get('type') == 'step_update' and event.get('step_type') == 'tool' and event.get('tool_name') != 'finish':
-                            raise RunnerError(OWN_TOOL.format(name=event.get('tool_name')))
-                        if event.get('type') == 'result':
-                            result = event
+                        step = event.get('step_update')
+                        if event.get('event') == 'step_update' and isinstance(step, dict) and step.get('step_type') == 'tool':
+                            info = step.get('tool_info')
+                            name = step.get('tool_name') or (info.get('name') if isinstance(info, dict) else None) or 'tool'
+                            if name != 'finish':
+                                raise RunnerError(OWN_TOOL.format(name=name))
+                        if event.get('event') == 'result' and isinstance(event.get('result'), dict):
+                            result = event['result']
                             break
                     try:
                         p.wait(timeout=REAP_WAIT_S)
