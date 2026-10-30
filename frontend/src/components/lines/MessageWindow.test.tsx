@@ -64,6 +64,7 @@ test('a row wider than the box still fits by rows and says how wide it is', () =
     />,
   )
   expect(screen.getByText('Fits in 1 of 3 lines, longest row 52 of 46')).toHaveClass('text-muted')
+  expect(screen.getByTestId('message-text').parentElement?.style.fontSize).toContain('(31.2)')
 })
 
 test('scales the font to the column with a size-specific cap', () => {

@@ -29,7 +29,7 @@ export function MessageWindow({ speaker, preview, size = 'pane' }: MessageWindow
         <div
           className={`overflow-x-auto rounded-window ${speaker ? 'rounded-tl-none' : ''} border border-textbox-line bg-textbox px-3 py-2.5 font-mono leading-[18px] text-textbox-ink`}
           // Reserve the box's horizontal padding and borders before sizing the text.
-          style={{ fontSize: `max(9px, min(${size === 'wide' ? 12 : 11}px, calc((100cqi - 26px) / (${chars_per_line} * 0.6))))` }}
+          style={{ fontSize: `max(9px, min(${size === 'wide' ? 12 : 11}px, calc((100cqi - 26px) / (${Math.max(chars_per_line, longestRow)} * 0.6))))` }}
         >
           {/* The rows are already wrapped at the game's width, so a narrow container scrolls the box instead of wrapping them again. */}
           <div data-testid="message-text" style={{ width: `${chars_per_line}ch` }}>
