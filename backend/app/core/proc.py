@@ -8,7 +8,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
@@ -22,6 +22,9 @@ Owner = tuple[str, int]
 current_owner: ContextVar[Owner | None] = ContextVar("current_owner", default=None)
 _cancelled: ContextVar[Event | None] = ContextVar("owner_cancelled", default=None)
 _live_lock = Lock()
+_cancel_lock = Lock()
+_cancel_events: dict[Owner, Event] = {}
+_cancel_callbacks: dict[Owner, list[Callable[[], None]]] = {}
 
 # The processes running now. In its own group, a process never gets the server's Ctrl+C, so the server kills them as
 # it exits. Live PIDs are saved to live_pids.json so a server crash or console close can be cleaned on next start.
@@ -73,7 +76,10 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 @contextmanager
 def owned_by(owner: Owner, cancelled: Event | None = None) -> Iterator[None]:
-    """Sets the job that owns processes started in this block, for kill_owned."""
+    """Sets the job that owns processes and network clients started in this block, for kill_owned."""
+    if cancelled is None:
+        with _cancel_lock:
+            cancelled = _cancel_events.setdefault(owner, Event())
     token = current_owner.set(owner)
     cancel_token = _cancelled.set(cancelled)
     try:
@@ -81,6 +87,45 @@ def owned_by(owner: Owner, cancelled: Event | None = None) -> Iterator[None]:
     finally:
         _cancelled.reset(cancel_token)
         current_owner.reset(token)
+
+
+def is_cancelled() -> bool:
+    """True if the current owner block was signalled to cancel."""
+    evt = _cancelled.get()
+    return evt is not None and evt.is_set()
+
+
+@contextmanager
+def on_cancelled(callback: Callable[[], None]) -> Iterator[None]:
+    """Registers a callback (e.g. closing an HTTP client) to fire if the current owner is stopped."""
+    owner = current_owner.get()
+    if owner is None:
+        yield
+        return
+    with _cancel_lock:
+        evt = _cancelled.get()
+        already = evt is not None and evt.is_set()
+        if not already:
+            _cancel_callbacks.setdefault(owner, []).append(callback)
+    if already:
+        try:
+            callback()
+        except Exception:
+            pass
+    try:
+        yield
+    finally:
+        with _cancel_lock:
+            cbs = _cancel_callbacks.get(owner)
+            if cbs and callback in cbs:
+                cbs.remove(callback)
+
+
+def drop_owner(owner: Owner) -> None:
+    """Discards memory of an owner after a run finishes."""
+    with _cancel_lock:
+        _cancel_events.pop(owner, None)
+        _cancel_callbacks.pop(owner, None)
 
 
 def _kill_logged(proc: subprocess.Popen) -> None:
@@ -113,7 +158,16 @@ def tracked(proc: subprocess.Popen) -> Iterator[None]:
 
 
 def kill_owned(owner: Owner) -> None:
-    """Kills every running process started by this job. Keeps no memory of the owner."""
+    """Kills every running process and aborts in-flight clients started by this job."""
+    with _cancel_lock:
+        if (evt := _cancel_events.get(owner)) is not None:
+            evt.set()
+        callbacks = list(_cancel_callbacks.get(owner, []))
+    for cb in callbacks:
+        try:
+            cb()
+        except Exception:
+            pass
     with _live_lock:
         doomed = [proc for proc, proc_owner in _live.items() if proc_owner == owner and proc.poll() is None]
     for proc in doomed:
