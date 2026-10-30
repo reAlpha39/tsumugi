@@ -547,3 +547,19 @@ test('a later successful save clears the honorific box error', async () => {
   await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'local')
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
 })
+
+test('stage rows stack inside a narrow container', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  const table = screen.getByRole('table')
+  expect(table.parentElement).toHaveClass('@container')
+  expect(table).toHaveClass('@max-[720px]:block')
+  expect(table.querySelector('thead')).toHaveClass('@max-[720px]:hidden')
+  for (const label of ['Draft', 'Auto-fix', 'Review', 'Fluency', 'Escalate']) {
+    const row = screen.getByLabelText(`${label} runner`).closest('tr')!
+    expect(row).toHaveClass('@max-[720px]:grid')
+    expect(row.cells[0]).toHaveClass('@max-[720px]:col-span-full')
+    expect(row.cells[1]).toHaveClass('@max-[720px]:col-span-full')
+    expect(row.cells[2]).toHaveClass('@max-[720px]:block')
+  }
+  expect(screen.getByLabelText(HONORIFICS).closest('tr')).toBe(screen.getByLabelText('Fluency runner').closest('tr'))
+})
