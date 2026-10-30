@@ -41,7 +41,7 @@ export function HistoryEntryItem({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex min-h-[22px] w-full items-center gap-2 rounded-control text-left text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-solid"
+        className="flex min-h-[22px] w-full flex-wrap items-center gap-2 rounded-control text-left text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-solid"
       >
         <span className="font-medium">{view.title}</span>
         {view.isCurrent && <Pill tone="indigo">Current</Pill>}
