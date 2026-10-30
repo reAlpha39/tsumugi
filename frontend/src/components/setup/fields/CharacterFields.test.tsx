@@ -36,7 +36,7 @@ describe('CharacterFields', () => {
 
     const styleInput = screen.getByLabelText('Speaking style')
     expect(styleInput).toHaveValue('Brisk and teasing.')
-    expect(screen.getByText('The draft prompt uses the first 300 characters.')).toBeInTheDocument()
+    expect(screen.getByText('The draft prompt uses the first 300 characters.').parentElement).toHaveClass('flex-col')
 
     await userEvent.type(styleInput, '!')
     expect(onChange).toHaveBeenCalledTimes(1)
