@@ -274,13 +274,21 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 - **Left as review notes (accepted):** nav tooltips also show in Wide; log rows break only paths and ids, so a very long token with no break point can run off the row into the log's own scroll; stacked Pipeline and Glossary tables lose table semantics for screen readers; `data-layout-multiline` and the sweep's `deferred` argument stay; the compact Needs you pill touches the icon corner. The Prompts editor and preview also stack in Wide between 1280 and about 1400 px, where the section is under 900 px; the owner has not ruled on keeping that.
 - Frontend 1,534 and e2e 93 passed at the merge.
 
+### R2 Lines per call and the runner card (added by the owner, 2026-10-30)
+
+**Status: done, merged and pushed (2026-10-30); the D.C.5 field check is outstanding.** Spec `specs/2026-10-30-lines-per-call-design.md`, plan `plans/2026-10-30-r2-lines-per-call.md`; built by a Codex agent with GPT-6.1 Terra subagents for every task and review at the owner's request. The final review found that a fallback runner's partial reply was sent again; fixed and re-reviewed. The UI field was then renamed onto main's earlier `chunk_size` (1 to 100) and main merged in.
+
+- **Built:** `RunnerConfig.chunk_size` (Lines per call, 1 to 100, default 30, strict int) is used by each chunked stage for its own runner; draft gains an info line `Draft: N lines, K chunks of up to S lines`. Lines a runner leaves out are split in halves and resent until each part is answered or is one line (`_resend_missing` in `pipeline.py`); the fallback runner's left-out lines fail with `MISSING_ERROR` and are not resent. The runner card has a header with the name, kind (`AGY` label, stored `agy`) and the remove button, a JSON mode row with a hint, and stacks in a compact window; the agy path field gains a hint.
+- **Field check (to do):** spec section 7: `index-translate-35b-a3b` as Draft at Lines per call 8, JSON mode off, draft one file, read the stage line and any `Splitting` notes, count failed lines; the runner card at 896 and 1440 in both themes.
+- Backend 2,727 (2 skipped) and frontend 1,568 passed at the merge, build passed, lint passed with three existing warnings; the layout sweep (88) passed on the branch before the main merge.
+
 ## Later, after the last part
 
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2 and U2 are done and field-checked.) Next: A1c (A1a and A1b are done and field-checked); then the owner picks (xp3-brute as a second static extract tool, X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2 and U2 are done and field-checked; R2 is merged and waits for its D.C.5 field check.) Next: A1c (A1a and A1b are done and field-checked); then the owner picks (xp3-brute as a second static extract tool, X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 

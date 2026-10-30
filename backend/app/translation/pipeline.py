@@ -42,7 +42,7 @@ from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
 from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
 from app.translation.chunker import (
-    CHUNK_SIZE,
+    chunks_phrase,
     ChunkContext,
     build_context,
     format_context,
@@ -392,6 +392,56 @@ def _failure(piece: list[Line], error: RunnerError, fallback_error: tuple[str, R
     return Failure([line.id for line in piece], text, error.detail)
 
 
+def _resend_missing(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    config: ParserConfig,
+    lines: list[Line],
+    left: list[Line],
+    runner: Runner,
+) -> tuple[list[RunnerResult], list[Failure]]:
+    results: list[RunnerResult] = []
+    failures: list[Failure] = []
+
+    def send(part: list[Line], missing: list[Line]) -> None:
+        ids = [line.id for line in part]
+        if run.streaks.halted.is_set():
+            failures.append(Failure(ids, f"Run stopped: {run.streaks.message}"))
+            return
+        if not _proceed(db, job, run):
+            raise _Stopped()
+        request = run.build_request(db, project, part, config, None, True)
+        left_ids = [line.id for line in missing]
+        action = "Retrying them alone" if len(missing) == 1 else f"Splitting: sending {describe_lines(ids)}"
+        text = f"{runner.name} left {describe_lines(left_ids)} out of its reply. {action}"
+        _note(db, run, ids, text, request, "missing ids", 1)
+        try:
+            result = _call(db, run, job, request, runner)
+        except RunnerError as error:
+            failures.append(_failure(part, error))
+            return
+        results.append(result)
+        still = [line for line in part if line.id not in result.replies]
+        if not still:
+            return
+        if len(part) == 1:
+            failures.append(Failure(ids, MISSING_ERROR))
+        elif len(still) == 1:
+            send(still, still)
+        else:
+            for half in split(still):
+                send(half, still)
+
+    if len(left) == 1:
+        send(left, left)
+    elif left:
+        for part in split(left):
+            send(part, left)
+    return results, failures
+
+
 def _finish(
     db: Session,
     run: _Run,
@@ -403,20 +453,9 @@ def _finish(
     runner: Runner | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     runner = runner or run.runner
-    results = [result]
-    sent = [line for line in piece if line.id not in result.replies]
-    if sent:
-        ids = [line.id for line in sent]
-        retry_req = run.build_request(db, project, sent, config, None, True)
-        text = f"{runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
-        _note(db, run, ids, text, retry_req, "missing ids", 1)
-        try:
-            results.append(_call(db, run, job, retry_req, runner))
-        except RunnerError as e:
-            return results, [_failure(sent, e)]
-    replied = {line_id for r in results for line_id in r.replies}
-    missing = [line.id for line in piece if line.id not in replied]
-    return results, [Failure(missing, MISSING_ERROR)] if missing else []
+    left = [line for line in piece if line.id not in result.replies]
+    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner)
+    return [result, *results], failures
 
 
 def _hand_off(
@@ -452,7 +491,9 @@ def _hand_off(
         result = _call(db, run, job, request, fallback)
         if not result.replies:
             raise RunnerError(f"{fallback.name} answered none of the asked lines")
-        results, failures = _finish(db, run, job, project, config, piece, result, fallback)
+        results = [result]
+        left = [line.id for line in piece if line.id not in result.replies]
+        failures = [Failure([lid], MISSING_ERROR) for lid in left]
     except RunnerError as e:
         return e
     tagged = [
@@ -1073,7 +1114,7 @@ def _start_queued_stage(
         return run, [], 1
     n, k = len(lines), len(make_chunks(lines, chunk_size))
     lines_word = "1 line" if n == 1 else f"{n} lines"
-    chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
+    chunks_word = chunks_phrase(k, chunk_size)
     start_ai_id = db.query(func.max(AiResponse.id)).scalar() or 0
     chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
         db, job, stage, lines, skipped, chunk_size, paths, f"{label}: {lines_word}, {chunks_word}", summary_key
@@ -1129,7 +1170,7 @@ def _start(
                 return _carry_fallback(run, runner, fallback, fallback_gate), [], len(job.log)
             n, k = len(lines), len(make_chunks(lines, chunk_size))
             lines_word = "1 line" if n == 1 else f"{n} lines"
-            chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
+            chunks_word = chunks_phrase(k, chunk_size)
             queued_msg = f"Auto-fix: {lines_word} with QC issues, {chunks_word}"
             chunks, new_chunks_total, start_index = _prepare_pipeline_stage(
                 db, job, stage, lines, skipped, chunk_size, paths, queued_msg, "autofix"
@@ -1212,6 +1253,9 @@ def _start(
                 lines_word = "line" if skipped == 1 else "lines"
                 reason = "whose source no longer parses with the parser settings — re-import needed"
                 record(db, job_id, job.stage, "info", f"Skipped {skipped} {lines_word} {reason}")
+            if lines:
+                lines_word = "1 line" if len(lines) == 1 else f"{len(lines)} lines"
+                record(db, job_id, job.stage, "info", f"Draft: {lines_word}, {chunks_phrase(len(chunks), chunk_size)}")
             job.started_at = job.started_at or datetime.now(UTC)
             db.commit()
             run = _Run(
@@ -1311,18 +1355,19 @@ def _run(
     ctx: ProjectContext,
     job_id: int,
     runner: Runner,
-    chunk_size: int,
+    chunk_size: int | None,
     sleep: Callable[[float], None],
     stage: str = "draft",
     repairs_only: bool = False,
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
+    size = chunk_size if chunk_size is not None else runner.chunk_size
     run, by_file, logged = _start(
         ctx,
         job_id,
         runner,
-        chunk_size,
+        size,
         sleep,
         stage=stage,
         repairs_only=repairs_only,
@@ -1370,14 +1415,12 @@ def run_job(
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
-    size = chunk_size if chunk_size is not None else getattr(runner, "chunk_size", CHUNK_SIZE)
-
     def run() -> Outcome:
         return _run(
             ctx,
             job_id,
             runner,
-            size,
+            chunk_size,
             sleep,
             stage=stage,
             repairs_only=repairs_only,
@@ -1586,7 +1629,7 @@ def _run_escalate(
     ctx: ProjectContext,
     job_id: int,
     runner: Runner,
-    chunk_size: int,
+    chunk_size: int | None,
     sleep: Callable[[float], None],
     outcome: Outcome,
     *,

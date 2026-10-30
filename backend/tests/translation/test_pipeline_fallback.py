@@ -256,7 +256,7 @@ def test_a_reason_less_failure_goes_to_the_fallback_once_and_never_splits(ctx_wi
     assert not any("Splitting" in m for m in _events(ctx, job_id, "retry"))
 
 
-def test_partial_fallback_reply_retries_leftovers_on_the_fallback(ctx_with_lines, make_job_ctx, monkeypatch):
+def test_partial_fallback_reply_fails_leftovers_without_resending(ctx_with_lines, make_job_ctx, monkeypatch):
     ctx, lines = ctx_with_lines
     runner = FlakyRunner(fail=lambda req, n: "blocked" if n == 1 else None)
     fb = FB(fail=lambda req, n: None, drop={lines[2].id})
@@ -265,11 +265,12 @@ def test_partial_fallback_reply_retries_leftovers_on_the_fallback(ctx_with_lines
 
     assert outcome == "done_with_errors"
     assert len(runner.requests) == 1  # the leftover never went back to the stage runner
-    assert [len(req.line_ids) for req in fb.requests] == [6, 1]
-    assert "fb left line #" in _events(ctx, job_id, "retry")[0]
+    assert [len(req.line_ids) for req in fb.requests] == [6]
+    assert not _events(ctx, job_id, "retry")
     results, failures = _flatten(captured)
     assert [(f.line_ids, f.error) for f in failures] == [([lines[2].id], MISSING_ERROR)]
-    assert all(r.fallback == "blocked" for r in results)
+    assert len(results) == 1 and results[0].fallback == "blocked"
+    assert set(results[0].replies) == {line.id for line in lines[1:7]} - {lines[2].id}
 
 
 def test_unasked_ids_and_empty_replies_are_missing(ctx_with_lines, make_job_ctx, monkeypatch):

@@ -87,7 +87,7 @@ class Runner(Protocol):
     name: str
     model: str
     max_concurrency: int
-    chunk_size: int = 30
+    chunk_size: int
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult: ...
 

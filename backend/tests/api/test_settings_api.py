@@ -26,8 +26,8 @@ def test_get_settings_shape(client):
     client.put("/api/settings/runners", json=[RUNNER])
     body = client.get("/api/settings").json()
     assert body["runners"] == [
-        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "chunk_size": 30, "timeout_s": 120,
-         "reasoning": "default", "batch": False, "has_key": False}
+        {**RUNNER, "type": "api", "json_mode": True, "max_concurrency": 2, "timeout_s": 120,
+         "reasoning": "default", "batch": False, "chunk_size": 30, "has_key": False}
     ]
     assert set(body["host"]) == {
         "bind_host", "port", "workspace_root", "locale_emulator_path", "agy_path", "user_tools_dir",
@@ -586,6 +586,27 @@ def test_runner_ok_false_when_selected_runner_becomes_unsupported(client, replac
     client.put("/api/settings/assistant", json={**ASSISTANT_DEFAULTS, "runner": "local"})
     assert client.put("/api/settings/runners", json=[replacement]).status_code == 200
     assert client.get("/api/settings/assistant").json()["runner_ok"] is False
+
+
+def test_put_runners_refuses_chunk_size_101(client):
+    assert client.put("/api/settings/runners", json=[RUNNER]).status_code == 200
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "chunk_size": 101}]).status_code == 422
+    assert load_settings().runners[0].chunk_size == 30
+
+
+def test_put_runners_rename_keeps_chunk_size(client):
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "chunk_size": 8}]).status_code == 200
+    assert client.put("/api/settings/runners", json=[{
+        **RUNNER, "name": "renamed", "previous_name": "local", "chunk_size": 8,
+    }]).status_code == 200
+    assert client.get("/api/settings").json()["runners"][0]["chunk_size"] == 8
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_put_runners_refuses_boolean_chunk_size(client, bad):
+    assert client.put("/api/settings/runners", json=[RUNNER]).status_code == 200
+    assert client.put("/api/settings/runners", json=[{**RUNNER, "chunk_size": bad}]).status_code == 422
+    assert load_settings().runners[0].chunk_size == 30
 
 
 def test_put_runners_preserves_or_updates_chunk_size(client):

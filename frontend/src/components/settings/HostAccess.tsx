@@ -141,6 +141,7 @@ export function HostAccess({
             <Field label="agy path">
               <input className={input} value={agy} onChange={(e) => setAgy(e.target.value)} />
             </Field>
+            <p className="text-meta text-muted">Full path to agy.exe, or agy if it is on PATH. AGY runners and Let an agent extract use it.</p>
           </div>
           <div className="@min-[560px]:col-span-2">
             <Field label="Extra tools folder">

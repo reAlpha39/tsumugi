@@ -15,7 +15,7 @@ This part lets each runner set how many lines go in one request, splits left-out
 
 ### 1.1 Goals
 
-1. A runner sets its **Lines per call** (1 to 50, default 30); every chunked stage uses its own runner's value.
+1. A runner sets its **Lines per call** (1 to 100, default 30); every chunked stage uses its own runner's value.
 2. Lines a runner leaves out of its reply are split in halves and sent again until each part is answered or is one line.
 3. The runner card reads in one row when there is room and stacks when there is not, at every width the layout sweep covers.
 4. A project whose runners keep the default behaves as today, except for the left-out-lines path (goal 2) and the wording of the stage line.
@@ -29,20 +29,21 @@ This part lets each runner set how many lines go in one request, splits left-out
 
 ## 2. Setting
 
-- `RunnerConfig.chunk_lines: int = Field(default=30, ge=1, le=50)`. A `settings.json` without the field loads with 30. `PUT /runners` refuses a value outside 1 to 50 (422).
+- `RunnerConfig.chunk_size: int = Field(default=30, ge=1, le=100)`. A `settings.json` without the field loads with 30. `PUT /runners` refuses a value outside 1 to 100 (422).
+- A row sent without `chunk_size` keeps the saved value (30 for a new runner). The field name and range come from main's earlier "runner chunk size" change (`8655924`), which R2 replaced in the UI; reconciled 2026-10-30.
 - Renaming a runner, or changing its model, parallel, timeout or JSON mode, keeps the value (it is a plain field on the row, like `max_concurrency`).
-- `ApiRunner` and `AgyRunner` expose it as `chunk_lines`, beside `max_concurrency`, and the `Runner` protocol gains the attribute.
+- `ApiRunner` and `AgyRunner` expose it as `chunk_size`, beside `max_concurrency`, and the `Runner` protocol gains the attribute.
 
 ## 3. Pipeline
 
-- Each chunked stage (draft, review, fluency, auto-fix, the re-review) makes its chunks with its own runner's `chunk_lines`. The `chunk_size` argument of `run_pipeline` and `run_job` stays only as an override for tests (default `None`, meaning the runner's value).
+- Each chunked stage (draft, review, fluency, auto-fix, the re-review) makes its chunks with its own runner's `chunk_size`. The `chunk_size` argument of `run_pipeline` and `run_job` stays only as an override for tests (default `None`, meaning the runner's value).
 - The stage line names the size: `Review: 120 lines, 15 chunks of up to 8 lines`. With one chunk: `Review: 5 lines, 1 chunk`. Draft had no such line; it gains one as an info event (`Draft: 120 lines, 15 chunks of up to 8 lines`). Escalate's line stays as it is (one line per chunk, no suffix).
 - **Left-out lines.** When a reply leaves out some lines of a piece (`_finish`):
   - one line left out: retried alone once, as today; still missing, it fails with `MISSING_ERROR`;
   - two or more: split in halves (`ladder.split`), each half sent as its own request with a log note `<runner> left <lines> out of its reply. Splitting: sending <lines>`, and each half's reply handled by the same rule; a line already sent alone that is still missing fails with `MISSING_ERROR`, so no line is sent alone twice.
   - Every split request counts against Stop, Pause and the streak halts like the chunk split does. The fallback runner is not asked for left-out lines (as today).
-- **Fallback.** A piece handed to the fallback runner is sent as it is, even when it holds more lines than the fallback's `chunk_lines`.
-- **OpenRouter batch draft.** Each batch request holds one chunk of the draft stage, so it follows the draft runner's `chunk_lines` too (checked while planning: `batch_draft.py` takes the draft stage's chunks).
+- **Fallback.** A piece handed to the fallback runner is sent as it is, even when it holds more lines than the fallback's `chunk_size`.
+- **OpenRouter batch draft.** Each batch request holds one chunk of the draft stage, so it follows the draft runner's `chunk_size` too (checked while planning: `batch_draft.py` takes the draft stage's chunks).
 
 ## 4. Runner card
 
@@ -51,7 +52,7 @@ Settings › Pipeline › Runners, `RunnerEditor.tsx`.
 - **Header row:** the runner's name in semibold (or `New runner` while Name is empty), then `· API` or `· AGY` in muted text, cut with an ellipsis when long; the remove button (trash icon, `aria-label` "Remove runner N", tooltip "Remove runner") moves here, top right.
 - **First grid:** Name, Kind, Model, Parallel, **Lines per call**, Timeout (s).
   - Lines per call is a 96px number input with the tooltip "How many lines go in one request. Lower it for a small model that drops lines; raise Parallel to keep the speed."
-  - An invalid value fails Save runners with `Runner N: lines per call must be 1 to 50.`, like Parallel and Timeout today.
+  - An invalid value fails Save runners with `Runner N: lines per call must be 1 to 100.`, like Parallel and Timeout today.
 - **Second grid (API only):** Endpoint and Reasoning (128px).
 - **JSON mode row (API only):** the checkbox with "JSON mode" in body text, and under it in meta text "Asks for a JSON reply. Turn it off if replies fail or come back short."
 - Key field, batch checkbox and the `Used by Draft` pill stay as they are, below.
@@ -64,7 +65,7 @@ The `agy path` field keeps its label and gains a meta hint: "Full path to agy.ex
 
 ## 6. Tests
 
-- Backend: `chunk_lines` default, bounds (0 and 51 refused), kept across a rename; a stage chunks by its runner's value (two stages with different values in one run); the stage line wording; left-out lines: one line retried once, several split in halves down to one, a Stop between split requests, nothing sent to the fallback.
+- Backend: `chunk_size` default, bounds (0 and 101 refused), kept across a rename; a stage chunks by its runner's value (two stages with different values in one run); the stage line wording; left-out lines: one line retried once, several split in halves down to one, a Stop between split requests, nothing sent to the fallback.
 - Frontend: the field renders, edits and saves; the validation message; the header shows the name, `New runner` and the kind; the remove button still removes; JSON mode row and hint (API only); `AGY` label with value `agy`; the agy path hint.
 - e2e: the layout sweep (`e2e/layout.spec.ts`) already visits Settings › Pipeline at 896, 1024, 1280 and 1440; it must stay green.
 
