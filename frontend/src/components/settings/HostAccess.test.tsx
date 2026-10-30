@@ -156,3 +156,8 @@ test('a failed switch unticks again and shows the error', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('host only')
   expect(box).not.toBeChecked()
 })
+
+test('shows the agy path hint', () => {
+  render(<HostAccess host={host} />)
+  expect(screen.getByText('Full path to agy.exe, or agy if it is on PATH. AGY runners and Let an agent extract use it.')).toBeInTheDocument()
+})
