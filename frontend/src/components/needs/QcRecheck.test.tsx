@@ -254,4 +254,15 @@ describe('QcRecheck', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('a run is in progress; wait for it to finish')
   })
+
+  test('Re-check QC spins while its preview is out', async () => {
+    let finish: (value: RecheckPreview) => void = () => {}
+    vi.spyOn(api, 'previewQcRecheck').mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render(<QcRecheck slug="s" record={null} runActive={false} onApplied={() => {}} />)
+    const button = screen.getByRole('button', { name: 'Re-check QC' })
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    await act(async () => finish({ checked: 1, would_send_back: 0, by_reason: {}, samples: [] }))
+    expect(button).toHaveAttribute('aria-busy', 'false')
+  })
 })

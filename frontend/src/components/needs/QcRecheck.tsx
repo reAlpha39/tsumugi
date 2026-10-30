@@ -1,6 +1,7 @@
 import { useRef, useState, type JSX } from 'react'
 import { ApiError, applyQcRecheck, previewQcRecheck } from '../../services/api'
 import type { QcRecheckRecord, RecheckPreview, RecheckResult } from '../../types'
+import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { relativeTime } from '../common/relativeTime'
 import { ScrollRegion } from '../common/ScrollRegion'
@@ -104,15 +105,14 @@ export function QcRecheck({
         )}
         <div className="flex items-center gap-3">
           {resultText ? <span className="text-meta text-muted">{resultText}</span> : null}
-          <button
-            type="button"
+          <BusyButton
             className={secondaryButton}
             disabled={runActive || inFlight}
             title={runActive ? 'A run is in progress' : undefined}
-            onClick={() => void handleRecheckClick()}
+            onClick={handleRecheckClick}
           >
             Re-check QC
-          </button>
+          </BusyButton>
         </div>
       </div>
 
@@ -149,14 +149,13 @@ export function QcRecheck({
           ) : null}
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <BusyButton
               className={primaryButton}
               disabled={inFlight || runActive}
-              onClick={() => void handleApply()}
+              onClick={handleApply}
             >
               Send back {lines(preview.would_send_back)}
-            </button>
+            </BusyButton>
             <button
               type="button"
               className={secondaryButton}
