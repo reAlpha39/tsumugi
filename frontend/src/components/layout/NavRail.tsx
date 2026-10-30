@@ -26,7 +26,10 @@ interface Item {
   runMark?: boolean
 }
 
-const itemClass = ({ isActive }: { isActive: boolean }) =>
+// The compact rail item is 40px wide; a longer count would cover the icon.
+const COMPACT_COUNT_MAX = 99
+
+const itemClass =({ isActive }: { isActive: boolean }) =>
   `relative flex h-8 items-center justify-center xl:justify-start gap-2 rounded-control px-2.5 text-body ${
     isActive ? 'bg-indigo-tint text-indigo font-medium' : 'text-muted hover:bg-paper'
   }`
@@ -62,8 +65,13 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
             <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
             {runMark ? <RunMark status={status} /> : null}
             {count && count > 0 ? (
-              <span className="absolute right-0 top-0 xl:static min-w-5 rounded-full bg-ochre-tint px-1.5 text-center text-meta font-semibold text-ochre-ink">
-                {count}
+              <span className="absolute -right-1 -top-1.5 xl:static min-w-4 xl:min-w-5 rounded-full bg-ochre-tint px-1 xl:px-1.5 text-center text-[10px] leading-[14px] xl:text-meta xl:leading-4 font-semibold text-ochre-ink">
+                {count > COMPACT_COUNT_MAX ? (
+                  <>
+                    <span aria-hidden="true" className="xl:hidden">{COMPACT_COUNT_MAX}+</span>
+                    <span className="sr-only xl:not-sr-only">{count}</span>
+                  </>
+                ) : count}
               </span>
             ) : null}
           </NavLink>
