@@ -1392,3 +1392,17 @@ def test_chunk_size_argument_still_overrides(ctx_with_lines, make_job_ctx):
     runner = FakeRunner()
     run_job(ctx, make_job_ctx(ctx, stage="draft", options={}), runner, chunk_size=1)
     assert [len(req.line_ids) for req in runner.requests] == [1] * 6
+
+
+def test_runner_chunk_size_is_respected(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+    runner = FakeRunner()
+    runner.chunk_size = 2
+    run_job(ctx, job_id, runner)
+    with ctx.Session() as db:
+        job = db.get(Job, job_id)
+        assert job.chunks_done == job.chunks_total == 3
+    assert len(runner.requests) == 3
+    for req in runner.requests:
+        assert len(req.line_ids) == 2

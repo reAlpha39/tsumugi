@@ -607,3 +607,13 @@ def test_put_runners_refuses_boolean_chunk_size(client, bad):
     assert client.put("/api/settings/runners", json=[RUNNER]).status_code == 200
     assert client.put("/api/settings/runners", json=[{**RUNNER, "chunk_size": bad}]).status_code == 422
     assert load_settings().runners[0].chunk_size == 30
+
+
+def test_put_runners_preserves_or_updates_chunk_size(client):
+    client.put("/api/settings/runners", json=[{**RUNNER, "chunk_size": 10}])
+    body = client.get("/api/settings").json()
+    assert body["runners"][0]["chunk_size"] == 10
+    # Omitting chunk_size preserves existing 10
+    client.put("/api/settings/runners", json=[RUNNER])
+    body = client.get("/api/settings").json()
+    assert body["runners"][0]["chunk_size"] == 10

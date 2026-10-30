@@ -28,6 +28,7 @@ class KeyBody(BaseModel):
 
 
 class RunnerUpdate(RunnerConfig):
+    chunk_size: int | None = Field(default=None, ge=1, le=100, strict=True)  # omitted keeps the saved value
     previous_name: str | None = None  # identifies a saved row during a rename; never persisted
 
 
@@ -103,16 +104,6 @@ def get_settings(request: Request) -> dict:
 
 @router.put("/runners")
 def put_runners(updates: list[RunnerUpdate], request: Request) -> list[dict]:
-    runners = [RunnerConfig(**r.model_dump(exclude={"previous_name"})) for r in updates]
-    if any(r.batch and not (r.type == "api" and is_openrouter(r.base_url)) for r in runners):
-        raise HTTPException(status_code=422, detail="batch needs an OpenRouter API runner")
-    if any(r.batch and r.model.startswith("@preset/") for r in runners):  # OpenRouter /batches refuses presets
-        raise HTTPException(status_code=422, detail="batch needs a model id, not a preset")
-    names = [r.name for r in runners]
-    if any(n.strip(".") == "" for n in names):  # /runners/../key is normalised away, so its key could never be stored
-        raise HTTPException(status_code=422, detail="runner name cannot be only dots")
-    if len({n.casefold() for n in names}) != len(names):  # Credential Manager matches names case-insensitively
-        raise HTTPException(status_code=422, detail="runner names must be unique")
     app = request.app
     with app.state.settings_lock:
         old = {r.name: r for r in app.state.settings.runners}
@@ -122,6 +113,25 @@ def put_runners(updates: list[RunnerUpdate], request: Request) -> list[dict]:
         kept = [name for name in sources if name in old]
         if len(set(kept)) != len(kept):
             raise HTTPException(status_code=422, detail="a runner can only be saved once")
+
+        runners: list[RunnerConfig] = []
+        for u in updates:
+            source = u.previous_name if u.previous_name is not None else u.name
+            previous = old.get(source)
+            data = u.model_dump(exclude={"previous_name"})
+            if data.get("chunk_size") is None:
+                data["chunk_size"] = previous.chunk_size if previous else 30
+            runners.append(RunnerConfig(**data))
+
+        if any(r.batch and not (r.type == "api" and is_openrouter(r.base_url)) for r in runners):
+            raise HTTPException(status_code=422, detail="batch needs an OpenRouter API runner")
+        if any(r.batch and r.model.startswith("@preset/") for r in runners):  # OpenRouter /batches refuses presets
+            raise HTTPException(status_code=422, detail="batch needs a model id, not a preset")
+        names = [r.name for r in runners]
+        if any(n.strip(".") == "" for n in names):  # /runners/../key is normalised away, so its key could never be stored
+            raise HTTPException(status_code=422, detail="runner name cannot be only dots")
+        if len({n.casefold() for n in names}) != len(names):  # Credential Manager matches names case-insensitively
+            raise HTTPException(status_code=422, detail="runner names must be unique")
         # Read all rename keys before deleting any: names may be swapped or differ only in case.
         transfers = []
         for source, r in zip(sources, runners):

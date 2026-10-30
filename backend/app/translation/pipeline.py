@@ -351,7 +351,7 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runne
     is_fallback = runner is not run.runner
     with run.fallback_gate if is_fallback else nullcontext():
         db.refresh(job)
-        if job.status == "cancelled":
+        if job.status == "cancelled" or procs.is_cancelled():
             raise _Stopped()
         # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
         on_retry = _retry_hook(db, run.job_id, run.stage, runner, chunk_index=run.chunk_index)
@@ -359,7 +359,7 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runne
             result = runner.translate(request, on_retry)
         except RunnerError as e:
             db.refresh(job)
-            if job.status == "cancelled":
+            if job.status == "cancelled" or procs.is_cancelled():
                 raise _Stopped()
             if e.reason in ("failed", "timeout"):
                 run.streaks.failed(str(e)[:200])
@@ -1307,6 +1307,8 @@ def _fails_job_on_error(ctx: ProjectContext, job_id: int) -> Iterator[None]:
             record(db, job_id, job.stage, "failed", f"Run failed: {error}", data={"note": error})
             _finish_job(db, job, "cancelled" if job.status == "cancelled" else "failed")
         raise
+    finally:
+        procs.drop_owner((ctx.slug, job_id))
 
 
 def _record_stage_summary(

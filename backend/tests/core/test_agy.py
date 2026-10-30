@@ -7,7 +7,8 @@ from app.core.agy import resolve_agy
 
 
 def test_resolve_agy_finds_an_executable(tmp_path):
-    agy = tmp_path / "agy"
+    name = "agy.exe" if sys.platform == "win32" else "agy"
+    agy = tmp_path / name
     agy.write_bytes(b"MZ")
     agy.chmod(0o755)  # which() needs the exec bit on POSIX
     assert resolve_agy(str(agy)) == str(agy)
