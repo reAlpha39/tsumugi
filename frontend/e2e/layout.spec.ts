@@ -1,0 +1,76 @@
+import { expect, test } from '@playwright/test'
+import { sweep } from './layoutSweep.js'
+
+test('sweep detects overflow and wrapped text while allowing the message floor', async ({ page }) => {
+  await page.setViewportSize({ width: 500, height: 900 })
+  await page.setContent(`<div style="width:600px">wide</div>
+    <div style="width:50px;overflow-x:auto"><div style="width:100px">scroll</div></div>
+    <div style="width:50px;overflow-x:auto;font-size:9px"><div data-testid="message-text" style="width:100px">message</div></div>
+    <button style="width:40px;height:20px;white-space:nowrap;overflow:hidden">clipped button</button>
+    <a style="display:block;width:50px">wrapped link words</a>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('document'))).toBe(true)
+  expect(problems.some(p => p.includes('scroll'))).toBe(true)
+  expect(problems.some(p => p.includes('message'))).toBe(false)
+  expect(problems.some(p => p.includes('clipped button'))).toBe(true)
+  expect(problems.some(p => p.includes('wrapped link words'))).toBe(true)
+})
+
+import { SECTION_GROUPS } from '../src/components/settings/sections.js'
+
+export const PAGES: { path: string; name: string; skip?: ('grid')[] }[] = [
+  ...['run', 'needs-you', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
+    path: `/p/layout/${id}`, name: id,
+    // U2b owns the message window; U2c owns the All lines grid.
+    skip: (['needs-you', 'spot-check', 'lines'].includes(id) ? ['grid'] : []) as ('grid')[],
+  })),
+  ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
+]
+
+test.describe('layout sweep', () => {
+  test.beforeAll(async ({ browser }) => {
+    const page = await browser.newPage()
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    if ((await page.request.get('/api/projects/layout')).ok()) {
+      await page.close()
+      return
+    }
+    await page.goto('/?token=e2e-token')
+    await page.getByLabel(/title/i).fill('Layout')
+    await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
+    await page.getByRole('button', { name: /create project and import/i }).click()
+    await expect(page).toHaveURL(/\/p\/layout\/run$/)
+    await page.goto('/p/layout/settings/pipeline')
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/projects/layout') && r.request().method() === 'PATCH' && r.ok()),
+      page.getByLabel(/draft runner/i).selectOption('fake'),
+    ])
+    const start = await page.request.post('/api/projects/layout/pipeline', { headers: { origin: 'http://127.0.0.1:8765' }, data: { scope: {}, options: {} } })
+    expect(start.ok(), await start.text()).toBeTruthy()
+    const { id } = await start.json()
+    await expect.poll(async () => {
+      const response = await page.request.get(`/api/projects/layout/jobs/${id}`)
+      expect(response.ok()).toBeTruthy()
+      return (await response.json()).status
+    }, { timeout: 60000 }).not.toMatch(/^(queued|running|paused)$/)
+    const sample = await page.request.post('/api/projects/layout/spot-check/sample', { headers: { origin: 'http://127.0.0.1:8765' } })
+    expect(sample.ok()).toBeTruthy()
+    const character = await page.request.post('/api/projects/layout/characters', { headers: { origin: 'http://127.0.0.1:8765' }, data: { name_jp: '可子' } })
+    expect(character.ok()).toBeTruthy()
+    await page.close()
+  })
+
+  for (const width of [896, 1024, 1280, 1440]) {
+    for (const entry of PAGES) {
+      test(`${entry.name} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+        await page.goto(entry.path)
+        await expect(page).toHaveURL(`http://127.0.0.1:8765${entry.path}`)
+        await page.waitForLoadState('networkidle')
+        const problems = await sweep(page)
+        expect(problems.filter(problem => !entry.skip?.includes('grid') || !problem.startsWith('grid '))).toEqual([])
+      })
+    }
+  }
+})
