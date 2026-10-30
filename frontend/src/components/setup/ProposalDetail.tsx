@@ -37,6 +37,7 @@ export interface ProposalDetailProps {
   onAccept: (id: number, edit: ProposalEdit) => void | Promise<void>
   onReject: (id: number) => void | Promise<void>
   onRestore: (id: number) => void | Promise<void>
+  onRollback: (id: number) => void | Promise<void>
 }
 
 export function ProposalDetail({
@@ -46,6 +47,7 @@ export function ProposalDetail({
   onAccept,
   onReject,
   onRestore,
+  onRollback,
 }: ProposalDetailProps): JSX.Element {
   const [prevId, setPrevId] = useState(item.id)
   const [edit, setEdit] = useState<ProposalEdit>(() => initialEdit(item))
@@ -238,6 +240,19 @@ export function ProposalDetail({
           >
             Restore
           </BusyButton>
+        </div>
+      )}
+
+      {item.status === 'accepted' && (
+        <div className="flex items-center justify-between gap-2 border-t border-rule bg-surface px-5 py-3">
+          <BusyButton
+            className={secondaryButton}
+            disabled={busy}
+            onClick={() => onRollback(item.id)}
+          >
+            Roll back
+          </BusyButton>
+          <span className="text-meta text-muted">Undoes what Accept wrote and makes it pending again</span>
         </div>
       )}
     </Card>

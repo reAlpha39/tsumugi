@@ -110,6 +110,19 @@ def test_accept_reject_restore_return_the_updated_proposal(client, project_slug,
     assert client.post(f"{base}/accept", json={"english": "Kou"}).json()["payload"]["english"] == "Kou"
 
 
+def test_rollback_returns_the_proposal_to_pending_and_refuses_a_second_rollback(client, project_slug, db_for):
+    ids = seed(db_for, project_slug, [("甲", "pending")])
+    base = f"/api/projects/{project_slug}/proposals/{ids['甲']}"
+    client.post(f"{base}/accept", json={"english": "Kou"})
+    assert client.get(f"/api/projects/{project_slug}/glossary").json() != []
+    back = client.post(f"{base}/rollback")
+    assert (back.status_code, back.json()["status"], back.json()["payload"]["english"]) == (200, "pending", "Kou")
+    assert client.get(f"/api/projects/{project_slug}/glossary").json() == []
+    again = client.post(f"{base}/rollback")
+    assert again.status_code == 409 and again.json()["detail"] == "proposal is not accepted (status is pending)"
+    assert client.post(f"/api/projects/{project_slug}/proposals/999/rollback").status_code == 404
+
+
 def test_accept_all_and_reject_remaining_report_counts(client, project_slug, db_for):
     seed(db_for, project_slug, [("甲", "pending"), ("乙", "pending"), ("丙", "pending")])
     add_glossary_entry(db_for, project_slug, "乙")

@@ -45,6 +45,8 @@ EXPECTED_TOOLS = {
     ('name_speakers', ('POST', '/api/projects/{slug}/name-speakers')),
     ('accept_proposal', ('POST', '/api/projects/{slug}/proposals/{proposal_id}/accept')),
     ('reject_proposal', ('POST', '/api/projects/{slug}/proposals/{proposal_id}/reject')),
+    ('restore_proposal', ('POST', '/api/projects/{slug}/proposals/{proposal_id}/restore')),
+    ('rollback_proposal', ('POST', '/api/projects/{slug}/proposals/{proposal_id}/rollback')),
     ('accept_all_proposals', ('POST', '/api/projects/{slug}/proposals/accept-all')),
     ('reject_remaining_proposals', ('POST', '/api/projects/{slug}/proposals/reject-remaining')),
     ('add_glossary_entry', ('POST', '/api/projects/{slug}/glossary')),

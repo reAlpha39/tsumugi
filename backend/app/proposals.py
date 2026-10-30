@@ -1,4 +1,4 @@
-"""Proposal rules: accept, reject, restore, accept-all and reject-remaining."""
+"""Proposal rules: accept, reject, restore, rollback, accept-all and reject-remaining."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -71,7 +71,8 @@ def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] |
         # Accept only settles the proposal, so a re-run's leftover is cleared with one click instead of a refusal.
         if held.target_term.strip().casefold() != english.casefold():
             raise _already_in_glossary(proposal.key, held.target_term)
-        return {"english": held.target_term, "category": held.category, "entry_note": held.notes or ""}
+        # settled: Accept wrote nothing, so a rollback must leave the entry alone.
+        return {"english": held.target_term, "category": held.category, "entry_note": held.notes or "", "settled": True}
 
     entry = GlossaryEntry(source_term=proposal.key, target_term=english, category=category, notes=entry_note)
     try:
@@ -184,6 +185,63 @@ def restore(db: Session, proposal: Proposal) -> None:
     if proposal.status != "rejected":
         raise ProposalConflict(f"proposal is not rejected (status is {proposal.status})")
     proposal.status = "pending"
+    db.flush()
+
+
+def _changed_since_accepted(what: str) -> ProposalConflict:
+    return ProposalConflict(f"{what} changed since it was accepted")
+
+
+def _rollback_glossary(db: Session, proposal: Proposal) -> None:
+    payload = proposal.payload or {}
+    held = db.query(GlossaryEntry).filter_by(source_term=proposal.key).first()
+    if held is None or payload.get("settled"):
+        return
+    if held.target_term != payload.get("english"):
+        raise _changed_since_accepted(f'the glossary entry for "{proposal.key}"')
+    db.delete(held)
+
+
+def _rollback_character(db: Session, proposal: Proposal) -> None:
+    payload = proposal.payload or {}
+    c = db.query(Character).filter_by(name_jp=proposal.key).first()
+    if c is None:
+        return
+    if (c.personality_prompt or "") != payload.get("style"):
+        raise _changed_since_accepted(f'the speaking style of "{proposal.key}"')
+    if not payload.get("is_new"):
+        c.personality_prompt = ""
+        return
+    if c.name_en != payload.get("name"):
+        raise _changed_since_accepted(f'the name of "{proposal.key}"')
+    db.delete(c)
+    db.flush()
+    resolve_speakers(db)  # its lines go back to null
+
+
+def _rollback_style_guide(db: Session, proposal: Proposal) -> None:
+    payload = proposal.payload or {}
+    project = db.query(Project).one()
+    if (project.style_guide or "") != payload.get("text"):
+        raise _changed_since_accepted("the style guide")
+    project.style_guide = payload.get("based_on", "")
+
+
+def rollback(db: Session, proposal: Proposal) -> None:
+    """Undoes what Accept wrote, when it is still as Accept left it, and puts the proposal back to pending with the
+    owner's edits kept. What was edited since is refused: the owner's later edit wins over the rollback."""
+    if proposal.status != "accepted":
+        raise ProposalConflict(f"proposal is not accepted (status is {proposal.status})")
+    if proposal.kind == "glossary":
+        _rollback_glossary(db, proposal)
+    elif proposal.kind == "character":
+        _rollback_character(db, proposal)
+    elif proposal.kind == "style_guide":
+        _rollback_style_guide(db, proposal)
+    else:
+        raise ProposalConflict(f"unknown proposal kind: {proposal.kind}")
+    proposal.status = "pending"
+    proposal.payload = {k: v for k, v in (proposal.payload or {}).items() if k != "settled"}
     db.flush()
 
 
