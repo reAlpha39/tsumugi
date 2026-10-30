@@ -92,7 +92,7 @@ test('the sub-navigation lists the groups and sections in order', async () => {
 test('the last group is App with Assistant and Host and access', async () => {
   renderSettings('game')
   const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
-  const groups = Array.from(nav.children)
+  const groups = Array.from(nav.querySelector('.xl\\:flex')!.children)
   const last = groups[groups.length - 1] as HTMLElement
   expect(last.firstElementChild).toHaveTextContent('App')
   expect(within(last).getAllByRole('link').map((link) => link.textContent)).toEqual(['Assistant', 'Host and access'])
@@ -408,6 +408,16 @@ test('the style guide is saved', async () => {
   await userEvent.type(box, ' Keep honorifics.')
   await userEvent.click(screen.getByRole('button', { name: 'Save style guide' }))
   expect(upd).toHaveBeenCalledWith('s', { style_guide: 'Be terse. Keep honorifics.' })
+})
+
+test('a blocked section selection stays on the current section', async () => {
+  renderSettings('style-guide')
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Style guide' }), 'x')
+  const select = screen.getByRole('combobox', { name: 'Settings section' })
+  await userEvent.selectOptions(select, 'glossary')
+  expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+  expect(select).toHaveValue('style-guide')
 })
 
 describe('unsaved edits', () => {
