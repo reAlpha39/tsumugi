@@ -1,4 +1,4 @@
-import type { JSX, ReactNode, Ref, UIEventHandler } from 'react'
+import type { CSSProperties, JSX, ReactNode, Ref, UIEventHandler } from 'react'
 
 export interface ScrollRegionProps {
   label: string
@@ -6,6 +6,7 @@ export interface ScrollRegionProps {
   children: ReactNode
   onScroll?: UIEventHandler<HTMLDivElement>
   innerRef?: Ref<HTMLDivElement>
+  style?: CSSProperties
   'aria-live'?: 'polite' | 'assertive'
 }
 
@@ -15,6 +16,7 @@ export function ScrollRegion({
   children,
   onScroll,
   innerRef,
+  style,
   'aria-live': ariaLive,
 }: ScrollRegionProps): JSX.Element {
   return (
@@ -25,6 +27,7 @@ export function ScrollRegion({
       tabIndex={0}
       ref={innerRef}
       onScroll={onScroll}
+      style={style}
       className={['min-h-0 overflow-y-auto scroll-thin', className].filter(Boolean).join(' ')}
     >
       {children}

@@ -8,7 +8,7 @@ import { stageOf } from './stages'
 
 export type { LogView }
 
-const UNFOLLOW_PX = 40 // scrolling up this far from the bottom turns Follow live off
+const UNFOLLOW_PX = 40 // scrolling up this far from the bottom turns Auto-scroll off; scrolling back within it turns it on
 
 interface ActivityLogProps {
   events: EventOut[]
@@ -42,7 +42,9 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
     const el = e.currentTarget
     const up = el.scrollTop < lastTop.current
     lastTop.current = el.scrollTop
-    if (up && el.scrollHeight - el.scrollTop - el.clientHeight > UNFOLLOW_PX) setFollow(false)
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= UNFOLLOW_PX
+    if (atBottom) setFollow(true)
+    else if (up) setFollow(false)
   }
 
   return (
@@ -106,7 +108,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
             checked={follow}
             onChange={(e) => setFollow(e.target.checked)}
           />
-          Follow live
+          Auto-scroll
         </label>
       </div>
       <ScrollRegion
@@ -114,6 +116,8 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
         className="@container flex-1 px-4 py-2"
         onScroll={onScroll}
         innerRef={region}
+        // Past EVENT_STEP rows the list drops rows at the top; a scroll anchor would then move the view up and unfollow.
+        style={follow ? { overflowAnchor: 'none' } : undefined}
       >
         {shown.length === 0 && (
           <p className="text-muted">
