@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { getInitialTheme, applyTheme, THEME_KEY } from './theme'
+import { getInitialTheme, getThemeChoice, applyTheme, watchSystemTheme, THEME_KEY } from './theme'
 
 describe('theme', () => {
   beforeEach(() => {
@@ -103,6 +103,47 @@ describe('theme', () => {
 
       expect(() => applyTheme('light')).not.toThrow()
       expect(document.documentElement.dataset.theme).toBe('light')
+    })
+  })
+
+  describe('system choice', () => {
+    it("getThemeChoice is 'system' with nothing saved and the saved value otherwise", () => {
+      vi.stubGlobal('localStorage', { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() })
+      expect(getThemeChoice()).toBe('system')
+      vi.stubGlobal('localStorage', { getItem: vi.fn(() => 'dark'), setItem: vi.fn(), removeItem: vi.fn() })
+      expect(getThemeChoice()).toBe('dark')
+    })
+
+    it("applyTheme('system') forgets the saved theme and applies the system one", () => {
+      const removeItem = vi.fn()
+      const setItem = vi.fn()
+      vi.stubGlobal('localStorage', { getItem: vi.fn(), setItem, removeItem })
+      vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+      applyTheme('system')
+      expect(document.documentElement.dataset.theme).toBe('dark')
+      expect(removeItem).toHaveBeenCalledWith(THEME_KEY)
+      expect(setItem).not.toHaveBeenCalled()
+    })
+
+    it('watchSystemTheme calls back on an OS change and stops after cleanup', () => {
+      const listeners: (() => void)[] = []
+      const query = {
+        matches: false,
+        addEventListener: vi.fn((_: string, fn: () => void) => listeners.push(fn)),
+        removeEventListener: vi.fn((_: string, fn: () => void) => listeners.splice(listeners.indexOf(fn), 1)),
+      }
+      vi.stubGlobal('matchMedia', vi.fn(() => query))
+      const onChange = vi.fn()
+      const stop = watchSystemTheme(onChange)
+      listeners.forEach((fn) => fn())
+      expect(onChange).toHaveBeenCalledTimes(1)
+      stop()
+      expect(listeners).toHaveLength(0)
+    })
+
+    it('watchSystemTheme is a no-op without matchMedia', () => {
+      vi.stubGlobal('matchMedia', undefined)
+      expect(() => watchSystemTheme(vi.fn())()).not.toThrow()
     })
   })
 })

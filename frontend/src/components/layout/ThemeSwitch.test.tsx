@@ -1,7 +1,35 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import { ThemeSwitch } from './ThemeSwitch'
 import { THEME_KEY } from '../../theme'
+
+function stubStorage(saved: string | null) {
+  const store = { value: saved }
+  const storage = {
+    getItem: vi.fn(() => store.value),
+    setItem: vi.fn((_: string, v: string) => { store.value = v }),
+    removeItem: vi.fn(() => { store.value = null }),
+  }
+  vi.stubGlobal('localStorage', storage)
+  return storage
+}
+
+function stubSystem(dark: boolean) {
+  const listeners: (() => void)[] = []
+  const query = {
+    matches: dark,
+    addEventListener: vi.fn((_: string, fn: () => void) => listeners.push(fn)),
+    removeEventListener: vi.fn((_: string, fn: () => void) => listeners.splice(listeners.indexOf(fn), 1)),
+  }
+  vi.stubGlobal('matchMedia', vi.fn(() => query))
+  return {
+    change(next: boolean) {
+      query.matches = next
+      listeners.forEach((fn) => fn())
+    },
+    listeners,
+  }
+}
 
 describe('ThemeSwitch', () => {
   beforeEach(() => {
@@ -13,67 +41,64 @@ describe('ThemeSwitch', () => {
     delete document.documentElement.dataset.theme
   })
 
-  it('offers a compact theme toggle and a wide segmented control', () => {
-    document.documentElement.dataset.theme = 'dark'
+  it('offers a compact button that cycles Light, Dark, System and a wide group of three icon buttons', () => {
+    stubStorage('light')
+    stubSystem(true)
     render(<ThemeSwitch />)
-    const toggle = screen.getByRole('button', { name: 'Switch to light theme' })
-    expect(toggle).toHaveClass('xl:hidden')
     expect(screen.getByRole('group', { name: 'Theme' })).toHaveClass('hidden', 'xl:flex')
+    const toggle = screen.getByRole('button', { name: 'Theme: Light. Switch to Dark' })
+    expect(toggle).toHaveClass('xl:hidden')
     fireEvent.click(toggle)
-    expect(document.documentElement.dataset.theme).toBe('light')
-    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument()
-  })
-
-  it('shows two buttons and marks the one matching document attribute as aria-pressed="true"', () => {
-    document.documentElement.dataset.theme = 'light'
-    render(<ThemeSwitch />)
-
-    const group = screen.getByRole('group', { name: 'Theme' })
-    expect(group).toBeInTheDocument()
-
-    const lightButton = screen.getByRole('button', { name: 'Light' })
-    const darkButton = screen.getByRole('button', { name: 'Dark' })
-
-    expect(lightButton).toHaveAttribute('aria-pressed', 'true')
-    expect(darkButton).toHaveAttribute('aria-pressed', 'false')
-  })
-
-  it('initializes to dark when document attribute is dark', () => {
-    document.documentElement.dataset.theme = 'dark'
-    render(<ThemeSwitch />)
-
-    const lightButton = screen.getByRole('button', { name: 'Light' })
-    const darkButton = screen.getByRole('button', { name: 'Dark' })
-
-    expect(lightButton).toHaveAttribute('aria-pressed', 'false')
-    expect(darkButton).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  it('clicking Dark sets the attribute to dark, saves it, and flips pressed states; clicking Light flips back', () => {
-    document.documentElement.dataset.theme = 'light'
-    const setItem = vi.fn()
-    vi.stubGlobal('localStorage', {
-      getItem: vi.fn(),
-      setItem,
-    })
-
-    render(<ThemeSwitch />)
-
-    const lightButton = screen.getByRole('button', { name: 'Light' })
-    const darkButton = screen.getByRole('button', { name: 'Dark' })
-
-    // Click Dark
-    fireEvent.click(darkButton)
     expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(setItem).toHaveBeenCalledWith(THEME_KEY, 'dark')
-    expect(darkButton).toHaveAttribute('aria-pressed', 'true')
-    expect(lightButton).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Theme: Dark. Switch to System' }))
+    expect(screen.getByRole('button', { name: 'Theme: System. Switch to Light' })).toBeInTheDocument()
+  })
 
-    // Click Light
-    fireEvent.click(lightButton)
+  it('wide buttons are icons with a name and a tooltip, and the saved choice is pressed', () => {
+    stubStorage('dark')
+    stubSystem(false)
+    render(<ThemeSwitch />)
+    for (const name of ['Light', 'Dark', 'System']) {
+      const button = screen.getByRole('button', { name })
+      expect(button).toHaveAttribute('title', name)
+      expect(button.querySelector('svg')).toBeInTheDocument()
+      expect(button).not.toHaveTextContent(name)
+      expect(button).toHaveAttribute('aria-pressed', String(name === 'Dark'))
+    }
+  })
+
+  it('with nothing saved, System is pressed', () => {
+    stubStorage(null)
+    stubSystem(false)
+    render(<ThemeSwitch />)
+    expect(screen.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('clicking Dark saves it; clicking System forgets it and applies the system theme', () => {
+    const storage = stubStorage('light')
+    stubSystem(true)
+    render(<ThemeSwitch />)
+    fireEvent.click(screen.getByRole('button', { name: 'Dark' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(storage.setItem).toHaveBeenCalledWith(THEME_KEY, 'dark')
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }))
     expect(document.documentElement.dataset.theme).toBe('light')
-    expect(setItem).toHaveBeenCalledWith(THEME_KEY, 'light')
-    expect(lightButton).toHaveAttribute('aria-pressed', 'true')
-    expect(darkButton).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'System' }))
+    expect(storage.removeItem).toHaveBeenCalledWith(THEME_KEY)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(screen.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('on System, an OS theme change applies at once; on Light it is ignored', () => {
+    stubStorage(null)
+    const system = stubSystem(false)
+    render(<ThemeSwitch />)
+    act(() => system.change(true))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }))
+    expect(system.listeners).toHaveLength(0)
+    act(() => system.change(false))
+    act(() => system.change(true))
+    expect(document.documentElement.dataset.theme).toBe('light')
   })
 })
