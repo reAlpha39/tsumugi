@@ -143,4 +143,4 @@ def action_tool(group, name, label, description, run, route, properties=None, re
 
 
 def started(label, job):
-    return ToolResult(f"Started {label} #{job['id']}", {'job_id': job['id']}, job_id=job['id'])
+    return ToolResult(f"Started {label} {job['id']}", {'job_id': job['id']}, job_id=job['id'])

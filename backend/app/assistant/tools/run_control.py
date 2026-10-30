@@ -68,12 +68,12 @@ def _control(fn, past):
     def run(env, args):
         job_id = _id(args['job_id'], 'job_id')
         job = call_route(fn, job_id=job_id, ctx=env.ctx)
-        return ToolResult(f'{past} run #{job_id}', {'job_id': job_id, 'status': job['status']}, job_id=job_id)
+        return ToolResult(f'{past} run {job_id}', {'job_id': job_id, 'status': job['status']}, job_id=job_id)
     return run
 
 
 def _describe_control(verb):
-    return lambda db, args: CardText(f"{verb} run #{_id(args['job_id'], 'job_id')}")
+    return lambda db, args: CardText(f"{verb} run {_id(args['job_id'], 'job_id')}")
 
 
 def _preview(env, args):

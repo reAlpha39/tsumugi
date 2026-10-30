@@ -17,13 +17,13 @@ def _summary(data):
 def _status(env, args):
     data = _summary(call_route(spot_check.get_spot_check, ctx=env.ctx))
     sample = data['sample']
-    text = 'No sample drawn' if sample is None else f"Sample #{sample['id']}: {sample['counts']}"
+    text = 'No sample drawn' if sample is None else f"Sample {sample['id']}: {sample['counts']}"
     return ToolResult(f"{text} (pool {data['pool']})", data)
 
 
 def _draw(env, args):
     data = _summary(call_route(spot_check.start_sample, ctx=env.ctx))
-    return ToolResult(f"Drew sample #{data['sample']['id']} of {len(data['sample']['items'])} lines from {data['pool']}", data)
+    return ToolResult(f"Drew sample {data['sample']['id']} of {len(data['sample']['items'])} lines from {data['pool']}", data)
 
 
 def spot_check_tools():

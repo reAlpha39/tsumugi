@@ -74,7 +74,7 @@ def test_accept_proposal_with_edits_writes_the_glossary_entry_and_rechecks(setup
         proposal_id = proposal.id
     args = {'reason': 'common term', 'proposal_id': proposal_id, 'edits': {'english': 'Fight on', 'category': 'concept'}}
     assert invoke(app, ctx, 'accept_proposal', args, 'approval')[2] == 'card'
-    assert card_of(ctx)['summary'] == "Accept glossary proposal #%d: 戦う, with edits: english='Fight on', category='concept'" % proposal_id
+    assert card_of(ctx)['summary'] == "Accept glossary proposal %d: 戦う, with edits: english='Fight on', category='concept'" % proposal_id
     result, _, ok = invoke(app, ctx, 'accept_proposal', args)
     assert ok is None and result['status'] == 'accepted' and result['key'] == '戦う'
     with ctx.Session() as db:
@@ -176,7 +176,7 @@ def test_edit_glossary_entry_changes_only_the_given_fields(setup):
     entry_id = add(ctx, GlossaryEntry(source_term='聖杯', target_term='Grail', category='item', notes='n'))[0]
     args = {'reason': 'fix', 'entry_id': entry_id, 'target_term': ' Holy Grail '}
     assert invoke(app, ctx, 'edit_glossary_entry', args, 'approval')[2] == 'card'
-    assert card_of(ctx)['summary'] == "Edit glossary entry #%d (聖杯 -> Grail): target_term='Holy Grail'" % entry_id
+    assert card_of(ctx)['summary'] == "Edit glossary entry %d (聖杯 -> Grail): target_term='Holy Grail'" % entry_id
     result, _, ok = invoke(app, ctx, 'edit_glossary_entry', args)
     assert ok is None and result['target_term'] == 'Holy Grail'
     with ctx.Session() as db:
@@ -199,7 +199,7 @@ def test_delete_glossary_entry_asks_in_approval_runs_in_yolo(setup):
     entry_id = add(ctx, GlossaryEntry(source_term='聖杯', target_term='Grail', category='item', notes=''))[0]
     args = {'reason': 'wrong', 'entry_id': entry_id}
     assert invoke(app, ctx, 'delete_glossary_entry', args, 'approval')[2] == 'card'
-    assert card_of(ctx)['summary'] == 'Delete glossary entry #%d: 聖杯 -> Grail' % entry_id
+    assert card_of(ctx)['summary'] == 'Delete glossary entry %d: 聖杯 -> Grail' % entry_id
     with ctx.Session() as db:
         assert db.query(GlossaryEntry).count() == 1
     result, _, ok = invoke(app, ctx, 'delete_glossary_entry', args)
@@ -218,7 +218,7 @@ def test_edit_character_changes_given_fields_and_marks_them_edited(setup):
         char_id = char.id
     args = {'reason': 'style', 'character_id': char_id, 'personality_prompt': ' Calm. ', 'aliases': ['士郎']}
     assert invoke(app, ctx, 'edit_character', args, 'approval')[2] == 'card'
-    assert card_of(ctx)['summary'] == "Edit character #%d (シロウ / Shirou): aliases=['士郎'], personality_prompt='Calm.'" % char_id
+    assert card_of(ctx)['summary'] == "Edit character %d (シロウ / Shirou): aliases=['士郎'], personality_prompt='Calm.'" % char_id
     result, _, ok = invoke(app, ctx, 'edit_character', args)
     assert ok is None and result['personality_prompt'] == 'Calm.' and result['aliases'] == ['士郎']
     with ctx.Session() as db:

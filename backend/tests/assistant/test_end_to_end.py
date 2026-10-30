@@ -89,7 +89,7 @@ def test_done_when_script(client, project_slug, ready, lines, monkeypatch):
     state = say(client, project_slug, ready, [calls(('name_speakers', {'reason': 'speakers lack characters'}))], 'name the speakers')
     assert state['card']['card']['state'] == 'pending' and state['mode'] == 'approval'
     state = answer(client, project_slug, ready, [text('Naming started.')], state['card'])
-    job_id = json.loads(json.dumps(next(t for t in tools(state) if t['tool'] == 'name_speakers')))['summary'].split('#')[-1]
+    job_id = json.loads(json.dumps(next(t for t in tools(state) if t['tool'] == 'name_speakers')))['summary'].split()[-1]
     with ctx.Session() as db:
         assert db.get(Job, int(job_id)).stage == 'names'
         assert db.query(JobEvent).filter(JobEvent.job_id == int(job_id), JobEvent.kind == 'assistant').count() == 1
@@ -99,7 +99,7 @@ def test_done_when_script(client, project_slug, ready, lines, monkeypatch):
     state = say(client, project_slug, ready, [calls(('start_run', {'reason': 'draft the file'}))], 'run it')
     assert state['card']['card']['tool'] == 'start_run'
     state = answer(client, project_slug, ready, [text('The run started.')], state['card'])
-    run_id = int(next(t for t in tools(state) if t['tool'] == 'start_run')['summary'].split('#')[-1])
+    run_id = int(next(t for t in tools(state) if t['tool'] == 'start_run')['summary'].split()[-1])
     wait_job(ctx, run_id)
     with ctx.Session() as db:
         assert db.query(Line).filter(Line.translation.like('EN%')).count() > 0

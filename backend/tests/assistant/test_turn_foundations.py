@@ -15,7 +15,7 @@ from tests.assistant.fakes import ScriptedChat
 
 def test_prompt_context_and_whole_turn_trimming():
     from app.assistant.prompt import render_context, to_wire, trim_history
-    assert render_context({'page': 'All lines', 'line_id': 3366, 'job_id': 34, 'file_id': 29}) == 'Looking at: All lines, line #3366, run #34, file 29'
+    assert render_context({'page': 'All lines', 'line_id': 3366, 'job_id': 34, 'file_id': 29}) == 'Looking at: All lines, line #3366, run 34, file 29'
     rows = [AssistantMessage(role='user', text='old'), AssistantMessage(role='assistant', text='old answer'),
             AssistantMessage(role='user', text='new', context={'line_id': 3}),
             AssistantMessage(role='assistant', tool_calls=[{'id': 'c', 'name': 'lookup', 'raw': '{}'}]),
