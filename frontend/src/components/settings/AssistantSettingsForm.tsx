@@ -28,7 +28,6 @@ const NEVER =
 
 function runnerOption(runner: RunnerView) {
   if (runner.batch) return <option key={runner.name} value={runner.name} disabled>{runner.name} (batch)</option>
-  if (runner.type === 'agy') return <option key={runner.name} value={runner.name} disabled>{runner.name} (agy comes in A1c)</option>
   return <option key={runner.name} value={runner.name}>{runner.name}</option>
 }
 
@@ -143,6 +142,9 @@ export function AssistantSettingsForm({
             {!known && <option value={runner ?? ''} disabled>{runner}</option>}
           </select>
         </label>
+        {runners.some((r) => r.name === runner && r.type === 'agy') && (
+          <p className="mt-1 text-meta text-muted">With an agy runner: agy runs with its own tools off (no shell, no files). The check fails if agy tries to use one.</p>
+        )}
         {runner && runner === badRunner && (
           <p role="alert" className="text-crimson">The runner {runner} cannot be used. Pick another.</p>
         )}
