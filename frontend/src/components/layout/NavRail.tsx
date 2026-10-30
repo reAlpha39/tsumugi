@@ -56,7 +56,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
       </div>
       <div className="flex flex-col gap-0.5 px-2">
         {items.map(({ to, label, icon: Icon, count }) => (
-          <NavLink key={to} to={to} title={label} aria-label={label} className={itemClass}>
+          <NavLink key={to} to={to} title={label} className={itemClass}>
             <Icon size={16} aria-hidden="true" />
             <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
             {label === 'Run' ? <RunMark slug={slug} status={status} /> : null}
