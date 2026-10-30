@@ -543,6 +543,19 @@ test.each([false, true])('rows stack at the grid container threshold (compact=%s
   expect(screen.getByRole('textbox').parentElement).toContainElement(screen.getByRole('button', { name: 'Approve' }))
 })
 
+test.each([false, true])('column form puts Approve in its own row under the state cell (compact=%s)', async (compact) => {
+  const { container } = await renderGrid([line(0, { translation: 'Hi', qc_status: 'warning', flags: [{ note: 'x' }], note: 'n' })], { compact })
+  const state = screen.getByText('Drafted').closest('.rounded-full')!.parentElement!
+  const approve = screen.getByRole('button', { name: 'Approve' })
+  const column = compact ? 'col-start-4' : 'col-start-5'
+  expect(state).toHaveClass(column, 'row-start-1')
+  expect(approve).toHaveClass(column, 'row-start-2')
+  expect(approve.className).not.toContain('mt-7')
+  // the Japanese and English cells span both rows, so a wrapped state cell grows row 1 instead of meeting Approve
+  expect(container.querySelector('[lang="ja"]')).toHaveClass('row-span-2')
+  expect(screen.getByRole('textbox')).toHaveClass('row-span-2')
+})
+
 test.each([64, 140])('Alt+Down focuses the next row with measured height %i', async (height) => {
   await renderGrid([line(0), line(1)], {}, {}, height)
   const [first, second] = boxes()

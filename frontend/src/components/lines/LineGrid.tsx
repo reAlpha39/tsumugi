@@ -21,7 +21,8 @@ const LAYOUT = {
     speakerLine: '@max-[920px]:flex @max-[920px]:items-center @max-[920px]:gap-2',
     englishStack: '@max-[920px]:flex @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-1',
     stateCell: 'col-start-5 row-start-1 @max-[920px]:col-auto @max-[920px]:row-auto',
-    approve: 'col-start-5 row-start-1 mt-7 @max-[920px]:col-auto @max-[920px]:row-auto @max-[920px]:mt-0',
+    approve: 'col-start-5 row-start-2 @max-[920px]:col-auto @max-[920px]:row-auto',
+    tall: 'row-span-2 @max-[920px]:row-auto',
   },
   compact: {
     columns: 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[790px]:grid-cols-1',
@@ -29,7 +30,8 @@ const LAYOUT = {
     speakerLine: '@max-[790px]:flex @max-[790px]:items-center @max-[790px]:gap-2',
     englishStack: '@max-[790px]:flex @max-[790px]:flex-col @max-[790px]:items-start @max-[790px]:gap-1',
     stateCell: 'col-start-4 row-start-1 @max-[790px]:col-auto @max-[790px]:row-auto',
-    approve: 'col-start-4 row-start-1 mt-7 @max-[790px]:col-auto @max-[790px]:row-auto @max-[790px]:mt-0',
+    approve: 'col-start-4 row-start-2 @max-[790px]:col-auto @max-[790px]:row-auto',
+    tall: 'row-span-2 @max-[790px]:row-auto',
   },
 } as const
 
@@ -111,12 +113,12 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
         <p className="truncate text-body">{line.speaker_raw}</p>
         <StateCell line={line} className={layout.stateCell} />
       </div>
-      <p lang="ja" className={`whitespace-pre-wrap text-jp`}>
+      <p lang="ja" className={`whitespace-pre-wrap text-jp ${layout.tall}`}>
         <MaskedText text={line.source} />
       </p>
       <div className={`contents ${layout.englishStack}`}>
       {orphaned ? (
-        <div className={`flex flex-col items-start gap-1`}>
+        <div className={`flex flex-col items-start gap-1 ${layout.tall}`}>
           {line.translation !== null && (
             <>
               <p className="whitespace-pre-wrap text-body text-muted">
@@ -138,7 +140,7 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
           }}
           onBlur={(e) => onSave(line, e.currentTarget.value)}
           rows={2}
-          className={`field-sizing-content min-h-[52px] w-full resize-none rounded-control border bg-input p-2 text-body ${
+          className={`field-sizing-content min-h-[52px] w-full resize-none rounded-control border bg-input p-2 text-body ${layout.tall} ${
             active ? 'border-indigo-line' : 'border-rule'
           }`}
         />
