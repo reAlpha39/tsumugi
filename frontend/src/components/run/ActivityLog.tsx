@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type UIEvent } from 'react'
 import type { EventOut } from '../../types'
 import { Card } from '../common/Card'
 import { ScrollRegion } from '../common/ScrollRegion'
-import { EventRow, type LogView } from './EventRow'
+import { EventList } from './EventList'
+import type { LogView } from './EventRow'
 import { stageOf } from './stages'
 
 export type { LogView }
@@ -108,7 +109,6 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
           Follow live
         </label>
       </div>
-      {/* ponytail: renders every event; virtualize (@tanstack/react-virtual) if long runs get slow */}
       <ScrollRegion
         label="Live log entries"
         className="@container flex-1 px-4 py-2"
@@ -120,10 +120,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
             {view === 'decisions' ? 'No decisions yet. Switch to Verbose to see every step.' : 'No activity yet.'}
           </p>
         )}
-        <ol>
-          {shown.map((event) => (
-            <EventRow key={event.id} event={event} view={view} slug={slug} />
-          ))}
+        <EventList events={shown} view={view} slug={slug}>
           {running && (
             <li className="flex items-center gap-3 py-1 text-muted">
               <span className="flex w-16 shrink-0 justify-end pr-1">
@@ -132,7 +129,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
               Waiting for reply
             </li>
           )}
-        </ol>
+        </EventList>
       </ScrollRegion>
     </Card>
   )

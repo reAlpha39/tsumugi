@@ -12,12 +12,12 @@ import {
 import { useShellRefresh } from '../../context'
 import type { EventOut, JobOut } from '../../types'
 
-const LOG_PAGE = 200 // the log route's default limit: a full page means there may be more
+const LOG_PAGE = 500 // the log route's largest page: a full page means there may be more
 
 export async function fullLog(slug: string, id: number): Promise<EventOut[]> {
   let events: EventOut[] = []
   for (;;) {
-    const page = await getJobLog(slug, id, { after: events.at(-1)?.id ?? 0 })
+    const page = await getJobLog(slug, id, { after: events.at(-1)?.id ?? 0, limit: LOG_PAGE })
     events = [...events, ...page]
     if (page.length < LOG_PAGE) return events
   }

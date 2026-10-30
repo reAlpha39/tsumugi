@@ -33,10 +33,10 @@ test('useRunDetail starts loading with job: null, after read ready with job and 
   expect(result.current.refreshing).toBe(false)
 })
 
-test('a log of 200 events (ids 1 to 200) followed by 5 more calls getJobLog("s", 9, { after: 0 }) then { after: 200 } and returns 205 events', async () => {
+test('a log of 500 events (ids 1 to 500) followed by 5 more calls getJobLog("s", 9, { after: 0 }) then { after: 500 } and returns 505 events', async () => {
   const j1 = job({ id: 9 })
-  const page1 = Array.from({ length: 200 }, (_, i) => ev({ id: i + 1 }))
-  const page2 = Array.from({ length: 5 }, (_, i) => ev({ id: 201 + i }))
+  const page1 = Array.from({ length: 500 }, (_, i) => ev({ id: i + 1 }))
+  const page2 = Array.from({ length: 5 }, (_, i) => ev({ id: 501 + i }))
 
   vi.spyOn(api, 'getJob').mockResolvedValue(j1)
   const logSpy = vi
@@ -48,9 +48,9 @@ test('a log of 200 events (ids 1 to 200) followed by 5 more calls getJobLog("s",
   await waitFor(() => expect(result.current.status).toBe('ready'))
 
   expect(logSpy).toHaveBeenCalledTimes(2)
-  expect(logSpy).toHaveBeenNthCalledWith(1, 's', 9, { after: 0 })
-  expect(logSpy).toHaveBeenNthCalledWith(2, 's', 9, { after: 200 })
-  expect(result.current.events).toHaveLength(205)
+  expect(logSpy).toHaveBeenNthCalledWith(1, 's', 9, { after: 0, limit: 500 })
+  expect(logSpy).toHaveBeenNthCalledWith(2, 's', 9, { after: 500, limit: 500 })
+  expect(result.current.events).toHaveLength(505)
 })
 
 test('getJob rejecting gives failed with job: null', async () => {

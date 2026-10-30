@@ -4,7 +4,7 @@ import { secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 import { copyText } from '../common/copyText'
 import { ScrollRegion } from '../common/ScrollRegion'
-import { EventRow } from '../run/EventRow'
+import { EventList } from '../run/EventList'
 import { FailureCard } from './FailureCard'
 import { buildFailures } from './failures'
 import {
@@ -282,12 +282,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
 
           {view === 'decisions' && (
             decisionEvents.length > 0 ? (
-              // ponytail: renders every event; virtualize if a run's Verbose view gets slow.
-              <ol>
-                {decisionEvents.map((ev) => (
-                  <EventRow key={ev.id} event={ev} view="decisions" slug={slug} />
-                ))}
-              </ol>
+              <EventList events={decisionEvents} view="decisions" slug={slug} />
             ) : events.length > 0 ? (
               <p className="text-meta text-muted">
                 No decisions in this run. Switch to Verbose to see every step.
@@ -297,12 +292,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
 
           {view === 'verbose' && (
             events.length > 0 ? (
-              // ponytail: renders every event; virtualize if a run's Verbose view gets slow.
-              <ol>
-                {events.map((ev) => (
-                  <EventRow key={ev.id} event={ev} view="verbose" slug={slug} />
-                ))}
-              </ol>
+              <EventList events={events} view="verbose" slug={slug} />
             ) : job.finished_at === null ? (
               <p className="text-meta text-muted">No events yet.</p>
             ) : null

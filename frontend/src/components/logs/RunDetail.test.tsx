@@ -566,9 +566,10 @@ describe('RunDetail', () => {
     expect(scrollRegion.querySelector('button[type="button"]')).toBeNull()
     expect(scrollRegion).not.toHaveTextContent('Started')
 
-    // Switch to Verbose: 5,000 events renders without error
+    // Switch to Verbose: of 5,000 events the newest 500 render, the rest behind a button
     fireEvent.click(screen.getByRole('button', { name: 'Verbose' }))
     const items = scrollRegion.querySelectorAll('li')
-    expect(items.length).toBe(5000)
+    expect(items.length).toBe(500)
+    expect(screen.getByRole('button', { name: 'Show 500 earlier (4500 not shown)' })).toBeInTheDocument()
   })
 })
