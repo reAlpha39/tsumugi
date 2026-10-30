@@ -231,6 +231,17 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('Approve sits below the state cell, never over its marks', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/p/layout/lines')
+    const approve = page.getByRole('button', { name: 'Approve' }).first()
+    await expect(approve).toBeVisible()
+    const state = approve.locator('xpath=ancestor::*[@data-index]').locator('div.flex-wrap').first()
+    const [a, s] = [await approve.boundingBox(), await state.boundingBox()]
+    expect(a!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1)
+  })
+
   for (const width of INSPECTOR_WIDTHS) {
     test(`All lines grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
