@@ -18,10 +18,10 @@ function Page() {
 
 const shell = () =>
   render(
-    <MemoryRouter initialEntries={['/p/s/needs-you']}>
+    <MemoryRouter initialEntries={['/p/s/triage']}>
       <Routes>
         <Route path="/p/:slug" element={<ProjectShell />}>
-          <Route path="needs-you" element={<Page />} />
+          <Route path="triage" element={<Page />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -59,7 +59,7 @@ test('a 401 on refresh replaces the project on screen', async () => {
 
 function GoToOther() {
   const navigate = useNavigate()
-  return <button onClick={() => navigate('/p/u/needs-you')}>Go</button>
+  return <button onClick={() => navigate('/p/u/triage')}>Go</button>
 }
 
 test("another project does not show the previous project's error", async () => {
@@ -67,11 +67,11 @@ test("another project does not show the previous project's error", async () => {
     .mockRejectedValueOnce(new api.ApiError(500, null))
     .mockReturnValue(new Promise(() => {}))
   render(
-    <MemoryRouter initialEntries={['/p/s/needs-you']}>
+    <MemoryRouter initialEntries={['/p/s/triage']}>
       <GoToOther />
       <Routes>
         <Route path="/p/:slug" element={<ProjectShell />}>
-          <Route path="needs-you" element={<Page />} />
+          <Route path="triage" element={<Page />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -139,11 +139,11 @@ test("a draft typed for one project is not kept for another", async () => {
     limits: { max_tool_calls: 10 }, last_id: null,
   })
   render(
-    <MemoryRouter initialEntries={['/p/s/needs-you']}>
+    <MemoryRouter initialEntries={['/p/s/triage']}>
       <GoToOther />
       <Routes>
         <Route path="/p/:slug" element={<ProjectShell />}>
-          <Route path="needs-you" element={<Page />} />
+          <Route path="triage" element={<Page />} />
         </Route>
       </Routes>
     </MemoryRouter>,

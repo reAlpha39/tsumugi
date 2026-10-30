@@ -58,7 +58,7 @@ test('the shares list the untranslated lines and what ships for the others', asy
   expect(screen.getByText('1 edited by you')).toBeInTheDocument() // human edits are counted, so the shares add up
   expect(screen.getByText(/1 errors\. They ship as the original Japanese/)).toBeInTheDocument()
   expect(screen.getByText(/1 untranslated/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Triage' })).toHaveAttribute('href', '/p/s/needs-you')
+  expect(screen.getByRole('link', { name: 'Triage' })).toHaveAttribute('href', '/p/s/triage')
 })
 
 test('a built patch shows its path and the fresh counts', async () => {

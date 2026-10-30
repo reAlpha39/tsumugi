@@ -42,7 +42,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
 
   const items: Item[] = [
     { to: `/p/${slug}/run`, label: 'Run', icon: Play, runMark: true },
-    { to: `/p/${slug}/needs-you`, label: 'Triage', icon: Flag, count: needs_you },
+    { to: `/p/${slug}/triage`, label: 'Triage', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
     { to: `/p/${slug}/setup`, label: 'Setup', icon: SlidersHorizontal },
     { to: `/p/${slug}/lines`, label: 'Scripts', icon: List },

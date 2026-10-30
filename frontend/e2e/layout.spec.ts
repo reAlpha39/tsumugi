@@ -81,7 +81,7 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 
 export const PAGES: { path: string; name: string }[] = [
   { path: '/', name: 'projects' },
-  ...['run', 'needs-you', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
+  ...['run', 'triage', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
   ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
@@ -296,7 +296,7 @@ test.describe('layout sweep', () => {
         await expect(page).toHaveURL(`http://127.0.0.1:8765${entry.path}`)
         await page.waitForLoadState('networkidle')
         if (entry.name === 'lines') await page.getByRole('textbox', { name: /^English, line/ }).nth(1).click()
-        if (['needs-you', 'spot-check', 'lines'].includes(entry.name)) {
+        if (['triage', 'spot-check', 'lines'].includes(entry.name)) {
           const message = page.getByTestId('message-text')
           await expect(message).toBeVisible()
           expect(await message.evaluate(el => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBeLessThanOrEqual(2)

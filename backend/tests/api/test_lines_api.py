@@ -566,7 +566,7 @@ def seed_queue(client, slug, db_for) -> list[int]:
 
 def test_needs_you_counts_count_each_group_once_per_line(client, project_slug, db_for):
     seed_queue(client, project_slug, db_for)
-    res = client.get(f"/api/projects/{project_slug}/needs-you/counts")
+    res = client.get(f"/api/projects/{project_slug}/triage/counts")
     assert res.status_code == 200
     assert res.json() == {
         "total": 7,
@@ -606,7 +606,7 @@ def test_reason_filter_lists_a_line_under_every_group_it_is_in(client, project_s
 
 def test_counts_agree_with_the_filter_and_the_project_progress(client, project_slug, db_for):
     seed_queue(client, project_slug, db_for)
-    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     for group in counts["groups"]:
         filtered = client.get(
             f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": group["key"]}
@@ -619,7 +619,7 @@ def test_counts_agree_with_the_filter_and_the_project_progress(client, project_s
 
 
 def test_counts_of_an_empty_queue(client, project_slug):
-    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     assert counts == {"total": 0, "groups": []}
     filtered = client.get(f"/api/projects/{project_slug}/lines", params={"needs_you": "true", "reason": "flag"}).json()
     assert filtered == {"total": 0, "items": []}
@@ -654,7 +654,7 @@ def test_sent_back_flag_is_its_own_reason(client, project_slug, db_for):
     assert items_by_id[ids[0]]["reasons"] == ["Sent back"]
     assert items_by_id[ids[1]]["reasons"] == ["Flag"]
 
-    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     assert counts["groups"] == [
         {"key": "flag", "label": "Flag", "count": 1},
         {"key": "sent-back", "label": "Sent back", "count": 1},
@@ -693,7 +693,7 @@ def test_qc_warnings_have_labels_and_groups(client, project_slug, db_for):
     assert labels[items[2]["id"]] == ["Too long for box"]
     assert labels[items[3]["id"]] == ["Glossary"]
 
-    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     group_keys = [g["key"] for g in counts["groups"]]
     assert "japanese-left" in group_keys
     assert "punctuation" in group_keys
@@ -764,7 +764,7 @@ def test_review_failed_lines_appear_in_needs_you(client, project_slug, db_for):
     assert detail["reasons"] == [{"kind": "failed", "label": "Review failed", "message": error}]
 
     # Counted under review-failed group
-    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     assert counts["total"] == 1
     assert counts["groups"] == [{"key": "review-failed", "label": "Review failed", "count": 1}]
 
@@ -821,7 +821,7 @@ def test_drafted_clean_line_with_plain_invalid_reply_not_in_needs_you(client, pr
 
     url = f"/api/projects/{project_slug}/lines"
     assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
-    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["total"] == 0
+    assert client.get(f"/api/projects/{project_slug}/triage/counts").json()["total"] == 0
 
 
 def test_review_failed_line_ids_query(db):
@@ -890,7 +890,7 @@ def test_review_failed_shows_only_lines_that_still_need_review(client, project_s
     url = f"/api/projects/{project_slug}/lines"
     queue = client.get(url, params={"needs_you": "true"}).json()
     assert [i["id"] for i in queue["items"]] == [waiting_id]
-    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["groups"] == [
+    assert client.get(f"/api/projects/{project_slug}/triage/counts").json()["groups"] == [
         {"key": "review-failed", "label": "Review failed", "count": 1}
     ]
 
@@ -929,7 +929,7 @@ def test_fluency_failed_lines_appear_in_needs_you(client, project_slug, db_for):
     assert detail["reasons"] == [{"kind": "failed", "label": "Fluency failed", "message": error}]
 
     # Counted under fluency-failed group
-    counts = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()
+    counts = client.get(f"/api/projects/{project_slug}/triage/counts").json()
     assert counts["total"] == 1
     assert counts["groups"] == [{"key": "fluency-failed", "label": "Fluency failed", "count": 1}]
 
@@ -987,7 +987,7 @@ def test_fluency_failed_accepted_line_not_in_needs_you(client, project_slug, db_
 
     url = f"/api/projects/{project_slug}/lines"
     assert client.get(url, params={"needs_you": "true"}).json()["total"] == 0
-    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["total"] == 0
+    assert client.get(f"/api/projects/{project_slug}/triage/counts").json()["total"] == 0
 
 
 def test_fluency_failed_shows_only_lines_that_still_need_polish(client, project_slug, db_for):
@@ -1016,7 +1016,7 @@ def test_fluency_failed_shows_only_lines_that_still_need_polish(client, project_
     url = f"/api/projects/{project_slug}/lines"
     queue = client.get(url, params={"needs_you": "true"}).json()
     assert [i["id"] for i in queue["items"]] == [waiting_id]
-    assert client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["groups"] == [
+    assert client.get(f"/api/projects/{project_slug}/triage/counts").json()["groups"] == [
         {"key": "fluency-failed", "label": "Fluency failed", "count": 1}
     ]
 
@@ -1063,5 +1063,5 @@ def test_blocked_flag_has_own_needs_you_reason(client, project_slug, db_for):
     by_id = {item["id"]: item for item in items}
     assert by_id[ids[0]]["reasons"] == ["Blocked by prompt filter"]
     assert by_id[ids[1]]["reasons"] == ["Flag"]
-    groups = client.get(f"/api/projects/{project_slug}/needs-you/counts").json()["groups"]
+    groups = client.get(f"/api/projects/{project_slug}/triage/counts").json()["groups"]
     assert {"key": "blocked", "label": "Blocked by prompt filter", "count": 1} in groups

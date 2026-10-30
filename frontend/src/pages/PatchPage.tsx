@@ -68,7 +68,7 @@ function shares(readiness: Readiness, slug: string): Share[] {
       text: (
         <>
           {`${needs_you} still in triage. They ship as the agent's current version. `}
-          <Link to={`/p/${slug}/needs-you`} className="text-indigo underline">
+          <Link to={`/p/${slug}/triage`} className="text-indigo underline">
             Triage
           </Link>
         </>

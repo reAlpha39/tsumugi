@@ -56,7 +56,7 @@ function renderSettings(
         <Routes>
           <Route path="/p/:slug">{settingsRoute}</Route>
           <Route path="/p/:slug/run" element={<div>Run page</div>} />
-          <Route path="/p/:slug/needs-you" element={<div>Triage page</div>} />
+          <Route path="/p/:slug/triage" element={<div>Triage page</div>} />
         </Routes>
       </HostActionsContext.Provider>
     </IsHostContext.Provider>,
@@ -623,7 +623,7 @@ describe('unsaved edits', () => {
   test('back asks too', async () => {
     const { router } = renderSettings('text-box', {
       isHost: true,
-      entries: ['/p/s/needs-you', '/p/s/settings/text-box'],
+      entries: ['/p/s/triage', '/p/s/settings/text-box'],
       initialIndex: 1,
     })
     const chars = await screen.findByLabelText('Characters per line')
