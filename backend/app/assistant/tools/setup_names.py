@@ -68,6 +68,14 @@ def _reject(env, args):
     return _proposal_result(call_route(setup.reject_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), ctx=env.ctx), 'Rejected')
 
 
+def _restore(env, args):
+    return _proposal_result(call_route(setup.restore_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), ctx=env.ctx), 'Restored')
+
+
+def _rollback(env, args):
+    return _proposal_result(call_route(setup.rollback_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), ctx=env.ctx), 'Rolled back')
+
+
 def _pending(db, *kinds):
     count = db.query(func.count(Proposal.id)).filter(Proposal.status == 'pending')
     return (count.filter(Proposal.kind.in_(kinds)) if kinds else count).scalar()
@@ -174,6 +182,14 @@ def setup_names_tools():
         _tool('reject_proposal', 'Reject proposal', 'Reject one pending setup proposal', _reject, ('POST', f'{_BASE}/proposals/{{proposal_id}}/reject'),
               {'proposal_id': {'type': 'integer'}}, ('proposal_id',),
               describe=lambda db, args: CardText(f'Reject {_proposal_label(db, args)}')),
+        _tool('restore_proposal', 'Restore proposal', 'Put one rejected setup proposal back to pending', _restore,
+              ('POST', f'{_BASE}/proposals/{{proposal_id}}/restore'), {'proposal_id': {'type': 'integer'}}, ('proposal_id',),
+              describe=lambda db, args: CardText(f'Restore {_proposal_label(db, args)}')),
+        _tool('rollback_proposal', 'Roll back proposal',
+              'Undo what accepting one setup proposal wrote (glossary entry, speaking style or new character, style guide) and put it '
+              'back to pending; refused when that was edited since', _rollback,
+              ('POST', f'{_BASE}/proposals/{{proposal_id}}/rollback'), {'proposal_id': {'type': 'integer'}}, ('proposal_id',),
+              describe=lambda db, args: CardText(f'Roll back {_proposal_label(db, args)}')),
         _tool('accept_all_proposals', 'Accept all proposals', 'Accept every pending glossary and character proposal; the style guide proposal is left',
               _accept_all, ('POST', f'{_BASE}/proposals/accept-all'),
               describe=lambda db, args: CardText(f"Accept all pending glossary and character proposals ({_pending(db, 'glossary', 'character')})")),

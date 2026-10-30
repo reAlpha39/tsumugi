@@ -12,7 +12,7 @@ from tests.assistant.fakes import invoke
 from tests.fakes import FakeRunner
 from tests.prepare_helpers import add_character, glossary_proposal
 
-NAMES = ['name_speakers', 'accept_proposal', 'reject_proposal', 'accept_all_proposals', 'reject_remaining_proposals',
+NAMES = ['name_speakers', 'accept_proposal', 'reject_proposal', 'restore_proposal', 'rollback_proposal', 'accept_all_proposals', 'reject_remaining_proposals',
          'add_glossary_entry', 'edit_glossary_entry', 'delete_glossary_entry', 'edit_character', 'vndb_import']
 BAD_IDS = [0, -1, 2**63, True, '1', None, 1.5]
 
@@ -133,9 +133,29 @@ def test_reject_accept_all_and_reject_remaining(setup):
         assert db.query(Proposal).filter(Proposal.status == 'pending').count() == 0 and db.query(GlossaryEntry).count() == 2
 
 
+def test_restore_and_rollback_proposal(setup):
+    app, ctx = setup
+    with ctx.Session() as db:
+        proposal_id = glossary_proposal(db, '戦う', english='Battle').id
+        db.commit()
+    assert invoke(app, ctx, 'reject_proposal', {'reason': 'x', 'proposal_id': proposal_id})[0]['status'] == 'rejected'
+    assert invoke(app, ctx, 'restore_proposal', {'reason': 'x', 'proposal_id': proposal_id}, 'approval')[2] == 'card'
+    assert card_of(ctx)['summary'] == f'Restore glossary proposal {proposal_id}: 戦う'
+    assert invoke(app, ctx, 'restore_proposal', {'reason': 'second look', 'proposal_id': proposal_id})[0]['status'] == 'pending'
+    invoke(app, ctx, 'accept_proposal', {'reason': 'x', 'proposal_id': proposal_id})
+    assert invoke(app, ctx, 'rollback_proposal', {'reason': 'x', 'proposal_id': proposal_id}, 'approval')[2] == 'card'
+    assert card_of(ctx)['summary'] == f'Roll back glossary proposal {proposal_id}: 戦う'
+    result, _, ok = invoke(app, ctx, 'rollback_proposal', {'reason': 'wrong term', 'proposal_id': proposal_id})
+    assert ok is None and result['status'] == 'pending'
+    with ctx.Session() as db:
+        assert db.query(GlossaryEntry).count() == 0
+    assert invoke(app, ctx, 'rollback_proposal', {'reason': 'x', 'proposal_id': proposal_id})[0] == {
+        'error': '409: proposal is not accepted (status is pending)'}
+
+
 def test_missing_proposal_is_a_404_and_makes_no_card(setup):
     app, ctx = setup
-    for name in ('accept_proposal', 'reject_proposal'):
+    for name in ('accept_proposal', 'reject_proposal', 'restore_proposal', 'rollback_proposal'):
         for mode in ('yolo', 'approval'):
             result, _, ok = invoke(app, ctx, name, {'reason': 'x', 'proposal_id': 999}, mode)
             assert ok is False and '404' in result['error']
@@ -267,7 +287,8 @@ def test_patch_nulls_and_bad_values_are_tool_errors(setup):
         assert pending_card(db) is None
 
 
-@pytest.mark.parametrize('name,key', [('accept_proposal', 'proposal_id'), ('reject_proposal', 'proposal_id'), ('delete_glossary_entry', 'entry_id'),
+@pytest.mark.parametrize('name,key', [('accept_proposal', 'proposal_id'), ('reject_proposal', 'proposal_id'), ('restore_proposal', 'proposal_id'),
+                                      ('rollback_proposal', 'proposal_id'), ('delete_glossary_entry', 'entry_id'),
                                       ('edit_glossary_entry', 'entry_id'), ('edit_character', 'character_id')])
 @pytest.mark.parametrize('bad', BAD_IDS)
 def test_ids_are_bounded_and_never_crash(setup, name, key, bad):

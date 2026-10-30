@@ -1,0 +1,112 @@
+import pytest
+
+from app.db.models import Character, GlossaryEntry, Line, Project
+from app.proposals import ProposalConflict, accept, reject, rollback
+from tests.prepare_helpers import add_character, add_speaker_lines, glossary_proposal
+from tests.test_proposals_setup import character_proposal, style_proposal
+
+
+def test_rollback_deletes_the_glossary_entry_and_puts_the_proposal_back_to_pending(db):
+    p = glossary_proposal(db, "秤事")
+    accept(db, p, {"english": "Hakarigoto"})
+    rollback(db, p)
+    assert db.query(GlossaryEntry).count() == 0
+    assert (p.status, p.payload["english"]) == ("pending", "Hakarigoto")
+
+
+def test_rollback_keeps_an_entry_the_glossary_held_before_the_accept(db):
+    db.add(GlossaryEntry(source_term="秤事", target_term="Hyouji"))
+    p = glossary_proposal(db, "秤事", english="Hyouji")
+    db.flush()
+    accept(db, p)
+    rollback(db, p)
+    assert [e.target_term for e in db.query(GlossaryEntry)] == ["Hyouji"]
+    assert p.status == "pending" and "settled" not in p.payload
+
+
+def test_rollback_refuses_a_glossary_entry_edited_since_the_accept(db):
+    p = glossary_proposal(db, "秤事")
+    accept(db, p)
+    db.query(GlossaryEntry).one().target_term = "Hakarigoto"
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert p.status == "accepted" and db.query(GlossaryEntry).count() == 1
+
+
+def test_rollback_of_a_glossary_entry_deleted_meanwhile_only_resets_the_status(db):
+    p = glossary_proposal(db, "秤事")
+    accept(db, p)
+    db.delete(db.query(GlossaryEntry).one())
+    db.flush()
+    rollback(db, p)
+    assert p.status == "pending"
+
+
+def test_rollback_clears_the_style_it_wrote_to_an_existing_character(db):
+    c = add_character(db, "愛乃亜", name_en="Menoa")
+    p = character_proposal(db, "愛乃亜")
+    accept(db, p)
+    rollback(db, p)
+    assert (c.personality_prompt, c.name_en, p.status) == ("", "Menoa", "pending")
+
+
+def test_rollback_refuses_a_style_edited_since_the_accept(db):
+    c = add_character(db, "愛乃亜", name_en="Menoa")
+    p = character_proposal(db, "愛乃亜")
+    accept(db, p)
+    c.personality_prompt = "Quiet."
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert c.personality_prompt == "Quiet." and p.status == "accepted"
+
+
+def test_rollback_deletes_the_character_it_created_and_frees_its_lines(db):
+    add_speaker_lines(db, "少女", 3)
+    p = character_proposal(db, "少女", is_new=True, name="Girl")
+    accept(db, p)
+    held = {cid for (cid,) in db.query(Line.character_id)}
+    assert held == {db.query(Character).one().id}
+    rollback(db, p)
+    assert db.query(Character).count() == 0 and p.status == "pending"
+    assert {cid for (cid,) in db.query(Line.character_id)} == {None}
+
+
+def test_rollback_refuses_a_created_character_renamed_since_the_accept(db):
+    p = character_proposal(db, "少女", is_new=True, name="Girl")
+    accept(db, p)
+    db.query(Character).one().name_en = "Maiden"
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert db.query(Character).count() == 1
+
+
+def test_rollback_puts_the_old_style_guide_back(db):
+    project = db.query(Project).one()
+    project.style_guide = "Guide A"
+    p = style_proposal(db, text="Guide B", based_on="Guide A")
+    accept(db, p)
+    rollback(db, p)
+    assert (project.style_guide, p.status) == ("Guide A", "pending")
+    accept(db, p)  # the guide equals based_on again, so a second Accept works
+    assert project.style_guide == "Guide B"
+
+
+def test_rollback_refuses_a_style_guide_edited_since_the_accept(db):
+    project = db.query(Project).one()
+    project.style_guide = "Guide A"
+    p = style_proposal(db, text="Guide B", based_on="Guide A")
+    accept(db, p)
+    project.style_guide = "Guide C"
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert project.style_guide == "Guide C"
+
+
+def test_rollback_refuses_a_proposal_that_is_not_accepted(db):
+    p = glossary_proposal(db, "秤事")
+    with pytest.raises(ProposalConflict, match="not accepted"):
+        rollback(db, p)
+    reject(db, p)
+    with pytest.raises(ProposalConflict, match="not accepted"):
+        rollback(db, p)
+

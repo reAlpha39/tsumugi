@@ -15,6 +15,7 @@ import {
   rejectProposal,
   rejectRemaining,
   restoreProposal,
+  rollbackProposal,
   startPrepare,
   stopJob,
 } from '../services/api'
@@ -259,6 +260,9 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const handleRestore = (id: number) =>
     changeProposal(id, (i) => restoreProposal(slug, i), 'Could not restore proposal.')
 
+  const handleRollback = (id: number) =>
+    changeProposal(id, (i) => rollbackProposal(slug, i), 'Could not roll back proposal.')
+
   const handleAcceptAll = async () => {
     if (busy) return
     setBusy(true)
@@ -476,6 +480,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
             onAccept={handleAccept}
             onReject={handleReject}
             onRestore={handleRestore}
+            onRollback={handleRollback}
           />
         ) : null}
       </div>
