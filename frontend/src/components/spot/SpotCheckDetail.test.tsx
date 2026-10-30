@@ -63,6 +63,15 @@ describe('SpotCheckDetail', () => {
     expect(within(header).getByText('Sent back')).toBeInTheDocument()
   })
 
+  it('wraps the detail title and header', async () => {
+    render(<SpotCheckDetail slug="dc5" item={spotItem(1)} busy={false} error={null} onVerdict={vi.fn()} />)
+    const pane = await screen.findByRole('region', { name: 'Line detail' })
+    const title = within(pane).getAllByRole('heading', { level: 3 })[0]
+    expect(title).toHaveClass('wrap-anywhere')
+    expect(title).not.toHaveClass('truncate')
+    expect(title.parentElement?.parentElement).toHaveClass('flex-wrap')
+  })
+
   it('renders context lines loaded from getLineDetail in ContextGrid', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue({
       ...detail(1),
