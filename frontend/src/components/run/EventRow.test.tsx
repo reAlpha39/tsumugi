@@ -322,3 +322,11 @@ describe('EventRow', () => {
     })
   })
 })
+
+test('stacks the message and unindents notes and details in a narrow log', () => {
+  renderRow(ev({ message: 'A message', decision: true, kind: 'failed', data: { note: 'A note', detail: 'A detail' } }), 'verbose')
+  const message = screen.getByText('A message')
+  expect(message.parentElement).toHaveClass('@max-[480px]:flex-wrap')
+  expect(message).toHaveClass('@max-[480px]:basis-full')
+  for (const text of ['A note', 'A detail']) expect(screen.getByText(text).parentElement).toHaveClass('ml-36', '@max-[480px]:ml-0')
+})

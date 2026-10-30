@@ -513,3 +513,13 @@ test('header shows no batch pill for a missing or malformed batch summary, or a 
   rerender(<RunHeader job={batchJob([row()], { status: 'cancelled' })} {...noop} />)
   expect(screen.queryByText('Waiting for batch')).toBeNull()
 })
+
+test('accepted-line options sit below the title and button row', () => {
+  render(<RunHeader job={null} reviewReady fluencyReady onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
+  const titleRow = screen.getByRole('heading', { name: 'Run' }).parentElement!
+  const options = screen.getByText('Also review lines already accepted').parentElement!
+  expect(options).toBe(screen.getByText('Also polish lines already accepted').parentElement)
+  expect(titleRow.nextElementSibling).toBe(options)
+  expect(titleRow).toContainElement(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(options).toHaveClass('flex-wrap')
+})

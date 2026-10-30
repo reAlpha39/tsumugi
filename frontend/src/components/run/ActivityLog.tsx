@@ -80,40 +80,38 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
             Verbose
           </button>
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-3">
-          <div className="flex flex-wrap items-center gap-1">
-            {['all', ...stages].map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={stage === key}
-                className={`rounded-full px-2.5 py-0.5 text-meta transition-colors ${
-                  stage === key
-                    ? 'bg-indigo-tint font-medium text-indigo'
-                    : 'text-muted hover:text-ink'
-                }`}
-                onClick={() => setStage(key)}
-              >
-                {key === 'all' ? 'All' : stageOf(key).label}
-              </button>
-            ))}
-          </div>
-          <label className="flex items-center gap-2 text-meta text-muted">
-            <input
-              type="checkbox"
-              role="switch"
-              className="accent-indigo-solid"
-              checked={follow}
-              onChange={(e) => setFollow(e.target.checked)}
-            />
-            Follow live
-          </label>
+        <div className="flex flex-wrap items-center gap-1">
+          {['all', ...stages].map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={stage === key}
+              className={`rounded-full px-2.5 py-0.5 text-meta transition-colors ${
+                stage === key
+                  ? 'bg-indigo-tint font-medium text-indigo'
+                  : 'text-muted hover:text-ink'
+              }`}
+              onClick={() => setStage(key)}
+            >
+              {key === 'all' ? 'All' : stageOf(key).label}
+            </button>
+          ))}
         </div>
+        <label className="ml-auto flex items-center gap-2 text-meta text-muted">
+          <input
+            type="checkbox"
+            role="switch"
+            className="accent-indigo-solid"
+            checked={follow}
+            onChange={(e) => setFollow(e.target.checked)}
+          />
+          Follow live
+        </label>
       </div>
       {/* ponytail: renders every event; virtualize (@tanstack/react-virtual) if long runs get slow */}
       <ScrollRegion
         label="Live log entries"
-        className="flex-1 px-4 py-2"
+        className="@container flex-1 px-4 py-2"
         onScroll={onScroll}
         innerRef={region}
       >

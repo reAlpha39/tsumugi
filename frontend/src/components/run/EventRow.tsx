@@ -28,7 +28,7 @@ function Note({ event }: { event: EventOut }) {
   )
   if (!note && !change) return null
   return (
-    <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
+    <div className={`mt-1 ml-36 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
       {note && <p>{note}</p>}
       {change && <HistoryDiff diff={change} />}
     </div>
@@ -57,7 +57,7 @@ function Detail({ event, folded = false }: { event: EventOut; folded?: boolean }
   if (!detail) return null
   const text = <p className="whitespace-pre-wrap break-words text-muted">{detail}</p>
   return (
-    <div className={`mt-1 ml-36 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
+    <div className={`mt-1 ml-36 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
       {folded ? (
         <details>
           <summary className="cursor-pointer text-meta text-muted hover:text-ink">Show more</summary>
@@ -83,11 +83,11 @@ export const EventRow = memo(function EventRow({
   const stage = stageOf(event.stage)
   return (
     <li className="py-1">
-      <div className="flex gap-3">
+      <div className="flex gap-3 @max-[480px]:flex-wrap">
         <span className="w-16 shrink-0 text-muted">{formatTime(event.created_at)}</span>
         <span className={`w-14 shrink-0 font-medium ${stage.text}`}>{stage.label}</span>
         {/* wrap-anywhere: an agent's Windows paths have no spaces to break at */}
-        <span className={`min-w-0 wrap-anywhere ${MESSAGE_TEXT[event.kind] ?? ''}`}>
+        <span className={`min-w-0 wrap-anywhere @max-[480px]:basis-full ${MESSAGE_TEXT[event.kind] ?? ''}`}>
           <Message event={event} slug={slug} />
         </span>
       </div>
