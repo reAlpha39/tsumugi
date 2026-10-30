@@ -246,7 +246,7 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
       )}
 
       {/* Entries */}
-      <ScrollRegion label="Run entries" className="flex-1 px-4 py-3">
+      <ScrollRegion label="Run entries" className="@container flex-1 px-4 py-3">
         <div className="space-y-3">
           {job.finished_at !== null && events.length === 0 && (
             <p className="text-meta text-muted">Details of this run are no longer kept.</p>
