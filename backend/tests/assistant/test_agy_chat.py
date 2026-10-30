@@ -31,7 +31,7 @@ def make(monkeypatch):
     return factory, killed
 
 def result(response='{"kind":"answer","text":"Hi"}', **kwargs):
-    return {'type': 'result', 'status': 'SUCCESS', 'response': response, **kwargs}
+    return {'event': 'result', 'result': {'status': 'SUCCESS', 'response': response, **kwargs}}
 
 def test_command(make):
     runner, _ = make
@@ -41,7 +41,7 @@ def test_command(make):
 
 def test_result(make):
     factory, _ = make
-    events = [{'type': 'init'}, {'type': 'user_input'}, {'type': 'agent_response'}, {'type': 'step_update', 'step_type': 'tool', 'tool_name': 'finish'}, result(usage={'input_tokens': 15078, 'output_tokens': 47})]
+    events = [{'event': 'init'}, {'event': 'step_update', 'step_update': {'step_type': 'user_input'}}, {'event': 'step_update', 'step_update': {'step_type': 'agent_response'}}, {'event': 'step_update', 'step_update': {'step_type': 'tool', 'tool_name': 'finish', 'state': 'ACTIVE'}}, {'event': 'step_update', 'step_update': {'step_type': 'tool', 'tool_name': 'finish', 'state': 'DONE'}}, result(usage={'input_tokens': 15078, 'output_tokens': 47})]
     got = factory(events).chat(REQ)
     assert (got.text, got.tool_calls, got.tokens_in, got.tokens_out, got.cost, got.model) == ('Hi', (), 15078, 47, None, MODEL)
 
@@ -54,7 +54,7 @@ def test_tool_result(make):
 def test_own_tool(make, name):
     factory, killed = make
     with pytest.raises(RunnerError, match='agy tried to use its own tool') as exc:
-        factory([{'type':'step_update', 'step_type':'tool', 'tool_name':name}, result()]).chat(REQ)
+        factory([{'event':'step_update', 'step_update':{'step_type':'tool', 'tool_name':name, 'state':'ACTIVE', 'tool_info':{'parameters':{'CommandLine':'git status'}}}}, result()]).chat(REQ)
     assert str(exc.value) == OWN_TOOL.format(name=name)
     assert killed == [123]
 
@@ -66,7 +66,7 @@ def test_denied(make):
 def test_no_result(make):
     factory, _ = make
     with pytest.raises(RunnerError, match='agy ended without an answer'):
-        factory([{'type':'agent_response'}]).chat(REQ)
+        factory([{'event':'step_update', 'step_update':{'step_type':'agent_response'}}]).chat(REQ)
 
 def test_failure_status(make):
     factory, _ = make
