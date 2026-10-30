@@ -65,6 +65,13 @@ describe('ContextGrid', () => {
     }
   })
 
+  it('wraps speaker labels without truncation', () => {
+    render(<ContextGrid before={beforeLines} line={currentLine} after={afterLines} />)
+    const speaker = screen.getByText('Spk3')
+    expect(speaker).toHaveClass('wrap-anywhere')
+    expect(speaker).not.toHaveClass('truncate')
+  })
+
   it('renders [[T0]] in a source as a font-mono chip', () => {
     render(<ContextGrid before={beforeLines} line={currentLine} after={afterLines} />)
 
