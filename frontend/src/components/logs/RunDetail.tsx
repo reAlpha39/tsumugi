@@ -133,36 +133,38 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
   return (
     <Card as="section" aria-label="Run detail" className="@container flex min-h-0 flex-col overflow-hidden">
       {/* Strip */}
-      <dl className="grid grid-cols-3 border-b border-rule @min-[560px]:grid-cols-5">
-        <div className="border-r border-b border-rule p-3 @min-[560px]:border-b-0">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] border-b border-rule">
+        <div className="border-r border-rule p-3">
           <dt className="text-meta text-muted">Started</dt>
-          <dd className="text-pane font-semibold">{formatStarted(startedOf(job))}</dd>
+          <dd className="break-normal text-pane font-semibold">{formatStarted(startedOf(job))}</dd>
         </div>
-        <div className="border-r border-b border-rule p-3 @min-[560px]:border-b-0">
+        <div className="border-r border-rule p-3">
           <dt className="text-meta text-muted">Runner</dt>
-          <dd className="text-pane font-semibold">{job.runner.name ?? 'n/a'}</dd>
+          <dd className="break-normal text-pane font-semibold">{job.runner.name ?? 'n/a'}</dd>
         </div>
-        <div className="border-b border-rule p-3 @min-[560px]:border-r @min-[560px]:border-b-0">
+        <div className="border-r border-rule p-3">
           <dt className="text-meta text-muted">Lines</dt>
-          <dd className="text-pane font-semibold">{linesOf(job).toLocaleString('en-US')}</dd>
+          <dd className="break-normal text-pane font-semibold">{linesOf(job).toLocaleString('en-US')}</dd>
         </div>
         <div className="border-r border-rule p-3">
           <dt className="text-meta text-muted">Failed chunks</dt>
-          <dd className={`text-pane font-semibold ${job.log.length > 0 ? 'text-crimson' : ''}`}>
+          <dd className={`break-normal text-pane font-semibold ${job.log.length > 0 ? 'text-crimson' : ''}`}>
             {job.log.length}
           </dd>
         </div>
-        <div className="p-3">
+        <div className="border-r border-rule p-3">
           <dt className="text-meta text-muted">Average reply</dt>
-          <dd className="text-pane font-semibold">
+          <dd className="break-normal text-pane font-semibold">
             {replyText(job.stats.avg_latency_ms)}
-            <span className="block text-meta font-normal text-muted">
-              {tokensText(job.stats)}
-            </span>
-            <span className="block text-meta font-normal text-muted">
-              {costText(job.stats)}
-            </span>
           </dd>
+        </div>
+        <div className="border-r border-rule p-3">
+          <dt className="text-meta text-muted">Tokens</dt>
+          <dd className="break-normal text-pane font-semibold">{tokensText(job.stats)}</dd>
+        </div>
+        <div className="p-3">
+          <dt className="text-meta text-muted">Cost</dt>
+          <dd className="break-normal text-pane font-semibold">{costText(job.stats)}</dd>
         </div>
       </dl>
 
