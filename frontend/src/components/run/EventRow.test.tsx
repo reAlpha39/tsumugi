@@ -340,6 +340,12 @@ test('only paths and identifiers can break inside a token in messages and detail
   const detail = paths[1].parentElement!
   expect(message).not.toHaveClass('wrap-anywhere', 'break-words')
   expect(detail).not.toHaveClass('wrap-anywhere', 'break-words')
-  expect(message).toHaveClass('overflow-x-auto')
-  expect(detail).toHaveClass('overflow-x-auto')
+  expect(message).not.toHaveClass('overflow-x-auto')
+  expect(detail).not.toHaveClass('overflow-x-auto')
+})
+
+test('long non-hex identifiers wrap in messages and details', () => {
+  const id = 'job_' + 'zQ7'.repeat(30)
+  renderRow(ev({ message: `Job ${id}`, kind: 'failed', data: { detail: `Failed ${id}` } }), 'verbose')
+  for (const token of screen.getAllByText(id)) expect(token).toHaveClass('wrap-anywhere')
 })

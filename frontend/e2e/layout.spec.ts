@@ -125,15 +125,15 @@ test.describe('layout sweep', () => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     const word = 'supercalifragilisticexpialidocious'
     const path = 'C:\\' + 'longfolder'.repeat(12) + '\\file.scn'
+    const id = 'job_' + 'zQ7'.repeat(40)
     await page.route('**/api/projects/layout/jobs/*/log*', route => route.fulfill({ json: [{
       id: 1, created_at: '2026-10-30T00:00:00Z', stage: 'draft', kind: 'failed', decision: true,
-      message: `Message ${word} ${path}`, line_ids: [], data: { detail: `Detail ${word} ${path}` },
+      message: `Message ${word} ${path} ${id}`, line_ids: [], data: { detail: `Detail ${word} ${path} ${id}` },
     }] }))
     await page.goto('/p/layout/run')
     await page.getByRole('button', { name: 'Verbose' }).click()
     const log = page.getByRole('region', { name: 'Live log entries' })
     await expect(log.getByText(path).first()).toBeVisible()
-    await log.evaluate(el => { el.style.width = '190px' })
     for (const parent of [log.locator('li > div:first-child > span:nth-child(3)'), log.locator('li p').last()]) {
       const measured = await parent.evaluate((el, word) => {
         const node = [...el.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent?.includes(word))!
@@ -143,13 +143,17 @@ test.describe('layout sweep', () => {
         const wordLines = range.getClientRects().length
         const pathRange = document.createRange()
         pathRange.selectNodeContents(el.querySelector('.wrap-anywhere')!)
-        return { wordLines, pathLines: pathRange.getClientRects().length, overflow: el.scrollWidth - el.clientWidth }
+        const idRange = document.createRange()
+        idRange.selectNodeContents(el.querySelectorAll('.wrap-anywhere')[1])
+        return { wordLines, pathLines: pathRange.getClientRects().length, idLines: idRange.getClientRects().length, overflow: el.scrollWidth - el.clientWidth }
       }, word)
       expect(measured.wordLines).toBe(1)
       expect(measured.pathLines).toBeGreaterThan(1)
-      expect(measured.overflow).toBeGreaterThan(0) // the unbroken prose scrolls within its own row
+      expect(measured.idLines).toBeGreaterThan(1)
+      expect(measured.overflow).toBeLessThanOrEqual(2)
     }
     expect(await log.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2)
+    expect(await sweep(page)).toEqual([])
   })
 
   test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {
