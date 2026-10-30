@@ -329,3 +329,9 @@ def test_result_from_completion_reads_the_recorded_openrouter_reply():
     )
     assert result.replies[1].text == "hi" and result.cost == 2.693592e-05
     assert (result.tokens_in, result.tokens_out, result.latency_ms) == (1041, 8, None)
+
+
+def test_api_runner_chunk_size():
+    cfg = RunnerConfig(name="x", base_url="http://l/v1", model="m", chunk_size=12)
+    runner = ApiRunner(cfg, None)
+    assert runner.chunk_size == 12

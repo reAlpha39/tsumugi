@@ -69,3 +69,14 @@ def test_old_settings_file_has_default_assistant():
         "run_control": True, "setup_names": True, "line_repair": True,
         "line_edit": True, "try_prompt": True, "spot_check": True,
     }
+
+
+def test_runner_config_chunk_size():
+    default_runner = RunnerConfig(name="a", type="agy", model="m")
+    assert default_runner.chunk_size == 30
+    custom_runner = RunnerConfig(name="a", type="agy", model="m", chunk_size=10)
+    assert custom_runner.chunk_size == 10
+    with pytest.raises(ValidationError):
+        RunnerConfig(name="a", type="agy", model="m", chunk_size=0)
+    with pytest.raises(ValidationError):
+        RunnerConfig(name="a", type="agy", model="m", chunk_size=101)
