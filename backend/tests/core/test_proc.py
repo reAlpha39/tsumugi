@@ -339,3 +339,28 @@ def test_console_ctrl_handler_triggers_kill_live(kills, monkeypatch):
     monkeypatch.setattr(proc, '_live', {first: None})
     proc._console_ctrl_handler(2)
     assert kills == [first]
+
+
+def test_kill_owned_fires_cancel_callbacks_and_sets_event():
+    owner = ("proj", 100)
+    cancelled = []
+    with proc.owned_by(owner):
+        assert not proc.is_cancelled()
+        with proc.on_cancelled(lambda: cancelled.append(True)):
+            proc.kill_owned(owner)
+            assert cancelled == [True]
+            assert proc.is_cancelled()
+    proc.drop_owner(owner)
+    assert owner not in proc._cancel_events
+    assert owner not in proc._cancel_callbacks
+
+
+def test_on_cancelled_runs_immediately_if_already_cancelled():
+    owner = ("proj", 101)
+    called = []
+    with proc.owned_by(owner):
+        proc.kill_owned(owner)
+        with proc.on_cancelled(lambda: called.append(True)):
+            pass
+    assert called == [True]
+    proc.drop_owner(owner)

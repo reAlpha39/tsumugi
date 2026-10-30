@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.core import proc
 from app.core.config import RunnerConfig
 
 if TYPE_CHECKING:
@@ -245,14 +246,16 @@ def send_with_retry(
     before/after it. Any other failure goes through make_error(message, http_status or None)."""
     reason = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        if proc.is_cancelled():
+            raise make_error("run stopped by user", None)
         wait = float(2 ** (attempt - 1))
         started = clock()
         try:
             response = client.request(method, path, json=body)
         except httpx.TimeoutException:
             reason = "timeout"
-        except httpx.TransportError:
-            reason = "network"
+        except (httpx.TransportError, RuntimeError):
+            reason = "cancelled" if proc.is_cancelled() else "network"
         else:
             finished = clock()
             status = response.status_code
@@ -263,11 +266,21 @@ def send_with_retry(
             reason = str(status)
             if (header_wait := _retry_after(response)) is not None:
                 wait = header_wait
+        if proc.is_cancelled():
+            raise make_error("run stopped by user", None)
         if attempt == MAX_ATTEMPTS:
             break
         if on_retry:
             on_retry(attempt, wait, reason)
-        sleep(wait)
+        end_wait = clock() + wait
+        while clock() < end_wait:
+            if proc.is_cancelled():
+                raise make_error("run stopped by user", None)
+            slice_wait = min(0.1, end_wait - clock())
+            if slice_wait > 0:
+                sleep(slice_wait)
+    if proc.is_cancelled():
+        raise make_error("run stopped by user", None)
     raise make_error(f"gave up after {MAX_ATTEMPTS} attempts: {reason}", None)
 
 
@@ -334,7 +347,7 @@ class ApiRunner:
             headers=headers,
             timeout=self._config.timeout_s,
             transport=self._transport,
-        ) as client:
+        ) as client, proc.on_cancelled(client.close):
             response, started, finished = self._post(client, self._payload(req), on_retry)
         try:
             data = response.json()
@@ -359,7 +372,7 @@ class ApiRunner:
             headers=headers,
             timeout=self._config.timeout_s,
             transport=self._transport,
-        ) as client:
+        ) as client, proc.on_cancelled(client.close):
             response, started, finished = self._post(client, chat_payload(self._config, req), on_retry)
         try:
             data = response.json()
