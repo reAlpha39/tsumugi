@@ -2,6 +2,7 @@
 everything they started, and killed at exit when still running."""
 
 import atexit
+import json
 import logging
 import os
 import signal
@@ -10,6 +11,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from pathlib import Path
 from threading import Event, Lock
 
 # Its own process group, so kill_tree reaches every tool the process started.
@@ -22,10 +24,39 @@ _cancelled: ContextVar[Event | None] = ContextVar("owner_cancelled", default=Non
 _live_lock = Lock()
 
 # The processes running now. In its own group, a process never gets the server's Ctrl+C, so the server kills them as
-# it exits.
-# ponytail: a server crash still leaves them running; storing the PID on the job and killing it at start would cover it.
+# it exits. Live PIDs are saved to live_pids.json so a server crash or console close can be cleaned on next start.
 _live: dict[subprocess.Popen, Owner | None] = {}
 logger = logging.getLogger(__name__)
+
+
+def _pid_file() -> Path:
+    from app.core.config import config_dir
+
+    d = config_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "live_pids.json"
+
+
+def _sync_pids_locked() -> None:
+    try:
+        pids = [proc.pid for proc in _live if getattr(proc, "pid", None) is not None and proc.poll() is None]
+        path = _pid_file()
+        if pids:
+            path.write_text(json.dumps(pids), encoding="utf-8")
+        elif path.exists():
+            path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def kill_tree_by_pid(pid: int) -> None:
+    """Kills a process tree by PID (used when cleaning up orphaned processes)."""
+    if sys.platform == "win32":
+        args = ["taskkill", "/T", "/F", "/PID", str(pid)]
+        subprocess.run(args, capture_output=True, text=True, errors="replace")
+    else:
+        with suppress(ProcessLookupError):
+            os.killpg(pid, signal.SIGKILL)
 
 
 def kill_tree(proc: subprocess.Popen) -> None:
@@ -67,6 +98,7 @@ def tracked(proc: subprocess.Popen) -> Iterator[None]:
         _live[proc] = current_owner.get()
         cancelled = _cancelled.get()
         doomed = cancelled is not None and cancelled.is_set()
+        _sync_pids_locked()
     # A kill can hang (taskkill has no timeout), so it never runs under the lock. The owner's Stop sets its Event
     # before kill_owned looks, so a process registered after that look finds the Event set here.
     if doomed and proc.poll() is None:
@@ -77,6 +109,7 @@ def tracked(proc: subprocess.Popen) -> Iterator[None]:
         with _live_lock:
             if proc.poll() is not None:
                 _live.pop(proc, None)
+            _sync_pids_locked()
 
 
 def kill_owned(owner: Owner) -> None:
@@ -90,13 +123,63 @@ def kill_owned(owner: Owner) -> None:
 def kill_live() -> None:
     """Run at exit: kills every tracked process still running. Never raises, so one failure does not spare the
     others."""
-    for proc in list(_live):
+    with _live_lock:
+        procs = list(_live)
+    for proc in procs:
         if proc.poll() is not None:
             continue
         try:
             kill_tree(proc)
         except Exception:
-            logger.exception("could not stop the process (pid %s) as the server exits", proc.pid)
+            logger.exception("could not stop the process (pid %s) as the server exits", getattr(proc, "pid", None))
+    with _live_lock:
+        _sync_pids_locked()
 
+
+def kill_orphans() -> None:
+    """Kills any child processes left behind by a previous dead server instance."""
+    try:
+        path = _pid_file()
+        if not path.is_file():
+            return
+        try:
+            pids = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            pids = []
+        path.unlink(missing_ok=True)
+        for pid in pids:
+            if isinstance(pid, int):
+                try:
+                    kill_tree_by_pid(pid)
+                except Exception:
+                    pass
+    except Exception:
+        logger.exception("could not reap orphaned processes")
+
+
+def _console_ctrl_handler(ctrl_type: int) -> bool:
+    # 0: CTRL_C_EVENT, 1: CTRL_BREAK_EVENT, 2: CTRL_CLOSE_EVENT
+    # 5: CTRL_LOGOFF_EVENT, 6: CTRL_SHUTDOWN_EVENT
+    if ctrl_type in (2, 5, 6):
+        kill_live()
+    return False
+
+
+def _install_console_ctrl_handler() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        handler_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)
+        global _ctrl_handler_ref
+        _ctrl_handler_ref = handler_type(_console_ctrl_handler)
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(_ctrl_handler_ref, True)
+    except Exception:
+        logger.exception("could not install console ctrl handler")
+
+
+_ctrl_handler_ref = None
+_install_console_ctrl_handler()
 
 atexit.register(kill_live)
