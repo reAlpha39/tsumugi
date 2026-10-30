@@ -23,6 +23,18 @@ describe('NeedsDetail Auto-fix', () => {
     vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
   })
 
+  test('wraps the detail title and header', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(1, { line: line(1, { file_path: 'scenario/longfilename.ks' }) }))
+    renderDetail()
+    const title = await screen.findByRole('heading', { level: 3, name: /scenario\/longfilename.ks/ })
+    expect(title).toHaveClass('wrap-anywhere')
+    expect(title).not.toHaveClass('truncate')
+    expect(title.parentElement?.parentElement).toHaveClass('flex-wrap')
+    const subtitle = title.nextElementSibling
+    expect(subtitle).toHaveClass('wrap-anywhere')
+    expect(subtitle).not.toHaveClass('truncate')
+  })
+
   test('Auto-fix button is disabled for a clean line', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, { line: line(1, { translation: 'Hi', qc_status: 'clean' }) }),
@@ -407,7 +419,7 @@ describe('NeedsDetail Auto-fix', () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
-  test('shortcut hint includes Alt+Q auto-fixes', async () => {
+  test('does not show shortcut hints in the action bar', async () => {
     vi.spyOn(api, 'getLineDetail').mockResolvedValue(
       detail(1, {
         line: line(1, { translation: 'Hi', ...qcWarn }),
@@ -423,8 +435,7 @@ describe('NeedsDetail Auto-fix', () => {
         onDraft={vi.fn()}
       />,
     )
-    expect(
-      await screen.findByText('Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes'),
-    ).toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Auto-fix' })
+    expect(screen.queryByText('Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes')).toBeNull()
   })
 })

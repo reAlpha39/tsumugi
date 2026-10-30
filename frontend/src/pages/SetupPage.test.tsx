@@ -793,6 +793,8 @@ describe('SetupPage', () => {
     expect(screen.queryByText('No proposals yet.')).toBeNull()
     const queue = screen.getByRole('region', { name: 'Queue' })
     expect(within(queue).getByText('No proposals')).toBeInTheDocument()
+    expect(screen.getByRole('tabpanel')).toHaveClass('grid-cols-1')
+    expect(screen.getByRole('tabpanel')).not.toHaveClass('xl:grid-cols-[380px_minmax(0,1fr)]')
   })
 
   it('a style guide row opens the guide detail and Accept sends the text', async () => {

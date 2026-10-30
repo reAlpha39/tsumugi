@@ -12,8 +12,28 @@ import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
-const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4'
-const COLUMNS_COMPACT = 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4'
+// Below these container widths a row stacks into one column. Tailwind needs the full class strings, so they stay literal here;
+// e2e/layout.spec.ts probes the same widths (compact 790, full 920).
+const LAYOUT = {
+  full: {
+    columns: 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[920px]:grid-cols-1',
+    hideHeader: '@max-[920px]:hidden',
+    speakerLine: '@max-[920px]:flex @max-[920px]:items-center @max-[920px]:gap-2',
+    englishStack: '@max-[920px]:flex @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-1',
+    stateCell: 'col-start-5 row-start-1 @max-[920px]:col-auto @max-[920px]:row-auto',
+    approve: 'col-start-5 row-start-2 @max-[920px]:col-auto @max-[920px]:row-auto',
+    tall: 'row-span-2 @max-[920px]:row-auto',
+  },
+  compact: {
+    columns: 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[790px]:grid-cols-1',
+    hideHeader: '@max-[790px]:hidden',
+    speakerLine: '@max-[790px]:flex @max-[790px]:items-center @max-[790px]:gap-2',
+    englishStack: '@max-[790px]:flex @max-[790px]:flex-col @max-[790px]:items-start @max-[790px]:gap-1',
+    stateCell: 'col-start-4 row-start-1 @max-[790px]:col-auto @max-[790px]:row-auto',
+    approve: 'col-start-4 row-start-2 @max-[790px]:col-auto @max-[790px]:row-auto',
+    tall: 'row-span-2 @max-[790px]:row-auto',
+  },
+} as const
 
 const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; tone: PillTone }> = {
   untranslated: { label: 'Untranslated', Icon: Circle, tone: 'neutral' },
@@ -32,26 +52,17 @@ function Mark({ Icon, label, color }: { Icon: LucideIcon; label: string; color: 
   )
 }
 
-function StateCell({ line, onApprove }: { line: LineOut; onApprove: () => void }) {
+function StateCell({ line, className }: { line: LineOut; className: string }) {
   const { label, Icon, tone } = STATUS[line.status]
   const issues = line.qc_issues.map((issue) => issue.message).join('\n')
   const flags = line.flags.map((flag) => flag.note).join('\n')
   return (
-    <div className="flex flex-col items-start gap-1.5">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Pill tone={tone} icon={Icon}>
-          {label}
-        </Pill>
-        {line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${issues}`} color="text-ochre-ink" />}
-        {line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${issues}`} color="text-crimson" />}
-        {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre-ink" />}
-        {line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}
-      </div>
-      {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && line.qc_status !== 'error' && (
-        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta`} onClick={onApprove}>
-          Approve
-        </button>
-      )}
+    <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
+      <Pill tone={tone} icon={Icon}>{label}</Pill>
+      {line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${issues}`} color="text-ochre-ink" />}
+      {line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${issues}`} color="text-crimson" />}
+      {line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${flags}`} color="text-ochre-ink" />}
+      {line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}
     </div>
   )
 }
@@ -74,6 +85,7 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
     setSeen(value)
     setDraft(value)
   }
+  const layout = compact ? LAYOUT.compact : LAYOUT.full
   const orphaned = line.status === 'orphaned'
   // A row scrolled out of the window unmounts without a blur, so the unsaved text is saved on the way out.
   const latest = useRef({ line, draft, onSave })
@@ -97,12 +109,16 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
           </p>
         </div>
       )}
-      <p className="truncate text-body">{line.speaker_raw}</p>
-      <p lang="ja" className="whitespace-pre-wrap text-jp">
+      <div className={`contents ${layout.speakerLine}`}>
+        <p className="truncate text-body">{line.speaker_raw}</p>
+        <StateCell line={line} className={layout.stateCell} />
+      </div>
+      <p lang="ja" className={`whitespace-pre-wrap text-jp ${layout.tall}`}>
         <MaskedText text={line.source} />
       </p>
+      <div className={`contents ${layout.englishStack}`}>
       {orphaned ? (
-        <div className="flex flex-col items-start gap-1">
+        <div className={`flex flex-col items-start gap-1 ${layout.tall}`}>
           {line.translation !== null && (
             <>
               <p className="whitespace-pre-wrap text-body text-muted">
@@ -124,12 +140,17 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
           }}
           onBlur={(e) => onSave(line, e.currentTarget.value)}
           rows={2}
-          className={`field-sizing-content min-h-[52px] w-full resize-none rounded-control border bg-input p-2 text-body ${
+          className={`field-sizing-content min-h-[52px] w-full resize-none rounded-control border bg-input p-2 text-body ${layout.tall} ${
             active ? 'border-indigo-line' : 'border-rule'
           }`}
         />
       )}
-      <StateCell line={line} onApprove={() => onApprove(line, draft)} />
+      {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && line.qc_status !== 'error' && (
+        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta justify-self-start ${layout.approve}`} onClick={() => onApprove(line, draft)}>
+          Approve
+        </button>
+      )}
+      </div>
     </>
   )
 }
@@ -178,7 +199,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   useEffect(() => {
     if (updatedLine) replace(updatedLine)
   }, [updatedLine, replace])
-  const columns = compact ? COLUMNS_COMPACT : COLUMNS_FULL
+  const { columns, hideHeader } = compact ? LAYOUT.compact : LAYOUT.full
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null) // a kept auto-fix: said quietly, it is not a failure
   // A kept note is about the line it came from, so it goes when another line becomes the active one.
@@ -210,11 +231,26 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
 
   // The target waits for the window of its filters (`loaded` is false while they load), then scrolls once.
   const scrolledTo = useRef<ScrollTarget | null>(null)
+  // The list size and viewport height the jump was made with; `null` once the person scrolls, types or clicks.
+  const jump = useRef<{ target: ScrollTarget; size: number; viewport: number } | null>(null)
+  const totalSize = virtualizer.getTotalSize()
+  const viewport = virtualizer.scrollRect?.height ?? 0
   useEffect(() => {
     if (!scrollTarget || !loaded || scrolledTo.current === scrollTarget || scrollTarget.index >= total) return
     scrolledTo.current = scrollTarget
+    jump.current = { target: scrollTarget, size: totalSize, viewport }
     virtualizer.scrollToIndex(scrollTarget.index, { align: 'center' })
-  }, [scrollTarget, loaded, total, virtualizer])
+  }, [scrollTarget, loaded, total, totalSize, viewport, virtualizer])
+  // The jump used estimated row heights and the viewport of the moment. When the rows it brought in are measured, or the
+  // viewport settles, the target moves, so the jump is made again until the person takes over (at the end of the list
+  // the first jump left the last row about 16px cut off).
+  useEffect(() => {
+    const made = jump.current
+    if (!made || (totalSize === made.size && viewport === made.viewport)) return
+    made.size = totalSize
+    made.viewport = viewport
+    virtualizer.scrollToIndex(made.target.index, { align: 'center' })
+  }, [totalSize, viewport, virtualizer])
 
   /** Save the text if it differs from the stored translation; resolves to the line as it now stands. */
   function commit(line: LineOut, text: string): Promise<LineOut> {
@@ -312,7 +348,12 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
     else requestAnimationFrame(() => find()?.focus()) // the row is scrolled into view first
   }
 
+  function stopFollowing() {
+    jump.current = null
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    stopFollowing()
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-index]')
     if (!row) return
     const index = Number(row.dataset.index)
@@ -349,16 +390,15 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
         </p>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
-        {/* Compact: 208 rail + 360 pane + 32 page padding + 2 card border + 770 = 1372px. Full: 208 rail + 32 page padding + 2 card border + 890 = 1132px */}
-        <div className={`flex min-h-0 flex-1 flex-col ${compact ? 'min-w-[770px]' : 'min-w-[890px]'}`}>
-          <div className={`${columns} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className={`${columns} ${hideHeader} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
             {!compact && <span>Line</span>}
             <span>Speaker</span>
             <span>Japanese</span>
             <span>English</span>
             <span>State</span>
           </div>
-          <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+          <div ref={scroller} onWheel={stopFollowing} onPointerDown={stopFollowing} onTouchStart={stopFollowing} className="min-h-0 flex-1 overflow-auto">
             <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
               {items.map((item) => {
                 const line = rowAt(item.index)

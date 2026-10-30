@@ -24,6 +24,18 @@ function renderHeader(job: PrepareJob | null) {
 }
 
 describe('SetupHeader', () => {
+  it('prioritizes Accept all in the wrapping action group', () => {
+    renderHeader(null)
+    const accept = screen.getByRole('button', { name: 'Accept all 5' })
+    const group = accept.parentElement!
+    expect(group).toHaveClass('flex-wrap', 'ml-auto')
+    expect(group.firstElementChild).toBe(accept)
+    expect(accept).toHaveClass('order-4')
+    expect(screen.getByRole('button', { name: 'Run prepare again' })).toHaveClass('order-1')
+    expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toHaveClass('order-2')
+    expect(screen.getByRole('button', { name: 'Reject remaining' })).toHaveClass('order-3')
+  })
+
   it('SetupHeader shows Run prepare when empty, the counts line, and Accept all N', async () => {
     const onRun = vi.fn()
     const onAcceptAll = vi.fn()

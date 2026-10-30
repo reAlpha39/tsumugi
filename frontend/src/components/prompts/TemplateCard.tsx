@@ -33,7 +33,7 @@ export function TemplateCard({
   const [warning, setWarning] = useState(false)
   const dirty = isDirty(state)
   return (
-    <Card className="p-5">
+    <Card className="@container p-5">
       <div
         role="group"
         aria-label="Prompt part"
@@ -53,7 +53,7 @@ export function TemplateCard({
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 @min-[900px]:grid-cols-2 gap-4">
         <div>
           <div className="mb-1 flex h-8 items-center">
             <label htmlFor="template-editor" className="text-meta font-semibold">

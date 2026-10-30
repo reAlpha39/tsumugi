@@ -235,7 +235,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     if (state.pool === 0) {
       return (
         <div className="p-6 text-body">
-          <h2 className="text-page font-semibold">Spot-check</h2>
+          <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
           <p className="mt-2 text-muted">Nothing to spot-check yet.</p>
         </div>
       )
@@ -243,7 +243,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
 
     return (
       <div className="p-6 text-body">
-        <h2 className="text-page font-semibold">Spot-check</h2>
+        <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
         <p className="mt-2 text-muted">
           {state.pool.toLocaleString('en-US')} {state.pool === 1 ? 'line' : 'lines'} waiting to be sampled.
         </p>
@@ -293,8 +293,8 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-page font-semibold">Spot-check</h2>
-          <p className="text-body text-muted">Audit a random sample of auto-accepted lines.</p>
+          <h2 className="whitespace-nowrap text-page font-semibold">Spot-check</h2>
+          <p className="text-body text-muted">Audit a random sample of auto-accepted lines. G looks good, S sends back, J / K next, previous.</p>
         </div>
         <button
           type="button"
@@ -318,7 +318,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5">
+      <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-3.5">
         <NeedsList
           items={filteredItems.map((item) => item.line)}
           total={filteredItems.length}
