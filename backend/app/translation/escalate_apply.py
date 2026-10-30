@@ -13,7 +13,7 @@ from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
 from app.translation.autofix import _minus, is_progress, issue_ids
 from app.translation.escalate import AGENT_FLAG_STAGES, BLOCKED_KIND
-from app.translation.runners import Reply
+from app.translation.runners import Reply, with_answered
 
 BLOCKED_NOTE = (
     "agy's prompt filter refused every prompt for this line, down to no context. Shorten or reword it by hand, "
@@ -122,10 +122,9 @@ def apply_escalate(
 
     now = datetime.now(UTC)  # one tick for the revision, the response and the line: the selection compares them
     ids = {"author": author, "job_id": job_id, "now": now}
-    sentence = reply.answered_with
 
     def with_window(note: str) -> str:
-        return f"{note} {sentence}" if sentence is not None else note
+        return with_answered(note, reply)
 
     flag = partial(_flag, db, line, selected=selected, **ids)
 

@@ -8,7 +8,11 @@ import { stageOf } from './stages'
 
 export type LogView = 'decisions' | 'verbose'
 
-const MESSAGE_TEXT: Record<string, string> = { retry: 'text-ochre-ink', failed: 'text-crimson' }
+const MESSAGE_TEXT: Record<string, string> = {
+  retry: 'text-ochre-ink',
+  failed: 'text-crimson',
+  fallback: 'text-indigo',
+}
 
 interface Sides {
   before?: unknown

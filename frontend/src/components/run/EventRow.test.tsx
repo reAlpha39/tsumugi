@@ -30,6 +30,12 @@ describe('EventRow', () => {
     expect(screen.getByText('QC')).toBeInTheDocument()
   })
 
+  test("a fallback event's message has class text-indigo", () => {
+    renderRow(ev({ kind: 'fallback', message: 'Fallback answered #7' }))
+
+    expect(screen.getByText('Fallback answered #7')).toHaveClass('text-indigo')
+  })
+
   test("a failed event's message has class text-crimson", () => {
     const event = ev({ kind: 'failed', message: 'Failed chunk' })
     renderRow(event)
