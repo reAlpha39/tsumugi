@@ -41,11 +41,11 @@ def _proposal_body(args):
 
 def _proposal_label(db, args):
     proposal = _found(db, Proposal, _id(args['proposal_id'], 'proposal_id'), 'proposal')
-    return f'{proposal.kind} proposal #{proposal.id}: {proposal.key}'
+    return f'{proposal.kind} proposal {proposal.id}: {proposal.key}'
 
 
 def _proposal_result(data, past):
-    return ToolResult(f"{past} {data['kind']} proposal #{data['id']}: {data['key']}",
+    return ToolResult(f"{past} {data['kind']} proposal {data['id']}: {data['key']}",
                       {key: data[key] for key in ('id', 'kind', 'key', 'status')})
 
 
@@ -86,7 +86,7 @@ def _reject_remaining(env, args):
 def _add_entry(env, args):
     body = build_body(glossary.GlossaryBody, {key: value for key, value in args.items() if key != 'reason'})
     data = call_route(glossary.create_entry, body=body, ctx=env.ctx)
-    return ToolResult(f"Added glossary entry #{data['id']}: {data['source_term']} -> {data['target_term']}", data)
+    return ToolResult(f"Added glossary entry {data['id']}: {data['source_term']} -> {data['target_term']}", data)
 
 
 def _describe_add(db, args):
@@ -95,25 +95,25 @@ def _describe_add(db, args):
 
 
 def _entry_label(entry):
-    return f'#{entry.id}: {entry.source_term} -> {entry.target_term}'
+    return f'{entry.id}: {entry.source_term} -> {entry.target_term}'
 
 
 def _edit_entry(env, args):
     entry_id, body = _patch(glossary.GlossaryPatch, args, 'entry_id')
     data = call_route(glossary.edit_entry, entry_id=entry_id, body=body, ctx=env.ctx)
-    return ToolResult(f"Edited glossary entry #{entry_id}: {data['source_term']} -> {data['target_term']}", data)
+    return ToolResult(f"Edited glossary entry {entry_id}: {data['source_term']} -> {data['target_term']}", data)
 
 
 def _describe_edit_entry(db, args):
     entry_id, body = _patch(glossary.GlossaryPatch, args, 'entry_id')
     entry = _found(db, GlossaryEntry, entry_id, 'glossary entry')
-    return CardText(f'Edit glossary entry #{entry.id} ({entry.source_term} -> {entry.target_term}): {_fields_text(body)}')
+    return CardText(f'Edit glossary entry {entry.id} ({entry.source_term} -> {entry.target_term}): {_fields_text(body)}')
 
 
 def _delete_entry(env, args):
     entry_id = _id(args['entry_id'], 'entry_id')
     call_route(glossary.delete_entry, entry_id=entry_id, ctx=env.ctx)
-    return ToolResult(f'Deleted glossary entry #{entry_id}', {'deleted': entry_id})
+    return ToolResult(f'Deleted glossary entry {entry_id}', {'deleted': entry_id})
 
 
 def _describe_delete_entry(db, args):
@@ -124,14 +124,14 @@ def _describe_delete_entry(db, args):
 def _edit_character(env, args):
     character_id, body = _patch(characters.CharacterPatch, args, 'character_id')
     data = call_route(characters.edit_character, character_id=character_id, body=body, ctx=env.ctx)
-    return ToolResult(f"Edited character #{character_id}: {data['name_jp']}", data)
+    return ToolResult(f"Edited character {character_id}: {data['name_jp']}", data)
 
 
 def _describe_edit_character(db, args):
     character_id, body = _patch(characters.CharacterPatch, args, 'character_id')
     character = _found(db, Character, character_id, 'character')
     name = f'{character.name_jp} / {character.name_en}' if character.name_en else character.name_jp
-    return CardText(f'Edit character #{character.id} ({name}): {_fields_text(body)}')
+    return CardText(f'Edit character {character.id} ({name}): {_fields_text(body)}')
 
 
 def _import_body(args):
