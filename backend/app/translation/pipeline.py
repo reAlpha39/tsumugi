@@ -255,6 +255,8 @@ class _Run:
     start_ai_id: int = 0
     standalone_honorifics: bool = True  # the fluency guard's project setting, read once when the stage starts
     blocked_steps: tuple[Step, ...] = BLOCKED_STEPS  # what a blocked prompt is retried with; Escalate has its own
+    fallback: Runner | None = None  # the project's fallback runner, None when the stage's own runner is it
+    fallback_gate: threading.Semaphore | None = None  # one per run, shared by every stage
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -909,6 +911,25 @@ def _prepare_pipeline_stage(
     return chunks, new_chunks_total, start_index
 
 
+def _fallback_for(runner: Runner, fallback: Runner | None) -> Runner | None:
+    """The fallback a stage may use: none when there is none, when it is the stage's own runner, or for a batch
+    draft runner (its answers come back apart from the chunk loop)."""
+    from app.translation.batch_draft import is_batch_runner  # it imports this module
+
+    if fallback is None or fallback.name == runner.name or is_batch_runner(runner):
+        return None
+    return fallback
+
+
+def _carry_fallback(
+    run: _Run, runner: Runner, fallback: Runner | None, gate: threading.Semaphore | None
+) -> _Run:
+    chosen = _fallback_for(runner, fallback)
+    if chosen is None:
+        return run
+    return replace(run, fallback=chosen, fallback_gate=gate or threading.Semaphore(chosen.max_concurrency))
+
+
 def _start_queued_stage(
     db: Session,
     job: Job,
@@ -972,6 +993,8 @@ def _start(
     sleep: Callable[[float], None],
     stage: str = "draft",
     repairs_only: bool = False,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> tuple[_Run, list[FileChunks], int]:
     """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
     with ctx.Session() as db:
@@ -995,7 +1018,7 @@ def _start(
                     sleep,
                     _build_autofix_request,
                 )
-                return run, [], len(job.log)
+                return _carry_fallback(run, runner, fallback, fallback_gate), [], len(job.log)
             n, k = len(lines), len(make_chunks(lines, chunk_size))
             lines_word = "1 line" if n == 1 else f"{n} lines"
             chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
@@ -1099,7 +1122,7 @@ def _start(
         logged = len(job.log)
     numbered = list(enumerate(chunks, start=start_index))
     by_file = [list(group) for _, group in groupby(numbered, key=lambda item: item[1][0].file_id)]
-    return run, by_file, logged
+    return _carry_fallback(run, runner, fallback, fallback_gate), by_file, logged
 
 
 def _locked_job(db: Session, job_id: int) -> Job:
@@ -1182,8 +1205,20 @@ def _run(
     sleep: Callable[[float], None],
     stage: str = "draft",
     repairs_only: bool = False,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
-    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
+    run, by_file, logged = _start(
+        ctx,
+        job_id,
+        runner,
+        chunk_size,
+        sleep,
+        stage=stage,
+        repairs_only=repairs_only,
+        fallback=fallback,
+        fallback_gate=fallback_gate,
+    )
     from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
 
     if stage == "draft" and is_batch_runner(runner):  # the other stages make normal calls even with a batch runner
@@ -1222,11 +1257,26 @@ def run_job(
     finish: bool = True,
     stage: str = "draft",
     repairs_only: bool = False,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
+    def run() -> Outcome:
+        return _run(
+            ctx,
+            job_id,
+            runner,
+            chunk_size,
+            sleep,
+            stage=stage,
+            repairs_only=repairs_only,
+            fallback=fallback,
+            fallback_gate=fallback_gate,
+        )
+
     if not finish:  # run_pipeline finishes the job, and fails it on an error
-        return _run(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
+        return run()
     with _fails_job_on_error(ctx, job_id):
-        outcome = _run(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
+        outcome = run()
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             outcome = "cancelled" if job.status == "cancelled" else outcome  # never overwrite a Stop
@@ -1430,12 +1480,24 @@ def _run_escalate(
     *,
     require_reviewed: bool,
     require_polished: bool,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> tuple[bool, Outcome]:
     """Runs the Escalate stage and settles it. A Stop ends the run cancelled with nothing accepted. A halt ends it
     failed but still accepts the clean drafts, as an auto-fix halt does: Escalate only touches lines accept_clean
     already refuses, so withholding the rest would protect nothing. Returns (True, outcome) when the run is
     finished, else (False, outcome with a done_with_errors carried over)."""
-    stage_outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, stage="escalate")
+    stage_outcome = run_job(
+        ctx,
+        job_id,
+        runner,
+        chunk_size=chunk_size,
+        sleep=sleep,
+        finish=False,
+        stage="escalate",
+        fallback=fallback,
+        fallback_gate=fallback_gate,
+    )
     with ctx.Session() as db:
         job = _locked_job(db, job_id)
         if stage_outcome == "cancelled" or job.status == "cancelled":
@@ -1458,16 +1520,21 @@ def run_pipeline(
     review_runner: Runner | None = None,
     fluency_runner: Runner | None = None,
     escalate_runner: Runner | None = None,
+    fallback_runner: Runner | None = None,
     chunk_size: int = CHUNK_SIZE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
+    fb = {
+        "fallback": fallback_runner,
+        "fallback_gate": threading.Semaphore(fallback_runner.max_concurrency) if fallback_runner else None,
+    }
     with _fails_job_on_error(ctx, job_id):
         with ctx.Session() as db:
             prune_old_runs(db)
             record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
             db.commit()
         _name_speakers(ctx, job_id, runner)
-        outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False)
+        outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, **fb)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a Stop sent after the last chunk still skips acceptance
             if outcome == "cancelled" or job.status == "cancelled":
@@ -1494,6 +1561,7 @@ def run_pipeline(
                 sleep=sleep,
                 finish=False,
                 stage="review",
+                **fb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
             if stopped:
@@ -1508,6 +1576,7 @@ def run_pipeline(
                 sleep=sleep,
                 finish=False,
                 stage="fluency",
+                **fb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
             if stopped:
@@ -1527,6 +1596,7 @@ def run_pipeline(
                 sleep=sleep,
                 finish=False,
                 stage="autofix",
+                **fb,
             )
             with ctx.Session() as db:
                 job = _locked_job(db, job_id)
@@ -1603,6 +1673,7 @@ def run_pipeline(
                 finish=False,
                 stage="review",
                 repairs_only=True,
+                **fb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, rereview_outcome, outcome)
             if stopped:
@@ -1618,6 +1689,7 @@ def run_pipeline(
                 outcome,
                 require_reviewed=review_runner is not None,
                 require_polished=fluency_runner is not None,
+                **fb,
             )
             if finished:
                 return

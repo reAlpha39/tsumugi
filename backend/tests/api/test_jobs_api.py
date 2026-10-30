@@ -750,6 +750,7 @@ def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, 
         "review_runner": None,
         "fluency_runner": None,
         "escalate_runner": None,
+        "fallback_runner": None,
     }
 
 
@@ -839,6 +840,7 @@ def test_pipeline_run_hands_review_runner_to_pipeline_thread(client, project_slu
         "review_runner": review_runner,
         "fluency_runner": None,
         "escalate_runner": None,
+        "fallback_runner": None,
     }
 
 
@@ -873,6 +875,7 @@ def test_pipeline_run_passes_none_when_review_runner_unset_or_empty(client, proj
         "review_runner": None,
         "fluency_runner": None,
         "escalate_runner": None,
+        "fallback_runner": None,
     }
 
 
@@ -992,6 +995,7 @@ def test_pipeline_run_hands_fluency_runner_to_pipeline_thread(client, project_sl
         "review_runner": None,
         "fluency_runner": fluency_runner,
         "escalate_runner": None,
+        "fallback_runner": None,
     }
 
 
@@ -1028,6 +1032,7 @@ def test_pipeline_run_passes_none_when_fluency_runner_unset_or_empty(
         "review_runner": None,
         "fluency_runner": None,
         "escalate_runner": None,
+        "fallback_runner": None,
     }
 
 
@@ -1143,6 +1148,7 @@ def test_pipeline_run_hands_escalate_runner_to_pipeline_thread(client, project_s
         "review_runner": None,
         "fluency_runner": None,
         "escalate_runner": escalate_runner,
+        "fallback_runner": None,
     }
 
 
@@ -1179,6 +1185,7 @@ def test_pipeline_run_passes_none_when_escalate_runner_unset_or_empty(
         "review_runner": None,
         "fluency_runner": None,
         "escalate_runner": None,
+        "fallback_runner": None,
     }
 
 

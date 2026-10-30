@@ -14,6 +14,7 @@ const MESSAGES: Record<string, string> = {
   'no review runner': 'Choose a review runner in Settings, or turn Review off.',
   'no fluency runner': 'Choose a fluency runner in Settings, or turn Fluency off.',
   'no escalate runner': 'Choose an escalate runner in Settings, or turn Escalate off.',
+  'no fallback runner': 'Choose a fallback runner in Settings, or turn Fallback off.',
   'a run is already active': 'A run is already active.',
 }
 
