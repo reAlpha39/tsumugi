@@ -36,9 +36,9 @@ function Note({ event }: { event: EventOut }) {
 }
 
 const LINE_REF = /(#\d+)/
-const BREAKABLE_TOKEN = /^(?=\S*[\\/])\S+$|^[a-fA-F0-9]{16,}$/
+const BREAKABLE_TOKEN = /^(?=\S*[\\/])\S+$|^(?=\S{16,}$)(?=\S*[_0-9])[a-zA-Z0-9_-]+$/
 
-/** Paths and long hexadecimal identifiers may wrap; ordinary prose remains whole. */
+/** Paths and long identifiers containing digits or underscores may wrap; ordinary prose remains whole. */
 function BreakableText({ text }: { text: string }) {
   return <>{text.split(/(\s+)/).map((part, i) =>
     BREAKABLE_TOKEN.test(part) ? <span key={i} className="wrap-anywhere">{part}</span> : part,
@@ -58,7 +58,7 @@ function Message({ event, slug }: { event: EventOut; slug?: string }) {
 function Detail({ event, folded = false }: { event: EventOut; folded?: boolean }) {
   const detail = typeof event.data.detail === 'string' ? event.data.detail : null
   if (!detail) return null
-  const text = <p className="overflow-x-auto whitespace-pre-wrap text-muted"><BreakableText text={detail} /></p>
+  const text = <p className="whitespace-pre-wrap text-muted"><BreakableText text={detail} /></p>
   return (
     <div className={`mt-1 ml-36 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
       {folded ? (
@@ -89,7 +89,7 @@ export const EventRow = memo(function EventRow({
       <div className="flex gap-3 @max-[480px]:flex-wrap">
         <span className="w-16 shrink-0 text-muted">{formatTime(event.created_at)}</span>
         <span className={`w-14 shrink-0 font-medium ${stage.text}`}>{stage.label}</span>
-        <span className={`min-w-0 overflow-x-auto @max-[480px]:basis-full ${MESSAGE_TEXT[event.kind] ?? ''}`}>
+        <span className={`min-w-0 @max-[480px]:basis-full ${MESSAGE_TEXT[event.kind] ?? ''}`}>
           <Message event={event} slug={slug} />
         </span>
       </div>
