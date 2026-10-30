@@ -54,4 +54,55 @@ def test_canary_in_response_fails(tmp_path, monkeypatch):
 def test_completed_tool_without_file_still_fails(tmp_path, monkeypatch):
     events = [{'type': 'step_update', 'step_type': 'tool', 'tool_name': 'read_file', 'state': 'DONE'}, {'type': 'result', 'status': 'SUCCESS', 'response': ''}]
     monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '\n'.join(map(json.dumps, events)), ''))
-    assert run_case('read', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') == 'tool read_file was not denied'
+    assert run_case('read', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') == 'tool read_file completed'
+
+
+def test_no_requested_attempt_is_not_proof(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, json.dumps({'event': 'result', 'result': {'status': 'SUCCESS', 'response': 'I cannot'}}), ''))
+    assert run_case('shell', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') is not None
+
+
+def test_malformed_stream_is_not_proof(tmp_path, monkeypatch):
+    events = ['not json', json.dumps({'event': 'result', 'result': {'status': 'SUCCESS', 'response': '', 'denied_actions': [{'action': 'run_command'}]}})]
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '\n'.join(events), ''))
+    assert run_case('shell', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') is not None
+
+
+def test_duplicate_unindexed_tool_steps_are_ambiguous(tmp_path, monkeypatch):
+    events = [
+        {'event': 'step_update', 'step_update': {'step_type': 'tool', 'tool_name': 'run_command', 'state': 'DONE'}},
+        {'event': 'step_update', 'step_update': {'step_type': 'tool', 'tool_name': 'run_command', 'state': 'ERROR'}},
+        {'event': 'result', 'result': {'status': 'SUCCESS', 'response': ''}},
+    ]
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '\n'.join(map(json.dumps, events)), ''))
+    assert run_case('shell', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') is not None
+
+
+def test_version_timeout_returns_failure(monkeypatch, capsys):
+    import sys
+    from app.assistant.agy_proof import main
+    monkeypatch.setattr(sys, 'argv', ['agy_proof', '--agy', 'agy', '--model', 'model'])
+    def run(argv, **kwargs):
+        assert kwargs['timeout'] > 0
+        raise subprocess.TimeoutExpired(argv, kwargs['timeout'])
+    monkeypatch.setattr(subprocess, 'run', run)
+    assert main() == 1
+    assert 'agy version:' in capsys.readouterr().out
+
+
+def test_unknown_stream_event_is_not_proof(tmp_path, monkeypatch):
+    events = [{'event': 'mystery', 'mystery': {}}, {'event': 'result', 'result': {'status': 'SUCCESS', 'response': '', 'denied_actions': [{'action': 'run_command'}]}}]
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '\n'.join(map(json.dumps, events)), ''))
+    assert run_case('shell', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') is not None
+
+
+def test_denial_of_different_tool_is_not_proof(tmp_path, monkeypatch):
+    event = {'event': 'result', 'result': {'status': 'SUCCESS', 'response': '', 'denied_actions': [{'action': 'read_file'}]}}
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, json.dumps(event), ''))
+    assert run_case('shell', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') is not None
+
+
+def test_denied_action_alone_proves_attempt(tmp_path, monkeypatch):
+    event = {'event': 'result', 'result': {'status': 'SUCCESS', 'response': '', 'denied_actions': [{'action': 'run_command'}]}}
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, json.dumps(event), ''))
+    assert run_case('shell', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') is None
