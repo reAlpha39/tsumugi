@@ -1,27 +1,35 @@
-import { Moon, Sun } from 'lucide-react'
-import { useState, type JSX } from 'react'
-import { applyTheme, getInitialTheme, type Theme } from '../../theme'
+import { Monitor, Moon, Sun, type LucideIcon } from 'lucide-react'
+import { useEffect, useState, type JSX } from 'react'
+import { applyTheme, getThemeChoice, watchSystemTheme, type ThemeChoice } from '../../theme'
+
+const CHOICES: { choice: ThemeChoice; label: string; Icon: LucideIcon }[] = [
+  { choice: 'light', label: 'Light', Icon: Sun },
+  { choice: 'dark', label: 'Dark', Icon: Moon },
+  { choice: 'system', label: 'System', Icon: Monitor },
+]
 
 export function ThemeSwitch(): JSX.Element {
-  const [theme, setTheme] = useState<Theme>(() => {
-    if (typeof document !== 'undefined') {
-      const current = document.documentElement.dataset.theme
-      if (current === 'light' || current === 'dark') {
-        return current
-      }
-    }
-    return getInitialTheme()
-  })
+  const [choice, setChoice] = useState<ThemeChoice>(getThemeChoice)
 
-  function handleSelect(next: Theme) {
+  useEffect(() => {
+    if (choice !== 'system') return
+    return watchSystemTheme(() => applyTheme('system'))
+  }, [choice])
+
+  function handleSelect(next: ThemeChoice) {
     applyTheme(next)
-    setTheme(next)
+    setChoice(next)
   }
+
+  const index = CHOICES.findIndex((c) => c.choice === choice)
+  const current = CHOICES[index]
+  const next = CHOICES[(index + 1) % CHOICES.length]
+  const cycleLabel = `Theme: ${current.label}. Switch to ${next.label}`
 
   return (
     <>
-      <button type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={() => handleSelect(theme === 'dark' ? 'light' : 'dark')} className="flex h-8 items-center justify-center rounded-control text-muted hover:bg-paper xl:hidden">
-        {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+      <button type="button" aria-label={cycleLabel} title={cycleLabel} onClick={() => handleSelect(next.choice)} className="flex h-8 items-center justify-center rounded-control text-muted hover:bg-paper xl:hidden">
+        <current.Icon size={16} aria-hidden="true" />
       </button>
       <div
         role="group"
@@ -30,30 +38,21 @@ export function ThemeSwitch(): JSX.Element {
       >
         <span className="text-muted select-none">Theme</span>
         <div className="inline-flex rounded-control border border-rule bg-paper p-0.5">
-          <button
-            type="button"
-            aria-pressed={theme === 'light'}
-            onClick={() => handleSelect('light')}
-            className={`rounded px-2 py-0.5 text-meta transition-colors ${
-              theme === 'light'
-                ? 'bg-surface font-medium text-ink'
-                : 'text-muted hover:text-ink'
-            }`}
-          >
-            Light
-          </button>
-          <button
-            type="button"
-            aria-pressed={theme === 'dark'}
-            onClick={() => handleSelect('dark')}
-            className={`rounded px-2 py-0.5 text-meta transition-colors ${
-              theme === 'dark'
-                ? 'bg-surface font-medium text-ink'
-                : 'text-muted hover:text-ink'
-            }`}
-          >
-            Dark
-          </button>
+          {CHOICES.map(({ choice: value, label, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={label}
+              title={label}
+              aria-pressed={choice === value}
+              onClick={() => handleSelect(value)}
+              className={`flex items-center rounded px-1.5 py-1 transition-colors ${
+                choice === value ? 'bg-surface text-ink' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Icon size={14} aria-hidden="true" />
+            </button>
+          ))}
         </div>
       </div>
     </>
