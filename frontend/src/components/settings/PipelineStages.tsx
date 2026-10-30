@@ -77,6 +77,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
   const review = current.review ?? ''
   const fluency = current.fluency ?? ''
   const escalate = current.escalate ?? ''
+  const fallback = current.fallback ?? ''
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -198,6 +199,24 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
                 runners={runners}
                 onChange={(name) => void choose('escalate', name)}
                 defaultOption={{ value: '', label: 'Off (skip escalation)' }}
+              />
+            </td>
+          </tr>
+          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Fallback</td>
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">
+              Answers a line any stage's runner gave up on: a prompt filter block goes here at once with the full
+              prompt, a failure after the usual retries. Pick a runner on another provider
+              <p className="mt-2 text-meta text-muted">Lines it answers say so in their note and History.</p>
+            </td>
+            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
+              <StageRunnerSelect
+                label="Fallback runner"
+                value={fallback}
+                disabled={busy}
+                runners={runners}
+                onChange={(name) => void choose('fallback', name)}
+                defaultOption={{ value: '', label: 'Off (no fallback)' }}
               />
             </td>
           </tr>
