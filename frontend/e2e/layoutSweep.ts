@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-export async function sweep(page: Page, deferred?: 'message' | 'lines'): Promise<string[]> {
+export async function sweep(page: Page, deferred?: 'lines'): Promise<string[]> {
   return page.evaluate((deferred) => {
     const problems: string[] = []
     const root = document.documentElement
@@ -14,7 +14,7 @@ export async function sweep(page: Page, deferred?: 'message' | 'lines'): Promise
         const message = el.querySelector<HTMLElement>('[data-testid="message-text"]')
         const messageBox = message?.parentElement === el
         const lineGrid = [...el.children].some(child => child.classList.contains('min-w-[890px]') || child.classList.contains('min-w-[770px]'))
-        if (!(messageBox && (deferred === 'message' || parseFloat(getComputedStyle(message!).fontSize) <= 9)) && !(deferred === 'lines' && lineGrid)) {
+        if (!(messageBox && parseFloat(getComputedStyle(message!).fontSize) === 9) && !(deferred === 'lines' && lineGrid)) {
           problems.push(`grid ${name(el)} width ${el.scrollWidth} > ${el.clientWidth}`)
         }
       }
