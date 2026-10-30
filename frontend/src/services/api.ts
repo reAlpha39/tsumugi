@@ -206,6 +206,8 @@ export const rejectProposal = (slug: string, id: number) =>
   request<Proposal>('POST', `${base(slug)}/proposals/${id}/reject`)
 export const restoreProposal = (slug: string, id: number) =>
   request<Proposal>('POST', `${base(slug)}/proposals/${id}/restore`)
+export const rollbackProposal = (slug: string, id: number) =>
+  request<Proposal>('POST', `${base(slug)}/proposals/${id}/rollback`)
 export const acceptAllProposals = (slug: string) =>
   request<{ accepted: number; skipped: number }>('POST', `${base(slug)}/proposals/accept-all`)
 export const rejectRemaining = (slug: string) =>
