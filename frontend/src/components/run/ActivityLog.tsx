@@ -15,7 +15,7 @@ interface ActivityLogProps {
   view: LogView
   onViewChange: (view: LogView) => void
   running?: boolean // adds the "Waiting for reply" row
-  slug?: string // lets the line ids in a message link to All lines
+  slug?: string // lets the line ids in a message link to Scripts
   className?: string
 }
 

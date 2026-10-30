@@ -12,7 +12,7 @@ export const PAGE_LABELS: Record<string, string> = {
   'needs-you': 'Triage',
   'spot-check': 'Spot-check',
   setup: 'Setup',
-  lines: 'All lines',
+  lines: 'Scripts',
   patch: 'Patch',
   logs: 'Logs',
   settings: 'Settings',

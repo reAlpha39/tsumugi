@@ -50,7 +50,7 @@ function BreakableText({ text }: { text: string }) {
   )}</>
 }
 
-/** The message with each `#<id>` of the event's own line_ids as a link to that line in All lines. */
+/** The message with each `#<id>` of the event's own line_ids as a link to that line in Scripts. */
 function Message({ event, slug }: { event: EventOut; slug?: string }) {
   return <>{event.message.split(LINE_REF).map((part, i) => {
     const id = Number(part.slice(1))
@@ -86,7 +86,7 @@ export const EventRow = memo(function EventRow({
 }: {
   event: EventOut
   view: LogView
-  slug?: string // with it, the line ids in the message link to All lines; without it the message is plain text
+  slug?: string // with it, the line ids in the message link to Scripts; without it the message is plain text
 }): JSX.Element {
   const stage = stageOf(event.stage)
   return (

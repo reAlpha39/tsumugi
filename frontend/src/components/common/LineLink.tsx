@@ -1,7 +1,7 @@
 import { ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router'
 
-/** `#<id>` as a link to that line in All lines. */
+/** `#<id>` as a link to that line in Scripts. */
 export function LineLink({ slug, id }: { slug: string; id: number }) {
   return (
     <Link

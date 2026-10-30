@@ -91,7 +91,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await page.getByRole('textbox', { name: 'Translation' }).fill('[[T0]]EN fixed')
   await page.getByRole('button', { name: 'Approve and next' }).click()
   await expect(page.getByText(/Nothing to triage/)).toBeVisible()
-  await page.getByRole('link', { name: 'All lines' }).click()
+  await page.getByRole('link', { name: 'Scripts' }).click()
   await page.getByRole('textbox', { name: /^English, line/ }).first().click()
   const pane = page.getByRole('complementary', { name: 'Line inspector' })
   await expect(pane).toBeVisible()

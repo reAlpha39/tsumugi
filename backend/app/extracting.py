@@ -368,7 +368,7 @@ def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int) -> str:
     """With scripts in dump/, makes it the extracted folder and imports, as Finish dump does. Returns the outcome."""
     folder = dump_dir(ctx)
     if not count_scripts(folder):
-        _log(ctx, job_id, "failed", "The agent found no scripts. Try Dump by playing.")
+        _log(ctx, job_id, "failed", "The agent found no raw scripts. Try Dump by playing.")
         return "done_with_errors"
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)

@@ -24,7 +24,7 @@ const ROWS: Row[] = [
 ]
 
 const NEVER =
-  'Launch, Dump by playing, install and uninstall, the token, API keys, the LAN switch, prompt template saves, text box and parser settings, new projects, game paths, extracting scripts, Spot-check verdicts.'
+  'Launch, Dump by playing, install and uninstall, the token, API keys, the LAN switch, prompt template saves, text box and parser settings, new projects, game paths, extracting raw scripts, Spot-check verdicts.'
 
 function runnerOption(runner: RunnerView) {
   if (runner.batch) return <option key={runner.name} value={runner.name} disabled>{runner.name} (batch)</option>

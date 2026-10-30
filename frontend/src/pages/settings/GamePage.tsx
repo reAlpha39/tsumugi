@@ -43,7 +43,7 @@ function Path({
   )
 }
 
-/** Where the game and its scripts are. These are paths the server reads and runs, so they follow the host-actions switch. */
+/** Where the game and its raw scripts are. These are paths the server reads and runs, so they follow the host-actions switch. */
 function GameSection({
   project,
   onDirtyChange,
@@ -79,8 +79,8 @@ function GameSection({
             <Path id="game-path" label="Game folder" value={gamePath} onChange={setGamePath} />
             <Path
               id="extracted-dir"
-              label="Extracted scripts folder"
-              help="Only for encrypted games. Get the scripts first: dump by playing, or extract with GARbro or KrkrExtract."
+              label="Raw scripts folder"
+              help="Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract."
               value={extracted}
               onChange={setExtracted}
             />
@@ -90,7 +90,7 @@ function GameSection({
             label="Save game"
             state={state}
             onSave={() => void onSave()}
-            note={moved ? 'Import again below to read the scripts from the new folder.' : null}
+            note={moved ? 'Import again below to read the raw scripts from the new folder.' : null}
           />
         </>
       ) : (
@@ -104,7 +104,7 @@ function GameSection({
 function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   return (
     <PartCard id="reimport" title="Re-import">
-      <p className="mb-3 text-muted">Reads the game&apos;s scripts again with the folders and parser settings above.</p>
+      <p className="mb-3 text-muted">Reads the game&apos;s raw scripts again with the folders and parser settings above.</p>
       <ImportPanel slug={slug} onImported={onImported} />
     </PartCard>
   )
@@ -114,14 +114,14 @@ function ReimportSection({ slug, onImported }: { slug: string; onImported: () =>
 function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   return (
-    <PartCard id="get-scripts" title="Get the scripts">
+    <PartCard id="get-scripts" title="Get the raw scripts">
       {hostActions ? (
         <>
-          <p className="mb-3 text-muted">For encrypted games. The scripts are imported as soon as you have them.</p>
+          <p className="mb-3 text-muted">For encrypted games. The raw scripts are imported as soon as you have them.</p>
           <GetScriptsPanel slug={slug} onImported={onImported} />
         </>
       ) : (
-        <p className="text-muted">Getting the scripts works only on the machine that runs the server. {LAN_HINT}</p>
+        <p className="text-muted">Getting the raw scripts works only on the machine that runs the server. {LAN_HINT}</p>
       )}
     </PartCard>
   )
@@ -148,8 +148,8 @@ export function GamePage(): JSX.Element {
 
   return (
     <SectionPage
-      title="Game and scripts"
-      help="Where the game and its scripts are, and how to read the scripts again."
+      title="Game and raw scripts"
+      help="Where the game and its raw scripts are, and how to read the raw scripts again."
       failed={failed}
     >
       {data && (

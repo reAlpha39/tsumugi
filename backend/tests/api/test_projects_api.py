@@ -307,7 +307,7 @@ def test_encryption_errors(client, tmp_path):
     r = client.post(f"/api/projects/{slug}/import", json={"encrypted": True})
     assert r.status_code == 409 and r.json()["detail"] == "encrypted"
     assert r.json()["message"] == (
-        "The game's scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
+        "The game's raw scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
         "or extract them with GARbro or KrkrExtract and set the extracted folder."
     )
 

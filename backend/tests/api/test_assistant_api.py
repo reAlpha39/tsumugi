@@ -68,7 +68,7 @@ def test_blank_and_over_long_text_422(client, project_slug, value):
 
 
 def test_context_is_stored_and_sent_to_the_model(client, project_slug, ready):
-    context = {'page': 'All lines', 'line_id': 4, 'job_id': 2, 'file_id': 3}
+    context = {'page': 'Scripts', 'line_id': 4, 'job_id': 2, 'file_id': 3}
     client.post(url(project_slug) + '/messages', json={'text': 'hello', 'context': context})
     assert wait_idle(client, project_slug)['messages'][0]['context'] == context
     assert 'line #4' in str(ready.requests[0].messages)
@@ -402,12 +402,12 @@ def test_token_and_key_are_scrubbed_from_text_and_context_but_normal_text_is_not
     wait_idle(client, project_slug)
     client.post(url(project_slug) + '/messages', json={'text': 'second', 'context': {'page': key}})
     wait_idle(client, project_slug)
-    client.post(url(project_slug) + '/messages', json={'text': 'plain text, 100%', 'context': {'page': 'All lines'}})
+    client.post(url(project_slug) + '/messages', json={'text': 'plain text, 100%', 'context': {'page': 'Scripts'}})
     rows = wait_idle(client, project_slug)['messages']
     users = [r for r in rows if r['role'] == 'user']
     assert users[0]['text'] == 'use *** and *** now' and users[0]['context'] == {'page': '***'}
     assert users[1]['context'] == {'page': '***'}
-    assert users[2]['text'] == 'plain text, 100%' and users[2]['context'] == {'page': 'All lines'}
+    assert users[2]['text'] == 'plain text, 100%' and users[2]['context'] == {'page': 'Scripts'}
     stored = str([(r['text'], r['context']) for r in rows])
     sent = str([r.messages for r in ready.requests])
     for secret in (token, key):

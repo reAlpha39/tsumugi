@@ -296,7 +296,7 @@ def test_run_extract_no_scripts(ctx, settings, agy, start):
     run_extract(ctx, settings, job_id)
     job, events = _job(ctx, job_id)
     assert job.status == "done_with_errors"
-    assert "The agent found no scripts. Try Dump by playing." in [e.message for e in events]
+    assert "The agent found no raw scripts. Try Dump by playing." in [e.message for e in events]
     assert _extracted_dir(ctx) is None
 
 

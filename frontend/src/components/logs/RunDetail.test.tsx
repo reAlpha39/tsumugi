@@ -232,7 +232,7 @@ describe('RunDetail', () => {
     expect(screen.getByRole('link', { name: 'Open line #3366' })).toHaveAttribute('href', '/p/s/lines?line=3366')
   })
 
-  it('a line id in an event message links to that line in All lines, in both views', async () => {
+  it('a line id in an event message links to that line in Scripts, in both views', async () => {
     const j = job({ id: 21, log: [] })
     const events: EventOut[] = [
       ev({ id: 1, decision: true, kind: 'failed', message: 'Lines #3366 failed: Runner error', line_ids: [3366] }),

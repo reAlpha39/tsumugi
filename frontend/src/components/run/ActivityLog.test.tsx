@@ -189,7 +189,7 @@ test('rows arriving faster than the log follows them keep Auto-scroll on', () =>
 })
 
 
-test('with a slug, a line id of an event links to that line in All lines', () => {
+test('with a slug, a line id of an event links to that line in Scripts', () => {
   const events = [ev({ id: 1, decision: true, message: 'Lines #3366 failed: boom', line_ids: [3366] })]
   render(
     <MemoryRouter>

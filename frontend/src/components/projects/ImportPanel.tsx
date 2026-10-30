@@ -83,7 +83,7 @@ export function ImportPanel({
       ) : (
         <div>
           <BusyButton className={buttonClass} disabled={busy} onClick={() => run()}>
-            {busy ? 'Importing' : 'Import scripts'}
+            {busy ? 'Importing' : 'Import raw scripts'}
           </BusyButton>
         </div>
       )}

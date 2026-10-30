@@ -157,7 +157,7 @@ describe('EventRow', () => {
         </MemoryRouter>,
       )
 
-    test('an id listed in line_ids is a link to that line in All lines, with its label', () => {
+    test('an id listed in line_ids is a link to that line in Scripts, with its label', () => {
       renderLinked(ev({ kind: 'failed', message: "Lines #3366 failed: Runner error: blocked by agy's prompt filter", line_ids: [3366] }))
 
       const link = screen.getByRole('link', { name: 'Open line #3366' })

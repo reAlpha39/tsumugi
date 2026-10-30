@@ -43,7 +43,7 @@ describe('NavRail', () => {
 
   test('compact rail keeps named and titled navigation items', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>)
-    for (const label of ['Run', 'Triage', 'Spot-check', 'Setup', 'All lines', 'Patch', 'Logs', 'Settings', 'All projects']) {
+    for (const label of ['Run', 'Triage', 'Spot-check', 'Setup', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
       const link = screen.getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })
       expect(link).toHaveAttribute('title', label)
       expect(screen.getByText(label)).toHaveClass('sr-only', 'xl:not-sr-only')
@@ -84,7 +84,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Run, Triage, Spot-check, Setup, All lines, Patch, Logs, Settings, then All projects', async () => {
+  test('order of links is Run, Triage, Spot-check, Setup, Scripts, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -96,7 +96,7 @@ describe('NavRail', () => {
       'Triage',
       'Spot-check',
       'Setup',
-      'All lines',
+      'Scripts',
       'Patch',
       'Logs',
       'Settings',

@@ -27,7 +27,7 @@ interface LineInspectorProps {
   autofixNote?: AutofixNote | null
 }
 
-/** The 360px side pane on All lines showing the active line's location, message preview, and history timeline. */
+/** The 360px side pane on Scripts showing the active line's location, message preview, and history timeline. */
 export function LineInspector({
   slug,
   line,
