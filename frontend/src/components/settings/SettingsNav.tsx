@@ -11,7 +11,7 @@ export function SettingsNav({
 }): JSX.Element {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const section = pathname.split('/').pop()
+  const section = pathname.replace(/\/+$/, '').split('/').pop()
 
   return (
     <nav aria-label="Settings sections">

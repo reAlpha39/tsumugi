@@ -26,3 +26,13 @@ test('the section select groups all sections, shows counts, and follows the rout
   expect(router.state.location.pathname).toBe('/p/x/settings/glossary')
   expect(select).toHaveValue('glossary')
 })
+
+test('the section select follows a route with a trailing slash', () => {
+  renderWithDataRouter(
+    <Routes>
+      <Route path="/p/:slug/settings/*" element={<SettingsNav slug="x" counts={{}} />} />
+    </Routes>,
+    '/p/x/settings/glossary/',
+  )
+  expect(screen.getByRole('combobox', { name: 'Settings section' })).toHaveValue('glossary')
+})
