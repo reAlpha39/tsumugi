@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.projects import BUSY, _import_lock, _project, project_ctx
 from app.core.agy import AgyPathError
-from app.db.models import Job, Line, Project, Proposal, ScriptFile
+from app.db.models import Character, Job, Line, Project, Proposal, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
@@ -77,8 +77,17 @@ def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> 
         )
         by_id = {line.id: (line, rel_path) for line, rel_path in rows}
 
+    # A character's held name, gender and notes are read now, not as prepare saw them: the owner may have edited them
+    # in Settings since. A label no character holds keeps its snapshot.
+    keys = {prop.key for prop in props if prop.kind == "character"}
+    holders = {c.name_jp: c for c in db.query(Character).filter(Character.name_jp.in_(keys))} if keys else {}
+
     outs: list[dict] = []
     for prop in props:
+        payload = prop.payload
+        if (holder := holders.get(prop.key)) and prop.kind == "character" and not payload.get("is_new"):
+            held = {"name_en": holder.name_en or "", "gender": holder.gender or "", "notes": holder.notes or ""}
+            payload = {**payload, "held": held}
         sample_ids = prop.payload.get("sample_line_ids") or []
         samples = []
         for lid in sample_ids:
@@ -97,7 +106,7 @@ def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> 
             "key": prop.key,
             "status": prop.status,
             "note": prop.note,
-            "payload": prop.payload,
+            "payload": payload,
             "samples": samples,
         })
     return outs

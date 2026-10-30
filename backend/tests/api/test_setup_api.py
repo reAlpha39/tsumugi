@@ -148,6 +148,18 @@ def test_accepting_a_character_writes_the_owners_style(client, project_slug, db_
     assert client.get(f"/api/projects/{project_slug}/characters").json()[0]["personality_prompt"] == "Calm."
 
 
+def test_a_character_proposal_shows_what_the_character_holds_now(client, project_slug, db_for):
+    made = client.post(f"/api/projects/{project_slug}/characters", json={"name_jp": "愛乃亜"}).json()
+    seed_character(db_for, project_slug, "愛乃亜")  # held as it was at prepare time: no name, gender or notes
+    seed_character(db_for, project_slug, "新人", is_new=True, name="Newcomer")
+    edit = {"name_en": "Noa Shiratori", "gender": "female", "notes": "Transfer student."}
+    assert client.patch(f"/api/projects/{project_slug}/characters/{made['id']}", json=edit).status_code == 200
+    items = client.get(f"/api/projects/{project_slug}/proposals?kind=character").json()["items"]
+    held = {i["key"]: i["payload"]["held"] for i in items}
+    assert held["愛乃亜"] == {"name_en": "Noa Shiratori", "gender": "female", "notes": "Transfer student."}
+    assert held["新人"] == {"name_en": "", "gender": "", "notes": ""}  # a label no character holds keeps its snapshot
+
+
 def test_a_character_accept_that_finds_a_style_is_409(client, project_slug, db_for):
     client.post(f"/api/projects/{project_slug}/characters", json={"name_jp": "愛乃亜", "personality_prompt": "Gruff."})
     cid = seed_character(db_for, project_slug, "愛乃亜")
