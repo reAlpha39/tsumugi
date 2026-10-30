@@ -231,6 +231,27 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('?line= on the last row scrolls it fully into the grid at 896 x 500', async ({ page }) => {
+    await page.setViewportSize({ width: 896, height: 500 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const { total } = await (await page.request.get('/api/projects/layout/lines?limit=1')).json()
+    const { items } = await (await page.request.get(`/api/projects/layout/lines?limit=1&offset=${total - 1}`)).json()
+    await page.goto(`/p/layout/lines?line=${items[0].id}`)
+    const row = page.locator(`[data-index="${total - 1}"]`)
+    await expect(row).toBeVisible()
+    const scroller = row.locator('xpath=../..')
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(500) // let the measured rows settle: the poll below must not catch a passing moment on the way
+    await expect.poll(async () => {
+      const inside = async (el: typeof row) => {
+        const [box, area] = [await el.boundingBox(), await scroller.boundingBox()]
+        return box!.y >= area!.y - 1 && box!.y + box!.height <= area!.y + area!.height + 1
+      }
+      const approve = row.getByRole('button', { name: 'Approve' })
+      return (await inside(row)) && ((await approve.count()) === 0 || (await inside(approve)))
+    }).toBe(true)
+  })
+
   test('Approve sits below the state cell, never over its marks', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })

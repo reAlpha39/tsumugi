@@ -231,11 +231,26 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
 
   // The target waits for the window of its filters (`loaded` is false while they load), then scrolls once.
   const scrolledTo = useRef<ScrollTarget | null>(null)
+  // The list size and viewport height the jump was made with; `null` once the person scrolls, types or clicks.
+  const jump = useRef<{ target: ScrollTarget; size: number; viewport: number } | null>(null)
+  const totalSize = virtualizer.getTotalSize()
+  const viewport = virtualizer.scrollRect?.height ?? 0
   useEffect(() => {
     if (!scrollTarget || !loaded || scrolledTo.current === scrollTarget || scrollTarget.index >= total) return
     scrolledTo.current = scrollTarget
+    jump.current = { target: scrollTarget, size: totalSize, viewport }
     virtualizer.scrollToIndex(scrollTarget.index, { align: 'center' })
-  }, [scrollTarget, loaded, total, virtualizer])
+  }, [scrollTarget, loaded, total, totalSize, viewport, virtualizer])
+  // The jump used estimated row heights and the viewport of the moment. When the rows it brought in are measured, or the
+  // viewport settles, the target moves, so the jump is made again until the person takes over (at the end of the list
+  // the first jump left the last row about 16px cut off).
+  useEffect(() => {
+    const made = jump.current
+    if (!made || (totalSize === made.size && viewport === made.viewport)) return
+    made.size = totalSize
+    made.viewport = viewport
+    virtualizer.scrollToIndex(made.target.index, { align: 'center' })
+  }, [totalSize, viewport, virtualizer])
 
   /** Save the text if it differs from the stored translation; resolves to the line as it now stands. */
   function commit(line: LineOut, text: string): Promise<LineOut> {
@@ -333,7 +348,12 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
     else requestAnimationFrame(() => find()?.focus()) // the row is scrolled into view first
   }
 
+  function stopFollowing() {
+    jump.current = null
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    stopFollowing()
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-index]')
     if (!row) return
     const index = Number(row.dataset.index)
@@ -378,7 +398,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
             <span>English</span>
             <span>State</span>
           </div>
-          <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+          <div ref={scroller} onWheel={stopFollowing} onPointerDown={stopFollowing} onTouchStart={stopFollowing} className="min-h-0 flex-1 overflow-auto">
             <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
               {items.map((item) => {
                 const line = rowAt(item.index)
