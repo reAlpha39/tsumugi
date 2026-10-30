@@ -409,3 +409,7 @@ def test_detail_is_cut_to_2000_and_hides_the_prompt(agy):
     assert len(err.detail) == DETAIL_MAX
     assert PROMPT not in err.detail
     assert len(str(err)) < 350
+
+
+def test_agy_runner_carries_chunk_lines():
+    assert runner().chunk_lines == 30

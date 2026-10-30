@@ -69,3 +69,20 @@ def test_old_settings_file_has_default_assistant():
         "run_control": True, "setup_names": True, "line_repair": True,
         "line_edit": True, "try_prompt": True, "spot_check": True,
     }
+
+
+def test_runner_config_chunk_lines_defaults_to_30():
+    assert RunnerConfig(name="x", type="agy", model="m").chunk_lines == 30
+
+
+@pytest.mark.parametrize("bad", [0, 51])
+def test_runner_config_refuses_chunk_lines_out_of_range(bad):
+    with pytest.raises(ValidationError):
+        RunnerConfig(name="x", type="agy", model="m", chunk_lines=bad)
+
+
+def test_settings_file_without_chunk_lines_loads_30():
+    path = config_dir() / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"runners": [{"name": "x", "type": "agy", "model": "m"}]}', encoding="utf-8")
+    assert load_settings().runners[0].chunk_lines == 30

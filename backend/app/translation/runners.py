@@ -86,6 +86,7 @@ class Runner(Protocol):
     name: str
     model: str
     max_concurrency: int
+    chunk_lines: int
 
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult: ...
 
@@ -327,6 +328,7 @@ class ApiRunner:
         self.name = config.name
         self.model = config.model
         self.max_concurrency = config.max_concurrency
+        self.chunk_lines = config.chunk_lines
 
     @property
     def config(self) -> RunnerConfig:
