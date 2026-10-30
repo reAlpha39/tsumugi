@@ -1,5 +1,39 @@
 import { expect, test } from '@playwright/test'
+import { existsSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { sweep } from './layoutSweep.js'
+
+test('deferred layout checks leave unrelated scrolling visible', async ({ page }) => {
+  await page.setContent(`<div style="width:50px;overflow-x:auto"><div data-testid="message-text" style="width:100px">message</div></div>
+    <div style="width:50px;overflow-x:auto"><div style="width:100px">unrelated</div></div>`)
+  const problems = await sweep(page, 'message')
+  expect(problems.some(p => p.includes('message'))).toBe(false)
+  expect(problems.some(p => p.includes('unrelated'))).toBe(true)
+  await page.setContent(`<div style="width:50px;overflow-x:auto"><div class="min-w-[890px]" style="width:100px">line grid</div></div>
+    <div style="width:50px;overflow-x:auto"><div style="width:100px">unrelated</div></div>`)
+  const linesProblems = await sweep(page, 'lines')
+  expect(linesProblems.some(p => p.includes('line grid'))).toBe(false)
+  expect(linesProblems.some(p => p.includes('unrelated'))).toBe(true)
+})
+
+test('partial seed and unsuccessful pipeline are rejected', () => {
+  expect(() => assertSeedState(true, false)).toThrow()
+  expect(() => assertSeedState(false, true)).toThrow()
+  expect(() => assertSeedState(true, true)).not.toThrow()
+  expect(() => assertSeedState(false, false)).not.toThrow()
+  expect(() => assertPipelineSuccess('failed')).toThrow()
+  expect(() => assertPipelineSuccess('cancelled')).toThrow()
+  expect(() => assertPipelineSuccess('done')).not.toThrow()
+})
+
+function assertSeedState(projectExists: boolean, ready: boolean): void {
+  if (projectExists !== ready) throw new Error('Incomplete layout seed; rerun e2e to reset the fixture')
+}
+function assertPipelineSuccess(status: string): void {
+  if (status !== 'done') throw new Error(`Layout pipeline ended with ${status}`)
+}
+const readyFile = join(tmpdir(), 'gt-e2e', 'layout-ready')
 
 test('sweep detects overflow and wrapped text while allowing the message floor', async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 900 })
@@ -31,7 +65,10 @@ test.describe('layout sweep', () => {
   test.beforeAll(async ({ browser }) => {
     const page = await browser.newPage()
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    if ((await page.request.get('/api/projects/layout')).ok()) {
+    const projectExists = (await page.request.get('/api/projects/layout')).ok()
+    const ready = existsSync(readyFile)
+    assertSeedState(projectExists, ready)
+    if (ready) {
       await page.close()
       return
     }
@@ -48,15 +85,19 @@ test.describe('layout sweep', () => {
     const start = await page.request.post('/api/projects/layout/pipeline', { headers: { origin: 'http://127.0.0.1:8765' }, data: { scope: {}, options: {} } })
     expect(start.ok(), await start.text()).toBeTruthy()
     const { id } = await start.json()
+    let status = ''
     await expect.poll(async () => {
       const response = await page.request.get(`/api/projects/layout/jobs/${id}`)
       expect(response.ok()).toBeTruthy()
-      return (await response.json()).status
+      status = (await response.json()).status
+      return status
     }, { timeout: 60000 }).not.toMatch(/^(queued|running|paused)$/)
+    assertPipelineSuccess(status)
     const sample = await page.request.post('/api/projects/layout/spot-check/sample', { headers: { origin: 'http://127.0.0.1:8765' } })
     expect(sample.ok()).toBeTruthy()
     const character = await page.request.post('/api/projects/layout/characters', { headers: { origin: 'http://127.0.0.1:8765' }, data: { name_jp: '可子' } })
     expect(character.ok()).toBeTruthy()
+    writeFileSync(readyFile, 'ready')
     await page.close()
   })
 
@@ -68,8 +109,8 @@ test.describe('layout sweep', () => {
         await page.goto(entry.path)
         await expect(page).toHaveURL(`http://127.0.0.1:8765${entry.path}`)
         await page.waitForLoadState('networkidle')
-        const problems = await sweep(page)
-        expect(problems.filter(problem => !entry.skip?.includes('grid') || !problem.startsWith('grid '))).toEqual([])
+        const deferred = entry.skip?.includes('grid') ? (entry.name === 'lines' ? 'lines' : 'message') : undefined
+        expect(await sweep(page, deferred)).toEqual([])
       })
     }
   }

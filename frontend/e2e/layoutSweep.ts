@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
-export async function sweep(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
+export async function sweep(page: Page, deferred?: 'message' | 'lines'): Promise<string[]> {
+  return page.evaluate((deferred) => {
     const problems: string[] = []
     const root = document.documentElement
     if (root.scrollWidth > root.clientWidth + 2) {
@@ -12,7 +12,9 @@ export async function sweep(page: Page): Promise<string[]> {
       const style = getComputedStyle(el)
       if (['auto', 'scroll'].includes(style.overflowX) && el.scrollWidth > el.clientWidth + 2) {
         const message = el.querySelector<HTMLElement>('[data-testid="message-text"]')
-        if (!message || message.parentElement !== el || parseFloat(getComputedStyle(message).fontSize) > 9) {
+        const messageBox = message?.parentElement === el
+        const lineGrid = [...el.children].some(child => child.classList.contains('min-w-[890px]') || child.classList.contains('min-w-[770px]'))
+        if (!(messageBox && (deferred === 'message' || parseFloat(getComputedStyle(message!).fontSize) <= 9)) && !(deferred === 'lines' && lineGrid)) {
           problems.push(`grid ${name(el)} width ${el.scrollWidth} > ${el.clientWidth}`)
         }
       }
@@ -34,5 +36,5 @@ export async function sweep(page: Page): Promise<string[]> {
       if (tops.length > 1) problems.push(`wrapped ${name(el)} lines ${tops.length}, tops ${tops.map(n => n.toFixed(1)).join(', ')}`)
     }
     return problems
-  })
+  }, deferred)
 }
