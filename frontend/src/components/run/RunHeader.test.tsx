@@ -59,7 +59,7 @@ test('title shows elapsed time from start to finish', () => {
 const TONES = ['bg-indigo-tint', 'bg-ochre-tint', 'bg-crimson-tint', 'bg-moss-tint', 'bg-paper'] as const
 
 test.each([
-  [job({ status: 'running', stage: 'draft' }), 'Running, draft stage', 'bg-indigo-tint'],
+  [job({ status: 'running', stage: 'draft' }), 'Running', 'bg-indigo-tint'],
   [job({ status: 'paused' }), 'Paused', 'bg-ochre-tint'],
   [job({ status: 'cancelled', finished_at: '2026-10-22T00:01:00Z' }), 'Stopped', 'bg-paper'],
   [job({ status: 'failed' }), 'Failed', 'bg-crimson-tint'],
@@ -95,7 +95,7 @@ test('a run that finished with errors says so, with the warning shape', () => {
   expect(state.closest('.rounded-full')).toHaveClass('bg-ochre-tint')
 })
 
-test('header word is "Running, review stage" while Review is current and "Running, auto-fix stage" for Auto-fix', () => {
+test('header word is "Running" whatever stage is current; the strip names the stage', () => {
   const reviewJob = job({
     status: 'running',
     stages: [
@@ -103,63 +103,11 @@ test('header word is "Running, review stage" while Review is current and "Runnin
       { key: 'review', label: 'Review', state: 'current', done: 3, total: 10 },
     ],
   })
-  const { rerender } = render(
+  render(
     <RunHeader job={reviewJob} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
   )
-  expect(screen.getByText('Running, review stage')).toBeInTheDocument()
-
-  const autofixJob = job({
-    status: 'running',
-    stages: [
-      { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
-      { key: 'autofix', label: 'Auto-fix', state: 'current', done: 1, total: 2 },
-    ],
-  })
-  rerender(
-    <RunHeader job={autofixJob} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
-  )
-  expect(screen.getByText('Running, auto-fix stage')).toBeInTheDocument()
-})
-
-test('header word is "Running, fluency stage" while Fluency is current', () => {
-  const fluencyJob = job({
-    status: 'running',
-    stages: [
-      { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
-      { key: 'fluency', label: 'Fluency', state: 'current', done: 3, total: 10 },
-    ],
-  })
-  render(
-    <RunHeader job={fluencyJob} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
-  )
-  expect(screen.getByText('Running, fluency stage')).toBeInTheDocument()
-})
-
-test('header word is "Running, escalate stage" while Escalate is current', () => {
-  const escalateJob = job({
-    status: 'running',
-    stages: [
-      { key: 'draft', label: 'Draft', state: 'done', done: 10, total: 10 },
-      { key: 'rereview', label: 'Re-review', state: 'done', done: null, total: 5 },
-      { key: 'escalate', label: 'Escalate', state: 'current', done: 3, total: 5 },
-    ],
-  })
-  render(
-    <RunHeader job={escalateJob} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
-  )
-  expect(screen.getByText('Running, escalate stage')).toBeInTheDocument()
-})
-
-test('header falls back to job.stage when stages is empty', () => {
-  const draftJob = job({
-    status: 'running',
-    stage: 'draft',
-    stages: [],
-  })
-  render(
-    <RunHeader job={draftJob} reviewReady={false} fluencyReady={false} onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />,
-  )
-  expect(screen.getByText('Running, draft stage')).toBeInTheDocument()
+  expect(screen.getByText('Running')).toBeInTheDocument()
+  expect(screen.queryByText(/review stage/)).toBeNull()
 })
 
 test('checkbox is hidden without a review runner and while a run is live', () => {
@@ -518,9 +466,9 @@ const row = (over: Record<string, unknown> = {}) => ({ id: 'b1', chunks: [0, 9],
 
 const noop = { reviewReady: false, fluencyReady: false, onStart: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }
 
-test('header shows a Waiting for batch pill beside the stage word while a batch is out', () => {
+test('header shows a Waiting for batch pill beside the state word while a batch is out', () => {
   render(<RunHeader job={batchJob([row()])} {...noop} />)
-  expect(screen.getByText('Running, draft stage')).toBeInTheDocument()
+  expect(screen.getByText('Running')).toBeInTheDocument()
   expect(screen.getByText('Waiting for batch')).toBeInTheDocument()
 })
 
