@@ -19,8 +19,8 @@ const chat = (messages: AssistantMessage[] = [], over: Partial<ChatState> = {}):
 const pendingCard = (id: number) =>
   msg(id, { role: 'card', card: { tool_call_id: `c${id}`, tool: 't', args: {}, summary: 'Do it', reason: 'why', ask: 'mode', notice: null, diff: null, snapshot: {}, state: 'pending', outcome: null } })
 
-function Focus({ line_id, job_id, file_id }: { line_id?: number; job_id?: number; file_id?: number }) {
-  useAssistantFocus({ line_id, job_id, file_id })
+function Focus({ line_id, job_id, file_id, proposal_id }: { line_id?: number; job_id?: number; file_id?: number; proposal_id?: number }) {
+  useAssistantFocus({ line_id, job_id, file_id, proposal_id })
   return null
 }
 function Opener() {
@@ -74,6 +74,11 @@ test('panel shows the context chip for All lines and a line', async () => {
 test('the context chip names a run', async () => {
   mount(chat(), '/p/dc5/run', { job_id: 12 })
   expect(await screen.findByText('Looking at Run · run #12')).toBeTruthy()
+})
+
+test('the context chip names a Setup proposal', async () => {
+  mount(chat(), '/p/dc5/setup', { proposal_id: 26 })
+  expect(await screen.findByText('Looking at Setup · proposal 26')).toBeTruthy()
 })
 
 test('Enter sends and Shift+Enter adds a line', async () => {

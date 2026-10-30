@@ -10,12 +10,13 @@ import { ModeSwitch } from './ModeSwitch'
 const MAX_MESSAGE_CHARS = 4000
 
 /** The page the person is on (already its label) and the ids it shows, as the model is told them. */
-function contextText({ page, line_id, job_id, file_id }: ReturnType<typeof useAssistant>['context']): string | null {
+function contextText({ page, line_id, job_id, file_id, proposal_id }: ReturnType<typeof useAssistant>['context']): string | null {
   if (!page) return null
   const parts = [`Looking at ${page}`]
   if (line_id !== undefined) parts.push(`#${line_id}`)
   if (job_id !== undefined) parts.push(`run #${job_id}`)
   if (file_id !== undefined) parts.push(`file ${file_id}`)
+  if (proposal_id !== undefined) parts.push(`proposal ${proposal_id}`)
   return parts.join(' · ')
 }
 

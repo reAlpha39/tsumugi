@@ -56,11 +56,11 @@ export const AssistantFocusContext = createContext<(focus: AssistantFocus) => vo
 
 export const useAssistant = (): AssistantApi => useContext(AssistantContext)
 
-/** Tells the assistant which line, file or run the page shows. The ids are plain numbers, so the effect compares by value. */
-export function useAssistantFocus({ line_id, file_id, job_id }: AssistantFocus): void {
+/** Tells the assistant which line, file, run or proposal the page shows. The ids are plain numbers, so the effect compares by value. */
+export function useAssistantFocus({ line_id, file_id, job_id, proposal_id }: AssistantFocus): void {
   const setFocus = useContext(AssistantFocusContext)
   useEffect(() => {
-    setFocus({ line_id, file_id, job_id })
+    setFocus({ line_id, file_id, job_id, proposal_id })
     return () => setFocus({})
-  }, [setFocus, line_id, file_id, job_id])
+  }, [setFocus, line_id, file_id, job_id, proposal_id])
 }

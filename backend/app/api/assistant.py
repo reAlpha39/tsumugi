@@ -10,7 +10,7 @@ from app.assistant.registry import default_registry
 from app.assistant.scrub import scrub
 from app.assistant.tools.base import caller_from_request
 from app.core.secrets import get_key
-from app.db.models import AssistantMessage, Project
+from app.db.models import AssistantMessage, Project, Proposal
 from app.projects import list_projects, open_project
 
 router = APIRouter()
@@ -25,6 +25,17 @@ class Context(BaseModel):
     line_id: Id | None = None
     job_id: Id | None = None
     file_id: Id | None = None
+    proposal_id: Id | None = None
+
+
+def with_proposal(db, context: dict | None) -> dict | None:
+    """Adds what the selected Setup proposal holds, as it is now, so the model sees the item the person picked."""
+    proposal = db.get(Proposal, context['proposal_id']) if context and 'proposal_id' in context else None
+    if proposal is None:
+        return context
+    payload = {k: v for k, v in (proposal.payload or {}).items() if k not in ('sample_line_ids', 'based_on')}
+    return {**context, 'proposal': {'kind': proposal.kind, 'key': proposal.key, 'status': proposal.status,
+                                    'note': proposal.note, **payload}}
 
 
 class Message(BaseModel):
@@ -98,7 +109,7 @@ def post_message(slug: str, body: Message, request: Request, after: After = 0):
             secrets = (settings.access_token, get_key(config.name, config.base_url))
             with ctx.Session() as db:
                 cards.decline_pending(db)
-                context = body.context.model_dump(exclude_none=True) if body.context else None
+                context = with_proposal(db, body.context.model_dump(exclude_none=True) if body.context else None)
                 store.add_message(db, 'user', text=scrub(body.text, secrets), context=scrub(context, secrets))
                 db.commit()
             engine.start_turn(request.app, ctx, caller_from_request(request), handle)
