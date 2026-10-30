@@ -27,14 +27,24 @@ function renderForm(props: Partial<React.ComponentProps<typeof AssistantSettings
 
 const runnerSelect = () => screen.getByLabelText('Assistant runner')
 
-test('lists runners with batch and agy disabled', () => {
+test('offers agy and still disables batch runners', () => {
   renderForm()
   const option = (name: string) => within(runnerSelect()).getByRole('option', { name }) as HTMLOptionElement
   expect(option('Off').disabled).toBe(false)
   expect(option('local').disabled).toBe(false)
   expect(option('bulk (batch)').disabled).toBe(true)
-  expect(option('gemini (agy comes in A1c)').disabled).toBe(true)
+  expect(option('gemini').disabled).toBe(false)
   expect(runnerSelect()).toHaveValue('local')
+})
+
+test('shows the agy notice only for an agy runner', async () => {
+  renderForm()
+  const notice = 'With an agy runner: agy runs with its own tools off (no shell, no files). The check fails if agy tries to use one.'
+  expect(screen.queryByText(notice)).not.toBeInTheDocument()
+  await userEvent.selectOptions(runnerSelect(), 'gemini')
+  expect(screen.getByText(notice)).toBeInTheDocument()
+  await userEvent.selectOptions(runnerSelect(), 'Off')
+  expect(screen.queryByText(notice)).not.toBeInTheDocument()
 })
 
 test('Off saves runner null', async () => {
