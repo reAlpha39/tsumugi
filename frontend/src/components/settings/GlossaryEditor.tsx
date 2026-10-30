@@ -176,8 +176,8 @@ export function GlossaryEditor({
                 </td>
               </tr>
               {row.error && (
-                <tr>
-                  <td colSpan={5} className="pb-2">
+                <tr className="@max-[760px]:block">
+                  <td colSpan={5} className="pb-2 @max-[760px]:block">
                     <p role="alert" className="text-crimson">
                       {row.error}
                     </p>
