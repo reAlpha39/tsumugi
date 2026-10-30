@@ -67,10 +67,18 @@ export function SetupHeader({
           )}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={`${primaryButton} order-4`}
+            disabled={busy || isRunning || acceptAllCount === 0}
+            onClick={onAcceptAll}
+          >
+            Accept all {acceptAllCount}
+          </button>
           {isRunning ? (
             <button
               type="button"
-              className={dangerButton}
+              className={`${dangerButton} order-1`}
               disabled={busy}
               onClick={onStop}
             >
@@ -79,7 +87,7 @@ export function SetupHeader({
           ) : (
             <button
               type="button"
-              className={secondaryButton}
+              className={`${secondaryButton} order-1`}
               disabled={busy}
               onClick={onRun}
             >
@@ -89,7 +97,7 @@ export function SetupHeader({
           {(hasProposals || job !== null) && (
             <button
               type="button"
-              className={secondaryButton}
+              className={`${secondaryButton} order-2`}
               disabled={busy || isRunning}
               title="Ask about terms the agent declined before"
               onClick={onRunDeclined}
@@ -99,19 +107,11 @@ export function SetupHeader({
           )}
           <button
             type="button"
-            className={secondaryButton}
+            className={`${secondaryButton} order-3`}
             disabled={busy || isRunning || pendingCount === 0}
             onClick={onRejectRemaining}
           >
             Reject remaining
-          </button>
-          <button
-            type="button"
-            className={primaryButton}
-            disabled={busy || isRunning || acceptAllCount === 0}
-            onClick={onAcceptAll}
-          >
-            Accept all {acceptAllCount}
           </button>
         </div>
       </div>

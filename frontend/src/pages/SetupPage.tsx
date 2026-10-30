@@ -449,7 +449,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         id={PANEL_ID}
         role="tabpanel"
         aria-labelledby={tabId(activeTab)}
-        className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-3.5"
+        className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}`}
       >
         <ProposalList
           items={filteredItems}
