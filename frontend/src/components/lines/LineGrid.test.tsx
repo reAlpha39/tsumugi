@@ -535,7 +535,7 @@ test('a call with a report callback still clears the grid banners of an earlier 
 test.each([false, true])('rows stack at the grid container threshold (compact=%s)', async (compact) => {
   const { container } = await renderGrid([line(0, { translation: 'Hi', speaker_raw: 'Alice' })], { compact })
   const row = container.querySelector('[data-index="0"]') as HTMLElement
-  const threshold = compact ? '770' : '890'
+  const threshold = compact ? '790' : '920'
   expect(container.innerHTML).not.toContain(`min-w-[${threshold}px]`)
   expect(row.className).toContain(`@max-[${threshold}px]:grid-cols-1`)
   expect(screen.getByText('Speaker').parentElement?.className).toContain(`@max-[${threshold}px]:hidden`)

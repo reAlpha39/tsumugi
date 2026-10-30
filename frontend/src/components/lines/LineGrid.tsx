@@ -12,8 +12,8 @@ import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
-const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[890px]:grid-cols-1'
-const COLUMNS_COMPACT = 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[770px]:grid-cols-1'
+const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[920px]:grid-cols-1'
+const COLUMNS_COMPACT = 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[790px]:grid-cols-1'
 
 const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; tone: PillTone }> = {
   untranslated: { label: 'Untranslated', Icon: Circle, tone: 'neutral' },
@@ -89,14 +89,14 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
           </p>
         </div>
       )}
-      <div className={`contents ${compact ? '@max-[770px]:flex @max-[770px]:items-center @max-[770px]:gap-2' : '@max-[890px]:flex @max-[890px]:items-center @max-[890px]:gap-2'}`}>
+      <div className={`contents ${compact ? '@max-[790px]:flex @max-[790px]:items-center @max-[790px]:gap-2' : '@max-[920px]:flex @max-[920px]:items-center @max-[920px]:gap-2'}`}>
         <p className="truncate text-body">{line.speaker_raw}</p>
-        <StateCell line={line} className={`${stateColumn} row-start-1 ${compact ? '@max-[770px]:col-auto @max-[770px]:row-auto' : '@max-[890px]:col-auto @max-[890px]:row-auto'}`} />
+        <StateCell line={line} className={`${stateColumn} row-start-1 ${compact ? '@max-[790px]:col-auto @max-[790px]:row-auto' : '@max-[920px]:col-auto @max-[920px]:row-auto'}`} />
       </div>
       <p lang="ja" className="whitespace-pre-wrap text-jp">
         <MaskedText text={line.source} />
       </p>
-      <div className={`contents ${compact ? '@max-[770px]:flex @max-[770px]:flex-col @max-[770px]:items-start @max-[770px]:gap-1' : '@max-[890px]:flex @max-[890px]:flex-col @max-[890px]:items-start @max-[890px]:gap-1'}`}>
+      <div className={`contents ${compact ? '@max-[790px]:flex @max-[790px]:flex-col @max-[790px]:items-start @max-[790px]:gap-1' : '@max-[920px]:flex @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-1'}`}>
       {orphaned ? (
         <div className="flex flex-col items-start gap-1">
           {line.translation !== null && (
@@ -126,7 +126,7 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
         />
       )}
       {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && line.qc_status !== 'error' && (
-        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta ${stateColumn} row-start-1 mt-7 justify-self-start ${compact ? '@max-[770px]:col-auto @max-[770px]:row-auto' : '@max-[890px]:col-auto @max-[890px]:row-auto'} ${compact ? '@max-[770px]:mt-0' : '@max-[890px]:mt-0'}`} onClick={() => onApprove(line, draft)}>
+        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta ${stateColumn} row-start-1 mt-7 justify-self-start ${compact ? '@max-[790px]:col-auto @max-[790px]:row-auto' : '@max-[920px]:col-auto @max-[920px]:row-auto'} ${compact ? '@max-[790px]:mt-0' : '@max-[920px]:mt-0'}`} onClick={() => onApprove(line, draft)}>
           Approve
         </button>
       )}
@@ -351,7 +351,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className={`${columns} ${compact ? '@max-[770px]:hidden' : '@max-[890px]:hidden'} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
+          <div className={`${columns} ${compact ? '@max-[790px]:hidden' : '@max-[920px]:hidden'} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
             {!compact && <span>Line</span>}
             <span>Speaker</span>
             <span>Japanese</span>

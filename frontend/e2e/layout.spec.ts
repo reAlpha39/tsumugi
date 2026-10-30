@@ -150,6 +150,29 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('All lines grid has no overflow around either stacking boundary', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/p/layout/lines')
+    const card = page.getByRole('region', { name: 'Lines' })
+    await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
+    for (const open of [false, true]) {
+      if (open) await page.getByRole('textbox', { name: /^English, line/ }).first().click()
+      for (let width = open ? 750 : 870; width <= (open ? 810 : 930); width++) {
+        await card.evaluate((el, value) => { el.style.width = `${value}px` }, width)
+        const excess = await card.locator('*').evaluateAll(elements => Math.max(0, ...elements.map(el => {
+          const style = getComputedStyle(el)
+          if (el.hasAttribute('data-index')) {
+            const tracks = style.gridTemplateColumns.split(' ').reduce((sum, track) => sum + parseFloat(track), 0)
+            const gaps = (style.gridTemplateColumns.split(' ').length - 1) * parseFloat(style.columnGap)
+            return Math.max(el.scrollWidth - el.clientWidth, tracks + gaps + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) - el.clientWidth)
+          }
+          return /auto|scroll/.test(style.overflowX) ? el.scrollWidth - el.clientWidth : 0
+        })))
+        expect(excess, `container ${width}, inspector ${open ? 'open' : 'closed'}`).toBeLessThanOrEqual(2)
+      }
+    }
+  })
+
   for (const width of [896, 1024, 1280]) {
     test(`All lines grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
