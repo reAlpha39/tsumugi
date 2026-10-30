@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { useAssistantFocus } from '../components/assistant/assistantContext'
+import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import { Card } from '../components/common/Card'
 import { FilterBar } from '../components/lines/FilterBar'
 import type { AutofixNote } from '../components/lines/autofixMessage'
@@ -45,6 +45,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [updatedLine, setUpdatedLine] = useState<LineOut | null>(null)
   const [open, setOpen] = useState(false)
   const [characters, setCharacters] = useState<CharacterOut[]>([])
+  const [characterReads, setCharacterReads] = useState(0)
   // The grid owns auto-fix (Alt+Q and the pane's button share its path and its pending-line guard); the page relays it.
   const grid = useRef<LineGridHandle>(null)
   const [autofixing, setAutofixing] = useState<ReadonlySet<number>>(new Set())
@@ -72,7 +73,17 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     return () => {
       cancelled = true
     }
-  }, [slug])
+  }, [slug, characterReads])
+
+  // The grid reads its own rows again; the inspector's line and the characters are read here.
+  useAssistantChanges(() => {
+    setCharacterReads((n) => n + 1)
+    if (!active) return
+    getLineDetail(slug, active.id).then(
+      ({ line }) => setActive((prev) => (prev?.id === line.id ? line : prev)),
+      () => {}, // the inspector keeps the line it shows; the grid row is read again anyway
+    )
+  })
 
   useEffect(() => {
     if (lineParam === null || !LINE_NUMBER.test(lineParam)) return

@@ -54,6 +54,7 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
   const [actionError, setActionError] = useState<string | null>(null)
   const [pending, setPending] = useState(0)
   const [focus, setFocusState] = useState<AssistantFocus>({})
+  const [changes, setChanges] = useState(0)
   // `gen` changes on a Clear or a new project: everything issued before it is dropped. A read takes its number when
   // it is issued, an action when its answer arrives (that answer is newer than any read the server served before it).
   const ledger = useRef({ slug, gen: 0, issued: 0, applied: 0 })
@@ -96,6 +97,9 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
       load(0)
       return
     }
+    const held = new Set(viewRef.current.messages.map((m) => m.id))
+    // A whole read is the chat as it stands (first load, a reset): nothing in it is news for the page behind.
+    if (!whole && res.messages.some((m) => m.writes && m.ok !== false && !held.has(m.id))) setChanges((n) => n + 1)
     show({ slug, chat: res, messages: whole ? res.messages : upsertMessages(viewRef.current.messages, res.messages) })
     setLoadError(null)
   }
@@ -196,9 +200,10 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
           load(0)
         }),
       reload: read,
+      changes,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- apply only touches refs and stable setters
-    [shown.chat, shown.messages, loadError, actionError, pending, open, setOpen, context, slug, act, read, load, show],
+    [shown.chat, shown.messages, loadError, actionError, pending, open, setOpen, context, slug, act, read, load, show, changes],
   )
 
   return (

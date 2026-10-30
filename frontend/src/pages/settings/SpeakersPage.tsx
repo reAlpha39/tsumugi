@@ -4,6 +4,7 @@ import { Card } from '../../components/common/Card'
 import { SectionPage } from '../../components/settings/SectionPage'
 import { SpeakersList } from '../../components/settings/SpeakersList'
 import { getCharacters, getSpeakers } from '../../services/api'
+import { useAssistantChanges } from '../../components/assistant/assistantContext'
 import type { CharacterOut, SpeakerOut } from '../../types'
 
 export function SpeakersPage(): JSX.Element {
@@ -28,6 +29,7 @@ export function SpeakersPage(): JSX.Element {
   useEffect(() => {
     load()
   }, [load])
+  useAssistantChanges(load)
 
   return (
     <SectionPage

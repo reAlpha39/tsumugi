@@ -90,7 +90,15 @@ export function useLinePages(slug: string, filters: LineFilters) {
     })
   }, [])
 
+  /** Reads the pages already loaded again, keeping the rows on screen until the answers land (an assistant change). */
+  const refetch = useCallback(() => {
+    const held = cached.current?.key === cacheKey ? [...cached.current.pages.keys()] : []
+    const pages = held.length ? held : [0]
+    requested.current = new Set(pages)
+    pages.forEach((page) => void fetchPage(page))
+  }, [cacheKey, fetchPage])
+
   const live = cache?.key === cacheKey ? cache : null
   const rowAt = (index: number): LineOut | undefined => live?.pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE]
-  return { total: live?.total ?? 0, loaded: live !== null, failed, rowAt, ensure, replace }
+  return { total: live?.total ?? 0, loaded: live !== null, failed, rowAt, ensure, replace, refetch }
 }

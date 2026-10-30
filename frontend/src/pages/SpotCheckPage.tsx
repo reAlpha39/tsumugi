@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react'
-import { useAssistantFocus } from '../components/assistant/assistantContext'
+import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import { BusyButton } from '../components/common/BusyButton'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
@@ -64,22 +64,28 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [startError, setStartError] = useState<string | null>(null)
+  const [reads, setReads] = useState(0)
   useAssistantFocus({ line_id: state?.selectedId ?? undefined })
+  useAssistantChanges(() => setReads((n) => n + 1))
 
   useEffect(() => {
     let current = true
     getSpotCheck(slug).then(
       (data) => {
         if (!current) return
-        const selectedId =
+        const firstId =
           data.sample?.items.find((i) => i.verdict === null)?.line.id ??
           data.sample?.items[0]?.line.id ??
           null
-        setState({
-          pool: data.pool,
-          sample: data.sample,
-          selectedId,
-          filter: 'to_check',
+        // A read again (an assistant change) keeps the line and filter the person had, while that line is still in the sample.
+        setState((prev) => {
+          const kept = prev && data.sample?.items.some((i) => i.line.id === prev.selectedId)
+          return {
+            pool: data.pool,
+            sample: data.sample,
+            selectedId: kept ? prev.selectedId : firstId,
+            filter: kept ? prev.filter : 'to_check',
+          }
         })
         setFailed(false)
       },
@@ -91,7 +97,7 @@ export function SpotCheckPage({ slug }: { slug: string }): JSX.Element | null {
     return () => {
       current = false
     }
-  }, [slug])
+  }, [slug, reads])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { useAssistantFocus } from '../components/assistant/assistantContext'
+import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
 import { NeedsDetail } from '../components/needs/NeedsDetail'
@@ -56,6 +56,11 @@ export function NeedsYouPage({ slug }: { slug: string }) {
   const [projectFailed, setProjectFailed] = useState(false)
 
   useAssistantFocus({ line_id: queue?.selected ?? undefined })
+  useAssistantChanges(() => {
+    setReads((n) => n + 1)
+    setCountReads((n) => n + 1)
+    setProjectReads((n) => n + 1)
+  })
 
   const empty = picked === 'all' && queue?.total === 0
   const needsMore = queue !== null && queue.items.length === 0 && queue.total > 0 // the queue held more than one window

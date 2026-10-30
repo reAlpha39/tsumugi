@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createGlossaryEntry, deleteGlossaryEntry, getGlossary, updateGlossaryEntry } from '../../services/api'
+import { useAssistantChanges } from '../assistant/assistantContext'
 import type { GlossaryBody, GlossaryCategory, GlossaryOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -61,6 +62,7 @@ export function GlossaryEditor({
   const [rows, setRows] = useState<Row[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [reads, setReads] = useState(0)
 
   useEffect(() => {
     let current = true
@@ -75,7 +77,7 @@ export function GlossaryEditor({
     return () => {
       current = false
     }
-  }, [slug])
+  }, [slug, reads])
 
   const savedCount = rows.filter((r) => r.saved !== null).length
   useEffect(() => {
@@ -86,6 +88,10 @@ export function GlossaryEditor({
 
   const dirty = rows.some(isRowDirty)
   useReportDirty(dirty, onDirtyChange)
+  // An assistant change is read only while nothing is typed here: an unsaved edit is never replaced.
+  useAssistantChanges(() => {
+    if (!dirty) setReads((n) => n + 1)
+  })
 
   const patchRow = (key: number, patch: Partial<Row>) => setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)))
   const edit = (key: number, patch: Partial<GlossaryBody>) => patchRow(key, { ...patch, justSaved: false })

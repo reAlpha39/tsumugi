@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import { useShellRefresh } from '../../context'
 import { ApiError, approveLine, autofixLine, editLine, retranslateLine } from '../../services/api'
 import type { LineOut, LineStatus } from '../../types'
+import { useAssistantChanges } from '../assistant/assistantContext'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { MaskedText } from '../common/MaskedText'
 import { Pill, type PillTone } from '../common/Pill'
@@ -190,7 +191,8 @@ interface LineGridProps {
 /** Every line of the project in a virtualised grid, with inline edit and approve. */
 export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineChange, updatedLine, scrollTarget, ref, onAutofixingChange, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
-  const { total, loaded, failed, rowAt, ensure, replace } = useLinePages(slug, filters)
+  const { total, loaded, failed, rowAt, ensure, replace, refetch } = useLinePages(slug, filters)
+  useAssistantChanges(refetch)
   const replaceLine = (line: LineOut) => {
     replace(line)
     onLineChange?.(line)

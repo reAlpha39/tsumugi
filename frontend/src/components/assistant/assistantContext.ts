@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from 'react'
+import { createContext, useContext, useEffect, useRef } from 'react'
 import type { AssistantMessage, AssistantMode, ChatState, PageContext } from '../../types'
 
 /** How often the provider reads the chat while a card is running. */
@@ -36,6 +36,8 @@ export interface AssistantApi {
   clear(): Promise<boolean>
   setMode(mode: AssistantMode): Promise<void>
   reload(): void
+  /** Goes up by one each time new rows show the assistant changed project data. */
+  changes: number
 }
 
 const none = async () => {}
@@ -44,7 +46,7 @@ const never = async () => false
 /** What a component outside the provider (a page in its own test) sees: an empty, closed assistant. */
 const OUTSIDE: AssistantApi = {
   chat: null, messages: [], loadError: null, actionError: null, busy: false, open: false, setOpen: () => {}, context: {},
-  send: never, answer: none, stop: none, clear: never, setMode: none, reload: () => {},
+  send: never, answer: none, stop: none, clear: never, setMode: none, reload: () => {}, changes: 0,
 }
 
 export const AssistantContext = createContext<AssistantApi>(OUTSIDE)
@@ -63,4 +65,19 @@ export function useAssistantFocus({ line_id, file_id, job_id, proposal_id }: Ass
     setFocus({ line_id, file_id, job_id, proposal_id })
     return () => setFocus({})
   }, [setFocus, line_id, file_id, job_id, proposal_id])
+}
+
+/** Calls `onChange` each time the assistant changes project data, so a page reads what it shows again. Not on mount. */
+export function useAssistantChanges(onChange: () => void): void {
+  const { changes } = useAssistant()
+  const latest = useRef(onChange)
+  const seen = useRef(changes)
+  useEffect(() => {
+    latest.current = onChange
+  })
+  useEffect(() => {
+    if (changes === seen.current) return
+    seen.current = changes
+    latest.current()
+  }, [changes])
 }

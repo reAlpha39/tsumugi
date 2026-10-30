@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { useAssistantFocus } from '../components/assistant/assistantContext'
+import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import { BusyButton } from '../components/common/BusyButton'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
@@ -333,6 +333,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   // The proposal the detail pane shows (the one the assistant is told about).
   const shownId = items.find((i) => i.id === selectedId && i.status === filter)?.id
   useAssistantFocus({ proposal_id: shownId })
+  useAssistantChanges(() => void reload())
 
   if (failed && !loaded) {
     return <p className="p-6 text-body text-crimson">Could not load proposals.</p>
