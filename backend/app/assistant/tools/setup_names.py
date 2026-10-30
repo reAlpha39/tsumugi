@@ -1,6 +1,6 @@
 from sqlalchemy import func
 
-from app.api import characters, glossary, setup, vndb
+from app.api import characters, glossary, projects, setup, vndb
 from app.assistant.tools.base import AppRequest, CardText, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route, started
 from app.db.models import Character, GlossaryEntry, Project, Proposal
 
@@ -129,6 +129,39 @@ def _describe_delete_entry(db, args):
     return CardText(f'Delete glossary entry {_entry_label(entry)}')
 
 
+def _character_body(args):
+    return build_body(characters.CharacterBody, {key: value for key, value in args.items() if key != 'reason'})
+
+
+def _add_character(env, args):
+    data = call_route(characters.create_character, body=_character_body(args), ctx=env.ctx)
+    return ToolResult(f"Added character {data['id']}: {data['name_jp']}", data)
+
+
+def _describe_add_character(db, args):
+    body = _character_body(args)
+    return CardText(f'Add character {body.name_jp}' + (f' ({body.name_en})' if body.name_en else ''))
+
+
+def _style_text(args):
+    text = args.get('text')
+    if not isinstance(text, str) or not text.strip():
+        raise ToolError('422: text must not be empty')
+    return text.strip()
+
+
+def _edit_style_guide(env, args):
+    text = _style_text(args)
+    call_route(projects.update, body=projects.ProjectPatch(style_guide=text), ctx=env.ctx)
+    return ToolResult(f'Saved the style guide ({len(text)} characters)', {'characters': len(text)})
+
+
+def _describe_style_guide(db, args):
+    text = _style_text(args)
+    held = db.query(Project).one().style_guide or ''
+    return CardText(f'Replace the style guide ({len(held)} -> {len(text)} characters)')
+
+
 def _edit_character(env, args):
     character_id, body = _patch(characters.CharacterPatch, args, 'character_id')
     data = call_route(characters.edit_character, character_id=character_id, body=body, ctx=env.ctx)
@@ -203,6 +236,13 @@ def setup_names_tools():
               ('entry_id',), describe=_describe_edit_entry),
         _tool('delete_glossary_entry', 'Delete glossary entry', 'Delete a glossary entry', _delete_entry, ('DELETE', f'{_BASE}/glossary/{{entry_id}}'),
               {'entry_id': {'type': 'integer'}}, ('entry_id',), describe=_describe_delete_entry),
+        _tool('add_character', 'Add character', 'Add a character; name_jp is the speaker tag it holds, and must not be held by another',
+              _add_character, ('POST', f'{_BASE}/characters'), _properties(characters.CharacterBody),
+              characters.CharacterBody.model_json_schema()['required'], describe=_describe_add_character),
+        _tool('edit_style_guide', 'Edit style guide',
+              'Replace the whole style guide with text (read it first with get_style_guide and send it back with the change)',
+              _edit_style_guide, ('PATCH', _BASE), {'text': {'type': 'string', 'description': 'The full new style guide'}}, ('text',),
+              describe=_describe_style_guide),
         _tool('edit_character', 'Edit character', 'Change the given fields of a character; the others stay',
               _edit_character, ('PATCH', f'{_BASE}/characters/{{character_id}}'), _patch_properties(characters.CharacterPatch, 'character_id', 'character'),
               ('character_id',), describe=_describe_edit_character),

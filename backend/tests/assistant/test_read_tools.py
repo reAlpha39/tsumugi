@@ -83,7 +83,7 @@ def test_every_read_tool_runs_in_both_modes_without_a_card(ctx_with_lines, mode)
     ctx, lines = ctx_with_lines
     args = {'explain_line': {'line_id': lines[0].id}, 'get_run': {'job_id': 999}, 'list_proposals': {'kind': 'glossary'}}
     names = [t.name for t in default_registry().offered(Settings()) if t.group == 'read']
-    assert len(names) == 12
+    assert len(names) == 13
     for name in names:
         result, _, ok = invoke(ctx, name, args.get(name, {}), mode)
         assert ok != 'card'

@@ -12,7 +12,7 @@ from app.translation.chat import ToolCall
 from tests.assistant.fakes import invoke
 from tests.fakes import FakeRunner
 
-NAMES = ['start_run', 'pause_run', 'resume_run', 'stop_run', 'start_prepare', 'qc_recheck_preview', 'qc_recheck_apply']
+NAMES = ['start_run', 'pause_run', 'resume_run', 'stop_run', 'start_prepare', 'qc_recheck_preview', 'qc_recheck_apply', 'build_patch']
 
 
 class GateRunner(FakeRunner):
@@ -270,3 +270,23 @@ def test_card_counts_accepted_lines_when_a_stage_will_work_on_them(setup, stage,
             assert row.card['summary'] == f'Run pipeline on all files{stage_text}, about {count} lines, options: {option}'
             row.card = {**row.card, 'state': 'declined'}
             db.commit()
+
+
+def test_build_patch_asks_then_builds_and_a_refusal_is_a_tool_error(setup, monkeypatch):
+    app, ctx = setup
+    monkeypatch.setattr('app.patching.build', lambda ctx, settings: 'patch.xp3')
+    assert invoke(app, ctx, 'build_patch', {'reason': 'ship it'}, 'approval')[2] == 'card'
+    result, _, ok = invoke(app, ctx, 'build_patch', {'reason': 'ship it'})
+    assert ok is None and result['patch'] == 'patch.xp3'
+
+    def empty(ctx, settings):
+        raise ValueError('empty')
+    monkeypatch.setattr('app.patching.build', empty)
+    result, _, ok = invoke(app, ctx, 'build_patch', {'reason': 'ship it'})
+    assert ok is False and '409' in result['error']
+
+
+def test_qc_tool_descriptions_say_no_agent_is_called():
+    tools = {t.name: t for t in default_registry()._tools.values()}
+    for name in ('qc_recheck_preview', 'qc_recheck_apply'):
+        assert 'no agent call' in tools[name].description
