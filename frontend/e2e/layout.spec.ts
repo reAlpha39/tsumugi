@@ -211,6 +211,8 @@ test.describe('layout sweep', () => {
     await page.goto('/p/layout/lines')
     const card = page.getByRole('region', { name: 'Lines' })
     await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
+    // These ranges bracket the stacking thresholds in LAYOUT in src/components/lines/LineGrid.tsx:
+    // full 920 (inspector closed, 870 to 930) and compact 790 (inspector open, 750 to 810). Change them together.
     for (const open of [false, true]) {
       if (open) await page.getByRole('textbox', { name: /^English, line/ }).first().click()
       for (let width = open ? 750 : 870; width <= (open ? 810 : 930); width++) {

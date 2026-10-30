@@ -12,8 +12,26 @@ import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 
 const ROW_HEIGHT = 64
-const COLUMNS_FULL = 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[920px]:grid-cols-1'
-const COLUMNS_COMPACT = 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[790px]:grid-cols-1'
+// Below these container widths a row stacks into one column. Tailwind needs the full class strings, so they stay literal here;
+// e2e/layout.spec.ts probes the same widths (compact 790, full 920).
+const LAYOUT = {
+  full: {
+    columns: 'grid grid-cols-[120px_120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[920px]:grid-cols-1',
+    hideHeader: '@max-[920px]:hidden',
+    speakerLine: '@max-[920px]:flex @max-[920px]:items-center @max-[920px]:gap-2',
+    englishStack: '@max-[920px]:flex @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-1',
+    stateCell: 'col-start-5 row-start-1 @max-[920px]:col-auto @max-[920px]:row-auto',
+    approve: 'col-start-5 row-start-1 mt-7 @max-[920px]:col-auto @max-[920px]:row-auto @max-[920px]:mt-0',
+  },
+  compact: {
+    columns: 'grid grid-cols-[120px_minmax(200px,1fr)_minmax(200px,1fr)_170px] gap-x-4 @max-[790px]:grid-cols-1',
+    hideHeader: '@max-[790px]:hidden',
+    speakerLine: '@max-[790px]:flex @max-[790px]:items-center @max-[790px]:gap-2',
+    englishStack: '@max-[790px]:flex @max-[790px]:flex-col @max-[790px]:items-start @max-[790px]:gap-1',
+    stateCell: 'col-start-4 row-start-1 @max-[790px]:col-auto @max-[790px]:row-auto',
+    approve: 'col-start-4 row-start-1 mt-7 @max-[790px]:col-auto @max-[790px]:row-auto @max-[790px]:mt-0',
+  },
+} as const
 
 const STATUS: Record<LineStatus, { label: string; Icon: LucideIcon; tone: PillTone }> = {
   untranslated: { label: 'Untranslated', Icon: Circle, tone: 'neutral' },
@@ -65,7 +83,7 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
     setSeen(value)
     setDraft(value)
   }
-  const stateColumn = compact ? 'col-start-4' : 'col-start-5'
+  const layout = compact ? LAYOUT.compact : LAYOUT.full
   const orphaned = line.status === 'orphaned'
   // A row scrolled out of the window unmounts without a blur, so the unsaved text is saved on the way out.
   const latest = useRef({ line, draft, onSave })
@@ -89,16 +107,16 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
           </p>
         </div>
       )}
-      <div className={`contents ${compact ? '@max-[790px]:flex @max-[790px]:items-center @max-[790px]:gap-2' : '@max-[920px]:flex @max-[920px]:items-center @max-[920px]:gap-2'}`}>
+      <div className={`contents ${layout.speakerLine}`}>
         <p className="truncate text-body">{line.speaker_raw}</p>
-        <StateCell line={line} className={`${stateColumn} row-start-1 ${compact ? '@max-[790px]:col-auto @max-[790px]:row-auto' : '@max-[920px]:col-auto @max-[920px]:row-auto'}`} />
+        <StateCell line={line} className={layout.stateCell} />
       </div>
-      <p lang="ja" className="whitespace-pre-wrap text-jp">
+      <p lang="ja" className={`whitespace-pre-wrap text-jp`}>
         <MaskedText text={line.source} />
       </p>
-      <div className={`contents ${compact ? '@max-[790px]:flex @max-[790px]:flex-col @max-[790px]:items-start @max-[790px]:gap-1' : '@max-[920px]:flex @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-1'}`}>
+      <div className={`contents ${layout.englishStack}`}>
       {orphaned ? (
-        <div className="flex flex-col items-start gap-1">
+        <div className={`flex flex-col items-start gap-1`}>
           {line.translation !== null && (
             <>
               <p className="whitespace-pre-wrap text-body text-muted">
@@ -126,7 +144,7 @@ function RowCells({ line, active, compact, onSave, onApprove, onDiscard }: RowCe
         />
       )}
       {line.status !== 'orphaned' && line.status !== 'approved' && line.translation !== null && line.qc_status !== 'error' && (
-        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta ${stateColumn} row-start-1 mt-7 justify-self-start ${compact ? '@max-[790px]:col-auto @max-[790px]:row-auto' : '@max-[920px]:col-auto @max-[920px]:row-auto'} ${compact ? '@max-[790px]:mt-0' : '@max-[920px]:mt-0'}`} onClick={() => onApprove(line, draft)}>
+        <button type="button" className={`${secondaryButton} h-6 px-2 text-meta justify-self-start ${layout.approve}`} onClick={() => onApprove(line, draft)}>
           Approve
         </button>
       )}
@@ -179,7 +197,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
   useEffect(() => {
     if (updatedLine) replace(updatedLine)
   }, [updatedLine, replace])
-  const columns = compact ? COLUMNS_COMPACT : COLUMNS_FULL
+  const { columns, hideHeader } = compact ? LAYOUT.compact : LAYOUT.full
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null) // a kept auto-fix: said quietly, it is not a failure
   // A kept note is about the line it came from, so it goes when another line becomes the active one.
@@ -351,7 +369,7 @@ export function LineGrid({ slug, filters, activeId, compact, onActivate, onLineC
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-x-auto">
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className={`${columns} ${compact ? '@max-[790px]:hidden' : '@max-[920px]:hidden'} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
+          <div className={`${columns} ${hideHeader} border-l-[3px] border-l-transparent pl-[13px] pr-4 border-b border-rule h-9 items-center text-meta font-medium text-muted`}>
             {!compact && <span>Line</span>}
             <span>Speaker</span>
             <span>Japanese</span>
