@@ -36,12 +36,13 @@ function Note({ event }: { event: EventOut }) {
 }
 
 const LINE_REF = /(#\d+)/
-const BREAKABLE_TOKEN = /^(?=\S*[\\/])\S+$|^(?=\S{16,}$)(?=\S*[_0-9])[a-zA-Z0-9_-]+$/
+const BREAKABLE_ID = /^(?:[a-fA-F0-9]{16,}|(?=[a-zA-Z0-9_-]{16,}$)(?=[a-zA-Z0-9_-]*[_0-9])[a-zA-Z0-9_-]+)$/
+const breakable = (token: string) => /[\\/]/.test(token) || BREAKABLE_ID.test(token.replace(/^[^a-zA-Z0-9_]+|[^a-zA-Z0-9_]+$/g, ''))
 
 /** Paths and long identifiers containing digits or underscores may wrap; ordinary prose remains whole. */
 function BreakableText({ text }: { text: string }) {
   return <>{text.split(/(\s+)/).map((part, i) =>
-    BREAKABLE_TOKEN.test(part) ? <span key={i} className="wrap-anywhere">{part}</span> : part,
+    breakable(part) ? <span key={i} className="wrap-anywhere">{part}</span> : part,
   )}</>
 }
 
