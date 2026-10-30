@@ -191,9 +191,9 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
 
   return (
     <Card as="section" aria-label="Line detail" className="flex min-h-0 flex-col overflow-hidden">
-      <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-3.5">
         <div className="min-w-0">
-          <h3 className="truncate text-pane font-semibold">{title}</h3>
+          <h3 className="wrap-anywhere text-pane font-semibold">{title}</h3>
           <p className="truncate text-meta text-muted">{subtitle}</p>
         </div>
         {firstReason && <Pill tone={reasonTone(firstReason.label)}>{firstReason.label}</Pill>}

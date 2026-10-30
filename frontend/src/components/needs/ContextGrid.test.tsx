@@ -58,6 +58,13 @@ describe('ContextGrid', () => {
     }
   })
 
+  it('stacks every context row in a narrow container', () => {
+    render(<ContextGrid before={beforeLines} line={currentLine} after={afterLines} />)
+    for (const row of Array.from(screen.getByRole('group', { name: 'Context' }).children)) {
+      expect(row).toHaveClass('grid-cols-[64px_1fr_1fr]', '@max-[520px]:grid-cols-1')
+    }
+  })
+
   it('renders [[T0]] in a source as a font-mono chip', () => {
     render(<ContextGrid before={beforeLines} line={currentLine} after={afterLines} />)
 
