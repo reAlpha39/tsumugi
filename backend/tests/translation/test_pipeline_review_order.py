@@ -402,7 +402,7 @@ def test_autofix_halt_still_accepts_reviewed_clean_lines(ctx_with_lines, make_jo
 
 def test_a_draft_shaped_review_reply_is_missing_not_kept(ctx_with_lines, make_job_ctx):
     """A review runner that goes through the real parse_reply and answers every line draft-shaped (no action) gets
-    one missing-id retry, then `Review failed:`; the lines stay drafted, are not accepted and are not counted kept."""
+    individual missing-id retries, then `Review failed:`; the lines stay drafted, are not accepted and are not counted kept."""
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
         for line in lines[3:]:
@@ -425,7 +425,7 @@ def test_a_draft_shaped_review_reply_is_missing_not_kept(ctx_with_lines, make_jo
     job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
     run_pipeline(ctx, job_id, FakeRunner(), review_runner=review_runner)
 
-    assert len(calls) == 2  # the chunk, then its one missing-id retry
+    assert len(calls) == 3  # the chunk, then each missing line alone
     with ctx.Session() as db:
         job = db.get(Job, job_id)
         assert job.status == "done_with_errors"
