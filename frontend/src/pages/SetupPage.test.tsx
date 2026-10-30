@@ -6,6 +6,8 @@ import * as api from '../services/api'
 import { ApiError } from '../services/api'
 import { characterProposal, prepareJob, proposal, proposalsOut, styleGuideProposal } from '../test/factories'
 import type { ProposalsOut } from '../types'
+import { AssistantProvider } from '../components/assistant/AssistantProvider'
+import { useAssistant } from '../components/assistant/assistantContext'
 import { SetupPage } from './SetupPage'
 
 interface Deferred<T> {
@@ -67,6 +69,24 @@ describe('SetupPage', () => {
     // Detail pane shows the selected pending proposal
     expect(screen.getByRole('region', { name: 'Proposal detail' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: '秤事1' })).toBeInTheDocument()
+  })
+
+  it('tells the assistant which proposal is shown', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(7, { status: 'pending', key: '秤事' })]))
+    vi.spyOn(api, 'getChat').mockReturnValue(new Promise(() => {}))
+    function Probe() {
+      const { context } = useAssistant()
+      return <output>{JSON.stringify(context)}</output>
+    }
+    render(
+      <MemoryRouter initialEntries={['/p/s/setup']}>
+        <AssistantProvider slug="s">
+          <SetupPage slug="s" />
+          <Probe />
+        </AssistantProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('{"page":"Setup","proposal_id":7}')).toBeInTheDocument()
   })
 
   it('Run prepare starts the job and the page polls until it finishes', async () => {

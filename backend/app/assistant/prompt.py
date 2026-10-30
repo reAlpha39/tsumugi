@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from app.db.models import AssistantMessage
 
 MAX_HISTORY_CHARS = 60_000
+MAX_PROPOSAL_CHARS = 1000
 SYSTEM_PROMPT = (
     'You are the assistant for Tsumugi, a tool for translating visual novels. '
     'Never touch reviewed or approved lines. Keep honorifics. Every action tool call must include '
@@ -21,7 +22,17 @@ def render_context(context: dict | None) -> str:
     for key, label in (('line_id', 'line #'), ('job_id', 'run '), ('file_id', 'file ')):
         if context.get(key) is not None:
             parts.append(f'{label}{context[key]}')
+    if context.get('proposal_id') is not None:
+        parts.append(_proposal_text(context['proposal_id'], context.get('proposal')))
     return 'Looking at: ' + ', '.join(parts) if parts else ''
+
+
+def _proposal_text(proposal_id, proposal: dict | None) -> str:
+    if not proposal:
+        return f'proposal {proposal_id}'
+    rest = {k: v for k, v in proposal.items() if k not in ('kind', 'key', 'status')}
+    head = f"{proposal.get('kind')} proposal {proposal_id}: {proposal.get('key')} ({proposal.get('status')})"
+    return (head + ' ' + json.dumps(rest, ensure_ascii=False))[:MAX_PROPOSAL_CHARS]
 
 
 def to_wire(rows: Sequence[AssistantMessage]) -> list[dict]:

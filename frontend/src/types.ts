@@ -583,7 +583,7 @@ export interface AssistantCard {
   diff: { japanese: string; current: string | null; proposed: string } | null
   snapshot: Record<string, unknown>; state: CardState; outcome: string | null
 }
-export interface PageContext { page?: string; line_id?: number; job_id?: number; file_id?: number }
+export interface PageContext { page?: string; line_id?: number; job_id?: number; file_id?: number; proposal_id?: number }
 export interface AssistantMessage {
   id: number; role: 'user' | 'assistant' | 'tool' | 'card'; kind: 'text' | 'error' | 'note' | 'limit' | 'late'
   text: string | null; tool_calls: { id: string; name: string; args?: unknown; raw?: string }[] | null
