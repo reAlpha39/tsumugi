@@ -122,6 +122,36 @@ test.describe('layout sweep', () => {
     await page.close()
   })
 
+  test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {
+    let rowLength = 52
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout/lines?*', async route => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.items[1].preview = { lines: ['x'.repeat(rowLength)], fits: true, chars_per_line: 46, lines_per_box: 3 }
+      await route.fulfill({ response, json: body })
+    })
+    for (const length of [52, 60]) {
+      rowLength = length
+      await page.goto('/p/layout/lines')
+      await page.getByRole('textbox', { name: /^English, line/ }).nth(1).click()
+      const message = page.getByTestId('message-text')
+      await expect(message).toHaveText('x'.repeat(length))
+      await message.evaluate(el => { el.parentElement!.parentElement!.style.width = '320px' })
+      const measured = await message.evaluate(el => ({
+        font: parseFloat(getComputedStyle(el).fontSize),
+        excess: el.parentElement!.scrollWidth - el.parentElement!.clientWidth,
+      }))
+      if (length === 52) {
+        expect(measured.font).toBeGreaterThan(9)
+        expect(measured.excess).toBeLessThanOrEqual(2)
+      } else {
+        expect(measured.font).toBe(9)
+        expect(measured.excess).toBeGreaterThan(2)
+      }
+    }
+  })
+
   for (const width of [896, 1024, 1280, 1440]) {
     for (const entry of PAGES) {
       test(`${entry.name} at ${width}px`, async ({ page }) => {
