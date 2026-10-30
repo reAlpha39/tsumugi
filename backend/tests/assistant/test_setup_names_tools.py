@@ -13,7 +13,7 @@ from tests.fakes import FakeRunner
 from tests.prepare_helpers import add_character, glossary_proposal
 
 NAMES = ['name_speakers', 'accept_proposal', 'reject_proposal', 'restore_proposal', 'rollback_proposal', 'accept_all_proposals', 'reject_remaining_proposals',
-         'add_glossary_entry', 'edit_glossary_entry', 'delete_glossary_entry', 'edit_character', 'vndb_import']
+         'add_glossary_entry', 'edit_glossary_entry', 'delete_glossary_entry', 'add_character', 'edit_style_guide', 'edit_character', 'vndb_import']
 BAD_IDS = [0, -1, 2**63, True, '1', None, 1.5]
 
 
@@ -380,3 +380,32 @@ def test_no_token_or_key_reaches_a_setup_tool_schema():
     for tool in default_registry().offered(Settings()):
         if tool.group == 'setup_names':
             assert 'token' not in str(tool.parameters).lower() and 'api_key' not in str(tool.parameters).lower()
+
+
+def test_add_character_asks_then_adds_it_and_refuses_a_held_tag(setup):
+    app, ctx = setup
+    args = {'reason': 'new speaker', 'name_jp': '少女', 'name_en': 'Girl'}
+    assert invoke(app, ctx, 'add_character', args, 'approval')[2] == 'card'
+    assert card_of(ctx)['summary'] == 'Add character 少女 (Girl)'
+    result, _, ok = invoke(app, ctx, 'add_character', args)
+    assert ok is None and result['name_jp'] == '少女' and result['name_en'] == 'Girl'
+    again, _, ok = invoke(app, ctx, 'add_character', args)
+    assert ok is False and '409' in again['error']
+    with ctx.Session() as db:
+        assert [c.name_jp for c in db.query(Character)] == ['少女']
+
+
+def test_edit_style_guide_shows_the_lengths_and_replaces_the_guide(setup):
+    app, ctx = setup
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).style_guide = 'Old.'
+        db.commit()
+    args = {'reason': 'add a tense rule', 'text': ' Old. Past tense. '}
+    assert invoke(app, ctx, 'edit_style_guide', args, 'approval')[2] == 'card'
+    assert card_of(ctx)['summary'] == 'Replace the style guide (4 -> 16 characters)'
+    result, _, ok = invoke(app, ctx, 'edit_style_guide', args)
+    assert ok is None and result == {'characters': 16}
+    for bad in ('  ', 7):
+        assert invoke(app, ctx, 'edit_style_guide', {'reason': 'x', 'text': bad})[2] is False
+    with ctx.Session() as db:
+        assert db.get(Project, ctx.slug).style_guide == 'Old. Past tense.'

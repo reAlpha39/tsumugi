@@ -1,6 +1,9 @@
+import json
+
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app.api import jobs, qc, setup
+from app.api import jobs, patch, qc, setup
 from app.assistant.tools.base import AppRequest, CardText, ToolError, ToolResult, action_tool, bounded_id as _id, call_route, started
 from app.db.models import Line, Project
 
@@ -86,6 +89,16 @@ def _apply(env, args):
     return ToolResult(f"Re-checked {data['checked']} lines, sent back {data['sent_back']}", data)
 
 
+def _build_patch(env, args):
+    data = call_route(patch.build, request=AppRequest(env.app), ctx=env.ctx)
+    if isinstance(data, JSONResponse):  # the route answers a stale export or an empty one itself, not by raising
+        body = json.loads(data.body)
+        detail = f"{body['detail']} ({body['file']})" if body.get('file') else body['detail']
+        raise ToolError(f'{data.status_code}: {detail}')
+    return ToolResult(f"Built the patch: {data['patch']}", data)
+
+
+_QC_IN_CODE = 'it runs the QC rules in code (Japanese left, Japanese punctuation, too long for the box, glossary), with no agent call'
 _JOB_ID = {'job_id': {'type': 'integer', 'description': 'The run id'}}
 _BASE = '/api/projects/{slug}'
 
@@ -108,8 +121,11 @@ def run_control_tools():
                                              ('stop_run', 'Stop', 'Stopped', jobs.stop))),
         _tool('start_prepare', 'Prepare setup', 'Start a prepare run: it asks the agent for glossary, speaker and style guide proposals',
               _start_prepare, ('POST', f'{_BASE}/prepare'), {'include_declined': {'type': 'boolean'}}),
-        _tool('qc_recheck_preview', 'Preview QC re-check', 'Count how many translated lines a QC re-check would send back; changes nothing',
+        _tool('qc_recheck_preview', 'Preview QC re-check', f'Count how many translated lines a QC re-check would send back; changes nothing; {_QC_IN_CODE}',
               _preview, ('POST', f'{_BASE}/qc/recheck/preview'), writes=False),
-        _tool('qc_recheck_apply', 'Re-check QC', 'Re-check every translated line and send back those with a QC issue',
+        _tool('qc_recheck_apply', 'Re-check QC', f'Re-check every translated line and send an accepted one with a QC issue back to drafted (Needs you); {_QC_IN_CODE}. '
+              'The next pipeline run auto-fixes them with the Auto-fix runner',
               _apply, ('POST', f'{_BASE}/qc/recheck')),
+        _tool('build_patch', 'Build patch', 'Build the game patch from the translated lines into the workspace; installing it is the owner\'s',
+              _build_patch, ('POST', f'{_BASE}/patch/build')),
     ]
