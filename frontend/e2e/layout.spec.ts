@@ -126,9 +126,10 @@ test.describe('layout sweep', () => {
     const word = 'supercalifragilisticexpialidocious'
     const path = 'C:\\' + 'longfolder'.repeat(12) + '\\file.scn'
     const id = 'job_' + 'zQ7'.repeat(40)
+    const hex = 'deadbeef'.repeat(16)
     await page.route('**/api/projects/layout/jobs/*/log*', route => route.fulfill({ json: [{
       id: 1, created_at: '2026-10-30T00:00:00Z', stage: 'draft', kind: 'failed', decision: true,
-      message: `Message ${word} ${path} ${id}`, line_ids: [], data: { detail: `Detail ${word} ${path} ${id}` },
+      message: `Message ${word} ${path} (${id}): ${hex}`, line_ids: [], data: { detail: `Detail ${word} ${path} (${id}): ${hex}` },
     }] }))
     await page.goto('/p/layout/run')
     await page.getByRole('button', { name: 'Verbose' }).click()
@@ -145,11 +146,14 @@ test.describe('layout sweep', () => {
         pathRange.selectNodeContents(el.querySelector('.wrap-anywhere')!)
         const idRange = document.createRange()
         idRange.selectNodeContents(el.querySelectorAll('.wrap-anywhere')[1])
-        return { wordLines, pathLines: pathRange.getClientRects().length, idLines: idRange.getClientRects().length, overflow: el.scrollWidth - el.clientWidth }
+        const hexRange = document.createRange()
+        hexRange.selectNodeContents(el.querySelectorAll('.wrap-anywhere')[2])
+        return { wordLines, pathLines: pathRange.getClientRects().length, idLines: idRange.getClientRects().length, hexLines: hexRange.getClientRects().length, overflow: el.scrollWidth - el.clientWidth }
       }, word)
       expect(measured.wordLines).toBe(1)
       expect(measured.pathLines).toBeGreaterThan(1)
       expect(measured.idLines).toBeGreaterThan(1)
+      expect(measured.hexLines).toBeGreaterThan(1)
       expect(measured.overflow).toBeLessThanOrEqual(2)
     }
     expect(await log.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2)

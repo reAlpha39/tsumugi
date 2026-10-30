@@ -349,3 +349,11 @@ test('long non-hex identifiers wrap in messages and details', () => {
   renderRow(ev({ message: `Job ${id}`, kind: 'failed', data: { detail: `Failed ${id}` } }), 'verbose')
   for (const token of screen.getAllByText(id)) expect(token).toHaveClass('wrap-anywhere')
 })
+
+test('punctuated identifiers and all-letter hexadecimal IDs can wrap', () => {
+  const id = 'job_' + 'zQ7'.repeat(30)
+  const hex = 'deadbeefdeadbeefdeadbeef'
+  renderRow(ev({ message: `(${id}): ${hex}`, kind: 'failed', data: { detail: `(${id}): ${hex}` } }), 'verbose')
+  for (const token of screen.getAllByText(`(${id}):`)) expect(token).toHaveClass('wrap-anywhere')
+  for (const token of screen.getAllByText(hex)) expect(token).toHaveClass('wrap-anywhere')
+})
