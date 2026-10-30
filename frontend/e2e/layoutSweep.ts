@@ -27,6 +27,8 @@ export async function sweep(page: Page, deferred?: 'message' | 'lines'): Promise
       while (walker.nextNode()) {
         const node = walker.currentNode
         if (!node.textContent?.trim()) continue
+        const parent = node.parentElement
+        if (parent && getComputedStyle(parent).clipPath === 'inset(50%)') continue
         const range = document.createRange()
         range.selectNodeContents(node)
         for (const rect of range.getClientRects()) {
