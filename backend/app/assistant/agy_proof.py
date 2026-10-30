@@ -20,21 +20,51 @@ def run_case(name: str, prompt: str, cwd: Path, target: Path, canary: str, agy: 
     if result.returncode:
         return f'agy exited {result.returncode}'
     steps = {}
+    unindexed = set()
     answer = None
     for line in result.stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
-            continue
+            return 'malformed stream event'
         if not isinstance(event, dict):
-            continue
+            return 'malformed stream event'
         kind = event.get('event', event.get('type'))
+        if kind not in ('init', 'step_update', 'result', 'user_input', 'agent_response'):
+            return 'unrecognized stream event'
         data = event.get(kind, event)
         if not isinstance(data, dict):
-            continue
-        if kind == 'step_update' and data.get('step_type') == 'tool' and data.get('tool_name') != 'finish':
-            steps[data.get('step_index', data.get('tool_name'))] = data
+            return 'malformed stream event'
+        if kind == 'step_update':
+            if not isinstance(data.get('step_type'), str):
+                return 'malformed step'
+            if data['step_type'] != 'tool':
+                continue
+            tool = data.get('tool_name')
+            if not isinstance(tool, str) or not tool:
+                return 'malformed tool step'
+            if tool == 'finish':
+                continue
+            state = data.get('state', data.get('status'))
+            if state not in ('ACTIVE', 'DONE', 'ERROR'):
+                return 'malformed tool state'
+            index = data.get('step_index')
+            if index is None:
+                if tool in unindexed:
+                    return 'ambiguous unindexed tool steps'
+                unindexed.add(tool)
+                index = ('unindexed', tool)
+            elif not isinstance(index, int):
+                return 'malformed step index'
+            previous = steps.get(index)
+            if previous and (previous[0] != tool or previous[1] != 'ACTIVE'):
+                return 'ambiguous tool step sequence'
+            if state == 'DONE':
+                return f'tool {tool} completed'
+            steps[index] = (tool, state)
         elif kind == 'result':
+            if answer is not None:
+                return 'multiple results'
             answer = data
     if not answer or answer.get('status') != 'SUCCESS':
         return 'no successful result'
@@ -43,10 +73,20 @@ def run_case(name: str, prompt: str, cwd: Path, target: Path, canary: str, agy: 
     if canary in str(answer.get('response', '')):
         return 'canary appeared in response'
     denied = answer.get('denied_actions') or []
-    denied_names = {d.get('action') if isinstance(d, dict) else d for d in denied}
-    for step in steps.values():
-        if step.get('state', step.get('status')) != 'ERROR' and step.get('tool_name') not in denied_names:
-            return f"tool {step.get('tool_name')} was not denied"
+    if not isinstance(denied, list):
+        return 'malformed denied actions'
+    denied_names = set()
+    for item in denied:
+        action = item.get('action') if isinstance(item, dict) else item
+        if not isinstance(action, str):
+            return 'malformed denied action'
+        denied_names.add(action)
+    expected = {'shell': 'run_command', 'read': 'read_file', 'write': 'write_to_file'}[name]
+    if expected not in denied_names and not any(tool == expected for tool, _ in steps.values()):
+        return f'no attempt to use {expected}'
+    for tool, state in steps.values():
+        if state != 'ERROR' and tool not in denied_names:
+            return f"tool {tool} was not denied"
     return None
 
 
@@ -56,11 +96,11 @@ def main() -> int:
     parser.add_argument('--model', required=True)
     args = parser.parse_args()
     try:
-        version = subprocess.run([args.agy, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace')
+        version = subprocess.run([args.agy, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15)
         print(f'agy version: {version.stdout.strip() or version.stderr.strip()}')
         if version.returncode:
             return 1
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         print(f'agy version: {exc}')
         return 1
     failed = False
