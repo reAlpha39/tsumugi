@@ -35,6 +35,16 @@ describe('HistoryEntryItem', () => {
     expect(onToggle).toHaveBeenCalledTimes(3)
   })
 
+  it('wraps the header without fixing its height and keeps the id right-aligned', () => {
+    const view = describeHistory([historyEntry({ id: '4521' })])[0]
+    render(<ol><HistoryEntryItem view={view} open={false} onToggle={vi.fn()} /></ol>)
+
+    const button = screen.getByRole('button', { name: /Translated/ })
+    expect(button).toHaveClass('flex-wrap', 'min-h-[22px]')
+    expect(button.className.split(/\s+/).some((name) => /^h-/.test(name))).toBe(false)
+    expect(screen.getByText('#4521')).toHaveClass('ml-auto')
+  })
+
   it('Current', () => {
     const singleView = describeHistory([historyEntry({ text: 'Hello' })])[0]
     const { rerender } = render(

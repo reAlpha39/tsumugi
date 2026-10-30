@@ -1,6 +1,6 @@
 """Review stage selection and request building (M3a)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
 from typing import Literal
@@ -19,7 +19,7 @@ from app.translation.chunker import _parses, build_context, format_context, with
 from app.translation.earlier import earlier_text
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
-from app.translation.runners import ChunkRequest, Reply
+from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
 
@@ -158,7 +158,8 @@ def apply_review(
     if action == "rewrite" and earlier is not None:
         action = "flag"
         note = reply.note or "Rewrote a changed line instead of keeping or restoring it."
-        reply = Reply(text=reply.text, note=f"{note} Proposed: {reply.text}", extra=reply.extra)
+        reply = replace(reply, note=f"{note} Proposed: {reply.text}")
+    note = with_answered(reply.note, reply)
     if action in ("rewrite", "restore"):
         if action == "restore":
             text = earlier.text
@@ -172,13 +173,13 @@ def apply_review(
                 stage="review",
                 author=author,
                 action="kept",
-                note=reply.note,
+                note=note,
                 revision_id=None,
             )
             db.add(ai_resp)
             return ReviewOutcome(
                 action="kept",
-                note=reply.note,
+                note=note,
                 before=selected,
                 after=selected,
             )
@@ -203,13 +204,13 @@ def apply_review(
             stage="review",
             author=author,
             action="restored" if action == "restore" else "rewrote",
-            note=reply.note,
+            note=note,
             revision_id=revision.id,
         )
         db.add(ai_resp)
         return ReviewOutcome(
             action="restored" if action == "restore" else "rewrote",
-            note=reply.note,
+            note=note,
             before=selected,
             after=text,
             changed_by=earlier.changed_by if action == "restore" else None,
@@ -220,7 +221,7 @@ def apply_review(
         flag = {
             "stage": "review",
             "author": author,
-            "note": reply.note,
+            "note": note,
             "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         line.flags = [*list(line.flags or []), flag]
@@ -232,13 +233,13 @@ def apply_review(
             stage="review",
             author=author,
             action="flagged",
-            note=reply.note,
+            note=note,
             revision_id=None,
         )
         db.add(ai_resp)
         return ReviewOutcome(
             action="flagged",
-            note=reply.note,
+            note=note,
             before=selected,
             after=selected,
         )
@@ -250,13 +251,13 @@ def apply_review(
         stage="review",
         author=author,
         action="kept",
-        note=reply.note,
+        note=note,
         revision_id=None,
     )
     db.add(ai_resp)
     return ReviewOutcome(
         action="kept",
-        note=reply.note,
+        note=note,
         before=selected,
         after=selected,
     )

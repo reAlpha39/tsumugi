@@ -153,7 +153,7 @@ export function CharactersSection({
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[340px_minmax(0,1fr)] gap-3.5">
+      <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)] gap-3.5">
         <CharacterList
           characters={characters}
           selectedId={typeof selected === 'number' ? selected : null}

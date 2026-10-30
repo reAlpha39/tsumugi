@@ -25,6 +25,11 @@ class Streaks:
             self._failed = 0
             self._blocked = 0
 
+    def rescued(self) -> None:
+        """The fallback runner answered a blocked prompt: the block is no reason to halt, a failure streak still is."""
+        with self._lock:
+            self._blocked = 0
+
     def failed(self, error: str) -> None:
         with self._lock:
             self._failed += 1

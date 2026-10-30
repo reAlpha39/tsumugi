@@ -60,6 +60,7 @@ describe('SpotCheckPage', () => {
     )
 
     const queue = await screen.findByRole('region', { name: 'Queue' })
+    expect(screen.getByText('Audit a random sample of auto-accepted lines. G looks good, S sends back, J / K next, previous.')).toBeInTheDocument()
     expect(within(queue).getByText('Line 1 to check')).toBeInTheDocument()
     expect(within(queue).queryByText('Line 2 looks good')).toBeNull()
 

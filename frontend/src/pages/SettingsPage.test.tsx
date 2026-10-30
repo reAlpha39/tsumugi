@@ -92,7 +92,7 @@ test('the sub-navigation lists the groups and sections in order', async () => {
 test('the last group is App with Assistant and Host and access', async () => {
   renderSettings('game')
   const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
-  const groups = Array.from(nav.children)
+  const groups = Array.from(nav.querySelector('.xl\\:flex')!.children)
   const last = groups[groups.length - 1] as HTMLElement
   expect(last.firstElementChild).toHaveTextContent('App')
   expect(within(last).getAllByRole('link').map((link) => link.textContent)).toEqual(['Assistant', 'Host and access'])
@@ -278,6 +278,26 @@ test('the glossary section loads this project\'s terms', async () => {
   expect(screen.getByText(/^Characters and terms apply to chunks sent from now on\./)).toBeInTheDocument()
 })
 
+test('path inputs show their end after loading and blur while remaining editable', async () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500)
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), extracted_dir: 'D:/long/path/scripts' })
+  renderSettings('game', { isHost: true })
+  const folder = await screen.findByLabelText('Extracted scripts folder') as HTMLInputElement
+  expect(folder.scrollLeft).toBe(500)
+  folder.scrollLeft = 0
+  await userEvent.click(folder)
+  await userEvent.type(folder, '/more')
+  expect(folder.value).toBe('D:/long/path/scripts/more')
+  await userEvent.tab()
+  expect(folder.scrollLeft).toBe(500)
+})
+
+test('style guide uses the available viewport height with a minimum', async () => {
+  renderSettings('style-guide')
+  const box = await screen.findByRole('textbox', { name: 'Style guide' })
+  expect(box).toHaveClass('min-h-[12rem]', 'h-[calc(100vh-16rem)]')
+})
+
 test('the host changes the game folders; a refusal shows the backend detail', async () => {
   renderSettings('game', { isHost: true })
   const upd = vi
@@ -408,6 +428,16 @@ test('the style guide is saved', async () => {
   await userEvent.type(box, ' Keep honorifics.')
   await userEvent.click(screen.getByRole('button', { name: 'Save style guide' }))
   expect(upd).toHaveBeenCalledWith('s', { style_guide: 'Be terse. Keep honorifics.' })
+})
+
+test('a blocked section selection stays on the current section', async () => {
+  renderSettings('style-guide')
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Style guide' }), 'x')
+  const select = screen.getByRole('combobox', { name: 'Settings section' })
+  await userEvent.selectOptions(select, 'glossary')
+  expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Stay' }))
+  expect(select).toHaveValue('style-guide')
 })
 
 describe('unsaved edits', () => {

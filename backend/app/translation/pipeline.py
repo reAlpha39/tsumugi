@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -76,6 +76,7 @@ from app.translation.runners import (
     Runner,
     RunnerError,
     RunnerResult,
+    with_answered,
 )
 from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
 
@@ -211,7 +212,7 @@ def save_translation(
             stage=stage,
             author=author,
             action="translated",
-            note=reply.note,
+            note=with_answered(reply.note, reply),
             revision_id=revision.id,
         )
     )
@@ -255,6 +256,8 @@ class _Run:
     start_ai_id: int = 0
     standalone_honorifics: bool = True  # the fluency guard's project setting, read once when the stage starts
     blocked_steps: tuple[Step, ...] = BLOCKED_STEPS  # what a blocked prompt is retried with; Escalate has its own
+    fallback: Runner | None = None  # the project's fallback runner, None when the stage's own runner is it
+    fallback_gate: threading.Semaphore | None = None  # one per run, shared by every stage
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -342,26 +345,35 @@ class _Stopped(Exception):
     """Raised when a job is cancelled between runner calls or during a runner error."""
 
 
-def _call(db: Session, run: _Run, job: Job, request: ChunkRequest) -> RunnerResult:
-    db.refresh(job)
-    if job.status == "cancelled" or procs.is_cancelled():
-        raise _Stopped()
-    # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
-    on_retry = _retry_hook(db, run.job_id, run.stage, run.runner, chunk_index=run.chunk_index)
-    try:
-        result = run.runner.translate(request, on_retry)
-        if result.replies:
-            run.streaks.reply()
-        return result
-    except RunnerError as e:
+def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runner | None = None) -> RunnerResult:
+    """One runner call: the stage's own runner, or the fallback when it is passed (capped by the run's fallback gate)."""
+    runner = runner or run.runner
+    is_fallback = runner is not run.runner
+    with run.fallback_gate if is_fallback else nullcontext():
         db.refresh(job)
         if job.status == "cancelled" or procs.is_cancelled():
             raise _Stopped()
-        if e.reason in ("failed", "timeout"):
-            run.streaks.failed(str(e)[:200])
-        elif e.reason == "blocked":
-            run.streaks.blocked((e.detail or str(e))[:200])
-        raise
+        # ponytail: a Stop landing between the status check and the process start still lets that call run to timeout_s; a per-job stop flag would close it.
+        on_retry = _retry_hook(db, run.job_id, run.stage, runner, chunk_index=run.chunk_index)
+        try:
+            result = runner.translate(request, on_retry)
+        except RunnerError as e:
+            db.refresh(job)
+            if job.status == "cancelled" or procs.is_cancelled():
+                raise _Stopped()
+            if e.reason in ("failed", "timeout"):
+                run.streaks.failed(str(e)[:200])
+            elif e.reason == "blocked":
+                run.streaks.blocked((e.detail or str(e))[:200])
+            raise
+    if is_fallback:  # an id nobody asked for is not an answer
+        asked = set(request.line_ids)
+        result = replace(result, replies={lid: r for lid, r in result.replies.items() if lid in asked})
+        if result.replies:
+            run.streaks.rescued()  # a block it rescued is no reason to halt; a failing stage runner still is
+    elif result.replies:
+        run.streaks.reply()
+    return result
 
 
 def _note(
@@ -373,8 +385,11 @@ def _note(
     db.commit()
 
 
-def _failure(piece: list[Line], error: RunnerError) -> Failure:
-    return Failure([line.id for line in piece], f"Runner error: {error}", error.detail)
+def _failure(piece: list[Line], error: RunnerError, fallback_error: tuple[str, RunnerError] | None = None) -> Failure:
+    text = f"Runner error: {error}"
+    if fallback_error:
+        text += f" (fallback {fallback_error[0]} also failed: {fallback_error[1]})"
+    return Failure([line.id for line in piece], text, error.detail)
 
 
 def _finish(
@@ -385,21 +400,73 @@ def _finish(
     config: ParserConfig,
     piece: list[Line],
     result: RunnerResult,
+    runner: Runner | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    runner = runner or run.runner
     results = [result]
     sent = [line for line in piece if line.id not in result.replies]
     if sent:
         ids = [line.id for line in sent]
         retry_req = run.build_request(db, project, sent, config, None, True)
-        text = f"{run.runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
+        text = f"{runner.name} left {describe_lines(ids)} out of its reply. Retrying them alone"
         _note(db, run, ids, text, retry_req, "missing ids", 1)
         try:
-            results.append(_call(db, run, job, retry_req))
+            results.append(_call(db, run, job, retry_req, runner))
         except RunnerError as e:
             return results, [_failure(sent, e)]
     replied = {line_id for r in results for line_id in r.replies}
     missing = [line.id for line in piece if line.id not in replied]
     return results, [Failure(missing, MISSING_ERROR)] if missing else []
+
+
+def _hand_off(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    config: ParserConfig,
+    piece: list[Line],
+    request: ChunkRequest,
+    kind: Literal["blocked", "failed"],
+    error: RunnerError,
+) -> tuple[list[RunnerResult], list[Failure]] | RunnerError:
+    """Sends the piece, unchanged, to the fallback runner once. Returns what the solver returns when the fallback
+    answered (or the run halted), else the fallback's own error. Never splits, never walks a ladder."""
+    fallback = run.fallback
+    ids = [line.id for line in piece]
+    if run.streaks.halted.is_set():
+        return [], [Failure(ids, f"Run stopped: {run.streaks.message}")]
+    if not _proceed(db, job, run):
+        raise _Stopped()
+    lines, name = describe_lines(ids), run.runner.name
+    if kind == "blocked":
+        text = f"{name} blocked the prompt for {lines}. Sending it to {fallback.name} with the full prompt, {request.prompt_chars:,} characters"
+        sentence = f"(Answered by {fallback.name}: {name} blocked the prompt.)"
+    else:
+        text = f"{name} still failed on {lines} ({str(error)[:120]}). Sending them to {fallback.name}"
+        sentence = f"(Answered by {fallback.name}: {name} failed.)"
+    data = {"kind": kind, "fallback": fallback.name, "prompt_chars": request.prompt_chars}
+    record(db, run.job_id, run.stage, "fallback", text, line_ids=ids, data=data, chunk_index=run.chunk_index)
+    db.commit()
+    try:
+        result = _call(db, run, job, request, fallback)
+        if not result.replies:
+            raise RunnerError(f"{fallback.name} answered none of the asked lines")
+        results, failures = _finish(db, run, job, project, config, piece, result, fallback)
+    except RunnerError as e:
+        return e
+    tagged = [
+        replace(
+            r,
+            fallback=kind,
+            replies={
+                lid: replace(reply, answered_by=fallback.author, answered_with=sentence)
+                for lid, reply in r.replies.items()
+            },
+        )
+        for r in results
+    ]
+    return tagged, failures
 
 
 def _solve(
@@ -410,17 +477,26 @@ def _solve(
     config: ParserConfig,
     piece: list[Line],
     request: ChunkRequest,
+    use_fallback: bool = True,
+    fallback_error: tuple[str, RunnerError] | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    """Solves one piece. The fallback runner is asked at most once per piece `_solve` is first given: split parts
+    are solved with `use_fallback=False` and carry the fallback's error only for the failure text."""
     if run.streaks.halted.is_set():
         return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
     try:
         return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
     except RunnerError as first:
         error = first
-    if error.reason is None:
+    fallback = run.fallback if use_fallback else None
+    if error.reason is None and not fallback:
         return [], [_failure(piece, error)]
     ladder_exhausted = False
     if error.reason == "blocked":
+        if fallback:
+            handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error)
+            if isinstance(handed, tuple):
+                return handed
         for attempt, step in enumerate(run.blocked_steps, 1):
             if run.streaks.halted.is_set():
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
@@ -447,24 +523,30 @@ def _solve(
         else:
             # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
             ladder_exhausted = bool(run.blocked_steps) and not run.streaks.halted.is_set()
-    elif error.reason == "failed":
-        if run.streaks.halted.is_set():
-            return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
-        if not _proceed(db, job, run):
-            raise _Stopped()
-        ids = [line.id for line in piece]
-        text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
-        _note(db, run, ids, text, request, error.reason, 1)
-        try:
-            return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
-        except RunnerError as e:
-            error = e
-            if e.reason is None:
-                return [], [_failure(piece, e)]
+    else:
+        if error.reason == "failed":
+            if run.streaks.halted.is_set():
+                return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
+            if not _proceed(db, job, run):
+                raise _Stopped()
+            ids = [line.id for line in piece]
+            text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
+            _note(db, run, ids, text, request, error.reason, 1)
+            try:
+                return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
+            except RunnerError as e:
+                error = e
+        if fallback:
+            handed = _hand_off(db, run, job, project, config, piece, request, "failed", error)
+            if isinstance(handed, tuple):
+                return handed
+            fallback_error = (fallback.name, handed)
+        if error.reason is None:  # no reason to split on
+            return [], [_failure(piece, error, fallback_error)]
     if len(piece) == 1:
         if error.reason == "blocked" and ladder_exhausted:
             return [], [Failure([piece[0].id], "Runner error: blocked by agy's prompt filter", error.detail, blocked=True)]
-        return [], [_failure(piece, error)]
+        return [], [_failure(piece, error, fallback_error)]
     results: list[RunnerResult] = []
     failures: list[Failure] = []
     for part in split(piece):
@@ -480,7 +562,7 @@ def _solve(
             f"sending {describe_lines(ids_part)}"
         )
         _note(db, run, ids_part, text, req, "split", 1)
-        r, f = _solve(db, run, job, project, config, part, req)
+        r, f = _solve(db, run, job, project, config, part, req, False, fallback_error)
         results.extend(r)
         failures.extend(f)
     return results, failures
@@ -551,6 +633,27 @@ def _record_failures(db: Session, run: _Run, job: Job, failures: list[Failure]) 
         )
 
 
+def _author(run: _Run, reply: Reply) -> str:
+    """Who wrote the reply: the fallback runner when it answered, else the stage's own runner."""
+    return reply.answered_by or run.runner.author
+
+
+def _count_fallback(job: Job, results: list[RunnerResult]) -> None:
+    """Adds the lines the fallback runner answered to `summary["fallback"]`; the key exists only once one did."""
+    tally = dict(job.summary.get("fallback") or {})
+    for result in results:
+        if result.fallback is None:
+            continue
+        count = len(result.replies)
+        tally = {
+            "answered": tally.get("answered", 0) + count,
+            "blocked": tally.get("blocked", 0) + (count if result.fallback == "blocked" else 0),
+            "failed": tally.get("failed", 0) + (count if result.fallback == "failed" else 0),
+        }
+    if tally:
+        job.summary = {**job.summary, "fallback": tally}
+
+
 def _save_draft(
     db: Session,
     run: _Run,
@@ -565,7 +668,13 @@ def _save_draft(
     saved = [line for line in fresh if _writable(line, job)]
     for line in saved:
         save_translation(
-            db, line, replies[line.id], stage=run.stage, author=run.runner.author, job_id=run.job_id, config=config
+            db,
+            line,
+            replies[line.id],
+            stage=run.stage,
+            author=_author(run, replies[line.id]),
+            job_id=run.job_id,
+            config=config,
         )
     if saved:
         record(db, run.job_id, run.stage, "info", f"Translated {len(saved)} lines", chunk_index=run.chunk_index)
@@ -605,7 +714,7 @@ def _save_autofix(
             db,
             line,
             replies[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
         )
@@ -707,7 +816,7 @@ def _save_review(
             line,
             replies[line.id],
             selected=selected_translations[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
             include_accepted=include_accepted,
@@ -743,7 +852,7 @@ def _save_fluency(
             line,
             replies[line.id],
             selected=selected_translations[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
             include_accepted=include_accepted,
@@ -774,7 +883,7 @@ def _save_escalate(
             line,
             replies[line.id],
             selected=selected_translations[line.id],
-            author=run.runner.author,
+            author=_author(run, replies[line.id]),
             job_id=run.job_id,
             config=config,
         )
@@ -797,6 +906,7 @@ def _save(
     db.refresh(job)  # the log as of the lock, since other workers append to it too
     for result in results:
         _record_reply(db, run, result)
+    _count_fallback(job, results)
     if run.stage == "autofix":
         _save_autofix(db, run, job, chunk, config, results)
     elif run.stage == "review":
@@ -909,6 +1019,25 @@ def _prepare_pipeline_stage(
     return chunks, new_chunks_total, start_index
 
 
+def _fallback_for(runner: Runner, fallback: Runner | None) -> Runner | None:
+    """The fallback a stage may use: none when there is none, when it is the stage's own runner, or for a batch
+    draft runner (its answers come back apart from the chunk loop)."""
+    from app.translation.batch_draft import is_batch_runner  # it imports this module
+
+    if fallback is None or fallback.name == runner.name or is_batch_runner(runner):
+        return None
+    return fallback
+
+
+def _carry_fallback(
+    run: _Run, runner: Runner, fallback: Runner | None, gate: threading.Semaphore | None
+) -> _Run:
+    chosen = _fallback_for(runner, fallback)
+    if chosen is None:
+        return run
+    return replace(run, fallback=chosen, fallback_gate=gate or threading.Semaphore(chosen.max_concurrency))
+
+
 def _start_queued_stage(
     db: Session,
     job: Job,
@@ -972,6 +1101,8 @@ def _start(
     sleep: Callable[[float], None],
     stage: str = "draft",
     repairs_only: bool = False,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> tuple[_Run, list[FileChunks], int]:
     """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
     with ctx.Session() as db:
@@ -995,7 +1126,7 @@ def _start(
                     sleep,
                     _build_autofix_request,
                 )
-                return run, [], len(job.log)
+                return _carry_fallback(run, runner, fallback, fallback_gate), [], len(job.log)
             n, k = len(lines), len(make_chunks(lines, chunk_size))
             lines_word = "1 line" if n == 1 else f"{n} lines"
             chunks_word = "1 chunk" if k == 1 else f"{k} chunks"
@@ -1099,7 +1230,7 @@ def _start(
         logged = len(job.log)
     numbered = list(enumerate(chunks, start=start_index))
     by_file = [list(group) for _, group in groupby(numbered, key=lambda item: item[1][0].file_id)]
-    return run, by_file, logged
+    return _carry_fallback(run, runner, fallback, fallback_gate), by_file, logged
 
 
 def _locked_job(db: Session, job_id: int) -> Job:
@@ -1184,8 +1315,20 @@ def _run(
     sleep: Callable[[float], None],
     stage: str = "draft",
     repairs_only: bool = False,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
-    run, by_file, logged = _start(ctx, job_id, runner, chunk_size, sleep, stage=stage, repairs_only=repairs_only)
+    run, by_file, logged = _start(
+        ctx,
+        job_id,
+        runner,
+        chunk_size,
+        sleep,
+        stage=stage,
+        repairs_only=repairs_only,
+        fallback=fallback,
+        fallback_gate=fallback_gate,
+    )
     from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
 
     if stage == "draft" and is_batch_runner(runner):  # the other stages make normal calls even with a batch runner
@@ -1224,12 +1367,28 @@ def run_job(
     finish: bool = True,
     stage: str = "draft",
     repairs_only: bool = False,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
     size = chunk_size if chunk_size is not None else getattr(runner, "chunk_size", CHUNK_SIZE)
+
+    def run() -> Outcome:
+        return _run(
+            ctx,
+            job_id,
+            runner,
+            size,
+            sleep,
+            stage=stage,
+            repairs_only=repairs_only,
+            fallback=fallback,
+            fallback_gate=fallback_gate,
+        )
+
     if not finish:  # run_pipeline finishes the job, and fails it on an error
-        return _run(ctx, job_id, runner, size, sleep, stage=stage, repairs_only=repairs_only)
+        return run()
     with _fails_job_on_error(ctx, job_id):
-        outcome = _run(ctx, job_id, runner, size, sleep, stage=stage, repairs_only=repairs_only)
+        outcome = run()
         with ctx.Session() as db:
             job = _locked_job(db, job_id)
             outcome = "cancelled" if job.status == "cancelled" else outcome  # never overwrite a Stop
@@ -1433,12 +1592,24 @@ def _run_escalate(
     *,
     require_reviewed: bool,
     require_polished: bool,
+    fallback: Runner | None = None,
+    fallback_gate: threading.Semaphore | None = None,
 ) -> tuple[bool, Outcome]:
     """Runs the Escalate stage and settles it. A Stop ends the run cancelled with nothing accepted. A halt ends it
     failed but still accepts the clean drafts, as an auto-fix halt does: Escalate only touches lines accept_clean
     already refuses, so withholding the rest would protect nothing. Returns (True, outcome) when the run is
     finished, else (False, outcome with a done_with_errors carried over)."""
-    stage_outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, stage="escalate")
+    stage_outcome = run_job(
+        ctx,
+        job_id,
+        runner,
+        chunk_size=chunk_size,
+        sleep=sleep,
+        finish=False,
+        stage="escalate",
+        fallback=fallback,
+        fallback_gate=fallback_gate,
+    )
     with ctx.Session() as db:
         job = _locked_job(db, job_id)
         if stage_outcome == "cancelled" or job.status == "cancelled":
@@ -1461,16 +1632,21 @@ def run_pipeline(
     review_runner: Runner | None = None,
     fluency_runner: Runner | None = None,
     escalate_runner: Runner | None = None,
+    fallback_runner: Runner | None = None,
     chunk_size: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
+    fb = {
+        "fallback": fallback_runner,
+        "fallback_gate": threading.Semaphore(fallback_runner.max_concurrency) if fallback_runner else None,
+    }
     with _fails_job_on_error(ctx, job_id):
         with ctx.Session() as db:
             prune_old_runs(db)
             record(db, job_id, db.get(Job, job_id).stage, "info", "Run started")
             db.commit()
         _name_speakers(ctx, job_id, runner)
-        outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False)
+        outcome = run_job(ctx, job_id, runner, chunk_size=chunk_size, sleep=sleep, finish=False, **fb)
         with ctx.Session() as db:
             job = _locked_job(db, job_id)  # a Stop sent after the last chunk still skips acceptance
             if outcome == "cancelled" or job.status == "cancelled":
@@ -1497,6 +1673,7 @@ def run_pipeline(
                 sleep=sleep,
                 finish=False,
                 stage="review",
+                **fb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
             if stopped:
@@ -1511,6 +1688,7 @@ def run_pipeline(
                 sleep=sleep,
                 finish=False,
                 stage="fluency",
+                **fb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
             if stopped:
@@ -1530,6 +1708,7 @@ def run_pipeline(
                 sleep=sleep,
                 finish=False,
                 stage="autofix",
+                **fb,
             )
             with ctx.Session() as db:
                 job = _locked_job(db, job_id)
@@ -1606,6 +1785,7 @@ def run_pipeline(
                 finish=False,
                 stage="review",
                 repairs_only=True,
+                **fb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, rereview_outcome, outcome)
             if stopped:
@@ -1621,6 +1801,7 @@ def run_pipeline(
                 outcome,
                 require_reviewed=review_runner is not None,
                 require_polished=fluency_runner is not None,
+                **fb,
             )
             if finished:
                 return

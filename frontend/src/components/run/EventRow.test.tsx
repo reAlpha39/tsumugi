@@ -30,6 +30,12 @@ describe('EventRow', () => {
     expect(screen.getByText('QC')).toBeInTheDocument()
   })
 
+  test("a fallback event's message has class text-indigo", () => {
+    renderRow(ev({ kind: 'fallback', message: 'Fallback answered #7' }))
+
+    expect(screen.getByText('Fallback answered #7')).toHaveClass('text-indigo')
+  })
+
   test("a failed event's message has class text-crimson", () => {
     const event = ev({ kind: 'failed', message: 'Failed chunk' })
     renderRow(event)
@@ -102,7 +108,7 @@ describe('EventRow', () => {
     )
     const toggle = screen.getByText('Show more')
     expect(toggle.closest('details')).not.toHaveAttribute('open')
-    expect(screen.getByText(/Directory: D:\\tools/)).toBeInTheDocument()
+    expect(toggle.closest('details')).toHaveTextContent('Directory: D:\\tools')
   })
 
   test('the rest of a multi-line agent tool call folds too, in verbose only', () => {
@@ -321,4 +327,39 @@ describe('EventRow', () => {
       expect(container.querySelector('.border-l-2')).toBeNull()
     })
   })
+})
+
+test('stacks the message and unindents notes and details in a narrow log', () => {
+  renderRow(ev({ message: 'A message', decision: true, kind: 'failed', data: { note: 'A note', detail: 'A detail' } }), 'verbose')
+  const message = screen.getByText('A message')
+  expect(message.parentElement).toHaveClass('@max-[480px]:flex-wrap')
+  expect(message).toHaveClass('@max-[480px]:basis-full')
+  for (const text of ['A note', 'A detail']) expect(screen.getByText(text).parentElement).toHaveClass('ml-36', '@max-[480px]:ml-0')
+})
+
+test('only paths and identifiers can break inside a token in messages and details', () => {
+  renderRow(ev({ message: 'A supercalifragilisticexpialidocious C:\\verylongfolder\\file.scn', kind: 'failed', data: { detail: 'Detail supercalifragilisticexpialidocious C:\\verylongfolder\\file.scn' } }), 'verbose')
+  const paths = screen.getAllByText('C:\\verylongfolder\\file.scn')
+  expect(paths).toHaveLength(2)
+  for (const path of paths) expect(path).toHaveClass('wrap-anywhere')
+  const message = paths[0].parentElement!
+  const detail = paths[1].parentElement!
+  expect(message).not.toHaveClass('wrap-anywhere', 'break-words')
+  expect(detail).not.toHaveClass('wrap-anywhere', 'break-words')
+  expect(message).not.toHaveClass('overflow-x-auto')
+  expect(detail).not.toHaveClass('overflow-x-auto')
+})
+
+test('long non-hex identifiers wrap in messages and details', () => {
+  const id = 'job_' + 'zQ7'.repeat(30)
+  renderRow(ev({ message: `Job ${id}`, kind: 'failed', data: { detail: `Failed ${id}` } }), 'verbose')
+  for (const token of screen.getAllByText(id)) expect(token).toHaveClass('wrap-anywhere')
+})
+
+test('punctuated identifiers and all-letter hexadecimal IDs can wrap', () => {
+  const id = 'job_' + 'zQ7'.repeat(30)
+  const hex = 'deadbeefdeadbeefdeadbeef'
+  renderRow(ev({ message: `(${id}): ${hex}`, kind: 'failed', data: { detail: `(${id}): ${hex}` } }), 'verbose')
+  for (const token of screen.getAllByText(`(${id}):`)) expect(token).toHaveClass('wrap-anywhere')
+  for (const token of screen.getAllByText(hex)) expect(token).toHaveClass('wrap-anywhere')
 })

@@ -64,19 +64,20 @@ test('a row wider than the box still fits by rows and says how wide it is', () =
     />,
   )
   expect(screen.getByText('Fits in 1 of 3 lines, longest row 52 of 46')).toHaveClass('text-muted')
+  expect(screen.getByTestId('message-text').parentElement?.style.fontSize).toContain('(31.2)')
 })
 
-test('pane is the default size and wide is 12px', () => {
-  const { rerender } = render(<MessageWindow speaker="Ren" preview={preview} />)
+test('scales the font to the column with a size-specific cap', () => {
+  const sizedPreview = { ...preview, chars_per_line: 46 }
+  const { rerender } = render(<MessageWindow speaker="Ren" preview={sizedPreview} />)
   const box = () => screen.getByTestId('message-text').parentElement!
-  expect(box()).toHaveClass('font-mono')
-  expect(box()).toHaveClass('text-[11px]')
-  expect(box()).not.toHaveClass('text-[12px]')
+  expect(box().getAttribute('style')).toContain('font-size: max(9px, min(11px, (100cqi - 26px) / (27.6)))')
+  expect(box().parentElement).toHaveClass('@container', 'w-full')
 
-  rerender(<MessageWindow speaker="Ren" preview={preview} size="wide" />)
-  expect(box()).toHaveClass('text-[12px]')
-  expect(box()).not.toHaveClass('text-[11px]')
-  expect(screen.getByText('Fits in 2 of 3 lines, longest row 40 of 60')).toBeInTheDocument()
+  rerender(<MessageWindow speaker="Ren" preview={sizedPreview} size="wide" />)
+  expect(box().getAttribute('style')).toContain('font-size: max(9px, min(12px, (100cqi - 26px) / (27.6)))')
+  expect(screen.getByText('You ready?')).toBeInTheDocument()
+  expect(screen.getByText('Fits in 2 of 3 lines, longest row 40 of 46')).toBeInTheDocument()
 })
 
 test('the speaker tab is a solid indigo fill', () => {

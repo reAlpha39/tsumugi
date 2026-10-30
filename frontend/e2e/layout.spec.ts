@@ -1,0 +1,308 @@
+import { expect, test } from '@playwright/test'
+import { existsSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { sweep } from './layoutSweep.js'
+
+test('deferred layout checks leave unrelated scrolling visible', async ({ page }) => {
+  await page.setContent(`<div style="width:50px;overflow-x:auto"><div data-testid="message-text" style="width:100px">message</div></div>
+    <div style="width:50px;overflow-x:auto"><div style="width:100px">unrelated</div></div>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('message'))).toBe(true)
+  expect(problems.some(p => p.includes('unrelated'))).toBe(true)
+  await page.setContent(`<div style="width:50px;overflow-x:auto"><div class="min-w-[890px]" style="width:100px">line grid</div></div>
+    <div style="width:50px;overflow-x:auto"><div style="width:100px">unrelated</div></div>`)
+  const linesProblems = await sweep(page, 'lines')
+  expect(linesProblems.some(p => p.includes('line grid'))).toBe(false)
+  expect(linesProblems.some(p => p.includes('unrelated'))).toBe(true)
+})
+
+test('sweep ignores visually hidden labels while checking visible text', async ({ page }) => {
+  await page.setContent(`<style>.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border-width:0 }</style>
+    <a style="position:relative;display:block;height:32px"><span class="sr-only" style="top:16px">Needs you</span><span style="position:absolute;top:0;right:0">29</span></a>
+    <a style="display:block;width:50px">wrapped link words</a>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('Needs you'))).toBe(false)
+  expect(problems.some(p => p.includes('wrapped link words'))).toBe(true)
+})
+
+test('character rows allow separate labels but still detect wrapped labels and ordinary buttons', async ({ page }) => {
+  await page.setContent(`<button data-layout-multiline><div>English name</div><div>Japanese name</div></button>
+    <button data-layout-multiline><div style="width:40px">wrapped character name</div></button>
+    <button style="width:40px">wrapped ordinary button</button>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('English name'))).toBe(false)
+  expect(problems.some(p => p.includes('wrapped character name'))).toBe(true)
+  expect(problems.some(p => p.includes('wrapped ordinary button'))).toBe(true)
+})
+
+test('proposal rows allow their separate title and subtitle but catch a wrapped title', async ({ page }) => {
+  await page.setContent(`<button data-layout-multiline><div><span>Term</span><span>Drift</span></div><span>Translation</span></button>
+    <button data-layout-multiline><div><span style="display:block;width:40px">wrapped proposal title</span></div><span>Translation</span></button>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('TermDriftTranslation'))).toBe(false)
+  expect(problems.some(p => p.includes('wrapped proposal title'))).toBe(true)
+})
+
+test('partial seed and unsuccessful pipeline are rejected', () => {
+  expect(() => assertSeedState(true, false)).toThrow()
+  expect(() => assertSeedState(false, true)).toThrow()
+  expect(() => assertSeedState(true, true)).not.toThrow()
+  expect(() => assertSeedState(false, false)).not.toThrow()
+  expect(() => assertPipelineSuccess('failed')).toThrow()
+  expect(() => assertPipelineSuccess('cancelled')).toThrow()
+  expect(() => assertPipelineSuccess('done')).not.toThrow()
+})
+
+function assertSeedState(projectExists: boolean, ready: boolean): void {
+  if (projectExists !== ready) throw new Error('Incomplete layout seed; rerun e2e to reset the fixture')
+}
+function assertPipelineSuccess(status: string): void {
+  if (status !== 'done') throw new Error(`Layout pipeline ended with ${status}`)
+}
+const readyFile = join(tmpdir(), 'gt-e2e', 'layout-ready')
+
+test('sweep detects overflow and wrapped text while allowing the message floor', async ({ page }) => {
+  await page.setViewportSize({ width: 500, height: 900 })
+  await page.setContent(`<div style="width:600px">wide</div>
+    <div style="width:50px;overflow-x:auto"><div style="width:100px">scroll</div></div>
+    <div style="width:50px;overflow-x:auto;font-size:9px"><div data-testid="message-text" style="width:100px">message</div></div>
+    <button style="width:40px;height:20px;white-space:nowrap;overflow:hidden">clipped button</button>
+    <a style="display:block;width:50px">wrapped link words</a>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('document'))).toBe(true)
+  expect(problems.some(p => p.includes('scroll'))).toBe(true)
+  expect(problems.some(p => p.includes('message'))).toBe(false)
+  expect(problems.some(p => p.includes('clipped button'))).toBe(true)
+  expect(problems.some(p => p.includes('wrapped link words'))).toBe(true)
+})
+
+import { SECTION_GROUPS } from '../src/components/settings/sections.js'
+
+export const PAGES: { path: string; name: string }[] = [
+  { path: '/', name: 'projects' },
+  ...['run', 'needs-you', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
+    path: `/p/layout/${id}`, name: id,
+  })),
+  ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
+]
+
+const INSPECTOR_WIDTHS = [896, 1024, 1280, 1440]
+
+test('layout sweep includes Projects and all required widths', () => {
+  expect(INSPECTOR_WIDTHS).toEqual([896, 1024, 1280, 1440])
+  expect(PAGES.map(page => page.path)).toContain('/')
+})
+
+test.describe('layout sweep', () => {
+  test.beforeAll(async ({ browser }) => {
+    const page = await browser.newPage()
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const projectExists = (await page.request.get('/api/projects/layout')).ok()
+    const ready = existsSync(readyFile)
+    assertSeedState(projectExists, ready)
+    if (ready) {
+      await page.close()
+      return
+    }
+    await page.goto('/?token=e2e-token')
+    await page.getByLabel(/title/i).fill('Layout')
+    await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
+    await page.getByRole('button', { name: /create project and import/i }).click()
+    await expect(page).toHaveURL(/\/p\/layout\/run$/)
+    const boxSize = await page.request.patch('/api/projects/layout', { headers: { origin: 'http://127.0.0.1:8765' }, data: { chars_per_line: 46 } })
+    expect(boxSize.ok()).toBeTruthy()
+    await page.goto('/p/layout/settings/pipeline')
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/projects/layout') && r.request().method() === 'PATCH' && r.ok()),
+      page.getByLabel(/draft runner/i).selectOption('fake'),
+    ])
+    const start = await page.request.post('/api/projects/layout/pipeline', { headers: { origin: 'http://127.0.0.1:8765' }, data: { scope: {}, options: {} } })
+    expect(start.ok(), await start.text()).toBeTruthy()
+    const { id } = await start.json()
+    let status = ''
+    await expect.poll(async () => {
+      const response = await page.request.get(`/api/projects/layout/jobs/${id}`)
+      expect(response.ok()).toBeTruthy()
+      status = (await response.json()).status
+      return status
+    }, { timeout: 60000 }).not.toMatch(/^(queued|running|paused)$/)
+    assertPipelineSuccess(status)
+    const sample = await page.request.post('/api/projects/layout/spot-check/sample', { headers: { origin: 'http://127.0.0.1:8765' } })
+    expect(sample.ok()).toBeTruthy()
+    const character = await page.request.post('/api/projects/layout/characters', { headers: { origin: 'http://127.0.0.1:8765' }, data: { name_jp: '可子' } })
+    expect(character.ok()).toBeTruthy()
+    writeFileSync(readyFile, 'ready')
+    await page.close()
+  })
+
+  test('log prose stays whole while paths wrap inside a narrow pane', async ({ page }) => {
+    await page.setViewportSize({ width: 896, height: 900 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const word = 'supercalifragilisticexpialidocious'
+    const path = 'C:\\' + 'longfolder'.repeat(12) + '\\file.scn'
+    const id = 'job_' + 'zQ7'.repeat(40)
+    const hex = 'deadbeef'.repeat(16)
+    await page.route('**/api/projects/layout/jobs/*/log*', route => route.fulfill({ json: [{
+      id: 1, created_at: '2026-10-30T00:00:00Z', stage: 'draft', kind: 'failed', decision: true,
+      message: `Message ${word} ${path} (${id}): ${hex}`, line_ids: [], data: { detail: `Detail ${word} ${path} (${id}): ${hex}` },
+    }] }))
+    await page.goto('/p/layout/run')
+    await page.getByRole('button', { name: 'Verbose' }).click()
+    const log = page.getByRole('region', { name: 'Live log entries' })
+    await expect(log.getByText(path).first()).toBeVisible()
+    for (const parent of [log.locator('li > div:first-child > span:nth-child(3)'), log.locator('li p').last()]) {
+      const measured = await parent.evaluate((el, word) => {
+        const node = [...el.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent?.includes(word))!
+        const start = node.textContent!.indexOf(word)
+        const range = document.createRange()
+        range.setStart(node, start); range.setEnd(node, start + word.length)
+        const wordLines = range.getClientRects().length
+        const pathRange = document.createRange()
+        pathRange.selectNodeContents(el.querySelector('.wrap-anywhere')!)
+        const idRange = document.createRange()
+        idRange.selectNodeContents(el.querySelectorAll('.wrap-anywhere')[1])
+        const hexRange = document.createRange()
+        hexRange.selectNodeContents(el.querySelectorAll('.wrap-anywhere')[2])
+        return { wordLines, pathLines: pathRange.getClientRects().length, idLines: idRange.getClientRects().length, hexLines: hexRange.getClientRects().length, overflow: el.scrollWidth - el.clientWidth }
+      }, word)
+      expect(measured.wordLines).toBe(1)
+      expect(measured.pathLines).toBeGreaterThan(1)
+      expect(measured.idLines).toBeGreaterThan(1)
+      expect(measured.hexLines).toBeGreaterThan(1)
+      expect(measured.overflow).toBeLessThanOrEqual(2)
+    }
+    expect(await log.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2)
+    expect(await sweep(page)).toEqual([])
+  })
+
+  test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {
+    let rowLength = 52
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout/lines?*', async route => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.items[1].preview = { lines: ['x'.repeat(rowLength)], fits: true, chars_per_line: 46, lines_per_box: 3 }
+      await route.fulfill({ response, json: body })
+    })
+    for (const length of [52, 60]) {
+      rowLength = length
+      await page.goto('/p/layout/lines')
+      await page.getByRole('textbox', { name: /^English, line/ }).nth(1).click()
+      const message = page.getByTestId('message-text')
+      await expect(message).toHaveText('x'.repeat(length))
+      await message.evaluate(el => { el.parentElement!.parentElement!.style.width = '320px' })
+      const measured = await message.evaluate(el => ({
+        font: parseFloat(getComputedStyle(el).fontSize),
+        excess: el.parentElement!.scrollWidth - el.parentElement!.clientWidth,
+      }))
+      if (length === 52) {
+        expect(measured.font).toBeGreaterThan(9)
+        expect(measured.excess).toBeLessThanOrEqual(2)
+      } else {
+        expect(measured.font).toBe(9)
+        expect(measured.excess).toBeGreaterThan(2)
+      }
+    }
+  })
+
+  test('All lines grid has no overflow around either stacking boundary', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/p/layout/lines')
+    const card = page.getByRole('region', { name: 'Lines' })
+    await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
+    // These ranges bracket the stacking thresholds in LAYOUT in src/components/lines/LineGrid.tsx:
+    // full 920 (inspector closed, 870 to 930) and compact 790 (inspector open, 750 to 810). Change them together.
+    for (const open of [false, true]) {
+      if (open) await page.getByRole('textbox', { name: /^English, line/ }).first().click()
+      for (let width = open ? 750 : 870; width <= (open ? 810 : 930); width++) {
+        await card.evaluate((el, value) => { el.style.width = `${value}px` }, width)
+        const excess = await card.locator('*').evaluateAll(elements => Math.max(0, ...elements.map(el => {
+          const style = getComputedStyle(el)
+          if (el.hasAttribute('data-index')) {
+            const tracks = style.gridTemplateColumns.split(' ').reduce((sum, track) => sum + parseFloat(track), 0)
+            const gaps = (style.gridTemplateColumns.split(' ').length - 1) * parseFloat(style.columnGap)
+            return Math.max(el.scrollWidth - el.clientWidth, tracks + gaps + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) - el.clientWidth)
+          }
+          return /auto|scroll/.test(style.overflowX) ? el.scrollWidth - el.clientWidth : 0
+        })))
+        expect(excess, `container ${width}, inspector ${open ? 'open' : 'closed'}`).toBeLessThanOrEqual(2)
+      }
+    }
+  })
+
+  test('?line= on the last row scrolls it fully into the grid at 896 x 500', async ({ page }) => {
+    await page.setViewportSize({ width: 896, height: 500 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const { total } = await (await page.request.get('/api/projects/layout/lines?limit=1')).json()
+    const { items } = await (await page.request.get(`/api/projects/layout/lines?limit=1&offset=${total - 1}`)).json()
+    await page.goto(`/p/layout/lines?line=${items[0].id}`)
+    const row = page.locator(`[data-index="${total - 1}"]`)
+    await expect(row).toBeVisible()
+    const scroller = row.locator('xpath=../..')
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(500) // let the measured rows settle: the poll below must not catch a passing moment on the way
+    await expect.poll(async () => {
+      const inside = async (el: typeof row) => {
+        const [box, area] = [await el.boundingBox(), await scroller.boundingBox()]
+        return box!.y >= area!.y - 1 && box!.y + box!.height <= area!.y + area!.height + 1
+      }
+      const approve = row.getByRole('button', { name: 'Approve' })
+      return (await inside(row)) && ((await approve.count()) === 0 || (await inside(approve)))
+    }).toBe(true)
+  })
+
+  test('Approve sits below the state cell, never over its marks', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/p/layout/lines')
+    const approve = page.getByRole('button', { name: 'Approve' }).first()
+    await expect(approve).toBeVisible()
+    const state = approve.locator('xpath=ancestor::*[@data-index]').locator('div.flex-wrap').first()
+    const [a, s] = [await approve.boundingBox(), await state.boundingBox()]
+    expect(a!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1)
+  })
+
+  for (const width of INSPECTOR_WIDTHS) {
+    test(`All lines grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      await page.goto('/p/layout/lines')
+      const card = page.getByRole('region', { name: 'Lines' })
+      const check = async () => {
+        const overflow = await card.locator('*').evaluateAll(elements => elements.some(el => {
+          const style = getComputedStyle(el)
+          return /auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 2
+        }))
+        expect(overflow).toBe(false)
+      }
+      await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
+      await expect(page.getByRole('complementary', { name: 'Line inspector' })).toHaveCount(0)
+      await check()
+      expect(await sweep(page)).toEqual([])
+      await page.getByRole('textbox', { name: /^English, line/ }).first().click()
+      await expect(page.getByRole('complementary', { name: 'Line inspector' })).toBeVisible()
+      await check()
+      expect(await sweep(page)).toEqual([])
+    })
+  }
+
+  for (const width of [896, 1024, 1280, 1440]) {
+    for (const entry of PAGES) {
+      test(`${entry.name} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+        await page.goto(entry.path)
+        await expect(page).toHaveURL(`http://127.0.0.1:8765${entry.path}`)
+        await page.waitForLoadState('networkidle')
+        if (entry.name === 'lines') await page.getByRole('textbox', { name: /^English, line/ }).nth(1).click()
+        if (['needs-you', 'spot-check', 'lines'].includes(entry.name)) {
+          const message = page.getByTestId('message-text')
+          await expect(message).toBeVisible()
+          expect(await message.evaluate(el => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBeLessThanOrEqual(2)
+        }
+        expect(await sweep(page)).toEqual([])
+      })
+    }
+  }
+})

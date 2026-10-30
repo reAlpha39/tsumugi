@@ -135,8 +135,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 className="text-page font-semibold">All lines</h2>
+        <div className="flex flex-wrap items-baseline gap-x-4">
+          <h2 className="whitespace-nowrap text-page font-semibold">All lines</h2>
           <p className="text-meta text-muted">Ctrl+Enter approve and next, Alt+Up / Down move, Alt+R re-translate, Alt+Q auto-fix</p>
         </div>
         {notice && (
@@ -145,7 +145,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           </p>
         )}
         <FilterBar slug={slug} filters={filters} onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))} />
-        <Card as="section" aria-label="Lines" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Card as="section" aria-label="Lines" className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
           <LineGrid
             slug={slug}
             filters={filters}

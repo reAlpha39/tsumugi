@@ -72,14 +72,14 @@ export function PromptPane({
   )
   return (
     <div>
-      <div className="mb-1 flex h-8 items-center gap-2">
+      <div className="mb-1 flex min-h-8 flex-wrap items-center gap-2">
         <label htmlFor="prompt-line" className="text-meta font-semibold">
           Prompt for line
         </label>
         <input
           id="prompt-line"
           aria-label="Line for the prompt"
-          className="w-24 rounded-control border border-rule bg-surface px-2 font-mono"
+          className="w-28 rounded-control border border-rule bg-surface px-2 font-mono"
           placeholder="Pick a line"
           value={lineId}
           onChange={(e) => onLineId(e.target.value)}
