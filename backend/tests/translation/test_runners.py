@@ -331,5 +331,5 @@ def test_result_from_completion_reads_the_recorded_openrouter_reply():
     assert (result.tokens_in, result.tokens_out, result.latency_ms) == (1041, 8, None)
 
 
-def test_api_runner_carries_chunk_lines():
-    assert ApiRunner(RunnerConfig(name="x", base_url="http://h", model="m", chunk_lines=8), None).chunk_lines == 8
+def test_api_runner_carries_chunk_size():
+    assert ApiRunner(RunnerConfig(name="x", base_url="http://h", model="m", chunk_size=8), None).chunk_size == 8

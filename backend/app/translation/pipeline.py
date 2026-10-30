@@ -1360,7 +1360,7 @@ def _run(
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
 ) -> Outcome:
-    size = chunk_size if chunk_size is not None else runner.chunk_lines
+    size = chunk_size if chunk_size is not None else runner.chunk_size
     run, by_file, logged = _start(
         ctx,
         job_id,
