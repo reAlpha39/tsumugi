@@ -29,10 +29,16 @@ export async function sweep(page: Page, deferred?: 'message' | 'lines'): Promise
         if (!node.textContent?.trim()) continue
         const parent = node.parentElement
         if (parent && getComputedStyle(parent).clipPath === 'inset(50%)') continue
+        const nodeTops: number[] = []
         const range = document.createRange()
         range.selectNodeContents(node)
         for (const rect of range.getClientRects()) {
-          if (rect.width && rect.height && !tops.some(top => Math.abs(top - rect.top) <= 6)) tops.push(rect.top)
+          if (rect.width && rect.height && !nodeTops.some(top => Math.abs(top - rect.top) <= 6)) nodeTops.push(rect.top)
+        }
+        if (el.hasAttribute('data-layout-multiline')) {
+          if (nodeTops.length > 1) tops.push(...nodeTops)
+        } else {
+          for (const top of nodeTops) if (!tops.some(existing => Math.abs(existing - top) <= 6)) tops.push(top)
         }
       }
       if (tops.length > 1) problems.push(`wrapped ${name(el)} lines ${tops.length}, tops ${tops.map(n => n.toFixed(1)).join(', ')}`)

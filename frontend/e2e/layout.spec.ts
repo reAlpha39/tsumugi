@@ -26,6 +26,16 @@ test('sweep ignores visually hidden labels while checking visible text', async (
   expect(problems.some(p => p.includes('wrapped link words'))).toBe(true)
 })
 
+test('character rows allow separate labels but still detect wrapped labels and ordinary buttons', async ({ page }) => {
+  await page.setContent(`<button data-layout-multiline><div>English name</div><div>Japanese name</div></button>
+    <button data-layout-multiline><div style="width:40px">wrapped character name</div></button>
+    <button style="width:40px">wrapped ordinary button</button>`)
+  const problems = await sweep(page)
+  expect(problems.some(p => p.includes('English name'))).toBe(false)
+  expect(problems.some(p => p.includes('wrapped character name'))).toBe(true)
+  expect(problems.some(p => p.includes('wrapped ordinary button'))).toBe(true)
+})
+
 test('partial seed and unsuccessful pipeline are rejected', () => {
   expect(() => assertSeedState(true, false)).toThrow()
   expect(() => assertSeedState(false, true)).toThrow()

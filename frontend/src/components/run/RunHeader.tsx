@@ -168,7 +168,7 @@ export function RunHeader({
   return (
     <header>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-page font-semibold">Run</h1>
+        <h1 className="whitespace-nowrap text-page font-semibold">Run</h1>
         <Pill tone={tone}>
           {StateIcon ? (
             <StateIcon size={14} aria-hidden="true" className="shrink-0" />

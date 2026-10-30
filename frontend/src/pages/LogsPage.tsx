@@ -27,7 +27,7 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
       <div>
-        <h1 className="text-page font-semibold">Logs</h1>
+        <h1 className="whitespace-nowrap text-page font-semibold">Logs</h1>
         <p className="text-body text-muted">
           Past runs of this project. The Run page keeps showing the latest one live.
         </p>
@@ -50,7 +50,7 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
           </Link>
         </Card>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[380px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3.5">
+        <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-3.5">
           <RunList
             runs={runs}
             filter={filter}

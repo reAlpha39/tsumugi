@@ -344,7 +344,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     return (
       <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
         <div>
-          <h1 className="text-page font-semibold">Setup</h1>
+          <h1 className="whitespace-nowrap text-page font-semibold">Setup</h1>
           <p className="mt-2 text-body text-muted">No proposals yet.</p>
         </div>
         <div>
@@ -449,7 +449,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         id={PANEL_ID}
         role="tabpanel"
         aria-labelledby={tabId(activeTab)}
-        className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3.5"
+        className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-3.5"
       >
         <ProposalList
           items={filteredItems}

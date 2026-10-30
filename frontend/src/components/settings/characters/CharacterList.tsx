@@ -32,6 +32,7 @@ export function CharacterList({
     return (
       <button
         key={char.id}
+        data-layout-multiline
         type="button"
         aria-current={isSelected ? 'true' : undefined}
         onClick={() => onSelect(char.id)}
