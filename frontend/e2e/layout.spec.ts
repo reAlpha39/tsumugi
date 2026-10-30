@@ -80,11 +80,19 @@ test('sweep detects overflow and wrapped text while allowing the message floor',
 import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 
 export const PAGES: { path: string; name: string }[] = [
+  { path: '/', name: 'projects' },
   ...['run', 'needs-you', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
   ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
 ]
+
+const INSPECTOR_WIDTHS = [896, 1024, 1280, 1440]
+
+test('layout sweep includes Projects and all required widths', () => {
+  expect(INSPECTOR_WIDTHS).toEqual([896, 1024, 1280, 1440])
+  expect(PAGES.map(page => page.path)).toContain('/')
+})
 
 test.describe('layout sweep', () => {
   test.beforeAll(async ({ browser }) => {
@@ -221,7 +229,7 @@ test.describe('layout sweep', () => {
     }
   })
 
-  for (const width of [896, 1024, 1280]) {
+  for (const width of INSPECTOR_WIDTHS) {
     test(`All lines grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
       await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
@@ -235,9 +243,13 @@ test.describe('layout sweep', () => {
         expect(overflow).toBe(false)
       }
       await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
+      await expect(page.getByRole('complementary', { name: 'Line inspector' })).toHaveCount(0)
       await check()
+      expect(await sweep(page)).toEqual([])
       await page.getByRole('textbox', { name: /^English, line/ }).first().click()
+      await expect(page.getByRole('complementary', { name: 'Line inspector' })).toBeVisible()
       await check()
+      expect(await sweep(page)).toEqual([])
     })
   }
 
