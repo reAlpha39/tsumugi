@@ -6,7 +6,7 @@ import {
 import type { AssistantMessage, AssistantMode, ChatState, PageContext } from '../../types'
 import { detailMessage } from '../common/errors'
 import {
-  ASSISTANT_POLL_MS, AssistantContext, AssistantFocusContext, PAGE_LABELS, type AssistantApi, type AssistantFocus,
+  ASSISTANT_POLL_MS, TURN_POLL_MS, AssistantContext, AssistantFocusContext, PAGE_LABELS, type AssistantApi, type AssistantFocus,
 } from './assistantContext'
 import { cursorOf, upsertMessages } from './chatModel'
 
@@ -41,8 +41,8 @@ interface View {
 }
 
 /**
- * The chat of one project: a full read, then deltas by cursor, folded in by id. It polls every second while a turn or a
- * card runs (open or not), reads once on each navigation and on open, and drops an answer that is older than one already
+ * The chat of one project: a full read, then deltas by cursor, folded in by id. It polls every 250 ms while a turn runs
+ * (so a streamed answer grows) and every second while only a card runs (open or not), reads once on each navigation and on open, and drops an answer that is older than one already
  * applied, so a slow read cannot bring back a turn that ended or rows that were cleared.
  */
 export function AssistantProvider({ slug, children }: { slug: string; children: ReactNode }) {
@@ -116,12 +116,13 @@ export function AssistantProvider({ slug, children }: { slug: string; children: 
   }, [slug, pathname, read, show])
 
   const shown = view.slug === slug ? view : { slug, chat: null, messages: [] as AssistantMessage[] }
-  const running = !!shown.chat?.turn.running || shown.messages.some((m) => m.card?.state === 'running')
+  const turnRunning = !!shown.chat?.turn.running
+  const running = turnRunning || shown.messages.some((m) => m.card?.state === 'running')
   useEffect(() => {
     if (!running) return
-    const timer = setInterval(read, ASSISTANT_POLL_MS)
+    const timer = setInterval(read, turnRunning ? TURN_POLL_MS : ASSISTANT_POLL_MS)
     return () => clearInterval(timer)
-  }, [running, read])
+  }, [running, turnRunning, read])
 
   const setOpen = useCallback(
     (next: boolean) => {

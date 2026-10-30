@@ -99,6 +99,8 @@ export function AssistantPanel({ slug }: { slug: string }) {
       <MessageList
         slug={slug}
         messages={messages}
+        partial={running ? chat.turn.partial : null}
+        working={running && !messages.some((m) => m.card?.state === 'running')}
         renderCard={(row) => (
           <ActionCard slug={slug} row={row} disabled={busy || running} onAnswer={(choice) => void answer(row.id, choice)} />
         )}

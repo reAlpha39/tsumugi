@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../../services/api'
 import type { AssistantMessage, ChatState } from '../../types'
 import { AssistantProvider } from './AssistantProvider'
-import { useAssistant, useAssistantFocus, type AssistantApi } from './assistantContext'
+import { TURN_POLL_MS, useAssistant, useAssistantFocus, type AssistantApi } from './assistantContext'
 
 const msg = (id: number, over: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id, role: 'assistant', kind: 'text', text: null, tool_calls: null, card: null, context: null, summary: null, ok: null,
@@ -62,16 +62,17 @@ test('reads the whole chat once, then deltas with after', async () => {
   expect(ids()).toBe('1,2,3')
 })
 
-test('polls every second while a turn runs and stops when it ends', async () => {
-  getChat.mockResolvedValue(chat([msg(1, { role: 'user' })], { turn: { running: true } }))
+test('polls fast while a turn runs, to show the answer as it streams, and stops when it ends', async () => {
+  getChat.mockResolvedValue(chat([msg(1, { role: 'user' })], { turn: { running: true, partial: 'Hel' } }))
   mount()
   await flush()
   expect(getChat).toHaveBeenCalledTimes(1)
-  await tick()
-  await tick()
+  await tick(TURN_POLL_MS)
+  await tick(TURN_POLL_MS)
   expect(getChat).toHaveBeenCalledTimes(3)
+  expect(latest.chat?.turn.partial).toBe('Hel')
   getChat.mockResolvedValue(chat([msg(2)], { turn: { running: false } }))
-  await tick()
+  await tick(TURN_POLL_MS)
   expect(getChat).toHaveBeenCalledTimes(4)
   await tick(5000)
   expect(getChat).toHaveBeenCalledTimes(4)

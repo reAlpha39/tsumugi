@@ -285,3 +285,18 @@ test('a panel opened before the chat has loaded takes focus once it shows', asyn
   await act(async () => loaded.resolve(chat()))
   expect(await screen.findByRole('textbox')).toHaveFocus()
 })
+
+test('a running turn shows its streamed answer with Writing', async () => {
+  mount(chat([msg(1, { role: 'user', text: 'go' })], { turn: { running: true, partial: 'Checking the file' } }))
+  await panel()
+  expect(screen.getByText('Checking the file')).toBeTruthy()
+  expect(screen.getByText('Writing')).toBeTruthy()
+})
+
+test('a running card shows its own progress, not Working', async () => {
+  const running = { ...pendingCard(2), card: { ...pendingCard(2).card!, state: 'running' as const } }
+  mount(chat([running], { turn: { running: true } }))
+  await panel()
+  expect(screen.getByText('Running')).toBeTruthy()
+  expect(screen.queryByText('Working')).toBeNull()
+})

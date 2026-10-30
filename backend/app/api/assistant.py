@@ -68,7 +68,7 @@ def state(request, ctx, after=0):
         resent = [row for row in older if row.card.get('state') == 'running' or row.card.get('tool_call_id') in called]
         rows = sorted([*resent, *rows], key=lambda row: row.id)
         card = store.pending_card(db)
-        return {'messages': [store.message_out(row, _label(row)) for row in rows], 'turn': {'running': turns.running(ctx.slug)},
+        return {'messages': [store.message_out(row, _label(row)) for row in rows], 'turn': {'running': turns.running(ctx.slug), 'partial': turns.partial(ctx.slug)},
                 'last_id': db.scalar(select(func.max(AssistantMessage.id))),
                 'card': store.message_out(card, _label(card)) if card else None,
                 'mode': store.effective_mode(db.get(Project, ctx.slug), settings),

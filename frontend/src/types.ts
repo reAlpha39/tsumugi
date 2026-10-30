@@ -593,7 +593,7 @@ export interface AssistantMessage {
   tokens_in: number | null; tokens_out: number | null; cost: number | null; model: string | null; created_at: string
 }
 export interface ChatState {
-  messages: AssistantMessage[]; turn: { running: boolean }; card: AssistantMessage | null; mode: AssistantMode
+  messages: AssistantMessage[]; turn: { running: boolean; partial?: string | null }; card: AssistantMessage | null; mode: AssistantMode
   runner: { name: string | null; ok: boolean }; limits: { max_tool_calls: number }; last_id: number | null
 }
 export interface AssistantGroups {
