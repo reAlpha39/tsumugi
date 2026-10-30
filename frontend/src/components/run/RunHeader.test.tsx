@@ -303,6 +303,25 @@ test('a 409 no escalate runner explains what to do', async () => {
   ).toBeInTheDocument()
 })
 
+test('a 409 no fallback runner explains what to do', async () => {
+  const onStart = vi.fn().mockRejectedValueOnce(new ApiError(409, { detail: 'no fallback runner' }))
+  render(
+    <RunHeader
+      job={null}
+      reviewReady={false}
+      fluencyReady={false}
+      onStart={onStart}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Run pipeline' }))
+  expect(
+    await screen.findByText('Choose a fallback runner in Settings, or turn Fallback off.'),
+  ).toBeInTheDocument()
+})
+
 describe('the review-accepted checkbox does not carry over', () => {
   const LABEL = 'Also review lines already accepted'
   const handlers = { onPause: vi.fn(), onResume: vi.fn(), onStop: vi.fn() }

@@ -563,3 +563,37 @@ test('stage rows stack inside a narrow container', () => {
   }
   expect(screen.getByLabelText(HONORIFICS).closest('tr')).toBe(screen.getByLabelText('Fluency runner').closest('tr'))
 })
+
+test('the Fallback row follows Escalate with the filter copy, a meta line and "Off (no fallback)" by default', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.getByText('Fallback')).toBeInTheDocument()
+  expect(screen.getByText(/a prompt filter block goes here at once with the full prompt/)).toBeInTheDocument()
+  const meta = screen.getByText('Lines it answers say so in their note and History.')
+  expect(meta).toHaveClass('text-meta', 'text-muted')
+  const select = screen.getByLabelText('Fallback runner')
+  expect(select).toHaveValue('')
+  expect(within(select).getByRole('option', { name: 'Off (no fallback)' })).toBeInTheDocument()
+  const rows = screen.getAllByRole('row')
+  expect(rows[rows.length - 1]).toContainElement(select)
+  expect(rows[rows.length - 2]).toContainElement(screen.getByLabelText('Escalate runner'))
+})
+
+test('choosing a runner for Fallback saves stage_runners.fallback, and Off saves an empty string', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ draft: 'local' }}
+      runners={[local, { ...local, name: 'deepseek' }]}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Fallback runner'), 'deepseek')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', fallback: 'deepseek' } })
+})
+
+test('a saved fallback runner missing from the runners list warns', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fallback: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Fallback runner')).toHaveValue('gone')
+  expect(screen.getByText('Missing runner')).toBeInTheDocument()
+})

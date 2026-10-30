@@ -173,6 +173,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             review_runner = None
             fluency_runner = None
             escalate_runner = None
+            fallback_runner = None
             if pipeline:
                 try:
                     autofix_runner = runner_for(request.app.state.settings, project, "autofix")
@@ -201,12 +202,20 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                         raise HTTPException(status_code=409, detail=str(e)) from None
                     except LookupError:
                         raise HTTPException(status_code=409, detail="no escalate runner") from None
+                if (project.stage_runners or {}).get("fallback"):
+                    try:
+                        fallback_runner = runner_for(request.app.state.settings, project, "fallback")
+                    except AgyPathError as e:
+                        raise HTTPException(status_code=409, detail=str(e)) from None
+                    except LookupError:
+                        raise HTTPException(status_code=409, detail="no fallback runner") from None
             options = body.options.model_dump() | (
                 {
                     "pipeline": True,
                     "review": review_runner is not None,
                     "fluency": fluency_runner is not None,
                     "escalate": escalate_runner is not None,
+                    "fallback": fallback_runner is not None,
                 }
                 if pipeline
                 else {}
@@ -231,6 +240,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 "review_runner": review_runner,
                 "fluency_runner": fluency_runner,
                 "escalate_runner": escalate_runner,
+                "fallback_runner": fallback_runner,
             },
             daemon=True,
         ).start()

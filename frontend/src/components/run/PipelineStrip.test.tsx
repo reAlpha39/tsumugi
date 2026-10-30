@@ -352,3 +352,21 @@ test('strip ignores a missing or malformed batch summary', () => {
   rerender(<PipelineStrip job={batchJob([row({ status: 'completed' })])} progress={null} />)
   expect(screen.getByText('Draft 0 of 980')).toBeInTheDocument()
 })
+
+test('a job with summary.fallback shows the answered count and the blocked and failed split, with or without stages', () => {
+  const summary = { fallback: { answered: 2, blocked: 1, failed: 1 } }
+  const stages: JobStage[] = [{ key: 'draft', label: 'Draft', state: 'done', done: 3, total: 3 }]
+  const { unmount } = render(<PipelineStrip job={job({ status: 'done', summary, stages })} progress={null} />)
+  expect(screen.getByText('2 answered by fallback')).toHaveClass('text-indigo')
+  expect(screen.getByText('(1 blocked, 1 failed)')).toBeInTheDocument()
+  unmount()
+  render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  expect(screen.getByText('2 answered by fallback')).toBeInTheDocument()
+  expect(screen.getByText('(1 blocked, 1 failed)')).toBeInTheDocument()
+})
+
+test('a job with no summary.fallback shows no fallback count', () => {
+  render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} progress={null} />)
+  expect(screen.queryByText(/answered by fallback/)).toBeNull()
+  expect(screen.queryByText(/blocked,/)).toBeNull()
+})
