@@ -138,7 +138,7 @@ export function SpotCheckDetail({
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               className={primaryButton}
@@ -159,7 +159,6 @@ export function SpotCheckDetail({
               Send back
             </button>
           </div>
-          <span className="text-meta text-muted">G looks good, S sends back</span>
         </div>
       </div>
     </Card>

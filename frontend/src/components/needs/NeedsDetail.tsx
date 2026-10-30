@@ -276,7 +276,7 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
           </p>
         )}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {orphaned ? (
               <button type="button" className={primary} disabled={busy !== null} onClick={discard}>
                 Discard translation
@@ -313,9 +313,6 @@ export function NeedsDetail({ slug, lineId, onDone, onRetranslated, draft, onDra
             {busy === 'retranslate' && <span className="text-meta text-muted">Waiting for the draft runner</span>}
             {busy === 'autofix' && <span className="text-meta text-muted">Waiting for the auto-fix runner</span>}
           </div>
-          {!orphaned && (
-            <span className="text-meta text-muted">Ctrl+Enter approves, Alt+R re-translates, Alt+Q auto-fixes</span>
-          )}
         </div>
       </div>
     </Card>
