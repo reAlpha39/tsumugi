@@ -240,7 +240,7 @@ class AiResponse(Base):
     __table_args__ = (Index("ix_ai_response_job_id_line_id", "job_id", "line_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    line_id: Mapped[int] = mapped_column(ForeignKey("line.id"))
+    line_id: Mapped[int] = mapped_column(ForeignKey("line.id"), index=True)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     stage: Mapped[str] = mapped_column(String)
     author: Mapped[str] = mapped_column(String)
