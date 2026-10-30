@@ -59,6 +59,13 @@ class RunnerResult:
     fallback: Literal["blocked", "failed"] | None = None  # set by the pipeline when the fallback runner answered
 
 
+def with_answered(note: str | None, reply: Reply) -> str | None:
+    """`note` with the reply's "(Answered ...)" sentence after it; the sentence alone when there is no note."""
+    if reply.answered_with is None:
+        return note
+    return f"{note} {reply.answered_with}" if note else reply.answered_with
+
+
 class RunnerError(Exception):
     def __init__(self, message: str = "", *, reason: Reason | None = None, detail: str | None = None) -> None:
         super().__init__(message)
