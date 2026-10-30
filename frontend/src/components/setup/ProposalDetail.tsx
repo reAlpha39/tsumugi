@@ -244,7 +244,7 @@ export function ProposalDetail({
       )}
 
       {item.status === 'accepted' && (
-        <div className="flex items-center justify-between gap-2 border-t border-rule bg-surface px-5 py-3">
+        <div className="flex items-center gap-2 border-t border-rule bg-surface px-5 py-3">
           <BusyButton
             className={secondaryButton}
             disabled={busy}
@@ -252,7 +252,6 @@ export function ProposalDetail({
           >
             Roll back
           </BusyButton>
-          <span className="text-meta text-muted">Undoes what Accept wrote and makes it pending again</span>
         </div>
       )}
     </Card>
