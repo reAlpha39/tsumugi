@@ -258,8 +258,8 @@ describe('LogsPage', () => {
     renderPage()
 
     await screen.findByText('No runs yet.')
-    const link = screen.getByRole('link', { name: 'Go to Run' })
-    expect(link).toHaveAttribute('href', '/p/s/run')
+    const link = screen.getByRole('link', { name: 'Go to Pipeline' })
+    expect(link).toHaveAttribute('href', '/p/s/pipeline')
     expect(screen.queryByRole('region', { name: 'Filter by status' })).toBeNull()
   })
 

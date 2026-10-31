@@ -45,12 +45,19 @@ class _Try:
 _lock = Lock()
 _counter = count()
 _tries: dict[str, _Try] = {}
+_active: dict[str, int] = {}
+
+
+def has_active_try(slug: str) -> bool:
+    with _lock:
+        return bool(_active.get(slug))
 
 
 def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runner,
               templates: list[TemplateText]) -> str:
     try_id = uuid4().hex
     with _lock:
+        _active[ctx.slug] = _active.get(ctx.slug, 0) + 1
         state = _Try(ctx.slug, stage, (f'try:{ctx.slug}', next(_counter)),
                      [TryCell(line_id, column, 'pending') for line_id in line_ids
                       for column in range(len(templates))], Event())
@@ -103,6 +110,9 @@ def start_try(ctx: ProjectContext, stage: str, line_ids: list[int], runner: Runn
         finally:
             with _lock:
                 state.done = True
+                _active[ctx.slug] -= 1
+                if not _active[ctx.slug]:
+                    del _active[ctx.slug]
 
     Thread(target=run, daemon=True).start()
     return try_id

@@ -119,7 +119,7 @@ def run_control_tools():
                 ('POST', f'{_BASE}/jobs/{{job_id}}/{name.split("_")[0]}'), _JOB_ID, ('job_id',), describe=_describe_control(label))
           for name, label, past, jobs_fn in (('pause_run', 'Pause', 'Paused', jobs.pause), ('resume_run', 'Resume', 'Resumed', jobs.resume),
                                              ('stop_run', 'Stop', 'Stopped', jobs.stop))),
-        _tool('start_prepare', 'Prepare setup', 'Start a prepare run: it asks the agent for glossary, speaker and style guide proposals',
+        _tool('start_prepare', 'Scan', 'Start a prepare run: it asks the agent for glossary, speaker and style guide proposals',
               _start_prepare, ('POST', f'{_BASE}/prepare'), {'include_declined': {'type': 'boolean'}}),
         _tool('qc_recheck_preview', 'Preview QC re-check', f'Count how many translated lines a QC re-check would send back; changes nothing; {_QC_IN_CODE}',
               _preview, ('POST', f'{_BASE}/qc/recheck/preview'), writes=False),

@@ -355,7 +355,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     return (
       <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
         <div>
-          <h1 className="whitespace-nowrap text-page font-semibold">Setup</h1>
+          <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
           <p className="mt-2 text-body text-muted">No proposals yet.</p>
         </div>
         <div>
@@ -364,7 +364,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
             onClick={() => handleRun(false)}
             disabled={busy}
           >
-            Run prepare
+            Scan
           </BusyButton>
         </div>
         {actionError && (
@@ -419,7 +419,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         </div>
       )}
 
-      <div role="tablist" aria-label="Setup tabs" className="flex items-center gap-1 border-b border-rule">
+      <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
         {TABS.map((tab, index) => {
           const isActive = activeTab === tab.key
           const pending = pendingByKind[tab.key] ?? 0

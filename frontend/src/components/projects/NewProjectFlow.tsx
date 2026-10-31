@@ -139,7 +139,7 @@ export function NewProjectFlow() {
               <ImportPanel
                 slug={slug}
                 autoStart
-                onImported={() => navigate(`/p/${slug}/run`)}
+                onImported={() => navigate(`/p/${slug}/pipeline`)}
                 onFailed={() => setImportFailed(true)}
               />
             )}

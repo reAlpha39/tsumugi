@@ -256,8 +256,8 @@ export function RunDetail({ slug, runId, onRefresh }: RunDetailProps): JSX.Eleme
           {job.finished_at === null && (
             <p className="text-meta text-muted">
               This run is still going, so this is a snapshot.{' '}
-              <Link to={`/p/${slug}/run`} className="underline hover:text-ink">
-                Run page
+              <Link to={`/p/${slug}/pipeline`} className="underline hover:text-ink">
+                Pipeline
               </Link>{' '}
               shows it live.
             </p>

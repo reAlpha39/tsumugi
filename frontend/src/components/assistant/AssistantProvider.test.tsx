@@ -29,7 +29,7 @@ function Probe() {
   })
   return <p data-testid="ids">{api.messages.map((m) => m.id).join(',')}</p>
 }
-const mount = (slug = 'dc5', path = '/p/dc5/run', child = <Probe />) =>
+const mount = (slug = 'dc5', path = '/p/dc5/pipeline', child = <Probe />) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <AssistantProvider slug={slug}>{child}</AssistantProvider>
@@ -308,7 +308,7 @@ test('a send answered with after=0 still only upserts', async () => {
 
 test('a slug change drops the old project\'s chat', async () => {
   const view = (slug: string) => (
-    <MemoryRouter initialEntries={['/p/dc5/run']}>
+    <MemoryRouter initialEntries={['/p/dc5/pipeline']}>
       <AssistantProvider slug={slug}><Probe /></AssistantProvider>
     </MemoryRouter>
   )
@@ -381,7 +381,7 @@ test('a new tool row that wrote tells the page behind; reads, failures, old rows
     return <Probe />
   }
   getChat.mockResolvedValue(chat([msg(1, { role: 'tool', tool: 'add_glossary_entry', ok: true, writes: true })]))
-  mount('dc5', '/p/dc5/setup', <Page />)
+  mount('dc5', '/p/dc5/reference', <Page />)
   await flush()
   expect(seen).not.toHaveBeenCalled() // the whole chat on load is history, not news
 

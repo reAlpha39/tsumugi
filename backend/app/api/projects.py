@@ -1,5 +1,6 @@
 """Projects and import routes. The session requirement is added where main_app includes the router."""
 
+import os
 import shutil
 import threading
 from collections.abc import Iterator
@@ -11,6 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, BeforeValidator, Field
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.characters import resolve_speakers
@@ -18,7 +20,7 @@ from app.core.config import Settings
 from app.core.security import require_host_action
 from app.core.tools import ToolMissing
 from app.db.models import Job, Line, Project
-from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
+from app.db.session import INTERRUPTED_STATUSES, close_db  # the statuses of a job that is still live
 from app.engines import detect
 from app.engines.base import (
     EncryptedArchive,
@@ -34,6 +36,7 @@ from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
 from app.queries import latest_pipeline_job, pending_proposal_count, progress
+from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/projects")
 
@@ -151,6 +154,48 @@ def create(body: ProjectIn, request: Request) -> dict:
 def get_one(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         return project_out(db, _project(db, ctx))
+
+
+@router.delete("/{slug}", status_code=204, dependencies=[Depends(require_host_action)])
+def delete_project(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> None:
+    with _project_lock(ctx):
+        turns = request.app.state.assistant_turns
+        if turns.running(ctx.slug) or turns.winding_down(ctx.slug) or has_active_try(ctx.slug):
+            raise HTTPException(status_code=409, detail='an assistant or prompt try is still running')
+        if ctx.dir.is_symlink() or ctx.dir.is_junction():
+            raise HTTPException(status_code=409, detail='project workspace is a link')
+        with ctx.Session() as db:
+            project = _project(db, ctx)
+            live = or_(Job.status.in_(INTERRUPTED_STATUSES), and_(Job.status == 'cancelled', Job.finished_at.is_(None)))
+            if db.query(Job.id).filter(live).first():
+                raise HTTPException(status_code=409, detail='a job is still running or stopping')
+            if project.dump_state is not None:
+                raise HTTPException(status_code=409, detail='finish Dump by playing before deleting the project')
+            for path in (project.game_path, project.extracted_dir):
+                if path:
+                    folder, workspace = Path(path).resolve(), ctx.dir.resolve()
+                    if folder.is_relative_to(workspace) or workspace.is_relative_to(folder):
+                        raise HTTPException(status_code=409, detail='game or extracted folder overlaps the workspace')
+        close_db(ctx.dir / 'project.db')
+        try:
+            # Keep the database until all other contents are gone, so a failed cleanup remains visible and retryable.
+            database_files = {'project.db', 'project.db-wal', 'project.db-shm'}
+            for entry in ctx.dir.iterdir():
+                if entry.name in database_files:
+                    continue
+                if entry.is_symlink():
+                    entry.unlink()
+                elif entry.is_junction():
+                    os.rmdir(entry)
+                elif entry.is_dir():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+            for name in ('project.db-wal', 'project.db-shm', 'project.db'):
+                (ctx.dir / name).unlink(missing_ok=True)
+            ctx.dir.rmdir()
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f'could not delete project workspace: {exc}') from exc
 
 
 @router.patch("/{slug}")

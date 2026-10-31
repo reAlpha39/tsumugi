@@ -14,9 +14,9 @@ const MAX_TOOL_CALLS = 30
 interface Row { key: keyof AssistantGroups | null; label: string; what: string; approval: string; yolo: string }
 
 const ROWS: Row[] = [
-  { key: null, label: 'Read', what: 'Project status, Triage, lines, runs, characters, glossary, Setup proposals, style guide.', approval: 'Runs', yolo: 'Runs' },
+  { key: null, label: 'Read', what: 'Project status, Triage, lines, runs, characters, glossary, Reference proposals, style guide.', approval: 'Runs', yolo: 'Runs' },
   { key: 'run_control', label: 'Run control', what: 'Start, pause, resume and stop runs, prepare, Re-check QC.', approval: 'Asks', yolo: 'Runs' },
-  { key: 'setup_names', label: 'Setup and names', what: 'Name speakers, proposals, glossary, characters, VNDB import.', approval: 'Asks', yolo: 'Runs' },
+  { key: 'setup_names', label: 'Reference and names', what: 'Name speakers, proposals, glossary, characters, VNDB import.', approval: 'Asks', yolo: 'Runs' },
   { key: 'line_repair', label: 'Line repair', what: 'Re-translate, auto-fix, Dismiss, Fix punctuation. Asks on a line you reviewed or approved.', approval: 'Asks', yolo: 'Runs' },
   { key: 'line_edit', label: 'Line edit and approve', what: 'Change a translation, approve a line.', approval: 'Always asks', yolo: 'Always asks' },
   { key: 'try_prompt', label: 'Try a prompt', what: 'Prompt Studio Try it, writes nothing.', approval: 'Runs', yolo: 'Runs' },

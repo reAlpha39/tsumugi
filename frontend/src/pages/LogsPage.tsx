@@ -29,7 +29,7 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
       <div>
         <h1 className="whitespace-nowrap text-page font-semibold">Logs</h1>
         <p className="text-body text-muted">
-          Past runs of this project. The Run page keeps showing the latest one live.
+          Past runs of this project. The Pipeline page keeps showing the latest one live.
         </p>
       </div>
 
@@ -45,8 +45,8 @@ export function LogsPage({ slug }: { slug: string }): JSX.Element {
       ) : runs.length === 0 ? (
         <Card className="flex flex-col items-start gap-2 p-6">
           <p className="text-body text-muted">No runs yet.</p>
-          <Link to={`/p/${slug}/run`} className="text-indigo underline">
-            Go to Run
+          <Link to={`/p/${slug}/pipeline`} className="text-indigo underline">
+            Go to Pipeline
           </Link>
         </Card>
       ) : (

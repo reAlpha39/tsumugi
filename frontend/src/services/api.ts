@@ -86,6 +86,7 @@ const base = (slug: string) => `/api/projects/${slug}`
 
 // Projects and import
 export const listProjects = () => request<ProjectOut[]>('GET', '/api/projects')
+export const deleteProject = (slug: string) => request<void>('DELETE', base(slug))
 export const createProject = (body: ProjectIn) => request<ProjectOut>('POST', '/api/projects', body)
 export const getProject = (slug: string) => request<ProjectOut>('GET', base(slug))
 export const updateProject = (slug: string, body: ProjectPatch) => request<ProjectOut>('PATCH', base(slug), body)
