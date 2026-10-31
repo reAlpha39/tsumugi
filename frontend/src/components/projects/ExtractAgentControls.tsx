@@ -37,9 +37,9 @@ export function ExtractAgentControls({ slug, runners, runner, mode, disabled, on
   }
   return <div className="flex flex-col items-start gap-2">
     <label className="flex flex-col gap-1">Runner
-      <select className="rounded-control border border-rule bg-paper px-2 py-1" value={runnersLoaded ? runner ?? '' : ''} disabled={disabled || saving || !runnersLoaded} onChange={(event) => void saveRunner(event.target.value || null)}>
+      <select className="rounded-control border border-rule bg-paper px-2 py-1" value={runner ?? ''} disabled={disabled || saving || !runnersLoaded} onChange={(event) => void saveRunner(event.target.value || null)}>
         <option value="">agy (default)</option>
-        {runnersLoaded && runner && !selected && <option value={runner}>{runner} (missing)</option>}
+        {runner && !selected && <option value={runner}>{runner}{runnersLoaded ? ' (missing)' : ''}</option>}
         {sorted.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
       </select>
     </label>
