@@ -14,7 +14,7 @@ def resolve(host, port, *args, **kwargs):
 def test_public_url_is_fetched():
     def handler(request):
         assert request.headers['user-agent'] == 'Tsumugi/1.0'
-        return httpx.Response(200, content=b'hello', headers={'content-type': 'text/plain'})
+        return httpx.Response(200, stream=httpx.ByteStream(b'hello'), headers={'content-type': 'text/plain'})
     assert fetch('https://example.com/', max_bytes=5, transport=httpx.MockTransport(handler), resolve=resolve) == ('https://example.com/', b'hello', 'text/plain')
 
 
@@ -40,7 +40,7 @@ def test_more_than_five_redirects_is_refused():
 
 
 def test_body_over_the_cap_is_refused():
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b'123456'))
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=httpx.ByteStream(b'123456')))
     with pytest.raises(FetchRefused, match='larger than'):
         fetch('http://example.com/', max_bytes=5, transport=transport, resolve=resolve)
 
@@ -61,5 +61,16 @@ def test_connection_uses_checked_ip_and_preserves_host_and_tls_name():
         assert request.url.host == '8.8.8.8'
         assert request.headers['host'] == 'example.com:8443'
         assert request.extensions['sni_hostname'] == 'example.com'
-        return httpx.Response(200, content=b'ok')
+        return httpx.Response(200, stream=httpx.ByteStream(b'ok'))
     assert fetch('https://example.com:8443/path', max_bytes=2, transport=httpx.MockTransport(handler), resolve=resolve)[0] == 'https://example.com:8443/path'
+
+
+def test_compressed_body_is_refused_before_decompression():
+    import gzip
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(
+        200, stream=httpx.ByteStream(gzip.compress(b'x' * 10_000_000)),
+        headers={'content-encoding': 'gzip'},
+    ))
+    with pytest.raises(FetchRefused, match='encoding'):
+        fetch('http://example.com/', max_bytes=1, transport=transport, resolve=resolve)
