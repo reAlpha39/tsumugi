@@ -36,6 +36,8 @@
 
 ### Task 1: Bundle the GARbro console
 
+**Done by the plan author in `eae1b7a`** (16 files, 4.4 MB; the trimmed set was checked on the box: 1,952 entries listed, a `PSB` scene extracted). Start at Task 2. Note the README lists NAudio 1.10.0 as Ms-PL, not MIT.
+
 **Files:**
 - Create: `tools/GARbro/` holding the build output (below), `tools/GARbro/LICENSE-GARbro.txt`.
 - Modify: `tools/README.md` (GARbro section), `backend/tests/test_bundled_tools.py`.
@@ -51,7 +53,7 @@
 
 If the machine running this plan has no SSH to that box, stop and ask the owner to copy the folder.
 
-- [ ] **Step 1: Write the failing test** in `backend/tests/test_bundled_tools.py`. Use one `GARBRO_SHA` constant per shipped file, as Cxdec does.
+- [x] **Step 1: Write the failing test** in `backend/tests/test_bundled_tools.py`. Use one `GARBRO_SHA` constant per shipped file, as Cxdec does.
 
 ```python
 def test_garbro_console_is_bundled_with_its_license_and_provenance():
@@ -65,11 +67,11 @@ def test_garbro_console_is_bundled_with_its_license_and_provenance():
         assert sha in readme.lower()
 ```
 
-- [ ] **Step 2: Run, expect FAIL:** `cd backend && .venv/bin/python -m pytest tests/test_bundled_tools.py -q`
-- [ ] **Step 3: Copy the build.** Use `scp -r` from the box. Ship `bin\Release` minus `*.pdb`, `*.xml` and the `ja-JP`, `ko-KR`, `ru-RU` and `zh-Hans` folders. Before committing, verify on the box that the trimmed set still runs: copy it to a temp folder there and run `GARbro.Console.exe "E:\OFFICELOVE\[v18187] JK Trouble Main\jktrouble\data.xp3"`. It must list 1,952 lines. If it fails, keep the localisation folders. Take `LICENSE` from the GARbro repo at that commit.
-- [ ] **Step 4: Write the README section.** Follow the Cxdec_Tools section's form: source and commit, "our build, not a release asset (the release ships no console)", the four build steps above, the toolchain (Visual Studio 2022 MSBuild, .NET Framework 4.8), and `shasum -a 256` of every shipped file. Fill `GARBRO_SHAS` with the same hashes.
-- [ ] **Step 5: Run, expect PASS**, same command.
-- [ ] **Step 6: Commit** `chore: bundle the GARbro console`
+- [x] **Step 2: Run, expect FAIL:** `cd backend && .venv/bin/python -m pytest tests/test_bundled_tools.py -q`
+- [x] **Step 3: Copy the build.** Use `scp -r` from the box. Ship `bin\Release` minus `*.pdb`, `*.xml` and the `ja-JP`, `ko-KR`, `ru-RU` and `zh-Hans` folders. Before committing, verify on the box that the trimmed set still runs: copy it to a temp folder there and run `GARbro.Console.exe "E:\OFFICELOVE\[v18187] JK Trouble Main\jktrouble\data.xp3"`. It must list 1,952 lines. If it fails, keep the localisation folders. Take `LICENSE` from the GARbro repo at that commit.
+- [x] **Step 4: Write the README section.** Follow the Cxdec_Tools section's form: source and commit, "our build, not a release asset (the release ships no console)", the four build steps above, the toolchain (Visual Studio 2022 MSBuild, .NET Framework 4.8), and `shasum -a 256` of every shipped file. Fill `GARBRO_SHAS` with the same hashes.
+- [x] **Step 5: Run, expect PASS**, same command.
+- [x] **Step 6: Commit** `chore: bundle the GARbro console`
 
 ### Task 2: GARbro listing, name guard and commands
 
