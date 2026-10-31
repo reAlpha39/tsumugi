@@ -167,3 +167,37 @@ def test_process_wait_timeout_returns_tool_error(env, monkeypatch):
     runner = ScriptedChat([calls(('run', {})), text('done')])
     assert run(env, runner) is None
     assert 'error' in json.loads(runner.requests[-1].messages[-1]['content'])
+
+
+@pytest.mark.parametrize('stop', [False, True])
+def test_inflight_chat_stop_or_deadline_returns_without_late_events(env, stop):
+    import threading
+    import time
+    entered, release = threading.Event(), threading.Event()
+    class HangingChat:
+        def chat(self, request):
+            entered.set()
+            release.wait(5)
+            return text('late answer')
+    result = []
+    def go():
+        result.append(loop.run_api_agent(*env[:2], HangingChat(), 'system', env[2], mode='yolo', secrets=(), timeout_s=.2 if not stop else 10))
+    thread = threading.Thread(target=go)
+    thread.start()
+    try:
+        assert entered.wait(2)
+        if stop:
+            with env[0].Session() as db:
+                db.get(Job, env[1]).status = 'cancelled'
+                db.commit()
+        thread.join(2)
+        assert not thread.is_alive()
+        assert result == (['cancelled'] if stop else ['failed'])
+        before = events(env)
+        release.set()
+        time.sleep(.1)
+        assert events(env) == before
+        assert not any(e[1] == 'late answer' for e in before)
+    finally:
+        release.set()
+        thread.join(2)

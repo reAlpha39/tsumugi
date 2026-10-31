@@ -76,7 +76,7 @@ def test_start_creates_the_job_and_its_thread(ready, client, lan_client, project
     with db_for(project_slug) as db:
         job = db.get_one(Job, job_id)
         assert (job.stage, job.status, job.options) == ('extract', 'queued', {'extract': True, 'method': 'cxdec'})
-    assert client.get(url).json() == {'job_id': job_id, 'method': 'cxdec'}
+    assert client.get(url).json() == {'job_id': job_id, 'method': 'cxdec', 'mode': 'approval', 'runner': None, 'approval': None}
 
 
 def test_data_archives_match_case_insensitively_in_load_order(tmp_path):
@@ -89,13 +89,13 @@ def test_data_archives_match_case_insensitively_in_load_order(tmp_path):
 @pytest.mark.parametrize('options,method', [({'extract': True, 'method': 'agent'}, 'agent'), ({'extract': True, 'method': 'cxdec'}, 'cxdec'), ({'extract': True}, 'agent')])
 def test_get_extract_reports_the_method(ready, client, project_slug, db_for, options, method):
     url, _ = ready
-    assert client.get(url).json() == {'job_id': None, 'method': None}
+    assert client.get(url).json() == {'job_id': None, 'method': None, 'mode': 'approval', 'runner': None, 'approval': None}
     with db_for(project_slug) as db:
         job = Job(stage='extract', status='running', runner={}, scope={}, options=options, log=[])
         db.add(job)
         db.commit()
         job_id = job.id
-    assert client.get(url).json() == {'job_id': job_id, 'method': method}
+    assert client.get(url).json() == {'job_id': job_id, 'method': method, 'mode': 'approval', 'runner': None, 'approval': None}
 
 
 def test_fake_tool_plan(tmp_path):

@@ -1,11 +1,15 @@
 """Chat and tool loop for API-based extraction."""
 import json
+import queue
+import threading
+import uuid
 import subprocess
 import time
 from dataclasses import replace
 from pathlib import Path
 
 from app.assistant.scrub import scrub
+from app.core import proc
 from app.db.models import Job
 from app.extracting import PROMPT, _log
 from app.translation.chat import ChatRequest, ChatRunner
@@ -62,10 +66,36 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                 content = outgoing[i]['content']
                 if len(content) > TRIMMED_CHARS:
                     outgoing[i]['content'] = content[:TRIMMED_CHARS] + ' [trimmed]'
-            try:
-                response = runner.chat(ChatRequest(scrub(system, secrets), scrub(outgoing, secrets), TOOL_SCHEMAS))
-            except RunnerError as exc:
-                return failed(f'Extract agent runner error: {exc}')
+            request = ChatRequest(scrub(system, secrets), scrub(outgoing, secrets), TOOL_SCHEMAS)
+            answers = queue.Queue(maxsize=1)
+            cancelled = threading.Event()
+            owner = (f'extract-chat:{ctx.slug}:{uuid.uuid4().hex}', job_id)
+
+            def chat(owner=owner, cancelled=cancelled, answers=answers, request=request):
+                try:
+                    with proc.owned_by(owner, cancelled):
+                        try:
+                            answers.put((runner.chat(request), None))
+                        except Exception as exc:
+                            answers.put((None, exc))
+                finally:
+                    proc.drop_owner(owner)
+
+            threading.Thread(target=chat, daemon=True).start()
+            while True:
+                if stopped() or time.monotonic() >= deadline:
+                    cancelled.set()
+                    threading.Thread(target=proc.kill_owned, args=(owner,), daemon=True).start()
+                    return 'cancelled' if stopped() else failed('Extract agent deadline exceeded.')
+                try:
+                    response, error = answers.get(timeout=min(.1, max(0, deadline - time.monotonic())))
+                    break
+                except queue.Empty:
+                    pass
+            if isinstance(error, RunnerError):
+                return failed(f'Extract agent runner error: {error}')
+            if error is not None:
+                raise error
             if stopped():
                 return 'cancelled'
             if time.monotonic() >= deadline:
