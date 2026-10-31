@@ -1,7 +1,6 @@
 import sqlite3
 import threading
 from datetime import UTC, datetime
-from functools import cache
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -21,6 +20,7 @@ INTERRUPTED_STATUSES = ("running", "queued", "paused")
 # ponytail: in-process only, so two server processes on one file rely on the retries below (create_all and WAL).
 _open_locks: dict[Path, threading.Lock] = {}
 _open_locks_guard = threading.Lock()
+_makers: dict[Path, sessionmaker[Session]] = {}
 
 # Two processes opening one fresh file race each other's CREATE and journal-mode switch; both retry.
 CREATE_ATTEMPTS = 8
@@ -28,7 +28,6 @@ WAL_RETRY_SECONDS = 0.05
 WAL_DEADLINE_SECONDS = 10  # the open holds the per-path lock, so this is also the longest a request waits on it
 
 
-@cache
 def _open_db(db_path: Path) -> sessionmaker[Session]:
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
 
@@ -57,10 +56,26 @@ def open_db(db_path: Path) -> sessionmaker[Session]:
     with _open_locks_guard:
         lock = _open_locks.setdefault(db_path, threading.Lock())
     with lock:
-        return _open_db(db_path)
+        if db_path not in _makers:
+            _makers[db_path] = _open_db(db_path)
+        return _makers[db_path]
 
 
-open_db.cache_clear = _open_db.cache_clear  # type: ignore[attr-defined]  # tests start a "new server process"
+def close_db(db_path: Path) -> None:
+    with _open_locks_guard:
+        lock = _open_locks.setdefault(db_path, threading.Lock())
+    with lock:
+        maker = _makers.pop(db_path, None)
+        if maker is not None:
+            maker.kw['bind'].dispose()
+
+
+def _clear_db_cache() -> None:
+    for path in list(_makers):
+        close_db(path)
+
+
+open_db.cache_clear = _clear_db_cache  # type: ignore[attr-defined]  # tests start a "new server process"
 
 
 def _enable_wal(cur: sqlite3.Cursor) -> None:
