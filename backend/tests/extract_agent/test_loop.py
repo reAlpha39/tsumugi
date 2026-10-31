@@ -26,7 +26,8 @@ def events(env):
 
 def test_model_ending_without_a_tool_call_returns_none(env):
     assert run(env, ScriptedChat([text('done')])) is None
-    assert events(env)[0][:2] == ('extracted', 'done')
+    assert events(env)[0][1].startswith('Agent turn, ') and events(env)[0][1].endswith(': 10 tokens in, 20 out')
+    assert events(env)[1][:2] == ('extracted', 'done')
 
 def test_tool_calls_are_logged_and_results_sent_back(env):
     runner = ScriptedChat([calls(('list_dir', {'path': '.'})), text('done')])
@@ -34,7 +35,10 @@ def test_tool_calls_are_logged_and_results_sent_back(env):
     messages = runner.requests[1].messages
     assert messages[-2]['role'] == 'assistant' and messages[-1]['tool_call_id'] == 'call-1'
     assert json.loads(messages[-1]['content'])['entries'] == []
-    assert [e[0] for e in events(env)] == ['tool', 'output', 'extracted']
+    rows = events(env)
+    assert [e[0] for e in rows] == ['output', 'tool', 'output', 'output', 'extracted']
+    assert rows[1][1] == 'list_dir: .'
+    assert rows[2][1].startswith('list_dir done in ') and rows[2][1].endswith(': 0 entries')
 
 def test_unknown_tool_returns_an_error_and_counts(env):
     runner = ScriptedChat([calls(('bad', {})), text('done')])
