@@ -16,6 +16,7 @@ from app.translation.chat import ChatRequest, ChatRunner, EmptyAnswer
 from app.translation.runners import RunnerError
 from app.projects import ProjectContext
 from .approval import wait_for_answer
+from .describe import describe_call, describe_result, describe_turn
 from .run_tool import execute_run, prepare_run
 from .tools import FILE_TOOLS, TOOL_SCHEMAS, ToolContext, ToolError
 
@@ -86,6 +87,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                 finally:
                     proc.drop_owner(owner)
 
+            asked = time.monotonic()
             threading.Thread(target=chat, daemon=True).start()
             while True:
                 if stopped() or time.monotonic() >= deadline:
@@ -111,6 +113,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                 return 'cancelled'
             if time.monotonic() >= deadline:
                 return failed('Extract agent deadline exceeded.')
+            log('output', describe_turn(time.monotonic() - asked, response.tokens_in, response.tokens_out))
             if response.text:
                 log('extracted', response.text, {'tokens_in': response.tokens_in, 'tokens_out': response.tokens_out})
             if not response.tool_calls:
@@ -127,7 +130,8 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                 if count >= MAX_CALLS:
                     return failed('Extract agent tool call limit reached.')
                 count += 1
-                log('tool', f'{call.name} {safe_arguments(call)[:200]}')
+                log('tool', *describe_call(call.name, call.arguments))
+                started = time.monotonic()
                 try:
                     if call.arguments is None:
                         raise ToolError('Invalid tool arguments')
@@ -160,7 +164,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                     return failed('Extract agent deadline exceeded.')
                 result = scrub(result, secrets)
                 content = json.dumps(result, ensure_ascii=False)
-                log('output', content[:500], {'detail': content})
+                log('output', *describe_result(call.name, result, time.monotonic() - started))
                 messages.append({'role': 'tool', 'tool_call_id': scrub(call.id, secrets), 'content': content})
     finally:
         tool_ctx.log = original_log
