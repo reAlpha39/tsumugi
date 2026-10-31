@@ -72,13 +72,13 @@ test('panel shows the context chip for Scripts and a line', async () => {
 })
 
 test('the context chip names a run', async () => {
-  mount(chat(), '/p/dc5/run', { job_id: 12 })
-  expect(await screen.findByText('Looking at Run · run #12')).toBeTruthy()
+  mount(chat(), '/p/dc5/pipeline', { job_id: 12 })
+  expect(await screen.findByText('Looking at Pipeline · run #12')).toBeTruthy()
 })
 
 test('the context chip names a Setup proposal', async () => {
-  mount(chat(), '/p/dc5/setup', { proposal_id: 26 })
-  expect(await screen.findByText('Looking at Setup · proposal 26')).toBeTruthy()
+  mount(chat(), '/p/dc5/reference', { proposal_id: 26 })
+  expect(await screen.findByText('Looking at Reference · proposal 26')).toBeTruthy()
 })
 
 test('Enter sends and Shift+Enter adds a line', async () => {

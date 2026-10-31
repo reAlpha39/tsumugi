@@ -72,7 +72,7 @@ test('empty queue shows the plain message', async () => {
   vi.spyOn(api, 'getProject').mockResolvedValue(project({ accepted: 6, needs_you: 0 }))
   page()
   expect(await screen.findByText('Nothing to triage. 6 lines accepted.')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Go to Run' })).toHaveAttribute('href', '/p/s/run')
+  expect(screen.getByRole('link', { name: 'Go to Pipeline' })).toHaveAttribute('href', '/p/s/pipeline')
 })
 
 test('the editor shows the saved translation beside the message window', async () => {

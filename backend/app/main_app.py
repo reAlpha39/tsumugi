@@ -25,6 +25,7 @@ from app.api import (
 from app.assistant.engine import TurnRegistry
 from app.core.config import Settings
 from app.core.security import host_origin_middleware, require_session
+from app.project_requests import ProjectRequests
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -36,6 +37,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.sessions = set()
     app.state.settings_lock = threading.Lock()
     app.middleware("http")(host_origin_middleware)
+    app.add_middleware(ProjectRequests)
     app.include_router(session.router)
     app.include_router(assistant.router, dependencies=[Depends(require_session)])
     app.include_router(projects.router, dependencies=[Depends(require_session)])

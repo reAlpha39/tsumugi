@@ -5,7 +5,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await page.getByLabel(/title/i).fill('Smoke')
   await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
   await page.getByRole('button', { name: /create project and import/i }).click()
-  await expect(page).toHaveURL(/\/p\/smoke\/run$/)
+  await expect(page).toHaveURL(/\/p\/smoke\/pipeline$/)
   await page.setViewportSize({ width: 1440, height: 800 })
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page).toHaveURL(/\/p\/smoke\/settings\/game$/)
@@ -56,7 +56,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   expect(boxSpk1700!.x).toBeGreaterThan(boxJp1700!.x)
 
   await page.setViewportSize({ width: 1280, height: 720 })
-  await page.getByRole('link', { name: 'Run', exact: true }).click()
+  await page.getByRole('link', { name: 'Pipeline', exact: true }).click()
   await page.getByRole('button', { name: 'Run pipeline' }).click()
   await expect(page.getByRole('heading', { name: 'Live log' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'File list' })).toBeVisible()

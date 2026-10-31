@@ -483,7 +483,7 @@ test('header shows no batch pill for a missing or malformed batch summary, or a 
 
 test('accepted-line options sit below the title and button row', () => {
   render(<RunHeader job={null} reviewReady fluencyReady onStart={vi.fn()} onPause={vi.fn()} onResume={vi.fn()} onStop={vi.fn()} />)
-  const titleRow = screen.getByRole('heading', { name: 'Run' }).parentElement!
+  const titleRow = screen.getByRole('heading', { name: 'Pipeline' }).parentElement!
   const options = screen.getByText('Also review lines already accepted').parentElement!
   expect(options).toBe(screen.getByText('Also polish lines already accepted').parentElement)
   expect(titleRow.nextElementSibling).toBe(options)

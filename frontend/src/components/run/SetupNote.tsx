@@ -14,12 +14,12 @@ export function SetupNote({
 
   return (
     <div className="flex items-center justify-between rounded-card border border-rule bg-surface px-4 py-2.5 text-body text-ink">
-      <span>Setup not reviewed yet: {countText} waiting</span>
+      <span>Reference not reviewed yet: {countText} waiting</span>
       <Link
-        to={`/p/${slug}/setup`}
+        to={`/p/${slug}/reference`}
         className="font-medium text-indigo hover:underline"
       >
-        Review in Setup
+        Review in Reference
       </Link>
     </div>
   )

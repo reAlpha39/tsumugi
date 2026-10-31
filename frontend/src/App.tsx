@@ -38,11 +38,11 @@ export default function App() {
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/p/:slug" element={<ProjectShell />}>
-          <Route index element={<Navigate to="run" replace />} />
-          <Route path="run" element={<WithSlug page={RunPage} />} />
+          <Route index element={<Navigate to="pipeline" replace />} />
+          <Route path="pipeline" element={<WithSlug page={RunPage} />} />
           <Route path="triage" element={<WithSlug page={NeedsYouPage} />} />
           <Route path="spot-check" element={<WithSlug page={SpotCheckPage} />} />
-          <Route path="setup" element={<WithSlug page={SetupPage} />} />
+          <Route path="reference" element={<WithSlug page={SetupPage} />} />
           <Route path="lines" element={<WithSlug page={AllLinesPage} />} />
           <Route path="patch" element={<WithSlug page={PatchPage} />} />
           <Route path="logs" element={<WithSlug page={LogsPage} />} />

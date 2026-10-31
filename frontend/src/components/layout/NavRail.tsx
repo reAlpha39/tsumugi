@@ -41,17 +41,16 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const { chat, open, setOpen } = useAssistant()
 
   const items: Item[] = [
-    { to: `/p/${slug}/run`, label: 'Run', icon: Play, runMark: true },
+    { to: `/p/${slug}/pipeline`, label: 'Pipeline', icon: Play, runMark: true },
     { to: `/p/${slug}/triage`, label: 'Triage', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
-    { to: `/p/${slug}/setup`, label: 'Setup', icon: SlidersHorizontal },
+    { to: `/p/${slug}/reference`, label: 'Reference', icon: SlidersHorizontal },
     { to: `/p/${slug}/lines`, label: 'Scripts', icon: List },
     { to: `/p/${slug}/patch`, label: 'Patch', icon: Package },
     { to: `/p/${slug}/logs`, label: 'Logs', icon: Clock },
-    { to: `/p/${slug}/settings`, label: 'Settings', icon: Settings },
   ]
 
-  const showRunCard = !pathname.startsWith(`/p/${slug}/run`)
+  const showRunCard = !pathname.startsWith(`/p/${slug}/pipeline`)
 
   return (
     <nav aria-label="Project" className="flex w-14 xl:w-52 shrink-0 flex-col border-r border-rule bg-surface">
@@ -90,6 +89,10 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
       </div>
       <div className="mt-auto flex flex-col gap-2 border-t border-rule px-2 py-2">
         {showRunCard ? <div className="hidden xl:block"><RunCard slug={slug} status={status} /></div> : null}
+        <NavLink to={`/p/${slug}/settings`} title="Settings" className={itemClass}>
+          <Settings size={16} aria-hidden="true" />
+          <span className="sr-only xl:not-sr-only">Settings</span>
+        </NavLink>
         <NavLink to="/" end title="All projects" aria-label="All projects" className={itemClass}>
           <FolderOpen size={16} aria-hidden="true" />
           <span className="sr-only xl:not-sr-only">All projects</span>

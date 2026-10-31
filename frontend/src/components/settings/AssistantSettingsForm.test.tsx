@@ -82,7 +82,7 @@ test('each group switch is saved', async () => {
   const put = vi.spyOn(api, 'putAssistantSettings').mockImplementation(async (b) => ({ ...b, runner_ok: true }))
   renderForm()
   const rows = [
-    ['Run control', 'run_control'], ['Setup and names', 'setup_names'], ['Line repair', 'line_repair'],
+    ['Run control', 'run_control'], ['Reference and names', 'setup_names'], ['Line repair', 'line_repair'],
     ['Line edit and approve', 'line_edit'], ['Try a prompt', 'try_prompt'], ['Spot-check', 'spot_check'],
   ] as const
   for (const [label] of rows) await userEvent.click(screen.getByRole('checkbox', { name: label }))
