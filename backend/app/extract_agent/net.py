@@ -17,7 +17,7 @@ class FetchRefused(ValueError):
 def fetch(url: str, *, max_bytes: int, transport: httpx.BaseTransport | None = None,
           resolve=socket.getaddrinfo) -> tuple[str, bytes, str]:
     with httpx.Client(transport=transport, follow_redirects=False,
-                      headers={"User-Agent": USER_AGENT}, trust_env=False,
+                      headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}, trust_env=False,
                       limits=httpx.Limits(max_keepalive_connections=0)) as client:
         for hop in range(6):
             parsed = urlsplit(url)
@@ -41,11 +41,13 @@ def fetch(url: str, *, max_bytes: int, transport: httpx.BaseTransport | None = N
                     url = urljoin(str(original), response.headers["location"])
                     continue
                 response.raise_for_status()
+                if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                    raise FetchRefused("Unsupported content encoding")
                 body = bytearray()
-                for chunk in response.iter_bytes():
-                    body.extend(chunk)
-                    if len(body) > max_bytes:
+                for chunk in response.iter_raw():
+                    if len(chunk) > max_bytes - len(body):
                         raise FetchRefused(f"larger than {max_bytes} bytes")
+                    body.extend(chunk)
                 return str(original), bytes(body), response.headers.get("content-type", "")
     raise FetchRefused("More than five redirects")
 
