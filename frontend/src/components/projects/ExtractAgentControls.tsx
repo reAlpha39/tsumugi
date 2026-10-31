@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { HostActionsContext } from '../../context'
 import { putExtractMode, putExtractRunner } from '../../services/api'
 import type { RunnerView } from '../../types'
@@ -17,7 +17,7 @@ export function ExtractAgentControls({ slug, runners, runner, mode, disabled, on
   onChanged: (next: { runner: string | null; mode: 'approval' | 'yolo' }) => void
 }) {
   const currentSlug = useRef(slug)
-  currentSlug.current = slug
+  useLayoutEffect(() => { currentSlug.current = slug }, [slug])
   const hostActions = useContext(HostActionsContext)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)

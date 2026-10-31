@@ -456,3 +456,33 @@ test('a settings load error clears when switching projects and the next load suc
   rerender(<IsHostContext.Provider value><HostActionsContext.Provider value><GetScriptsPanel slug="next" onImported={vi.fn()} /></HostActionsContext.Provider></IsHostContext.Provider>)
   await waitFor(() => expect(screen.queryByText('settings unavailable')).toBeNull())
 })
+
+test('a pending approval from getExtract shows the card while the agent runs, and it goes when the next poll has none', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const approval = { id: 3, program: 'tool.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  vi.spyOn(api, 'getExtract').mockResolvedValueOnce({ job_id: 7, method: 'agent', runner: null, mode: 'approval', approval }).mockResolvedValueOnce({ job_id: 7, method: 'agent', runner: null, mode: 'approval', approval }).mockResolvedValue({ job_id: 7, method: 'agent', runner: null, mode: 'approval', approval: null })
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(screen.getByText('The agent wants to run a downloaded program')).toBeInTheDocument()
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(screen.queryByText('The agent wants to run a downloaded program')).not.toBeInTheDocument()
+})
+
+test('an older poll cannot bring back an answered approval', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const approval = { id: 3, program: 'tool.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  const response = { job_id: 7, method: 'agent' as const, runner: null, mode: 'approval' as const, approval }
+  let resolve!: (value: typeof response) => void
+  vi.spyOn(api, 'getExtract').mockResolvedValueOnce(response).mockResolvedValueOnce(response).mockReturnValueOnce(new Promise(r => { resolve = r }))
+  vi.spyOn(api, 'answerExtractApproval').mockResolvedValue(undefined)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await act(async () => { screen.getByRole('button', { name: 'Allow' }).click() })
+  await act(async () => resolve(response))
+  expect(screen.queryByText('The agent wants to run a downloaded program')).not.toBeInTheDocument()
+})
