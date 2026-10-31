@@ -438,3 +438,21 @@ test('a failed settings load disables runner controls without claiming the saved
   expect(screen.queryByRole('option', { name: 'saved (missing)' })).toBeNull()
   expect(await screen.findByRole('combobox', { name: 'Runner' })).toBeDisabled()
 })
+
+test('a settings failure preserves the saved runner identity and blocks agent start', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: 'saved-api', mode: 'yolo', approval: null })
+  vi.spyOn(api, 'getSettings').mockRejectedValue(new ApiError(500, { detail: 'settings unavailable' }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  expect(await screen.findByRole('combobox', { name: 'Runner' })).toHaveValue('saved-api')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
+})
+
+test('a settings load error clears when switching projects and the next load succeeds', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'getSettings').mockRejectedValueOnce(new ApiError(500, { detail: 'settings unavailable' })).mockResolvedValue({ runners: [], host: {} as import('../../types').HostSettings })
+  const { rerender } = render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('settings unavailable')
+  rerender(<IsHostContext.Provider value><HostActionsContext.Provider value><GetScriptsPanel slug="next" onImported={vi.fn()} /></HostActionsContext.Provider></IsHostContext.Provider>)
+  await waitFor(() => expect(screen.queryByText('settings unavailable')).toBeNull())
+})
