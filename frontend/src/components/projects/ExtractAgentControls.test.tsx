@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HostActionsContext } from '../../context'
 import * as api from '../../services/api'
@@ -63,4 +63,15 @@ test('changing mode saves and reports the new mode', async () => {
   await userEvent.click(screen.getByRole('radio', { name: 'Yolo' }))
   expect(save).toHaveBeenCalledWith('s', 'yolo')
   expect(props.onChanged).toHaveBeenCalledWith({ runner: 'a-api', mode: 'yolo' })
+})
+test('a save finishing after switching projects does not report to the new project', async () => {
+  let finish!: (value: { runner: string | null }) => void
+  vi.spyOn(api, 'putExtractRunner').mockReturnValue(new Promise(resolve => { finish = resolve }))
+  const changed = vi.fn()
+  const { rerender } = show({ onChanged: changed })
+  await userEvent.selectOptions(screen.getByRole('combobox'), 'a-api')
+  rerender(<HostActionsContext.Provider value><ExtractAgentControls {...props} slug="other" onChanged={changed} /></HostActionsContext.Provider>)
+  await act(async () => finish({ runner: 'a-api' }))
+  await vi.waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+  expect(changed).not.toHaveBeenCalled()
 })
