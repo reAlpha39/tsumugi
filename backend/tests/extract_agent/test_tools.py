@@ -86,3 +86,18 @@ def test_list_dir_and_copy_files_keep_sorted_results(ctx):
         (ctx.roots.work / name).write_text(name)
     assert [entry['name'] for entry in call(ctx, 'list_dir', path='.')['entries']] == ['a.scn', 'm.scn', 'z.scn']
     assert call(ctx, 'copy_files', src_dir='.', pattern='*.scn', dest_dir=str(ctx.roots.dump))['names'] == ['a.scn', 'm.scn', 'z.scn']
+
+
+def test_read_file_detects_binary_after_text_limit(ctx):
+    (ctx.roots.work / 'mixed').write_bytes(b'a' * 20000 + b'\0')
+    assert call(ctx, 'read_file', path='mixed')['hex'] == (b'a' * 4096).hex()
+
+
+def test_directory_tools_do_not_use_eager_path_iteration(ctx, monkeypatch):
+    (ctx.roots.work / 'a.scn').write_text('a')
+    def refused(*args, **kwargs):
+        pytest.fail('eager pathlib iteration')
+    monkeypatch.setattr(type(ctx.roots.work), 'iterdir', refused)
+    monkeypatch.setattr(type(ctx.roots.work), 'glob', refused)
+    assert call(ctx, 'list_dir', path='.')['entries'][0]['name'] == 'a.scn'
+    assert call(ctx, 'copy_files', src_dir='.', pattern='**/*.scn', dest_dir=str(ctx.roots.dump))['count'] == 1
