@@ -178,3 +178,20 @@ def test_unzip_refuses_parent_entry_even_if_it_resolves_back_inside_destination(
     with pytest.raises(ToolError):
         call(ctx, 'unzip', path='downloads/a.zip', dest='downloads/out')
     assert not (ctx.roots.downloads / 'out').exists()
+
+
+def test_cancelled_download_hash_preserves_existing_destination(ctx, monkeypatch):
+    ctx.roots.downloads.mkdir()
+    target = ctx.roots.downloads / 'a'
+    target.write_bytes(b'original')
+    events = []
+    ctx.log = lambda *args: events.append(args)
+    ctx.fetch_transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=httpx.ByteStream(b'new')))
+    def interrupted_hash(path, check):
+        ctx.should_stop = lambda: True
+        check()
+    monkeypatch.setattr('app.extract_agent.tools.sha256_file', interrupted_hash)
+    with pytest.raises(ToolError):
+        call(ctx, 'download', url='https://8.8.8.8/a', name='a')
+    assert target.read_bytes() == b'original'
+    assert not ctx.downloads and not events
