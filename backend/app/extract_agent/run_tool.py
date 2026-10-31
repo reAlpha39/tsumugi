@@ -42,6 +42,8 @@ def prepare_run(ctx: ToolContext, args: dict) -> Prepared:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 1 <= timeout <= RUN_TIMEOUT_S:
             raise ToolError('Timeout must be between 1 and 600 seconds')
         path, asks = runnable(ctx.roots, program)
+        if path.suffix.lower() in {'.bat', '.cmd'}:
+            raise ToolError('Windows batch files cannot be run without a shell')
         check_args(ctx.roots, arguments)
         raw_cwd = args.get('cwd', str(ctx.roots.work))
         if not isinstance(raw_cwd, str):
