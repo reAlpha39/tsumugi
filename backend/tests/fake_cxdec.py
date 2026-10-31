@@ -2,8 +2,8 @@
 
 The plan has files (relative output paths to UTF-8 strings or byte-value lists),
 lines (strings), sleep (seconds), exit_code, restored_files, unrestored_files,
-summary (false to omit the final summary), and hold_stdout (spawn a fake child
-that holds stdout open for this many seconds after the parent exits).
+summary (false to omit the final summary), dump (a plan that overrides the others for the
+`dump` command), and hold_stdout (spawn a fake child that holds stdout open for this many seconds after the parent exits).
 """
 import json
 import os
@@ -17,7 +17,9 @@ def main() -> int:
     plan = json.loads(Path(os.environ['FAKE_CXDEC_PLAN']).read_text(encoding='utf-8'))
     if plan.get('hold_stdout'):
         subprocess.Popen([sys.executable, __file__, '--hold', str(plan['hold_stdout'])])
-    out = Path(sys.argv[4])
+    if sys.argv[1] == 'dump':
+        plan = {**plan, **plan.get('dump', {})}
+    out = Path(sys.argv[-1])
     for name, contents in plan.get('files', {}).items():
         path = out / name
         path.parent.mkdir(parents=True, exist_ok=True)

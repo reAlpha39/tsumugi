@@ -1,0 +1,231 @@
+"""The extract chain: GARbro, then Cxdec_Tools recover and dump, then other archives that hide their names.
+Stops at the first attempt whose files pass `check_scripts`; only then do they reach dump\\."""
+
+import math
+import os
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from app import cxdec_extract as cx
+from app import garbro, script_check
+from app.core.config import Settings
+from app.dumping import count_scripts, dump_dir
+from app.engines.kirikiri.adapter import _hides_names
+from app.engines.kirikiri.xp3_reader import Xp3FormatError, read_index
+from app.extract_checks import SCAN_LIMIT, _is_link, remove_leftover, scan_unnamed
+from app.projects import ProjectContext
+
+SKIP_PREFIXES = ("bgimage", "fgimage", "voice", "bgm", "sound", "se", "image", "evimage", "unencrypted", "patch")
+SPACE_FACTOR = 2.2
+FINAL_FAILURE = "No bundled tool could extract the scripts. Try Let an agent extract or Dump by playing."
+# An attempt's `ended` that stops the chain, and the job status it gives.
+TERMINAL = {"cancelled": "cancelled", "timed_out": "failed", "deadline": "failed"}
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """ended: None (the tool ran; check `files`), "failed" (it failed and said why), or a terminal outcome."""
+    label: str
+    files: list[Path]
+    ended: str | None
+    left: int = 0  # `.ks` files left out because `.scn` was found
+    tail: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Run:
+    ctx: ProjectContext
+    settings: Settings
+    job_id: int
+    deadline: float
+    work: Path
+
+    def log(self, kind: str, message: str, data: dict | None = None) -> None:
+        cx._log(self.ctx, self.job_id, kind, message, data)
+
+    def tool(self, command: list[str], label: str, cwd: Path | None = None, fails=cx.nonzero_exit) -> "cx.ToolRun":
+        return cx._run_tool(self.ctx, self.job_id, command, label=label, cwd=cwd, deadline=self.deadline, fails=fails)
+
+
+def other_hidden_archives(settings: Settings, game_path: Path) -> list[Path]:
+    """Archives whose entry names are hidden, not `data*` and not media, smallest first."""
+    found = []
+    for path in game_path.iterdir():
+        name = path.name.lower()
+        if not path.is_file() or not name.endswith(".xp3") or name.startswith("data"):
+            continue
+        if path.stem.lower().startswith(SKIP_PREFIXES):
+            continue
+        try:
+            if _hides_names(read_index(path)):
+                found.append(path)
+        except Xp3FormatError:
+            continue
+    return sorted(found, key=lambda p: (p.stat().st_size, p.name.lower()))
+
+
+def _names(archives: list[Path]) -> str:
+    return ", ".join(a.name for a in archives)
+
+
+def _has_link(folder: Path) -> Path | None:
+    if _is_link(folder):
+        return folder
+    for root, dirs, files in os.walk(folder, followlinks=False):
+        for name in (*dirs, *files):
+            if _is_link(Path(root) / name):
+                return Path(root) / name
+    return None
+
+
+def _failed(r: Run, label: str, message: str, done: "cx.ToolRun | None" = None) -> Attempt:
+    tail = done.tail if done else []
+    r.log("failed", message, {"detail": "\n".join(tail)} if tail else None)
+    return Attempt(label, [], "failed", tail=tail)
+
+
+def attempt_garbro(r: Run, archives: list[Path]) -> Attempt:
+    label = "GARbro"
+    r.log("info", f"Trying GARbro on {_names(archives)}")
+    listings = {}
+    for archive in archives:
+        done = r.tool(garbro.list_command(r.settings, archive), label, fails=cx.garbro_fails)
+        if done.outcome == "failed":
+            return _failed(r, label, f"GARbro could not read {archive.name} (unknown format)", done)
+        if done.outcome:
+            return Attempt(label, [], done.outcome)
+        listings[archive] = garbro.parse_listing(done.lines)
+    picked = garbro.pick_scripts([n for names in listings.values() for n in names])
+    if unsafe := garbro.unsafe_names(picked):
+        return _failed(r, label, f"GARbro: unsafe entry name {unsafe[0]}")
+    wanted = set(picked)
+    for archive, names in listings.items():
+        folder = r.work / "garbro" / archive.name
+        folder.mkdir(parents=True, exist_ok=True)
+        for command in garbro.extract_commands(r.settings, archive, [n for n in names if n in wanted]):
+            done = r.tool(command, label, cwd=folder)
+            if done.outcome == "failed":
+                return _failed(r, label, f"GARbro could not extract from {archive.name}", done)
+            if done.outcome:
+                return Attempt(label, [], done.outcome)
+    if link := _has_link(r.work / "garbro"):
+        return _failed(r, label, f"GARbro: its output holds a link: {link.name}")
+    taken, _, _ = cx._select_scripts(r.work / "garbro", archives)
+    return Attempt(label, list(taken.values()), None)
+
+
+def attempt_cxdec(r: Run, mode: str, game_exe: Path, archives: list[Path]) -> Attempt:
+    """recover copies the exe and archives; dump runs on that same copy."""
+    label = f"Cxdec_Tools {mode}"
+    r.log("info", f"Trying {label} on {_names(archives)}")
+    if mode == "recover" and not cx._copy_inputs(r.ctx, r.job_id, game_exe, archives, r.work / "in"):
+        return Attempt(label, [], "cancelled")
+    out = r.work / "out"
+    out.mkdir()
+    fails = cx.cxdec_fails if mode == "recover" else cx.nonzero_exit
+    done = r.tool(cx.tool_command(r.settings, r.work, mode), "Cxdec_Tools", fails=fails)
+    if done.outcome == "failed":
+        return _failed(r, label, cx.cxdec_failure_message(done.tail), done)
+    if done.outcome:
+        return Attempt(label, [], done.outcome, tail=done.tail)
+    if mode == "dump":
+        return _dump_report(r, label, out, done)
+    taken, _, left = cx._select_scripts(out, archives)
+    return Attempt(label, list(taken.values()), None, left, done.tail)
+
+
+def _dump_report(r: Run, label: str, out: Path, done: "cx.ToolRun") -> Attempt:
+    """A dump has no names, so it never passes; it only says whether the key works."""
+    count, capped = scan_unnamed(out)
+    if count:
+        more = f" (stopped counting at {SCAN_LIMIT:,} files)" if capped else ""
+        r.log("guard", f"{label}: the key works; {count} possible scenes without names{more}", {"unnamed_scenes": count})
+    else:
+        r.log("info", f"{label} found nothing")
+    return Attempt(label, [], "failed", tail=done.tail)
+
+
+def _take(r: Run, attempt: Attempt) -> str:
+    """Copies a passing attempt's files flat into dump\\ (not cleared); returns the chain's outcome."""
+    if cx._status(r.ctx, r.job_id) == "cancelled":
+        return "cancelled"
+    dump = dump_dir(r.ctx)
+    if existing := count_scripts(dump):
+        r.log("info", f"{existing} script{'s were' if existing != 1 else ' was'} already in dump\\")
+    files = {p.name: p for p in attempt.files}
+    cx._copy_flat(files, dump)
+    kind = attempt.files[0].suffix.lower()
+    message = f"{len(files)} {kind} taken"
+    if attempt.left:
+        message += f"; {attempt.left} .ks left out (a game with .scn keeps its story there)"
+    r.log("info", message)
+    return "import"
+
+
+def _step(r: Run, attempt: Attempt) -> str | None:
+    """None: this attempt failed, go on. Otherwise the chain's outcome: "import" or a job status."""
+    ended, check = attempt.ended, None
+    if ended is None:
+        check = script_check.check_scripts(r.settings, attempt.files, r.work, r.tool)
+        ended = check.stopped
+    if ended in TERMINAL:
+        if ended == "deadline":
+            r.log("failed", cx.TIMEOUT_MESSAGE)
+        return TERMINAL[ended]
+    if ended == "failed":
+        return None
+    if check.passed:
+        r.log("info", f"{attempt.label} passed: {len(attempt.files)} {attempt.files[0].suffix.lower()}")
+        return _take(r, attempt)
+    detail = {"detail": "\n".join(attempt.tail)} if attempt.tail else None
+    r.log("failed", f"{attempt.label}: {check.reason}", detail)
+    return None
+
+
+def _space_problem(r: Run, archives: list[Path]) -> str | None:
+    required = sum(p.stat().st_size for p in archives) * SPACE_FACTOR
+    free = shutil.disk_usage(r.ctx.dir).free
+    mb = 1024 * 1024
+    if free < required:
+        return f"need {math.ceil(required / mb)} MB free; {free // mb} MB available"
+    return None
+
+
+def _remove(r: Run, name: str) -> bool:
+    """Removes one folder of the work folder without following links; False (logged) if it stays."""
+    event = remove_leftover(r.work, name)
+    if event and event[2].get("left"):
+        r.log(*event)
+        return False
+    return True
+
+
+def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: float, game_path: Path, game_exe: str) -> str:
+    """Returns "import" (dump\\ holds the passing files), "cancelled", "failed" or "done_with_errors"."""
+    r = Run(ctx, settings, job_id, deadline, ctx.dir / "cxdec-work")
+    data = cx.data_archives(game_path)
+    exe = game_path / game_exe
+    if end := _step(r, attempt_garbro(r, data)):
+        return end
+    if not _remove(r, "garbro"):
+        return "failed"
+    if problem := _space_problem(r, data):
+        r.log("failed", problem)
+        return "done_with_errors"
+
+    def groups():
+        yield data
+        yield from ([a] for a in other_hidden_archives(settings, game_path))
+
+    for n, archives in enumerate(groups()):
+        if n and (left := cx._cleanup(ctx, job_id)):
+            r.log("failed", left[1])
+            return "failed"
+        for mode in ("recover", "dump"):
+            if mode == "dump" and not _remove(r, "out"):
+                return "failed"
+            if end := _step(r, attempt_cxdec(r, mode, exe, archives)):
+                return end
+    r.log("failed", FINAL_FAILURE)
+    return "done_with_errors"

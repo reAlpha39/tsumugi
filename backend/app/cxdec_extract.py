@@ -1,7 +1,6 @@
 """Start a Cxdec_Tools extraction job."""
 
 import codecs
-import math
 import re
 import queue
 import subprocess
@@ -22,15 +21,17 @@ from app import cxdec_process
 from app.core.config import Settings
 from app.core import proc as procs
 from app.core.tools import tool_path
+from app.engines.kirikiri.adapter import DESCRAMBLER
+from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.engines.kirikiri.adapter import archive_order
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
-from app.extract_checks import _files, _is_link, remove_leftover, scan_unnamed, SCAN_LIMIT
-from app.dumping import count_scripts, dump_dir
+from app.extract_checks import _files, _is_link, remove_leftover
+from app.dumping import dump_dir
 from app.extracting import KILL_WAIT_S, _import_dump, _log
-from app.garbro import UNKNOWN_FORMAT
+from app.garbro import GARBRO, UNKNOWN_FORMAT, parse_listing
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
 
 POLL_S = 1.0
@@ -40,7 +41,6 @@ OUTPUT_LINES_KEPT = 20_000
 COPY_CHUNK = 64 * 1024 * 1024
 OUTPUT_CAP = 300
 TAIL_LINES = 10
-SPACE_FACTOR = 2.2
 REMOVE_TRIES = 3
 # How a tool outcome ends the job: a timeout is a hard failure, any other tool failure keeps the run's work.
 TOOL_OUTCOMES = {"timed_out": "failed", "deadline": "failed", "failed": "done_with_errors"}
@@ -51,9 +51,13 @@ def data_archives(game_path: Path) -> list[Path]:
                    and p.name.lower().endswith('.xp3')), key=archive_order)
 
 
-def tool_command(settings: Settings, work: Path) -> list[str]:
-    return [str(tool_path(settings, 'Cxdec_Tools/cxdec-tools.exe')), 'recover', 'xp3hnp',
-            str(work / 'in'), str(work / 'out')]
+CXDEC = 'Cxdec_Tools/cxdec-tools.exe'
+TIMEOUT_MESSAGE = 'Extract with bundled tools timed out after 30 minutes'
+
+
+def tool_command(settings: Settings, work: Path, mode: str = 'recover') -> list[str]:
+    head = ['recover', 'xp3hnp'] if mode == 'recover' else ['dump']
+    return [str(tool_path(settings, CXDEC)), *head, str(work / 'in'), str(work / 'out')]
 
 
 def start_cxdec(ctx: ProjectContext, settings: Settings) -> int:
@@ -72,12 +76,8 @@ def start_cxdec(ctx: ProjectContext, settings: Settings) -> int:
         archives = data_archives(game_path)
         if not archives:
             raise HTTPException(status_code=409, detail='no data*.xp3 in the game folder')
-        tool_path(settings, 'Cxdec_Tools/cxdec-tools.exe')
-        required = sum(p.stat().st_size for p in archives) * SPACE_FACTOR
-        free = shutil.disk_usage(ctx.dir).free
-        if free < required:
-            mb = 1024 * 1024
-            raise HTTPException(status_code=409, detail=f'need {math.ceil(required / mb)} MB free; {free // mb} MB available')
+        for tool in (GARBRO, CXDEC, VNTEXTPATCH, DESCRAMBLER):  # a missing tool must not surface mid-run
+            tool_path(settings, tool)
         job = Job(stage='extract', runner={'name': 'cxdec'}, scope={},
                   options={'extract': True, 'method': 'cxdec'}, log=[])
         db.add(job)
@@ -145,9 +145,9 @@ def cxdec_fails(returncode: int, tail: list[str], summary: dict | None) -> bool:
     return returncode != 0 or (summary is not None and summary["restored"] == 0)
 
 
-def garbro_fails(returncode: int, tail: list[str], summary: dict | None) -> bool:
-    # GARbro exits 0 for an archive it cannot open and only says so on stderr.
-    return any(UNKNOWN_FORMAT in line for line in tail)
+def garbro_fails(returncode: int, lines: list[str], summary: dict | None) -> bool:
+    # GARbro exits 0 for an archive it cannot open and only says so on stderr (merged into the output).
+    return any(UNKNOWN_FORMAT in line and not parse_listing([line]) for line in lines)
 
 
 def cxdec_failure_message(tail: list[str]) -> str:
@@ -268,12 +268,13 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails):
         _log(ctx, job_id, "failed", f"{label} timed out after {CXDEC_TIMEOUT_S // 60} minutes", {"detail": "\n".join(tail)})
     if _status(ctx, job_id) == "cancelled":
         outcome = "cancelled"
-    if outcome is None and fails(proc.returncode, list(tail), summary):
+    if outcome is None and fails(proc.returncode, lines, summary):
         outcome = "failed"
     return ToolRun(outcome, list(tail), summary, lines)
 
 
-def _take_scripts(out: Path, archives: list[Path], dump: Path) -> tuple[int, str, int]:
+def _select_scripts(out: Path, archives: list[Path]) -> tuple[dict[str, Path], str, int]:
+    """The scripts under out/<archive name>: `.scn` over `.ks`, one file per name, the later archive winning."""
     folders = {}
     if out.is_dir() and not _is_link(out):
         for folder in sorted(out.iterdir()):
@@ -287,22 +288,21 @@ def _take_scripts(out: Path, archives: list[Path], dump: Path) -> tuple[int, str
     scn = [p for p in scripts if p.name.lower().endswith('.scn')]
     ks = [p for p in scripts if p.name.lower().endswith('.ks')]
     selected, kind, left = (scn, '.scn', len(ks)) if scn else (ks, '.ks', 0)
-    taken = {}
-    if selected:
-        # One name is one file in dump: the same basename in two archives is taken once, the later archive winning.
-        taken = {p.name: p for p in selected}
-        dump.mkdir(parents=True, exist_ok=True)
-        for name, source in taken.items():
-            target = dump / name
-            if _is_link(target):
-                target.unlink()
-            shutil.copyfile(source, target)
-    return len(taken), kind, left
+    return {p.name: p for p in selected}, kind, left
+
+
+def _copy_flat(files: dict[str, Path], dump: Path) -> None:
+    dump.mkdir(parents=True, exist_ok=True)
+    for name, source in files.items():
+        target = dump / name
+        if _is_link(target):
+            target.unlink()
+        shutil.copyfile(source, target)
 
 
 def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
-    """Copy inputs, run the tool, and import its scripts."""
-    work = ctx.dir / "cxdec-work"
+    """Run the attempt chain (extract_attempts) and import what the first passing attempt took."""
+    from app import extract_attempts  # imports this module, so not at the top
     started = time.monotonic()
     with _fails_job_on_error(ctx, job_id):
         cleanup = True
@@ -316,49 +316,17 @@ def run_cxdec(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
             if _status(ctx, job_id) != "cancelled":
                 leftover = _cleanup(ctx, job_id)
                 if leftover:
-                    # Nothing was copied and the tool never ran; abort, since a stale archive in in/ would be read.
+                    # Nothing was copied and no tool ran; abort, since a stale archive in in/ would be read.
                     _log(ctx, job_id, "failed", leftover[1])
                     outcome = "failed"
                 else:
                     try:
-                        archives = data_archives(game_path)
-                        if _copy_inputs(ctx, job_id, game_path / game_exe, archives, work / "in"):
-                            (work / "out").mkdir()
-                            run = _run_tool(ctx, job_id, tool_command(settings, work), label="Cxdec_Tools", cwd=None,
-                                            deadline=started + JOB_TIMEOUT_S, fails=cxdec_fails)
-                            outcome, tail = run.outcome, run.tail
-                            if outcome == "failed":
-                                _log(ctx, job_id, "failed", f"{cxdec_failure_message(tail)} Try Let an agent extract or Dump by playing.", {"detail": "\n".join(tail)})
-                            if outcome in TOOL_OUTCOMES:
-                                outcome = TOOL_OUTCOMES[outcome]
-                            if outcome is None and _status(ctx, job_id) != "cancelled":
-                                dump = dump_dir(ctx)
-                                existing = count_scripts(dump)
-                                if existing:
-                                    _log(ctx, job_id, "info", f"{existing} script{'s were' if existing != 1 else ' was'} already in dump\\")
-                                taken, kind, left = _take_scripts(work / "out", archives, dump)
-                                count, capped = scan_unnamed(work / "out")
-                                if count:
-                                    message = f"{count} possible scenes were left without a name in cxdec-work"
-                                    if capped:
-                                        message += f" (stopped counting at {SCAN_LIMIT:,} files)"
-                                    _log(ctx, job_id, "guard", message, {"unnamed_scenes": count})
-                                if taken:
-                                    message = f"{taken} {kind} taken"
-                                    if left:
-                                        message += f"; {left} .ks left out (a game with .scn keeps its story there)"
-                                    _log(ctx, job_id, "info", message)
-                                    outcome = "import"
-                                else:
-                                    _log(ctx, job_id, "failed", f"{cxdec_failure_message(tail)} Try Let an agent extract or Dump by playing.", {"detail": "\n".join(tail)})
-                                    outcome = "done_with_errors"
-                            elif outcome is None:
-                                outcome = "cancelled"
+                        outcome = extract_attempts.run_chain(ctx, settings, job_id, started + JOB_TIMEOUT_S, game_path, game_exe)
                     except _ToolStillRunning:
                         cleanup = False
                         raise
                     except OSError as e:
-                        _log(ctx, job_id, "failed", f"Cxdec_Tools could not copy or run: {e}")
+                        _log(ctx, job_id, "failed", f"The bundled tools could not copy or run: {e}")
                         outcome = "done_with_errors"
         finally:
             if cleanup:
