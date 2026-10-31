@@ -6,6 +6,7 @@ from app.extract_agent import loop
 from app.extract_agent.paths import Roots
 from app.extract_agent.run_tool import Prepared
 from app.extract_agent.tools import ToolContext
+from app.translation.chat import EmptyAnswer
 from app.translation.runners import RunnerError
 from tests.assistant.fakes import ScriptedChat, calls, text
 
@@ -48,6 +49,25 @@ def test_call_limit_ends_failed(env, monkeypatch):
 def test_runner_error_ends_failed_with_its_message(env):
     assert run(env, ScriptedChat([RunnerError('broken')])) == 'failed'
     assert 'broken' in events(env)[-1][1]
+
+def test_an_empty_answer_is_asked_again_with_a_nudge(env):
+    runner = ScriptedChat([calls(('list_dir', {'path': '.'})), EmptyAnswer('the model sent no answer'), text('done')])
+    assert run(env, runner) is None
+    nudge = runner.requests[2].messages[-1]
+    assert nudge['role'] == 'user' and 'empty' in nudge['content']
+    assert runner.requests[1].messages == runner.requests[2].messages[:-1]
+    assert any(kind == 'info' and 'empty reply' in message for kind, message, _ in events(env))
+
+def test_empty_answers_in_a_row_end_failed_after_the_retries(env):
+    runner = ScriptedChat([EmptyAnswer('the model sent no answer')] * (loop.EMPTY_RETRIES + 1))
+    assert run(env, runner) == 'failed'
+    assert len(runner.requests) == loop.EMPTY_RETRIES + 1
+    assert 'no answer' in events(env)[-1][1]
+
+def test_a_good_answer_resets_the_empty_count(env):
+    empty = EmptyAnswer('the model sent no answer')
+    steps = [empty] * loop.EMPTY_RETRIES + [calls(('list_dir', {'path': '.'}))] + [empty] * loop.EMPTY_RETRIES + [text('done')]
+    assert run(env, ScriptedChat(steps)) is None
 
 def test_old_tool_results_are_trimmed(env, monkeypatch):
     monkeypatch.setattr(loop, 'KEEP_WHOLE', 1)
