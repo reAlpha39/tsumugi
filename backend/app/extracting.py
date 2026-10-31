@@ -16,6 +16,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import update
 
+from app.xp3brute import XP3BRUTE
 from app.agy_stream import describe
 from app.assistant.scrub import scrub
 from app.api.projects import _project_lock, import_error_body, run_import
@@ -55,6 +56,7 @@ KNOWN_TOOLS = """\
 | :--- | :--- | :--- |
 | Cxdec_Tools (bundled) | Static unpack of Wamsoft Hxv4 archives, key from the game exe, real names where it can recover them | MIT. No game run. Tested on D.C.5 FL. Start here for archives marked "names hidden". |
 | GARbro console (bundled) | Static unpack for the many schemes GARbro knows by game, picked from the exe in the game folder; reads the archive in place | MIT. Tested on JK Trouble (old CxEncryption). Cannot recover `Hxv4` names. |
+| xp3-brute (bundled) | Unpack using the game's own decryption module | Run on a copy of the game files. |
 | `version.dll` dump mode (KirikiriTools, bundled) | Runtime dump with real names | Only files the game opens (2.2). Proven on D.C.5. |
 | [KrkrExtractForCxdecV2](https://github.com/YeLikesss/KrkrExtractForCxdecV2) (AGPL-3.0) | Whole-archive unpack for Wamsoft KrkrZ CxdecV2 / `Hxv4` games (2021.11+), plus runtime filename-hash logs | D.C.5's scheme. Its README: names can be incomplete, one archive at a time, tested on Windows 7 only, and the game's encryption authentication must be removed first. Untested here. Needs the game running and clicks in its dialogs, so it is out of scope here. |
 | [KrkrDump](https://github.com/crskycode/KrkrDump) (GPL-3.0) | Runtime dump through a loader and a JSON config | Only files the game opens. |
@@ -96,8 +98,8 @@ archive in the list above.
 
 ## Start here
 
-The owner may have tried Extract with bundled tools already; if GARbro and Cxdec_Tools fail here too, go to the \
-known-tools table and the web.
+The owner may have tried Extract with bundled tools already; if GARbro and Cxdec_Tools fail here too, try \
+xp3-brute, then the known-tools table and the web.
 
 1. For an archive whose names are visible, try GARbro first. Make a folder under the working folder, and run \
 `"{garbro}" "<archive>"` to list it. Then, from that folder, run `"{garbro}" "<archive>" <entry> ...` with the script \
@@ -130,7 +132,9 @@ C6. Leave `cxdec-in` and `cxdec-out` in place: the app counts what they hold and
 
 If `recover` fails (an error, `restored_files=0`, or no scripts), try `dump <input_dir> <output_dir>` on the same \
 input; it has no names but shows whether the key works. Record both results and their last log lines in {notes}, \
-then fall back to the known-tools table and the web.
+then try xp3-brute.
+
+4. If GARbro and Cxdec_Tools both fail, run xp3-brute on a copy. Make `{xp3brute_in}` and copy into it the game exe, every `*.dll` and `*.tpm` at the top of the game folder, the `plugin` folder's `*.dll` and `*.tpm` (keep the `plugin` folder), and one archive (`data.xp3` first). Run `"{xp3brute}" unpack "<copied archive>" "{xp3brute_out}\\<archive name>" --exe "<copied exe>" --filter-exe "{xp3brute_in}" --no-hx-name-bootstrap --no-progress`. It emulates the game's own decryption module; the last line reads `summary total=N solved=S unresolved=U`. Then check the files as in step 3.
 
 ## When to stop early
 
@@ -139,6 +143,7 @@ Stop and finish once all of these hold:
 - GARbro prints `<archive>: unknown format` for the archives that hold the scripts;
 - Cxdec_Tools fails with `salt pointer pattern not found` (it does not know this game's encryption: not Hxv4), or \
 restores no scripts;
+- xp3-brute fails to get scripts out;
 - no tool in the known-tools table below, and no ready-made tool you find on the web that names this game or its \
 encryption, gets scripts out on its first try. Spend at most about 10 minutes on this.
 
@@ -162,6 +167,7 @@ rules forbid. This app's Dump by playing does that, so do not use those two tool
 <name>`); `"{garbro}" "<archive>" <entry> ...` extracts those entries; `-x` extracts everything, so avoid it (it \
 writes every image). Output goes into the current folder, so run it with the working directory in a folder under \
 your working folder. An archive it cannot open prints `<archive>: unknown format` and still exits 0.
+- `xp3brute.exe`: use `unpack` on copied game files as above.
 - `cxdec-tools.exe`: use `recover` as above, or `dump <input_dir> <output_dir>` to unpack without name recovery.
 - `VNTextPatch\\VNTextPatch.exe extractlocal <scn_dir> <json_dir>`: turns `.scn` files into JSON. Check that scenes \
 read; a scene that does not extract will not import.
@@ -194,6 +200,7 @@ API_TOOLS = """
 ## API tools
 
 Use copy_files to copy files, write_file to write the notes, and run(program={cxdec}, args=[...]) to run Cxdec_Tools.
+Use run(program={xp3brute}, args=[...]) to run xp3-brute.
 Use run(program={garbro}, args=[archive, entry, ...], cwd=<a folder under the working folder>) to run GARbro.
 run starts only programs under {tool_dirs}, and programs you downloaded into {downloads} (in Approval mode each new download asks the \
 owner first). Nothing else on this computer runs: python, node, cmd.exe, powershell and other system programs are \
@@ -228,6 +235,9 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
         known_tools=KNOWN_TOOLS,
         cxdec=settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe",
         garbro=garbro,
+        xp3brute=settings.tool_dir / XP3BRUTE,
+        xp3brute_in=agent_dir / "xp3brute-in",
+        xp3brute_out=agent_dir / "xp3brute-out",
         cxdec_in=agent_dir / "cxdec-in",
         cxdec_out=agent_dir / "cxdec-out",
     )
@@ -235,6 +245,7 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
         text += API_TOOLS.format(
             cxdec=settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe",
             garbro=garbro,
+            xp3brute=settings.tool_dir / XP3BRUTE,
             tool_dirs=" or ".join(tool_dirs),
             downloads=agent_dir / DOWNLOADS,
         )
