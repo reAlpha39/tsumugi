@@ -70,7 +70,7 @@ test('no run yet shows Not run yet, Run pipeline button and empty files list', a
   expect(getJobLogSpy).not.toHaveBeenCalled()
 })
 
-test('shows the Setup note while proposals are pending and not otherwise', async () => {
+test('shows the Reference note while proposals are pending and not otherwise', async () => {
   vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ id: 1, status: 'done' }))
   vi.spyOn(api, 'getJobLog').mockResolvedValue([])
   vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
@@ -84,11 +84,11 @@ test('shows the Setup note while proposals are pending and not otherwise', async
   )
 
   expect(
-    await screen.findByText('Setup not reviewed yet: 3 proposals waiting'),
+    await screen.findByText('Reference not reviewed yet: 3 proposals waiting'),
   ).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Review in Setup' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Review in Reference' })).toHaveAttribute(
     'href',
-    '/p/dc5/setup',
+    '/p/dc5/reference',
   )
 
   unmount()
@@ -101,7 +101,7 @@ test('shows the Setup note while proposals are pending and not otherwise', async
   )
 
   expect(await screen.findByText('Finished')).toBeInTheDocument()
-  expect(screen.queryByText(/Setup not reviewed yet/i)).toBeNull()
+  expect(screen.queryByText(/Reference not reviewed yet/i)).toBeNull()
 })
 
 describe('live counters while a run is active', () => {

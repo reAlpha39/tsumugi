@@ -199,8 +199,8 @@ export function NeedsYouPage({ slug }: { slug: string }) {
             onApplied={handleRecheckApplied}
           />
         </div>
-        <Link to={`/p/${slug}/run`} className="mt-4 inline-block text-indigo underline">
-          Go to Run
+        <Link to={`/p/${slug}/pipeline`} className="mt-4 inline-block text-indigo underline">
+          Go to Pipeline
         </Link>
       </div>
     )

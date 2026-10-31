@@ -63,7 +63,7 @@ test('Draft, Auto-fix, and Review rows render', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   expect(screen.getByText('Draft')).toBeInTheDocument()
   expect(
-    screen.getByText('Translates every line from the Japanese. Also the default for Auto-fix and Setup.')
+    screen.getByText('Translates every line from the Japanese. Also the default for Auto-fix and Reference.')
   ).toBeInTheDocument()
   expect(screen.getByLabelText('Draft runner')).toBeInTheDocument()
 

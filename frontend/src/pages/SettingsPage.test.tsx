@@ -55,7 +55,7 @@ function renderSettings(
       <HostActionsContext.Provider value={hostActions}>
         <Routes>
           <Route path="/p/:slug">{settingsRoute}</Route>
-          <Route path="/p/:slug/run" element={<div>Run page</div>} />
+          <Route path="/p/:slug/pipeline" element={<div>Run page</div>} />
           <Route path="/p/:slug/triage" element={<div>Triage page</div>} />
         </Routes>
       </HostActionsContext.Provider>
@@ -643,7 +643,7 @@ describe('unsaved edits', () => {
     await userEvent.type(chars, '48')
 
     await act(async () => {
-      await router.navigate('/p/s/run')
+      await router.navigate('/p/s/pipeline')
     })
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
   })

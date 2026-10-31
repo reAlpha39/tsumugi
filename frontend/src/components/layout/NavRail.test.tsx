@@ -43,7 +43,7 @@ describe('NavRail', () => {
 
   test('compact rail keeps named and titled navigation items', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>)
-    for (const label of ['Run', 'Triage', 'Spot-check', 'Setup', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
+    for (const label of ['Pipeline', 'Triage', 'Spot-check', 'Reference', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
       const link = screen.getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })
       expect(link).toHaveAttribute('title', label)
       expect(screen.getByText(label)).toHaveClass('sr-only', 'xl:not-sr-only')
@@ -52,10 +52,10 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('running mark is inside the Run link', async () => {
+  test('running mark is inside the Pipeline link', async () => {
     vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({ status: 'running' }))
-    await renderRail(<MemoryRouter initialEntries={['/p/s/run']}><NavRail slug="s" project={project()} /></MemoryRouter>)
-    expect(screen.getByRole('link', { name: /^Run/ })).toContainElement(await screen.findByLabelText('Run running'))
+    await renderRail(<MemoryRouter initialEntries={['/p/s/pipeline']}><NavRail slug="s" project={project()} /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: /^Pipeline/ })).toContainElement(await screen.findByLabelText('Run running'))
   })
 
   test('subtitle is gone', async () => {
@@ -84,7 +84,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Run, Triage, Spot-check, Setup, Scripts, Patch, Logs, Settings, then All projects', async () => {
+  test('order of links is Run, Triage, Spot-check, Reference, Scripts, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -92,10 +92,10 @@ describe('NavRail', () => {
     )
     const links = screen.getAllByRole('link')
     expect(links.map((link) => link.textContent?.trim())).toEqual([
-      'Run',
+      'Pipeline',
       'Triage',
       'Spot-check',
-      'Setup',
+      'Reference',
       'Scripts',
       'Patch',
       'Logs',
@@ -104,14 +104,14 @@ describe('NavRail', () => {
     ])
   })
 
-  test('has a Setup link to /p/s/setup', async () => {
+  test('has a Reference link to /p/s/reference', async () => {
     await renderRail(
-      <MemoryRouter initialEntries={['/p/s/setup']}>
+      <MemoryRouter initialEntries={['/p/s/reference']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
       </MemoryRouter>,
     )
-    const setupLink = screen.getByRole('link', { name: 'Setup' })
-    expect(setupLink).toHaveAttribute('href', '/p/s/setup')
+    const setupLink = screen.getByRole('link', { name: 'Reference' })
+    expect(setupLink).toHaveAttribute('href', '/p/s/reference')
     expect(setupLink).toHaveAttribute('aria-current', 'page')
   })
 
@@ -165,7 +165,7 @@ describe('NavRail', () => {
       }),
     )
     await renderRail(
-      <MemoryRouter initialEntries={['/p/s/run']}>
+      <MemoryRouter initialEntries={['/p/s/pipeline']}>
         <NavRail slug="s" project={project()} />
       </MemoryRouter>,
     )
@@ -224,11 +224,13 @@ describe('NavRail assistant item', () => {
     expect(item).toHaveAttribute('aria-pressed', 'false')
   })
 
-  test('nav item comes after Settings, not as a link', async () => {
+  test('nav item comes after Logs, not as a link, and Settings sits below it at the bottom', async () => {
     await rail(chat())
     const all = screen.getAllByRole('link').concat(screen.getAllByRole('button')).filter((e) => /settings|assistant/i.test(e.textContent ?? ''))
-    expect(all.map((e) => e.tagName)).toEqual(['A', 'BUTTON'])
-    expect(screen.getByRole('link', { name: 'Settings' }).compareDocumentPosition(screen.getByRole('button', { name: /assistant/i })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(all.map((e) => e.tagName).sort()).toEqual(['A', 'BUTTON'])
+    const assistant = screen.getByRole('button', { name: /assistant/i })
+    expect(screen.getByRole('link', { name: 'Logs' }).compareDocumentPosition(assistant) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(assistant.compareDocumentPosition(screen.getByRole('link', { name: 'Settings' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   test('nav item shows the running dot and the waiting dot', async () => {

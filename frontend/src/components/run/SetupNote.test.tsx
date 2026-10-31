@@ -12,7 +12,7 @@ describe('SetupNote', () => {
       </MemoryRouter>,
     )
     expect(container.firstChild).toBeNull()
-    expect(screen.queryByText(/Setup not reviewed yet/i)).toBeNull()
+    expect(screen.queryByText(/Reference not reviewed yet/i)).toBeNull()
 
     // Negative pending: nothing rendered
     rerender(
@@ -29,10 +29,10 @@ describe('SetupNote', () => {
       </MemoryRouter>,
     )
     expect(
-      screen.getByText('Setup not reviewed yet: 1 proposal waiting'),
+      screen.getByText('Reference not reviewed yet: 1 proposal waiting'),
     ).toBeInTheDocument()
-    const link1 = screen.getByRole('link', { name: 'Review in Setup' })
-    expect(link1).toHaveAttribute('href', '/p/dc5/setup')
+    const link1 = screen.getByRole('link', { name: 'Review in Reference' })
+    expect(link1).toHaveAttribute('href', '/p/dc5/reference')
 
     // 3 pending: plural "3 proposals"
     rerender(
@@ -41,10 +41,10 @@ describe('SetupNote', () => {
       </MemoryRouter>,
     )
     expect(
-      screen.getByText('Setup not reviewed yet: 3 proposals waiting'),
+      screen.getByText('Reference not reviewed yet: 3 proposals waiting'),
     ).toBeInTheDocument()
-    const link3 = screen.getByRole('link', { name: 'Review in Setup' })
-    expect(link3).toHaveAttribute('href', '/p/dc5/setup')
+    const link3 = screen.getByRole('link', { name: 'Review in Reference' })
+    expect(link3).toHaveAttribute('href', '/p/dc5/reference')
   })
 
   it('is a plain note, not a live region', () => {
@@ -54,7 +54,7 @@ describe('SetupNote', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Setup not reviewed yet: 2 proposals waiting')).toBeInTheDocument()
+    expect(screen.getByText('Reference not reviewed yet: 2 proposals waiting')).toBeInTheDocument()
     expect(screen.queryByRole('status')).toBeNull()
   })
 })

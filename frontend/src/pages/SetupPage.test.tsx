@@ -79,17 +79,17 @@ describe('SetupPage', () => {
       return <output>{JSON.stringify(context)}</output>
     }
     render(
-      <MemoryRouter initialEntries={['/p/s/setup']}>
+      <MemoryRouter initialEntries={['/p/s/reference']}>
         <AssistantProvider slug="s">
           <SetupPage slug="s" />
           <Probe />
         </AssistantProvider>
       </MemoryRouter>,
     )
-    expect(await screen.findByText('{"page":"Setup","proposal_id":7}')).toBeInTheDocument()
+    expect(await screen.findByText('{"page":"Reference","proposal_id":7}')).toBeInTheDocument()
   })
 
-  it('Run prepare starts the job and the page polls until it finishes', async () => {
+  it('Scan starts the job and the page polls until it finishes', async () => {
     vi.useFakeTimers()
     const start = vi.spyOn(api, 'startPrepare').mockResolvedValue({ id: 10 })
     const get = vi
@@ -115,7 +115,7 @@ describe('SetupPage', () => {
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByText('No proposals yet.')).toBeInTheDocument()
 
-    const runBtn = screen.getByRole('button', { name: 'Run prepare' })
+    const runBtn = screen.getByRole('button', { name: 'Scan' })
     fireEvent.click(runBtn)
     expect(start).toHaveBeenCalledWith('s', false)
 
@@ -299,7 +299,7 @@ describe('SetupPage', () => {
     expect(screen.getByRole('button', { name: /pending 1/i })).toBeInTheDocument()
   })
 
-  it('a failed Run prepare shows its message in a page alert even with no proposals', async () => {
+  it('a failed Scan shows its message in a page alert even with no proposals', async () => {
     vi.spyOn(api, 'getProposals').mockResolvedValue(
       proposalsOut([], { job: prepareJob({ status: 'done' }) }),
     )
@@ -313,12 +313,12 @@ describe('SetupPage', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Run prepare' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Scan' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('no prepare runner')
   })
 
-  it('Run prepare again asks the API without declined terms, Ask declined terms again asks with them', async () => {
+  it('Rescan asks the API without declined terms, Ask declined terms again asks with them', async () => {
     const get = vi
       .spyOn(api, 'getProposals')
       .mockResolvedValue(proposalsOut([proposal(1)], { job: prepareJob({ status: 'done' }) }))
@@ -330,7 +330,7 @@ describe('SetupPage', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Run prepare again' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Rescan' }))
     expect(start).toHaveBeenCalledTimes(1)
     expect(start).toHaveBeenLastCalledWith('s', false)
     // the page refreshes after the start, as it does for a plain run
@@ -414,7 +414,7 @@ describe('SetupPage', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Run prepare again' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Rescan' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('no prepare runner')
 
     await userEvent.click(screen.getByRole('button', { name: 'Accept all 1' }))
@@ -466,7 +466,7 @@ describe('SetupPage', () => {
     expect(rejectRem).toHaveBeenCalledWith('s')
   })
 
-  it('shows an empty state with Run prepare when there are no proposals', async () => {
+  it('shows an empty state with Scan when there are no proposals', async () => {
     vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([], { job: null }))
 
     render(
@@ -476,7 +476,7 @@ describe('SetupPage', () => {
     )
 
     expect(await screen.findByText('No proposals yet.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Run prepare' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Scan' })).toBeInTheDocument()
   })
 
   it('J and K move the selection', async () => {
@@ -789,7 +789,7 @@ describe('SetupPage', () => {
     )
 
     expect(await screen.findByText('No proposals yet.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Run prepare' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Scan' })).toBeInTheDocument()
 
     unmount()
 
@@ -809,7 +809,7 @@ describe('SetupPage', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByRole('tablist', { name: 'Setup tabs' })).toBeInTheDocument()
+    expect(await screen.findByRole('tablist', { name: 'Reference tabs' })).toBeInTheDocument()
     expect(screen.queryByText('No proposals yet.')).toBeNull()
     const queue = screen.getByRole('region', { name: 'Queue' })
     expect(within(queue).getByText('No proposals')).toBeInTheDocument()

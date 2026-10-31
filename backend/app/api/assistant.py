@@ -30,7 +30,7 @@ class Context(BaseModel):
 
 
 def with_proposal(db, context: dict | None) -> dict | None:
-    """Adds what the selected Setup proposal holds, as it is now, so the model sees the item the person picked."""
+    """Adds what the selected Reference proposal holds, as it is now, so the model sees the item the person picked."""
     proposal = db.get(Proposal, context['proposal_id']) if context and 'proposal_id' in context else None
     if proposal is None:
         return context

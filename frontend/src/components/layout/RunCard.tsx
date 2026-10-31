@@ -23,7 +23,7 @@ export function RunCard({ slug, status }: { slug: string; status: RunStatus }): 
 
   return (
     <Link
-      to={`/p/${slug}/run`}
+      to={`/p/${slug}/pipeline`}
       className="block rounded-card border border-rule bg-paper p-3 text-ink transition-colors hover:bg-surface"
     >
       <div className="flex items-center justify-between text-body">

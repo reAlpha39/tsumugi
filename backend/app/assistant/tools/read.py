@@ -134,7 +134,7 @@ def read_tools():
         _tool('list_characters', 'List characters', '/characters', _simple(characters.list_characters, 'items')),
         _tool('speakers_without_character', 'List speakers without a character', '/speakers', _simple(characters.speakers, 'items')),
         _tool('list_glossary', 'List glossary entries', '/glossary', _simple(glossary.list_glossary, 'items')),
-        _tool('list_proposals', 'List setup proposals', '/proposals', _proposals, {'kind': {'type': 'string', 'enum': ['glossary', 'character', 'style_guide']}}, ('kind',)),
+        _tool('list_proposals', 'List reference proposals', '/proposals', _proposals, {'kind': {'type': 'string', 'enum': ['glossary', 'character', 'style_guide']}}, ('kind',)),
         _tool('get_style_guide', 'Read the style guide', '', _style),
         _tool('patch_readiness', 'Read whether the patch can be built and what it would hold', '/patch/readiness',
               lambda e, a: call_route(patch.get_readiness, ctx=e.ctx)),
