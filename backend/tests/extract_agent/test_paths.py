@@ -1,0 +1,88 @@
+import os
+
+import pytest
+
+from app.extract_agent.paths import PathRefused, Roots, check_args, resolve, runnable
+
+
+@pytest.fixture
+def roots(tmp_path):
+    paths = [tmp_path / name for name in ('work', 'dump', 'game', 'tools', 'user_tools')]
+    for path in paths:
+        path.mkdir()
+    return Roots(*paths)
+
+
+def test_relative_path_resolves_under_work(roots):
+    assert resolve(roots, 'a/b') == roots.work / 'a' / 'b'
+
+
+def test_write_outside_work_and_dump_is_refused(roots):
+    with pytest.raises(PathRefused):
+        resolve(roots, str(roots.game / 'x'), write=True)
+
+
+def test_read_in_game_folder_is_allowed(roots):
+    assert resolve(roots, str(roots.game / 'x')) == roots.game / 'x'
+
+
+def test_dotdot_escape_is_refused(roots):
+    with pytest.raises(PathRefused):
+        resolve(roots, '../../outside')
+
+
+def test_drive_relative_and_unc_paths_are_refused(roots):
+    for path in ('E:foo', r'\\host\share\x'):
+        with pytest.raises(PathRefused):
+            resolve(roots, path)
+
+
+def test_link_below_a_root_is_refused(roots, tmp_path):
+    try:
+        os.symlink(tmp_path / 'outside', roots.work / 'link', target_is_directory=True)
+    except OSError:
+        pytest.skip('symlinks unavailable')
+    with pytest.raises(PathRefused):
+        resolve(roots, 'link/file')
+
+
+def test_runnable_downloads_asks_and_tools_do_not(roots):
+    roots.downloads.mkdir()
+    for folder, asks in ((roots.downloads, True), (roots.tools, False), (roots.user_tools, False)):
+        program = folder / 'program.exe'
+        program.touch()
+        assert runnable(roots, str(program)) == (program, asks)
+
+
+def test_runnable_outside_allowed_roots_is_refused(roots):
+    program = roots.game / 'program.exe'
+    program.touch()
+    with pytest.raises(PathRefused):
+        runnable(roots, str(program))
+
+
+def test_check_args_allows_flags_and_inputs(roots):
+    (roots.game / 'data.xp3').touch()
+    check_args(roots, ['-x', str(roots.game / 'data.xp3')])
+
+
+def test_check_args_refuses_an_output_in_the_game_folder(roots):
+    for arg in ('-o=' + str(roots.game / 'out'), '/out:' + str(roots.game / 'out')):
+        with pytest.raises(PathRefused, match='out'):
+            check_args(roots, [arg])
+
+
+def test_check_args_refuses_dotdot(roots):
+    with pytest.raises(PathRefused):
+        check_args(roots, [r'..\..\x'])
+
+
+def test_link_followed_by_dotdot_is_refused(roots, tmp_path):
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    try:
+        os.symlink(outside, roots.work / 'link', target_is_directory=True)
+    except OSError:
+        pytest.skip('symlinks unavailable')
+    with pytest.raises(PathRefused):
+        resolve(roots, 'link/../work/file')
