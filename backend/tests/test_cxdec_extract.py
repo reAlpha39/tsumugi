@@ -945,3 +945,49 @@ def test_job_deadline_fails_without_import(worker, fake_tools, monkeypatch):
     assert job.status == 'failed'
     assert last_failed(events).message == 'Extract with bundled tools timed out after 30 minutes'
     assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_a_partially_named_recover_still_reports_unnamed_scenes(worker):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    run(files={'data.xp3/a.ks.scn': SCN, 'data.xp3/123': list(b'PSB\0'), 'data.xp3/456': list(b'mdf\0')}, restored_files=1)
+    job, events = result()
+    assert job.status == 'done'
+    guard = next(e for e in events if e.kind == 'guard')
+    assert guard.message == '2 possible scenes were left without a name in cxdec-work' and guard.data == {'unnamed_scenes': 2}
+    assert messages(events, 'Imported:') and [p.name for p in dump_dir(ctx).iterdir()] == ['a.ks.scn']
+
+
+def test_unnamed_scenes_are_reported_when_recover_fails(worker):
+    _, _, run, result = worker
+    run(files={'data.xp3/123': list(b'PSB\0')}, exit_code=1)
+    assert 'guard' in [e.kind for e in result()[1] if e.message.startswith('1 possible scenes were left')]
+
+
+@pytest.mark.parametrize('target_kind', ['file', 'folder'])
+def test_a_link_in_garbro_output_fails_the_attempt(worker, fake_tools, tmp_path, target_kind):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    outside = tmp_path / 'outside'
+    if target_kind == 'file':
+        outside.write_bytes(b'keep')
+    else:
+        outside.mkdir()
+        (outside / 'keep').write_bytes(b'keep')
+    fake_tools({'data.xp3': {'entries': {'a.scn': SCN, 'lnk.scn': {'symlink': str(outside)}}}})
+    run(restored_files=0)
+    job, events = result()
+    assert messages(events, 'GARbro: its output holds a link: lnk.scn')
+    assert not messages(events, 'GARbro passed') and job.status == 'done_with_errors'
+    assert outside.read_bytes() == b'keep' if target_kind == 'file' else (outside / 'keep').read_bytes() == b'keep'
+    assert not dump_dir(ctx).exists() and not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_garbro_extraction_failure_is_logged_and_the_chain_goes_on(worker, fake_tools):
+    ctx, _, run, result = worker
+    fake_tools({'data.xp3': {'entries': {'a.scn': SCN}, 'extract_exit': 3}})
+    run(files={'data.xp3/c.ks.scn': SCN}, restored_files=1)
+    job, events = result()
+    assert messages(events, 'GARbro could not extract from data.xp3')
+    assert not messages(events, 'GARbro passed') and 'Cxdec_Tools recover passed: 1 .scn' in messages(events)
+    assert job.status == 'done'

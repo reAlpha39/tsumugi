@@ -125,6 +125,8 @@ def attempt_cxdec(r: Run, mode: str, game_exe: Path, archives: list[Path]) -> At
     out.mkdir()
     fails = cx.cxdec_fails if mode == "recover" else cx.nonzero_exit
     done = r.tool(cx.tool_command(r.settings, r.work, mode), "Cxdec_Tools", fails=fails)
+    if mode == "recover":
+        _report_unnamed(r, out)  # whatever way the tool ended, before the folder is removed
     if done.outcome == "failed":
         return _failed(r, label, cx.cxdec_failure_message(done.tail), done)
     if done.outcome:
@@ -133,6 +135,13 @@ def attempt_cxdec(r: Run, mode: str, game_exe: Path, archives: list[Path]) -> At
         return _dump_report(r, label, out, done)
     taken, _, left = cx._select_scripts(out, archives)
     return Attempt(label, list(taken.values()), None, left, done.tail)
+
+
+def _report_unnamed(r: Run, out: Path) -> None:
+    count, capped = scan_unnamed(out)
+    if count:
+        more = f" (stopped counting at {SCAN_LIMIT:,} files)" if capped else ""
+        r.log("guard", f"{count} possible scenes were left without a name in cxdec-work{more}", {"unnamed_scenes": count})
 
 
 def _dump_report(r: Run, label: str, out: Path, done: "cx.ToolRun") -> Attempt:
