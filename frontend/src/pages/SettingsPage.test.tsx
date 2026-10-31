@@ -741,3 +741,14 @@ describe('Pipeline and runners', () => {
 })
 
 
+
+test('changing blank-line messages says to re-import', async () => {
+  renderSettings('text-box', { isHost: false })
+  const saved = { blank_line_ends_message: true }
+  vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: saved })
+  const box = await screen.findByLabelText('Parser settings')
+  await userEvent.clear(box)
+  await userEvent.paste(JSON.stringify(saved))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('blank-line messages')
+})

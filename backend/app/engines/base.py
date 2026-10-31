@@ -26,6 +26,7 @@ class ExtractedFile:
 class ImportResult:
     files: list[ExtractedFile]
     needs_unencrypted_dll: bool
+    blank_lines: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class EngineAdapter(ABC):
         config: dict,
         exclude_archives: frozenset[str],
         encrypted: bool | None,
+        first_import: bool = False,
     ) -> ImportResult: ...
 
     @abstractmethod

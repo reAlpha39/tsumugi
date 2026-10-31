@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from operator import itemgetter
 from pathlib import Path
 
@@ -37,6 +38,8 @@ from app.engines.kirikiri.ks_parser import (
     render_script,
 )
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
+
+PARSER_NOTE = "Most scripts have no [p], [cm] or [er]: a blank line ends a message (Settings › Text box)"
 
 DESCRAMBLER = "KirikiriDescrambler.exe"
 XP3PACK = "Xp3Pack.exe"
@@ -83,6 +86,16 @@ def _is_text(data: bytes) -> bool:
     return True
 
 
+def _has_text_line(text: str) -> bool:
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith((";", "@", "*")):
+            continue
+        if re.sub(r"\[[^\]]*\]", "", line).strip():
+            return True
+    return False
+
+
 class KirikiriAdapter(EngineAdapter):
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -111,18 +124,22 @@ class KirikiriAdapter(EngineAdapter):
         config: dict,
         exclude_archives: frozenset[str],
         encrypted: bool | None,
+        first_import: bool = False,
     ) -> ImportResult:
         parser_config = ParserConfig.from_dict(config)
         stage = workdir / "source.new"
         shutil.rmtree(stage, ignore_errors=True)
         stage.mkdir(parents=True)
         try:
-            return self._import(game_path, extracted_dir, stage, parser_config, exclude_archives, encrypted)
+            return self._import(
+                game_path, extracted_dir, stage, parser_config, exclude_archives, encrypted,
+                first_import and "blank_line_ends_message" not in config,
+            )
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
 
-    def _import(self, game_path, extracted_dir, stage, config, exclude_archives, encrypted) -> ImportResult:
+    def _import(self, game_path, extracted_dir, stage, config, exclude_archives, encrypted, decide_blank_lines) -> ImportResult:
         excluded = {n.lower() for n in exclude_archives}
         archives = sorted((p for p in game_path.glob("*.xp3") if p.name.lower() not in excluded), key=archive_order)
         archive_scripts, index_failed = self._archive_scripts(archives, encrypted)
@@ -131,8 +148,10 @@ class KirikiriAdapter(EngineAdapter):
         # file is not evidence of encryption; it is descrambled (and tested) only if it gets used.
         # A .scn is binary by nature and says nothing about encryption.
         # ponytail: with a folder, scrambled archive files are not descrambled just for this check.
-        encrypted_found = index_failed or any(
-            not d.startswith(_SCRAMBLED) and not _is_text(d) for rel, d in archive_scripts if not is_scn(rel)
+        encrypted_found = index_failed or (
+            extracted_dir is not None and any(
+                not d.startswith(_SCRAMBLED) and not _is_text(d) for rel, d in archive_scripts if not is_scn(rel)
+            )
         )
         if extracted_dir is None and index_failed:
             raise EncryptedArchive("the archive index is encrypted; extract the scripts and pick the folder")
@@ -141,16 +160,24 @@ class KirikiriAdapter(EngineAdapter):
         if not scripts:
             raise ImportFailed("", 0, "no .ks or .scn scripts found")
 
-        if any(is_scn(rel) for rel, _ in scripts):  # all of them are: _prefer_scn dropped the .ks files
+        decision = None
+        if any(is_scn(rel) for rel, _ in scripts):
             files = self._stage_scn_files(stage, scripts)
         else:
+            decoded = [self._stage_and_decode(stage, rel, data, extracted_dir is None) for rel, data in scripts]
+            if decide_blank_lines:
+                texts = [text for _, _, text in decoded if _has_text_line(text)]
+                tags = "|".join(re.escape(tag) for tag in config.boundary_tags)
+                boundary = re.compile(r"\[(?:" + tags + r")(?:\s[^\]]*)?\s*\]", re.IGNORECASE) if tags else None
+                with_boundary = sum(bool(boundary and boundary.search(text)) for text in texts)
+                decision = len(texts) >= 10 and with_boundary * 10 < len(texts)
+                config = replace(config, blank_line_ends_message=decision)
             files = [
-                f
-                for rel, data in scripts
-                if (f := self._stage_and_parse(stage, rel, data, config, extracted_dir is None)) is not None
+                f for rel, data, text in decoded
+                if (f := self._parse_staged(stage, rel, data, text, config)) is not None
             ]
             _check_unique_basenames(f.relative_path for f in files)
-        return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found)
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found, decision)
 
     def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
         """Winning .ks or .scn entry per basename, later archives overriding earlier ones (Decision 9). System .ks
@@ -187,9 +214,9 @@ class KirikiriAdapter(EngineAdapter):
                     raise ImportFailed(rel, 0, f"cannot read from {archive.name}: {e}") from e
         return scripts, index_failed
 
-    def _stage_and_parse(
-        self, stage: Path, rel: str, data: bytes, config: ParserConfig, from_archive: bool
-    ) -> ExtractedFile | None:
+    def _stage_and_decode(
+        self, stage: Path, rel: str, data: bytes, from_archive: bool
+    ) -> tuple[str, bytes, str]:
         target = _stage_bytes(stage, rel, data)
         if data.startswith(_SCRAMBLED):
             try:
@@ -203,6 +230,10 @@ class KirikiriAdapter(EngineAdapter):
             if from_archive:
                 raise EncryptedArchive(f"{rel} is not a text script: {e}") from e
             raise ImportFailed(rel, 0, f"not a text script: {e}") from e
+        return rel, data, text
+
+    def _parse_staged(self, stage: Path, rel: str, data: bytes, text: str, config: ParserConfig) -> ExtractedFile | None:
+        target = stage / rel
         try:
             regions = parse(text, config)
         except ParseError as e:

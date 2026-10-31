@@ -30,7 +30,7 @@ from app.engines.base import (
     NeedsEncryptionAnswer,
     promote_source,
 )
-from app.engines.kirikiri.adapter import _is_ours
+from app.engines.kirikiri.adapter import PARSER_NOTE, _is_ours
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
@@ -309,17 +309,23 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
         name = project.installed_patch_name
         ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
         excluded = frozenset([name]) if ours else frozenset()
-        result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted)
+        result = adapter.import_scripts(game_path, extracted_dir, ctx.dir, project.parser_config, excluded, encrypted,
+                                        db.query(Line.id).first() is None)
         try:
             _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
             summary = _apply(db, project, result)
+            if result.blank_lines is not None:
+                project.parser_config = {**project.parser_config, "blank_line_ends_message": result.blank_lines}
             db.commit()
         except BaseException:
             db.rollback()
             shutil.rmtree(ctx.dir / "source.new", ignore_errors=True)
             raise
     promote_source(ctx.dir)
-    return {**asdict(summary), "needs_unencrypted_dll": result.needs_unencrypted_dll}
+    answer = {**asdict(summary), "needs_unencrypted_dll": result.needs_unencrypted_dll}
+    if result.blank_lines is True:
+        answer["parser_note"] = PARSER_NOTE
+    return answer
 
 
 def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None:
