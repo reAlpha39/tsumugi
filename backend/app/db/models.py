@@ -73,6 +73,7 @@ class Project(Base):
     dump_state: Mapped[dict | None] = mapped_column(JsonObject, default=None)
     last_qc_recheck: Mapped[dict | None] = mapped_column(JsonObject, default=None)
     assistant_mode: Mapped[str | None] = mapped_column(String, default=None)
+    extract_mode: Mapped[str | None] = mapped_column(String, default=None)
     fluency_guard_standalone_honorifics: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
