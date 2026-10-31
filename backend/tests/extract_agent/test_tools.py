@@ -72,3 +72,17 @@ def test_unzip_refuses_an_entry_that_escapes_and_a_destination_outside_downloads
 def test_fetch_url_returns_page_text_capped(ctx):
     ctx.fetch_transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=httpx.ByteStream(b'<p>' + b'x' * 21000 + b'</p>'), headers={'content-type': 'text/html'}))
     assert call(ctx, 'fetch_url', url='https://8.8.8.8/a')['text'] == 'x' * 20000
+
+
+def test_read_file_does_not_read_entire_large_file(ctx, monkeypatch):
+    path = ctx.roots.work / 'large'
+    path.write_text('あ' * 100000, encoding='utf-8')
+    monkeypatch.setattr(type(path), 'read_bytes', lambda self: pytest.fail('unbounded read'))
+    assert call(ctx, 'read_file', path='large', offset=50000, length=3)['text'] == 'あああ'
+
+
+def test_list_dir_and_copy_files_keep_sorted_results(ctx):
+    for name in ('z.scn', 'a.scn', 'm.scn'):
+        (ctx.roots.work / name).write_text(name)
+    assert [entry['name'] for entry in call(ctx, 'list_dir', path='.')['entries']] == ['a.scn', 'm.scn', 'z.scn']
+    assert call(ctx, 'copy_files', src_dir='.', pattern='*.scn', dest_dir=str(ctx.roots.dump))['names'] == ['a.scn', 'm.scn', 'z.scn']

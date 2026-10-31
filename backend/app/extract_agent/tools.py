@@ -1,6 +1,9 @@
 """File and public web tools for the extraction agent."""
 
 import hashlib
+import heapq
+import sqlite3
+import tempfile
 import shutil
 import zipfile
 from dataclasses import dataclass
@@ -55,26 +58,42 @@ def _copy(ctx, src, dest):
 
 
 def list_dir(ctx, args):
-    entries = sorted(_path(ctx, args['path']).iterdir(), key=lambda p: p.name)
+    count = 0
+    def entries():
+        nonlocal count
+        for entry in _path(ctx, args['path']).iterdir():
+            count += 1
+            yield entry
+    first = heapq.nsmallest(500, entries(), key=lambda p: p.name)
     result = []
-    for entry in entries[:500]:
+    for entry in first:
         entry = _path(ctx, entry)
         result.append({'name': entry.name, 'size': entry.stat().st_size, 'type': 'directory' if entry.is_dir() else 'file'})
-    return {'entries': result, 'remaining': max(0, len(entries) - 500)}
+    return {'entries': result, 'remaining': max(0, count - 500)}
 
 
 def read_file(ctx, args):
     path = _path(ctx, args['path'])
     offset = max(0, int(args.get('offset', 0)))
     length = max(0, int(args.get('length', 20000)))
-    data = path.read_bytes()
     try:
-        if b'\x00' in data:
-            raise UnicodeDecodeError('utf-8', data, 0, 1, 'binary')
-        text = data.decode('utf-8')
-        return {'text': text[offset:offset + min(length, 20000)]}
-    except UnicodeDecodeError:
-        return {'hex': data[offset:offset + min(length, 4096)].hex()}
+        with path.open('r', encoding='utf-8', newline='') as f:
+            left = offset
+            while left:
+                chunk = f.read(min(left, 8192))
+                if not chunk:
+                    return {'text': ''}
+                if '\x00' in chunk:
+                    raise ValueError('binary')
+                left -= len(chunk)
+            text = f.read(min(length, 20000))
+            if '\x00' in text:
+                raise ValueError('binary')
+            return {'text': text}
+    except (UnicodeDecodeError, ValueError):
+        with path.open('rb') as f:
+            f.seek(offset)
+            return {'hex': f.read(min(length, 4096)).hex()}
 
 
 def file_info(ctx, args):
@@ -92,13 +111,21 @@ def copy_files(ctx, args):
     source = _path(ctx, args['src_dir'])
     dest = _path(ctx, args['dest_dir'], True)
     names = []
-    for path in sorted(source.glob(args['pattern'])):
-        path = _path(ctx, path)
-        if path.is_file():
-            relative = Path(path.name) if args.get('flat', False) else path.relative_to(source)
-            _copy(ctx, path, dest / relative)
-            names.append(str(relative))
-    return {'count': len(names), 'names': names[:50]}
+    count = 0
+    # SQLite sorts on disk, keeping large matching trees out of process memory.
+    with tempfile.TemporaryDirectory() as temp:
+        with sqlite3.connect(str(Path(temp) / 'matches.db')) as db:
+            db.execute('CREATE TABLE matches (path TEXT)')
+            db.executemany('INSERT INTO matches VALUES (?)', ((str(p),) for p in source.glob(args['pattern'])))
+            for (raw,) in db.execute('SELECT path FROM matches ORDER BY path COLLATE BINARY'):
+                path = _path(ctx, raw)
+                if path.is_file():
+                    relative = Path(path.name) if args.get('flat', False) else path.relative_to(source)
+                    _copy(ctx, path, dest / relative)
+                    count += 1
+                    if len(names) < 50:
+                        names.append(str(relative))
+    return {'count': count, 'names': names}
 
 
 def write_file(ctx, args):
