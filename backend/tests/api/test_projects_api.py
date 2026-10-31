@@ -436,3 +436,39 @@ def test_reimport_records_the_cause(client, project_slug):
     assert rec["sent_back"] == 1
     assert rec["by_reason"] == {"Tag problem": 1}
 
+
+@pytest.mark.parametrize(('boundary', 'saved', 'expected'), [('', None, True), ('[p]', None, False), ('', False, False)])
+def test_first_import_blank_line_decision(client, sample_game, tmp_path, boundary, saved, expected):
+    from app.engines.kirikiri.adapter import PARSER_NOTE
+    ext = tmp_path / 'scripts'
+    ext.mkdir()
+    for i in range(10):
+        (ext / f'{i}.ks').write_text(f'first{boundary}\n\nsecond\n\nthird\n', encoding='utf-8')
+    slug = client.post('/api/projects', json={'title': 'Detection', 'game_path': str(sample_game), 'extracted_dir': str(ext)}).json()['id']
+    if saved is not None:
+        client.patch(f'/api/projects/{slug}', json={'parser_config': {'blank_line_ends_message': saved}})
+    result = client.post(f'/api/projects/{slug}/import', json={}).json()
+    assert result.get('parser_note') == (PARSER_NOTE if expected else None)
+    with session_for(slug) as db:
+        assert db.query(Project).one().parser_config['blank_line_ends_message'] is expected
+        if expected:
+            assert db.query(Line).count() == 30
+    assert client.post(f'/api/projects/{slug}/import', json={}).json()['kept'] == result['new']
+
+
+def test_existing_project_does_not_decide_blank_line_setting(client, sample_game, tmp_path):
+    ext = tmp_path / 'scripts'
+    ext.mkdir()
+    for i in range(10):
+        (ext / f'{i}.ks').write_text('one\n\ntwo\n', encoding='utf-8')
+    slug = client.post('/api/projects', json={'title': 'Existing', 'game_path': str(sample_game), 'extracted_dir': str(ext)}).json()['id']
+    client.patch(f'/api/projects/{slug}', json={'parser_config': {'blank_line_ends_message': False}})
+    assert client.post(f'/api/projects/{slug}/import', json={}).json()['new'] == 10
+    with session_for(slug) as db:
+        db.query(Project).one().parser_config = {}
+        db.commit()
+    result = client.post(f'/api/projects/{slug}/import', json={}).json()
+    assert result['kept'] == 10 and 'parser_note' not in result
+    with session_for(slug) as db:
+        assert 'blank_line_ends_message' not in db.query(Project).one().parser_config
+        assert db.query(Line).count() == 10

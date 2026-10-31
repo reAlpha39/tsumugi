@@ -494,6 +494,8 @@ def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int, secrets: 
             raise
         _log(ctx, job_id, "failed", scrub(f"Import failed: {reason}", secrets))
         return "done_with_errors"
+    if summary.get("parser_note"):
+        _log(ctx, job_id, "info", summary["parser_note"])
     message = "Imported: {new} new, {kept} kept, {moved} moved, {orphaned} orphaned lines".format(**summary)
     _log(ctx, job_id, "info", message, summary)
     return "done"

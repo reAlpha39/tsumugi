@@ -784,3 +784,17 @@ def test_instructions_say_when_to_stop_early(ctx, settings, api):
     assert "salt pointer pattern not found" in stop and "unknown format" in stop
     assert "do not write your own archive reader or decryptor" in stop and "Dump by playing" in stop
     assert text.index("## When to stop early") < text.index("## Known tools")
+
+
+def test_extract_import_logs_parser_note(ctx, settings, agy, start):
+    from app.engines.kirikiri.adapter import PARSER_NOTE
+
+    def write_scripts():
+        for i in range(10):
+            (dump_dir(ctx) / f'{i}.ks').write_text('one\n\ntwo\n', encoding='utf-8')
+    agy(act=write_scripts)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == 'done'
+    assert any(e.kind == 'info' and e.message == PARSER_NOTE for e in events)

@@ -315,3 +315,47 @@ def test_public_archive_order():
     assert [path.name for path in sorted(map(Path, names), key=adapter.archive_order)] == [
         "data.xp3", "voice.xp3", "patch2.xp3", "patch10.xp3"
     ]
+
+@pytest.mark.parametrize(('count', 'boundary', 'expected'), [(10, '', True), (10, '[p]', False), (9, '', False)])
+def test_first_import_detects_blank_line_messages(tmp_path, count, boundary, expected):
+    game = tmp_path / 'game'
+    game.mkdir()
+    ext = tmp_path / 'ext'
+    ext.mkdir()
+    for i in range(count):
+        (ext / f'{i}.ks').write_text(f'first{boundary}\n\nsecond\n\nthird\n', encoding='utf-8')
+    result = KirikiriAdapter(load_settings()).import_scripts(game, ext, tmp_path / 'w', {}, frozenset(), None, first_import=True)
+    assert result.blank_lines is expected
+    if expected:
+        assert len(result.files[0].messages) == 3
+
+@pytest.mark.parametrize(('first', 'config'), [(False, {}), (True, {'blank_line_ends_message': False})])
+def test_existing_or_explicit_config_makes_no_decision(tmp_path, first, config):
+    game = tmp_path / 'game'
+    game.mkdir()
+    ext = tmp_path / 'ext'
+    ext.mkdir()
+    for i in range(10):
+        (ext / f'{i}.ks').write_text('one\n\ntwo\n', encoding='utf-8')
+    result = KirikiriAdapter(load_settings()).import_scripts(game, ext, tmp_path / 'w', config, frozenset(), None, first_import=first)
+    assert result.blank_lines is None
+    assert len(result.files[0].messages) == 1
+
+@pytest.mark.parametrize(('text_count', 'tagged', 'expected'), [(11, 1, True), (10, 1, False), (9, 0, False)])
+def test_detection_counts_text_files_and_boundary_attributes(tmp_path, text_count, tagged, expected):
+    game_dir = tmp_path / 'game'
+    game_dir.mkdir()
+    ext = tmp_path / 'ext'
+    ext.mkdir()
+    for i in range(text_count):
+        (ext / f'{i}.ks').write_text('text' + ('[P foo=1]' if i < tagged else '') + '\n', encoding='utf-8')
+    (ext / 'nontext.ks').write_text('; comment\n@command\n*label\n[tag]\n', encoding='utf-8')
+    result = KirikiriAdapter(load_settings()).import_scripts(game_dir, ext, tmp_path / 'w', {}, frozenset(), None, True)
+    assert result.blank_lines is expected
+
+
+def test_scn_first_import_makes_no_blank_line_decision(tmp_path, vntextpatch):
+    g = game(tmp_path, {})
+    ext = scn_folder(tmp_path, {'a.ks.scn': fake_scn(SCN_ENTRIES)})
+    result = KirikiriAdapter(load_settings()).import_scripts(g, ext, tmp_path / 'w', {}, frozenset(), None, True)
+    assert result.blank_lines is None

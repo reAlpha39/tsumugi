@@ -13,6 +13,7 @@ import type { ProjectOut } from '../../types'
 // The parser settings that decide where messages start and end; the lines only follow them after a re-import.
 const REGION_SETTINGS: [key: string, words: string][] = [
   ['boundary_tags', 'boundary tags'],
+  ['blank_line_ends_message', 'blank-line messages'],
   ['skip_blocks', 'skip blocks'],
   ['speaker_pattern', 'speaker pattern'],
   ['speaker_tag', 'speaker tag'],
