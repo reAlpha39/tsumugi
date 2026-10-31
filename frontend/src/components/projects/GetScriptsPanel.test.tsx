@@ -415,3 +415,26 @@ test('cxdec and dump are locked while the agent is starting', async () => {
   expect(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeDisabled()
 })
+
+test('agent start waits for runner save', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'getSettings').mockResolvedValue({ runners: [{ name: 'api', type: 'api', base_url: null, model: '', json_mode: false, max_concurrency: 1, chunk_size: 30, timeout_s: 60, reasoning: 'default', batch: false, has_key: false }], host: {} as import('../../types').HostSettings })
+  let finish!: (value: { runner: string | null }) => void
+  vi.spyOn(api, 'putExtractRunner').mockReturnValue(new Promise(resolve => { finish = resolve }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await screen.findByRole('option', { name: 'api' })
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Runner' }), 'api')
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
+  await act(async () => finish({ runner: 'api' }))
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+})
+
+test('a failed settings load disables runner controls without claiming the saved runner is missing', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: 'saved', mode: 'approval', approval: null })
+  vi.spyOn(api, 'getSettings').mockRejectedValue(new ApiError(500, { detail: 'settings unavailable' }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('settings unavailable')
+  expect(screen.queryByRole('option', { name: 'saved (missing)' })).toBeNull()
+  expect(await screen.findByRole('combobox', { name: 'Runner' })).toBeDisabled()
+})

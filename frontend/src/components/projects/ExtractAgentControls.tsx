@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { HostActionsContext } from '../../context'
 import { putExtractMode, putExtractRunner } from '../../services/api'
 import type { RunnerView } from '../../types'
@@ -6,36 +6,40 @@ import { ModeSwitch } from '../assistant/ModeSwitch'
 import { detailMessage } from '../common/errors'
 import { LAN_HINT } from '../common/hostActions'
 
-export function ExtractAgentControls({ slug, runners, runner, mode, disabled, onChanged }: {
+export function ExtractAgentControls({ slug, runners, runner, mode, disabled, onChanged, onSavingChange, runnersLoaded = true }: {
   slug: string
   runners: RunnerView[]
   runner: string | null
   mode: 'approval' | 'yolo'
   disabled: boolean
+  onSavingChange?: (saving: boolean) => void
+  runnersLoaded?: boolean
   onChanged: (next: { runner: string | null; mode: 'approval' | 'yolo' }) => void
 }) {
+  const currentSlug = useRef(slug)
+  currentSlug.current = slug
   const hostActions = useContext(HostActionsContext)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selected = runners.find((item) => item.name === runner)
   const sorted = [...runners].sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'agy' ? -1 : 1))
   const saveRunner = async (next: string | null) => {
-    setSaving(true); setError(null)
-    try { await putExtractRunner(slug, next); onChanged({ runner: next, mode }) }
-    catch (err) { setError(detailMessage(err, 'Could not save the runner.')) }
-    finally { setSaving(false) }
+    setSaving(true); onSavingChange?.(true); setError(null)
+    try { await putExtractRunner(slug, next); if (currentSlug.current === slug) onChanged({ runner: next, mode }) }
+    catch (err) { if (currentSlug.current === slug) setError(detailMessage(err, 'Could not save the runner.')) }
+    finally { setSaving(false); if (currentSlug.current === slug) onSavingChange?.(false) }
   }
   const saveMode = async (next: 'approval' | 'yolo') => {
-    setSaving(true); setError(null)
-    try { await putExtractMode(slug, next); onChanged({ runner, mode: next }) }
-    catch (err) { setError(detailMessage(err, 'Could not save the mode.')) }
-    finally { setSaving(false) }
+    setSaving(true); onSavingChange?.(true); setError(null)
+    try { await putExtractMode(slug, next); if (currentSlug.current === slug) onChanged({ runner, mode: next }) }
+    catch (err) { if (currentSlug.current === slug) setError(detailMessage(err, 'Could not save the mode.')) }
+    finally { setSaving(false); if (currentSlug.current === slug) onSavingChange?.(false) }
   }
   return <div className="flex flex-col items-start gap-2">
     <label className="flex flex-col gap-1">Runner
-      <select className="rounded-control border border-rule bg-paper px-2 py-1" value={runner ?? ''} disabled={disabled || saving} onChange={(event) => void saveRunner(event.target.value || null)}>
+      <select className="rounded-control border border-rule bg-paper px-2 py-1" value={runnersLoaded ? runner ?? '' : ''} disabled={disabled || saving || !runnersLoaded} onChange={(event) => void saveRunner(event.target.value || null)}>
         <option value="">agy (default)</option>
-        {runner && !selected && <option value={runner}>{runner} (missing)</option>}
+        {runnersLoaded && runner && !selected && <option value={runner}>{runner} (missing)</option>}
         {sorted.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
       </select>
     </label>

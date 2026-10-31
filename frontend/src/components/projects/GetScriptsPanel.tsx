@@ -182,7 +182,7 @@ function Outcome({ status, events, summary, failureText, showNotes }: { status: 
 /** Runs an agent as a job that gets the scripts out of the archives and imports them; follows its log until it
  * ends, and picks it up again when the panel is opened while it works. `onBusyChange` tells the panel when the other
  * way has to wait; `disabled` is for as long as the other way is going. */
-function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method, controls }: {
+function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method, controls, controlsSaving = false }: {
   slug: string
   onImported: (summary: ImportSummary) => void
   onBusyChange: (busy: boolean) => void
@@ -196,6 +196,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   startJob: (slug: string) => Promise<{ job_id: number }>
   method: 'agent' | 'cxdec'
   controls?: (disabled: boolean) => React.ReactNode
+  controlsSaving?: boolean
 }) {
   const hostActions = useContext(HostActionsContext)
   const [jobId, setJobId] = useState<number | null>(null)
@@ -269,7 +270,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
       <div className="flex gap-2">
         <BusyButton
           className={primaryButton}
-          disabled={busy || running || locked || !hostActions}
+          disabled={busy || running || locked || controlsSaving || !hostActions}
           onClick={() => start()}
         >
           {buttonLabel}
@@ -299,7 +300,8 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
 
 /** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with. */
 export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
-  const [runners, setRunners] = useState<RunnerView[]>([])
+  const [runners, setRunners] = useState<RunnerView[] | null>(null)
+  const [controlsSaving, setControlsSaving] = useState(false)
   const [extractSettings, setExtractSettings] = useState<{ runner: string | null; mode: 'approval' | 'yolo' }>({ runner: null, mode: 'approval' })
   const [agentBusy, setAgentBusy] = useState(false)
   const [cxdecBusy, setCxdecBusy] = useState(false)
@@ -311,6 +313,8 @@ export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported
   useEffect(() => {
     let live = true
     setLoading(true)
+    setRunners(null)
+    setControlsSaving(false)
     getExtract(slug).then(
       (result) => { if (live) { setFollow(result); setExtractSettings({ runner: result.runner ?? null, mode: result.mode ?? 'approval' }) } },
       (err) => { if (live) setError(detailMessage(err, 'Could not check whether an agent is working.')) },
@@ -330,7 +334,7 @@ export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported
       {!loading && dumpReady && <><ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
         intro="Unpacks the raw scripts from the game's archives with the bundled Cxdec_Tools, without playing the game."
         buttonLabel="Extract with Cxdec_Tools" workingText="Cxdec_Tools is working. Stop ends it without importing anything." failureText="Cxdec_Tools could not extract the raw scripts." showNotes={false} />
-      <ExtractJob controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} />} method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
+      <ExtractJob controlsSaving={controlsSaving} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
         buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}
       {error && <p role="alert" className="text-crimson">{error}</p>}
