@@ -578,3 +578,26 @@ test('out-of-order answers cannot restore an already answered replacement', asyn
   await act(async () => resolvePoll(second))
   expect(screen.queryByText('second.exe')).not.toBeInTheDocument()
 })
+
+test('an answer from a finished job cannot hide the same approval id in a new job', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  let stream!: Parameters<typeof api.openJobStream>[3]
+  vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
+  const approval = { id: 1, program: 'first.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  const first = { job_id: 7, method: 'agent' as const, runner: null, mode: 'approval' as const, approval }
+  const second = { ...first, job_id: 8, approval: { ...approval, program: 'second.exe' } }
+  vi.spyOn(api, 'getExtract').mockResolvedValueOnce(first).mockResolvedValueOnce(first).mockResolvedValue(second)
+  vi.spyOn(api, 'startExtract').mockResolvedValue({ job_id: 8 })
+  let resolve!: () => void
+  vi.spyOn(api, 'answerExtractApproval').mockReturnValue(new Promise(r => { resolve = r }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  await act(async () => { screen.getByRole('button', { name: 'Allow' }).click() })
+  act(() => stream.onJob(finish('cancelled')))
+  await act(async () => { screen.getByRole('button', { name: 'Let an agent extract' }).click() })
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(screen.getByText('second.exe')).toBeInTheDocument()
+  await act(async () => resolve())
+  expect(screen.getByText('second.exe')).toBeInTheDocument()
+})
