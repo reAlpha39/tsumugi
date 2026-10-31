@@ -765,3 +765,22 @@ def test_instructions_order_garbro_before_cxdec_and_check_before_dump(ctx, setti
 def test_known_tools_lists_garbro_as_bundled():
     assert "GARbro console (bundled)" in KNOWN_TOOLS and "Probably can't recover" not in KNOWN_TOOLS
     assert KNOWN_TOOLS.splitlines()[3].startswith("| GARbro console (bundled)")
+
+
+def test_instructions_for_api_say_only_bundled_and_downloaded_programs_run(ctx, settings):
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug), api=True).read_text(encoding='utf-8')
+    api = text[text.index('## API tools'):]
+    assert 'only programs under' in api and 'python, node, cmd.exe, powershell' in api
+    assert str(settings.tool_dir) in api and 'downloads' in api
+
+
+@pytest.mark.parametrize("api", [False, True])
+def test_instructions_say_when_to_stop_early(ctx, settings, api):
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug), api=api).read_text(encoding="utf-8")
+    stop = text[text.index("## When to stop early"):]
+    stop = stop[: stop.index("\n## ")]
+    assert "salt pointer pattern not found" in stop and "unknown format" in stop
+    assert "do not write your own archive reader or decryptor" in stop and "Dump by playing" in stop
+    assert text.index("## When to stop early") < text.index("## Known tools")

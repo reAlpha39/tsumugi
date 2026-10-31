@@ -132,6 +132,21 @@ If `recover` fails (an error, `restored_files=0`, or no scripts), try `dump <inp
 input; it has no names but shows whether the key works. Record both results and their last log lines in {notes}, \
 then fall back to the known-tools table and the web.
 
+## When to stop early
+
+Stop and finish once all of these hold:
+
+- GARbro prints `<archive>: unknown format` for the archives that hold the scripts;
+- Cxdec_Tools fails with `salt pointer pattern not found` (it does not know this game's encryption: not Hxv4), or \
+restores no scripts;
+- no tool in the known-tools table below, and no ready-made tool you find on the web that names this game or its \
+encryption, gets scripts out on its first try. Spend at most about 10 minutes on this.
+
+Then do not write your own archive reader or decryptor, and do not go looking for a script language to write one \
+in: rebuilding a game's encryption by hand does not finish in {minutes} minutes. Write {notes} with what each tool \
+printed (its last log lines), which archives you tried, and that Dump by playing (or GARbro's window with the \
+encryption chosen by hand) is the way left, then finish. A short failure with clear notes is the right result here.
+
 ## Known tools
 
 Start from these instead of searching the web. Nothing here is bundled except where noted.
@@ -180,6 +195,9 @@ API_TOOLS = """
 
 Use copy_files to copy files, write_file to write the notes, and run(program={cxdec}, args=[...]) to run Cxdec_Tools.
 Use run(program={garbro}, args=[archive, entry, ...], cwd=<a folder under the working folder>) to run GARbro.
+run starts only programs under {tool_dirs}, and programs you downloaded into {downloads} (in Approval mode each new download asks the \
+owner first). Nothing else on this computer runs: python, node, cmd.exe, powershell and other system programs are \
+refused, so do not probe for them.
 """
 
 
@@ -214,7 +232,12 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
         cxdec_out=agent_dir / "cxdec-out",
     )
     if api:
-        text += API_TOOLS.format(cxdec=settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe", garbro=garbro)
+        text += API_TOOLS.format(
+            cxdec=settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe",
+            garbro=garbro,
+            tool_dirs=" or ".join(tool_dirs),
+            downloads=agent_dir / DOWNLOADS,
+        )
     path = agent_dir / "INSTRUCTIONS.md"
     path.write_text(text, encoding="utf-8")
     return path
