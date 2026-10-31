@@ -554,3 +554,27 @@ test('a slow poll can show approval even after the next poll has started', async
   await act(async () => resolve(response))
   expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument()
 })
+
+test('out-of-order answers cannot restore an already answered replacement', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const approval = { id: 3, program: 'first.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  const first = { job_id: 7, method: 'agent' as const, runner: null, mode: 'approval' as const, approval }
+  const second = { ...first, approval: { ...approval, id: 4, program: 'second.exe' } }
+  let resolvePoll!: (value: typeof second) => void
+  vi.spyOn(api, 'getExtract').mockResolvedValueOnce(first).mockResolvedValueOnce(first).mockResolvedValueOnce(second).mockReturnValueOnce(new Promise(r => { resolvePoll = r }))
+  let resolveFirst!: () => void
+  let resolveSecond!: () => void
+  vi.spyOn(api, 'answerExtractApproval').mockReturnValueOnce(new Promise(r => { resolveFirst = r })).mockReturnValueOnce(new Promise(r => { resolveSecond = r }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  await act(async () => { screen.getByRole('button', { name: 'Allow' }).click() })
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await act(async () => { screen.getByRole('button', { name: 'Deny' }).click() })
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await act(async () => resolveSecond())
+  await act(async () => resolveFirst())
+  await act(async () => resolvePoll(second))
+  expect(screen.queryByText('second.exe')).not.toBeInTheDocument()
+})
