@@ -76,3 +76,11 @@ def test_prepare_rejects_invalid_timeout_and_argument_path(ctx):
     for overrides in ({'timeout_s': 0}, {'timeout_s': 601}, {'timeout_s': float('nan')}, {'args': ['/etc/passwd']}):
         with pytest.raises(ToolError):
             prepare_run(ctx, args(ctx, **overrides))
+
+
+@pytest.mark.parametrize('name', ['script.bat', 'script.CMD'])
+def test_prepare_refuses_windows_batch_files(ctx, name):
+    program = ctx.roots.downloads / name
+    program.write_text('echo hello')
+    with pytest.raises(ToolError, match='batch'):
+        prepare_run(ctx, args(ctx, program=str(program)))
