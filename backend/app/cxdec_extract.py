@@ -21,6 +21,7 @@ from app import cxdec_process
 from app.core.config import Settings
 from app.core import proc as procs
 from app.core.tools import tool_path
+from app.xp3brute import XP3BRUTE
 from app.engines.kirikiri.adapter import DESCRAMBLER
 from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.db.models import Job, Project
@@ -76,7 +77,7 @@ def start_cxdec(ctx: ProjectContext, settings: Settings) -> int:
         archives = data_archives(game_path)
         if not archives:
             raise HTTPException(status_code=409, detail='no data*.xp3 in the game folder')
-        for tool in (GARBRO, CXDEC, VNTEXTPATCH, DESCRAMBLER):  # a missing tool must not surface mid-run
+        for tool in (GARBRO, CXDEC, VNTEXTPATCH, DESCRAMBLER, XP3BRUTE):  # a missing tool must not surface mid-run
             tool_path(settings, tool)
         job = Job(stage='extract', runner={'name': 'cxdec'}, scope={},
                   options={'extract': True, 'method': 'cxdec'}, log=[])
@@ -158,14 +159,14 @@ def cxdec_failure_message(tail: list[str]) -> str:
 
 def _run_tool(ctx: ProjectContext, job_id: int, command: list[str], *, label: str, cwd: Path | None = None,
               deadline: float, fails: Callable[[int, list[str], dict | None], bool] = nonzero_exit,
-              listing: bool = False) -> ToolRun:
-    """Runs one tool; stops at min(now + CXDEC_TIMEOUT_S, deadline), a monotonic time.
+              listing: bool = False, timeout_s: float | None = None) -> ToolRun:
+    """Runs one tool; stops at the job deadline or the per-call timeout (default CXDEC_TIMEOUT_S).
     listing: archive listing lines are all kept in `lines` (no cap) and not logged as output."""
     with cxdec_process.launched(command, cwd=cwd) as (proc, job):
-        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails, listing)
+        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails, listing, timeout_s)
 
 
-def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=False):
+def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=False, timeout_s=None):
     tail = deque(maxlen=TAIL_LINES)
     lines = []
     pending = queue.Queue(maxsize=256)
@@ -187,6 +188,9 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
                 lines.append(value)  # ponytail: bounded by the archive's entry names; stream-parse if that ever matters
                 return
             if len(lines) < OUTPUT_LINES_KEPT:
+                lines.append(value)
+            elif value.startswith("summary total="):
+                del lines[OUTPUT_LINES_KEPT:]
                 lines.append(value)
             if match := re.search(r"restored_files=(\d+) unrestored_files=(\d+)", value):
                 summary = {"restored": int(match[1]), "unrestored": int(match[2])}
@@ -243,7 +247,8 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
         try:
-            call_deadline = time.monotonic() + CXDEC_TIMEOUT_S
+            call_timeout = CXDEC_TIMEOUT_S if timeout_s is None else timeout_s
+            call_deadline = time.monotonic() + call_timeout
             stop_at = min(call_deadline, job_deadline)
             while proc.poll() is None or reader.is_alive():
                 flush()
@@ -270,7 +275,7 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
     if summary is not None:
         _log(ctx, job_id, "info", f"{label} named {summary['restored']} of {summary['restored'] + summary['unrestored']} entries")
     if outcome == "timed_out":
-        _log(ctx, job_id, "failed", f"{label} timed out after {CXDEC_TIMEOUT_S // 60} minutes", {"detail": "\n".join(tail)})
+        _log(ctx, job_id, "failed", f"{label} timed out after {call_timeout / 60:g} minutes", {"detail": "\n".join(tail)})
     if _status(ctx, job_id) == "cancelled":
         outcome = "cancelled"
     if outcome is None and fails(proc.returncode, lines, summary):

@@ -13,7 +13,7 @@ from tests.fakes import FAKE_SCN_MAGIC, fake_scn
 @pytest.fixture
 def ready(app, client, project_slug, tmp_path, monkeypatch):
     tools = tmp_path / 'tools'
-    for name in ('Cxdec_Tools/cxdec-tools.exe', 'GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'):
+    for name in ('Cxdec_Tools/cxdec-tools.exe', 'GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe', 'xp3-brute/xp3brute.exe'):
         (tools / name).parent.mkdir(parents=True, exist_ok=True)
         (tools / name).write_bytes(b'fake')
     app.state.settings = app.state.settings.model_copy(update={'tool_dir': tools})
@@ -55,7 +55,7 @@ def test_start_needs_a_data_archive(ready, client, sample_game):
     assert (r.status_code, r.json()['detail']) == (409, 'no data*.xp3 in the game folder')
 
 
-@pytest.mark.parametrize('tool', ['GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'])
+@pytest.mark.parametrize('tool', ['GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe', 'xp3-brute/xp3brute.exe'])
 def test_start_needs_every_bundled_tool(ready, client, app, tool):
     url, _ = ready
     (app.state.settings.tool_dir / tool).unlink()
@@ -150,7 +150,7 @@ FAKE_GARBRO = Path(__file__).parent / 'fake_garbro.py'
 
 def cxdec_output(events):
     """What the tools printed, without GARbro's unknown-format line."""
-    return [e.message for e in events if e.kind == 'output' and not e.message.endswith('unknown format')]
+    return [e.message for e in events if e.kind == 'output' and not e.message.endswith('unknown format') and not e.message.startswith('summary total=')]
 
 
 def last_failed(events):
@@ -171,6 +171,10 @@ def fake_tools(tmp_path, monkeypatch):
     monkeypatch.setenv('FAKE_GARBRO_PLAN', str(garbro_plan))
     monkeypatch.setattr('app.garbro.list_command', lambda settings, archive: [sys.executable, str(FAKE_GARBRO), str(archive)])
     monkeypatch.setattr('app.cxdec_extract.tool_command', fake_cxdec_command)
+    brute_plan = tmp_path / 'brute-plan.json'
+    brute_plan.write_text('{}')
+    monkeypatch.setenv('FAKE_XP3BRUTE_PLAN', str(brute_plan))
+    monkeypatch.setattr('app.xp3brute.unpack_command', lambda settings, archive, out, exe, modules: [sys.executable, str(Path(__file__).parent / 'fake_xp3brute.py'), 'unpack', str(archive), str(out), '--exe', str(exe), '--filter-exe', str(modules), '--no-hx-name-bootstrap', '--no-progress'])
     monkeypatch.setattr(script_check, 'PSB_MAGICS', (*script_check.PSB_MAGICS, FAKE_SCN_MAGIC[:4]))
     monkeypatch.setattr(script_check, 'vntextpatch_command',
                         lambda settings, scn, js: [sys.executable, str(FAKE_VNTEXTPATCH), 'extractlocal', str(scn), str(js)])
@@ -850,6 +854,7 @@ def test_garbro_unknown_then_cxdec_recover_passes(worker):
     assert job.status == 'done'
     assert messages(events, 'GARbro could not read data.xp3')
     assert 'Cxdec_Tools recover passed: 1 .scn' in messages(events)
+    assert not messages(events, 'Trying xp3-brute')
     assert [p.name for p in dump_dir(ctx).iterdir()] == ['a.ks.scn']
 
 
@@ -896,7 +901,8 @@ def test_other_hidden_archives_tried_smallest_first_and_skips_media(worker, samp
     assert job.status == 'done_with_errors'
     assert messages(events, 'Trying') == [
         'Trying GARbro on data.xp3',
-        *(f'Trying Cxdec_Tools {mode} on {archive}' for archive in ('data.xp3', 'scr.xp3', 'big.xp3') for mode in ('recover', 'dump'))]
+        *(f'Trying Cxdec_Tools {mode} on {archive}' for archive in ('data.xp3', 'scr.xp3', 'big.xp3') for mode in ('recover', 'dump')),
+        'Trying xp3-brute on data.xp3']
 
 
 def test_a_later_group_can_pass(worker, sample_game):
@@ -1024,3 +1030,114 @@ def test_garbro_extraction_failure_is_logged_and_the_chain_goes_on(worker, fake_
     assert messages(events, 'GARbro could not extract from data.xp3')
     assert not messages(events, 'GARbro passed') and 'Cxdec_Tools recover passed: 1 .scn' in messages(events)
     assert job.status == 'done'
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks require privileges on Windows")
+def test_xp3brute_fallback_and_modules(worker, sample_game, tmp_path):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    (sample_game / 'plugin').mkdir()
+    (sample_game / 'plugin' / 'filter.tpm').write_bytes(b'plugin')
+    (sample_game / 'top.dll').write_bytes(b'module')
+    (sample_game / 'plugin' / 'sub').mkdir()
+    (sample_game / 'plugin' / 'sub' / 'skip.dll').write_bytes(b'skip')
+    (sample_game / 'plugin' / 'link.dll').symlink_to(sample_game / 'top.dll')
+    before = {str(p.relative_to(sample_game)): p.read_bytes() for p in sample_game.rglob('*') if p.is_file()}
+    argv = tmp_path / 'argv.json'
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'argv_file': str(argv), 'data.xp3': {'entries': {'a.ks': '[s]\nHello'}}}))
+    run(exit_code=1)
+    job, events = result()
+    assert job.status == 'done'
+    names = messages(events)
+    assert names.index('Trying Cxdec_Tools dump on data.xp3') < names.index('Trying xp3-brute on data.xp3')
+    assert 'xp3-brute solved 1 of 1 entries in data.xp3' in names
+    assert 'xp3-brute passed: 1 .ks' in names
+    assert [p.name for p in dump_dir(ctx).iterdir()] == ['a.ks']
+    assert '--no-hx-name-bootstrap' in json.loads(argv.read_text())
+    assert before == {str(p.relative_to(sample_game)): p.read_bytes() for p in sample_game.rglob('*') if p.is_file()}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks require privileges on Windows")
+def test_xp3brute_modules_copy_and_space(worker, sample_game, tmp_path):
+    import time
+    from app.extract_attempts import Run, copy_modules, _space_problem
+    from app.core.config import load_settings
+    ctx, job_id, _, _ = worker
+    (sample_game / 'plugin').mkdir()
+    (sample_game / 'plugin' / 'filter.tpm').write_bytes(b'plugin')
+    (sample_game / 'plugin' / 'sub').mkdir()
+    (sample_game / 'plugin' / 'sub' / 'skip.dll').touch()
+    (sample_game / 'top.dll').write_bytes(b'top')
+    (sample_game / 'link.dll').symlink_to(sample_game / 'top.dll')
+    r = Run(ctx, load_settings(), job_id, time.monotonic() + 60, tmp_path)
+    assert copy_modules(r, sample_game, tmp_path / 'copy')
+    assert sorted(str(p.relative_to(tmp_path / 'copy')) for p in (tmp_path / 'copy').rglob('*') if p.is_file()) == ['plugin/filter.tpm', 'top.dll']
+
+
+def test_xp3brute_unresolved_and_deadline(worker, tmp_path, monkeypatch):
+    from app import cxdec_extract as cx
+    _, _, run, result = worker
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'data.xp3': {'entries': {'a.ks': '[s]\nHello', 'b.ks': '[s]\nWorld'}, 'solved': 1}}))
+    original = cx._run_tool
+    timeouts = []
+    def spy(*args, **kwargs):
+        if kwargs['label'] == 'xp3-brute':
+            timeouts.append(kwargs['timeout_s'])
+        return original(*args, **kwargs)
+    monkeypatch.setattr(cx, '_run_tool', spy)
+    run(exit_code=1)
+    job, events = result()
+    assert job.status == 'done'
+    assert 'xp3-brute left 1 of 2 entries unresolved in data.xp3' in messages(events)
+    assert timeouts and timeouts[0] > 600
+
+
+def test_xp3brute_nameless_output_fails_check(worker, tmp_path):
+    _, _, run, result = worker
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'data.xp3': {'entries': {'123': 'stuff'}}}))
+    run(exit_code=1)
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert 'xp3-brute: no scripts with a real name' in messages(events)
+    assert last_failed(events).message.endswith('Try Let an agent extract or Dump by playing.')
+
+
+def test_xp3brute_space_check_counts_modules(worker, sample_game, monkeypatch):
+    from app import extract_attempts as attempts
+    _, _, run, result = worker
+    module = sample_game / 'filter.tpm'
+    module.write_bytes(b'abc')
+    original = attempts._space_problem
+    checked = []
+    def spy(r, paths):
+        checked.append(paths)
+        return original(r, paths)
+    monkeypatch.setattr(attempts, '_space_problem', spy)
+    run(exit_code=1)
+    assert len(checked) >= 2 and module in checked[-1]
+    monkeypatch.setattr(attempts.shutil, 'disk_usage', lambda _: SimpleNamespace(free=6))
+    import time
+    from app.core.config import load_settings
+    r = attempts.Run(worker[0], load_settings(), worker[1], time.monotonic() + 60, sample_game)
+    assert attempts._space_problem(r, [module]) is not None
+
+
+def test_stop_during_xp3brute(worker, tmp_path):
+    import threading
+    import time
+    ctx, job_id, run, result = worker
+    argv = tmp_path / 'brute-started.json'
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'argv_file': str(argv), 'data.xp3': {'sleep': 30}}))
+    thread = threading.Thread(target=lambda: run(exit_code=1), daemon=True)
+    thread.start()
+    end = time.monotonic() + 20
+    while time.monotonic() < end and not argv.exists():
+        time.sleep(0.05)
+    assert argv.exists()
+    with ctx.Session() as db:
+        db.get_one(Job, job_id).status = 'cancelled'
+        db.commit()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert result()[0].status == 'cancelled'
+    assert not (ctx.dir / 'cxdec-work').exists()

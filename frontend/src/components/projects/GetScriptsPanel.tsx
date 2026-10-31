@@ -360,7 +360,7 @@ export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported
     <div className="flex flex-col gap-4">
       <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />
       {!loading && dumpReady && <><ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
-        intro="Tries GARbro, then Cxdec_Tools, without running the game."
+        intro="Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game."
         buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />
       <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
