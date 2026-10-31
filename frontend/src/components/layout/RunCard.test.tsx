@@ -39,7 +39,7 @@ describe('RunCard', () => {
     expect(screen.getByText('1,420 of 3,580 lines')).toBeInTheDocument()
 
     const link = screen.getByRole('link')
-    expect(link).toHaveAttribute('href', '/p/s/run')
+    expect(link).toHaveAttribute('href', '/p/s/pipeline')
 
     const progressbar = screen.getByRole('progressbar', { name: 'Run progress' })
     expect(progressbar).toHaveAttribute('aria-valuenow', '1420')

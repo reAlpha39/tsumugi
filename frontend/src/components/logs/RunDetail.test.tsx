@@ -345,8 +345,8 @@ describe('RunDetail', () => {
 
     expect(screen.queryByText('Details of this run are no longer kept.')).not.toBeInTheDocument()
 
-    const runPageLink = screen.getByRole('link', { name: 'Run page' })
-    expect(runPageLink).toHaveAttribute('href', '/p/s/run')
+    const runPageLink = screen.getByRole('link', { name: 'Pipeline' })
+    expect(runPageLink).toHaveAttribute('href', '/p/s/pipeline')
     expect(screen.getByText(/This run is still going, so this is a snapshot\./)).toBeInTheDocument()
 
     // In Verbose: shows 'No events yet.'

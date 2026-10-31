@@ -31,12 +31,12 @@ describe('SetupHeader', () => {
     expect(group).toHaveClass('flex-wrap', 'ml-auto')
     expect(group.firstElementChild).toBe(accept)
     expect(accept).toHaveClass('order-4')
-    expect(screen.getByRole('button', { name: 'Run prepare again' })).toHaveClass('order-1')
+    expect(screen.getByRole('button', { name: 'Rescan' })).toHaveClass('order-1')
     expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toHaveClass('order-2')
     expect(screen.getByRole('button', { name: 'Reject remaining' })).toHaveClass('order-3')
   })
 
-  it('SetupHeader shows Run prepare when empty, the counts line, and Accept all N', async () => {
+  it('SetupHeader shows Scan when empty, the counts line, and Accept all N', async () => {
     const onRun = vi.fn()
     const onAcceptAll = vi.fn()
     const onRejectRemaining = vi.fn()
@@ -60,11 +60,11 @@ describe('SetupHeader', () => {
       />,
     )
 
-    // Heading "Setup"
-    expect(screen.getByRole('heading', { name: 'Setup' })).toBeInTheDocument()
+    // Heading "Reference"
+    expect(screen.getByRole('heading', { name: 'Reference' })).toBeInTheDocument()
 
-    // Run prepare button when !hasProposals
-    const runBtn = screen.getByRole('button', { name: 'Run prepare' })
+    // Scan button when !hasProposals
+    const runBtn = screen.getByRole('button', { name: 'Scan' })
     expect(runBtn).toBeInTheDocument()
 
     // Counts line
@@ -87,7 +87,7 @@ describe('SetupHeader', () => {
     await userEvent.click(rejectRemainingBtn)
     expect(onRejectRemaining).toHaveBeenCalled()
 
-    // When hasProposals is true -> "Run prepare again"
+    // When hasProposals is true -> "Rescan"
     rerender(
       <SetupHeader
         job={job}
@@ -102,8 +102,8 @@ describe('SetupHeader', () => {
         onRejectRemaining={onRejectRemaining}
       />,
     )
-    expect(screen.getByRole('button', { name: 'Run prepare again' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Run prepare' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Rescan' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Scan' })).toBeNull()
   })
 
   it('SetupHeader shows progress and Stop while the job runs, and no failure text', async () => {
@@ -150,7 +150,7 @@ describe('SetupHeader', () => {
     expect(onStop).toHaveBeenCalled()
   })
 
-  it('SetupHeader offers Ask declined terms again next to Run prepare again, and it does not start a plain run', async () => {
+  it('SetupHeader offers Ask declined terms again next to Rescan, and it does not start a plain run', async () => {
     const onRun = vi.fn()
     const onRunDeclined = vi.fn()
     render(
@@ -168,7 +168,7 @@ describe('SetupHeader', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: 'Run prepare again' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Rescan' })).toBeEnabled()
     const declinedBtn = screen.getByRole('button', { name: 'Ask declined terms again' })
     expect(declinedBtn).toBeEnabled()
     expect(declinedBtn).toHaveAttribute('title', 'Ask about terms the agent declined before')
@@ -194,7 +194,7 @@ describe('SetupHeader', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: 'Run prepare' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Scan' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ask declined terms again' })).toBeNull()
   })
 

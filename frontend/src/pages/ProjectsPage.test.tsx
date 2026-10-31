@@ -73,7 +73,7 @@ test('lists projects with progress, triage and last run, linking to the run page
       <ProjectsPage />
     </MemoryRouter>,
   )
-  expect(await screen.findByRole('link', { name: 'Sample' })).toHaveAttribute('href', '/p/s/run')
+  expect(await screen.findByRole('link', { name: 'Sample' })).toHaveAttribute('href', '/p/s/pipeline')
   expect(screen.getByText('65 of 200 done')).toBeInTheDocument() // your edits count as done too
   expect(screen.getByText('7')).toBeInTheDocument()
   expect(screen.getByText(/Stopped, 21 Oct 2026/)).toBeInTheDocument()

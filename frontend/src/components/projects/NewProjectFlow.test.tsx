@@ -14,7 +14,7 @@ function renderFlow(isHost = true, hostActions = isHost) {
       <MemoryRouter initialEntries={['/']}>
         <Routes>
           <Route path="/" element={<NewProjectFlow />} />
-          <Route path="/p/:slug/run" element={<p>run page</p>} />
+          <Route path="/p/:slug/pipeline" element={<p>run page</p>} />
         </Routes>
       </MemoryRouter>
       </HostActionsContext.Provider>

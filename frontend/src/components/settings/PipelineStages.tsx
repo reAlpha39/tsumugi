@@ -118,7 +118,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
         <tbody className="@max-[720px]:block">
           <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
             <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Draft</td>
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Translates every line from the Japanese. Also the default for Auto-fix and Setup.</td>
+            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Translates every line from the Japanese. Also the default for Auto-fix and Reference.</td>
             <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
               <StageRunnerSelect
                 label="Draft runner"
