@@ -1,0 +1,54 @@
+"""GARbro console helpers: parse its archive listing, guard entry names, build bounded command lines."""
+import re
+import subprocess
+from collections.abc import Iterable
+from pathlib import Path
+
+from app.core.config import Settings
+from app.core.tools import tool_path
+
+GARBRO = "GARbro/GARbro.Console.exe"
+COMMAND_LIMIT = 30_000  # under the Windows 32,766 UTF-16 command line limit
+UNKNOWN_FORMAT = "unknown format"
+
+_LISTING = re.compile(r"^\s*\d+\s+\[[0-9A-Fa-f]+\]\s+(.+?)\s*$")
+
+
+def parse_listing(lines: Iterable[str]) -> list[str]:
+    return [m.group(1) for line in lines if (m := _LISTING.match(line))]
+
+
+def unsafe_names(names: Iterable[str]) -> list[str]:
+    """Names an archive could use to escape the output folder: absolute, drive, UNC or any `..` part."""
+
+    def unsafe(name: str) -> bool:
+        parts = name.replace("\\", "/").split("/")
+        return parts[0] == "" or ":" in parts[0] or ".." in parts
+
+    return [n for n in names if unsafe(n)]
+
+
+def pick_scripts(names: list[str]) -> list[str]:
+    for ext in (".scn", ".ks"):
+        found = [n for n in names if n.lower().endswith(ext)]
+        if found:
+            return found
+    return []
+
+
+def list_command(settings: Settings, archive: Path) -> list[str]:
+    return [str(tool_path(settings, GARBRO)), str(archive)]
+
+
+def extract_commands(settings: Settings, archive: Path, names: list[str]) -> list[list[str]]:
+    head = list_command(settings, archive)
+    commands: list[list[str]] = []
+    batch: list[str] = []
+    for name in names:
+        if batch and len(subprocess.list2cmdline([*head, *batch, name])) > COMMAND_LIMIT:
+            commands.append([*head, *batch])
+            batch = []
+        batch.append(name)
+    if batch:
+        commands.append([*head, *batch])
+    return commands
