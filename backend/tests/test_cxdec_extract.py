@@ -191,7 +191,7 @@ def test_stop_during_the_copy(worker, monkeypatch):
         return original(ctx, job_id)
     monkeypatch.setattr(cx, 'COPY_CHUNK', 1)
     monkeypatch.setattr(cx, '_status', stop)
-    monkeypatch.setattr(cx, '_run_tool', lambda *args: pytest.fail('tool started'))
+    monkeypatch.setattr(cx, '_run_tool', lambda *args, **kw: pytest.fail('tool started'))
     run(restored_files=1)
     assert result()[0].status == 'cancelled'
     assert not (ctx.dir / 'cxdec-work').exists()
@@ -457,7 +457,7 @@ def test_a_work_folder_that_cannot_be_removed_fails_with_its_reason(worker, monk
     ctx, _, run, result = worker
     (ctx.dir / 'cxdec-work').mkdir()
     monkeypatch.setattr(cx, 'remove_leftover', lambda parent, name: ('guard', f'could not remove {name}', {'left': str(parent / name)}))
-    monkeypatch.setattr(cx, '_run_tool', lambda *args: pytest.fail('tool started'))
+    monkeypatch.setattr(cx, '_run_tool', lambda *args, **kw: pytest.fail('tool started'))
     run()
     job, events = result()
     assert job.status == 'failed'
@@ -469,6 +469,7 @@ def test_the_tool_reports_a_timeout_as_timed_out(worker, monkeypatch, tmp_path):
     import json
     import sys
     from pathlib import Path
+    import time
     import app.cxdec_extract as cx
     ctx, job_id, _, _ = worker
     plan = tmp_path / 'slow.json'
@@ -477,14 +478,14 @@ def test_the_tool_reports_a_timeout_as_timed_out(worker, monkeypatch, tmp_path):
     monkeypatch.setattr(cx, 'CXDEC_TIMEOUT_S', 0.2)
     command = [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp',
                str(ctx.dir / 'cxdec-work' / 'in'), str(ctx.dir / 'cxdec-work' / 'out')]
-    outcome, _, _ = cx._run_tool(ctx, job_id, command)
-    assert outcome == 'timed_out'
+    run = cx._run_tool(ctx, job_id, command, label='Cxdec_Tools', deadline=time.monotonic() + 1800)
+    assert run.outcome == 'timed_out'
 
 
 def test_a_timed_out_tool_ends_the_run_failed(worker, monkeypatch):
     import app.cxdec_extract as cx
     ctx, _, run, result = worker
-    monkeypatch.setattr(cx, '_run_tool', lambda *args: ('timed_out', [], None))
+    monkeypatch.setattr(cx, '_run_tool', lambda *args, **kw: cx.ToolRun('timed_out', [], None, []))
     monkeypatch.setattr(cx, '_import_dump', lambda *a: pytest.fail('imported'))
     run(restored_files=1)
     assert result()[0].status == 'failed'
@@ -534,12 +535,12 @@ def test_cleanup_does_not_follow_nested_link(worker, tmp_path, monkeypatch):
     outside.mkdir()
     (outside / 'keep').write_bytes(b'keep')
     original = cx._run_tool
-    def link(*args):
+    def link(*args, **kw):
         work_in = ctx.dir / 'cxdec-work' / 'in'
         import shutil
         shutil.rmtree(work_in)
         work_in.symlink_to(outside, target_is_directory=True)
-        return original(*args)
+        return original(*args, **kw)
     monkeypatch.setattr(cx, '_run_tool', link)
     run(restored_files=0)
     assert (outside / 'keep').read_bytes() == b'keep'
@@ -551,8 +552,8 @@ def test_stop_after_tool_does_not_import(worker, monkeypatch):
     import app.cxdec_extract as cx
     ctx, job_id, run, result = worker
     original = cx._run_tool
-    def stop(*args):
-        answer = original(*args)
+    def stop(*args, **kw):
+        answer = original(*args, **kw)
         with ctx.Session() as db:
             db.get_one(Job, job_id).status = 'cancelled'
             db.commit()
@@ -588,8 +589,8 @@ def test_cancelled_worker_owns_extract_resources_until_finished(ready, client, p
     monkeypatch.setattr('app.extracting.resolve_agy', lambda _: 'fake-agy')
     original = cx._run_tool
     held, release = threading.Event(), threading.Event()
-    def hold(*args):
-        result = original(*args)
+    def hold(*args, **kw):
+        result = original(*args, **kw)
         held.set()
         assert release.wait(10)
         return result
@@ -652,3 +653,79 @@ def test_cxdec_launched_passes_cwd(tmp_path):
     with cxdec_process.launched([sys.executable, '-c', 'import os; print(os.getcwd())'], cwd=tmp_path) as (proc, job):
         output, _ = proc.communicate(timeout=10)
     assert Path(output.strip()).resolve() == tmp_path.resolve()
+
+
+def _garbro(tmp_path, monkeypatch, plan, *args):
+    import json
+    import sys
+    from pathlib import Path
+    file = tmp_path / 'garbro-plan.json'
+    file.write_text(json.dumps(plan))
+    monkeypatch.setenv('FAKE_GARBRO_PLAN', str(file))
+    return [sys.executable, str(Path(__file__).parent / 'fake_garbro.py'), *args]
+
+
+def test_run_tool_labels_its_messages(worker, monkeypatch, tmp_path):
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, result = worker
+    monkeypatch.setattr(cx, 'CXDEC_TIMEOUT_S', 0.2)
+    command = _garbro(tmp_path, monkeypatch, {'data.xp3': {'entries': {}, 'sleep': 5}}, 'data.xp3')
+    run = cx._run_tool(ctx, job_id, command, label='GARbro', deadline=time.monotonic() + 1800)
+    assert run.outcome == 'timed_out'
+    assert any(e.kind == 'failed' and e.message.startswith('GARbro timed out after') for e in result()[1])
+
+
+def test_run_tool_stops_at_the_job_deadline(worker, monkeypatch, tmp_path):
+    import time
+    from app import cxdec_process
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    original = cxdec_process.kill
+    killed = []
+    def kill(p, job):
+        killed.append(p)
+        original(p, job)
+    monkeypatch.setattr(cxdec_process, 'kill', kill)
+    command = _garbro(tmp_path, monkeypatch, {'data.xp3': {'entries': {}, 'sleep': 5}}, 'data.xp3')
+    run = cx._run_tool(ctx, job_id, command, label='GARbro', deadline=time.monotonic() + 0.2)
+    assert run.outcome == 'deadline'
+    assert killed and killed[0].poll() is not None
+
+
+def test_garbro_unknown_format_fails_with_exit_0(worker, monkeypatch, tmp_path):
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    command = _garbro(tmp_path, monkeypatch, {}, 'data.xp3')
+    run = cx._run_tool(ctx, job_id, command, label='GARbro', deadline=time.monotonic() + 60, fails=cx.garbro_fails)
+    assert run.outcome == 'failed'
+    assert any('unknown format' in line for line in run.tail)
+
+
+def test_garbro_listing_is_kept_in_lines(worker, monkeypatch, tmp_path):
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    command = _garbro(tmp_path, monkeypatch, {'data.xp3': {'entries': {'scn/a.scn': 'x'}}}, 'data.xp3')
+    run = cx._run_tool(ctx, job_id, command, label='GARbro', deadline=time.monotonic() + 60, fails=cx.garbro_fails)
+    assert run.outcome is None and run.lines == ['        1 [00000000] scn/a.scn']
+
+
+def test_run_tool_runs_in_cwd(worker, monkeypatch, tmp_path):
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    out = tmp_path / 'x'
+    out.mkdir()
+    command = _garbro(tmp_path, monkeypatch, {'data.xp3': {'entries': {'scn/a.scn': 'x'}}}, 'data.xp3', 'scn/a.scn')
+    run = cx._run_tool(ctx, job_id, command, label='GARbro', cwd=out, deadline=time.monotonic() + 60)
+    assert run.outcome is None
+    assert (out / 'scn' / 'a.scn').read_bytes() == b'x'
+
+
+def test_salt_pointer_panic_reads_as_unknown_encryption():
+    from app.cxdec_extract import cxdec_failure_message
+    panic = ["thread 'main' panicked at src/x.rs:1: salt pointer pattern not found"]
+    assert cxdec_failure_message(panic) == "Cxdec_Tools does not know this game's encryption (not Hxv4)"
+    assert cxdec_failure_message(['something else']) == 'Cxdec_Tools could not extract the archive.'
