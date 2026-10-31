@@ -466,7 +466,7 @@ def test_start_extract_creates_the_job_and_its_thread(ctx, settings, monkeypatch
     assert started == [{"target": run_extract, "args": (ctx, settings, job_id), "daemon": True}]
     with ctx.Session() as db:
         job = db.get_one(Job, job_id)
-        assert (job.stage, job.status, job.runner, job.options) == ("extract", "queued", {"name": "agy"}, {"extract": True})
+        assert (job.stage, job.status, job.runner, job.options) == ("extract", "queued", {"name": "agy", "type": "agy"}, {"extract": True})
         assert latest_pipeline_job(db) is None  # not a pipeline run: the project's last run stays as it was
 
 
@@ -562,3 +562,102 @@ def test_checks_failure_event_is_best_effort(ctx, settings, agy, start, monkeypa
     run_extract(ctx, settings, job_id)
     assert _job(ctx, job_id)[0].status == "done"
     assert _extracted_dir(ctx) == str(dump_dir(ctx))
+
+
+def _extract_runner(ctx, settings, *, kind='api', batch=False):
+    from app.core.config import RunnerConfig
+    runner = RunnerConfig(name='extractor', type=kind, model='model-x', base_url='https://example.com', batch=batch)
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).stage_runners = {'extract': runner.name}
+        db.commit()
+    return settings.model_copy(update={'runners': [runner]})
+
+
+def test_agy_command_adds_the_runner_model(ctx, settings, sample_game):
+    assert agy_command(settings, ctx, sample_game, 'model-x') == agy_command(settings, ctx, sample_game) + ['--model', 'model-x']
+
+
+def test_unset_extract_runner_runs_agy_as_before(ctx, settings, sample_game, agy, start):
+    fake = agy()
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    assert fake.args == agy_command(settings, ctx, sample_game)
+    assert _job(ctx, job_id)[0].runner == {'name': 'agy', 'type': 'agy'}
+
+
+def test_missing_extract_runner_is_409_and_makes_no_job(ctx, settings):
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).stage_runners = {'extract': 'missing'}
+        db.commit()
+    with pytest.raises(HTTPException) as error:
+        start_extract(ctx, settings)
+    assert (error.value.status_code, error.value.detail) == (409, 'the extract runner is not in Settings')
+    with ctx.Session() as db:
+        assert db.query(Job).count() == 0
+
+
+def test_batch_runner_is_409(ctx, settings):
+    settings = _extract_runner(ctx, settings, batch=True)
+    with pytest.raises(HTTPException) as error:
+        start_extract(ctx, settings)
+    assert (error.value.status_code, error.value.detail) == (409, 'a batch runner cannot extract')
+
+
+def test_api_runner_does_not_need_agy(ctx, settings, start):
+    settings = _extract_runner(ctx, settings).model_copy(update={'agy_path': '/missing/agy'})
+    job_id = start(ctx, settings)
+    assert _job(ctx, job_id)[0].runner == {'name': 'extractor', 'type': 'api'}
+
+
+def test_api_run_reports_imports_and_keeps_the_guard(ctx, settings, sample_game, start, monkeypatch, vntextpatch):
+    from tests.assistant.fakes import ScriptedChat, calls, text
+    settings = _extract_runner(ctx, settings)
+    (sample_game / 'a.ks.scn').write_bytes(fake_scn([{'message': 'あ'}]))
+    chat = ScriptedChat([calls(('copy_files', {'src_dir': str(sample_game), 'dest_dir': str(dump_dir(ctx)), 'pattern': '*.scn'})), text('done')])
+    monkeypatch.setattr('app.extracting.ApiRunner', lambda *args: chat)
+    monkeypatch.setattr('app.extracting.get_key', lambda *args: None)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == 'done'
+    assert _extracted_dir(ctx) == str(dump_dir(ctx))
+    assert any('left no extract-notes.md' in e.message for e in events)
+    assert not any(e.kind == 'guard' for e in events)
+
+
+@pytest.mark.parametrize('outcome', ['cancelled', 'failed'])
+def test_api_run_stopped_is_not_imported(outcome, ctx, settings, start, monkeypatch):
+    settings = _extract_runner(ctx, settings)
+    monkeypatch.setattr('app.extracting.get_key', lambda *args: None)
+    def stopped(*args, **kwargs):
+        (dump_dir(ctx) / 'a.ks').write_bytes(b'partial')
+        return outcome
+    monkeypatch.setattr('app.extracting.run_api_agent', stopped)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == outcome and _extracted_dir(ctx) is None
+    assert any('not imported' in e.message for e in events)
+    assert any('left no extract-notes.md' in e.message for e in events)
+
+
+def test_instructions_for_api_name_the_tools(ctx, settings):
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug), api=True).read_text(encoding='utf-8')
+    assert 'copy_files' in text and 'write_file' in text and 'run(program=' in text
+    assert str(settings.tool_dir / 'Cxdec_Tools' / 'cxdec-tools.exe') in text
+
+
+def test_api_unexpected_failure_still_reports_and_checks(ctx, settings, start, monkeypatch):
+    settings = _extract_runner(ctx, settings)
+    monkeypatch.setattr('app.extracting.get_key', lambda *args: None)
+    def fail(*args, **kwargs):
+        (dump_dir(ctx) / 'partial.ks').write_bytes(b'partial')
+        raise RuntimeError('provider failed')
+    monkeypatch.setattr('app.extracting.run_api_agent', fail)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == 'failed' and _extracted_dir(ctx) is None
+    assert any('not imported' in e.message for e in events)
+    assert any('left no extract-notes.md' in e.message for e in events)

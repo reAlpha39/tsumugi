@@ -17,10 +17,12 @@ from fastapi import HTTPException
 from sqlalchemy import update
 
 from app.agy_stream import describe
+from app.assistant.scrub import scrub
 from app.api.projects import _project_lock, import_error_body, run_import
 from app.core import proc as procs  # not `proc`: that is what this module calls its subprocess
 from app.core.agy import NO_AGY, resolve_agy
-from app.core.config import Settings
+from app.core.config import RunnerConfig, Settings
+from app.core.secrets import get_key
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.dumping import count_scripts, dump_dir, seed_dump_from
@@ -29,6 +31,9 @@ from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 from app.translation.events import record
+from app.translation.runners import ApiRunner
+from app.extract_agent.paths import Roots
+from app.extract_agent.tools import ToolContext
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
 
 STAGE = "extract"
@@ -136,7 +141,12 @@ read; a scene that does not extract will not import.
 logger = logging.getLogger(__name__)
 
 
-def agy_command(settings: Settings, ctx: ProjectContext, game_path: Path) -> list[str]:
+def run_api_agent(*args, **kwargs):
+    from app.extract_agent.loop import run_api_agent as run
+    return run(*args, **kwargs)
+
+
+def agy_command(settings: Settings, ctx: ProjectContext, game_path: Path, model: str | None = None) -> list[str]:
     agy = resolve_agy(settings.agy_path)
     if not agy:  # start_extract checked it; it is gone since
         raise ValueError(NO_AGY)
@@ -145,10 +155,17 @@ def agy_command(settings: Settings, ctx: ProjectContext, game_path: Path) -> lis
         folders.append(settings.user_tools_dir)
     # Unattended, as the approved design has it: nobody is there to approve each step.
     flags = ["-p", PROMPT, "--output-format", "stream-json", "--dangerously-skip-permissions"]
-    return [agy, *flags, *(arg for folder in folders for arg in ("--add-dir", folder))]
+    return [agy, *flags, *(arg for folder in folders for arg in ("--add-dir", folder)), *(["--model", model] if model else [])]
 
 
-def write_instructions(ctx: ProjectContext, settings: Settings, project: Project) -> Path:
+API_TOOLS = """
+## API tools
+
+Use copy_files to copy files, write_file to write the notes, and run(program={cxdec}, args=[...]) to run Cxdec_Tools.
+"""
+
+
+def write_instructions(ctx: ProjectContext, settings: Settings, project: Project, api: bool = False) -> Path:
     """Makes the agent's folders and writes INSTRUCTIONS.md, everything the agent is told."""
     agent_dir, game_path = ctx.dir / AGENT_DIR, Path(project.game_path)
     (agent_dir / DOWNLOADS).mkdir(parents=True, exist_ok=True)
@@ -176,6 +193,8 @@ def write_instructions(ctx: ProjectContext, settings: Settings, project: Project
         cxdec_in=agent_dir / "cxdec-in",
         cxdec_out=agent_dir / "cxdec-out",
     )
+    if api:
+        text += API_TOOLS.format(cxdec=settings.tool_dir / "Cxdec_Tools" / "cxdec-tools.exe")
     path = agent_dir / "INSTRUCTIONS.md"
     path.write_text(text, encoding="utf-8")
     return path
@@ -199,19 +218,32 @@ def diff_snapshots(before: dict[str, tuple[int, int]], after: dict[str, tuple[in
     return sorted(added + removed + changed)
 
 
+def resolve_extract_runner(settings: Settings, project: Project) -> RunnerConfig | None:
+    name = (project.stage_runners or {}).get("extract")
+    if not name:
+        return None
+    runner = next((runner for runner in settings.runners if runner.name == name), None)
+    if runner is None:
+        raise HTTPException(status_code=409, detail="the extract runner is not in Settings")
+    if runner.batch:
+        raise HTTPException(status_code=409, detail="a batch runner cannot extract")
+    return runner
+
+
 def start_extract(ctx: ProjectContext, settings: Settings) -> int:
     """Queues the job and starts its run in a daemon thread. Like a run start, it refuses (409) while any job is
     queued, running or paused, and holds the project lock, so no import or other start lands in between."""
-    if not resolve_agy(settings.agy_path):
-        raise ValueError(NO_AGY)
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        runner = resolve_extract_runner(settings, project)
+        if (runner is None or runner.type == "agy") and not resolve_agy(settings.agy_path):
+            raise ValueError(NO_AGY)
         check_inputs(Path(project.game_path), None, None)
         if project.dump_state is not None:  # the dump's files in the game folder would read as the agent's changes
             raise HTTPException(status_code=409, detail="finish the dump before letting an agent extract")
         if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first() or active_extract_job_id(db) is not None:
             raise HTTPException(status_code=409, detail="a run is already active")
-        job = Job(stage=STAGE, runner={"name": "agy"}, scope={}, options={"extract": True}, log=[])
+        job = Job(stage=STAGE, runner={"name": runner.name if runner else "agy", "type": runner.type if runner else "agy"}, scope={}, options={"extract": True}, log=[])
         db.add(job)
         db.commit()
     threading.Thread(target=run_extract, args=(ctx, settings, job.id), daemon=True).start()
@@ -235,27 +267,38 @@ def run_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
 
 
 def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project) -> str:
-    """Runs agy, reports what it left and, if it ended on its own, imports dump/ (spec 2.6 Afterwards).
+    """Runs the agent, reports what it left and, if it ended on its own, imports dump/ (spec 2.6 Afterwards).
     A stopped or timed-out agent may have left a half-written script, so its dump/ is not imported."""
     agent_dir, game_path = ctx.dir / AGENT_DIR, Path(project.game_path)
-    write_instructions(ctx, settings, project)
+    runner = resolve_extract_runner(settings, project)
+    api = runner is not None and runner.type == "api"
+    instructions = write_instructions(ctx, settings, project, api=api)
     if (agent_dir / NOTES).is_file():  # an earlier run's notes stay, but are never shown as this run's
         (agent_dir / NOTES).replace(agent_dir / f"extract-notes.before-job-{job_id}.md")
     before = snapshot(game_path)
     downloaded_before = _downloads(agent_dir / DOWNLOADS)  # earlier runs' downloads stay; only this run's are logged
-    command = agy_command(settings, ctx, game_path)
-    _log(ctx, job_id, "info", "Agent started", {"command": command})
-    proc = subprocess.Popen(
-        command,
-        cwd=agent_dir,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        **procs.NEW_GROUP,
-    )
-    outcome = _watch(ctx, job_id, proc)
+    if api:
+        key = get_key(runner.name, runner.base_url)
+        roots = Roots(agent_dir, dump_dir(ctx), game_path, settings.tool_dir,
+                      Path(settings.user_tools_dir) if settings.user_tools_dir else None)
+        tool_ctx = ToolContext(roots, {}, lambda kind, message, data=None: _log(ctx, job_id, kind, message, data))
+        _log(ctx, job_id, "info", "Agent started")
+        try:
+            outcome = run_api_agent(ctx, job_id, ApiRunner(runner, key), instructions.read_text(encoding="utf-8"),
+                                    tool_ctx, mode=project.extract_mode or "approval",
+                                    secrets=(settings.access_token, key), timeout_s=EXTRACT_TIMEOUT_S)
+        except Exception as exc:
+            _log(ctx, job_id, "failed", scrub(f"Extract agent failed: {type(exc).__name__}: {exc}",
+                                               (settings.access_token, key)))
+            outcome = "failed"
+    else:
+        command = agy_command(settings, ctx, game_path, runner.model if runner else None)
+        _log(ctx, job_id, "info", "Agent started", {"command": command})
+        proc = subprocess.Popen(
+            command, cwd=agent_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", **procs.NEW_GROUP,
+        )
+        outcome = _watch(ctx, job_id, proc)
     _report(ctx, job_id, game_path, before, downloaded_before)
     try:
         events = after_run_events(agent_dir, dump_dir(ctx), stopped=outcome is not None)
