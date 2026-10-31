@@ -1,32 +1,85 @@
-"""Let an agent extract: starts the `extract` job (spec 2.6) and tells which one is running. Its live log and Stop are
-the jobs routes'.
-The session requirement is added where main_app includes the router."""
+"""Extraction jobs, approval cards and extract settings."""
 
-from fastapi import APIRouter, Depends, Request
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, StrictBool
 
 from app import cxdec_extract, extracting
 from app.api.patch import _host_action
-from app.api.projects import project_ctx
+from app.api.projects import _project_lock, project_ctx
 from app.core.security import require_host_action
+from app.db.models import Job, Project
+from app.extract_agent.approval import answer
 from app.projects import ProjectContext
 from app.queries import active_extract
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
 
-@router.get("/extract")
+class ApprovalIn(BaseModel):
+    job_id: int
+    approval_id: int
+    allow: StrictBool
+
+
+class ModeIn(BaseModel):
+    mode: Literal['approval', 'yolo']
+
+
+class RunnerIn(BaseModel):
+    runner: str | None
+
+
+@router.get('/extract')
 def active(ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    """The running extract job, so a page opened later can follow it. It is no pipeline run: /jobs/latest has none."""
     with ctx.Session() as db:
         job_id, method = active_extract(db)
-        return {"job_id": job_id, "method": method}
+        project = db.get(Project, ctx.slug)
+        job = db.get(Job, job_id) if job_id else None
+        card = (job.summary or {}).get('approval') if job and job.status != 'cancelled' else None
+        return {'job_id': job_id, 'method': method, 'mode': project.extract_mode or 'approval',
+                'runner': (project.stage_runners or {}).get('extract'),
+                'approval': card if card and card.get('state') == 'pending' else None}
 
 
-@router.post("/extract", status_code=201, dependencies=[Depends(require_host_action)])
+@router.post('/extract/approval', dependencies=[Depends(require_host_action)])
+def approve(body: ApprovalIn, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    answer(ctx, body.job_id, body.approval_id, body.allow)
+    return {'state': 'allowed' if body.allow else 'denied'}
+
+
+@router.put('/extract/mode', dependencies=[Depends(require_host_action)])
+def set_mode(body: ModeIn, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        db.get(Project, ctx.slug).extract_mode = body.mode
+        db.commit()
+    return {'mode': body.mode}
+
+
+@router.put('/extract/runner')
+def set_runner(body: RunnerIn, request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with _project_lock(ctx), ctx.Session() as db:
+        if active_extract(db)[0] is not None:
+            raise HTTPException(status_code=409, detail='an extract is running')
+        if body.runner is not None and not any(r.name == body.runner for r in request.app.state.settings.runners):
+            raise HTTPException(status_code=422, detail='unknown runner')
+        project = db.get(Project, ctx.slug)
+        stages = dict(project.stage_runners or {})
+        if body.runner is None:
+            stages.pop('extract', None)
+        else:
+            stages['extract'] = body.runner
+        project.stage_runners = stages
+        db.commit()
+    return {'runner': body.runner}
+
+
+@router.post('/extract', status_code=201, dependencies=[Depends(require_host_action)])
 def start(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    return {"job_id": _host_action(extracting.start_extract, ctx, request)}
+    return {'job_id': _host_action(extracting.start_extract, ctx, request)}
 
 
-@router.post("/extract/cxdec", status_code=201, dependencies=[Depends(require_host_action)])
+@router.post('/extract/cxdec', status_code=201, dependencies=[Depends(require_host_action)])
 def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    return {"job_id": _host_action(cxdec_extract.start_cxdec, ctx, request)}
+    return {'job_id': _host_action(cxdec_extract.start_cxdec, ctx, request)}
