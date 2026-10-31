@@ -229,7 +229,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     return openJobStream(slug, activeId, 0, {
       onLog: (event) => setEvents((previous) => [...previous, event]),
       onJob: setJob,
-      onError: (err) => setError(detailMessage(err, method === 'agent' ? 'Could not follow the agent.' : 'Could not follow Cxdec_Tools.')),
+      onError: (err) => setError(detailMessage(err, method === 'agent' ? 'Could not follow the agent.' : 'Could not follow the bundled tools.')),
     })
   }, [slug, activeId, method])
 
@@ -271,7 +271,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     try {
       setJobId((await startJob(slug)).job_id)
     } catch (err) {
-      setError(detailMessage(err, method === 'agent' ? 'Could not start the agent.' : 'Could not start Cxdec_Tools.'))
+      setError(detailMessage(err, method === 'agent' ? 'Could not start the agent.' : 'Could not start the bundled tools.'))
     } finally {
       setBusy(false)
     }
@@ -285,7 +285,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
       await stopJob(slug, jobId) // the job's end comes through the stream
     } catch (err) {
       setStopping(false)
-      setError(detailMessage(err, method === 'agent' ? 'Could not stop the agent.' : 'Could not stop Cxdec_Tools.'))
+      setError(detailMessage(err, method === 'agent' ? 'Could not stop the agent.' : 'Could not stop the bundled tools.'))
     }
   }
 
@@ -360,8 +360,8 @@ export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported
     <div className="flex flex-col gap-4">
       <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />
       {!loading && dumpReady && <><ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
-        intro="Unpacks the raw scripts from the game's archives with the bundled Cxdec_Tools, without playing the game."
-        buttonLabel="Extract with Cxdec_Tools" workingText="Cxdec_Tools is working. Stop ends it without importing anything." failureText="Cxdec_Tools could not extract the raw scripts." showNotes={false} />
+        intro="Tries GARbro, then Cxdec_Tools, without running the game."
+        buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />
       <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
         buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}
