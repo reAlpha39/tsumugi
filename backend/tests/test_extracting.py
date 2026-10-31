@@ -742,3 +742,25 @@ def test_api_unexpected_report_error_does_not_leak_secrets(ctx, settings, start,
     job, events = _job(ctx, job_id)
     assert 'token-secret' not in str(job.log) + str([(e.message, e.data) for e in events])
     assert 'key-secret' not in str(job.log) + str([(e.message, e.data) for e in events])
+
+
+@pytest.mark.parametrize("api", [False, True])
+def test_instructions_name_the_bundled_garbro_in_both_texts(ctx, settings, api):
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug), api=api).read_text(encoding="utf-8")
+    assert str(settings.tool_dir / "GARbro" / "GARbro.Console.exe") in text
+    assert "unknown format" in text and "Extract with bundled tools" in text
+
+
+def test_instructions_order_garbro_before_cxdec_and_check_before_dump(ctx, settings):
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug)).read_text(encoding="utf-8")
+    assert text.index("try GARbro first") < text.index("recover xp3hnp")
+    check = text[text.index("Whichever tool extracted"):]
+    check = check[: check.index("\n\n")]
+    assert "PSB" in check and "FE FE" in check
+
+
+def test_known_tools_lists_garbro_as_bundled():
+    assert "GARbro console (bundled)" in KNOWN_TOOLS and "Probably can't recover" not in KNOWN_TOOLS
+    assert KNOWN_TOOLS.splitlines()[3].startswith("| GARbro console (bundled)")
