@@ -108,11 +108,14 @@ def test_stop(ctx_with_lines, monkeypatch):
     runner = Blocking()
     id = start_try(ctx, 'draft', [x.id for x in lines[:3]], runner, [T])
     assert runner.started.wait(2)
+    assert studio_try.has_active_try(ctx.slug)
     killed = []
     monkeypatch.setattr(studio_try, 'kill_owned', killed.append)
     assert stop_try(id)
+    assert studio_try.has_active_try(ctx.slug)  # Stop does not mean the worker has finished.
     runner.release.set()
     assert [c['status'] for c in wait_done(id)['cells']] == ['cancelled'] * 3
+    assert not studio_try.has_active_try(ctx.slug)
     assert len(runner.requests) == 1 and killed == runner.owners
     assert not stop_try('unknown') and get_try('unknown') is None
 
