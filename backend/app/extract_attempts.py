@@ -1,14 +1,15 @@
-"""The extract chain: GARbro, then Cxdec_Tools recover and dump, then other archives that hide their names.
+"""The extract chain: GARbro, then Cxdec_Tools recover and dump, then other archives that hide their names, then xp3-brute.
 Stops at the first attempt whose files pass `check_scripts`; only then do they reach dump\\."""
 
 import math
 import os
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import cxdec_extract as cx
-from app import garbro, script_check
+from app import garbro, script_check, xp3brute
 from app.core.config import Settings
 from app.dumping import count_scripts, dump_dir
 from app.engines.kirikiri.adapter import _hides_names
@@ -45,9 +46,9 @@ class Run:
         cx._log(self.ctx, self.job_id, kind, message, data)
 
     def tool(self, command: list[str], label: str, cwd: Path | None = None, fails=cx.nonzero_exit,
-             listing: bool = False) -> "cx.ToolRun":
+             listing: bool = False, timeout_s: float | None = None) -> "cx.ToolRun":
         return cx._run_tool(self.ctx, self.job_id, command, label=label, cwd=cwd, deadline=self.deadline,
-                            fails=fails, listing=listing)
+                            fails=fails, listing=listing, timeout_s=timeout_s)
 
 
 def other_hidden_archives(settings: Settings, game_path: Path) -> list[Path]:
@@ -140,6 +141,61 @@ def attempt_cxdec(r: Run, mode: str, game_exe: Path, archives: list[Path]) -> At
         return _dump_report(r, label, out, done)
     taken, _, left = cx._select_scripts(out, archives)
     return Attempt(label, list(taken.values()), None, left, done.tail)
+
+
+def _modules(game_path: Path) -> list[Path]:
+    result = []
+    for folder in (game_path, game_path / "plugin"):
+        if _is_link(folder) or not folder.is_dir():
+            continue
+        result.extend(p for p in folder.iterdir() if not _is_link(p) and p.is_file()
+                      and p.suffix.lower() in {".dll", ".tpm"})
+    return result
+
+
+def copy_modules(r: Run, game_path: Path, into: Path) -> bool:
+    for source in _modules(game_path):
+        dest = into / source.relative_to(game_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with source.open("rb") as src, dest.open("wb") as dst:
+            while True:
+                if cx._status(r.ctx, r.job_id) == "cancelled":
+                    return False
+                chunk = src.read(cx.COPY_CHUNK)
+                if not chunk:
+                    break
+                dst.write(chunk)
+    return cx._status(r.ctx, r.job_id) != "cancelled"
+
+
+def attempt_xp3brute(r: Run, game_exe: Path, archives: list[Path]) -> Attempt:
+    label = "xp3-brute"
+    r.log("info", f"Trying {label} on {_names(archives)}")
+    if not _remove(r, "in") or not _remove(r, "out"):
+        return Attempt(label, [], "failed")
+    into = r.work / "in"
+    if not cx._copy_inputs(r.ctx, r.job_id, game_exe, archives, into):
+        return Attempt(label, [], "cancelled")
+    if not copy_modules(r, game_exe.parent, into):
+        return Attempt(label, [], "cancelled")
+    for archive in archives:
+        out = r.work / "out" / archive.name
+        out.mkdir(parents=True)
+        command = xp3brute.unpack_command(r.settings, into / archive.name, out, into / game_exe.name, into)
+        done = r.tool(command, label, cwd=r.work, fails=xp3brute.fails,
+                      timeout_s=max(1, r.deadline - time.monotonic()))
+        summary = xp3brute.parse_summary(done.lines)
+        if summary:
+            total, solved, unresolved = summary
+            r.log("info", f"xp3-brute solved {solved} of {total} entries in {archive.name}")
+            if unresolved:
+                r.log("info", f"xp3-brute left {unresolved} of {total} entries unresolved in {archive.name}")
+        if done.outcome == "failed":
+            return _failed(r, label, f"xp3-brute could not extract from {archive.name}", done)
+        if done.outcome:
+            return Attempt(label, [], done.outcome, tail=done.tail)
+    taken, _, left = cx._select_scripts(r.work / "out", archives)
+    return Attempt(label, list(taken.values()), None, left)
 
 
 def _report_unnamed(r: Run, out: Path) -> None:
@@ -241,5 +297,10 @@ def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: fl
                 return "failed"
             if end := _step(r, attempt_cxdec(r, mode, exe, archives)):
                 return end
+    if problem := _space_problem(r, [*data, *_modules(game_path)]):
+        r.log("failed", problem)
+        return "done_with_errors"
+    if end := _step(r, attempt_xp3brute(r, exe, data)):
+        return end
     r.log("failed", FINAL_FAILURE)
     return "done_with_errors"

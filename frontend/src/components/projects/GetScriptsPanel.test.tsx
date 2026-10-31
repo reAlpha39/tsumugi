@@ -330,7 +330,7 @@ test('shows and starts the bundled tools, locking the other ways', async () => {
   const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
   const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
-  expect(await screen.findByText("Tries GARbro, then Cxdec_Tools, without running the game.")).toBeInTheDocument()
+  expect(await screen.findByText("Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game.")).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Extract with bundled tools' }))
   expect(start).toHaveBeenCalledWith('s')
   expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
