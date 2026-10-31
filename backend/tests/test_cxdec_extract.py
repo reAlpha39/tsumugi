@@ -1,17 +1,22 @@
-from types import SimpleNamespace
+import json
+import sys
+from pathlib import Path
 from threading import Thread
+from types import SimpleNamespace
 
 import pytest
 
 from app.db.models import Job, Project
+from tests.fakes import FAKE_SCN_MAGIC, fake_scn
 
 
 @pytest.fixture
 def ready(app, client, project_slug, tmp_path, monkeypatch):
-    tool = tmp_path / 'tools' / 'Cxdec_Tools' / 'cxdec-tools.exe'
-    tool.parent.mkdir(parents=True)
-    tool.write_bytes(b'fake')
-    app.state.settings = app.state.settings.model_copy(update={'tool_dir': tool.parent.parent})
+    tools = tmp_path / 'tools'
+    for name in ('Cxdec_Tools/cxdec-tools.exe', 'GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'):
+        (tools / name).parent.mkdir(parents=True, exist_ok=True)
+        (tools / name).write_bytes(b'fake')
+    app.state.settings = app.state.settings.model_copy(update={'tool_dir': tools})
     started = []
     monkeypatch.setattr('threading.Thread', lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
     return f'/api/projects/{project_slug}/extract', started
@@ -50,12 +55,11 @@ def test_start_needs_a_data_archive(ready, client, sample_game):
     assert (r.status_code, r.json()['detail']) == (409, 'no data*.xp3 in the game folder')
 
 
-def test_start_needs_free_space(ready, client, sample_game, monkeypatch):
+@pytest.mark.parametrize('tool', ['GARbro/GARbro.Console.exe', 'VNTextPatch/VNTextPatch.exe', 'KirikiriDescrambler.exe'])
+def test_start_needs_every_bundled_tool(ready, client, app, tool):
     url, _ = ready
-    (sample_game / 'data.xp3').write_bytes(b'x' * (2 * 1024 * 1024))
-    monkeypatch.setattr('app.cxdec_extract.shutil.disk_usage', lambda _: SimpleNamespace(free=1024 * 1024))
-    r = client.post(url + '/cxdec')
-    assert r.status_code == 409 and '1 MB' in r.json()['detail'] and '5 MB' in r.json()['detail']
+    (app.state.settings.tool_dir / tool).unlink()
+    assert client.post(url + '/cxdec').status_code == 424
 
 
 def test_start_without_the_tool_is_424(ready, client, tmp_path, app):
@@ -124,6 +128,12 @@ def test_tool_command_uses_bundled_tool(ready, app, tmp_path):
                                                      'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')]
 
 
+def test_tool_command_dump_mode(ready, app, tmp_path):
+    from app.cxdec_extract import tool_command
+    work = tmp_path / 'work'
+    assert tool_command(app.state.settings, work, 'dump')[1:] == ['dump', str(work / 'in'), str(work / 'out')]
+
+
 def test_stub_preserves_stop(ready, client, project_slug, db_for):
     from app.cxdec_extract import run_cxdec
     url, started = ready
@@ -133,11 +143,43 @@ def test_stub_preserves_stop(ready, client, project_slug, db_for):
     with db_for(project_slug) as db:
         assert db.get_one(Job, job_id).status == 'cancelled'
 
+FAKE_VNTEXTPATCH = Path(__file__).parent / 'fake_vntextpatch.py'
+FAKE_CXDEC = Path(__file__).parent / 'fake_cxdec.py'
+FAKE_GARBRO = Path(__file__).parent / 'fake_garbro.py'
+
+
+def cxdec_output(events):
+    """What the tools printed, without GARbro's unknown-format line."""
+    return [e.message for e in events if e.kind == 'output' and not e.message.endswith('unknown format')]
+
+
+def last_failed(events):
+    return [e for e in events if e.kind == 'failed'][-1]
+
+
+def fake_cxdec_command(settings, work, mode='recover'):
+    head = ['recover', 'xp3hnp'] if mode == 'recover' else ['dump']
+    return [sys.executable, str(FAKE_CXDEC), *head, str(work / 'in'), str(work / 'out')]
+
+
 @pytest.fixture
-def worker(sample_game, tmp_path, monkeypatch):
-    import json
-    import sys
-    from pathlib import Path
+def fake_tools(tmp_path, monkeypatch):
+    """GARbro, Cxdec_Tools and VNTextPatch replaced by fakes; returns a setter for GARbro's plan (default: unknown format)."""
+    from app import script_check
+    garbro_plan = tmp_path / 'garbro-plan.json'
+    garbro_plan.write_text('{}')
+    monkeypatch.setenv('FAKE_GARBRO_PLAN', str(garbro_plan))
+    monkeypatch.setattr('app.garbro.list_command', lambda settings, archive: [sys.executable, str(FAKE_GARBRO), str(archive)])
+    monkeypatch.setattr('app.cxdec_extract.tool_command', fake_cxdec_command)
+    monkeypatch.setattr(script_check, 'PSB_MAGICS', (*script_check.PSB_MAGICS, FAKE_SCN_MAGIC[:4]))
+    monkeypatch.setattr(script_check, 'vntextpatch_command',
+                        lambda settings, scn, js: [sys.executable, str(FAKE_VNTEXTPATCH), 'extractlocal', str(scn), str(js)])
+    monkeypatch.setattr('app.cxdec_extract.POLL_S', 0.02)
+    return lambda plan: garbro_plan.write_text(json.dumps(plan))
+
+
+@pytest.fixture
+def worker(sample_game, tmp_path, monkeypatch, fake_tools, vntextpatch):
     from app.core.config import load_settings
     from app.projects import create_project
     from app.cxdec_extract import run_cxdec
@@ -152,13 +194,11 @@ def worker(sample_game, tmp_path, monkeypatch):
     def run(**options):
         plan.write_text(json.dumps(options))
         monkeypatch.setenv('FAKE_CXDEC_PLAN', str(plan))
-        monkeypatch.setattr('app.cxdec_extract.tool_command', lambda settings, work: [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')])
         run_cxdec(ctx, load_settings(), job_id)
     def result():
         from app.db.models import JobEvent
         with ctx.Session() as db:
             return db.get_one(Job, job_id), db.query(JobEvent).filter_by(job_id=job_id).order_by(JobEvent.id).all()
-    monkeypatch.setattr('app.cxdec_extract.POLL_S', 0.02)
     return ctx, job_id, run, result
 
 
@@ -179,19 +219,28 @@ def test_copy_log_names_only_what_it_copied(worker, sample_game):
 def test_stop_during_the_copy(worker, monkeypatch):
     ctx, job_id, run, result = worker
     import app.cxdec_extract as cx
-    original = cx._status
-    calls = 0
+    original_status, original_copy, original_run = cx._status, cx._copy_inputs, cx._run_tool
+    copying, calls = False, 0
+    def copy(*args):
+        nonlocal copying
+        copying = True
+        return original_copy(*args)
     def stop(ctx, job_id):
         nonlocal calls
-        calls += 1
-        if calls == 3:
-            with ctx.Session() as db:
-                db.get_one(Job, job_id).status = 'cancelled'
-                db.commit()
-        return original(ctx, job_id)
+        if copying:
+            calls += 1
+            if calls == 3:
+                with ctx.Session() as db:
+                    db.get_one(Job, job_id).status = 'cancelled'
+                    db.commit()
+        return original_status(ctx, job_id)
+    def tool(*args, **kw):
+        assert kw['label'] == 'GARbro', 'Cxdec_Tools started'
+        return original_run(*args, **kw)
     monkeypatch.setattr(cx, 'COPY_CHUNK', 1)
     monkeypatch.setattr(cx, '_status', stop)
-    monkeypatch.setattr(cx, '_run_tool', lambda *args, **kw: pytest.fail('tool started'))
+    monkeypatch.setattr(cx, '_copy_inputs', copy)
+    monkeypatch.setattr(cx, '_run_tool', tool)
     run(restored_files=1)
     assert result()[0].status == 'cancelled'
     assert not (ctx.dir / 'cxdec-work').exists()
@@ -220,8 +269,8 @@ def test_tool_output_is_logged_without_colour_codes(worker):
 def test_output_is_capped(worker, monkeypatch):
     monkeypatch.setattr('app.cxdec_extract.OUTPUT_CAP', 3)
     _, _, run, result = worker
-    run(lines=['one', 'two', 'three', 'four', 'warn five', 'six'], summary=False)
-    output = [e.message for e in result()[1] if e.kind == 'output']
+    run(lines=['one', 'two', 'three', 'four', 'warn five', 'six'], summary=False, dump={'lines': []})
+    output = cxdec_output(result()[1])
     assert output == ['one', 'two', 'three', 'warn five']
     assert any(e.message == '2 more lines not shown' for e in result()[1])
 
@@ -243,7 +292,7 @@ def test_deadline_kills_the_tool(worker, monkeypatch):
     monkeypatch.setattr('app.cxdec_extract.CXDEC_TIMEOUT_S', 1)
     _, _, run, result = worker
     run(lines=['before timeout'], sleep=30)
-    assert next(e for e in result()[1] if e.kind == 'failed').data['detail'] == 'before timeout'
+    assert next(e for e in result()[1] if e.message.startswith('Cxdec_Tools timed out')).data['detail'] == 'before timeout'
     assert killed and killed[0].poll() is not None and result()[0].status == 'failed'
     assert any(e.kind == 'failed' and e.message.startswith('Cxdec_Tools timed out after') for e in result()[1])
 
@@ -277,8 +326,8 @@ def test_a_failed_tool_quotes_its_last_lines(worker):
     _, _, run, result = worker
     run(lines=[f'line {n}' for n in range(12)], exit_code=1, summary=False)
     job, events = result()
-    failed = next(e for e in events if e.kind == 'failed')
-    assert job.status == 'done_with_errors' and failed.message.endswith('Try Let an agent extract or Dump by playing.')
+    failed = next(e for e in events if e.message == 'Cxdec_Tools could not extract the archive.')
+    assert job.status == 'done_with_errors' and last_failed(events).message.endswith('Try Let an agent extract or Dump by playing.')
     assert failed.data['detail'] == '\n'.join(f'line {n}' for n in range(2, 12))
 
 
@@ -287,7 +336,7 @@ def test_nothing_restored_is_a_failure(worker):
     run(restored_files=0)
     job, events = result()
     assert job.status == 'done_with_errors'
-    assert any(e.kind == 'failed' and e.message.endswith('Try Let an agent extract or Dump by playing.') for e in events)
+    assert last_failed(events).message.endswith('Try Let an agent extract or Dump by playing.')
 
 
 def test_failed_kill_does_not_remove_a_live_tool_work_folder(worker, monkeypatch):
@@ -316,8 +365,8 @@ def test_all_important_lines_are_kept_after_output_cap(worker, monkeypatch):
     monkeypatch.setattr('app.cxdec_extract.OUTPUT_CAP', 2)
     _, _, run, result = worker
     important = ['ERROR disk', 'Warn one', 'warn two', 'WARN three', 'failed step', 'SUMMARY progress']
-    run(lines=['first', 'second', 'ignored', *important], summary=False)
-    output = [e.message for e in result()[1] if e.kind == 'output']
+    run(lines=['first', 'second', 'ignored', *important], summary=False, dump={'lines': []})
+    output = cxdec_output(result()[1])
     assert output == ['first', 'second', *important]
     assert any(e.message == '1 more lines not shown' for e in result()[1])
 
@@ -366,6 +415,10 @@ def test_stop_kills_descendant_after_parent_exits(worker, monkeypatch):
     thread = threading.Thread(target=lambda: run(hold_stdout=30, restored_files=1), daemon=True)
     thread.start()
     try:
+        for _ in range(500):
+            if any(e.message.startswith('Trying Cxdec_Tools recover') for e in result()[1]):
+                break
+            time.sleep(.01)
         for _ in range(200):
             if any(p.poll() is not None for p in set(proc._live) - earlier):
                 break
@@ -383,9 +436,8 @@ def test_stop_kills_descendant_after_parent_exits(worker, monkeypatch):
             thread.join(3)
 
 
-def test_happy_path_takes_scn_and_imports(worker, vntextpatch):
+def test_happy_path_takes_scn_and_imports(worker):
     from app.dumping import dump_dir
-    from tests.fakes import fake_scn
     ctx, _, run, result = worker
     scn = list(fake_scn([{'message': 'あ'}]))
     run(files={'data.xp3/scn/a.ks.scn': scn, 'data.xp3/scn/b.ks.scn': scn,
@@ -399,10 +451,13 @@ def test_happy_path_takes_scn_and_imports(worker, vntextpatch):
         assert db.get_one(Project, ctx.slug).extracted_dir == str(dump_dir(ctx))
 
 
+KS = list('あ[p]'.encode('utf-16'))
+
+
 def test_ks_only_takes_ks(worker):
     from app.dumping import dump_dir
     ctx, _, run, result = worker
-    run(files={'data.xp3/main/a.ks': list('あ[p]'.encode('utf-16'))}, restored_files=1)
+    run(files={'data.xp3/main/a.ks': KS}, restored_files=1)
     assert (dump_dir(ctx) / 'a.ks').exists()
     assert any(e.message == '1 .ks taken' for e in result()[1])
 
@@ -411,8 +466,9 @@ def test_later_archive_wins(worker, sample_game):
     from app.dumping import dump_dir
     ctx, _, run, _ = worker
     (sample_game / 'data2.xp3').touch()
-    run(files={'data.xp3/scn/a.ks.scn': [1], 'DATA2.XP3/scn/a.ks.scn': [2]}, restored_files=2)
-    assert (dump_dir(ctx) / 'a.ks.scn').read_bytes() == bytes([2])
+    first, second = list(fake_scn([{'message': 'い'}])), list(fake_scn([{'message': 'う'}]))
+    run(files={'data.xp3/scn/a.ks.scn': first, 'DATA2.XP3/scn/a.ks.scn': second}, restored_files=2)
+    assert (dump_dir(ctx) / 'a.ks.scn').read_bytes() == bytes(second)
 
 
 def test_dump_keeps_earlier_scripts(worker):
@@ -420,7 +476,7 @@ def test_dump_keeps_earlier_scripts(worker):
     ctx, _, run, result = worker
     dump_dir(ctx).mkdir(parents=True)
     (dump_dir(ctx) / 'old.ks.scn').write_bytes(b'old')
-    run(files={'data.xp3/scn/new.ks.scn': [1]}, restored_files=1)
+    run(files={'data.xp3/scn/new.ks.scn': list(fake_scn([{'message': 'あ'}]))}, restored_files=1)
     assert (dump_dir(ctx) / 'old.ks.scn').read_bytes() == b'old'
     assert any('1 script' in e.message and 'already in dump' in e.message for e in result()[1])
 
@@ -430,17 +486,17 @@ def test_no_scripts_is_a_failure(worker, monkeypatch):
     _, _, run, result = worker
     run(files={'data.xp3/image.png': [1]}, restored_files=1)
     assert result()[0].status == 'done_with_errors'
-    assert any(e.kind == 'failed' and 'Try Let an agent extract or Dump by playing.' in e.message for e in result()[1])
+    assert last_failed(result()[1]).message.endswith('Try Let an agent extract or Dump by playing.')
 
 
-def test_unnamed_scenes_warn(worker):
+def test_unnamed_scenes_are_reported_by_dump(worker):
     _, _, run, result = worker
     run(files={'data.xp3/123': list(b'PSB\0')}, restored_files=1)
-    assert any(e.kind == 'guard' and '1 possible scenes were left without a name in cxdec-work' in e.message for e in result()[1])
+    assert any(e.kind == 'guard' and e.message == 'Cxdec_Tools dump: the key works; 1 possible scenes without names' for e in result()[1])
 
 
 def test_a_link_in_the_work_folder_is_not_followed(tmp_path):
-    from app.cxdec_extract import _take_scripts
+    from app.cxdec_extract import _select_scripts
     out = tmp_path / 'out'
     outside = tmp_path / 'outside'
     outside.mkdir()
@@ -448,7 +504,7 @@ def test_a_link_in_the_work_folder_is_not_followed(tmp_path):
     archive = out / 'data.xp3'
     archive.mkdir(parents=True)
     (archive / 'linked').symlink_to(outside, target_is_directory=True)
-    assert _take_scripts(out, [tmp_path / 'data.xp3'], tmp_path / 'dump')[0] == 0
+    assert _select_scripts(out, [tmp_path / 'data.xp3'])[0] == {}
     assert (outside / 'a.ks').read_bytes() == b'outside'
 
 
@@ -492,14 +548,14 @@ def test_a_timed_out_tool_ends_the_run_failed(worker, monkeypatch):
 
 
 def test_the_same_name_in_two_archives_is_taken_once(tmp_path):
-    from app.cxdec_extract import _take_scripts
+    from app.cxdec_extract import _select_scripts
     out = tmp_path / 'out'
     for archive in ('data.xp3', 'data2.xp3'):
         (out / archive / 'scn').mkdir(parents=True)
         (out / archive / 'scn' / 'a.ks.scn').write_bytes(archive.encode())
-    taken, kind, left = _take_scripts(out, [tmp_path / 'data.xp3', tmp_path / 'data2.xp3'], tmp_path / 'dump')
-    assert (taken, kind, left) == (1, '.scn', 0)
-    assert sorted(p.name for p in (tmp_path / 'dump').iterdir()) == ['a.ks.scn']
+    taken, kind, left = _select_scripts(out, [tmp_path / 'data.xp3', tmp_path / 'data2.xp3'])
+    assert (list(taken), kind, left) == (['a.ks.scn'], '.scn', 0)
+    assert taken['a.ks.scn'].read_bytes() == b'data2.xp3'
 
 
 def test_removal_retries_then_warns(worker, monkeypatch):
@@ -514,7 +570,7 @@ def test_removal_retries_then_warns(worker, monkeypatch):
         return original(parent, name)
     monkeypatch.setattr(cx, 'remove_leftover', refuse)
     monkeypatch.setattr(cx, '_import_dump', lambda *a: 'done')
-    run(files={'data.xp3/a.ks': [1]}, restored_files=1)
+    run(files={'data.xp3/a.ks': KS}, restored_files=1)
     assert len(calls) == cx.REMOVE_TRIES and result()[0].status == 'done'
     assert any(e.message == 'could not remove' for e in result()[1])
 
@@ -537,9 +593,10 @@ def test_cleanup_does_not_follow_nested_link(worker, tmp_path, monkeypatch):
     original = cx._run_tool
     def link(*args, **kw):
         work_in = ctx.dir / 'cxdec-work' / 'in'
-        import shutil
-        shutil.rmtree(work_in)
-        work_in.symlink_to(outside, target_is_directory=True)
+        if kw['label'] == 'Cxdec_Tools' and not work_in.is_symlink():
+            import shutil
+            shutil.rmtree(work_in)
+            work_in.symlink_to(outside, target_is_directory=True)
         return original(*args, **kw)
     monkeypatch.setattr(cx, '_run_tool', link)
     run(restored_files=0)
@@ -560,7 +617,7 @@ def test_stop_after_tool_does_not_import(worker, monkeypatch):
         return answer
     monkeypatch.setattr(cx, '_run_tool', stop)
     monkeypatch.setattr(cx, '_import_dump', lambda *a: pytest.fail('imported'))
-    run(files={'data.xp3/a.ks': [1]}, restored_files=1)
+    run(files={'data.xp3/a.ks': KS}, restored_files=1)
     assert result()[0].status == 'cancelled'
     assert not (ctx.dir / 'cxdec-work').exists()
 
@@ -568,16 +625,13 @@ def test_stop_after_tool_does_not_import(worker, monkeypatch):
 def test_no_scripts_failure_keeps_the_tool_tail(worker):
     _, _, run, result = worker
     run(lines=['first', 'last'], restored_files=1, summary=False)
-    failed = next(e for e in result()[1] if e.kind == 'failed')
+    failed = next(e for e in result()[1] if e.message == 'Cxdec_Tools recover: no scripts with a real name')
     assert failed.data['detail'] == 'first\nlast'
 
 
-def test_cancelled_worker_owns_extract_resources_until_finished(ready, client, project_slug, monkeypatch, tmp_path, db_for):
-    import json
-    import sys
+def test_cancelled_worker_owns_extract_resources_until_finished(ready, fake_tools, client, project_slug, monkeypatch, tmp_path, db_for):
     import threading
     import time
-    from pathlib import Path
     from app import cxdec_extract as cx
 
     url, started = ready
@@ -585,14 +639,14 @@ def test_cancelled_worker_owns_extract_resources_until_finished(ready, client, p
     plan.write_text(json.dumps({'lines': ['started'], 'sleep': 30}))
     monkeypatch.setenv('FAKE_CXDEC_PLAN', str(plan))
     monkeypatch.setattr(cx, 'POLL_S', 0.02)
-    monkeypatch.setattr(cx, 'tool_command', lambda settings, work: [sys.executable, str(Path(__file__).parent / 'fake_cxdec.py'), 'recover', 'xp3hnp', str(work / 'in'), str(work / 'out')])
     monkeypatch.setattr('app.extracting.resolve_agy', lambda _: 'fake-agy')
     original = cx._run_tool
     held, release = threading.Event(), threading.Event()
     def hold(*args, **kw):
         result = original(*args, **kw)
-        held.set()
-        assert release.wait(10)
+        if kw['label'] == 'Cxdec_Tools':
+            held.set()
+            assert release.wait(10)
         return result
     monkeypatch.setattr(cx, '_run_tool', hold)
     job_id = client.post(url + '/cxdec').json()['job_id']
@@ -729,3 +783,165 @@ def test_salt_pointer_panic_reads_as_unknown_encryption():
     panic = ["thread 'main' panicked at src/x.rs:1: salt pointer pattern not found"]
     assert cxdec_failure_message(panic) == "Cxdec_Tools does not know this game's encryption (not Hxv4)"
     assert cxdec_failure_message(['something else']) == 'Cxdec_Tools could not extract the archive.'
+
+
+# The attempt chain: GARbro, Cxdec_Tools recover, dump, then other archives that hide their names.
+
+SCN = list(fake_scn([{'message': 'あ'}]))
+
+
+def messages(events, start=''):
+    return [e.message for e in events if e.message.startswith(start)]
+
+
+def test_garbro_passes_first_and_cxdec_never_runs(worker, fake_tools):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    fake_tools({'data.xp3': {'entries': {'scn/a.scn': SCN, 'scn/b.scn': SCN, 'image/x.png': [1]}}})
+    run(files={'data.xp3/c.scn': SCN})
+    job, events = result()
+    assert job.status == 'done'
+    assert sorted(p.name for p in dump_dir(ctx).iterdir()) == ['a.scn', 'b.scn']
+    assert not messages(events, 'Copied') and not messages(events, 'Trying Cxdec_Tools')
+    assert messages(events, 'Imported:')
+    names = messages(events)
+    assert names.index('Trying GARbro on data.xp3') < names.index('GARbro passed: 2 .scn')
+    assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_garbro_unknown_then_cxdec_recover_passes(worker):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    run(files={'data.xp3/a.ks.scn': SCN}, restored_files=1)
+    job, events = result()
+    assert job.status == 'done'
+    assert messages(events, 'GARbro could not read data.xp3')
+    assert 'Cxdec_Tools recover passed: 1 .scn' in messages(events)
+    assert [p.name for p in dump_dir(ctx).iterdir()] == ['a.ks.scn']
+
+
+def test_garbro_garbage_fails_the_check_and_nothing_reaches_dump(worker, fake_tools):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    fake_tools({'data.xp3': {'entries': {'scn/g.scn': 'not a psb'}}})
+    run(files={'data.xp3/c.ks.scn': SCN}, restored_files=1)
+    job, events = result()
+    assert job.status == 'done'
+    assert 'GARbro: 1 .scn, 0 start with PSB (wrong scheme?)' in messages(events)
+    assert [p.name for p in dump_dir(ctx).iterdir()] == ['c.ks.scn']
+
+
+def test_unsafe_entry_fails_garbro_before_extracting(worker, fake_tools):
+    ctx, _, run, result = worker
+    fake_tools({'data.xp3': {'entries': {'../evil.ks': 'x', 'a.ks': 'x'}}})
+    run(files={'data.xp3/c.ks.scn': SCN}, restored_files=1)
+    job, events = result()
+    assert messages(events, 'GARbro: unsafe entry name ../evil.ks')
+    assert not messages(events, 'Extracting') and job.status == 'done'
+    assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_recover_fails_then_dump_runs_and_reports(worker):
+    ctx, _, run, result = worker
+    unnamed = {f'data.xp3/{n}': list(b'PSB\0') for n in (1, 2, 3)}
+    run(exit_code=1, dump={'exit_code': 0, 'files': unnamed})
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert 'Cxdec_Tools dump: the key works; 3 possible scenes without names' in messages(events)
+    assert last_failed(events).message.endswith('Try Let an agent extract or Dump by playing.')
+    assert not (ctx.dir / 'dump').exists()
+
+
+def test_other_hidden_archives_tried_smallest_first_and_skips_media(worker, sample_game):
+    from tests.helpers.xp3 import write_xp3
+    ctx, _, run, result = worker
+    hidden = lambda size: {chr(0x5000 + n): b'x' * size for n in range(3)}
+    for name, size in (('scr.xp3', 1), ('big.xp3', 500), ('voice.xp3', 5), ('patch.xp3', 5)):
+        write_xp3(sample_game / name, hidden(size))
+    run()
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert messages(events, 'Trying') == [
+        'Trying GARbro on data.xp3',
+        *(f'Trying Cxdec_Tools {mode} on {archive}' for archive in ('data.xp3', 'scr.xp3', 'big.xp3') for mode in ('recover', 'dump'))]
+
+
+def test_a_later_group_can_pass(worker, sample_game):
+    from app.dumping import dump_dir
+    from tests.helpers.xp3 import write_xp3
+    ctx, _, run, result = worker
+    write_xp3(sample_game / 'scr.xp3', {chr(0x5000): b'x'})
+    run(files={'scr.xp3/a.ks.scn': SCN}, restored_files=1)  # data.xp3 has no folder in the fake's output
+    assert result()[0].status == 'done'
+    assert 'Cxdec_Tools recover passed: 1 .scn' in messages(result()[1])
+    assert [p.name for p in dump_dir(ctx).iterdir()] == ['a.ks.scn']
+
+
+def test_every_attempt_failing_keeps_old_dump(worker):
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    dump_dir(ctx).mkdir(parents=True)
+    (dump_dir(ctx) / 'old.scn').write_bytes(b'old')
+    run(restored_files=0)
+    assert result()[0].status == 'done_with_errors'
+    assert [p.name for p in dump_dir(ctx).iterdir()] == ['old.scn']
+    assert (dump_dir(ctx) / 'old.scn').read_bytes() == b'old'
+
+
+def test_no_disk_check_when_garbro_passes(worker, fake_tools, monkeypatch):
+    _, _, run, result = worker
+    fake_tools({'data.xp3': {'entries': {'a.scn': SCN}}})
+    monkeypatch.setattr('app.cxdec_extract.shutil.disk_usage', lambda _: SimpleNamespace(free=1024 * 1024))
+    run()
+    assert result()[0].status == 'done' and messages(result()[1], 'Imported:')
+
+
+def test_disk_check_before_cxdec(worker, sample_game, monkeypatch):
+    ctx, _, run, result = worker
+    (sample_game / 'data.xp3').write_bytes(b'x' * (2 * 1024 * 1024))
+    monkeypatch.setattr('app.cxdec_extract.shutil.disk_usage', lambda _: SimpleNamespace(free=1024 * 1024))
+    run(files={'data.xp3/a.ks.scn': SCN})
+    job, events = result()
+    assert job.status == 'done_with_errors'
+    assert last_failed(events).message == 'need 5 MB free; 1 MB available'
+    assert not messages(events, 'Copied') and not messages(events, 'Trying Cxdec_Tools')
+
+
+def test_stop_during_the_vntextpatch_check(worker, fake_tools, monkeypatch):
+    import threading
+    import time
+    import app.cxdec_extract as cx
+    from app.dumping import dump_dir
+    ctx, job_id, run, result = worker
+    fake_tools({'data.xp3': {'entries': {'a.scn': SCN}}})
+    monkeypatch.setenv('FAKE_VNTEXTPATCH_SLEEP', '30')
+    original, started = cx._run_tool, threading.Event()
+    def tool(*args, **kw):
+        if kw['label'] == 'VNTextPatch':
+            started.set()
+        return original(*args, **kw)
+    monkeypatch.setattr(cx, '_run_tool', tool)
+    monkeypatch.setattr(cx, '_import_dump', lambda *a: pytest.fail('imported'))
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    assert started.wait(10)
+    time.sleep(0.1)
+    with ctx.Session() as db:
+        db.get_one(Job, job_id).status = 'cancelled'
+        db.commit()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert result()[0].status == 'cancelled'
+    assert not (ctx.dir / 'cxdec-work').exists() and not dump_dir(ctx).exists()
+
+
+def test_job_deadline_fails_without_import(worker, fake_tools, monkeypatch):
+    ctx, _, run, result = worker
+    fake_tools({'data.xp3': {'entries': {'a.scn': SCN}, 'sleep': 5}})
+    monkeypatch.setattr('app.cxdec_extract.JOB_TIMEOUT_S', 0.3)
+    monkeypatch.setattr('app.cxdec_extract._import_dump', lambda *a: pytest.fail('imported'))
+    run()
+    job, events = result()
+    assert job.status == 'failed'
+    assert last_failed(events).message == 'Extract with bundled tools timed out after 30 minutes'
+    assert not (ctx.dir / 'cxdec-work').exists()
