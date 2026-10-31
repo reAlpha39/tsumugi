@@ -86,6 +86,7 @@ def _check_tag_classes(v: Any) -> bool:
 
 _CHECKS = {
     "boundary_tags": _is_str_list,
+    "blank_line_ends_message": lambda v: isinstance(v, bool),
     "text_attrs": _is_str_list,
     "skip_blocks": _is_pair_list,
     "choice_pairs": _is_pair_list,
@@ -106,6 +107,7 @@ class ParserConfig:
     choice_pairs: list[list[str]] = field(default_factory=lambda: [["link", "endlink"]])
     text_attrs: list[str] = field(default_factory=list)
     tag_classes: dict[str, list[str]] = field(default_factory=_default_tag_classes)
+    blank_line_ends_message: bool = False
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
@@ -125,6 +127,7 @@ class ParserConfig:
     def to_dict(self) -> dict:
         return {
             "boundary_tags": list(self.boundary_tags),
+            "blank_line_ends_message": self.blank_line_ends_message,
             "skip_blocks": [list(p) for p in self.skip_blocks],
             "speaker_pattern": self.speaker_pattern,
             "speaker_tag": self.speaker_tag,
@@ -365,10 +368,14 @@ def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
 
     seg: list[Token] = []
     closer: str | None = None
+    previous: Token | None = None
     for tok in tokenize(text, config):
         named = tok.kind in ("tag", "cmd")
         attrs = [a for a in tok.attrs if (tok.name, a.name) in text_attrs]
-        if tok.kind in ("label", "skip") or named and (
+        blank_boundary = config.blank_line_ends_message and tok.kind == "newline" and (
+            previous is not None and previous.kind == "newline"
+        )
+        if blank_boundary or tok.kind in ("label", "skip") or named and (
             tok.name in boundary_tags or tok.name in closer_of or tok.name == closer or attrs
         ):
             close(seg, closer is not None)
@@ -380,6 +387,8 @@ def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
             seg, closer = [], closer_of.get(tok.name) if named else None
         else:
             seg.append(tok)
+        if tok.kind != "text" or tok.value.strip():
+            previous = tok
     close(seg, closer is not None)
     return out
 
