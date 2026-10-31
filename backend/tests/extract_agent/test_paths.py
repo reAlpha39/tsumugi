@@ -86,3 +86,15 @@ def test_link_followed_by_dotdot_is_refused(roots, tmp_path):
         pytest.skip('symlinks unavailable')
     with pytest.raises(PathRefused):
         resolve(roots, 'link/../work/file')
+
+
+@pytest.mark.parametrize('suffix', ['file=foo', 'file:foo'])
+def test_check_args_refuses_absolute_path_with_switch_delimiters(roots, tmp_path, suffix):
+    arg = str(tmp_path / 'outside' / suffix)
+    with pytest.raises(PathRefused, match='Argument refused'):
+        check_args(roots, [arg])
+
+
+def test_check_args_refuses_windows_root_relative_path(roots):
+    with pytest.raises(PathRefused, match='Argument refused'):
+        check_args(roots, [r'\outside\file'])

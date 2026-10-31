@@ -2,6 +2,7 @@
 
 import ntpath
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,7 +38,9 @@ def _is_link(path: Path) -> bool:
 
 def resolve(roots: Roots, raw: str, *, write: bool = False) -> Path:
     drive, tail = ntpath.splitdrive(raw)
-    if (drive and not tail.startswith(('\\', '/'))) or raw.startswith(('\\\\', '//')):
+    if (drive and not tail.startswith(('\\', '/'))) or raw.startswith(('\\', '//')):
+        raise PathRefused(f'Path refused: {raw}')
+    if os.name == 'nt' and not drive and raw.startswith('/'):
         raise PathRefused(f'Path refused: {raw}')
     if os.name != 'nt':
         if drive:
@@ -74,12 +77,12 @@ def runnable(roots: Roots, raw: str) -> tuple[Path, bool]:
 def check_args(roots: Roots, args: list[str]) -> None:
     for arg in args:
         candidate = arg
-        for separator in ('=', ':'):
-            if separator in arg and (arg.startswith('-') or arg.startswith('/')):
-                candidate = arg.split(separator, 1)[1]
-                break
+        # A slash switch has a single option name, not a path prefix.
+        switch = re.match(r"^(?:-[^/\\=:]+|/[^/\\=:]+)[=:](.*)$", arg)
+        if switch:
+            candidate = switch.group(1)
         drive, _ = ntpath.splitdrive(candidate)
-        if not (Path(candidate).is_absolute() or ntpath.isabs(candidate) or drive or '..' in candidate or candidate != arg):
+        if not (Path(candidate).is_absolute() or ntpath.isabs(candidate) or candidate.startswith('\\') or drive or '..' in candidate or candidate != arg):
             continue
         try:
             path = resolve(roots, candidate)
