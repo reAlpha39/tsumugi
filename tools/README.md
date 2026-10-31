@@ -84,3 +84,22 @@ cf47c2fa6f44866b6001f006bdef491176163e8e14faf09b65964222483ebde1  tools/GARbro/N
 c4c3842dddfef79afa8a3ead085429f343d52165f8c4054b0cf4b1003d51343f  tools/GARbro/System.Runtime.CompilerServices.Unsafe.dll
 d6fb0dcfee1490a8168117ed1b55758f11db38475417b3668d19f89dcb55cbdd  tools/GARbro/System.ValueTuple.dll
 ```
+
+## xp3-brute
+
+[xp3-brute](https://github.com/xmoezzz/xp3-brute), commit `c82cb14302138125640478556723705aa720007b`, is MIT
+licensed according to its Cargo.toml; see `xp3-brute/LICENSE-xp3-brute.txt`. Cargo.toml has no authors field;
+the notice names xmoezzz, the author of the pinned commit. The executable statically links
+[Unicorn](https://github.com/unicorn-engine/unicorn), GPL-2.0. The project's third-party notices are included.
+
+Built on the owner's Windows box with `cargo build --release`, using libclang and CMake from a local venv under Visual
+Studio 2022's `vcvars64` environment. `D:\Code\oss\xp3-brute\.buildenv` holds the setup. The executable is one file.
+
+SHA-256 (`shasum -a 256`):
+
+```
+ec8fa086fc5b2cb9de05f1e84e0b5855dc5a15058a680cf0394f76a0fb6524fa  tools/xp3-brute/xp3brute.exe
+e2d76f4b40867dc3c3923c3194e8f84cc1f22c415d028f74557bc961f18ea0bc  tools/xp3-brute/LICENSE-xp3-brute.txt
+58618dae61708c6aef9d5a1b41a124a2f85fd8bfcd9654d02a05c70ed86022f9  tools/xp3-brute/THIRD_PARTY_NOTICES.md
+
+```
