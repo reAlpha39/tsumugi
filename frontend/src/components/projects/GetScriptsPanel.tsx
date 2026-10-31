@@ -236,10 +236,12 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     if (!running || method !== 'agent' || activeId === null) return
     let live = true
     let sequence = 0
+    let received = 0
     const poll = () => {
       const current = ++sequence
       getExtract(slug).then((result) => {
-        if (live && current === sequence) {
+        if (live && current > received) {
+          received = current
           const card = result.job_id === activeId ? result.approval : null
           setApproval(card && answered.current?.jobId === activeId && answered.current.approvalId === card.id ? null : card)
         }
@@ -306,7 +308,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
       </div>
       {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
       {running && <p role="status">{workingText}</p>}
-      {running && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current = { jobId: activeId, approvalId: approval.id }; setApproval(null) }} />}
+      {running && !stopping && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current = { jobId: activeId, approvalId: approval.id }; setApproval((current) => current?.id === approval.id ? null : current) }} />}
       {jobId !== null && (
         <div className="flex h-96 border border-rule">
           <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />

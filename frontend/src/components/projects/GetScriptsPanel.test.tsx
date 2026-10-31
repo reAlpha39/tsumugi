@@ -486,3 +486,71 @@ test('an older poll cannot bring back an answered approval', async () => {
   await act(async () => resolve(response))
   expect(screen.queryByText('The agent wants to run a downloaded program')).not.toBeInTheDocument()
 })
+
+test('Stop hides approval during and after a successful request despite a stale poll', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const approval = { id: 3, program: 'tool.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  const response = { job_id: 7, method: 'agent' as const, runner: null, mode: 'approval' as const, approval }
+  let resolvePoll!: (value: typeof response) => void
+  let resolveStop!: () => void
+  vi.spyOn(api, 'getExtract').mockResolvedValueOnce(response).mockResolvedValueOnce(response).mockReturnValue(new Promise(r => { resolvePoll = r }))
+  vi.spyOn(api, 'stopJob').mockReturnValue(new Promise(r => { resolveStop = r }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await act(async () => { screen.getByRole('button', { name: 'Stop' }).click() })
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
+  await act(async () => { resolveStop(); resolvePoll(response) })
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
+})
+
+test('a failed Stop restores the approval', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const approval = { id: 3, program: 'tool.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, method: 'agent', runner: null, mode: 'approval', approval })
+  let reject!: (error: Error) => void
+  vi.spyOn(api, 'stopJob').mockReturnValue(new Promise((_, r) => { reject = r }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await screen.findByRole('button', { name: 'Allow' })
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
+  await act(async () => reject(new Error('failed')))
+  expect(await screen.findByRole('button', { name: 'Allow' })).toBeEnabled()
+})
+
+test('an answer to an old approval does not remove its replacement', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const approval = { id: 3, program: 'first.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  const response = { job_id: 7, method: 'agent' as const, runner: null, mode: 'approval' as const, approval }
+  vi.spyOn(api, 'getExtract').mockResolvedValueOnce(response).mockResolvedValueOnce(response).mockResolvedValue({ ...response, approval: { ...approval, id: 4, program: 'second.exe' } })
+  let resolve!: () => void
+  vi.spyOn(api, 'answerExtractApproval').mockReturnValue(new Promise(r => { resolve = r }))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  await act(async () => { screen.getByRole('button', { name: 'Allow' }).click() })
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(screen.getByText('second.exe')).toBeInTheDocument()
+  await act(async () => resolve())
+  expect(screen.getByText('second.exe')).toBeInTheDocument()
+})
+
+test('a slow poll can show approval even after the next poll has started', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  const approval = { id: 3, program: 'tool.exe', sha256: 'abc', url: null, args: [], reason: 'Extract', state: 'pending' as const }
+  const response = { job_id: 7, method: 'agent' as const, runner: null, mode: 'approval' as const, approval }
+  let resolve!: (value: typeof response) => void
+  vi.spyOn(api, 'getExtract').mockResolvedValueOnce(response).mockReturnValueOnce(new Promise(r => { resolve = r })).mockReturnValue(new Promise(() => {}))
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await act(async () => resolve(response))
+  expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument()
+})
