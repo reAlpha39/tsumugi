@@ -44,8 +44,10 @@ class Run:
     def log(self, kind: str, message: str, data: dict | None = None) -> None:
         cx._log(self.ctx, self.job_id, kind, message, data)
 
-    def tool(self, command: list[str], label: str, cwd: Path | None = None, fails=cx.nonzero_exit) -> "cx.ToolRun":
-        return cx._run_tool(self.ctx, self.job_id, command, label=label, cwd=cwd, deadline=self.deadline, fails=fails)
+    def tool(self, command: list[str], label: str, cwd: Path | None = None, fails=cx.nonzero_exit,
+             listing: bool = False) -> "cx.ToolRun":
+        return cx._run_tool(self.ctx, self.job_id, command, label=label, cwd=cwd, deadline=self.deadline,
+                            fails=fails, listing=listing)
 
 
 def other_hidden_archives(settings: Settings, game_path: Path) -> list[Path]:
@@ -89,13 +91,16 @@ def attempt_garbro(r: Run, archives: list[Path]) -> Attempt:
     label = "GARbro"
     r.log("info", f"Trying GARbro on {_names(archives)}")
     listings = {}
+    listing_cwd = r.work / "garbro"
+    listing_cwd.mkdir(parents=True, exist_ok=True)  # GARbro's cwd is always under cxdec-work
     for archive in archives:
-        done = r.tool(garbro.list_command(r.settings, archive), label, fails=cx.garbro_fails)
+        done = r.tool(garbro.list_command(r.settings, archive), label, cwd=listing_cwd, fails=cx.garbro_fails, listing=True)
         if done.outcome == "failed":
             return _failed(r, label, f"GARbro could not read {archive.name} (unknown format)", done)
         if done.outcome:
             return Attempt(label, [], done.outcome)
         listings[archive] = garbro.parse_listing(done.lines)
+        r.log("info", f"GARbro listed {len(listings[archive])} entries in {archive.name}")
     picked = garbro.pick_scripts([n for names in listings.values() for n in names])
     if unsafe := garbro.unsafe_names(picked):
         return _failed(r, label, f"GARbro: unsafe entry name {unsafe[0]}")

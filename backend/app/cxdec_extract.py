@@ -130,7 +130,7 @@ class _ToolStillRunning(OSError):
 
 @dataclass(frozen=True)
 class ToolRun:
-    """outcome: None (finished), "cancelled", "timed_out", "deadline" or "failed"; lines: all output, capped."""
+    """outcome: None (finished), "cancelled", "timed_out", "deadline" or "failed"; lines: all output, capped (a listing call keeps every entry line)."""
     outcome: str | None
     tail: list[str]
     summary: dict | None
@@ -157,13 +157,15 @@ def cxdec_failure_message(tail: list[str]) -> str:
 
 
 def _run_tool(ctx: ProjectContext, job_id: int, command: list[str], *, label: str, cwd: Path | None = None,
-              deadline: float, fails: Callable[[int, list[str], dict | None], bool] = nonzero_exit) -> ToolRun:
-    """Runs one tool; stops at min(now + CXDEC_TIMEOUT_S, deadline), a monotonic time."""
+              deadline: float, fails: Callable[[int, list[str], dict | None], bool] = nonzero_exit,
+              listing: bool = False) -> ToolRun:
+    """Runs one tool; stops at min(now + CXDEC_TIMEOUT_S, deadline), a monotonic time.
+    listing: archive listing lines are all kept in `lines` (no cap) and not logged as output."""
     with cxdec_process.launched(command, cwd=cwd) as (proc, job):
-        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails)
+        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails, listing)
 
 
-def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails):
+def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=False):
     tail = deque(maxlen=TAIL_LINES)
     lines = []
     pending = queue.Queue(maxsize=256)
@@ -181,6 +183,9 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails):
             if not value:
                 return
             tail.append(value)
+            if listing and parse_listing([value]):
+                lines.append(value)  # ponytail: bounded by the archive's entry names; stream-parse if that ever matters
+                return
             if len(lines) < OUTPUT_LINES_KEPT:
                 lines.append(value)
             if match := re.search(r"restored_files=(\d+) unrestored_files=(\d+)", value):

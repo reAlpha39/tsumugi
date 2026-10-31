@@ -809,6 +809,39 @@ def test_garbro_passes_first_and_cxdec_never_runs(worker, fake_tools):
     assert not (ctx.dir / 'cxdec-work').exists()
 
 
+def test_a_script_listed_after_20000_entries_is_still_found(worker, fake_tools, monkeypatch):
+    from app import cxdec_extract as cx
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    assert cx.OUTPUT_LINES_KEPT == 20_000
+    entries = {f'image/{n}.png': [1] for n in range(cx.OUTPUT_LINES_KEPT + 50)}
+    entries['scn/last.scn'] = SCN
+    fake_tools({'data.xp3': {'entries': entries}})
+    run(files={'data.xp3/c.scn': SCN})
+    job, events = result()
+    assert job.status == 'done'
+    assert [p.name for p in dump_dir(ctx).iterdir()] == ['last.scn']
+    assert not messages(events, 'Trying Cxdec_Tools')
+    assert 'GARbro listed 20051 entries in data.xp3' in messages(events)
+    assert len([e for e in events if e.kind == 'output']) < 50
+
+
+def test_garbro_runs_inside_the_work_folder(worker, fake_tools, monkeypatch):
+    from app import cxdec_extract as cx
+    ctx, _, run, result = worker
+    cwds = []
+    original = cx._run_tool
+    def spy(*args, **kw):
+        if kw['label'] == 'GARbro':
+            cwds.append(kw.get('cwd') and kw['cwd'].is_dir() and kw['cwd'])
+        return original(*args, **kw)
+    monkeypatch.setattr(cx, '_run_tool', spy)
+    fake_tools({'data.xp3': {'entries': {'scn/a.scn': SCN}}})
+    run(files={})
+    assert result()[0].status == 'done'
+    assert cwds and all(c and (ctx.dir / 'cxdec-work') in c.parents for c in cwds)
+
+
 def test_garbro_unknown_then_cxdec_recover_passes(worker):
     from app.dumping import dump_dir
     ctx, _, run, result = worker
