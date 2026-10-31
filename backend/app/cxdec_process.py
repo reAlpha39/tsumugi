@@ -99,7 +99,7 @@ class _WindowsJob:
         self.api.CloseHandle(self.handle)
 
 
-def start(command):
+def start(command, cwd=None):
     job = _WindowsJob() if WINDOWS else None
     proc = None
     try:
@@ -107,7 +107,7 @@ def start(command):
         if WINDOWS:
             flags['creationflags'] |= CREATE_SUSPENDED
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                encoding='utf-8', errors='replace', **flags)
+                                encoding='utf-8', errors='replace', cwd=cwd, **flags)
         if job:
             job.assign(proc)
             job.resume(proc.pid)
@@ -135,8 +135,8 @@ def close(job):
 
 
 @contextmanager
-def launched(command):
-    proc, job = start(command)
+def launched(command, cwd=None):
+    proc, job = start(command, cwd=cwd)
     try:
         yield proc, job
     finally:

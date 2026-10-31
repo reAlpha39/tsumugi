@@ -641,3 +641,14 @@ def test_restart_finalizes_cancelled_unfinished_extract(worker):
     with ctx.Session() as db:
         job = db.get_one(Job, job_id)
         assert job.status == 'cancelled' and job.finished_at is not None
+
+
+def test_cxdec_launched_passes_cwd(tmp_path):
+    from pathlib import Path
+
+    import sys
+    from app import cxdec_process
+
+    with cxdec_process.launched([sys.executable, '-c', 'import os; print(os.getcwd())'], cwd=tmp_path) as (proc, job):
+        output, _ = proc.communicate(timeout=10)
+    assert Path(output.strip()).resolve() == tmp_path.resolve()
