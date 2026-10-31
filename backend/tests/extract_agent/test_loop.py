@@ -1,0 +1,103 @@
+import json
+from pathlib import Path
+import pytest
+from app.db.models import Job, JobEvent
+from app.extract_agent import loop
+from app.extract_agent.paths import Roots
+from app.extract_agent.run_tool import Prepared
+from app.extract_agent.tools import ToolContext
+from app.translation.runners import RunnerError
+from tests.assistant.fakes import ScriptedChat, calls, text
+
+@pytest.fixture
+def env(project_ctx, make_job_ctx, tmp_path):
+    job = make_job_ctx(project_ctx, stage='extract', options={'extract': True}, status='running')
+    roots = Roots(*(tmp_path / n for n in ('work', 'dump', 'game', 'tools')), None)
+    for path in roots.readable: path.mkdir()
+    return project_ctx, job, ToolContext(roots, {}, lambda *args: None)
+
+def run(env, runner, mode='yolo', secrets=()):
+    return loop.run_api_agent(*env[:2], runner, 'system', env[2], mode=mode, secrets=secrets, timeout_s=60)
+
+def events(env):
+    with env[0].Session() as db:
+        return [(e.kind, e.message, e.data) for e in db.query(JobEvent).filter_by(job_id=env[1]).all()]
+
+def test_model_ending_without_a_tool_call_returns_none(env):
+    assert run(env, ScriptedChat([text('done')])) is None
+    assert events(env)[0][:2] == ('extracted', 'done')
+
+def test_tool_calls_are_logged_and_results_sent_back(env):
+    runner = ScriptedChat([calls(('list_dir', {'path': '.'})), text('done')])
+    assert run(env, runner) is None
+    messages = runner.requests[1].messages
+    assert messages[-2]['role'] == 'assistant' and messages[-1]['tool_call_id'] == 'call-1'
+    assert json.loads(messages[-1]['content'])['entries'] == []
+    assert [e[0] for e in events(env)] == ['tool', 'output', 'extracted']
+
+def test_unknown_tool_returns_an_error_and_counts(env):
+    runner = ScriptedChat([calls(('bad', {})), text('done')])
+    assert run(env, runner) is None
+    assert 'error' in json.loads(runner.requests[1].messages[-1]['content'])
+
+def test_call_limit_ends_failed(env, monkeypatch):
+    monkeypatch.setattr(loop, 'MAX_CALLS', 3)
+    assert run(env, ScriptedChat([calls(('bad', {})) for _ in range(3)])) == 'failed'
+    assert 'limit' in events(env)[-1][1].lower()
+
+def test_runner_error_ends_failed_with_its_message(env):
+    assert run(env, ScriptedChat([RunnerError('broken')])) == 'failed'
+    assert 'broken' in events(env)[-1][1]
+
+def test_old_tool_results_are_trimmed(env, monkeypatch):
+    monkeypatch.setattr(loop, 'KEEP_WHOLE', 1)
+    monkeypatch.setattr(loop, 'TRIMMED_CHARS', 5)
+    runner = ScriptedChat([calls(('list_dir', {'path': '.'})), calls(('list_dir', {'path': '.'})), text('done')])
+    assert run(env, runner) is None
+    results = [m['content'] for m in runner.requests[-1].messages if m['role'] == 'tool']
+    assert results[0].endswith(' [trimmed]') and not results[1].endswith(' [trimmed]')
+
+def prepared():
+    return Prepared(['tool'], Path('.'), 10, Path('tool'), 'hash', True, None, 'reason')
+
+def test_approval_mode_asks_once_per_sha_and_yolo_never_asks(env, monkeypatch):
+    asked = []
+    monkeypatch.setattr(loop, 'prepare_run', lambda *a: prepared())
+    monkeypatch.setattr(loop, 'execute_run', lambda *a: {'ok': True})
+    monkeypatch.setattr(loop, 'wait_for_answer', lambda *a: (asked.append(1) or 'allow', 0))
+    steps = lambda: [calls(('run', {})), calls(('run', {})), text('done')]
+    assert run(env, ScriptedChat(steps()), 'approval') is None
+    assert len(asked) == 1
+    assert run(env, ScriptedChat(steps())) is None and len(asked) == 1
+
+def test_deny_sends_the_declined_error(env, monkeypatch):
+    monkeypatch.setattr(loop, 'prepare_run', lambda *a: prepared())
+    monkeypatch.setattr(loop, 'wait_for_answer', lambda *a: ('deny', 0))
+    runner = ScriptedChat([calls(('run', {})), text('done')])
+    assert run(env, runner, 'approval') is None
+    assert json.loads(runner.requests[1].messages[-1]['content']) == {'error': 'The owner declined this program.'}
+
+def test_waiting_moves_the_deadline_out(env, monkeypatch):
+    monkeypatch.setattr(loop, 'prepare_run', lambda *a: prepared())
+    monkeypatch.setattr(loop, 'wait_for_answer', lambda *a: ('allow', 100))
+    deadlines = []
+    monkeypatch.setattr(loop, 'execute_run', lambda p, s, d: deadlines.append(d) or {})
+    before = loop.time.monotonic()
+    assert run(env, ScriptedChat([calls(('run', {})), text('done')]), 'approval') is None
+    assert deadlines[0] >= before + 159
+
+def test_secrets_are_scrubbed_from_events_and_messages(env):
+    runner = ScriptedChat([calls(('bad', {'secret': 'private'})), text('private')])
+    assert run(env, runner, secrets=('private',)) is None
+    assert 'private' not in str(events(env)) + str(runner.requests[1].messages)
+
+def test_stop_racing_allow_does_not_launch(env, monkeypatch):
+    monkeypatch.setattr(loop, 'prepare_run', lambda *a: prepared())
+    def allow(*args):
+        with env[0].Session() as db:
+            db.get(Job, env[1]).status = 'cancelled'
+            db.commit()
+        return 'allow', 0
+    monkeypatch.setattr(loop, 'wait_for_answer', allow)
+    monkeypatch.setattr(loop, 'execute_run', lambda *a: pytest.fail('launched after stop'))
+    assert run(env, ScriptedChat([calls(('run', {}))]), 'approval') == 'cancelled'
