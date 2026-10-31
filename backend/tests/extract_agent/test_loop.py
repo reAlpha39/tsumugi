@@ -147,3 +147,23 @@ def test_stop_serializes_with_program_launch(env):
     assert finished.is_set()
     with env[0].Session() as db:
         assert db.get(Job, env[1]).status == 'cancelled'
+
+
+def test_malformed_json_with_unicode_escaped_secret_is_not_echoed(env):
+    runner = ScriptedChat([calls(('bad', '{"x":"\\u0061bc')), text('done')])
+    assert run(env, runner, secrets=('abc',)) is None
+    assistant = runner.requests[1].messages[-2]
+    raw = assistant['tool_calls'][0]['function']['arguments']
+    assert '\\u0061bc' not in raw
+    assert '\\u0061bc' not in str(events(env))
+
+
+def test_process_wait_timeout_returns_tool_error(env, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(loop, 'prepare_run', lambda *a: prepared())
+    def fail(*args):
+        raise subprocess.TimeoutExpired('tool', 10)
+    monkeypatch.setattr(loop, 'execute_run', fail)
+    runner = ScriptedChat([calls(('run', {})), text('done')])
+    assert run(env, runner) is None
+    assert 'error' in json.loads(runner.requests[-1].messages[-1]['content'])

@@ -1,5 +1,6 @@
 """Chat and tool loop for API-based extraction."""
 import json
+import subprocess
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -42,13 +43,8 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
     def safe_arguments(call):
         if call.arguments is not None:
             return json.dumps(scrub(call.arguments, secrets), ensure_ascii=False)
-        # Malformed JSON can still contain encoded secrets.
-        raw = scrub(call.raw, secrets)
-        for secret in secrets:
-            if secret:
-                raw = raw.replace(json.dumps(secret, ensure_ascii=True)[1:-1], '***')
-                raw = raw.replace(json.dumps(secret, ensure_ascii=False)[1:-1], '***')
-        return raw
+        # Invalid JSON may encode secrets in arbitrarily many ways; do not echo it.
+        return '{}'
 
     # Tools can emit their own events (notably downloads).
     original_log = tool_ctx.log
@@ -115,7 +111,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                         result = FILE_TOOLS[call.name](tool_ctx, call.arguments)
                     else:
                         raise ToolError(f'Unknown tool: {call.name}')
-                except (ToolError, TypeError, ValueError, KeyError, OSError, RuntimeError) as exc:
+                except (ToolError, TypeError, ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
                     result = {'error': str(exc)}
                 result = scrub(result, secrets)
                 content = json.dumps(result, ensure_ascii=False)
