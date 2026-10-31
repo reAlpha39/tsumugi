@@ -19,11 +19,13 @@ def parse_listing(lines: Iterable[str]) -> list[str]:
 
 
 def unsafe_names(names: Iterable[str]) -> list[str]:
-    """Names an archive could use to escape the output folder: absolute, drive, UNC or any `..` part."""
+    """Names an archive could use to escape the output folder: absolute, drive or stream (`:`), UNC, NUL or a `..`-like part."""
 
     def unsafe(name: str) -> bool:
         parts = name.replace("\\", "/").split("/")
-        return parts[0] == "" or ":" in parts[0] or ".." in parts
+        # Win32 strips trailing dots and spaces from each part, so ".. " and "..." climb like "..".
+        dotty = any(p != "." and p and not p.rstrip(" .") for p in parts)
+        return parts[0] == "" or dotty or any(":" in p or "\x00" in p for p in parts)
 
     return [n for n in names if unsafe(n)]
 

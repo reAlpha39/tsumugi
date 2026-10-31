@@ -39,6 +39,13 @@ def test_unsafe_names():
     assert unsafe_names(names) == names[1:]
 
 
+def test_unsafe_names_windows_forms():
+    unsafe = ["C:a.ks", "\\\\?\\C:\\a", "scn/..", "a/.. /b", "a/.../b", "a/.. ./b", "scn/C:a.ks", "a.ks:x", "a\x00b"]
+    safe = ["scn\\a.scn", "scn/./a.ks", "..a.ks"]
+    assert unsafe_names(unsafe) == unsafe
+    assert unsafe_names(safe) == []
+
+
 def test_pick_scripts_prefers_scn():
     assert pick_scripts(["a.ks", "B.SCN", "c.tjs"]) == ["B.SCN"]
     assert pick_scripts(["a.ks", "c.tjs"]) == ["a.ks"]
