@@ -23,7 +23,8 @@ function render(ui: ReactElement, { isHost = true }: { isHost?: boolean } = {}) 
 }
 
 beforeEach(() => {
-  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null }) // no agent is working, unless a test says so
+  vi.spyOn(api, 'getSettings').mockResolvedValue({ runners: [], host: {} as import('../../types').HostSettings })
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null }) // no agent is working, unless a test says so
 })
 afterEach(() => vi.useRealTimers())
 
@@ -274,7 +275,7 @@ test('another run after one ended starts with an empty log', async () => {
 
 test('opening the panel while an agent works follows that job, and only Stop can be pressed', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
-  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7 })
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, runner: null, mode: 'approval', approval: null })
   let stream: Stream | undefined
   const open = vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
     stream = handlers
@@ -347,7 +348,7 @@ test('lists Let an agent extract last', async () => {
 
 test('follows a running cxdec job in its own section', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
-  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, method: 'cxdec' })
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, method: 'cxdec', runner: null, mode: 'approval', approval: null })
   let stream: Stream | undefined
   vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
@@ -362,7 +363,7 @@ test('follows a running cxdec job in its own section', async () => {
 
 test('cxdec failure omits agent notes and a done job reports its import', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
-  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, method: 'cxdec' })
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, method: 'cxdec', runner: null, mode: 'approval', approval: null })
   vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 8 })
   let stream: Stream | undefined
   vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
