@@ -325,15 +325,15 @@ test('a dump in progress keeps the agent from starting until the dump is finishe
   await waitFor(() => expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled())
 })
 
-test('shows and starts Cxdec_Tools, locking the other ways', async () => {
+test('shows and starts the bundled tools, locking the other ways', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
   const open = vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
-  expect(await screen.findByText("Unpacks the raw scripts from the game's archives with the bundled Cxdec_Tools, without playing the game.")).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' }))
+  expect(await screen.findByText("Tries GARbro, then Cxdec_Tools, without running the game.")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Extract with bundled tools' }))
   expect(start).toHaveBeenCalledWith('s')
-  expect(await screen.findByText(/Cxdec_Tools is working/)).toBeInTheDocument()
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
   expect(open).toHaveBeenCalledWith('s', 7, 0, expect.any(Object))
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
@@ -343,7 +343,7 @@ test('lists Let an agent extract last', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
   await screen.findByRole('button', { name: 'Let an agent extract' })
-  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Dump by playing', 'Extract with Cxdec_Tools', 'Let an agent extract'])
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Dump by playing', 'Extract with bundled tools', 'Let an agent extract'])
 })
 
 test('follows a running cxdec job in its own section', async () => {
@@ -352,7 +352,7 @@ test('follows a running cxdec job in its own section', async () => {
   let stream: Stream | undefined
   vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
-  expect(await screen.findByText(/Cxdec_Tools is working/)).toBeInTheDocument()
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
   expect(screen.queryByText(/The agent is working/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
   expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeDisabled()
@@ -369,12 +369,12 @@ test('cxdec failure omits agent notes and a done job reports its import', async 
   vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
   const onImported = vi.fn()
   render(<GetScriptsPanel slug="s" onImported={onImported} />)
-  await screen.findByText(/Cxdec_Tools is working/)
+  await screen.findByText(/The bundled tools are working/)
   act(() => { stream!.onLog(extracted); stream!.onJob(finish('failed')) })
-  expect(screen.getByRole('alert')).toHaveTextContent('Cxdec_Tools could not extract the raw scripts.')
+  expect(screen.getByRole('alert')).toHaveTextContent('No bundled tool could extract the raw scripts.')
   expect(screen.queryByRole('region', { name: "The agent's notes" })).not.toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' }))
-  await screen.findByText(/Cxdec_Tools is working/)
+  await userEvent.click(screen.getByRole('button', { name: 'Extract with bundled tools' }))
+  await screen.findByText(/The bundled tools are working/)
   act(() => { stream!.onLog(ev({ id: 5, stage: 'extract', kind: 'info', data: summary })); stream!.onJob(finish('done')) })
   expect(onImported).toHaveBeenCalledWith(summary)
 })
@@ -384,14 +384,14 @@ test('both extract methods are locked while a dump starts', async () => {
   vi.spyOn(api, 'startDump').mockReturnValue(new Promise(() => {}))
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Dump by playing' }))
-  expect(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Extract with bundled tools' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
 })
 
 test('host actions off disables both extract methods with the LAN note', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   rtlRender(<IsHostContext.Provider value={false}><HostActionsContext.Provider value={false}><GetScriptsPanel slug="s" onImported={vi.fn()} /></HostActionsContext.Provider></IsHostContext.Provider>)
-  expect(await screen.findByRole('button', { name: 'Extract with Cxdec_Tools' })).toBeDisabled()
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
   expect(screen.getAllByText(/Turn on Allow host actions from the LAN/).length).toBeGreaterThan(0)
 })
@@ -404,7 +404,7 @@ test('all ways wait for both initial status checks', async () => {
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
   act(() => resolveExtract({ job_id: null }))
-  expect(await screen.findByRole('button', { name: 'Extract with Cxdec_Tools' })).toBeEnabled()
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
 })
 
 test('cxdec and dump are locked while the agent is starting', async () => {
@@ -412,7 +412,7 @@ test('cxdec and dump are locked while the agent is starting', async () => {
   vi.spyOn(api, 'startExtract').mockReturnValue(new Promise(() => {}))
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Let an agent extract' }))
-  expect(screen.getByRole('button', { name: 'Extract with Cxdec_Tools' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Extract with bundled tools' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeDisabled()
 })
 
