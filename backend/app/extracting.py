@@ -32,6 +32,7 @@ from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 from app.translation.events import record
 from app.translation.runners import ApiRunner
+from app.extract_agent.launch_lock import launch_lock
 from app.extract_agent.paths import Roots
 from app.extract_agent.tools import ToolContext
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
@@ -243,7 +244,9 @@ def start_extract(ctx: ProjectContext, settings: Settings) -> int:
             raise HTTPException(status_code=409, detail="finish the dump before letting an agent extract")
         if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first() or active_extract_job_id(db) is not None:
             raise HTTPException(status_code=409, detail="a run is already active")
-        job = Job(stage=STAGE, runner={"name": runner.name if runner else "agy", "type": runner.type if runner else "agy"}, scope={}, options={"extract": True}, log=[])
+        job = Job(stage=STAGE, runner={"name": runner.name if runner else "agy", "type": runner.type if runner else "agy"},
+                  scope={}, options={"extract": True, "runner_config": runner.model_dump() if runner else None,
+                                     "mode": project.extract_mode or "approval"}, log=[])
         db.add(job)
         db.commit()
     threading.Thread(target=run_extract, args=(ctx, settings, job.id), daemon=True).start()
@@ -259,18 +262,39 @@ def run_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None:
             db.execute(started.values(status="running", started_at=datetime.now(UTC)))
             db.commit()
             project = db.get_one(Project, ctx.slug)
-            status = db.get_one(Job, job_id).status
-        outcome = _run(ctx, settings, job_id, project) if status == "running" else "cancelled"
-        with ctx.Session() as db:
-            job = _locked_job(db, job_id)  # a Stop cannot land between this read and the final status
-            _finish_job(db, job, "cancelled" if job.status == "cancelled" else outcome)
+            job = db.get_one(Job, job_id)
+            status, options = job.status, dict(job.options)
+        runner = RunnerConfig.model_validate(options["runner_config"]) if options.get("runner_config") else None
+        secrets = [settings.access_token] if runner and runner.type == "api" else []
+        try:
+            outcome = _run(ctx, settings, job_id, project, runner, options.get("mode", "approval"), secrets) if status == "running" else "cancelled"
+        except Exception as exc:
+            if secrets:
+                raise RuntimeError(scrub(f"{type(exc).__name__}: {exc}", secrets)) from None
+            raise
+        # Stop uses the same lock: it either wins before import, or sees the finished job afterwards.
+        with launch_lock:
+            with ctx.Session() as db:
+                status = db.get_one(Job, job_id).status
+            if status == "cancelled":
+                outcome = "cancelled"
+            elif outcome is None:
+                try:
+                    outcome = _import_dump(ctx, settings, job_id, secrets)
+                except Exception as exc:
+                    if secrets:
+                        raise RuntimeError(scrub(f"{type(exc).__name__}: {exc}", secrets)) from None
+                    raise
+            with ctx.Session() as db:
+                job = _locked_job(db, job_id)
+                _finish_job(db, job, "cancelled" if job.status == "cancelled" else outcome)
 
 
-def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project) -> str:
+def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project,
+         runner: RunnerConfig | None, mode: str, secrets: list) -> str | None:
     """Runs the agent, reports what it left and, if it ended on its own, imports dump/ (spec 2.6 Afterwards).
     A stopped or timed-out agent may have left a half-written script, so its dump/ is not imported."""
     agent_dir, game_path = ctx.dir / AGENT_DIR, Path(project.game_path)
-    runner = resolve_extract_runner(settings, project)
     api = runner is not None and runner.type == "api"
     instructions = write_instructions(ctx, settings, project, api=api)
     if (agent_dir / NOTES).is_file():  # an earlier run's notes stay, but are never shown as this run's
@@ -278,18 +302,19 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
     before = snapshot(game_path)
     downloaded_before = _downloads(agent_dir / DOWNLOADS)  # earlier runs' downloads stay; only this run's are logged
     if api:
-        key = get_key(runner.name, runner.base_url)
         roots = Roots(agent_dir, dump_dir(ctx), game_path, settings.tool_dir,
                       Path(settings.user_tools_dir) if settings.user_tools_dir else None)
         tool_ctx = ToolContext(roots, {}, lambda kind, message, data=None: _log(ctx, job_id, kind, message, data))
         _log(ctx, job_id, "info", "Agent started")
         try:
+            key = get_key(runner.name, runner.base_url)
+            secrets.append(key)
             outcome = run_api_agent(ctx, job_id, ApiRunner(runner, key), instructions.read_text(encoding="utf-8"),
-                                    tool_ctx, mode=project.extract_mode or "approval",
+                                    tool_ctx, mode=mode,
                                     secrets=(settings.access_token, key), timeout_s=EXTRACT_TIMEOUT_S)
         except Exception as exc:
             _log(ctx, job_id, "failed", scrub(f"Extract agent failed: {type(exc).__name__}: {exc}",
-                                               (settings.access_token, key)))
+                                               secrets))
             outcome = "failed"
     else:
         command = agy_command(settings, ctx, game_path, runner.model if runner else None)
@@ -299,18 +324,18 @@ def _run(ctx: ProjectContext, settings: Settings, job_id: int, project: Project)
             text=True, encoding="utf-8", errors="replace", **procs.NEW_GROUP,
         )
         outcome = _watch(ctx, job_id, proc)
-    _report(ctx, job_id, game_path, before, downloaded_before)
+    _report(ctx, job_id, game_path, before, downloaded_before, secrets)
     try:
         events = after_run_events(agent_dir, dump_dir(ctx), stopped=outcome is not None)
         with ctx.Session() as db:
             for kind, message, data in events:
-                record(db, job_id, STAGE, kind, message, data=data)
+                record(db, job_id, STAGE, kind, scrub(message, secrets), data=scrub(data, secrets))
             db.commit()
     except Exception as e:
-        logger.exception("extract checks failed")
+        logger.error("extract checks failed: %s", scrub(str(e), secrets))
         with suppress(Exception):
-            _log(ctx, job_id, "failed", f"Extract checks failed: {type(e).__name__}: {e}")
-    return outcome or _import_dump(ctx, settings, job_id)
+            _log(ctx, job_id, "failed", scrub(f"Extract checks failed: {type(e).__name__}: {e}", secrets))
+    return outcome
 
 
 def _watch(ctx: ProjectContext, job_id: int, proc: subprocess.Popen) -> str | None:
@@ -383,6 +408,7 @@ def _report(
     game_path: Path,
     before: dict[str, tuple[int, int]],
     downloaded_before: dict[str, str],
+    secrets: tuple = (),
 ) -> None:
     """Logs what the run left: changes in the game folder, as a warning; each file this run downloaded (new, or
     changed since the run began) with its SHA-256, so the record does not rest on the agent's notes alone; and the
@@ -393,6 +419,7 @@ def _report(
     downloads = {name: sha for name, sha in after.items() if downloaded_before.get(name) != sha}
     notes = agent_dir / NOTES
     text = notes.read_text(encoding="utf-8-sig", errors="replace")[:NOTES_MAX] if notes.is_file() else ""
+    changes, downloads, text = scrub(changes, secrets), scrub(downloads, secrets), scrub(text, secrets)
     with ctx.Session() as db:
         if changes:
             message = f"The game folder changed during the run: {', '.join(changes)}"
@@ -407,7 +434,7 @@ def _report(
         db.commit()
 
 
-def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int) -> str:
+def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int, secrets: tuple = ()) -> str:
     """With scripts in dump/, makes it the extracted folder and imports, as Finish dump does. Returns the outcome."""
     folder = dump_dir(ctx)
     if not count_scripts(folder):
@@ -423,7 +450,7 @@ def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int) -> str:
     except Exception as e:
         if (reason := _import_failure(e)) is None:
             raise
-        _log(ctx, job_id, "failed", f"Import failed: {reason}")
+        _log(ctx, job_id, "failed", scrub(f"Import failed: {reason}", secrets))
         return "done_with_errors"
     message = "Imported: {new} new, {kept} kept, {moved} moved, {orphaned} orphaned lines".format(**summary)
     _log(ctx, job_id, "info", message, summary)

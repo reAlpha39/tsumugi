@@ -466,7 +466,7 @@ def test_start_extract_creates_the_job_and_its_thread(ctx, settings, monkeypatch
     assert started == [{"target": run_extract, "args": (ctx, settings, job_id), "daemon": True}]
     with ctx.Session() as db:
         job = db.get_one(Job, job_id)
-        assert (job.stage, job.status, job.runner, job.options) == ("extract", "queued", {"name": "agy", "type": "agy"}, {"extract": True})
+        assert (job.stage, job.status, job.runner, job.options) == ("extract", "queued", {"name": "agy", "type": "agy"}, {"extract": True, "runner_config": None, "mode": "approval"})
         assert latest_pipeline_job(db) is None  # not a pipeline run: the project's last run stays as it was
 
 
@@ -661,3 +661,84 @@ def test_api_unexpected_failure_still_reports_and_checks(ctx, settings, start, m
     assert job.status == 'failed' and _extracted_dir(ctx) is None
     assert any('not imported' in e.message for e in events)
     assert any('left no extract-notes.md' in e.message for e in events)
+
+
+def test_runner_and_mode_are_frozen_when_queued(ctx, settings, start, monkeypatch):
+    settings = _extract_runner(ctx, settings)
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).extract_mode = 'yolo'
+        db.commit()
+    monkeypatch.setattr('app.extracting.get_key', lambda *args: None)
+    seen = []
+    monkeypatch.setattr('app.extracting.run_api_agent', lambda *args, **kwargs: seen.append((args[2].name, kwargs['mode'])) or 'failed')
+    job_id = start(ctx, settings)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.stage_runners = {}
+        project.extract_mode = 'approval'
+        db.commit()
+    settings.runners.clear()
+    run_extract(ctx, settings, job_id)
+    assert seen == [('extractor', 'yolo')]
+
+
+def test_api_reports_scrub_notes_downloads_and_checks(ctx, settings, start, monkeypatch):
+    settings = _extract_runner(ctx, settings).model_copy(update={'access_token': 'token-secret'})
+    monkeypatch.setattr('app.extracting.get_key', lambda *args: 'key-secret')
+    def work(*args, **kwargs):
+        workdir = ctx.dir / 'agent-extract'
+        (workdir / 'extract-notes.md').write_text('token-secret key-secret')
+        (workdir / 'downloads' / 'key-secret.txt').write_text('x')
+        return 'failed'
+    monkeypatch.setattr('app.extracting.run_api_agent', work)
+    monkeypatch.setattr('app.extracting.after_run_events', lambda *a, **kw: [('guard', 'token-secret', {'key-secret': 'token-secret'})])
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    _, events = _job(ctx, job_id)
+    assert 'token-secret' not in str([(e.message, e.data) for e in events])
+    assert 'key-secret' not in str([(e.message, e.data) for e in events])
+    assert any('***' in str(e.data) for e in events)
+
+
+def test_key_lookup_failure_still_reports_and_checks(ctx, settings, start, monkeypatch):
+    settings = _extract_runner(ctx, settings)
+    def fail(*args):
+        raise RuntimeError('keyring unavailable')
+    monkeypatch.setattr('app.extracting.get_key', fail)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert job.status == 'failed' and _extracted_dir(ctx) is None
+    assert any('left no extract-notes.md' in e.message for e in events)
+    assert any('dump\\ holds' in e.message for e in events)
+
+
+def test_stop_during_checks_prevents_import(ctx, settings, start, monkeypatch):
+    settings = _extract_runner(ctx, settings)
+    monkeypatch.setattr('app.extracting.get_key', lambda *args: None)
+    monkeypatch.setattr('app.extracting.run_api_agent', lambda *args, **kwargs: None)
+    def checks(*args, **kwargs):
+        (dump_dir(ctx) / 'partial.ks').write_bytes(b'partial')
+        with ctx.Session() as db:
+            db.get_one(Job, job_id).status = 'cancelled'
+            db.commit()
+        return []
+    monkeypatch.setattr('app.extracting.after_run_events', checks)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    assert _job(ctx, job_id)[0].status == 'cancelled' and _extracted_dir(ctx) is None
+
+
+def test_api_unexpected_report_error_does_not_leak_secrets(ctx, settings, start, monkeypatch):
+    settings = _extract_runner(ctx, settings).model_copy(update={'access_token': 'token-secret'})
+    monkeypatch.setattr('app.extracting.get_key', lambda *args: 'key-secret')
+    monkeypatch.setattr('app.extracting.run_api_agent', lambda *args, **kwargs: 'failed')
+    def fail(*args):
+        raise RuntimeError('token-secret key-secret')
+    monkeypatch.setattr('app.extracting._report', fail)
+    job_id = start(ctx, settings)
+    with pytest.raises(RuntimeError):
+        run_extract(ctx, settings, job_id)
+    job, events = _job(ctx, job_id)
+    assert 'token-secret' not in str(job.log) + str([(e.message, e.data) for e in events])
+    assert 'key-secret' not in str(job.log) + str([(e.message, e.data) for e in events])
