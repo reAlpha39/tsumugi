@@ -55,7 +55,7 @@ def prepare_run(ctx: ToolContext, args: dict) -> Prepared:
             raise ToolError('Working directory must be under agent-extract')
         name = str(path.relative_to(ctx.roots.downloads.resolve())) if asks else None
         source = ctx.downloads.get(name, {}).get('url') if asks else None
-        return Prepared([str(path), *arguments], cwd, float(timeout), path, sha256_file(path) if asks else None, asks, source, reason.strip())
+        return Prepared([str(path), *arguments], cwd, float(timeout), path, sha256_file(path, ctx.check) if asks else None, asks, source, reason.strip())
     except (KeyError, PathRefused, OSError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 

@@ -101,3 +101,80 @@ def test_directory_tools_do_not_use_eager_path_iteration(ctx, monkeypatch):
     monkeypatch.setattr(type(ctx.roots.work), 'glob', refused)
     assert call(ctx, 'list_dir', path='.')['entries'][0]['name'] == 'a.scn'
     assert call(ctx, 'copy_files', src_dir='.', pattern='**/*.scn', dest_dir=str(ctx.roots.dump))['count'] == 1
+
+
+def test_unzip_refuses_expanded_size_and_entry_count_without_partial_output(ctx, monkeypatch):
+    ctx.roots.downloads.mkdir()
+    with zipfile.ZipFile(ctx.roots.downloads / 'a.zip', 'w') as z:
+        z.writestr('one', '1234')
+        z.writestr('two', '5678')
+    monkeypatch.setattr('app.extract_agent.tools.ZIP_MAX_BYTES', 7, raising=False)
+    with pytest.raises(ToolError):
+        call(ctx, 'unzip', path='downloads/a.zip', dest='downloads/out')
+    assert not (ctx.roots.downloads / 'out').exists()
+    monkeypatch.setattr('app.extract_agent.tools.ZIP_MAX_BYTES', 100, raising=False)
+    monkeypatch.setattr('app.extract_agent.tools.ZIP_MAX_ENTRIES', 1, raising=False)
+    with pytest.raises(ToolError):
+        call(ctx, 'unzip', path='downloads/a.zip', dest='downloads/out')
+
+
+def test_download_stop_during_stream_does_not_write_or_log(ctx):
+    class SlowStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'first'
+            ctx.should_stop = lambda: True
+            yield b'second'
+    events = []
+    ctx.log = lambda *args: events.append(args)
+    ctx.should_stop = lambda: False
+    ctx.fetch_transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=SlowStream()))
+    with pytest.raises(ToolError):
+        call(ctx, 'download', url='https://8.8.8.8/a', name='a')
+    assert not (ctx.roots.downloads / 'a').exists()
+    assert not events and not ctx.downloads
+
+
+def test_download_stop_while_network_is_blocked_returns_without_late_write(ctx):
+    import threading
+    started, release = threading.Event(), threading.Event()
+    class BlockedStream(httpx.SyncByteStream):
+        def __iter__(self):
+            started.set()
+            release.wait(5)
+            yield b'late'
+    ctx.fetch_transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=BlockedStream()))
+    stopped = threading.Event()
+    ctx.should_stop = stopped.is_set
+    errors = []
+    def run():
+        try:
+            call(ctx, 'download', url='https://8.8.8.8/a', name='a')
+        except ToolError as exc:
+            errors.append(exc)
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert started.wait(2)
+    stopped.set()
+    thread.join(2)
+    assert not thread.is_alive() and errors
+    release.set()
+    assert not (ctx.roots.downloads / 'a').exists()
+
+
+def test_cancelled_copy_preserves_existing_destination(ctx):
+    (ctx.roots.work / 'src').write_bytes(b'x' * (2 * 1024 * 1024))
+    (ctx.roots.work / 'dest').write_bytes(b'original')
+    checks = iter((False, True))
+    ctx.should_stop = lambda: next(checks, True)
+    with pytest.raises(ToolError):
+        call(ctx, 'copy_file', src='src', dest='dest')
+    assert (ctx.roots.work / 'dest').read_bytes() == b'original'
+
+
+def test_unzip_refuses_parent_entry_even_if_it_resolves_back_inside_destination(ctx):
+    ctx.roots.downloads.mkdir()
+    with zipfile.ZipFile(ctx.roots.downloads / 'a.zip', 'w') as z:
+        z.writestr('../out/first', 'bad')
+    with pytest.raises(ToolError):
+        call(ctx, 'unzip', path='downloads/a.zip', dest='downloads/out')
+    assert not (ctx.roots.downloads / 'out').exists()
