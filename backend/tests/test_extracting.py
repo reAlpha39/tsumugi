@@ -759,6 +759,7 @@ def test_instructions_order_garbro_before_cxdec_and_check_before_dump(ctx, setti
     check = text[text.index("Whichever tool extracted"):]
     check = check[: check.index("\n\n")]
     assert "PSB" in check and "FE FE" in check
+    assert "C4. After the check in step 3 passes, copy story scripts" in text
 
 
 def test_known_tools_lists_garbro_as_bundled():

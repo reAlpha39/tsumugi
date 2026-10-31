@@ -120,7 +120,7 @@ C2. Run `"{cxdec}" recover xp3hnp "{cxdec_in}" "{cxdec_out}"`. `xp3hnp` is the h
 these games). The last log line is `final summary ... restored_files=N unrestored_files=M`.
 C3. Output is under `{cxdec_out}`, in `<archive name>/<path inside the archive>`. Named files keep their path \
 (for example `data.xp3/scn/5fd_aik19610325b.ks.scn`); unnamed files have no extension.
-C4. Copy story scripts flat into `{dump}`, one file per name, choosing by name and size. On D.C.5 FL (the only game \
+C4. After the check in step 3 passes, copy story scripts flat into `{dump}`, one file per name, choosing by name and size. On D.C.5 FL (the only game \
 tested), the story scripts are `.ks.scn` files under `scn/`; `main/*.ks` and other system scripts are not story. \
 For `.scn` files, `VNTextPatch.exe extractlocal` below shows whether they read.
 C5. Check for scenes left unnamed: a file with no extension whose first four bytes are `PSB\\0` or `mdf\\0` is \
