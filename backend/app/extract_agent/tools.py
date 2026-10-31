@@ -63,7 +63,7 @@ def _downloads_path(ctx, raw, write=False):
     return path
 
 
-def _write_chunks(ctx, dest, chunks):
+def _write_chunks(ctx, dest, chunks, *, hash_file=False):
     dest.parent.mkdir(parents=True, exist_ok=True)
     temp = None
     try:
@@ -72,8 +72,10 @@ def _write_chunks(ctx, dest, chunks):
             for chunk in chunks:
                 ctx.check()
                 out.write(chunk)
+        digest = sha256_file(temp, ctx.check) if hash_file else None
         ctx.check()
         os.replace(temp, dest)
+        return digest
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
@@ -235,11 +237,8 @@ def download(ctx, args):
     path = _downloads_path(ctx, ctx.roots.downloads / args['name'], True)
     url, body, _ = _fetch(ctx, args['url'], DOWNLOAD_MAX_BYTES)
     ctx.check()
-    _write_chunks(ctx, path, (body[i:i + 1024 * 1024] for i in range(0, len(body), 1024 * 1024)))
-    ctx.check()
-    digest = sha256_file(path, ctx.check)
-    ctx.check()
     name = str(path.relative_to(ctx.roots.downloads.resolve()))
+    digest = _write_chunks(ctx, path, (body[i:i + 1024 * 1024] for i in range(0, len(body), 1024 * 1024)), hash_file=True)
     ctx.downloads[name] = {'url': url, 'sha256': digest}
     ctx.log('download', f'Downloaded {name} from {url} (SHA-256: {digest})', {'url': url, 'name': name, 'sha256': digest})
     return {'name': name, 'url': url, 'sha256': digest}
