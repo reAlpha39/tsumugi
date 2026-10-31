@@ -209,7 +209,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   const [busy, setBusy] = useState(false)
   const [approval, setApproval] = useState<ExtractApproval | null>(null)
   const [stopping, setStopping] = useState(false) // stays set until the job ends, so a Stop is sent once
-  const answered = useRef<{ jobId: number; approvalId: number } | null>(null)
+  const answered = useRef(new Set<string>())
   const reported = useRef<number | null>(null) // the job whose import onImported has been told
   const finishedAt = job?.finished_at
   const activeId = jobId ?? followJobId
@@ -243,7 +243,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
         if (live && current > received) {
           received = current
           const card = result.job_id === activeId ? result.approval : null
-          setApproval(card && answered.current?.jobId === activeId && answered.current.approvalId === card.id ? null : card)
+          setApproval(card && answered.current.has(`${slug}:${activeId}:${card.id}`) ? null : card)
         }
       }, () => {})
     }
@@ -308,7 +308,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
       </div>
       {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
       {running && <p role="status">{workingText}</p>}
-      {running && !stopping && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current = { jobId: activeId, approvalId: approval.id }; setApproval((current) => current?.id === approval.id ? null : current) }} />}
+      {running && !stopping && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current.add(`${slug}:${activeId}:${approval.id}`); setApproval((current) => current?.id === approval.id ? null : current) }} />}
       {jobId !== null && (
         <div className="flex h-96 border border-rule">
           <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />
