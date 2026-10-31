@@ -102,4 +102,6 @@ ec8fa086fc5b2cb9de05f1e84e0b5855dc5a15058a680cf0394f76a0fb6524fa  tools/xp3-brut
 e2d76f4b40867dc3c3923c3194e8f84cc1f22c415d028f74557bc961f18ea0bc  tools/xp3-brute/LICENSE-xp3-brute.txt
 58618dae61708c6aef9d5a1b41a124a2f85fd8bfcd9654d02a05c70ed86022f9  tools/xp3-brute/THIRD_PARTY_NOTICES.md
 
+059c0d469cec9f906f9e604a79fe4228daf05062fe5a87fae0cca39fb3c5859f  tools/xp3-brute/third_party/retrowin32/NOTICE.md
+3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  tools/xp3-brute/third_party/retrowin32/LICENSE-APACHE-2.0.txt
 ```

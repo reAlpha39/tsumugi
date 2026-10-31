@@ -34,7 +34,8 @@ def test_garbro_console_is_bundled_with_its_license_and_provenance():
 def test_xp3_brute_is_bundled_with_its_license_and_provenance():
     tool_dir = Path(__file__).resolve().parents[2] / "tools"
     readme = (tool_dir / "README.md").read_text(encoding="utf-8")
-    for name in ("xp3brute.exe", "LICENSE-xp3-brute.txt", "THIRD_PARTY_NOTICES.md"):
+    for name in ("xp3brute.exe", "LICENSE-xp3-brute.txt", "THIRD_PARTY_NOTICES.md",
+                 "third_party/retrowin32/NOTICE.md", "third_party/retrowin32/LICENSE-APACHE-2.0.txt"):
         path = tool_dir / "xp3-brute" / name
         assert path.is_file(), name
         assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/xp3-brute/{name}" in readme
