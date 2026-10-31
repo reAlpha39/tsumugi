@@ -98,3 +98,13 @@ def test_check_args_refuses_absolute_path_with_switch_delimiters(roots, tmp_path
 def test_check_args_refuses_windows_root_relative_path(roots):
     with pytest.raises(PathRefused, match='Argument refused'):
         check_args(roots, [r'\outside\file'])
+
+
+@pytest.mark.parametrize('arg', ['/file=foo', '/file:foo'])
+def test_check_args_refuses_ambiguous_root_path(roots, arg):
+    with pytest.raises(PathRefused, match='Argument refused'):
+        check_args(roots, [arg])
+
+
+def test_check_args_allows_out_switch_with_writable_path(roots):
+    check_args(roots, ['/out:' + str(roots.work / 'output')])

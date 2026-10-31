@@ -81,6 +81,8 @@ def check_args(roots: Roots, args: list[str]) -> None:
         switch = re.match(r"^(?:-[^/\\=:]+|/[^/\\=:]+)[=:](.*)$", arg)
         if switch:
             candidate = switch.group(1)
+            if arg.startswith('/') and not (Path(candidate).is_absolute() or ntpath.isabs(candidate)):
+                raise PathRefused(f'Argument refused: {arg}')
         drive, _ = ntpath.splitdrive(candidate)
         if not (Path(candidate).is_absolute() or ntpath.isabs(candidate) or candidate.startswith('\\') or drive or '..' in candidate or candidate != arg):
             continue
