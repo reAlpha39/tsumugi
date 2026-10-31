@@ -168,7 +168,7 @@ def copy_modules(r: Run, game_path: Path, into: Path) -> bool:
     return cx._status(r.ctx, r.job_id) != "cancelled"
 
 
-def attempt_xp3brute(r: Run, game_exe: Path, archives: list[Path]) -> Attempt:
+def attempt_xp3brute(r: Run, game_path: Path, game_exe: Path, archives: list[Path]) -> Attempt:
     label = "xp3-brute"
     r.log("info", f"Trying {label} on {_names(archives)}")
     if not _remove(r, "in") or not _remove(r, "out"):
@@ -176,7 +176,7 @@ def attempt_xp3brute(r: Run, game_exe: Path, archives: list[Path]) -> Attempt:
     into = r.work / "in"
     if not cx._copy_inputs(r.ctx, r.job_id, game_exe, archives, into):
         return Attempt(label, [], "cancelled")
-    if not copy_modules(r, game_exe.parent, into):
+    if not copy_modules(r, game_path, into):
         return Attempt(label, [], "cancelled")
     for archive in archives:
         out = r.work / "out" / archive.name
@@ -300,7 +300,7 @@ def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: fl
     if problem := _space_problem(r, [*data, *_modules(game_path)]):
         r.log("failed", problem)
         return "done_with_errors"
-    if end := _step(r, attempt_xp3brute(r, exe, data)):
+    if end := _step(r, attempt_xp3brute(r, game_path, exe, data)):
         return end
     r.log("failed", FINAL_FAILURE)
     return "done_with_errors"

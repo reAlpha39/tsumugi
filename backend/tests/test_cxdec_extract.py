@@ -1141,3 +1141,29 @@ def test_stop_during_xp3brute(worker, tmp_path):
     assert not thread.is_alive()
     assert result()[0].status == 'cancelled'
     assert not (ctx.dir / 'cxdec-work').exists()
+
+
+def test_xp3brute_nested_exe_copies_modules_from_game_folder(worker, sample_game, tmp_path, monkeypatch):
+    from app import xp3brute
+    ctx, _, run, result = worker
+    nested = sample_game / 'bin'
+    nested.mkdir()
+    (nested / 'game.exe').write_bytes((sample_game / 'game.exe').read_bytes())
+    (nested / 'wrong.dll').write_bytes(b'nested module')
+    (sample_game / 'root.dll').write_bytes(b'root module')
+    (sample_game / 'plugin').mkdir()
+    (sample_game / 'plugin' / 'filter.tpm').write_bytes(b'plugin module')
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).game_exe = 'bin/game.exe'
+        db.commit()
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'data.xp3': {'entries': {'a.ks': '[s]\nHello'}}}))
+    original = xp3brute.unpack_command
+    copied = []
+    def inspect(settings, archive, out, exe, modules):
+        copied.extend(p.relative_to(modules).as_posix() for p in modules.rglob('*') if p.is_file())
+        return original(settings, archive, out, exe, modules)
+    monkeypatch.setattr(xp3brute, 'unpack_command', inspect)
+    run(exit_code=1)
+    assert result()[0].status == 'done'
+    assert 'root.dll' in copied and 'plugin/filter.tpm' in copied
+    assert 'wrong.dll' not in copied
