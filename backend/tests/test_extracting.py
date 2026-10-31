@@ -798,3 +798,33 @@ def test_extract_import_logs_parser_note(ctx, settings, agy, start):
     job, events = _job(ctx, job_id)
     assert job.status == 'done'
     assert any(e.kind == 'info' and e.message == PARSER_NOTE for e in events)
+
+
+@pytest.mark.parametrize("api", [False, True])
+def test_xp3brute_agent_instructions(ctx, settings, api):
+    with ctx.Session() as db:
+        text = write_instructions(ctx, settings, db.get_one(Project, ctx.slug), api=api).read_text(encoding="utf-8")
+    tool = settings.tool_dir / "xp3-brute" / "xp3brute.exe"
+    incoming = ctx.dir / "agent-extract" / "xp3brute-in"
+    output = ctx.dir / "agent-extract" / "xp3brute-out"
+    assert f'"{tool}" unpack "<copied archive>" "{output}\\<archive name>" --exe "<copied exe>" --filter-exe "{incoming}" --no-hx-name-bootstrap --no-progress' in text
+    assert "every `*.dll` and `*.tpm`" in text and "keep the `plugin` folder" in text
+    assert text.index("C6.") < text.index("4. If GARbro and Cxdec_Tools both fail") < text.index("## Known tools")
+    stop = text.split("## When to stop early")[1].split("## Known tools")[0]
+    assert "xp3-brute" in stop
+    assert "xp3-brute (bundled)" in KNOWN_TOOLS
+    if api:
+        assert f"run(program={tool}," in text.split("## API tools")[1]
+
+
+def test_xp3brute_leftovers_are_removed(ctx, settings, agy, start):
+    def work():
+        for name in ("xp3brute-in", "xp3brute-out"):
+            folder = ctx.dir / "agent-extract" / name
+            folder.mkdir()
+            (folder / "file").write_bytes(b"x")
+    agy(act=work)
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    for name in ("xp3brute-in", "xp3brute-out"):
+        assert not (ctx.dir / "agent-extract" / name).exists()

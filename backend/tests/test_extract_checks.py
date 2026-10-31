@@ -62,7 +62,7 @@ def test_scan_stops_at_the_limit(tmp_path, monkeypatch):
 
 def test_leftovers_are_removed_and_nothing_else(tmp_path):
     agent = tmp_path / "agent-extract"
-    for name in ("cxdec-in", "cxdec-out", "downloads"):
+    for name in (*extract_checks.LEFTOVERS, "downloads"):
         (agent / name).mkdir(parents=True)
     (agent / "downloads" / "x.zip").write_bytes(b"zip")
     (agent / "INSTRUCTIONS.md").write_text("keep")

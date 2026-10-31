@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.dumping import count_scripts
 
-LEFTOVERS = ("cxdec-in", "cxdec-out")
+LEFTOVERS = ("cxdec-in", "cxdec-out", "xp3brute-in", "xp3brute-out")
 SCAN_LIMIT = 50_000
 
 
