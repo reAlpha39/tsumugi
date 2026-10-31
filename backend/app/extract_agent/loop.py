@@ -51,6 +51,8 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
         return '{}'
 
     # Tools can emit their own events (notably downloads).
+    original_check = tool_ctx.should_stop
+    tool_ctx.should_stop = lambda: stopped() or time.monotonic() >= deadline
     original_log = tool_ctx.log
     tool_ctx.log = log
     try:
@@ -143,9 +145,14 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                         raise ToolError(f'Unknown tool: {call.name}')
                 except (ToolError, TypeError, ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
                     result = {'error': str(exc)}
+                if stopped():
+                    return 'cancelled'
+                if time.monotonic() >= deadline:
+                    return failed('Extract agent deadline exceeded.')
                 result = scrub(result, secrets)
                 content = json.dumps(result, ensure_ascii=False)
                 log('output', content[:500], {'detail': content})
                 messages.append({'role': 'tool', 'tool_call_id': scrub(call.id, secrets), 'content': content})
     finally:
         tool_ctx.log = original_log
+        tool_ctx.should_stop = original_check

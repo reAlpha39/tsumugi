@@ -6,6 +6,8 @@ import hashlib
 import os
 import heapq
 import sqlite3
+import queue
+import threading
 import tempfile
 import shutil
 import zipfile
@@ -19,6 +21,8 @@ from .net import FetchRefused, fetch, page_text
 from .paths import PathRefused, Roots, resolve
 
 DOWNLOAD_MAX_BYTES = 500 * 1024 * 1024
+ZIP_MAX_BYTES = 500 * 1024 * 1024
+ZIP_MAX_ENTRIES = 20000
 PAGE_MAX_BYTES = 10 * 1024 * 1024
 
 
@@ -32,12 +36,18 @@ class ToolContext:
     downloads: dict[str, dict]
     log: Callable[[str, str, dict | None], None]
     fetch_transport: httpx.BaseTransport | None = None
+    should_stop: Callable[[], bool] = lambda: False
+
+    def check(self):
+        if self.should_stop():
+            raise ToolError("Extract stopped or deadline exceeded")
 
 
-def sha256_file(path: Path) -> str:
+def sha256_file(path: Path, check=lambda: None) -> str:
     digest = hashlib.sha256()
     with path.open('rb') as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            check()
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -53,11 +63,27 @@ def _downloads_path(ctx, raw, write=False):
     return path
 
 
+def _write_chunks(ctx, dest, chunks):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
+            temp = Path(out.name)
+            for chunk in chunks:
+                ctx.check()
+                out.write(chunk)
+        ctx.check()
+        os.replace(temp, dest)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 def _copy(ctx, src, dest):
     src = _path(ctx, src)
     dest = _path(ctx, dest, True)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dest)
+    with src.open('rb') as source:
+        _write_chunks(ctx, dest, iter(lambda: source.read(1024 * 1024), b''))
 
 
 def list_dir(ctx, args):
@@ -66,6 +92,7 @@ def list_dir(ctx, args):
         nonlocal count
         with os.scandir(_path(ctx, args['path'])) as scan:
             for entry in scan:
+                ctx.check()
                 count += 1
                 yield Path(entry.path)
     first = heapq.nsmallest(500, entries(), key=lambda p: p.name)
@@ -85,6 +112,7 @@ def read_file(ctx, args):
     try:
         with path.open('rb') as f:
             for chunk in iter(lambda: f.read(65536), b''):
+                ctx.check()
                 if b'\x00' in chunk:
                     binary = True
                     break
@@ -100,6 +128,7 @@ def read_file(ctx, args):
     with path.open('r', encoding='utf-8', newline='') as f:
         left = offset
         while left:
+            ctx.check()
             chunk = f.read(min(left, 8192))
             if not chunk:
                 return {'text': ''}
@@ -110,7 +139,7 @@ def read_file(ctx, args):
 def file_info(ctx, args):
     path = _path(ctx, args['path'])
     stat = path.stat()
-    return {'size': stat.st_size, 'mtime': stat.st_mtime, 'sha256': sha256_file(path)}
+    return {'size': stat.st_size, 'mtime': stat.st_mtime, 'sha256': sha256_file(path, ctx.check)}
 
 
 def copy_file(ctx, args):
@@ -118,7 +147,7 @@ def copy_file(ctx, args):
     return {'copied': True}
 
 
-def _glob_files(root, pattern):
+def _glob_files(root, pattern, check=lambda: None):
     parts = Path(pattern).parts
     if not parts or Path(pattern).is_absolute() or '..' in parts:
         raise ToolError('Invalid glob pattern')
@@ -132,6 +161,7 @@ def _glob_files(root, pattern):
             yield from walk(directory, index + 1)
         with os.scandir(directory) as scan:
             for entry in scan:
+                check()
                 path = Path(entry.path)
                 if part == '**':
                     if entry.is_dir(follow_symlinks=False):
@@ -153,7 +183,7 @@ def copy_files(ctx, args):
     with tempfile.TemporaryDirectory() as temp:
         with sqlite3.connect(str(Path(temp) / 'matches.db')) as db:
             db.execute('CREATE TABLE matches (path TEXT PRIMARY KEY)')
-            db.executemany('INSERT OR IGNORE INTO matches VALUES (?)', ((str(p),) for p in _glob_files(source, args['pattern'])))
+            db.executemany('INSERT OR IGNORE INTO matches VALUES (?)', ((str(p),) for p in _glob_files(source, args['pattern'], ctx.check)))
             for (raw,) in db.execute('SELECT path FROM matches ORDER BY path COLLATE BINARY'):
                 path = _path(ctx, raw)
                 if path.is_file():
@@ -175,17 +205,40 @@ def write_file(ctx, args):
     return {'written': len(text)}
 
 
+def _fetch(ctx, url, max_bytes):
+    # DNS and socket calls can block; the worker has no access to output files.
+    answers = queue.Queue(maxsize=1)
+    check = ctx.check
+    def worker():
+        try:
+            answers.put((fetch(url, max_bytes=max_bytes, transport=ctx.fetch_transport, check=check), None))
+        except Exception as exc:
+            answers.put((None, exc))
+    threading.Thread(target=worker, daemon=True).start()
+    while True:
+        ctx.check()
+        try:
+            result, error = answers.get(timeout=.1)
+            if error:
+                raise error
+            return result
+        except queue.Empty:
+            pass
+
+
 def fetch_url(ctx, args):
-    url, body, content_type = fetch(args['url'], max_bytes=PAGE_MAX_BYTES, transport=ctx.fetch_transport)
+    url, body, content_type = _fetch(ctx, args['url'], PAGE_MAX_BYTES)
     return {'url': url, 'text': page_text(body, content_type)[:20000]}
 
 
 def download(ctx, args):
     path = _downloads_path(ctx, ctx.roots.downloads / args['name'], True)
-    url, body, _ = fetch(args['url'], max_bytes=DOWNLOAD_MAX_BYTES, transport=ctx.fetch_transport)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(body)
-    digest = sha256_file(path)
+    url, body, _ = _fetch(ctx, args['url'], DOWNLOAD_MAX_BYTES)
+    ctx.check()
+    _write_chunks(ctx, path, (body[i:i + 1024 * 1024] for i in range(0, len(body), 1024 * 1024)))
+    ctx.check()
+    digest = sha256_file(path, ctx.check)
+    ctx.check()
     name = str(path.relative_to(ctx.roots.downloads.resolve()))
     ctx.downloads[name] = {'url': url, 'sha256': digest}
     ctx.log('download', f'Downloaded {name} from {url} (SHA-256: {digest})', {'url': url, 'name': name, 'sha256': digest})
@@ -197,18 +250,40 @@ def unzip(ctx, args):
     dest = _downloads_path(ctx, args['dest'], True)
     with zipfile.ZipFile(source) as archive:
         members = archive.infolist()
+        if len(members) > ZIP_MAX_ENTRIES or sum(m.file_size for m in members) > ZIP_MAX_BYTES:
+            raise ToolError("Zip exceeds extraction limits")
         for member in members:
+            ctx.check()
+            if Path(member.filename).is_absolute() or ".." in Path(member.filename).parts:
+                raise ToolError("Zip entry escapes destination")
             target = _path(ctx, dest / member.filename, True)
             if not target.is_relative_to(dest):
                 raise ToolError('Zip entry escapes destination')
-        for member in members:
-            target = _path(ctx, dest / member.filename, True)
-            if member.is_dir():
-                target.mkdir(parents=True, exist_ok=True)
-            else:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(member) as src, target.open('wb') as out:
-                    shutil.copyfileobj(src, out)
+        # Stage the archive so a limit refusal never leaves partial output behind.
+        with tempfile.TemporaryDirectory(dir=ctx.roots.downloads) as temp:
+            staging = Path(temp)
+            total = 0
+            for member in members:
+                ctx.check()
+                target = staging / member.filename
+                if member.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(member) as src, target.open('wb') as out:
+                        while chunk := src.read(65536):
+                            ctx.check()
+                            total += len(chunk)
+                            if total > ZIP_MAX_BYTES:
+                                raise ToolError("Zip exceeds extraction limits")
+                            out.write(chunk)
+            for member in members:
+                ctx.check()
+                target = _path(ctx, dest / member.filename, True)
+                if member.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    _copy(ctx, staging / member.filename, target)
     return {'count': len(members)}
 
 
