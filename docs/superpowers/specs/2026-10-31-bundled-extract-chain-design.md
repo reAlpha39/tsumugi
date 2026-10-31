@@ -56,7 +56,7 @@ Order, stopping at the first attempt that passes:
    - **Entry names are checked before extraction.** A name that is absolute, has a drive, or has a `..` part is refused, as `adapter._safe_relative` does. The attempt fails with that name in the log.
    - **Nothing extracted may be a link.** After extraction, a link or junction anywhere under the output also fails the attempt.
    - **Long entry lists are split.** Entry names go in batches, so each command line stays under 30,000 characters.
-2. **Cxdec_Tools `recover xp3hnp`**, as X2 runs it now (exe and `data*.xp3` copied into `bundled-work\cxdec\in`).
+2. **Cxdec_Tools `recover xp3hnp`**, as X2 runs it now (exe and `data*.xp3` copied into `cxdec-work\in`).
 3. **Cxdec_Tools `dump`** on the same copied input, only if `recover` failed. Its output has no names, so a passing `dump` imports nothing. It only reports that the key works and how many possible scenes it found. The job ends `done_with_errors` with that line and points to Let an agent extract or Dump by playing.
 4. **Other archives that hide their names** (the `describe_archives` "names hidden" mark, not `data*`), when steps 2 and 3 found no scripts in `data*.xp3`. These are tried smallest first, one at a time, with `recover` then `dump`. Archives whose names are visible are not tried here; GARbro's step already reads the `data*.xp3` ones. *My calls:*
    - **Archives skipped:** image, voice and sound archives are skipped, as the agent instructions already tell the agent. They are matched by name prefix, case-insensitively on the stem: `bgimage`, `fgimage`, `voice`, `bgm`, `sound`, `se`, `image`, `evimage`. `unencrypted.xp3` and `patch*.xp3` are skipped too.
