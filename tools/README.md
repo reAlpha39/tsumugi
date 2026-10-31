@@ -41,3 +41,46 @@ SHA-256 (`shasum -a 256`):
 ```
 ea13857b70b74175dc6cbc6ac03c2c70fc49ef26f0ac58fc5d9d977d014acf86  tools/Cxdec_Tools/cxdec-tools.exe
 ```
+
+## GARbro
+
+`GARbro/` is the console of [GARbro](https://github.com/morkt/GARbro), commit
+`b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0` (2023-10-27), MIT license: see `GARbro/LICENSE-GARbro.txt`. This is our
+build, not a release asset: the release (v1.5.44) ships only the GUI. It unpacks archives statically for the many games
+GARbro knows by name, choosing the scheme from the game exe beside the archive; tested on JK Trouble (old `CxEncryption`).
+It cannot recover Hxv4 names: on D.C.5 FL's `data.xp3` it prints `unknown format` and exits 0.
+
+Built on Windows with Visual Studio 2022 MSBuild (`MSBuild\Current\Bin\MSBuild.exe`), .NET Framework 4.8:
+
+1. `MSBuild GARbro.sln -t:restore -p:RestorePackagesConfig=true`
+2. Create `.nuget\NuGet.targets` holding `<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"></Project>`
+   (the old projects refuse to build without it).
+3. `MSBuild Console\GARbro.Console.csproj` and `MSBuild ArcFormats\ArcFormats.csproj`, each with
+   `-p:Configuration=Release -p:TargetFrameworkVersion=v4.8 -p:SolutionDir=<clone>\` (retargeted from 4.6, whose
+   targeting pack the build box lacks).
+4. Ship `bin\Release` without `*.pdb`, `*.xml` and the localisation folders (`ja-JP`, `ko-KR`, `ru-RU`, `zh-Hans`);
+   the console runs without them.
+
+The other DLLs are NuGet packages restored by step 1, shipped unmodified: SharpZipLib 1.3.3 (MIT), NVorbis 0.10.4
+(MIT), NAudio 1.10.0 (Ms-PL, <https://github.com/naudio/NAudio/blob/v1.10.0/license.txt>), and System.Buffers 4.5.1,
+System.Memory 4.5.4, System.Runtime.CompilerServices.Unsafe 4.6.0 and System.ValueTuple 4.5.0 (MIT, .NET).
+
+SHA-256 (`shasum -a 256`):
+
+```
+06e5a2ed86530cd299bd8680c8d35e149f08dbd0ff55853011bbfe05dce421c6  tools/GARbro/ArcFormats.dll
+c14e135576679e6471b5441edeb2a1f580800e9b925e2269c6162b97d80d9798  tools/GARbro/ArcFormats.dll.config
+54039fde222592c911536b0bd3f4d931bd580c66afd96eaefece34ea872f2982  tools/GARbro/GameData/Formats.dat
+f2deef0ac329b7e53b1cd5cbdcad140a37e875046b401fb0d3bcbe9297e4ce64  tools/GARbro/GameRes.dll
+5ac8ef58fd332253733e98c06ebe74b2f7aadc6e7a2ae00d47f3c41ba5fce115  tools/GARbro/GameRes.dll.config
+d54565448ed2c2039a7393e6d6f4d0f14c954ad8553651fbd243c488338f8317  tools/GARbro/GARbro.Console.exe
+80ac57288bc8d680765237f734b918ebbfe35820044c635c6b78f65ad21e6da9  tools/GARbro/GARbro.Console.exe.config
+c287e9b07a8251828f35914364c89a37db606b0c1d64457f9eb8fa2258f0dee3  tools/GARbro/ICSharpCode.SharpZipLib.dll
+bc4bacc3b8b28d898f1671b79f216cca439f95eb60cd32d3e3ecafbecac42780  tools/GARbro/NAudio.dll
+5ea5734bc1b921b8753aa94a21a521658f439c47ab272b794a6fd0207531c673  tools/GARbro/Net20.dll
+cf47c2fa6f44866b6001f006bdef491176163e8e14faf09b65964222483ebde1  tools/GARbro/NVorbis.dll
+423200010a7684763451473a4fb206dfa074fc8249676621ef9d9a13417d364d  tools/GARbro/System.Buffers.dll
+3cb4f4f803c41b22c97ec61f752f93efc7be9328f8ceaa9ab0f36d3c5b563ef7  tools/GARbro/System.Memory.dll
+c4c3842dddfef79afa8a3ead085429f343d52165f8c4054b0cf4b1003d51343f  tools/GARbro/System.Runtime.CompilerServices.Unsafe.dll
+d6fb0dcfee1490a8168117ed1b55758f11db38475417b3668d19f89dcb55cbdd  tools/GARbro/System.ValueTuple.dll
+```

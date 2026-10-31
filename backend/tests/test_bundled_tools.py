@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 SHA = "ea13857b70b74175dc6cbc6ac03c2c70fc49ef26f0ac58fc5d9d977d014acf86"
@@ -9,3 +10,22 @@ def test_cxdec_tools_is_bundled_with_its_license_and_provenance():
     assert "MIT License" in (tool_dir / "Cxdec_Tools" / "LICENSE-Cxdec_Tools.txt").read_text(encoding="utf-8")
     readme = (tool_dir / "README.md").read_text(encoding="utf-8")
     assert SHA in readme.lower() and "c25804340610" in readme and "rustc 1.97.1" in readme
+
+
+GARBRO_FILES = (
+    "GARbro.Console.exe", "GARbro.Console.exe.config", "GameRes.dll", "GameRes.dll.config", "ArcFormats.dll",
+    "ArcFormats.dll.config", "Net20.dll", "ICSharpCode.SharpZipLib.dll", "NAudio.dll", "NVorbis.dll",
+    "System.Buffers.dll", "System.Memory.dll", "System.Runtime.CompilerServices.Unsafe.dll", "System.ValueTuple.dll",
+    "GameData/Formats.dat",
+)
+
+
+def test_garbro_console_is_bundled_with_its_license_and_provenance():
+    tool_dir = Path(__file__).resolve().parents[2] / "tools"
+    readme = (tool_dir / "README.md").read_text(encoding="utf-8")
+    for name in GARBRO_FILES:
+        path = tool_dir / "GARbro" / name
+        assert path.is_file(), name
+        assert f"{hashlib.sha256(path.read_bytes()).hexdigest()}  tools/GARbro/{name}" in readme, name
+    assert "MIT License" in (tool_dir / "GARbro" / "LICENSE-GARbro.txt").read_text(encoding="utf-8")
+    assert "b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0" in readme and "TargetFrameworkVersion=v4.8" in readme
