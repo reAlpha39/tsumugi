@@ -207,13 +207,14 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   const [view, setView] = useState<LogView>('verbose')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [approval, setApproval] = useState<ExtractApproval | null>(null)
+  const [pending, setPending] = useState<{ slug: string; jobId: number; card: ExtractApproval } | null>(null)
   const [stopping, setStopping] = useState(false) // stays set until the job ends, so a Stop is sent once
   const answered = useRef(new Set<string>())
   const reported = useRef<number | null>(null) // the job whose import onImported has been told
   const finishedAt = job?.finished_at
   const activeId = jobId ?? followJobId
   const running = activeId !== null && !finishedAt
+  const approval = pending?.slug === slug && pending.jobId === activeId ? pending.card : null
   const summary = job?.status === 'done' ? importedBy(events) : null
 
   useEffect(() => onBusyChange(busy || running), [onBusyChange, busy, running])
@@ -243,7 +244,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
         if (live && current > received) {
           received = current
           const card = result.job_id === activeId ? result.approval : null
-          setApproval(card && answered.current.has(`${slug}:${activeId}:${card.id}`) ? null : card)
+          setPending(card && !answered.current.has(`${slug}:${activeId}:${card.id}`) ? { slug, jobId: activeId, card } : null)
         }
       }, () => {})
     }
@@ -263,7 +264,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     setBusy(true)
     setError(null)
     setJobId(null)
-    setApproval(null)
+    setPending(null)
     setJob(null)
     setEvents([])
     setStopping(false)
@@ -308,7 +309,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
       </div>
       {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
       {running && <p role="status">{workingText}</p>}
-      {running && !stopping && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current.add(`${slug}:${activeId}:${approval.id}`); setApproval((current) => current?.id === approval.id ? null : current) }} />}
+      {running && !stopping && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current.add(`${slug}:${activeId}:${approval.id}`); setPending((current) => current?.slug === slug && current.jobId === activeId && current.card.id === approval.id ? null : current) }} />}
       {jobId !== null && (
         <div className="flex h-96 border border-rule">
           <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />
