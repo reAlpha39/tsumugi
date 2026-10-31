@@ -166,3 +166,52 @@ def test_empty_attr_value_is_quoted():
     out, _ = decode_script(render_script(encode_utf16(src), cfg, {0: Edit(r.source_hash, None, "")}))
     assert out == '[select text="" target=*c]'
     assert [(a.name, a.value) for a in tokenize(out, cfg)[0].attrs] == [("text", ""), ("target", "*c")]
+
+
+def test_blank_line_ends_a_message_when_on():
+    text = "【忍】\r\n「えっと」\r\n\r\n移動教室の最中。\r\n\r\n"
+    r = parse(text, ParserConfig(blank_line_ends_message=True))
+    assert [(x.speaker_raw, x.body_raw) for x in r] == [("忍", "「えっと」"), (None, "移動教室の最中。")]
+
+
+def test_blank_line_is_ignored_when_off():
+    text = "【忍】\r\n「えっと」\r\n\r\n移動教室の最中。\r\n\r\n"
+    assert len(parse(text, ParserConfig())) == 1
+    assert ParserConfig().to_dict()["blank_line_ends_message"] is False
+
+
+def test_two_text_lines_without_a_blank_stay_one_message():
+    r = parse("一瞬驚いた。\r\n天咲はそのまま。\r\n\r\n", ParserConfig(blank_line_ends_message=True))
+    assert [x.body_raw for x in r] == ["一瞬驚いた。\r\n天咲はそのまま。"]
+
+
+def test_whitespace_only_line_counts_as_blank():
+    r = parse("あ\r\n\u3000 \r\nい", ParserConfig(blank_line_ends_message=True))
+    assert [x.body_raw for x in r] == ["あ", "い"]
+
+
+def test_boundary_tags_still_split_with_blank_lines_on():
+    r = parse("あ[p]い\r\n\r\n", ParserConfig(blank_line_ends_message=True))
+    assert [x.body_raw for x in r] == ["あ", "い"]
+
+
+def test_commands_and_comments_between_messages():
+    text = "@彩愛 voice=a_1\r\n【彩愛】\r\n「えへへ」\r\n\r\n;comment\r\n\r\n"
+    r = parse(text, ParserConfig(blank_line_ends_message=True))
+    assert [(x.speaker_raw, x.body_raw) for x in r] == [("彩愛", "「えへへ」")]
+
+
+def test_from_dict_refuses_a_non_bool_blank_line_flag():
+    with pytest.raises(ValueError):
+        ParserConfig.from_dict({"blank_line_ends_message": "yes"})
+    assert ParserConfig.from_dict({"blank_line_ends_message": True}).to_dict()["blank_line_ends_message"] is True
+
+
+def test_render_script_round_trips_with_blank_lines_on():
+    text = "【忍】\r\n「えっと」\r\n\r\n移動教室の最中。\r\n\r\n"
+    data = ks_bytes(text, "cp932")
+    config = ParserConfig(blank_line_ends_message=True)
+    r = parse(text, config)
+    assert render_script(data, config, {}) == data
+    result = render_script(data, config, {1: Edit(r[1].source_hash, None, "Changed")})
+    assert decode_script(result)[0] == "【忍】\r\n「えっと」\r\n\r\nChanged\r\n\r\n"
