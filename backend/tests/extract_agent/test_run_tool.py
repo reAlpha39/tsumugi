@@ -29,6 +29,15 @@ def test_prepare_refuses_a_program_outside_tools_and_downloads(ctx):
         prepare_run(ctx, args(ctx, program=str(ctx.roots.game / 'bad')))
 
 
+def test_bundled_garbro_runs_without_a_card(ctx):
+    garbro = ctx.roots.tools / 'GARbro' / 'GARbro.Console.exe'
+    garbro.parent.mkdir()
+    garbro.write_bytes(b'x')
+    (ctx.roots.game / 'data.xp3').write_bytes(b'x')
+    result = prepare_run(ctx, args(ctx, program=str(garbro), args=[str(ctx.roots.game / 'data.xp3'), 'scn\\a.ks.scn']))
+    assert not result.asks
+
+
 def test_prepare_marks_downloads_as_asking_with_sha_and_url(ctx):
     ctx.downloads['python'] = {'url': 'https://example.com/python'}
     result = prepare_run(ctx, args(ctx))
