@@ -6,6 +6,10 @@ from typing import Callable, Iterable, Protocol
 from app.core.config import RunnerConfig
 from app.translation.runners import RetryHook, RunnerError, _valid_cost, reasoning_fields
 
+class EmptyAnswer(RunnerError):
+    """The reply held neither text nor a tool call; asking again usually gets one."""
+
+
 @dataclass(frozen=True)
 class ToolCall:
     id: str
@@ -107,7 +111,7 @@ def parse_chat(data: dict, *, model: str, latency_ms: int | None, openrouter: bo
             arguments = None
         calls.append(ToolCall(call_id, name, arguments if isinstance(arguments, dict) else None, raw))
     if not text and not calls:
-        raise RunnerError('the model sent no answer')
+        raise EmptyAnswer('the model sent no answer')
     usage = data.get('usage') if isinstance(data, dict) else None
     usage = usage if isinstance(usage, dict) else {}
     return ChatResult(text, tuple(calls), usage.get('prompt_tokens'), usage.get('completion_tokens'),

@@ -12,7 +12,7 @@ from app.assistant.scrub import scrub
 from app.core import proc
 from app.db.models import Job
 from app.extracting import PROMPT, _log
-from app.translation.chat import ChatRequest, ChatRunner
+from app.translation.chat import ChatRequest, ChatRunner, EmptyAnswer
 from app.translation.runners import RunnerError
 from app.projects import ProjectContext
 from .approval import wait_for_answer
@@ -22,6 +22,8 @@ from .tools import FILE_TOOLS, TOOL_SCHEMAS, ToolContext, ToolError
 MAX_CALLS = 300
 KEEP_WHOLE = 20
 TRIMMED_CHARS = 500
+EMPTY_RETRIES = 2  # a long run can draw an empty reply (no text, no tool call); asking again usually works
+NUDGE = 'Your last reply was empty. Continue: call a tool, or finish with a short summary once extract-notes.md is written.'
 
 
 def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: str,
@@ -31,6 +33,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
     messages = [{'role': 'user', 'content': scrub(PROMPT, secrets)}]
     allowed = set()
     count = 0
+    empty = 0
 
     def log(kind, message, data=None):
         _log(ctx, job_id, kind, scrub(message, secrets), scrub(data, secrets))
@@ -94,8 +97,14 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                     break
                 except queue.Empty:
                     pass
+            if isinstance(error, EmptyAnswer) and empty < EMPTY_RETRIES:
+                empty += 1
+                log('info', f'The model sent an empty reply; asking again ({empty} of {EMPTY_RETRIES}).')
+                messages.append({'role': 'user', 'content': NUDGE})
+                continue
             if isinstance(error, RunnerError):
                 return failed(f'Extract agent runner error: {error}')
+            empty = 0
             if error is not None:
                 raise error
             if stopped():
