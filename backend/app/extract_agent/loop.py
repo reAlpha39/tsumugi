@@ -39,6 +39,17 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
         log('failed', message)
         return 'failed'
 
+    def safe_arguments(call):
+        if call.arguments is not None:
+            return json.dumps(scrub(call.arguments, secrets), ensure_ascii=False)
+        # Malformed JSON can still contain encoded secrets.
+        raw = scrub(call.raw, secrets)
+        for secret in secrets:
+            if secret:
+                raw = raw.replace(json.dumps(secret, ensure_ascii=True)[1:-1], '***')
+                raw = raw.replace(json.dumps(secret, ensure_ascii=False)[1:-1], '***')
+        return raw
+
     # Tools can emit their own events (notably downloads).
     original_log = tool_ctx.log
     tool_ctx.log = log
@@ -48,8 +59,6 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                 return 'cancelled'
             if time.monotonic() >= deadline:
                 return failed('Extract agent deadline exceeded.')
-            if count >= MAX_CALLS:
-                return failed('Extract agent tool call limit reached.')
             # Copy messages so trimming never mutates the recorded transcript.
             outgoing = [dict(m) for m in messages]
             indexes = [i for i, m in enumerate(outgoing) if m['role'] == 'tool']
@@ -70,7 +79,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
             if not response.tool_calls:
                 return None
             assistant = {'role': 'assistant', 'content': response.text, 'tool_calls': [
-                {'id': c.id, 'type': 'function', 'function': {'name': c.name, 'arguments': c.raw}}
+                {'id': c.id, 'type': 'function', 'function': {'name': c.name, 'arguments': safe_arguments(c)}}
                 for c in response.tool_calls]}
             messages.append(scrub(assistant, secrets))
             for call in response.tool_calls:
@@ -81,7 +90,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                 if count >= MAX_CALLS:
                     return failed('Extract agent tool call limit reached.')
                 count += 1
-                log('tool', f'{call.name} {call.raw[:200]}')
+                log('tool', f'{call.name} {safe_arguments(call)[:200]}')
                 try:
                     if call.arguments is None:
                         raise ToolError('Invalid tool arguments')
@@ -106,7 +115,7 @@ def run_api_agent(ctx: ProjectContext, job_id: int, runner: ChatRunner, system: 
                         result = FILE_TOOLS[call.name](tool_ctx, call.arguments)
                     else:
                         raise ToolError(f'Unknown tool: {call.name}')
-                except (ToolError, TypeError, ValueError, KeyError) as exc:
+                except (ToolError, TypeError, ValueError, KeyError, OSError, RuntimeError) as exc:
                     result = {'error': str(exc)}
                 result = scrub(result, secrets)
                 content = json.dumps(result, ensure_ascii=False)

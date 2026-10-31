@@ -3,12 +3,14 @@
 import math
 import threading
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from app import cxdec_process
 from app.core import proc as procs
+from .launch_lock import launch_lock
 from .paths import PathRefused, check_args, resolve, runnable
 from .tools import ToolContext, ToolError, sha256_file
 
@@ -62,7 +64,13 @@ def execute_run(prepared: Prepared, should_stop: Callable[[], bool], deadline: f
     output = ''
     end = min(deadline, time.monotonic() + prepared.timeout_s)
     stopped = timed_out = False
-    with cxdec_process.launched(prepared.command, cwd=prepared.cwd) as (proc, job):
+    with ExitStack() as stack:
+        with launch_lock:
+            if should_stop():
+                return {'exit_code': None, 'output': '', 'timed_out': False, 'stopped': True}
+            if time.monotonic() >= end:
+                return {'exit_code': None, 'output': '', 'timed_out': True, 'stopped': False}
+            proc, job = stack.enter_context(cxdec_process.launched(prepared.command, cwd=prepared.cwd))
         def read():
             nonlocal output
             while chunk := proc.stdout.read(4096):

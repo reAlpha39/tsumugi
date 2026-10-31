@@ -42,7 +42,7 @@ def test_unknown_tool_returns_an_error_and_counts(env):
 
 def test_call_limit_ends_failed(env, monkeypatch):
     monkeypatch.setattr(loop, 'MAX_CALLS', 3)
-    assert run(env, ScriptedChat([calls(('bad', {})) for _ in range(3)])) == 'failed'
+    assert run(env, ScriptedChat([calls(('bad', {})) for _ in range(4)])) == 'failed'
     assert 'limit' in events(env)[-1][1].lower()
 
 def test_runner_error_ends_failed_with_its_message(env):
@@ -101,3 +101,49 @@ def test_stop_racing_allow_does_not_launch(env, monkeypatch):
     monkeypatch.setattr(loop, 'wait_for_answer', allow)
     monkeypatch.setattr(loop, 'execute_run', lambda *a: pytest.fail('launched after stop'))
     assert run(env, ScriptedChat([calls(('run', {}))]), 'approval') == 'cancelled'
+
+def test_final_answer_after_last_allowed_tool(env, monkeypatch):
+    monkeypatch.setattr(loop, 'MAX_CALLS', 1)
+    assert run(env, ScriptedChat([calls(('bad', {})), text('done')])) is None
+
+
+def test_escaped_secrets_are_scrubbed_before_json_encoding(env):
+    secret = 'line\n"secret\\end'
+    runner = ScriptedChat([calls(('bad', {'nested': [secret]})), text('done')])
+    assert run(env, runner, secrets=(secret,)) is None
+    assistant = runner.requests[1].messages[-2]
+    assert json.loads(assistant['tool_calls'][0]['function']['arguments']) == {'nested': ['***']}
+    assert json.dumps(secret)[1:-1] not in str(events(env))
+
+
+@pytest.mark.parametrize('error', [OSError('gone'), RuntimeError('failure')])
+def test_run_execution_errors_return_tool_error(env, monkeypatch, error):
+    monkeypatch.setattr(loop, 'prepare_run', lambda *a: prepared())
+    def fail(*args): raise error
+    monkeypatch.setattr(loop, 'execute_run', fail)
+    runner = ScriptedChat([calls(('run', {})), text('done')])
+    assert run(env, runner) is None
+    assert 'error' in json.loads(runner.requests[-1].messages[-1]['content'])
+
+
+def test_stop_serializes_with_program_launch(env):
+    import threading
+    from app.api.jobs import stop
+    from app.extract_agent.launch_lock import launch_lock
+    started = threading.Event()
+    finished = threading.Event()
+    def do_stop():
+        started.set()
+        stop(env[1], env[0])
+        finished.set()
+    with launch_lock:
+        thread = threading.Thread(target=do_stop)
+        thread.start()
+        assert started.wait(1)
+        assert not finished.wait(.1)
+        with env[0].Session() as db:
+            assert db.get(Job, env[1]).status == 'running'
+    thread.join(2)
+    assert finished.is_set()
+    with env[0].Session() as db:
+        assert db.get(Job, env[1]).status == 'cancelled'

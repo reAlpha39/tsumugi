@@ -305,6 +305,14 @@ def get_job(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 
 def _transition(ctx: ProjectContext, job_id: int, action: str) -> dict:
+    from contextlib import nullcontext
+    from app.extract_agent.launch_lock import launch_lock
+
+    with launch_lock if action == "stop" else nullcontext():
+        return _transition_locked(ctx, job_id, action)
+
+
+def _transition_locked(ctx: ProjectContext, job_id: int, action: str) -> dict:
     """Writes only the status, and only from a status the action applies to. A read-check-write would wait
     on the worker's final transaction, then overwrite the finished job."""
     sources, target = _TRANSITIONS[action]
