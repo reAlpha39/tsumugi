@@ -102,6 +102,7 @@ export const finishDump = (slug: string) => request<DumpFinish>('POST', `${base(
 // Let an agent extract: the running job, if any, and starting one. Its live log and Stop are the jobs routes'.
 export type ExtractApproval = { id: number; program: string; sha256: string; url: string | null; args: string[]; reason: string; state: 'pending' }
 export const getExtract = (slug: string) => request<{ job_id: number | null; method?: 'agent' | 'cxdec' | null; runner: string | null; mode: 'approval' | 'yolo'; approval: ExtractApproval | null }>('GET', `${base(slug)}/extract`)
+export const answerExtractApproval = (slug: string, body: { job_id: number; approval_id: number; allow: boolean }) => request<void>('POST', `${base(slug)}/extract/approval`, body)
 export const putExtractRunner = (slug: string, runner: string | null) => request<{ runner: string | null }>('PUT', `${base(slug)}/extract/runner`, { runner })
 export const putExtractMode = (slug: string, mode: 'approval' | 'yolo') => request<{ mode: 'approval' | 'yolo' }>('PUT', `${base(slug)}/extract/mode`, { mode })
 export const startCxdecExtract = (slug: string) => request<{ job_id: number }>('POST', `${base(slug)}/extract/cxdec`)

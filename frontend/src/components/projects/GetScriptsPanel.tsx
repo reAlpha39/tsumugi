@@ -20,6 +20,8 @@ import { DUMP_HOST_ONLY, LAN_HINT } from '../common/hostActions'
 import { ActivityLog, type LogView } from '../run/ActivityLog'
 import { ImportResult } from './ImportResult'
 import { ExtractAgentControls } from './ExtractAgentControls'
+import { ApprovalCard } from './ApprovalCard'
+import type { ExtractApproval } from '../../services/api'
 import type { RunnerView } from '../../types'
 
 const POLL_MS = 5000
@@ -205,7 +207,9 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   const [view, setView] = useState<LogView>('verbose')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [approval, setApproval] = useState<ExtractApproval | null>(null)
   const [stopping, setStopping] = useState(false) // stays set until the job ends, so a Stop is sent once
+  const answered = useRef<{ jobId: number; approvalId: number } | null>(null)
   const reported = useRef<number | null>(null) // the job whose import onImported has been told
   const finishedAt = job?.finished_at
   const activeId = jobId ?? followJobId
@@ -228,6 +232,24 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     })
   }, [slug, activeId, method])
 
+  useEffect(() => {
+    if (!running || method !== 'agent' || activeId === null) return
+    let live = true
+    let sequence = 0
+    const poll = () => {
+      const current = ++sequence
+      getExtract(slug).then((result) => {
+        if (live && current === sequence) {
+          const card = result.job_id === activeId ? result.approval : null
+          setApproval(card && answered.current?.jobId === activeId && answered.current.approvalId === card.id ? null : card)
+        }
+      }, () => {})
+    }
+    poll()
+    const timer = setInterval(poll, POLL_MS)
+    return () => { live = false; clearInterval(timer) }
+  }, [slug, activeId, running, method])
+
   // Once, when the job ends: its events are all in by then, as the stream sends them before the job's last update.
   useEffect(() => {
     if (!summary || reported.current === jobId) return
@@ -239,6 +261,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     setBusy(true)
     setError(null)
     setJobId(null)
+    setApproval(null)
     setJob(null)
     setEvents([])
     setStopping(false)
@@ -283,6 +306,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
       </div>
       {!hostActions && <p className="text-muted">{LAN_HINT}</p>}
       {running && <p role="status">{workingText}</p>}
+      {running && activeId !== null && approval && <ApprovalCard key={`${activeId}:${approval.id}`} slug={slug} jobId={activeId} approval={approval} onAnswered={() => { answered.current = { jobId: activeId, approvalId: approval.id }; setApproval(null) }} />}
       {jobId !== null && (
         <div className="flex h-96 border border-rule">
           <ActivityLog events={events} view={view} onViewChange={setView} slug={slug} />

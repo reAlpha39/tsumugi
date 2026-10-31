@@ -64,8 +64,9 @@ describe('an encrypted game', () => {
 
   function renderPanel(isHost: boolean, onImported = vi.fn(), hostActions = isHost) {
     vi.spyOn(api, 'importProject').mockRejectedValue(encrypted)
+    vi.spyOn(api, 'getSettings').mockResolvedValue({ runners: [], host: {} as import('../../types').HostSettings })
     vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
-    vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null })
+    vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
     render(
       <IsHostContext.Provider value={isHost}>
         <HostActionsContext.Provider value={hostActions}>

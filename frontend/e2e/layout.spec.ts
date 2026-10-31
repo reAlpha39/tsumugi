@@ -81,7 +81,7 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 
 export const PAGES: { path: string; name: string }[] = [
   { path: '/', name: 'projects' },
-  ...['run', 'triage', 'spot-check', 'setup', 'lines', 'patch', 'logs'].map(id => ({
+  ...['run', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
   ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),
@@ -262,6 +262,18 @@ test.describe('layout sweep', () => {
     const [a, s] = [await approve.boundingBox(), await state.boundingBox()]
     expect(a!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1)
   })
+
+  for (const width of INSPECTOR_WIDTHS) {
+    test(`pending extract approval fits at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      await page.route('**/api/projects/layout/extract', route => route.fulfill({ json: { job_id: 98765, method: 'agent', runner: null, mode: 'approval', approval: { id: 1, program: 'a-very-long-program-name.exe', url: 'https://example.com/' + 'download'.repeat(20), sha256: 'a'.repeat(64), args: ['--input', 'a'.repeat(180)], reason: 'Extract raw scripts', state: 'pending' } } }))
+      await page.route('**/api/projects/layout/jobs/98765/stream*', route => route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }))
+      await page.goto('/p/layout/settings/game')
+      await expect(page.getByRole('region', { name: 'Program approval' })).toBeVisible()
+      expect(await sweep(page)).toEqual([])
+    })
+  }
 
   for (const width of INSPECTOR_WIDTHS) {
     test(`Scripts grid fits at ${width}px with inspector closed and open`, async ({ page }) => {
