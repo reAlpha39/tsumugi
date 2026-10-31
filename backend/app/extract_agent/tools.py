@@ -1,6 +1,9 @@
 """File and public web tools for the extraction agent."""
 
+import codecs
+import fnmatch
 import hashlib
+import os
 import heapq
 import sqlite3
 import tempfile
@@ -61,9 +64,10 @@ def list_dir(ctx, args):
     count = 0
     def entries():
         nonlocal count
-        for entry in _path(ctx, args['path']).iterdir():
-            count += 1
-            yield entry
+        with os.scandir(_path(ctx, args['path'])) as scan:
+            for entry in scan:
+                count += 1
+                yield Path(entry.path)
     first = heapq.nsmallest(500, entries(), key=lambda p: p.name)
     result = []
     for entry in first:
@@ -76,24 +80,31 @@ def read_file(ctx, args):
     path = _path(ctx, args['path'])
     offset = max(0, int(args.get('offset', 0)))
     length = max(0, int(args.get('length', 20000)))
+    binary = False
+    decoder = codecs.getincrementaldecoder('utf-8')()
     try:
-        with path.open('r', encoding='utf-8', newline='') as f:
-            left = offset
-            while left:
-                chunk = f.read(min(left, 8192))
-                if not chunk:
-                    return {'text': ''}
-                if '\x00' in chunk:
-                    raise ValueError('binary')
-                left -= len(chunk)
-            text = f.read(min(length, 20000))
-            if '\x00' in text:
-                raise ValueError('binary')
-            return {'text': text}
-    except (UnicodeDecodeError, ValueError):
+        with path.open('rb') as f:
+            for chunk in iter(lambda: f.read(65536), b''):
+                if b'\x00' in chunk:
+                    binary = True
+                    break
+                decoder.decode(chunk)
+            if not binary:
+                decoder.decode(b'', final=True)
+    except UnicodeDecodeError:
+        binary = True
+    if binary:
         with path.open('rb') as f:
             f.seek(offset)
             return {'hex': f.read(min(length, 4096)).hex()}
+    with path.open('r', encoding='utf-8', newline='') as f:
+        left = offset
+        while left:
+            chunk = f.read(min(left, 8192))
+            if not chunk:
+                return {'text': ''}
+            left -= len(chunk)
+        return {'text': f.read(min(length, 20000))}
 
 
 def file_info(ctx, args):
@@ -107,6 +118,32 @@ def copy_file(ctx, args):
     return {'copied': True}
 
 
+def _glob_files(root, pattern):
+    parts = Path(pattern).parts
+    if not parts or Path(pattern).is_absolute() or '..' in parts:
+        raise ToolError('Invalid glob pattern')
+
+    def walk(directory, index):
+        if index == len(parts):
+            yield directory
+            return
+        part = parts[index]
+        if part == '**':
+            yield from walk(directory, index + 1)
+        with os.scandir(directory) as scan:
+            for entry in scan:
+                path = Path(entry.path)
+                if part == '**':
+                    if entry.is_dir(follow_symlinks=False):
+                        yield from walk(path, index)
+                elif fnmatch.fnmatch(entry.name, part):
+                    if index == len(parts) - 1:
+                        yield path
+                    elif entry.is_dir(follow_symlinks=False):
+                        yield from walk(path, index + 1)
+    yield from walk(root, 0)
+
+
 def copy_files(ctx, args):
     source = _path(ctx, args['src_dir'])
     dest = _path(ctx, args['dest_dir'], True)
@@ -115,8 +152,8 @@ def copy_files(ctx, args):
     # SQLite sorts on disk, keeping large matching trees out of process memory.
     with tempfile.TemporaryDirectory() as temp:
         with sqlite3.connect(str(Path(temp) / 'matches.db')) as db:
-            db.execute('CREATE TABLE matches (path TEXT)')
-            db.executemany('INSERT INTO matches VALUES (?)', ((str(p),) for p in source.glob(args['pattern'])))
+            db.execute('CREATE TABLE matches (path TEXT PRIMARY KEY)')
+            db.executemany('INSERT OR IGNORE INTO matches VALUES (?)', ((str(p),) for p in _glob_files(source, args['pattern'])))
             for (raw,) in db.execute('SELECT path FROM matches ORDER BY path COLLATE BINARY'):
                 path = _path(ctx, raw)
                 if path.is_file():
