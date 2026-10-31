@@ -1,0 +1,74 @@
+import hashlib
+import zipfile
+import httpx
+import pytest
+from app.extract_agent.paths import Roots
+from app.extract_agent.tools import FILE_TOOLS, ToolContext, ToolError
+
+@pytest.fixture
+def ctx(tmp_path):
+    roots = Roots(*(tmp_path / n for n in ('work', 'dump', 'game', 'tools')), None)
+    for p in roots.readable: p.mkdir()
+    return ToolContext(roots, {}, lambda *args: None)
+
+def call(ctx, tool, **args): return FILE_TOOLS[tool](ctx, args)
+
+def test_list_dir_caps_at_500_and_counts_the_rest(ctx):
+    for i in range(503): (ctx.roots.work / str(i)).touch()
+    result = call(ctx, 'list_dir', path='.')
+    assert len(result['entries']) == 500 and result['remaining'] == 3
+
+def test_read_file_text_is_capped_at_20000(ctx):
+    (ctx.roots.work / 'a').write_text('a' * 21000)
+    assert len(call(ctx, 'read_file', path='a')['text']) == 20000
+
+def test_read_file_binary_returns_hex_of_at_most_4096_bytes(ctx):
+    (ctx.roots.work / 'a').write_bytes(b'\x00' * 5000)
+    assert len(call(ctx, 'read_file', path='a')['hex']) == 8192
+
+def test_file_info_gives_size_and_sha256(ctx):
+    (ctx.roots.work / 'a').write_bytes(b'hello')
+    result = call(ctx, 'file_info', path='a')
+    assert result['size'] == 5 and result['sha256'] == hashlib.sha256(b'hello').hexdigest()
+
+def test_copy_file_into_the_game_folder_is_refused(ctx):
+    (ctx.roots.work / 'a').touch()
+    with pytest.raises(ToolError): call(ctx, 'copy_file', src='a', dest=str(ctx.roots.game / 'a'))
+
+def test_copy_files_flat_copies_a_glob_in_one_call_and_later_name_wins(ctx):
+    for name in ('a', 'b'):
+        d = ctx.roots.work / name
+        d.mkdir()
+        (d / 'scene.scn').write_text(name)
+    result = call(ctx, 'copy_files', src_dir='.', pattern='**/*.scn', dest_dir=str(ctx.roots.dump), flat=True)
+    assert result['count'] == 2 and len(result['names']) <= 50
+    assert (ctx.roots.dump / 'scene.scn').read_text() == 'b'
+
+def test_write_file_over_200000_characters_is_refused(ctx):
+    with pytest.raises(ToolError): call(ctx, 'write_file', path='a', text='x' * 200001)
+
+def test_download_saves_logs_url_and_sha256_and_records_it(ctx):
+    events = []
+    ctx.log = lambda *args: events.append(args)
+    ctx.fetch_transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=httpx.ByteStream(b'hello')))
+    url = 'https://8.8.8.8/a'
+    result = call(ctx, 'download', url=url, name='a')
+    digest = hashlib.sha256(b'hello').hexdigest()
+    assert (ctx.roots.downloads / 'a').read_bytes() == b'hello'
+    assert ctx.downloads['a'] == {'url': url, 'sha256': digest}
+    assert result['sha256'] == digest and url in str(events) and digest in str(events)
+
+def test_download_over_500_mb_is_refused(ctx, monkeypatch):
+    monkeypatch.setattr('app.extract_agent.tools.DOWNLOAD_MAX_BYTES', 4)
+    ctx.fetch_transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=httpx.ByteStream(b'hello')))
+    with pytest.raises(ToolError): call(ctx, 'download', url='https://8.8.8.8/a', name='a')
+
+def test_unzip_refuses_an_entry_that_escapes_and_a_destination_outside_downloads(ctx):
+    ctx.roots.downloads.mkdir()
+    with zipfile.ZipFile(ctx.roots.downloads / 'a.zip', 'w') as z: z.writestr('../escape', 'bad')
+    with pytest.raises(ToolError): call(ctx, 'unzip', path='downloads/a.zip', dest='downloads/out')
+    with pytest.raises(ToolError): call(ctx, 'unzip', path='downloads/a.zip', dest='outside')
+
+def test_fetch_url_returns_page_text_capped(ctx):
+    ctx.fetch_transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=httpx.ByteStream(b'<p>' + b'x' * 21000 + b'</p>'), headers={'content-type': 'text/html'}))
+    assert call(ctx, 'fetch_url', url='https://8.8.8.8/a')['text'] == 'x' * 20000
