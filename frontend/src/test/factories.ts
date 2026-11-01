@@ -307,7 +307,6 @@ export function proposalsOut(
   }
 }
 
-
 export function overview(over: Partial<OverviewData> = {}): OverviewData {
   return {
     progress: { total: 10, done: 8, accepted: 5, approved: 2, edited: 1, triage: 1, drafted: 1, untranslated: 0 },
