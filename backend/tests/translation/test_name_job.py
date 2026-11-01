@@ -125,6 +125,42 @@ def test_stop_before_commit_rolls_back_and_ends_cancelled(project_ctx):
     assert [e.message for e in events] == ["Naming 1 speaker"]  # no Named event
 
 
+def test_a_name_job_records_a_names_reply_with_the_cost_when_reported(project_ctx):
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names={1: "Girl"}, naming_cost=0.002))
+
+    job, events = job_and_events(project_ctx, job_id)
+    (reply,) = [e for e in events if e.kind == "reply"]
+    assert reply.stage == "names" and reply.data["naming"] is True and reply.data["cost"] == 0.002
+    assert job.summary["figures"]["by_stage"]["names"] == {"calls": 1, "tokens_in": 100, "tokens_out": 20, "cost": 0.002}
+
+
+def test_a_name_job_that_names_nobody_still_records_the_reply(project_ctx):
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner())
+
+    _, events = job_and_events(project_ctx, job_id)
+    assert [e.kind for e in events if e.data.get("naming")] == ["reply"]
+
+
+def test_a_failed_name_job_call_records_no_reply(project_ctx):
+    class Fails(FakeRunner):
+        def translate(self, req, on_retry=None):
+            raise RunnerError("boom", reason="failed")
+
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, Fails())
+
+    _, events = job_and_events(project_ctx, job_id)
+    assert not [e for e in events if e.data.get("naming")]
+
+
 def test_a_stop_during_a_failing_call_ends_cancelled(project_ctx):
     class StoppedThenFails(FakeRunner):
         def translate(self, req, on_retry=None):

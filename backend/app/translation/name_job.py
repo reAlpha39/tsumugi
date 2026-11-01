@@ -11,12 +11,11 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.translation.chunker import _parses
-from app.translation.events import record
+from app.translation.events import record, record_naming_reply
 from app.translation.pipeline import (
     _fails_job_on_error,
     _finish_job,
     _locked_job,
-    _record_naming_reply,
     _retry_hook,
     _speakers,
 )
@@ -72,7 +71,7 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
         else:
             record(db, job_id, NAMES_STAGE, "info", f"Could not name {_speakers(asked)} (no usable reply)")
         if naming is not None:
-            _record_naming_reply(db, job_id, NAMES_STAGE, naming)
+            record_naming_reply(db, job_id, NAMES_STAGE, naming)
         if (left := len(tags) - asked) > 0:
             if left > 1:
                 note = f"{left} more speakers have no character; add them in Settings."
