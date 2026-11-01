@@ -8,6 +8,7 @@ export const TURN_POLL_MS = 250
 
 /** The page names after `/p/<slug>/`, as the panel and the model's context line say them. Keyed by the path segment. */
 export const PAGE_LABELS: Record<string, string> = {
+  overview: 'Overview',
   pipeline: 'Pipeline',
   triage: 'Triage',
   'spot-check': 'Spot-check',

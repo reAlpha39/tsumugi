@@ -109,7 +109,7 @@ test.describe('layout sweep', () => {
     await page.getByLabel(/title/i).fill('Layout')
     await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
     await page.getByRole('button', { name: /create project and import/i }).click()
-    await expect(page).toHaveURL(/\/p\/layout\/pipeline$/)
+    await expect(page).toHaveURL(/\/p\/layout\/overview$/)
     const boxSize = await page.request.patch('/api/projects/layout', { headers: { origin: 'http://127.0.0.1:8765' }, data: { chars_per_line: 46 } })
     expect(boxSize.ok()).toBeTruthy()
     await page.goto('/p/layout/settings/pipeline')

@@ -5,7 +5,7 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
   await page.getByLabel(/title/i).fill('Smoke')
   await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
   await page.getByRole('button', { name: /create project and import/i }).click()
-  await expect(page).toHaveURL(/\/p\/smoke\/pipeline$/)
+  await expect(page).toHaveURL(/\/p\/smoke\/overview$/)
   await page.setViewportSize({ width: 1440, height: 800 })
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page).toHaveURL(/\/p\/smoke\/settings\/game$/)

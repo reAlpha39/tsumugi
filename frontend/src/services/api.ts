@@ -28,6 +28,7 @@ import type {
   ProposalEdit,
   ProposalKind,
   ProposalsOut,
+  OverviewData,
   Readiness,
   RecheckPreview,
   RecheckResult,
@@ -217,6 +218,9 @@ export const acceptAllProposals = (slug: string) =>
   request<{ accepted: number; skipped: number }>('POST', `${base(slug)}/proposals/accept-all`)
 export const rejectRemaining = (slug: string) =>
   request<{ rejected: number }>('POST', `${base(slug)}/proposals/reject-remaining`)
+
+// Overview
+export const getOverview = (slug: string) => request<OverviewData>('GET', `${base(slug)}/overview`)
 
 // Patch
 export const getReadiness = (slug: string) => request<Readiness>('GET', `${base(slug)}/patch/readiness`)
