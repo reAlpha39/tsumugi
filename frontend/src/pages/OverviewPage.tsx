@@ -1,5 +1,6 @@
 import { LastRunCard } from '../components/overview/LastRunCard'
 import { ProgressCard } from '../components/overview/ProgressCard'
+import { UsageCard } from '../components/overview/UsageCard'
 import { useOverview } from '../components/overview/useOverview'
 import { WaitingCard } from '../components/overview/WaitingCard'
 
@@ -17,6 +18,7 @@ function OverviewScreen({ slug }: { slug: string }) {
             <WaitingCard slug={slug} items={data.waiting} />
             <LastRunCard slug={slug} run={data.last_run} reference={data.reference} />
           </div>
+          <UsageCard usage={data.usage} />
         </>
       ) : (
         <p className="text-body text-crimson">Could not load the overview.</p>
