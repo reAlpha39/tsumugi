@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { RUN_POLL_MS } from '../../context'
 import { getOverview } from '../../services/api'
-import type { OverviewData } from '../../types'
+import type { OverviewData, OverviewRun } from '../../types'
 
-const LIVE = ['running', 'queued', 'paused']
+/** Mirrors the backend: a run is live while it runs, waits or pauses, and while a cancelled run has not finished stopping. */
+const isLive = (run: OverviewRun | null): boolean =>
+  run !== null && (['running', 'queued', 'paused'].includes(run.status) || (run.status === 'cancelled' && run.finished_at === null))
 
 interface Snapshot {
   slug: string
@@ -16,8 +18,9 @@ export function useOverview(slug: string): { data: OverviewData | null; failed: 
   const [snapshot, setSnapshot] = useState<Snapshot>({ slug, data: null, failed: false })
   const [reads, setReads] = useState(0)
   const mine = snapshot.slug === slug ? snapshot : { data: null, failed: false } // another project's data is not this one's
-  const live = LIVE.includes(mine.data?.last_run?.status ?? '')
+  const live = isLive(mine.data?.last_run ?? null)
 
+  // ponytail: a bump cancels the read in flight, so a read slower than RUN_POLL_MS never lands during a live run; skip the tick while a read is in flight if that bites
   useEffect(() => {
     let current = true
     getOverview(slug).then(

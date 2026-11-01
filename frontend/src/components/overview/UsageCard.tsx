@@ -1,7 +1,7 @@
 import { Card } from '../common/Card'
 import { compact, DASH, formatElapsed } from '../run/figures'
 import type { OverviewData, UsageRow } from '../../types'
-import { costText, rowCost, stagesText } from './format'
+import { costText, plural, rowCost, stagesText } from './format'
 
 const COLUMNS = '@min-[640px]:grid-cols-[minmax(0,1fr)_5rem_5rem_5rem_7rem]'
 const FIGURE = '@min-[640px]:text-right'
@@ -21,7 +21,7 @@ function UsageLine({ row }: { row: UsageRow }) {
         )}
       </div>
       <div className="flex flex-wrap gap-x-3 text-muted @min-[640px]:contents">
-        <span className={FIGURE}>{row.calls === null ? DASH : `${row.calls} calls`}</span>
+        <span className={FIGURE}>{row.calls === null ? DASH : plural(row.calls, 'call', 'calls')}</span>
         <span className={FIGURE}>{`${compact(row.tokens_in)} in`}</span>
         <span className={FIGURE}>{`${compact(row.tokens_out)} out`}</span>
         <span className={`${FIGURE} text-ink`}>{rowCost(row)}</span>
@@ -34,11 +34,11 @@ function UsageLine({ row }: { row: UsageRow }) {
 export function UsageCard({ usage }: { usage: OverviewData['usage'] }) {
   const { totals, rows } = usage
   const line = [
-    `${totals.runs} ${totals.runs === 1 ? 'run' : 'runs'}`,
+    plural(totals.runs, 'run', 'runs'),
     formatElapsed(totals.run_seconds * 1000),
     `${compact(totals.tokens_in)} in`,
     `${compact(totals.tokens_out)} out`,
-    costText(totals.cost, totals.cost_complete),
+    ...(rows.length > 0 ? [costText(totals.cost, totals.cost_complete)] : []),
   ].join(', ')
   return (
     <Card as="section" aria-labelledby="overview-usage" className="px-5 py-4">

@@ -4,6 +4,7 @@ import { Pill } from '../common/Pill'
 import { formatStarted, runPill } from '../logs/format'
 import { compact, DASH, formatElapsed } from '../run/figures'
 import type { OverviewReference, OverviewRun } from '../../types'
+import { plural } from './format'
 
 const LINK = 'font-medium text-indigo hover:underline'
 
@@ -49,9 +50,9 @@ export function LastRunCard({ slug, run, reference }: { slug: string; run: Overv
       {run ? <RunSummary slug={slug} run={run} /> : <p className="mt-2 text-body text-muted">No runs yet.</p>}
       <h4 className="mt-4 text-body font-semibold">Reference</h4>
       <div className="mt-1 flex flex-col gap-1 text-body">
-        <span>{`${reference.characters} characters${named}`}</span>
-        <span>{`${reference.glossary} glossary entries`}</span>
-        <span>{reference.style_guide_chars > 0 ? `Style guide set (${reference.style_guide_chars} characters)` : 'No style guide'}</span>
+        <span>{`${plural(reference.characters, 'character', 'characters')}${named}`}</span>
+        <span>{plural(reference.glossary, 'glossary entry', 'glossary entries')}</span>
+        <span>{reference.style_guide_chars > 0 ? `Style guide set (${plural(reference.style_guide_chars, 'character', 'characters')})` : 'No style guide'}</span>
         <Link to={`/p/${slug}/reference`} className={`${LINK} self-start`}>
           Reference
         </Link>

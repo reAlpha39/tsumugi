@@ -1,8 +1,7 @@
 import { Link } from 'react-router'
 import { Card } from '../common/Card'
 import type { WaitingItem } from '../../types'
-
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+import { plural } from './format'
 
 /** The row's wording and the page it leads to. */
 function describe(item: WaitingItem): { text: string; page: string } {
