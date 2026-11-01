@@ -25,11 +25,38 @@ def test_pipeline_stream_and_stats(client, project_slug, monkeypatch):
     assert "event: log" in lines and "event: job" in lines
     job = client.get(f"/api/projects/{project_slug}/jobs/latest").json()
     assert job["id"] == jid and job["status"] == "done" and job["finished_at"] is not None
-    assert job["stats"]["lines_processed"] == 7 and job["stats"]["tokens_in"] == 200
+    assert job["stats"]["lines_processed"] == 7 and job["stats"]["tokens_in"] == 300  # the draft and the naming call
     assert job["stats"]["accepted"] == 6  # the voice-tag line fails QC: FakeRunner drops [[T0]]
     assert job["files"] == [{"path": "scenario/first.ks", "total": 7, "processed": 7}]
     log = client.get(f"/api/projects/{project_slug}/jobs/{jid}/log", params={"limit": 500}).json()
     assert log[-1]["message"] == "Accepted 6 lines"  # streamed before the stream ended
+
+def test_a_finished_pipeline_run_records_its_runners_and_by_stage(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    stream(client, project_slug, jid)
+    job = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    fake = {"name": "fake", "kind": "api"}
+    assert job["summary"]["runners"] == {"draft": fake, "autofix": fake, "names": fake}
+    assert job["summary"]["figures"]["by_stage"]["draft"]["calls"] >= 1
+
+
+def test_a_direct_draft_job_records_only_its_draft_runner(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/jobs", json={"stage": "draft", "scope": {}, "options": {}}).json()["id"]
+    stream(client, project_slug, jid)
+    job = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    assert job["summary"]["runners"] == {"draft": {"name": "fake", "kind": "api"}}
+
+
+def test_job_stats_do_not_carry_by_stage(client, project_slug, monkeypatch):
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
+    jid = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}}).json()["id"]
+    stream(client, project_slug, jid)
+    job = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()
+    assert "by_stage" in job["summary"]["figures"] and "by_stage" not in job["stats"]
+    assert job["stats"]["tokens_in"] == 300  # the other figures are still there
+
 
 def test_stream_resumes_after_last_event_id(client, project_slug, monkeypatch):
     monkeypatch.setattr("app.api.jobs.runner_for", lambda *a: FakeRunner())
@@ -448,8 +475,8 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
         "lines_processed": 7,
         "accepted": 6,
         "retries": 4,
-        "tokens_in": 200,
-        "tokens_out": 40,
+        "tokens_in": 300,
+        "tokens_out": 60,
         "avg_latency_ms": 5,
         "cost": None,
         "batch_cost": None,
@@ -464,12 +491,17 @@ def test_stats_come_from_the_saved_figures_once_the_events_are_gone(client, proj
     assert again["stats"] == expected_stats
     assert again["summary"]["figures"] == {
         "retries": 4,
-        "tokens_in": 200,
-        "tokens_out": 40,
+        "tokens_in": 300,
+        "tokens_out": 60,
         "avg_latency_ms": 5,
         "cost": None,
         "batch_cost": None,
         "cost_partial": True,
+        "by_stage": {
+            "autofix": {"calls": 1, "tokens_in": 100, "tokens_out": 20, "cost": None},
+            "draft": {"calls": 1, "tokens_in": 100, "tokens_out": 20, "cost": None},
+            "names": {"calls": 1, "tokens_in": 100, "tokens_out": 20, "cost": None},
+        },
     }
 
 

@@ -12,7 +12,14 @@ from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.translation.chunker import _parses
 from app.translation.events import record
-from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job, _retry_hook, _speakers
+from app.translation.pipeline import (
+    _fails_job_on_error,
+    _finish_job,
+    _locked_job,
+    _record_naming_reply,
+    _retry_hook,
+    _speakers,
+)
 from app.translation.prepare import _claim
 from app.translation.runners import Runner, RunnerError
 from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
@@ -64,6 +71,8 @@ def _name(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             record(db, job_id, NAMES_STAGE, "info", f"Named {_speakers(len(naming.named))}: {pairs}", data=data)
         else:
             record(db, job_id, NAMES_STAGE, "info", f"Could not name {_speakers(asked)} (no usable reply)")
+        if naming is not None:
+            _record_naming_reply(db, job_id, NAMES_STAGE, naming)
         if (left := len(tags) - asked) > 0:
             if left > 1:
                 note = f"{left} more speakers have no character; add them in Settings."
