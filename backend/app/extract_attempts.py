@@ -12,8 +12,8 @@ from app import cxdec_extract as cx
 from app import garbro, script_check, xp3brute
 from app.core.config import Settings
 from app.dumping import count_scripts, dump_dir
-from app.engines.kirikiri.adapter import _hides_names
-from app.engines.kirikiri.xp3_reader import Xp3FormatError, read_index
+from app.engines.kirikiri.adapter import _SCRAMBLED, _hides_names, _is_text
+from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
 from app.extract_checks import SCAN_LIMIT, _is_link, name_unnamed_scenes, remove_leftover, scan_unnamed
 from app.projects import ProjectContext
 
@@ -170,6 +170,38 @@ def copy_modules(r: Run, game_path: Path, into: Path) -> bool:
     return cx._status(r.ctx, r.job_id) != "cancelled"
 
 
+def _extract_unencrypted_scripts(archive: Path, out: Path) -> int:
+    """Extracts `.ks`/`.scn` directly if archive index and script segments are already unencrypted."""
+    try:
+        entries = read_index(archive)
+    except Xp3FormatError:
+        return 0
+    if _hides_names(entries):
+        return 0
+    scripts: list[Xp3Entry] = [e for e in entries if e.name.lower().endswith((".ks", ".scn"))]
+    if not scripts or garbro.unsafe_names(e.name for e in scripts):
+        return 0
+    try:
+        first = read_entry(archive, scripts[0])
+    except Xp3FormatError:
+        return 0
+    if scripts[0].name.lower().endswith(".scn"):
+        if not first.startswith(script_check.PSB_MAGICS):
+            return 0
+    elif not first.startswith(_SCRAMBLED) and not _is_text(first):
+        return 0
+    try:
+        for e in scripts:
+            target = (out / e.name).resolve()
+            if not target.is_relative_to(out.resolve()):
+                return 0
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(read_entry(archive, e))
+    except Xp3FormatError:
+        return 0
+    return len(scripts)
+
+
 def attempt_xp3brute(r: Run, game_path: Path, game_exe: Path, archives: list[Path]) -> Attempt:
     label = "xp3-brute"
     r.log("info", f"Trying {label} on {_names(archives)}")
@@ -178,9 +210,15 @@ def attempt_xp3brute(r: Run, game_path: Path, game_exe: Path, archives: list[Pat
         return Attempt(label, [], "cancelled")
     if not copy_modules(r, game_path, into):
         return Attempt(label, [], "cancelled")
+    extra = [a for a in archives if not a.name.lower().startswith("data")]
+    unpacked_extra = sum(_extract_unencrypted_scripts(into / a.name, (r.work / "out" / a.name)) for a in extra)
+    if unpacked_extra:
+        r.log("info", f"xp3-brute solved {unpacked_extra} of {unpacked_extra} entries in {_names(extra)}")
+        taken, _, left = cx._select_scripts(r.work / "out", archives)
+        return Attempt(label, list(taken.values()), None, left)
     for archive in archives:
         out = r.work / "out" / archive.name
-        out.mkdir(parents=True)
+        out.mkdir(parents=True, exist_ok=True)
         command = xp3brute.unpack_command(r.settings, into / archive.name, out, into / game_exe.name, into)
         done = r.tool(command, label, cwd=r.work, fails=xp3brute.fails,
                       timeout_s=max(1, r.deadline - time.monotonic()))
