@@ -14,7 +14,7 @@ from app.core.config import Settings
 from app.dumping import count_scripts, dump_dir
 from app.engines.kirikiri.adapter import _hides_names
 from app.engines.kirikiri.xp3_reader import Xp3FormatError, read_index
-from app.extract_checks import SCAN_LIMIT, _is_link, remove_leftover, scan_unnamed
+from app.extract_checks import SCAN_LIMIT, _is_link, name_unnamed_scenes, remove_leftover, scan_unnamed
 from app.projects import ProjectContext
 
 SKIP_PREFIXES = ("bgimage", "fgimage", "voice", "bgm", "sound", "se", "image", "evimage", "unencrypted", "patch")
@@ -132,6 +132,8 @@ def attempt_cxdec(r: Run, mode: str, game_exe: Path, archives: list[Path]) -> At
     fails = cx.cxdec_fails if mode == "recover" else cx.nonzero_exit
     done = r.tool(cx.tool_command(r.settings, r.work, mode), "Cxdec_Tools", fails=fails)
     if mode == "recover":
+        if named := name_unnamed_scenes(out):
+            r.log("info", f"Named {named} PSB scenes from their internal scene names")
         _report_unnamed(r, out)  # whatever way the tool ended, before the folder is removed
     if done.outcome == "failed":
         return _failed(r, label, cx.cxdec_failure_message(done.tail), done)
@@ -269,12 +271,31 @@ def _remove(r: Run, name: str) -> bool:
     return True
 
 
+def other_script_archives(game_path: Path) -> list[Path]:
+    """Visible-name archives that list `.ks` or `.scn` entries, not `data*` and not media, in load order."""
+    found = []
+    for path in game_path.iterdir():
+        name = path.name.lower()
+        if not path.is_file() or not name.endswith(".xp3") or name.startswith("data"):
+            continue
+        if path.stem.lower().startswith(SKIP_PREFIXES):
+            continue
+        try:
+            entries = read_index(path)
+            if not _hides_names(entries) and any(e.name.lower().endswith((".ks", ".scn")) for e in entries):
+                found.append(path)
+        except Xp3FormatError:
+            continue
+    return sorted(found, key=cx.archive_order)
+
+
 def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: float, game_path: Path, game_exe: str) -> str:
     """Returns "import" (dump\\ holds the passing files), "cancelled", "failed" or "done_with_errors"."""
     r = Run(ctx, settings, job_id, deadline, ctx.dir / "cxdec-work")
     data = cx.data_archives(game_path)
+    visible = [*data, *other_script_archives(game_path)]
     exe = game_path / game_exe
-    if end := _step(r, attempt_garbro(r, data)):
+    if end := _step(r, attempt_garbro(r, visible)):
         return end
     if not _remove(r, "garbro"):
         return "failed"
@@ -297,10 +318,10 @@ def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: fl
                 return end
     if not _remove(r, "in") or not _remove(r, "out"):
         return "failed"
-    if problem := _space_problem(r, [*data, *_modules(game_path)]):
+    if problem := _space_problem(r, [*visible, *_modules(game_path)]):
         r.log("failed", problem)
         return "done_with_errors"
-    if end := _step(r, attempt_xp3brute(r, game_path, exe, data)):
+    if end := _step(r, attempt_xp3brute(r, game_path, exe, visible)):
         return end
     r.log("failed", FINAL_FAILURE)
     return "done_with_errors"
