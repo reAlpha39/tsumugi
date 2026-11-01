@@ -311,13 +311,23 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 - **Field check (to do):** spec section 7: `index-translate-35b-a3b` as Draft at Lines per call 8, JSON mode off, draft one file, read the stage line and any `Splitting` notes, count failed lines; the runner card at 896 and 1440 in both themes.
 - Backend 2,727 (2 skipped) and frontend 1,568 passed at the merge, build passed, lint passed with three existing warnings; the layout sweep (88) passed on the branch before the main merge.
 
+### O1 Project Overview (added by the owner, 2026-10-31)
+
+**Status: built, merged to local `main` (O1a `03f2035`, O1b `1de9745`, not pushed); the D.C.5 field check is outstanding (2026-11-01).** Spec `specs/2026-10-31-project-overview-design.md`, plans `plans/2026-10-31-o1a-project-overview-backend.md` and `plans/2026-10-31-o1b-project-overview-frontend.md`; both built subagent-driven on sonnet.
+
+- **Built (O1a):** each job records per stage the runner name and kind (`summary["runners"]`) and its calls, tokens and reported cost (`summary["figures"]["by_stage"]`), so the figures survive event pruning; the patch build time is saved so a patch older than the latest `Revision` reads as stale; `GET /api/projects/{slug}/overview` serves progress segments, usage (totals plus one row per runner, Scan, Speaker naming, Assistant and "Earlier runs (runner not recorded)" for jobs from before O1), waiting items, the last run, Reference counts and per-file progress.
+- **Built (O1b):** `/p/<slug>/overview` is the first nav item and the page a project opens on (index redirect, Projects link, post-import step). Cards: Progress (one status bar, legend with counts), Waiting for you (only what waits, each linked), Last run with Reference, Usage (`$3.41 reported` when some runners report no cost, `not reported`, `subscription` for agy, a dash for unknown calls), Files (8, then Show all). It polls every `RUN_POLL_MS` only while the latest run is live, a stopping run included. The final review found the page froze on "Stopping"; fixed and re-reviewed.
+- **Known limits:** in `docs/known-limits.md` (call counts of runs trimmed before O1, partly priced stages, speaker naming inside older runs, extract jobs and Prompt Studio tries, Reference edits and patch staleness).
+- **Field check (to do, dc5):** Progress matches Patch's counts; jobs from before O1 read as Earlier runs; the cost total says `reported` while agy rows read `subscription`; a long file name truncates at 896 px.
+- Backend 3,052 passed (2 skipped), frontend 1,661 passed, build passed, lint passed with three existing warnings, e2e 101 passed.
+
 ## Later, after the last part
 
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2 and U2 are done and field-checked; R2 is merged and waits for its D.C.5 field check.) Next: A1c (A1a and A1b are done and field-checked); then the owner picks (X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2 and U2 are done and field-checked; R2 and O1 are merged and wait for their D.C.5 field check.) Next: A1c (A1a and A1b are done and field-checked); then the owner picks (X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). F1, M2g and M4b are parked (2026-10-28). R1 any time, and before M3a (the first stage that needs an API runner). H1 moved ahead of M2b after G1.
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
