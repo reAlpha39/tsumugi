@@ -472,3 +472,9 @@ def test_existing_project_does_not_decide_blank_line_setting(client, sample_game
     with session_for(slug) as db:
         assert 'blank_line_ends_message' not in db.query(Project).one().parser_config
         assert db.query(Line).count() == 10
+
+
+def test_project_out_hides_assistant_usage(client, project_slug):
+    body = client.get(f"/api/projects/{project_slug}").json()
+    assert "assistant_usage" not in body
+    assert "patch_built_at" in body

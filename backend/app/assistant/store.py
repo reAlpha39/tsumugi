@@ -1,6 +1,7 @@
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.assistant.usage import add_usage, live_usage
 from app.core.config import Settings
 from app.db.models import AssistantMessage, Project
 
@@ -68,6 +69,9 @@ def settle_interrupted(db: Session) -> bool:
 
 
 def clear(db: Session) -> int:
+    project = db.scalars(select(Project)).first()  # the one project row of this database
+    if project is not None:  # fold the live usage in before the rows go, in the same transaction
+        project.assistant_usage = add_usage(project.assistant_usage, live_usage(db))
     return db.execute(delete(AssistantMessage)).rowcount
 
 

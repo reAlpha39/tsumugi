@@ -2,6 +2,7 @@
 
 import subprocess
 from collections import defaultdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -78,6 +79,7 @@ def readiness(db: Session) -> dict:
 
 
 def build(ctx: ProjectContext, settings: Settings) -> Path:
+    started = datetime.now(UTC)  # a revision made during the build is newer than it, so it shows as stale
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         messages = collect_exports(db, project)
@@ -85,11 +87,15 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, dict(project.parser_config), messages, scripts)
     try:
-        return adapter.build_patch(scripts, ctx.dir / "build")
+        patch = adapter.build_patch(scripts, ctx.dir / "build")
     except RuntimeError as e:
         if not written:  # Xp3Pack may refuse an empty folder (M0 checks)
             raise ValueError("nothing to export") from e
         raise
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).patch_built_at = started
+        db.commit()
+    return patch
 
 
 def install(ctx: ProjectContext, settings: Settings) -> InstallResult:

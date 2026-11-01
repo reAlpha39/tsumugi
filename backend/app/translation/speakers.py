@@ -44,6 +44,7 @@ class Naming:
     tokens_in: int | None
     tokens_out: int | None
     latency_ms: int
+    cost: float | None = None
 
 
 def unnamed_tags(lines: Sequence[Line]) -> dict[str, list[Line]]:
@@ -155,4 +156,4 @@ def name_speakers(
             named[tag] = name
     if named:
         resolve_speakers(db)
-    return Naming(named, len(tags) - len(named), result.tokens_in, result.tokens_out, result.latency_ms)
+    return Naming(named, len(tags) - len(named), result.tokens_in, result.tokens_out, result.latency_ms, result.cost)

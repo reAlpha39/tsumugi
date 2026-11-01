@@ -28,6 +28,7 @@ from app.proposals import (
 from app.qc.recheck import recheck_terms
 from app.queries import latest_prepare_job
 from app.translation.candidates import plain_text
+from app.translation.events import runner_record
 from app.translation.name_job import run_name_speakers, speaker_lines
 from app.translation.pipeline import runner_for
 from app.translation.prepare import prepare_runner_for, run_prepare
@@ -142,6 +143,7 @@ def start_prepare(
                 stage="prepare",
                 runner={"name": getattr(runner, "name", "unknown"), "model": getattr(runner, "model", "unknown")},
                 scope={},
+                summary={"runners": {"prepare": runner_record(runner)}},
                 options={"prepare": True, "include_declined": body.include_declined if body else False},
                 log=[],
             )
@@ -178,6 +180,7 @@ def start_name_speakers(request: Request, ctx: ProjectContext = Depends(project_
                 stage="names",
                 runner={"name": getattr(runner, "name", "unknown"), "model": getattr(runner, "model", "unknown")},
                 scope={},
+                summary={"runners": {"names": runner_record(runner)}},
                 options={"name_speakers": True},
                 log=[],
             )

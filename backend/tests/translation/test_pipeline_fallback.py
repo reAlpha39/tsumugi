@@ -6,6 +6,7 @@ import pytest
 
 from app.db.models import Job, JobEvent, Line, Revision, ScriptFile
 from app.translation import ladder, pipeline
+from app.translation.events import stage_figures
 from app.translation.ladder import describe_lines
 from app.translation.pipeline import MISSING_ERROR, run_job, run_pipeline
 from app.translation.runners import Reply, RunnerError, RunnerResult
@@ -618,3 +619,30 @@ def test_no_fallback_answers_leaves_no_fallback_key(ctx_with_lines, make_job_ctx
 
     with ctx.Session() as db:
         assert "fallback" not in db.get(Job, job_id).summary
+
+
+def _reply_events(ctx, job_id):
+    with ctx.Session() as db:
+        return [e.data for e in db.query(JobEvent).filter_by(job_id=job_id, kind="reply").order_by(JobEvent.id)]
+
+
+def test_a_fallback_answer_is_recorded_as_fallback(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "blocked")
+    fb = FB(fail=lambda req, n: None)
+
+    job_id, _, _ = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    replies = _reply_events(ctx, job_id)
+    assert replies and all(r.get("fallback") is True for r in replies)  # the stage runner answered nothing
+    with ctx.Session() as db:
+        assert set(stage_figures(db, job_id)) == {"fallback"}
+
+
+def test_the_stage_runners_answer_is_not_marked_fallback(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines
+
+    job_id, _, _ = _go(ctx, make_job_ctx, monkeypatch, FakeRunner(), FB(fail=lambda req, n: None))
+
+    replies = _reply_events(ctx, job_id)
+    assert replies and all("fallback" not in r for r in replies)

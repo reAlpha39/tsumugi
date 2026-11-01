@@ -24,7 +24,7 @@ from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is
 from app.projects import ProjectContext
 from app.queries import PIPELINE_RUN, latest_pipeline_job
 from app.run_strip import strip_stages
-from app.translation.events import event_figures
+from app.translation.events import event_figures, runner_record
 from app.translation.pipeline import run_job, run_pipeline, runner_for
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -78,7 +78,7 @@ def _stats(db: Session, job_id: int) -> dict:
     return {
         "lines_processed": processed,
         "accepted": accepted,
-        **figures,
+        **{k: v for k, v in figures.items() if k != "by_stage"},
     }
 
 
@@ -221,9 +221,19 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 if pipeline
                 else {}
             )
+            runners = {
+                "draft": runner,
+                "autofix": autofix_runner,
+                "review": review_runner,
+                "fluency": fluency_runner,
+                "escalate": escalate_runner,
+                "fallback": fallback_runner,
+                **({"names": runner} if pipeline else {}),
+            }
             job = Job(
                 stage="draft",
                 runner={"name": runner.name, "model": runner.model},
+                summary={"runners": {stage: runner_record(r) for stage, r in runners.items() if r is not None}},
                 scope=body.scope.model_dump(exclude_none=True),
                 options=options,
                 log=[],
