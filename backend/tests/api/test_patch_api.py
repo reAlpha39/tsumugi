@@ -1,5 +1,6 @@
 import json
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 import app.api.projects as projects_api
@@ -326,3 +327,40 @@ def test_readiness(client, project_slug):
     assert r.json() == {
         "total": 7, "translated": 0, "accepted": 0, "reviewed": 0, "approved": 0, "needs_you": 0, "errors": 0, "warnings": 0
     }
+
+
+def test_build_saves_the_time_the_build_started(client, project_slug, db_for, monkeypatch, fake_tools):
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_xp3pack)
+    before = datetime.now(UTC)
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).patch_built_at is None
+        line = db.query(Line).filter(Line.ordinal == 1).one()
+        line.translation, line.status = "One", "accepted"
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/patch/build").status_code == 200
+    after = datetime.now(UTC)
+    with db_for(project_slug) as db:
+        built = db.get(Project, project_slug).patch_built_at
+    assert before <= built <= after
+
+
+def test_a_failed_build_keeps_the_old_build_time(client, project_slug, db_for, monkeypatch, fake_tools):
+    old = datetime(2026, 1, 1, tzinfo=UTC)
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).patch_built_at = old
+        db.commit()
+
+    def refuses(s, n, a, cwd=None):
+        raise subprocess.CalledProcessError(1, n, "", "no files")
+
+    monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", refuses)
+    assert client.post(f"/api/projects/{project_slug}/patch/build").status_code == 409
+    source = load_settings().workspace_root / project_slug / "source/scenario/first.ks"
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.ordinal == 1).one()
+        line.translation, line.status = "Changed", "accepted"
+        db.commit()
+    source.write_bytes(ks_bytes(SAMPLE_KS.replace("夜の", "朝の"), "cp932"))
+    assert client.post(f"/api/projects/{project_slug}/patch/build").status_code == 409  # StaleExport
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).patch_built_at == old

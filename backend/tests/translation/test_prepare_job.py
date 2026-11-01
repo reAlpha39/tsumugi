@@ -7,8 +7,9 @@ from sqlalchemy import delete, event, update
 
 import app.core.proc as procs
 from app.core.config import RunnerConfig, Settings
-from app.db.models import Job, Project, Proposal
+from app.db.models import Job, JobEvent, Project, Proposal
 from app.queries import latest_prepare_job
+from app.translation.events import stage_figures
 from app.translation.prepare import prepare_runner_for
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
@@ -49,6 +50,20 @@ def test_proposals_declines_and_unusable_replies_are_stored_apart(project_ctx):
     p = stored[term(0)]
     assert p.payload["english"] == "Hakarigoto" and p.payload["evidence"]["term_lines"] == 5 and p.note == "why"
     assert len(p.payload["sample_line_ids"]) == 5 and stored[term(1)].payload == {}
+
+
+def test_a_prepare_reply_carries_the_cost_when_reported(project_ctx):
+    job = run(rows_for(12), PrepareRunner(propose_all, cost=0.01))
+    with project_ctx.Session() as db:
+        (reply, *_) = db.query(JobEvent).filter_by(job_id=job.id, kind="reply").all()
+        assert reply.data["cost"] == 0.01 and reply.data["tokens_in"] == 100
+        assert stage_figures(db, job.id)["prepare"]["cost"] == pytest.approx(0.01 * 2)  # two batches of ten and two
+
+
+def test_a_prepare_reply_has_no_cost_key_when_none_is_reported(project_ctx):
+    job = run(rows_for(12), PrepareRunner(propose_all))
+    with project_ctx.Session() as db:
+        assert all("cost" not in e.data for e in db.query(JobEvent).filter_by(job_id=job.id, kind="reply"))
 
 
 def test_batches_hold_ten_and_run_in_order(project_ctx):

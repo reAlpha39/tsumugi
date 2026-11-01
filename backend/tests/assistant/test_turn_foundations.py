@@ -326,7 +326,7 @@ def test_standing_job_is_invisible_and_does_not_block_pipeline(client, project_s
         db.commit()
     assert client.get(f'/api/projects/{project_slug}/jobs').json()['total'] == 0
     assert client.get(f'/api/projects/{project_slug}/jobs/latest').status_code == 404
-    monkeypatch.setattr(jobs, 'runner_for', lambda *args: SimpleNamespace(name='fake', model='fake'))
+    monkeypatch.setattr(jobs, 'runner_for', lambda *args: SimpleNamespace(name='fake', model='fake', author='api:fake'))
     monkeypatch.setattr(jobs, 'threading', SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(start=lambda: None)))
     assert client.post(f'/api/projects/{project_slug}/pipeline', json={}).status_code == 201
 

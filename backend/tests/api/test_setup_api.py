@@ -373,6 +373,22 @@ def test_job_is_not_a_pipeline_run(client, project_slug, db_for, ctx_for, monkey
 
     assert client.get(f"/api/projects/{project_slug}/jobs").json() == {"items": [], "total": 0}
     log = client.get(f"/api/projects/{project_slug}/jobs/{job_id}/log").json()
-    assert [e["message"] for e in log] == ["Naming 1 speaker", "Named 1 speaker: 少女 → Girl"]
+    assert [e["message"] for e in log] == ["Naming 1 speaker", "Named 1 speaker: 少女 → Girl", "Reply in 0.0 s: speaker names"]
     job = client.get(f"/api/projects/{project_slug}/jobs/{job_id}").json()
     assert (job["stage"], job["status"]) == ("names", "done")
+
+
+def test_a_prepare_job_records_its_runner(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)
+    jid = client.post(f"/api/projects/{project_slug}/prepare").json()["id"]
+    with db_for(project_slug) as db:
+        assert db.get(Job, jid).summary == {"runners": {"prepare": {"name": "fake", "kind": "api"}}}
+
+
+def test_a_name_speakers_job_records_its_runner(client, project_slug, db_for, monkeypatch):
+    stub_name_runner(monkeypatch)
+    tag_a_line(db_for, project_slug)
+    jid = client.post(f"/api/projects/{project_slug}/name-speakers").json()["id"]
+    with db_for(project_slug) as db:
+        assert db.get(Job, jid).summary == {"runners": {"names": {"name": "fake", "kind": "api"}}}

@@ -64,10 +64,15 @@ def test_job_ends_done_and_logs_named_event_with_figures(project_ctx):
 
     job, events = job_and_events(project_ctx, job_id)
     assert job.status == "done" and job.started_at is not None and job.finished_at is not None
-    assert [e.message for e in events] == ["Naming 2 speakers", "Named 1 speaker: 少女 → Girl"]
+    assert [e.message for e in events] == ["Naming 2 speakers", "Named 1 speaker: 少女 → Girl", "Reply in 0.0 s: speaker names"]
     named = events[1]
     assert named.kind == "info" and named.stage == "names"
     assert named.data == {"names": {"少女": "Girl"}, "tokens_in": 100, "tokens_out": 20}
+    reply = events[2]  # the call's usage, told apart from a draft's by `naming`
+    assert (reply.kind, reply.stage) == ("reply", "names")
+    assert reply.data == {"tokens_in": 100, "tokens_out": 20, "latency_ms": 5, "naming": True}
+    with project_ctx.Session() as db:
+        assert job.summary["figures"]["by_stage"] == {"names": {"calls": 1, "tokens_in": 100, "tokens_out": 20, "cost": None}}
 
 
 def test_a_reply_nobody_can_use_logs_could_not_name(project_ctx):
@@ -78,7 +83,7 @@ def test_a_reply_nobody_can_use_logs_could_not_name(project_ctx):
 
     job, events = job_and_events(project_ctx, job_id)
     assert job.status == "done" and characters(project_ctx) == {}
-    assert events[-1].message == "Could not name 1 speaker (no usable reply)"
+    assert [e.message for e in events][1] == "Could not name 1 speaker (no usable reply)"
 
 
 def test_runner_error_ends_done_with_errors_and_creates_nothing(project_ctx):
@@ -118,6 +123,42 @@ def test_stop_before_commit_rolls_back_and_ends_cancelled(project_ctx):
     assert job.status == "cancelled" and job.finished_at is not None
     assert characters(project_ctx) == {}
     assert [e.message for e in events] == ["Naming 1 speaker"]  # no Named event
+
+
+def test_a_name_job_records_a_names_reply_with_the_cost_when_reported(project_ctx):
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner(names={1: "Girl"}, naming_cost=0.002))
+
+    job, events = job_and_events(project_ctx, job_id)
+    (reply,) = [e for e in events if e.kind == "reply"]
+    assert reply.stage == "names" and reply.data["naming"] is True and reply.data["cost"] == 0.002
+    assert job.summary["figures"]["by_stage"]["names"] == {"calls": 1, "tokens_in": 100, "tokens_out": 20, "cost": 0.002}
+
+
+def test_a_name_job_that_names_nobody_still_records_the_reply(project_ctx):
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, FakeRunner())
+
+    _, events = job_and_events(project_ctx, job_id)
+    assert [e.kind for e in events if e.data.get("naming")] == ["reply"]
+
+
+def test_a_failed_name_job_call_records_no_reply(project_ctx):
+    class Fails(FakeRunner):
+        def translate(self, req, on_retry=None):
+            raise RunnerError("boom", reason="failed")
+
+    seed_lines(project_ctx, "少女")
+    job_id = queue_job(project_ctx)
+
+    run_name_speakers(project_ctx, job_id, Fails())
+
+    _, events = job_and_events(project_ctx, job_id)
+    assert not [e for e in events if e.data.get("naming")]
 
 
 def test_a_stop_during_a_failing_call_ends_cancelled(project_ctx):

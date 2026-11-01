@@ -444,15 +444,11 @@ def _log_failed_request(env: _Env, error: Exception | None) -> None:
 
 
 def _record_reply_event(env: _Env, res: RunnerResult) -> None:
+    data = {"tokens_in": res.tokens_in, "tokens_out": res.tokens_out, "latency_ms": res.latency_ms}
+    if res.cost is not None:
+        data["cost"] = res.cost
     with env.ctx.Session() as db:
-        record(
-            db,
-            env.job_id,
-            PREPARE_STAGE,
-            "reply",
-            f"Reply in {res.latency_ms / 1000:.1f} s",
-            data={"tokens_in": res.tokens_in, "tokens_out": res.tokens_out, "latency_ms": res.latency_ms},
-        )
+        record(db, env.job_id, PREPARE_STAGE, "reply", f"Reply in {res.latency_ms / 1000:.1f} s", data=data)
         db.commit()
 
 
