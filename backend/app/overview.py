@@ -10,6 +10,7 @@ from app.db.models import Character, GlossaryEntry, Line, Project, Revision, Scr
 from app.importer import ORPHANED
 from app.queries import latest_pipeline_job, needs_you_filter, pending_proposal_count
 from app.spot_check import current_sample, live_items, tally
+from app.overview_usage import usage
 from app.translation.events import event_figures
 
 _LIVE = Line.status != ORPHANED
@@ -39,7 +40,7 @@ def progress_segments(db: Session) -> dict[str, int]:
 
 
 def _patch_item(db: Session, patch_file: Path) -> dict | None:
-    if not db.scalar(select(Line.id).where(func.length(Line.translation) > 0).limit(1)):
+    if not db.scalar(select(Line.id).where(_LIVE, func.length(Line.translation) > 0).limit(1)):
         return None
     if not patch_file.is_file():
         return {"kind": "patch", "count": None, "reason": "not_built"}
@@ -110,3 +111,14 @@ def file_rows(db: Session) -> list[dict]:
         for fid, path, lines, n_done, n_triage in db.execute(query)
     ]
     return sorted(rows, key=lambda r: (r["triage"] == 0, r["path"]))
+
+
+def build_overview(db: Session, patch_file: Path) -> dict:
+    return {
+        "progress": progress_segments(db),
+        "usage": usage(db),
+        "waiting": waiting(db, patch_file),
+        "last_run": last_run(db),
+        "reference": reference(db),
+        "files": file_rows(db),
+    }
