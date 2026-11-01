@@ -38,7 +38,10 @@ def decode_script(data: bytes) -> tuple[str, str]:
         elif data.startswith(b"\xef\xbb\xbf"):
             text, encoding = data.decode("utf-8-sig"), "utf-8-sig"
         else:
-            text, encoding = data.decode("cp932"), "cp932"
+            try:
+                text, encoding = data.decode("utf-8"), "utf-8"
+            except UnicodeDecodeError:
+                text, encoding = data.decode("cp932"), "cp932"
     except UnicodeDecodeError as e:
         raise NotText(f"undecodable script: {e}") from e
     if not looks_like_text(text):
