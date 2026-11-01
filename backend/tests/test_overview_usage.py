@@ -165,3 +165,51 @@ def test_no_jobs_means_empty_usage(db, project):
     u = usage(db)
     assert u["rows"] == [] and u["totals"] == {
         "runs": 0, "run_seconds": 0.0, "tokens_in": 0, "tokens_out": 0, "cost": None, "cost_complete": True}
+
+
+def _trimmed(make_job, tin, cost=None):
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish(job, figures={"tokens_in": tin, "tokens_out": 0, **({"cost": cost} if cost is not None else {})}, trimmed=True)
+
+
+def test_a_row_mixing_priced_and_unpriced_parts_is_not_cost_complete(db, make_job):
+    _trimmed(make_job, 1000, 0.5)
+    _trimmed(make_job, 9000)
+    db.flush()
+    u = usage(db)
+    [row] = u["rows"]
+    assert row["cost"] == pytest.approx(0.5) and row["cost_label"] is None
+    assert u["totals"]["cost_complete"] is False
+
+
+def test_a_row_with_an_unknown_calls_part_shows_no_call_count(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish(job, by_stage={"review": _stage(1, 20, 2)})  # no runner record: earlier runs, calls known
+    _trimmed(make_job, 100_000)  # earlier runs, calls unknown
+    db.flush()
+    [row] = usage(db)["rows"]
+    assert (row["id"], row["calls"], row["tokens_in"]) == ("earlier", None, 100_020)
+
+
+def test_a_row_with_only_a_cost_is_kept_and_counted(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish(job, {"draft": A}, {"draft": _stage(0, 0, 0, 0.3)})
+    db.flush()
+    u = usage(db)
+    assert [r["id"] for r in u["rows"]] == ["runner:a:api"] and u["totals"]["cost"] == pytest.approx(0.3)
+
+
+def test_the_standing_assistant_job_is_not_counted_from_its_events(db, make_job):
+    job = make_job(stage="assistant", options={"assistant": True})
+    _reply(db, job, "assistant", 40, 4, 0.2)
+    db.flush()
+    assert usage(db)["rows"] == []
+
+
+def test_an_unknown_stage_sorts_last_instead_of_failing(db, make_job):
+    job = make_job(stage="draft", options={"pipeline": True})
+    _finish(job, {"draft": A, "polish": A, "scribble": B}, {"draft": _stage(1, 5, 1), "polish": _stage(1, 5, 1), "scribble": _stage(1, 5, 1)})
+    db.flush()
+    rows = usage(db)["rows"]
+    assert [r["id"] for r in rows] == ["runner:a:api", "runner:b:agy"]
+    assert rows[0]["stages"] == ["draft", "polish"]
