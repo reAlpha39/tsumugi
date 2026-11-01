@@ -1,0 +1,18 @@
+import { ProgressCard } from '../components/overview/ProgressCard'
+import { useOverview } from '../components/overview/useOverview'
+
+/** What the project looks like now: how far it is, and (in later cards) what waits for you. Read only. */
+function OverviewScreen({ slug }: { slug: string }) {
+  const { data, failed } = useOverview(slug)
+  if (!data && !failed) return null
+  return (
+    <div className="@container flex min-h-full flex-col gap-3 bg-paper p-5">
+      <h2 className="whitespace-nowrap text-page font-semibold">Overview</h2>
+      {data ? <ProgressCard progress={data.progress} /> : <p className="text-body text-crimson">Could not load the overview.</p>}
+    </div>
+  )
+}
+
+export function OverviewPage({ slug }: { slug: string }) {
+  return <OverviewScreen key={slug} slug={slug} />
+}

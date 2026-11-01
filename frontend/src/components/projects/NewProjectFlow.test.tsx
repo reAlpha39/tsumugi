@@ -14,7 +14,7 @@ function renderFlow(isHost = true, hostActions = isHost) {
       <MemoryRouter initialEntries={['/']}>
         <Routes>
           <Route path="/" element={<NewProjectFlow />} />
-          <Route path="/p/:slug/pipeline" element={<p>run page</p>} />
+          <Route path="/p/:slug/overview" element={<p>overview page</p>} />
         </Routes>
       </MemoryRouter>
       </HostActionsContext.Provider>
@@ -41,7 +41,7 @@ test('a LAN client with host actions on sees the form', () => {
   expect(screen.queryByText(/Turn on Allow host actions/)).toBeNull()
 })
 
-test('creates the project, imports, then opens the run page', async () => {
+test('creates the project, imports, then opens the overview', async () => {
   const create = vi.spyOn(api, 'createProject').mockResolvedValue(project())
   const imp = vi
     .spyOn(api, 'importProject')
@@ -49,7 +49,7 @@ test('creates the project, imports, then opens the run page', async () => {
   renderFlow()
   await fillRequired()
   await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
-  expect(await screen.findByText('run page')).toBeInTheDocument()
+  expect(await screen.findByText('overview page')).toBeInTheDocument()
   expect(create).toHaveBeenCalledWith({ title: 'Sample', game_path: 'C:/games/sample' })
   expect(imp).toHaveBeenCalledWith('s', undefined)
 })
