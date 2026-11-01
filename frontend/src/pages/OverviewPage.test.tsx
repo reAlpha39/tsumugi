@@ -40,3 +40,14 @@ test('the page shows both cards in a container-query grid', async () => {
   expect(waiting.closest('section')?.parentElement?.className).toContain('@min-[860px]:grid-cols-2')
   expect(screen.getByText('No runs yet.')).toBeInTheDocument()
 })
+
+test('the Usage card sits below the grid and shows the totals', async () => {
+  vi.spyOn(api, 'getOverview').mockResolvedValue(overview())
+  renderPage()
+  const usage = await screen.findByRole('heading', { level: 3, name: 'Usage' })
+  const last = screen.getByRole('heading', { level: 3, name: 'Last run' })
+  const grid = last.closest('section')?.parentElement as HTMLElement
+  expect(grid.nextElementSibling).toBe(usage.closest('section'))
+  expect(screen.getByText('0 runs, 0 s, 0 in, 0 out, not reported')).toBeInTheDocument()
+  expect(screen.getByText('No usage yet.')).toBeInTheDocument()
+})
