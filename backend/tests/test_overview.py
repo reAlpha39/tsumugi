@@ -31,13 +31,20 @@ def test_segments_add_up_to_total_with_orphans_triage_and_failures(db, imported_
     assert s["done"] == s["accepted"] + s["approved"] + s["edited"]
 
 
-def test_triage_wins_over_a_done_status(db, imported_lines):
-    line = imported_lines[0]
-    line.status, line.translation, line.qc_status = "accepted", "a", "error"  # can't match the filter; guard anyway
-    line.flags = [{"stage": "review"}]
+def test_a_line_in_triage_is_counted_only_there(db, imported_lines):
+    flagged, accepted = imported_lines[0], imported_lines[1]
+    flagged.status, flagged.translation, flagged.flags = "drafted", "a", [{"stage": "review"}]
+    accepted.status, accepted.translation, accepted.flags = "accepted", "b", [{"stage": "review"}]  # triage ignores accepted lines
     db.flush()
     s = progress_segments(db)
-    assert s["accepted"] + s["approved"] + s["edited"] + s["triage"] + s["drafted"] + s["untranslated"] == s["total"]
+    assert (s["triage"], s["drafted"], s["accepted"], s["done"], s["untranslated"]) == (1, 0, 1, 1, 5)
+    assert s["total"] == 7
+
+
+def test_a_translation_only_on_an_orphaned_line_has_no_patch_item(db, imported_lines, tmp_path):
+    imported_lines[0].status, imported_lines[0].translation = ORPHANED, "old"
+    db.flush()
+    assert "patch" not in _kinds(db, tmp_path)
 
 
 def test_an_empty_project_is_all_zero(db, project):

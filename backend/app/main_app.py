@@ -12,6 +12,7 @@ from app.api import (
     glossary,
     jobs,
     lines,
+    overview,
     patch,
     projects,
     prompts,
@@ -51,6 +52,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(vndb.router, dependencies=[Depends(require_session)])
     app.include_router(jobs.router, dependencies=[Depends(require_session)])
     app.include_router(patch.router, dependencies=[Depends(require_session)])
+    app.include_router(overview.router, dependencies=[Depends(require_session)])
     app.include_router(dump.router, dependencies=[Depends(require_session)])
     app.include_router(extract.router, dependencies=[Depends(require_session)])
     app.include_router(settings_api.router, dependencies=[Depends(require_session)])
