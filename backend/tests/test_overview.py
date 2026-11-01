@@ -1,0 +1,153 @@
+import os
+from pathlib import Path
+from datetime import UTC, datetime, timedelta
+
+from app.db.models import Character, GlossaryEntry, Proposal, Revision, ScriptFile, SpotCheckItem, SpotCheckSample
+from app.importer import ORPHANED
+from app.overview import file_rows, last_run, progress_segments, reference, waiting
+
+T = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+def _kinds(db, tmp_path, name="p.zip"):
+    return {item["kind"]: item for item in waiting(db, tmp_path / name)}
+
+
+def test_segments_add_up_to_total_with_orphans_triage_and_failures(db, imported_lines, make_job):
+    ls = imported_lines
+    states = [("accepted", "a"), ("approved", "b"), ("reviewed", "c"), ("drafted", "d"), ("drafted", "e")]
+    for line, (status, text) in zip(ls, states):
+        line.status, line.translation = status, text
+    ls[3].qc_status = "error"  # drafted, in triage
+    ls[5].status, ls[5].translation = ORPHANED, "old"  # left out of every count
+    job = make_job(stage="draft", options={"pipeline": True})
+    job.log = [{"line_ids": [ls[6].id], "error": "boom"}]  # untranslated, failed: triage
+    db.flush()
+    s = progress_segments(db)
+    assert s["total"] == 7 - 1
+    assert (s["accepted"], s["approved"], s["edited"]) == (1, 1, 1)
+    assert (s["triage"], s["drafted"], s["untranslated"]) == (2, 1, 0)
+    assert s["accepted"] + s["approved"] + s["edited"] + s["triage"] + s["drafted"] + s["untranslated"] == s["total"]
+    assert s["done"] == s["accepted"] + s["approved"] + s["edited"]
+
+
+def test_triage_wins_over_a_done_status(db, imported_lines):
+    line = imported_lines[0]
+    line.status, line.translation, line.qc_status = "accepted", "a", "error"  # can't match the filter; guard anyway
+    line.flags = [{"stage": "review"}]
+    db.flush()
+    s = progress_segments(db)
+    assert s["accepted"] + s["approved"] + s["edited"] + s["triage"] + s["drafted"] + s["untranslated"] == s["total"]
+
+
+def test_an_empty_project_is_all_zero(db, project):
+    assert set(progress_segments(db).values()) == {0}
+    assert file_rows(db) == []
+    assert last_run(db) is None
+    assert waiting(db, Path("none")) == []
+
+
+def test_waiting_lists_only_what_has_something_waiting(db, imported_lines, tmp_path):
+    assert waiting(db, tmp_path / "p.zip") == []
+    imported_lines[0].status, imported_lines[0].translation, imported_lines[0].qc_status = "drafted", "x", "error"
+    imported_lines[1].status, imported_lines[1].translation = "accepted", "y"
+    db.add(Proposal(kind="glossary", key="k", status="pending"))
+    sample = SpotCheckSample()
+    db.add(sample)
+    db.flush()
+    db.add(SpotCheckItem(sample_id=sample.id, line_id=imported_lines[1].id))
+    db.flush()
+    got = waiting(db, tmp_path / "p.zip")
+    assert [(w["kind"], w["count"], w["reason"]) for w in got] == [
+        ("triage", 1, None), ("reference", 1, None), ("spot_check", 1, None), ("patch", None, "not_built"),
+    ]
+
+
+def test_waiting_patch_states(db, imported_lines, project, tmp_path):
+    patch = tmp_path / "p.zip"
+    assert "patch" not in _kinds(db, tmp_path)  # no translation
+    line = imported_lines[0]
+    line.translation, line.status = "x", "drafted"
+    db.flush()
+    assert _kinds(db, tmp_path)["patch"]["reason"] == "not_built"
+    patch.write_bytes(b"z")
+    project.patch_built_at = T
+    os.utime(patch, ((T + timedelta(seconds=10)).timestamp(),) * 2)
+    assert "patch" not in _kinds(db, tmp_path)
+    line.status = "accepted"  # a status change is not a translation change
+    line.qc_status = "error"
+    db.flush()
+    assert "patch" not in _kinds(db, tmp_path)
+    # made while the build ran: after T, before the file's mtime
+    db.add(Revision(line_id=line.id, stage="human", author="o", text="x", created_at=T + timedelta(seconds=5)))
+    db.flush()
+    assert _kinds(db, tmp_path)["patch"]["reason"] == "stale"
+
+
+def test_waiting_patch_mtime_fallback(db, imported_lines, project, tmp_path):
+    patch = tmp_path / "p.zip"
+    patch.write_bytes(b"z")
+    os.utime(patch, (T.timestamp(),) * 2)
+    imported_lines[0].translation = "x"
+    db.add(Revision(line_id=imported_lines[0].id, stage="draft", author="a", text="x", created_at=T - timedelta(days=1)))
+    db.flush()
+    assert project.patch_built_at is None
+    assert "patch" not in _kinds(db, tmp_path)
+    db.add(Revision(line_id=imported_lines[0].id, stage="human", author="o", text="y", created_at=T + timedelta(days=1)))
+    db.flush()
+    assert _kinds(db, tmp_path)["patch"]["reason"] == "stale"
+
+
+def test_last_run_is_the_latest_pipeline_job_with_its_tokens(db, make_job, make_job_ctx):
+    make_job(stage="draft", options={"extract": True})  # not a pipeline run
+    old = make_job(stage="draft", options={"pipeline": True})
+    old.summary = {"files": {"a": 3, "b": 2}, "figures": {"tokens_in": 10, "tokens_out": 4}}
+    db.flush()
+    got = last_run(db)
+    assert (got["id"], got["lines"], got["tokens_in"], got["tokens_out"]) == (old.id, 5, 10, 4)
+    live = make_job(stage="draft", options={"pipeline": True}, status="running")
+    db.flush()
+    got = last_run(db)  # no stored figures, no events: the figures are None
+    assert (got["id"], got["lines"], got["tokens_in"], got["status"]) == (live.id, 0, None, "running")
+
+
+def test_last_run_reads_events_for_a_job_without_stored_figures(db, make_job):
+    from app.translation.events import record
+    job = make_job(stage="draft", options={"pipeline": True})
+    record(db, job.id, "draft", "reply", "r", data={"tokens_in": 7, "tokens_out": 2})
+    db.flush()
+    got = last_run(db)
+    assert (got["tokens_in"], got["tokens_out"]) == (7, 2)
+
+
+def test_reference_counts_characters_auto_named_glossary_and_guide_length(db, project):
+    db.add_all([
+        Character(name_jp="a", auto_named=True), Character(name_jp="b"),
+        GlossaryEntry(source_term="s", target_term="t"),
+    ])
+    project.style_guide = "12345"
+    db.flush()
+    assert reference(db) == {"characters": 2, "auto_named": 1, "glossary": 1, "style_guide_chars": 5}
+
+
+def test_file_rows_put_triage_files_first_then_path_order(db, imported_lines):
+    a = ScriptFile(relative_path="a.ks", source_sha256="x")
+    z = ScriptFile(relative_path="z.ks", source_sha256="x")
+    db.add_all([a, z])
+    db.flush()
+    from app.db.models import Line
+    db.add_all([
+        Line(file_id=z.id, ordinal=0, line_type="narration", source_raw="x", source_hash="1", status="drafted",
+             translation="t", qc_status="error"),
+        Line(file_id=z.id, ordinal=1, line_type="narration", source_raw="x", source_hash="2", status="accepted",
+             translation="t"),
+        Line(file_id=z.id, ordinal=2, line_type="narration", source_raw="x", source_hash="3", status=ORPHANED,
+             translation="t"),
+    ])
+    db.flush()
+    rows = file_rows(db)
+    assert rows[0]["path"] == "z.ks"
+    assert (rows[0]["lines"], rows[0]["done"], rows[0]["triage"]) == (2, 1, 1)
+    assert [r["path"] for r in rows[1:]] == sorted(r["path"] for r in rows[1:])
+    assert {"a.ks"} <= {r["path"] for r in rows}  # a file with no lines still lists
+    assert set(rows[0]) == {"id", "path", "lines", "done", "triage"}
