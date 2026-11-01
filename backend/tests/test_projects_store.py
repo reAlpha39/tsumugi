@@ -187,6 +187,20 @@ def test_open_db_adds_assistant_mode_to_an_older_database(tmp_path):
         assert 'assistant_mode' in {row[1] for row in conn.execute('PRAGMA table_info(project)')}
 
 
+def test_open_db_adds_build_time_and_usage_to_an_older_database(tmp_path):
+    path = tmp_path / 'old-overview.sqlite'
+    with open_db(path)() as db:
+        db.add(Project(id='old', title='Old', game_path='/g'))
+        db.commit()
+    with sqlite3.connect(path) as conn:
+        conn.execute('ALTER TABLE project DROP COLUMN patch_built_at')
+        conn.execute('ALTER TABLE project DROP COLUMN assistant_usage')
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        project = db.get(Project, 'old')
+        assert (project.patch_built_at, project.assistant_usage) == (None, None)
+
+
 def test_project_out_shape_unchanged(tmp_path):
     from app.api.projects import project_out
     with open_db(tmp_path / 'project.sqlite')() as db:
