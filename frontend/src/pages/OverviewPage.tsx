@@ -1,3 +1,4 @@
+import { FilesCard } from '../components/overview/FilesCard'
 import { LastRunCard } from '../components/overview/LastRunCard'
 import { ProgressCard } from '../components/overview/ProgressCard'
 import { UsageCard } from '../components/overview/UsageCard'
@@ -19,6 +20,7 @@ function OverviewScreen({ slug }: { slug: string }) {
             <LastRunCard slug={slug} run={data.last_run} reference={data.reference} />
           </div>
           <UsageCard usage={data.usage} />
+          <FilesCard files={data.files} />
         </>
       ) : (
         <p className="text-body text-crimson">Could not load the overview.</p>

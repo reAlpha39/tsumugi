@@ -51,3 +51,13 @@ test('the Usage card sits below the grid and shows the totals', async () => {
   expect(screen.getByText('0 runs, 0 s, 0 in, 0 out, not reported')).toBeInTheDocument()
   expect(screen.getByText('No usage yet.')).toBeInTheDocument()
 })
+
+test('the Files card sits last, below Usage', async () => {
+  vi.spyOn(api, 'getOverview').mockResolvedValue(overview({ files: [{ id: 1, path: 'scn/a.ks.scn', lines: 4, done: 2, triage: 0 }] }))
+  renderPage()
+  const files = await screen.findByRole('heading', { level: 3, name: 'Files' })
+  const usage = screen.getByRole('heading', { level: 3, name: 'Usage' })
+  expect(usage.closest('section')?.nextElementSibling).toBe(files.closest('section'))
+  expect(files.closest('section')?.nextElementSibling).toBeNull()
+  expect(screen.getByText('scn/a.ks.scn')).toBeInTheDocument()
+})
