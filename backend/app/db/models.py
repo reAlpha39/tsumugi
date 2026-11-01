@@ -74,6 +74,8 @@ class Project(Base):
     last_qc_recheck: Mapped[dict | None] = mapped_column(JsonObject, default=None)
     assistant_mode: Mapped[str | None] = mapped_column(String, default=None)
     extract_mode: Mapped[str | None] = mapped_column(String, default=None)
+    patch_built_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    assistant_usage: Mapped[dict | None] = mapped_column(JsonObject, default=None)  # usage of cleared chat rows
     fluency_guard_standalone_honorifics: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
