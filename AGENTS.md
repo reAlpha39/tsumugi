@@ -18,6 +18,7 @@ Full detail of every part (what it built, field-check runs, test counts at merge
 
 **Built, field check outstanding** (run it on the owner's Windows box, then mark the part field-checked here and in the master plan):
 
+- **O1** Project Overview (2026-11-01): `/p/<slug>/overview`, now the page a project opens on, with progress, what waits for the owner, the last run with Reference counts, usage per runner and the files. O1a (backend, `03f2035`) records runners and figures per stage on each job; O1b (frontend, `1de9745`). Spec `specs/2026-10-31-project-overview-design.md`, plans `plans/2026-10-31-o1a-project-overview-backend.md` and `-o1b-project-overview-frontend.md`. Check on dc5: Progress matches Patch's counts, jobs from before O1 read as Earlier runs, the cost total says `reported` while agy rows read `subscription`, a long file name truncates at 896 px.
 - **X5** xp3-brute extraction and blank-line message splitting (2026-11-01). Spec `specs/2026-11-01-xp3-brute-extract-design.md`, plan `plans/2026-11-01-x5-xp3-brute-extract.md`. Check: rearo bundled extraction and import (messages, speakers, Stop, game folder unchanged); dc5fl still takes Cxdec first; API agent extraction on rearo.
 - **Project deletion** (2026-11-01). Spec `specs/2026-10-31-delete-project-design.md`. Check: confirmation, cancellation, deletion, an installed patch, a busy project.
 - **X4** Extract with bundled tools: GARbro, then Cxdec_Tools, then xp3-brute (2026-10-31). Spec `specs/2026-10-31-bundled-extract-chain-design.md`, section "Field check": `jktm` (GARbro passes), `dc5fl` (falls to `recover`), Stop during each, agent extract on `jktm` with an API runner.
@@ -28,7 +29,7 @@ Full detail of every part (what it built, field-check runs, test counts at merge
 
 **Parked by the owner (2026-10-28)**, reasons in the master plan: F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory). Candidates later: X1 part 2 (run the game with approval, Recycle Bin cleanup, Dump by playing as fallback), the "Name these speakers" button in Settings, tuning the restore bar in Prompt Studio.
 
-**Last test counts** (X5, 2026-11-01): backend 2,987 passed (2 skipped); frontend 1,605 passed; build and lint pass (three existing lint warnings). e2e 97 passed at X3/X4.
+**Last test counts** (O1, 2026-11-01): backend 3,052 passed (2 skipped); frontend 1,661 passed; build and lint pass (three existing lint warnings). e2e 101 passed at O1b.
 
 Source of truth, in this order:
 
@@ -113,7 +114,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 **Prepare and assistant.** `prepare.py`, `prepare_characters.py` and `prepare_style.py` produce `Proposal` rows (glossary, characters, style guide) shown on Reference (`api/setup.py`). `app/assistant/` is a tool-calling chat: `engine.py` runs the turn, `registry.py` and `tools/` define tools, `policy.py` decides what asks for approval (`cards.py`), `scrub.py` strips secrets; `tests/assistant/test_rights.py` pins the tool-to-route set.
 
-**Frontend.** One splat route (`router.tsx`, data router so `useBlocker` works) renders `App.tsx`, which declares the real routes in nested `<Routes>`; `components/layout/ProjectShell.tsx` holds the project frame, nav rail and assistant panel. All HTTP goes through `request()` in `services/api.ts`. Pages are in `src/pages/` (names are the old ones: `RunPage` is Pipeline, `NeedsYouPage` is Triage, `SetupPage` is Reference, `AllLinesPage` is Scripts), with their parts in `src/components/<area>/`. Layout is two modes split at Tailwind `xl`, plus container queries; `e2e/layout.spec.ts` sweeps every page and Settings section, so add new ones to its `PAGES` or `SECTION_GROUPS`.
+**Frontend.** One splat route (`router.tsx`, data router so `useBlocker` works) renders `App.tsx`, which declares the real routes in nested `<Routes>`; `components/layout/ProjectShell.tsx` holds the project frame, nav rail and assistant panel. All HTTP goes through `request()` in `services/api.ts`. Pages are in `src/pages/` (names are the old ones: `RunPage` is Pipeline, `NeedsYouPage` is Triage, `SetupPage` is Reference, `AllLinesPage` is Scripts), with their parts in `src/components/<area>/`. A project opens on Overview (`/p/<slug>/overview`, `OverviewPage`, read-only, one route `GET /api/projects/{slug}/overview`); Pipeline is reached from the nav. Layout is two modes split at Tailwind `xl`, plus container queries; `e2e/layout.spec.ts` sweeps every page and Settings section, so add new ones to its `PAGES` or `SECTION_GROUPS`.
 
 ## Data model and behaviour worth knowing before you edit
 
