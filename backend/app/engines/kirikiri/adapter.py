@@ -97,6 +97,8 @@ def _has_text_line(text: str) -> bool:
 
 
 class KirikiriAdapter(EngineAdapter):
+    engine_id = "kirikiri"
+
     def __init__(self, settings: Settings):
         self.settings = settings
 
