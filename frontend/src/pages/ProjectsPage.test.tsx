@@ -64,7 +64,7 @@ test('keeps focus inside while deletion is pending', async () => {
   expect(await screen.findByText(/No projects yet/)).toBeInTheDocument()
 })
 
-test('lists projects with progress, triage and last run, linking to the run page', async () => {
+test('lists projects with progress, triage and last run, linking to the overview', async () => {
   const first = project({ total: 200, accepted: 50, reviewed: 5, approved: 10, needs_you: 7 })
   first.last_run = { id: 1, status: 'cancelled', created_at: '2026-10-20T10:00:00Z', finished_at: '2026-10-21T10:00:00Z' }
   vi.spyOn(api, 'listProjects').mockResolvedValue([first, { ...project(), id: 't', title: 'Other' }])
@@ -73,7 +73,7 @@ test('lists projects with progress, triage and last run, linking to the run page
       <ProjectsPage />
     </MemoryRouter>,
   )
-  expect(await screen.findByRole('link', { name: 'Sample' })).toHaveAttribute('href', '/p/s/pipeline')
+  expect(await screen.findByRole('link', { name: 'Sample' })).toHaveAttribute('href', '/p/s/overview')
   expect(screen.getByText('65 of 200 done')).toBeInTheDocument() // your edits count as done too
   expect(screen.getByText('7')).toBeInTheDocument()
   expect(screen.getByText(/Stopped, 21 Oct 2026/)).toBeInTheDocument()

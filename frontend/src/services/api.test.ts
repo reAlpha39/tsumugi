@@ -9,6 +9,7 @@ import {
   dismissQcIssue,
   fixPunctuation,
   getLines,
+  getOverview,
   getPrompts, savePrompt, renderPrompt, randomLines, startTry, getTry, stopTry,
   getProposals,
   getSpotCheck,
@@ -37,6 +38,14 @@ test('listJobs fetches without query string when params are omitted', async () =
   vi.stubGlobal('fetch', fetchMock)
   await listJobs('s')
   expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/jobs')
+})
+
+test('getOverview reads the overview route', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({}))
+  vi.stubGlobal('fetch', fetchMock)
+  await getOverview('s')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/projects/s/overview')
+  expect(fetchMock.mock.calls[0][1].method).toBe('GET')
 })
 
 test('getLines leaves out empty and undefined params', async () => {

@@ -8,7 +8,7 @@ for (const theme of ['light', 'dark']) {
     await page.getByLabel(/title/i).fill(`Assistant ${theme}`)
     await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
     await page.getByRole('button', { name: /create project and import/i }).click()
-    await expect(page).toHaveURL(new RegExp(`/p/assistant-${theme}/pipeline$`))
+    await expect(page).toHaveURL(new RegExp(`/p/assistant-${theme}/overview$`))
 
     await page.getByRole('button', { name: 'Assistant' }).click()
     const panel = page.getByRole('dialog', { name: 'Assistant' })

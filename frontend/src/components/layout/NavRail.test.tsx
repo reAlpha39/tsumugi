@@ -43,13 +43,20 @@ describe('NavRail', () => {
 
   test('compact rail keeps named and titled navigation items', async () => {
     await renderRail(<MemoryRouter><NavRail slug="s" project={project({ needs_you: 29 })} /></MemoryRouter>)
-    for (const label of ['Pipeline', 'Triage', 'Spot-check', 'Reference', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
+    for (const label of ['Overview', 'Pipeline', 'Triage', 'Spot-check', 'Reference', 'Scripts', 'Patch', 'Logs', 'Settings', 'All projects']) {
       const link = screen.getByRole('link', { name: new RegExp(`^${label}(\\s*\\d+)?$`) })
       expect(link).toHaveAttribute('title', label)
       expect(screen.getByText(label)).toHaveClass('sr-only', 'xl:not-sr-only')
     }
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('hidden', 'xl:block')
     expect(screen.getByText('29')).toBeInTheDocument()
+  })
+
+  test('the nav lists Overview first and links it to /overview', async () => {
+    await renderRail(<MemoryRouter><NavRail slug="s" project={project()} /></MemoryRouter>)
+    const first = screen.getAllByRole('link')[0]
+    expect(first).toHaveTextContent('Overview')
+    expect(first).toHaveAttribute('href', '/p/s/overview')
   })
 
   test('running mark is inside the Pipeline link', async () => {
@@ -84,7 +91,7 @@ describe('NavRail', () => {
     expect(screen.getByText('29')).toBeInTheDocument()
   })
 
-  test('order of links is Run, Triage, Spot-check, Reference, Scripts, Patch, Logs, Settings, then All projects', async () => {
+  test('order of links is Overview, Pipeline, Triage, Spot-check, Reference, Scripts, Patch, Logs, Settings, then All projects', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>
         <NavRail slug="s" project={project({ needs_you: 0 })} />
@@ -92,6 +99,7 @@ describe('NavRail', () => {
     )
     const links = screen.getAllByRole('link')
     expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Overview',
       'Pipeline',
       'Triage',
       'Spot-check',

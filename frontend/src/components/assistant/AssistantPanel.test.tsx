@@ -71,6 +71,11 @@ test('panel shows the context chip for Scripts and a line', async () => {
   expect(within(dialog).getByText('Looking at Scripts · #1478 · file 9')).toBeTruthy()
 })
 
+test('the assistant names the Overview page', async () => {
+  mount(chat(), '/p/dc5/overview')
+  expect(await screen.findByText('Looking at Overview')).toBeTruthy()
+})
+
 test('the context chip names a run', async () => {
   mount(chat(), '/p/dc5/pipeline', { job_id: 12 })
   expect(await screen.findByText('Looking at Pipeline · run #12')).toBeTruthy()

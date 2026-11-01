@@ -145,7 +145,7 @@ export function ProjectsPage() {
               {projects.map((project) => (
                 <tr key={project.id} className="border-b border-rule">
                   <td className="py-2 pr-4">
-                    <Link to={`/p/${project.id}/pipeline`} className="font-medium text-indigo hover:underline">
+                    <Link to={`/p/${project.id}/overview`} className="font-medium text-indigo hover:underline">
                       {project.title}
                     </Link>
                   </td>
