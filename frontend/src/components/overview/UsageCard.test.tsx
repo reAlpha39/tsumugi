@@ -85,7 +85,7 @@ test('the totals line is partial-aware and singular for one run', () => {
 
 test('no rows reads No usage yet and the totals line reads 0 runs', () => {
   renderCard([], totals({ runs: 0, run_seconds: 0, tokens_in: 0, tokens_out: 0, cost: null, cost_complete: true }))
-  expect(screen.getByText('0 runs, 0 s, 0 in, 0 out, not reported')).toBeInTheDocument()
+  expect(screen.getByText('0 runs, 0 s, 0 in, 0 out')).toBeInTheDocument()
   expect(screen.getByText('No usage yet.')).toBeInTheDocument()
   expect(screen.queryByRole('list')).not.toBeInTheDocument()
 })
@@ -97,4 +97,9 @@ test('a very long runner name truncates and keeps its full text in the title', (
   expect(label).toHaveClass('truncate')
   expect(label).toHaveTextContent(name)
   expect(label.parentElement).toHaveClass('min-w-0')
+})
+
+test('one call reads singular', () => {
+  renderCard([row({ calls: 1 })])
+  expect(within(rowOf('index')).getByText('1 call')).toBeInTheDocument()
 })

@@ -64,3 +64,10 @@ test('reference mentions automatic naming only when there is some and says No st
   expect(screen.queryByText(/named automatically/)).not.toBeInTheDocument()
   expect(screen.getByText('Style guide set (1500 characters)')).toBeInTheDocument()
 })
+
+test('a single character, glossary entry and style guide character read singular', () => {
+  renderCard(null, reference({ characters: 1, auto_named: 1, glossary: 1, style_guide_chars: 1 }))
+  expect(screen.getByText('1 character (1 named automatically)')).toBeInTheDocument()
+  expect(screen.getByText('1 glossary entry')).toBeInTheDocument()
+  expect(screen.getByText('Style guide set (1 character)')).toBeInTheDocument()
+})

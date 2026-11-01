@@ -48,7 +48,7 @@ test('the Usage card sits below the grid and shows the totals', async () => {
   const last = screen.getByRole('heading', { level: 3, name: 'Last run' })
   const grid = last.closest('section')?.parentElement as HTMLElement
   expect(grid.nextElementSibling).toBe(usage.closest('section'))
-  expect(screen.getByText('0 runs, 0 s, 0 in, 0 out, not reported')).toBeInTheDocument()
+  expect(screen.getByText('0 runs, 0 s, 0 in, 0 out')).toBeInTheDocument()
   expect(screen.getByText('No usage yet.')).toBeInTheDocument()
 })
 

@@ -17,3 +17,6 @@ export function rowCost(row: UsageRow): string {
 }
 
 export const stagesText = (stages: string[]): string => stages.map((s) => stageOf(s).label).join(', ')
+
+/** "1 line", "2 lines". */
+export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`

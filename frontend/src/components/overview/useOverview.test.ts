@@ -69,6 +69,19 @@ test('the hook stops polling once a live run finishes', async () => {
   expect(spy).toHaveBeenCalledTimes(2)
 })
 
+test('a run cancelled but not yet finished keeps polling until it has finished_at', async () => {
+  const stopping = overview({ last_run: { ...run('cancelled'), finished_at: null } })
+  const stopped = overview({ last_run: { ...run('cancelled'), finished_at: '2026-10-31T00:01:00Z' } })
+  const spy = vi.spyOn(api, 'getOverview').mockResolvedValueOnce(stopping).mockResolvedValueOnce(stopping).mockResolvedValue(stopped)
+  renderHook(() => useOverview('s'))
+  await tick(0)
+  await tick(RUN_POLL_MS)
+  await tick(RUN_POLL_MS)
+  expect(spy).toHaveBeenCalledTimes(3)
+  await tick(RUN_POLL_MS * 3)
+  expect(spy).toHaveBeenCalledTimes(3)
+})
+
 test('an older read that resolves after a newer one does not overwrite it', async () => {
   const first = withRun('running')
   const older = deferred<OverviewData>()
