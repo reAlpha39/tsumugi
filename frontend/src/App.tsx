@@ -4,6 +4,7 @@ import { ProjectShell } from './components/layout/ProjectShell'
 import { HostActionsContext, IsHostContext } from './context'
 import { AllLinesPage } from './pages/AllLinesPage'
 import { LogsPage } from './pages/LogsPage'
+import { OverviewPage } from './pages/OverviewPage'
 import { PatchPage } from './pages/PatchPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
@@ -38,7 +39,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/p/:slug" element={<ProjectShell />}>
-          <Route index element={<Navigate to="pipeline" replace />} />
+          <Route index element={<Navigate to="overview" replace />} />
+          <Route path="overview" element={<WithSlug page={OverviewPage} />} />
           <Route path="pipeline" element={<WithSlug page={RunPage} />} />
           <Route path="triage" element={<WithSlug page={NeedsYouPage} />} />
           <Route path="spot-check" element={<WithSlug page={SpotCheckPage} />} />

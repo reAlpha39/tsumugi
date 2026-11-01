@@ -3,6 +3,7 @@ import {
   Clock,
   Flag,
   FolderOpen,
+  LayoutDashboard,
   List,
   MessageSquare,
   Package,
@@ -41,6 +42,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
   const { chat, open, setOpen } = useAssistant()
 
   const items: Item[] = [
+    { to: `/p/${slug}/overview`, label: 'Overview', icon: LayoutDashboard },
     { to: `/p/${slug}/pipeline`, label: 'Pipeline', icon: Play, runMark: true },
     { to: `/p/${slug}/triage`, label: 'Triage', icon: Flag, count: needs_you },
     { to: `/p/${slug}/spot-check`, label: 'Spot-check', icon: ClipboardCheck },
