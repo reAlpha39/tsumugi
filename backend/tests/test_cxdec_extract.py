@@ -1102,6 +1102,24 @@ def test_xp3brute_nameless_output_fails_check(worker, tmp_path):
     assert last_failed(events).message.endswith('Try Let an agent extract or Dump by playing.')
 
 
+def test_xp3brute_reclaims_cxdec_space_before_disk_check(worker, sample_game, tmp_path, monkeypatch):
+    from app import extract_attempts as attempts
+    ctx, _, run, result = worker
+    (sample_game / 'data.xp3').write_bytes(b'x' * 100)
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'data.xp3': {'entries': {'a.ks': '[s]\nHello'}}}))
+    work = ctx.dir / 'cxdec-work'
+    # Model a disk with enough free space only after Cxdec's input and output are removed.
+    def disk_usage(_):
+        occupied = sum(p.stat().st_size for name in ('in', 'out')
+                       for p in (work / name).rglob('*') if p.is_file())
+        return SimpleNamespace(free=max(0, 300 - occupied))
+    monkeypatch.setattr(attempts.shutil, 'disk_usage', disk_usage)
+    run(files={'data.xp3/123': list(b'PSB\0')}, exit_code=1)
+    job, events = result()
+    assert job.status == 'done'
+    assert 'xp3-brute passed: 1 .ks' in messages(events)
+
+
 def test_xp3brute_space_check_counts_modules(worker, sample_game, monkeypatch):
     from app import extract_attempts as attempts
     _, _, run, result = worker
