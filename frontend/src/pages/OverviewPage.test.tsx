@@ -1,11 +1,19 @@
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import * as api from '../services/api'
 import { overview } from '../test/factories'
 import { OverviewPage } from './OverviewPage'
 
+const renderPage = () =>
+  render(
+    <MemoryRouter>
+      <OverviewPage slug="s" />
+    </MemoryRouter>,
+  )
+
 test('shows the title and the Progress card once loaded', async () => {
   vi.spyOn(api, 'getOverview').mockResolvedValue(overview())
-  render(<OverviewPage slug="s" />)
+  renderPage()
   expect(await screen.findByRole('heading', { level: 2, name: 'Overview' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 3, name: 'Progress' })).toBeInTheDocument()
   expect(screen.getByText('8 of 10 lines')).toBeInTheDocument()
@@ -13,12 +21,22 @@ test('shows the title and the Progress card once loaded', async () => {
 
 test('renders nothing while loading', () => {
   vi.spyOn(api, 'getOverview').mockReturnValue(new Promise(() => {}))
-  const { container } = render(<OverviewPage slug="s" />)
+  const { container } = renderPage()
   expect(container).toBeEmptyDOMElement()
 })
 
 test('the page shows an error line when the first load fails', async () => {
   vi.spyOn(api, 'getOverview').mockRejectedValue(new Error('offline'))
-  render(<OverviewPage slug="s" />)
+  renderPage()
   expect(await screen.findByText('Could not load the overview.')).toHaveClass('text-crimson')
+})
+
+test('the page shows both cards in a container-query grid', async () => {
+  vi.spyOn(api, 'getOverview').mockResolvedValue(overview({ waiting: [{ kind: 'triage', count: 2, reason: null }] }))
+  renderPage()
+  const waiting = await screen.findByRole('heading', { level: 3, name: 'Waiting for you' })
+  const last = screen.getByRole('heading', { level: 3, name: 'Last run' })
+  expect(waiting.closest('section')?.parentElement).toBe(last.closest('section')?.parentElement)
+  expect(waiting.closest('section')?.parentElement?.className).toContain('@min-[860px]:grid-cols-2')
+  expect(screen.getByText('No runs yet.')).toBeInTheDocument()
 })

@@ -1,5 +1,7 @@
+import { LastRunCard } from '../components/overview/LastRunCard'
 import { ProgressCard } from '../components/overview/ProgressCard'
 import { useOverview } from '../components/overview/useOverview'
+import { WaitingCard } from '../components/overview/WaitingCard'
 
 /** What the project looks like now: how far it is, and (in later cards) what waits for you. Read only. */
 function OverviewScreen({ slug }: { slug: string }) {
@@ -8,7 +10,17 @@ function OverviewScreen({ slug }: { slug: string }) {
   return (
     <div className="@container flex min-h-full flex-col gap-3 bg-paper p-5">
       <h2 className="whitespace-nowrap text-page font-semibold">Overview</h2>
-      {data ? <ProgressCard progress={data.progress} /> : <p className="text-body text-crimson">Could not load the overview.</p>}
+      {data ? (
+        <>
+          <ProgressCard progress={data.progress} />
+          <div className="grid grid-cols-1 gap-3 @min-[860px]:grid-cols-2">
+            <WaitingCard slug={slug} items={data.waiting} />
+            <LastRunCard slug={slug} run={data.last_run} reference={data.reference} />
+          </div>
+        </>
+      ) : (
+        <p className="text-body text-crimson">Could not load the overview.</p>
+      )}
     </div>
   )
 }
