@@ -171,8 +171,6 @@ def copy_modules(r: Run, game_path: Path, into: Path) -> bool:
 def attempt_xp3brute(r: Run, game_path: Path, game_exe: Path, archives: list[Path]) -> Attempt:
     label = "xp3-brute"
     r.log("info", f"Trying {label} on {_names(archives)}")
-    if not _remove(r, "in") or not _remove(r, "out"):
-        return Attempt(label, [], "failed")
     into = r.work / "in"
     if not cx._copy_inputs(r.ctx, r.job_id, game_exe, archives, into):
         return Attempt(label, [], "cancelled")
@@ -297,6 +295,8 @@ def run_chain(ctx: ProjectContext, settings: Settings, job_id: int, deadline: fl
                 return "failed"
             if end := _step(r, attempt_cxdec(r, mode, exe, archives)):
                 return end
+    if not _remove(r, "in") or not _remove(r, "out"):
+        return "failed"
     if problem := _space_problem(r, [*data, *_modules(game_path)]):
         r.log("failed", problem)
         return "done_with_errors"

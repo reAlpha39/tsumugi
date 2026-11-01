@@ -280,7 +280,7 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 
 - **Built:** bundled xp3-brute runs after GARbro and all Cxdec attempts, on copies of the exe, data archives and game-root/direct plugin modules. It is bounded by the job deadline and its output passes the existing script check. Both extract agent instruction texts name it. `--no-hx-name-bootstrap` leaves Hxv4 names hashed, so nameless output fails the check.
 - **Import:** on the first `.ks` import with no owner setting, at least 10 text-bearing scripts and fewer than one in ten with boundary tags enable blank-line message splitting and save the setting; an import note explains the choice. Existing projects retain their old parsing. A read-only probe of 248 rearo scripts returned 26,993 messages, maximum body length 114, no parse errors and expected speakers.
-- **Verified:** backend 2,986 passed (2 skipped), frontend 1,605 passed, build passed, lint passed with three existing warnings.
+- **Verified:** backend 2,987 passed (2 skipped), frontend 1,605 passed, build passed, lint passed with three existing warnings.
 - **Field check (rearo):** bundled extraction reaches xp3-brute after GARbro and Cxdec fail, solves data and imports 248 `.ks` with the setting note; inspect speaker and two-row narration on Scripts; Stop during xp3-brute removes work and leaves the game folder unchanged; dc5fl still succeeds with Cxdec before xp3-brute; API extract agent on rearo reaches xp3-brute.
 
 ### A1 Assistant panel (added by the owner, 2026-10-29)
