@@ -61,7 +61,7 @@ from app.translation.escalate import (
     select_escalate_lines,
 )
 from app.translation.escalate_apply import EscalateOutcome, apply_blocked, apply_escalate
-from app.translation.events import event_figures, prune_old_runs, record
+from app.translation.events import figures_with_stages, prune_old_runs, record
 from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
@@ -78,7 +78,7 @@ from app.translation.runners import (
     RunnerResult,
     with_answered,
 )
-from app.translation.speakers import MAX_SPEAKERS, name_speakers, unnamed_tags
+from app.translation.speakers import MAX_SPEAKERS, Naming, name_speakers, unnamed_tags
 
 Outcome = Literal["done", "done_with_errors", "cancelled", "failed"]
 
@@ -643,9 +643,19 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
         data["latency_ms"] = result.latency_ms
     if result.cost is not None:
         data["cost"] = result.cost
+    if result.fallback is not None:
+        data["fallback"] = True  # the fallback runner answered: its usage is told apart from the stage runner's
     took = "Reply" if result.latency_ms is None else f"Reply in {result.latency_ms / 1000:.1f} s"
     message = f"{took}: {count} lines{tokens}"
     record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
+
+
+def _record_naming_reply(db: Session, job_id: int, stage: str, naming: Naming) -> None:
+    """The naming call's usage, as a reply event marked `naming` so the job's figures can tell it from a draft's."""
+    data = {"tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out, "latency_ms": naming.latency_ms, "naming": True}
+    if naming.cost is not None:
+        data["cost"] = naming.cost
+    record(db, job_id, stage, "reply", f"Reply in {naming.latency_ms / 1000:.1f} s: speaker names", data=data)
 
 
 STAGE_FAILURE_PREFIXES = {"review": "Review failed", "fluency": "Fluency failed"}
@@ -1287,7 +1297,7 @@ def _locked_job(db: Session, job_id: int) -> Job:
 
 def _finish_job(db: Session, job: Job, status: str) -> None:
     """The last write of a run: the live stream ends once finished_at is set."""
-    job.summary = {**job.summary, "figures": event_figures(db, job.id)}
+    job.summary = {**job.summary, "figures": figures_with_stages(db, job.id)}
     job.status = status
     job.finished_at = datetime.now(UTC)
     db.commit()
@@ -1616,6 +1626,7 @@ def _name_speakers(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
             else:
                 message = f"Could not name {_speakers(asked)} (no usable reply). Drafting goes on."
                 record(db, job_id, job.stage, "info", message)
+            _record_naming_reply(db, job_id, job.stage, naming)
         if (left := len(tags) - asked) > 0:  # whatever the call did; a UI run selects only untranslated lines
             if left > 1:
                 message = f"{left} more speakers have no character; add them in Settings."

@@ -1,9 +1,10 @@
 from copy import deepcopy
+from types import SimpleNamespace
 
 import pytest
 
 from app.db.models import JobEvent
-from app.translation.events import BULKY_KINDS, event_figures, prune_old_runs, record
+from app.translation.events import BULKY_KINDS, event_figures, figures_with_stages, prune_old_runs, record, runner_record, stage_figures
 
 NO_COST = {"cost": None, "batch_cost": None, "cost_partial": False}
 UNPRICED = {**NO_COST, "cost_partial": True}  # replies with tokens and no cost
@@ -95,7 +96,10 @@ def test_prune_saves_the_figures_before_it_deletes_the_replies(db, make_job):
 
     prune_old_runs(db, keep=5)
 
-    assert oldest.summary["figures"] == {"retries": 3, "tokens_in": 150, "tokens_out": 30, "avg_latency_ms": 5000, **UNPRICED}
+    assert oldest.summary["figures"] == {
+        "retries": 3, "tokens_in": 150, "tokens_out": 30, "avg_latency_ms": 5000, **UNPRICED,
+        "by_stage": {"draft": {"calls": 2, "tokens_in": 150, "tokens_out": 30, "cost": None}},
+    }
     assert oldest.summary["trimmed"] is True
     assert "reply" not in kinds_of(db, oldest)
 
@@ -210,3 +214,75 @@ def test_prune_keeps_cost(db, make_job):
     figures = oldest.summary["figures"]
     assert figures["cost"] == pytest.approx(0.01) and figures["batch_cost"] == pytest.approx(0.01)
     assert figures["cost_partial"] is True
+
+
+def reply(db, job, stage, tokens_in, tokens_out, **extra):
+    record(db, job.id, stage, "reply", "m", data={"tokens_in": tokens_in, "tokens_out": tokens_out, **extra})
+
+
+def test_stage_figures_group_replies_by_stage_fallback_and_naming(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    reply(db, j, "draft", 100, 20, cost=0.01)
+    reply(db, j, "draft", 100, 20, cost=0.01)
+    reply(db, j, "review", 50, 10)
+    reply(db, j, "draft", 7, 3, fallback=True)
+    reply(db, j, "draft", 5, 2, naming=True)
+    record(db, j.id, "draft", "batch_done", "m", data={"counted": True, "cost": 0.5})
+    record(db, j.id, "draft", "batch_done", "m", data={"cost": 9.0})  # not counted: its replies carry the cost
+
+    assert stage_figures(db, j.id) == {
+        "draft": {"calls": 2, "tokens_in": 200, "tokens_out": 40, "cost": pytest.approx(0.52)},
+        "review": {"calls": 1, "tokens_in": 50, "tokens_out": 10, "cost": None},
+        "fallback": {"calls": 1, "tokens_in": 7, "tokens_out": 3, "cost": None},
+        "names": {"calls": 1, "tokens_in": 5, "tokens_out": 2, "cost": None},
+    }
+
+
+def test_stage_figures_keep_a_counted_batch_cost_with_no_reply(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    record(db, j.id, "draft", "batch_done", "m", data={"counted": True, "cost": 0.5})
+
+    assert stage_figures(db, j.id) == {"draft": {"calls": 0, "tokens_in": None, "tokens_out": None, "cost": 0.5}}
+
+
+def test_stage_figures_of_a_job_with_no_replies_is_empty(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    other = make_job(stage="draft", options={"pipeline": True})
+    reply(db, other, "draft", 1, 1)
+    record(db, j.id, "draft", "info", "m")
+
+    assert stage_figures(db, j.id) == {}
+
+
+def test_figures_with_stages_adds_by_stage_to_the_event_figures(db, make_job):
+    j = make_job(stage="draft", options={"pipeline": True})
+    reply(db, j, "draft", 100, 20)
+
+    figures = figures_with_stages(db, j.id)
+
+    assert figures == {**event_figures(db, j.id), "by_stage": stage_figures(db, j.id)}
+    assert figures["by_stage"]["draft"]["calls"] == 1
+
+
+def test_pruning_saves_by_stage_with_the_figures(db, make_job):
+    jobs = [make_job(stage="draft", options={"pipeline": True}) for _ in range(6)]
+    reply(db, jobs[0], "draft", 100, 20)
+    reply(db, jobs[0], "review", 5, 1)
+    for j in jobs[1:]:
+        record(db, j.id, "draft", "info", "m")
+
+    prune_old_runs(db, keep=5)
+
+    assert jobs[0].summary["trimmed"] is True
+    assert jobs[0].summary["figures"]["by_stage"] == {
+        "draft": {"calls": 1, "tokens_in": 100, "tokens_out": 20, "cost": None},
+        "review": {"calls": 1, "tokens_in": 5, "tokens_out": 1, "cost": None},
+    }
+
+
+def test_runner_record_names_the_runner_and_its_kind():
+    api = SimpleNamespace(name="deepseek", author="api:deepseek-v4")
+    agy = SimpleNamespace(name="agy-gemini-low", author="agy:gemini-3.8-flash-low")
+
+    assert runner_record(api) == {"name": "deepseek", "kind": "api"}
+    assert runner_record(agy) == {"name": "agy-gemini-low", "kind": "agy"}

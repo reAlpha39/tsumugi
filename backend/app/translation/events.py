@@ -2,11 +2,12 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Job, JobEvent
 from app.queries import PIPELINE_RUN
+from app.translation.runners import Runner
 
 # The kinds the Decisions view shows.
 DECISION_KINDS = {
@@ -78,6 +79,43 @@ def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | No
     }
 
 
+def stage_figures(db: Session, job_id: int) -> dict[str, dict]:
+    """Calls, tokens and cost per stage. A fallback runner's replies count under `fallback`, speaker naming under
+    `names`. A stage with neither a reply nor a counted batch cost is absent."""
+    stage = case(
+        (JobEvent.data["fallback"].as_boolean().is_(True), "fallback"),
+        (JobEvent.data["naming"].as_boolean().is_(True), "names"),
+        else_=JobEvent.stage,
+    )
+    reply = JobEvent.kind == "reply"
+    cost = JobEvent.data["cost"].as_float()
+    counted_done = (JobEvent.kind == "batch_done") & JobEvent.data["counted"].as_boolean().is_(True)
+    query = (
+        select(
+            stage,
+            func.count().filter(reply),
+            func.sum(JobEvent.data["tokens_in"].as_integer()).filter(reply),
+            func.sum(JobEvent.data["tokens_out"].as_integer()).filter(reply),
+            func.sum(cost).filter(reply | counted_done),
+        )
+        .where(JobEvent.job_id == job_id, reply | counted_done)
+        .group_by(stage)
+    )
+    return {
+        key: {"calls": calls, "tokens_in": tokens_in, "tokens_out": tokens_out, "cost": total}
+        for key, calls, tokens_in, tokens_out, total in db.execute(query)
+    }
+
+
+def figures_with_stages(db: Session, job_id: int) -> dict:
+    return {**event_figures(db, job_id), "by_stage": stage_figures(db, job_id)}
+
+
+def runner_record(runner: Runner) -> dict[str, str]:
+    """What a job keeps of a runner: its name and its kind (`api` or `agy`)."""
+    return {"name": runner.name, "kind": runner.author.split(":", 1)[0]}
+
+
 def prune_old_runs(db: Session, keep: int = 5) -> None:
     """Deletes the bulky events of older pipeline runs, saving their figures first."""
     recent = select(Job.id).where(PIPELINE_RUN).order_by(Job.id.desc()).limit(keep)
@@ -87,6 +125,6 @@ def prune_old_runs(db: Session, keep: int = 5) -> None:
     for job in jobs_to_trim:
         figures = job.summary.get("figures")
         if figures is None:
-            figures = event_figures(db, job.id)
+            figures = figures_with_stages(db, job.id)
         job.summary = {**job.summary, "figures": figures, "trimmed": True}
     db.execute(delete(JobEvent).where(JobEvent.job_id.in_(old), JobEvent.kind.in_(BULKY_KINDS)))
