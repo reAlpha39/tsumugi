@@ -1,6 +1,7 @@
 """JobEvent writing and pruning: the activity log behind the Run screen (spec 3)."""
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
@@ -8,6 +9,9 @@ from sqlalchemy.orm import Session
 from app.db.models import Job, JobEvent
 from app.queries import PIPELINE_RUN
 from app.translation.runners import Runner
+
+if TYPE_CHECKING:
+    from app.translation.speakers import Naming
 
 # The kinds the Decisions view shows.
 DECISION_KINDS = {
@@ -42,6 +46,14 @@ def record(
     )
     db.add(event)
     return event
+
+
+def record_naming_reply(db: Session, job_id: int, stage: str, naming: "Naming") -> None:
+    """The naming call's usage, as a reply event marked `naming` so the job's figures can tell it from a draft's."""
+    data = {"tokens_in": naming.tokens_in, "tokens_out": naming.tokens_out, "latency_ms": naming.latency_ms, "naming": True}
+    if naming.cost is not None:
+        data["cost"] = naming.cost
+    record(db, job_id, stage, "reply", f"Reply in {naming.latency_ms / 1000:.1f} s: speaker names", data=data)
 
 
 def event_figures(db: Session, job_id: int) -> dict[str, int | float | bool | None]:

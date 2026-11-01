@@ -163,6 +163,14 @@ def test_name_speakers_creates_characters_and_resolves_lines(db, project):
     assert [line.character_id for line in lines] == [girl.id, unknown.id, girl.id, None]
 
 
+def test_name_speakers_carries_the_reply_cost(db, project):
+    lines = add_lines(db, ("少女", "a"))
+    runner = FakeRunner(names={1: "Girl"}, naming_cost=0.002)
+
+    assert name_speakers(db, runner, project, SAMPLE_CONFIG, lines).cost == 0.002
+    assert Naming({}, 0, 1, 2, 3).cost is None
+
+
 def test_nothing_to_name_makes_no_call(db, project):
     lines = add_lines(db, ("リン", "a"), (None, "b"), (" ", "c"))
     lines[0].character_id = 1

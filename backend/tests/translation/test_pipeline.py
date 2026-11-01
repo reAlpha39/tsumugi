@@ -8,6 +8,7 @@ from app.characters import resolve_speakers
 from app.db.models import AiResponse, Character, GlossaryEntry, Job, JobEvent, Line, Project, Revision, ScriptFile
 from app.translation import pipeline as pipeline_module
 from app.translation.agy_runner import AgyRunner
+from app.translation.events import stage_figures
 from app.translation.pipeline import run_job, run_pipeline, runner_for, save_translation
 from app.translation.runners import Reply, RunnerError, RunnerResult
 from app.translation.speakers import SYSTEM_PREFIX
@@ -529,6 +530,36 @@ def test_a_run_names_unplaced_speakers_before_drafting(ctx_with_lines, make_job_
         assert named.data == {"names": {"少女": "Girl"}, "tokens_in": 100, "tokens_out": 20}
         job = db.get(Job, job_id)
         assert job.status == "done" and job.summary["accepted"] == 6
+
+
+def test_naming_in_a_run_records_a_naming_reply(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    rename_speaker(ctx, lines)
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner(names={1: "Girl"}, naming_cost=0.002))
+    with ctx.Session() as db:
+        (reply,) = [e for e in db.query(JobEvent).filter_by(job_id=job_id, kind="reply") if e.data.get("naming")]
+        assert reply.stage == "draft" and reply.data == {
+            "tokens_in": 100, "tokens_out": 20, "latency_ms": 5, "naming": True, "cost": 0.002
+        }
+        assert stage_figures(db, job_id)["names"]["calls"] == 1
+        assert stage_figures(db, job_id)["names"]["cost"] == 0.002
+
+
+def test_a_naming_call_that_names_nobody_still_records_its_reply(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, FakeRunner())
+    with ctx.Session() as db:
+        assert len([e for e in db.query(JobEvent).filter_by(job_id=job_id, kind="reply") if e.data.get("naming")]) == 1
+
+
+def test_a_failed_naming_call_records_no_reply(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_pipeline(ctx, job_id, NamingFails(RunnerError("boom")))
+    with ctx.Session() as db:
+        assert not [e for e in db.query(JobEvent).filter_by(job_id=job_id) if e.data.get("naming")]
 
 
 def test_the_naming_event_is_visible_while_the_runner_works(ctx_with_lines, make_job_ctx):
@@ -1316,6 +1347,7 @@ def test_a_run_that_stops_early_saves_its_figures_too(ctx_with_lines, make_job_c
             "retries", "tokens_in", "tokens_out", "avg_latency_ms", "cost", "batch_cost", "cost_partial", "by_stage"
         }
         assert set(job.summary["figures"]["by_stage"]) == {"names"}  # nothing was drafted, only the naming call answered
+        assert job.summary["figures"]["tokens_in"] == 100  # the naming call's tokens, no draft tokens
 
 
 def test_save_translation_clears_qc_ignored(ctx_with_lines):

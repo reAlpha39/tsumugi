@@ -21,8 +21,8 @@ class FakeRunner:
     author, name, model, max_concurrency = "api:fake", "fake", "fake-model", 2
     chunk_size = 30
 
-    def __init__(self, drop=(), retries=0, names: dict[int, str] | None = None):
-        self.drop, self.retries, self.names = set(drop), retries, names
+    def __init__(self, drop=(), retries=0, names: dict[int, str] | None = None, naming_cost: float | None = None):
+        self.drop, self.retries, self.names, self.naming_cost = set(drop), retries, names, naming_cost
         self.requests, self.naming_requests = [], []
 
     def translate(self, req, on_retry=None):
@@ -34,6 +34,7 @@ class FakeRunner:
         if naming:
             names = self.names or {}
             replies = {i: Reply(names[i], None) for i in req.line_ids if i in names and i not in self.drop}
+            return RunnerResult(replies, 100, 20, 5, "fake-model", self.naming_cost)
         else:
             replies = {i: Reply(f"EN{i}", f"note {i}") for i in req.line_ids if i not in self.drop}
         return RunnerResult(replies, 100, 20, 5, "fake-model")
@@ -68,8 +69,11 @@ class PrepareRunner:
     author, name, model = "api:fake", "fake", "fake-model"
     chunk_size = 30
 
-    def __init__(self, answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError], max_concurrency: int = 1):
+    def __init__(
+        self, answer: Callable[[ChunkRequest], dict[int, Reply] | RunnerError], max_concurrency: int = 1, cost: float | None = None
+    ):
         self.answer = answer
+        self.cost = cost
         self.max_concurrency = max_concurrency
         self.requests: list[ChunkRequest] = []
 
@@ -78,7 +82,7 @@ class PrepareRunner:
         result = self.answer(req)
         if isinstance(result, RunnerError):
             raise result
-        return RunnerResult(result, 100, 20, 5, "fake-model")
+        return RunnerResult(result, 100, 20, 5, "fake-model", self.cost)
 
 
 class FakeReviewRunner:
