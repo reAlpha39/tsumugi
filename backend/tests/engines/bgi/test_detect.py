@@ -1,5 +1,7 @@
+from pathlib import Path
+
 from app.core.config import load_settings
-from app.engines.bgi.adapter import BgiAdapter
+from app.engines.bgi.adapter import BgiAdapter, bgi_archives
 from app.projects import create_project
 
 ARC20_HEADER = b"BURIKO ARC20"
@@ -61,3 +63,40 @@ def test_create_project_writes_the_detected_engine(tmp_path):
         from app.db.models import Project
 
         assert db.get(Project, kirikiri_ctx.slug).engine == "kirikiri"
+
+
+def test_bgi_archives_is_sorted_deterministically(tmp_path):
+    # Task 3 resolves duplicate entry names by archive order, so a stable order is load-bearing.
+    (tmp_path / "Archive").mkdir()
+    (tmp_path / "system.arc").write_bytes(ARC20_HEADER + b"\x00" * 8)
+    (tmp_path / "Archive" / "data02000.arc").write_bytes(ARC20_HEADER + b"\x00" * 8)
+    (tmp_path / "Archive" / "data01000.arc").write_bytes(ARC20_HEADER + b"\x00" * 8)
+
+    found = bgi_archives(tmp_path)
+    assert len(found) == 3
+    assert found == sorted(found)  # sorted by full path, so subfolders precede root files
+    assert [p.name for p in found] == ["data01000.arc", "data02000.arc", "system.arc"]
+
+
+def test_an_arc_with_the_wrong_magic_is_not_a_bgi_archive(tmp_path):
+    (tmp_path / "game.exe").write_bytes(b"MZ")
+    (tmp_path / "data.arc").write_bytes(b"NOTABURIKO!!" + b"\x00" * 8)
+    assert bgi_archives(tmp_path) == []
+    assert BgiAdapter(load_settings()).identify(tmp_path) is False
+
+
+def test_an_unreadable_archive_does_not_raise_out_of_identify(tmp_path, monkeypatch):
+    # A locked or permission-denied .arc must read as "not this engine", not as a 500 from POST /api/projects.
+    (tmp_path / "game.exe").write_bytes(b"MZ")
+    (tmp_path / "system.arc").write_bytes(ARC20_HEADER + b"\x00" * 8)
+
+    real_open = Path.open
+
+    def denied(self, *args, **kwargs):
+        if self.suffix == ".arc":
+            raise PermissionError(13, "denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", denied)
+    assert bgi_archives(tmp_path) == []
+    assert BgiAdapter(load_settings()).identify(tmp_path) is False

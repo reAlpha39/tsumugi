@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from app.core.config import Settings
-from app.engines.base import EngineAdapter
+from app.engines.base import EngineAdapter, ExportMessage, ImportResult, InstallResult
 
 BGI_MAGIC = b"BURIKO ARC20"
 
@@ -9,8 +9,11 @@ BGI_MAGIC = b"BURIKO ARC20"
 def _is_bgi_archive(path: Path) -> bool:
     if not path.is_file():
         return False
-    with path.open("rb") as f:
-        return f.read(len(BGI_MAGIC)) == BGI_MAGIC
+    try:
+        with path.open("rb") as f:
+            return f.read(len(BGI_MAGIC)) == BGI_MAGIC
+    except OSError:
+        return False  # a locked or unreadable archive is not evidence of this engine
 
 
 def bgi_archives(game_path: Path) -> list[Path]:
@@ -37,17 +40,23 @@ class BgiAdapter(EngineAdapter):
         exclude_archives: frozenset[str],
         encrypted: bool | None,
         first_import: bool = False,
-    ):
+    ) -> ImportResult:
         raise NotImplementedError
 
-    def export_scripts(self, workdir: Path, config: dict, messages: dict, out_dir: Path):
+    def export_scripts(
+        self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
+    ) -> list[Path]:
         raise NotImplementedError
 
-    def build_patch(self, scripts_dir: Path, out_dir: Path):
+    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
         raise NotImplementedError
 
-    def install_patch(self, patch: Path, game_path: Path, needs_dll: bool, installed_name, installed_sha):
+    def install_patch(
+        self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
+    ) -> InstallResult:
         raise NotImplementedError
 
-    def uninstall_patch(self, game_path: Path, installed_name, installed_sha, installed_dll):
+    def uninstall_patch(
+        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+    ) -> None:
         raise NotImplementedError
