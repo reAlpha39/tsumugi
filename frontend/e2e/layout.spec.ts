@@ -81,7 +81,7 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 
 export const PAGES: { path: string; name: string }[] = [
   { path: '/', name: 'projects' },
-  ...['pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs'].map(id => ({
+  ...['overview', 'pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
   ...SECTION_GROUPS.flatMap(group => group.items.map(item => ({ path: `/p/layout/settings/${item.id}`, name: `settings ${item.label}` }))),

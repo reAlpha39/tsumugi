@@ -113,4 +113,6 @@ test('create, import, run with live log, clear needs-you, build', async ({ page 
     await page.getByRole('button', { name: 'Build' }).click()
     await expect(page.getByText(/patch\.xp3/)).toBeVisible()
   }
+  await page.goto('/p/smoke/overview')
+  await expect(page.getByText(/\d+ of \d+ lines/)).toBeVisible()
 })
