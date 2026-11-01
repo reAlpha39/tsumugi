@@ -20,6 +20,7 @@ def test_decode_utf16_cp932_and_reject_binary():
 
 def test_decode_utf8_bom():  # spec 11: UTF-8 input
     assert decode_script(b"\xef\xbb\xbf" + "あ[p]\r\n".encode("utf-8")) == ("あ[p]\r\n", "utf-8-sig")
+    assert decode_script("イベントボイス[p]\r\n".encode("utf-8")) == ("イベントボイス[p]\r\n", "utf-8")
 
 
 def test_decode_rejects_control_chars_that_cp932_accepts():

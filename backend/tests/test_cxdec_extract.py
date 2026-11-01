@@ -1185,3 +1185,20 @@ def test_xp3brute_nested_exe_copies_modules_from_game_folder(worker, sample_game
     assert result()[0].status == 'done'
     assert 'root.dll' in copied and 'plugin/filter.tpm' in copied
     assert 'wrong.dll' not in copied
+
+
+def test_other_script_archive_reached_by_garbro_and_xp3brute(worker, sample_game, tmp_path):
+    from tests.helpers.xp3 import write_xp3
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    write_xp3(sample_game / 'k_scenario.xp3', {'s01.ks': b'x'})
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({
+        'data.xp3': {'entries': {'init.tjs': '1'}},
+        'k_scenario.xp3': {'entries': {'s01.ks': '[s]\nHello'}},
+    }))
+    run(exit_code=1)
+    job, events = result()
+    assert job.status == 'done'
+    assert 'Trying GARbro on data.xp3, k_scenario.xp3' in messages(events)
+    assert 'Trying xp3-brute on data.xp3, k_scenario.xp3' in messages(events)
+    assert [p.name for p in dump_dir(ctx).iterdir()] == ['s01.ks']
