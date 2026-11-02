@@ -14,11 +14,10 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 Full detail of every part (what it built, field-check runs, test counts at merge) is in `docs/handoff-detail.md` and the part's section of the master plan. This is the summary.
 
-**Done and field-checked:** M0, M1, PK, M4a, M2a, G1, H1, M2b, U1, M2c, M2d1, M2d2, M2e, M2f, M3a1, M3a2, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, A1a, A1b, U2.
+**Done and field-checked:** M0, M1, PK, M4a, M2a, G1, H1, M2b, U1, M2c, M2d1, M2d2, M2e, M2f, M3a1, M3a2, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, A1a, A1b, U2, O1.
 
 **Built, field check outstanding** (run it on the owner's Windows box, then mark the part field-checked here and in the master plan):
 
-- **O1** Project Overview (2026-11-01): `/p/<slug>/overview`, now the page a project opens on, with progress, what waits for the owner, the last run with Reference counts, usage per runner and the files. O1a (backend, `03f2035`) records runners and figures per stage on each job; O1b (frontend, `1de9745`). Spec `specs/2026-10-31-project-overview-design.md`, plans `plans/2026-10-31-o1a-project-overview-backend.md` and `-o1b-project-overview-frontend.md`. Check on dc5: Progress matches Patch's counts, jobs from before O1 read as Earlier runs, the cost total says `reported` while agy rows read `subscription`, a long file name truncates at 896 px.
 - **X5** xp3-brute extraction and blank-line message splitting (2026-11-01; extended `b9d73e9`+ with UTF-8 no-BOM `.ks`, non-`data*` visible script archives + unencrypted fast-path, and PSB root-dict scene naming). Spec `specs/2026-11-01-xp3-brute-extract-design.md`, plan `plans/2026-11-01-x5-xp3-brute-extract.md`. Check: rearo bundled extraction and import (messages, speakers, Stop, game folder unchanged); dc5fl still takes Cxdec first; API agent extraction on rearo.
 - **Project deletion** (2026-11-01). Spec `specs/2026-10-31-delete-project-design.md`. Check: confirmation, cancellation, deletion, an installed patch, a busy project.
 - **X4** Extract with bundled tools: GARbro, then Cxdec_Tools, then xp3-brute (2026-10-31). Spec `specs/2026-10-31-bundled-extract-chain-design.md`, section "Field check": `jktm` (GARbro passes), `dc5fl` (falls to `recover`), Stop during each, agent extract on `jktm` with an API runner.
