@@ -97,13 +97,48 @@ def test_a_partial_install_leaves_nothing_behind(patch_dir, game, monkeypatch):
 
     def copy(src, dst):
         real(Path(dst), b"part")  # e.g. a full disk: part of the file is written, then the copy fails
-        if Path(dst).name == "scene_b":
+        if Path(dst).name.startswith("scene_b"):
             raise OSError("no space left")
 
     monkeypatch.setattr("app.engines.bgi.adapter.shutil.copyfile", copy)
     with pytest.raises(OSError):
         install(patch_dir, game)
-    assert names(game) == ["game.exe"]
+    assert names(game) == ["game.exe"]  # no target written, and no .tsumugi-new left behind
+
+
+def test_a_failed_reinstall_leaves_the_previous_install_working(patch_dir, game, monkeypatch):
+    # scripts are written beside the target and renamed over it, so a failure never destroys a working install
+    first = install(patch_dir, game)
+    (patch_dir / "scene_a.bgi").write_bytes(b"v2")
+    (patch_dir / "scene_b.bgi").write_bytes(b"v2b")
+    real = Path.write_bytes
+
+    def copy(src, dst):
+        real(Path(dst), b"part")
+        if Path(dst).name.startswith("scene_b"):
+            raise OSError("no space left")
+
+    monkeypatch.setattr("app.engines.bgi.adapter.shutil.copyfile", copy)
+    with pytest.raises(OSError):
+        install(patch_dir, game, first.files)
+    # the game still runs the v1 translation, and the recorded hashes still describe it
+    assert (game / "scene_a").read_bytes() == SCENE_A
+    assert (game / "scene_b").read_bytes() == SCENE_B
+    assert names(game) == ["game.exe", "scene_a", "scene_b"]
+    assert first.files["scene_a"] == sha(SCENE_A)
+
+
+def test_a_reserved_device_name_is_refused(game):
+    for entry in ("CON", "nul", "COM1", "LPT9.txt"):
+        with pytest.raises(InstallConflict):
+            _install_target(game, entry)
+
+
+def test_a_trailing_dot_or_space_is_refused(game):
+    # Win32 strips both, so "evil." and "evil" would write one file under two names
+    for entry in ("evil.", "evil "):
+        with pytest.raises(InstallConflict):
+            _install_target(game, entry)
 
 
 def test_an_unsafe_entry_name_is_refused(patch_dir, game):
