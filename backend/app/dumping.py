@@ -9,11 +9,12 @@ from pathlib import Path, PurePosixPath
 from app import patching
 from app.core.config import Settings
 from app.db.models import Project
+from app.engines.bgi.adapter import NOTHING_TO_EXTRACT
 from app.engines.kirikiri.adapter import DLL, DUMP_TRIGGER, OVERRIDE_DIR, dll_to_place
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 
-SCRIPT_SUFFIXES = (".ks", ".scn")
+SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi")
 
 
 class DumpRefused(Exception):
@@ -31,6 +32,8 @@ def dump_dir(ctx: ProjectContext) -> Path:
 def start_dump(ctx: ProjectContext, settings: Settings) -> dict:
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        if project.engine == "bgi":  # version.dll is Kirikiri's, and nothing would ever remove it
+            raise DumpRefused(NOTHING_TO_EXTRACT)
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         if project.installed_patch_name:
@@ -133,6 +136,9 @@ def seed_dump_from(previous: Path | None, target: Path) -> int:
     for path in _scripts(previous):
         if path.name.lower() not in present:
             shutil.copy2(path, target / path.name)
+            sidecar = path.with_name(path.name + ".json")  # a BGI script's strings, read once by the extraction job
+            if path.suffix.lower() == ".bgi" and sidecar.is_file():
+                shutil.copy2(sidecar, target / sidecar.name)
             present.add(path.name.lower())
             copied += 1
     return copied

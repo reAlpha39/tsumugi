@@ -1,5 +1,5 @@
 """Fake GARbro console: FAKE_GARBRO_PLAN names a JSON file mapping an archive file name to "unknown"
-or {"entries": {name: str | byte list | {"symlink": target}}, "sleep": seconds, "extract_exit": code}.
+or {"entries": {name: str | byte list | {"symlink": target} | {"missing": true}}, "sleep": seconds, "extract_exit": code}.
 
 `fake_garbro.py <archive>` lists entries; `fake_garbro.py <archive> <name>...` writes each
 requested entry under the current directory. An unknown archive prints
@@ -27,6 +27,8 @@ def main() -> int:
             print(f'{size:>9} [{offset:08X}] {name}', flush=True)
     for name in names:
         contents = entries[name]
+        if isinstance(contents, dict) and contents.get('missing'):
+            continue  # listed, exit 0, but no file written
         path = Path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(contents, dict):

@@ -283,6 +283,14 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 - **Verified:** backend 2,987 passed (2 skipped), frontend 1,605 passed, build passed, lint passed with three existing warnings.
 - **Field check (rearo):** bundled extraction reaches xp3-brute after GARbro and Cxdec fail, solves data and imports 248 `.ks` with the setting note; inspect speaker and two-row narration on Scripts; Stop during xp3-brute removes work and leaves the game folder unchanged; dc5fl still succeeds with Cxdec before xp3-brute; API extract agent on rearo reaches xp3-brute.
 
+### X6 BGI extraction as a job (2026-11-02)
+
+**Status: built on branch `fix/bgi-review` (not merged to `main`); Windows field check outstanding.** Spec `specs/2026-11-02-bgi-extract-job-design.md`; plan `plans/2026-11-02-x6-bgi-extract-job.md`.
+
+- **Built:** one "get the raw scripts, then import" model for both engines. A BGI project's Extract with bundled tools (`POST /extract/cxdec`) runs `app/bgi_extract.py` as a job with a live log and Stop (the tool calls run through the job's tracked runner), writes `<entry>.bgi` and `<entry>.bgi.json` into `dump/` through a staging folder, sets `extracted_dir` and imports. The BGI import now only reads `extracted_dir` (no GARbro or VNTextPatch calls) and answers `needs_extraction` when there is nothing to read. `extract_scripts` returns each script's entries, so VNTextPatch runs once per script. A new BGI project starts the job by itself; Re-import is back for BGI. BGI extraction needs no host actions, Kirikiri's does.
+- **Verified:** backend 3,210 passed, 3 skipped, 0 failed (macOS); frontend 1,688 passed, build passed, lint passed with the same three warnings as `main`, e2e 101 passed.
+- **Field check (Happy Weekend and Triple Pairing):** create the project, import (answers `needs_extraction`), Extract with bundled tools (log shows each archive, `com03`/`com04`/`nasuka_01` present, Stop ends it and leaves the game folder unchanged), run it again to completion, Re-import (fast, no tool calls in the log), then the BGI check; record how long a full run takes and whether the 1 s-per-call wait is gone. On `dc5`: Extract with bundled tools and Re-import behave as before.
+
 ### A1 Assistant panel (added by the owner, 2026-10-29)
 
 **Status: A1a (the backend) is done and merged (`6a32c99`), pushed and field-checked on D.C.5 with A1b (2026-10-29).** Spec `specs/2026-10-29-assistant-panel-design.md`, plan `plans/2026-10-29-a1a-assistant-backend.md` (14 tasks; Tasks 1 to 8 implemented by Codex agents on GPT models, Task 8's fix round onward by sonnet, Tasks 9 to 14 by sonnet, reviews from Task 8 on by sonnet).
@@ -332,7 +340,7 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 - **Assumption to confirm:** 73 entry names repeat across Happy Weekend's archives and the later archive wins, following Kirikiri's later-wins convention. Archive load order is unverified; the field check settles it.
 - **Shift-JIS:** the check is stricter than "cp932 accepts it". Measured with one `insertlocal` → `extractlocal` round trip per character over all 9,376 codepoints cp932 accepts, 2,262 come back as `?` (1,883 private-use, 373 in the NEC/IBM extension rows, six in JIS row 1). `〜` U+301C is the one that bites in practice. A build holding one fails with the lines named (422).
 - **UI:** a BGI project shows a note instead of Get the raw scripts and instead of the parser settings (the box size still applies), drops the "version.dll will be installed" line from the import result, and says under Installed that the patch is loose files and to check in game; an import lists the scripts it could not read as a warning rather than reading as success.
-- **Known limits:** in `docs/known-limits.md` — the pipeline still masks `Line.source_raw` with the Kirikiri parser (a BGI message holding `[` is misread; no message in either test game has one), `import_scripts` ignores `extracted_dir`, imports are not Stop-killable, and the loose-file install is unverified.
+- **Known limits:** in `docs/known-limits.md` — the pipeline still masks `Line.source_raw` with the Kirikiri parser (a BGI message holding `[` is misread; no message in either test game has one), and the loose-file install is unverified (X6 since made extraction a Stop-killable job and import read `extracted_dir`).
 - **Field check (to do):** import `E:\Sharing\ハッピーウィークエンド_Ver101` and `E:\OFFICELOVE\トリプルペアリング -Triple Pairing-`; no script reported unreadable and `com03`, `com04`, `nasuka_01` present with text; translate one archive's worth, build, install, launch, confirm the English shows in game (if it does not, try `Archive\` as the install subfolder before bundling a packer); uninstall and confirm the game is Japanese again with no leftovers.
 - **Against the v1 spec:** its section 1.2 lists "Engines other than Kirikiri" as a v1 non-goal. That line is now stale, but the v1 spec is a dated record and is not rewritten; this part's spec is the amendment.
 - Backend 3,140 passed, 10 failed, 4 skipped (the 10 are pre-existing on `main`); frontend 1,677 passed, build passed, lint passed with three existing warnings. e2e not run: the owner's server held port 8765.
@@ -343,7 +351,7 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, U2 and O1 are done and field-checked; R2 is merged and waits for its D.C.5 field check.) Next: A1c (A1a and A1b are done and field-checked); then the owner picks (X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). BGI is built on its own branch and waits for its field check. F1, M2g and M4b are parked (2026-10-28).
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, U2 and O1 are done and field-checked; R2 is merged and waits for its D.C.5 field check.) Next: A1c (A1a and A1b are done and field-checked); then the owner picks (X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). BGI (with X6) is built on its own branch and waits for its field check. F1, M2g and M4b are parked (2026-10-28).
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 

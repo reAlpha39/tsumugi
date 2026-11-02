@@ -296,8 +296,27 @@ def test_run_extract_no_scripts(ctx, settings, agy, start):
     run_extract(ctx, settings, job_id)
     job, events = _job(ctx, job_id)
     assert job.status == "done_with_errors"
-    assert "The agent found no raw scripts. Try Dump by playing." in [e.message for e in events]
+    assert "No raw scripts were found." in [e.message for e in events]
     assert _extracted_dir(ctx) is None
+
+
+def test_import_dump_merges_the_unreadable_names_into_the_summary(ctx, settings, monkeypatch):
+    from app.extracting import _import_dump
+
+    folder = dump_dir(ctx)
+    folder.mkdir()
+    (folder / "a.ks.scn").write_bytes(b"x")
+    summary = {"new": 0, "kept": 0, "moved": 0, "orphaned": 0, "unreadable": ["b", "a"]}
+    monkeypatch.setattr("app.extracting.run_import", lambda *a, **k: dict(summary))
+    with ctx.Session() as db:
+        job = Job(stage="extract", runner={}, scope={}, options={"extract": True}, log=[])
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    assert _import_dump(ctx, settings, job_id, unreadable=["a", "c"]) == "done"
+    _, events = _job(ctx, job_id)
+    [imported] = [e for e in events if e.message.startswith("Imported:")]
+    assert imported.data["unreadable"] == ["b", "a", "c"]  # de-duplicated, order kept
 
 
 def test_run_extract_reports_game_folder_changes_and_downloads(ctx, settings, sample_game, agy, start):

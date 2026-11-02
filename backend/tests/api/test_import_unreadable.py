@@ -5,6 +5,7 @@ from pathlib import Path
 import app.api.projects as projects_api
 from app.core.config import load_settings
 from app.db.models import Project
+from app.api.projects import NEEDS_EXTRACTION_MESSAGE
 from app.engines.base import ImportResult
 from app.engines.bgi.adapter import BGI_MAGIC, BgiAdapter
 from app.projects import open_project
@@ -54,3 +55,11 @@ def test_an_import_records_the_engine_it_detected(client, tmp_path, monkeypatch)
     assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
     with open_project(load_settings(), slug).Session() as db:
         assert db.get(Project, slug).engine == "bgi"
+
+
+def test_a_bgi_import_with_nothing_extracted_answers_needs_extraction(client, tmp_path):
+    game = bgi_game(tmp_path)
+    slug = client.post("/api/projects", json={"title": "Bgi", "game_path": str(game)}).json()["id"]
+    r = client.post(f"/api/projects/{slug}/import", json={})
+    assert r.status_code == 409
+    assert r.json() == {"detail": "needs_extraction", "message": NEEDS_EXTRACTION_MESSAGE}

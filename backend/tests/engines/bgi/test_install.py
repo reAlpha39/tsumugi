@@ -6,6 +6,7 @@ leaves nothing behind, and uninstall never deletes a file whose hash is no longe
 """
 
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
@@ -161,6 +162,25 @@ def test_a_failed_reinstall_leaves_the_previous_install_working(patch_dir, game,
     assert (game / "scene_b").read_bytes() == SCENE_B
     assert names(game) == ["game.exe", "scene_a", "scene_b"]
     assert first.files["scene_a"] == sha(SCENE_A)
+
+
+def test_an_install_that_failed_while_renaming_can_be_run_again(patch_dir, game, monkeypatch):
+    # A scanner holding one target fails its rename after another is already in place, and the failed install records
+    # nothing. A file that is byte-for-byte this patch's script is ours whatever the record says, so a retry finishes.
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "scene_b":
+            raise PermissionError("locked by a scanner")
+        real(src, dst)
+
+    monkeypatch.setattr("app.engines.bgi.adapter.os.replace", replace)
+    with pytest.raises(PermissionError):
+        install(patch_dir, game)
+    monkeypatch.setattr("app.engines.bgi.adapter.os.replace", real)
+    result = install(patch_dir, game)
+    assert names(game) == ["game.exe", "scene_a", "scene_b"]
+    assert result.files == {"scene_a": sha(SCENE_A), "scene_b": sha(SCENE_B)}
 
 
 def test_a_reserved_device_name_is_refused(game):

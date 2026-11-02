@@ -5,7 +5,16 @@ import pytest
 
 from app.core.config import load_settings
 from app.db.models import Job, Project
-from app.dumping import DumpLocked, DumpRefused, dump_dir, dump_status, finish_dump, seed_dump_from, start_dump
+from app.dumping import (
+    DumpLocked,
+    DumpRefused,
+    count_scripts,
+    dump_dir,
+    dump_status,
+    finish_dump,
+    seed_dump_from,
+    start_dump,
+)
 from app.engines.base import InstallConflict
 from app.engines.kirikiri.adapter import DUMP_TRIGGER
 from app.projects import create_project
@@ -198,6 +207,20 @@ def test_seed_dump_copies_only_the_script_names_it_lacks(tmp_path):
     assert _tree(target) == ["X.ks.scn", "Y.KS", "sub", "sub/z.ks.scn"]  # flattened to the basename, as a dump is
     assert (target / "X.ks.scn").read_bytes() == b"dumped x" and (target / "Y.KS").read_bytes() == b"y"
     assert _tree(previous) == ["a", "a/x.ks.scn", "b", "b/Y.KS", "bg.png", "c", "c/z.ks.scn"]  # read only
+
+
+def test_a_bgi_script_counts_as_a_script_but_its_json_does_not(tmp_path):
+    _write(tmp_path, {"a.bgi": b"a", "a.bgi.json": b"[]", "b.BGI": b"b", "c.txt": b"c"})
+    assert count_scripts(tmp_path) == 2
+
+
+def test_seed_dump_copies_a_bgi_script_with_its_json_when_it_has_one(tmp_path):
+    previous, target = tmp_path / "old", tmp_path / "dump"
+    _write(previous, {"a.bgi": b"a", "a.bgi.json": b"[1]", "b.bgi": b"b"})  # b has no JSON: none is invented
+    target.mkdir()
+    assert seed_dump_from(previous, target) == 2
+    assert _tree(target) == ["a.bgi", "a.bgi.json", "b.bgi"]
+    assert (target / "a.bgi.json").read_bytes() == b"[1]"
 
 
 def test_seed_dump_skips_without_another_folder(tmp_path):

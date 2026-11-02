@@ -14,10 +14,10 @@ const summary = { kept: 1, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll:
 const finished = { dump: { moved: 0, copied: 5, deleted: 5 }, import: summary }
 
 /** The panel on the host by default; `isHost` false is a LAN device with host actions on. */
-function render(ui: ReactElement, { isHost = true, engine = 'kirikiri' }: { isHost?: boolean; engine?: string } = {}) {
+function render(ui: ReactElement, { isHost = true, engine = 'kirikiri', hostActions = true }: { isHost?: boolean; engine?: string; hostActions?: boolean } = {}) {
   return rtlRender(
     <IsHostContext.Provider value={isHost}>
-      <HostActionsContext.Provider value>
+      <HostActionsContext.Provider value={hostActions}>
         <EngineContext.Provider value={engine}>{ui}</EngineContext.Provider>
       </HostActionsContext.Provider>
     </IsHostContext.Provider>,
@@ -30,14 +30,71 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-test('a bgi project is offered none of the Kirikiri ways, since its scripts come out of its own archives', async () => {
+const BGI_INTRO = "Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
+
+test('a bgi project is offered only Extract with bundled tools', async () => {
   const dump = vi.spyOn(api, 'getDump')
+  const settings = vi.mocked(api.getSettings)
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'bgi' })
-  expect(await screen.findByText("This game's raw scripts are read straight out of its archives at import.")).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+  expect(screen.getByText(BGI_INTRO)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
   expect(dump).not.toHaveBeenCalled()
+  expect(settings).not.toHaveBeenCalled()
+  expect(api.getExtract).toHaveBeenCalledWith('s')
+})
+
+test('a bgi project on a LAN device without host actions can start the extraction', async () => {
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'bgi', isHost: false, hostActions: false })
+  const button = await screen.findByRole('button', { name: 'Extract with bundled tools' })
+  expect(button).toBeEnabled()
+  expect(screen.queryByText(/Turn on Allow host actions from the LAN/)).not.toBeInTheDocument()
+  await userEvent.click(button)
+  expect(start).toHaveBeenCalledWith('s')
+  expect(await screen.findByText('The bundled tools are working. Stop ends it without importing anything.')).toBeInTheDocument()
+})
+
+test('a kirikiri project without host actions keeps Extract with bundled tools disabled and shows the hint', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'kirikiri', hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeDisabled()
+  expect(screen.getAllByText(/Turn on Allow host actions from the LAN/).length).toBeGreaterThan(0)
+})
+
+test('a finished bgi job lists its unreadable scripts', async () => {
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, method: 'cxdec', runner: null, mode: 'approval', approval: null })
+  let stream: Stream | undefined
+  vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
+  const onImported = vi.fn()
+  render(<GetScriptsPanel slug="s" onImported={onImported} />, { engine: 'bgi' })
+  await screen.findByText(/The bundled tools are working/)
+  const result = { ...summary, unreadable: ['broken'] }
+  act(() => { stream!.onLog(ev({ id: 5, stage: 'extract', kind: 'info', data: result })); stream!.onJob(finish('done')) })
+  expect(screen.getByText('1 script could not be read. Its lines are not imported:')).toBeInTheDocument()
+  expect(screen.getByText('broken')).toBeInTheDocument()
+  expect(onImported).toHaveBeenCalledTimes(1)
+})
+
+test('autoStart starts the bgi extraction once', async () => {
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} autoStart />, { engine: 'bgi' })
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
+  expect(start).toHaveBeenCalledTimes(1)
+})
+
+test('autoStart does not start the bgi extraction when a job is already running', async () => {
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: 7, method: 'cxdec', runner: null, mode: 'approval', approval: null })
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 8 })
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} autoStart />, { engine: 'bgi' })
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100))) // the panel lets go of the job it follows; that must not start another
+  expect(start).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 test('a kirikiri project still gets the dump and both extract ways', async () => {
@@ -239,10 +296,10 @@ test('a job that ends with errors says why, keeps the notes, and keeps both ways
   const { stream, onImported } = await startAgent()
   act(() => {
     stream.onLog(extracted)
-    stream.onLog(ev({ id: 4, stage: 'extract', kind: 'failed', decision: true, message: 'The agent found no raw scripts. Try Dump by playing.' }))
+    stream.onLog(ev({ id: 4, stage: 'extract', kind: 'failed', decision: true, message: 'No raw scripts were found.' }))
     stream.onJob(finish('done_with_errors'))
   })
-  expect(screen.getByRole('alert')).toHaveTextContent('The agent found no raw scripts. Try Dump by playing.')
+  expect(screen.getByRole('alert')).toHaveTextContent('No raw scripts were found.')
   expect(within(screen.getByRole('region', { name: "The agent's notes" })).getByText(notes)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Dump by playing' })).toBeEnabled()

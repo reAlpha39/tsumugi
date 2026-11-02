@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { HostActionsContext } from '../../context'
+import { EngineContext, HostActionsContext } from '../../context'
 import { ApiError, importProject } from '../../services/api'
 import type { ImportSummary } from '../../types'
 import { BusyButton } from '../common/BusyButton'
@@ -15,7 +15,7 @@ type State =
   | { kind: 'busy' }
   | { kind: 'question' }
   | { kind: 'done'; summary: ImportSummary; viaScripts: boolean } // viaScripts: GetScriptsPanel made it and shows it
-  | { kind: 'error'; message: string; encrypted: boolean }
+  | { kind: 'error'; message: string; needsScripts: boolean } // needsScripts: the raw scripts have to be got first
 
 /** Runs the script import. `encrypted` is sent only after the backend asked for it. */
 export function ImportPanel({
@@ -30,6 +30,7 @@ export function ImportPanel({
   onFailed?: () => void
 }) {
   const hostActions = useContext(HostActionsContext)
+  const isBgi = useContext(EngineContext) === 'bgi' // its extraction needs no host actions
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [encrypted, setEncrypted] = useState(false)
   const started = useRef(false)
@@ -50,8 +51,8 @@ export function ImportPanel({
       } catch (err) {
         if (err instanceof ApiError && err.detail === 'needs_encryption_answer') setState({ kind: 'question' })
         else {
-          const encrypted = err instanceof ApiError && err.detail === 'encrypted'
-          setState({ kind: 'error', message: importErrorMessage(err), encrypted })
+          const needsScripts = err instanceof ApiError && (err.detail === 'encrypted' || err.detail === 'needs_extraction')
+          setState({ kind: 'error', message: importErrorMessage(err), needsScripts })
           onFailed?.()
         }
       }
@@ -94,7 +95,7 @@ export function ImportPanel({
         </p>
       )}
       {/* Stays after it reports an import, for the agent's notes and its result; a new import takes it away. */}
-      {hostActions && (state.kind === 'error' ? state.encrypted : state.kind === 'done' && state.viaScripts) && (
+      {(hostActions || isBgi) && (state.kind === 'error' ? state.needsScripts : state.kind === 'done' && state.viaScripts) && (
         <GetScriptsPanel slug={slug} onImported={(summary) => imported(summary, true)} />
       )}
     </div>

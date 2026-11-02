@@ -1,6 +1,5 @@
 """Start a Cxdec_Tools extraction job."""
 
-import codecs
 import re
 import queue
 import subprocess
@@ -93,10 +92,10 @@ def _status(ctx: ProjectContext, job_id: int) -> str:
         return db.get_one(Job, job_id).status
 
 
-def _cleanup(ctx: ProjectContext, job_id: int) -> tuple[str, str, dict] | None:
+def _cleanup(ctx: ProjectContext, job_id: int, name: str = "cxdec-work") -> tuple[str, str, dict] | None:
     """Removes the old work folder; an event whose data has `left` means it is still there."""
     for attempt in range(REMOVE_TRIES):
-        event = remove_leftover(ctx.dir, "cxdec-work")
+        event = remove_leftover(ctx.dir, name)
         if event is None or not event[2].get("left"):
             if event:
                 _log(ctx, job_id, *event)
@@ -136,6 +135,7 @@ class ToolRun:
     tail: list[str]
     summary: dict | None
     lines: list[str]
+    returncode: int | None = None
 
 
 def nonzero_exit(returncode: int, tail: list[str], summary: dict | None) -> bool:
@@ -159,14 +159,22 @@ def cxdec_failure_message(tail: list[str]) -> str:
 
 def _run_tool(ctx: ProjectContext, job_id: int, command: list[str], *, label: str, cwd: Path | None = None,
               deadline: float, fails: Callable[[int, list[str], dict | None], bool] = nonzero_exit,
-              listing: bool = False, timeout_s: float | None = None) -> ToolRun:
+              listing: bool = False, timeout_s: float | None = None, quiet: bool = False,
+              decode: Callable[[bytes], str] | None = None) -> ToolRun:
     """Runs one tool; stops at the job deadline or the per-call timeout (default CXDEC_TIMEOUT_S).
-    listing: archive listing lines are all kept in `lines` (no cap) and not logged as output."""
+    listing: archive listing lines are all kept in `lines` (no cap) and not logged as output.
+    quiet: output fills `tail` and `lines` only; no output or "more lines not shown" event is logged.
+    decode: turns one raw output line into text (default UTF-8, undecodable bytes replaced)."""
     with cxdec_process.launched(command, cwd=cwd) as (proc, job):
-        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails, listing, timeout_s)
+        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails, listing, timeout_s, quiet, decode)
 
 
-def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=False, timeout_s=None):
+def _decode_utf8(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace")
+
+
+def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=False, timeout_s=None, quiet=False, decode=None):
+    decode = decode or _decode_utf8
     tail = deque(maxlen=TAIL_LINES)
     lines = []
     pending = queue.Queue(maxsize=256)
@@ -177,7 +185,7 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
     def read():
         nonlocal shown, omitted, summary
         # read bounded pieces: neither a long line nor a chatty process can grow memory without limit.
-        buffer = ""
+        buffer = bytearray()
         def line(value):
             nonlocal shown, omitted, summary
             value = re.sub(r"\x1b\[[0-9;]*m", "", value)
@@ -194,6 +202,8 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
                 lines.append(value)
             if match := re.search(r"restored_files=(\d+) unrestored_files=(\d+)", value):
                 summary = {"restored": int(match[1]), "unrestored": int(match[2])}
+            if quiet:  # nobody drains `pending` in a quiet call, so nothing may be put on it
+                return
             if shown < OUTPUT_CAP:
                 shown += 1
             elif not any(word in value.lower() for word in ("error", "warn", "fail", "summary")):
@@ -205,17 +215,14 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
                     break
                 except queue.Full:
                     pass
-        decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while raw := proc.stdout.buffer.read1(4096):
-            piece = decoder.decode(raw)
-            for char in piece:
-                if char in "\r\n":
-                    line(buffer)
-                    buffer = ""
+            for byte in raw:
+                if byte in (10, 13):  # \n, \r: neither byte occurs inside a UTF-8 or cp932 character
+                    line(decode(bytes(buffer)))
+                    buffer.clear()
                 elif len(buffer) < 4096:
-                    buffer += char
-        buffer += decoder.decode(b"", final=True)
-        line(buffer)
+                    buffer.append(byte)
+        line(decode(bytes(buffer)))
 
     def flush():
         # A bounded batch keeps status and deadline checks responsive under continuous output.
@@ -258,7 +265,14 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
                 if time.monotonic() >= stop_at:
                     outcome = "timed_out" if call_deadline <= job_deadline else "deadline"
                     break
-                time.sleep(min(POLL_S, max(0, stop_at - time.monotonic())))
+                wait = min(POLL_S, max(0, stop_at - time.monotonic()))
+                if reader.is_alive():
+                    reader.join(timeout=wait)  # wakes when the output ends, not after a fixed poll
+                else:
+                    try:
+                        proc.wait(timeout=wait)  # wakes when the process is reaped
+                    except subprocess.TimeoutExpired:
+                        pass
             if outcome:
                 kill_and_wait()
             else:
@@ -280,7 +294,7 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
         outcome = "cancelled"
     if outcome is None and fails(proc.returncode, lines, summary):
         outcome = "failed"
-    return ToolRun(outcome, list(tail), summary, lines)
+    return ToolRun(outcome, list(tail), summary, lines, proc.returncode)
 
 
 def _select_scripts(out: Path, archives: list[Path]) -> tuple[dict[str, Path], str, int]:
