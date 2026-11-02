@@ -10,6 +10,7 @@ from app.api.patch import _host_action
 from app.api.projects import _project_lock, project_ctx
 from app.core.security import require_host_action
 from app.db.models import Job, Project
+from app.engines import extraction_refusal
 from app.extract_agent.approval import answer
 from app.projects import ProjectContext
 from app.queries import active_extract
@@ -85,8 +86,10 @@ def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) ->
     """Extract with bundled tools. BGI reads archives in place and touches nothing but the project folder, so any
     session may start it; Kirikiri's chain runs tools against the game folder and keeps the host-action gate."""
     with ctx.Session() as db:
-        is_bgi = db.get_one(Project, ctx.slug).engine == 'bgi'
-    if is_bgi:
+        engine = db.get_one(Project, ctx.slug).engine
+    if engine == 'bgi':
         return {'job_id': _host_action(bgi_extract.start_bgi_extract, ctx, request)}
+    if refusal := extraction_refusal(engine):  # neither chain reads this engine's archives
+        raise HTTPException(status_code=409, detail=refusal)
     require_host_action(request)
     return {'job_id': _host_action(cxdec_extract.start_cxdec, ctx, request)}

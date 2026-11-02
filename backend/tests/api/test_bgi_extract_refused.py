@@ -5,6 +5,7 @@ refuse a BGI project instead of half-running."""
 import pytest
 
 from app.db.models import Job, Project
+from app.engines import extraction_refusal
 from app.engines.bgi.adapter import NOTHING_TO_EXTRACT
 
 
@@ -21,3 +22,25 @@ def test_a_bgi_project_refuses_every_way_of_extracting(client, project_slug, sam
         project = db.get_one(Project, project_slug)
         assert project.dump_state is None and not project.installed_dll
         assert db.query(Job).count() == 0
+
+
+@pytest.mark.parametrize("route", ["dump/start", "extract", "extract/cxdec"])
+def test_a_yuris_project_refuses_every_kirikiri_way_of_extracting(client, project_slug, sample_game, db_for, route):
+    # Yu-ris reads its YPF archives at import; before this guard a dump put Kirikiri's version.dll in its game folder
+    with db_for(project_slug) as db:
+        db.get_one(Project, project_slug).engine = "yuris"
+        db.commit()
+    before = sorted(p.name for p in sample_game.iterdir())
+    r = client.post(f"/api/projects/{project_slug}/{route}")
+    assert (r.status_code, r.json()) == (409, {"detail": extraction_refusal("yuris")})
+    assert sorted(p.name for p in sample_game.iterdir()) == before
+    with db_for(project_slug) as db:
+        project = db.get_one(Project, project_slug)
+        assert project.dump_state is None and not project.installed_dll
+        assert db.query(Job).count() == 0
+
+
+def test_only_kirikiri_is_offered_kirikiri_extraction():
+    assert extraction_refusal("kirikiri") is None
+    assert extraction_refusal("bgi") == NOTHING_TO_EXTRACT
+    assert "Kirikiri" in extraction_refusal("yuris")
