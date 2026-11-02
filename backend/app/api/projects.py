@@ -28,6 +28,7 @@ from app.engines.base import (
     ImportFailed,
     ImportResult,
     NeedsEncryptionAnswer,
+    NeedsExtraction,
     promote_source,
 )
 from app.engines.kirikiri.adapter import PARSER_NOTE, _is_ours
@@ -40,6 +41,9 @@ from app.translation.studio_try import has_active_try
 
 router = APIRouter(prefix="/api/projects")
 
+NEEDS_EXTRACTION_MESSAGE = (
+    "This game's raw scripts have not been extracted yet. Use Extract with bundled tools to get them."
+)
 ENCRYPTED_MESSAGE = (
     "The game's raw scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
     "or extract them with GARbro or KrkrExtract and set the extracted folder."
@@ -279,6 +283,8 @@ def import_error_body(e: Exception) -> tuple[int, dict] | None:
     match e:
         case NeedsEncryptionAnswer():
             return 409, {"detail": "needs_encryption_answer"}
+        case NeedsExtraction():
+            return 409, {"detail": "needs_extraction", "message": NEEDS_EXTRACTION_MESSAGE}
         case EncryptedArchive():
             return 409, {"detail": "encrypted", "message": ENCRYPTED_MESSAGE}
         case ImportFailed():  # line_no 0 means no line: a duplicate script name, no scripts, a failed VNTextPatch run
