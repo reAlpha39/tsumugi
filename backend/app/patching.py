@@ -12,6 +12,7 @@ from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, Line, Project, ScriptFile
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
+from app.engines.bgi.adapter import BgiAdapter, is_bgi, wrap_bgi
 from app.engines.kirikiri.adapter import KirikiriAdapter, is_scn
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.projects import ProjectContext, check_inputs, parser_config
@@ -21,9 +22,8 @@ from app.wrap import wrap_for_export
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 
 
-def _adapter(settings: Settings) -> EngineAdapter:
-    # ponytail: Kirikiri is the only engine in v1; pick by Project.engine when a second one lands.
-    return KirikiriAdapter(settings)
+def _adapter(settings: Settings, engine: str) -> EngineAdapter:
+    return BgiAdapter(settings) if engine == "bgi" else KirikiriAdapter(settings)
 
 
 def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessage]]:
@@ -49,14 +49,19 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     for line, rel in rows:
-        if is_scn(rel):  # an entry has no regions to parse; the export checks it against the sidecar
+        bgi = is_bgi(rel)
+        if is_scn(rel) or bgi:  # an entry has no regions to parse; the export checks it against the sidecar
             kind = "message"
         else:
             if rel not in kinds:
                 kinds[rel] = _region_kinds(workdir, rel, config)
             kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
         if kind == "message":
-            body = wrap_for_export(line.translation, project.chars_per_line)
+            body = (
+                wrap_bgi(line.translation, project.chars_per_line)
+                if bgi
+                else wrap_for_export(line.translation, project.chars_per_line)
+            )
         elif kind == "attr":
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped
@@ -83,7 +88,7 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         messages = collect_exports(db, project)
-    adapter = _adapter(settings)
+    adapter = _adapter(settings, project.engine)
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, dict(project.parser_config), messages, scripts)
     try:
@@ -108,7 +113,7 @@ def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        result = _adapter(settings).install_patch(
+        result = _adapter(settings, project.engine).install_patch(
             patch, game_path, project.needs_unencrypted_dll, project.installed_patch_name, project.installed_patch_sha256
         )
         project.installed_patch_name, project.installed_patch_sha256 = result.name, result.sha256
@@ -124,7 +129,7 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        _adapter(settings).uninstall_patch(
+        _adapter(settings, project.engine).uninstall_patch(
             game_path, project.installed_patch_name, project.installed_patch_sha256, project.installed_dll
         )
         project.installed_patch_name = project.installed_patch_sha256 = None
