@@ -290,3 +290,30 @@ def test_a_bgi_build_leaves_a_folder_and_needs_no_packer(project_ctx, db, monkey
     monkeypatch.setattr(BgiAdapter, "export_scripts", export)
     patch = patching.build(project_ctx, load_settings())
     assert patch == project_ctx.dir / "build" / "scripts" and (patch / "scene_a.bgi").is_file()
+
+
+def test_a_leftover_that_cannot_be_deleted_keeps_the_install_consistent(patch_dir, game, monkeypatch):
+    # a locked leftover (the game running) must not fail an install whose new files are already in place, and must
+    # stay tracked so uninstall and the next install try again
+    first = install(patch_dir, game)
+    (patch_dir / "scene_b.bgi").unlink()
+    real_unlink = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self.name == "scene_b":
+            raise PermissionError(13, "in use")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    second = install(patch_dir, game, first.files)
+    assert set(second.files) == {"scene_a", "scene_b"}  # the locked one stays tracked
+    assert second.files["scene_b"] == first.files["scene_b"]
+    assert (game / "scene_b").exists()
+
+
+def test_a_recorded_name_the_guard_now_refuses_does_not_fail_the_install(patch_dir, game):
+    # a database written before a guard existed could name something we would never write; skip it, do not fail
+    first = install(patch_dir, game)
+    ours = {**first.files, "CON": first.files["scene_b"]}
+    second = install(patch_dir, game, ours)
+    assert set(second.files) == {"scene_a", "scene_b"}
