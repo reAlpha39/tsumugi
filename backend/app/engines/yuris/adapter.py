@@ -228,6 +228,10 @@ class YurisAdapter(EngineAdapter):
     def engine_name(cls) -> str:
         return "yuris"
 
+    @classmethod
+    def writes_cp932(cls) -> bool:
+        return True  # a `.ybn` message is cp932
+
     def is_sidecar(self, rel: str) -> bool:
         return _is_script(rel)
 

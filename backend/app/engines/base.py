@@ -85,6 +85,14 @@ class EngineAdapter(ABC):
     def engine_name(cls) -> str:
         """The name Project.engine holds for this engine."""
 
+    @classmethod
+    def writes_cp932(cls) -> bool:
+        """True when the scripts this engine writes are cp932, so a translation holding a character cp932 cannot
+        encode would ship corrupted. Kirikiri writes a `.ks` as UTF-16 LE and a `.scn` string as UTF-8, so it is
+        False; Yu-ris is cp932. Defaults to True: a wrong True refuses a build and names the line, a wrong False
+        ships corrupted text with nothing saying so. Declare it in every adapter (a test pins that)."""
+        return True
+
     @abstractmethod
     def identify(self, game_path: Path) -> bool: ...
 

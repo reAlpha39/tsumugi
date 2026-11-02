@@ -272,8 +272,10 @@ def test_build_without_vntextpatch_output_is_424(client, tmp_path, db_for, monke
 def test_build_with_an_unencodable_translation_is_not_nothing_to_export(client, project_slug, db_for, fake_tools):
     """`UnicodeEncodeError` is a `ValueError`, which the route reads as "nothing to export"; a translation cp932
     cannot hold is a real build failure and has to say which line, or the owner cannot find the text. The check runs
-    in `patching.build` itself, so the route sees it before any adapter's export does."""
+    in `patching.build` itself, so the route sees it before any adapter's export does. Only a cp932 engine's build
+    checks (Kirikiri's `.ks` is UTF-16 LE and its `.scn` strings are UTF-8), so this project is set to Yu-ris."""
     with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "yuris"
         line = db.query(Line).filter(Line.ordinal == 1).one()
         line.translation, line.status = "An \u2014 em dash", "accepted"
         db.commit()

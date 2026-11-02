@@ -9,6 +9,7 @@ from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE
 from app.engines.base import ExportMessage, InstallResult, UnencodableText
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.yuris.adapter import YurisAdapter
 from app.patching import _adapter, adapter_for, build, collect_exports, install, validate_cp932
 from app.projects import create_project
 from tests.conftest import import_sample
@@ -159,20 +160,77 @@ def test_the_check_is_not_a_value_error_so_the_route_answers_422():
     assert not issubclass(UnencodableText, (ValueError, RuntimeError))
 
 
-def test_a_kirikiri_build_with_an_unencodable_translation_fails_naming_the_line(db, project_ctx, sample_game,
-                                                                               monkeypatch):
-    """Kirikiri used to reach Xp3Pack unchecked: it writes the invalid byte pair `0x81 0x01` and exits 0."""
-    import_sample(project_ctx, sample_game)
-    line = db.query(Line).filter(Line.ordinal == 5).one()  # a message body, not an attribute or a link pair
-    line.translation, line.status = "An \u2014 em dash", "accepted"
-    db.commit()  # `build` opens its own session; an open write transaction would lock the database
+def test_every_adapter_declares_whether_its_scripts_are_cp932():
+    """A new engine has to make the choice: inheriting the default silently would either ship corrupted text or
+    refuse a perfectly good build (Kirikiri's `.ks` is UTF-16 LE and its `.scn` strings are UTF-8)."""
+    for cls in ADAPTERS:
+        assert "writes_cp932" in cls.__dict__, f"{cls.__name__} does not declare writes_cp932"
+    assert KirikiriAdapter.writes_cp932() is False
+    assert YurisAdapter.writes_cp932() is True
+
+
+def yuris_project(tmp_path, body):
+    """A Yu-ris project with one accepted line in a scenario; `build` needs nothing else to reach the check."""
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="Y", game_path=game, extracted_dir=None, game_exe=None,
+                         engine="yuris")
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path="ysbin/yst00001.ybn", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=1, line_type="dialogue", source_raw="\u3042", source_hash="h1",
+                    translation=body, status="accepted"))
+        db.commit()
+    return ctx
+
+
+def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp_path, monkeypatch):
+    """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so a cp932 engine's
+    build has to refuse it before the export runs."""
+    ctx = yuris_project(tmp_path, "An \u2014 em dash")
 
     def never(adapter_self, workdir, config, messages, out_dir):
         raise AssertionError("the export ran with text cp932 cannot hold")
 
-    monkeypatch.setattr(KirikiriAdapter, "export_scripts", never)
-    with pytest.raises(UnencodableText, match=r"scenario/first\.ks.*line 5 has '\u2014'"):
-        build(project_ctx, load_settings())
+    monkeypatch.setattr(YurisAdapter, "export_scripts", never)
+    with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn.*line 1 has '\u2014'"):
+        build(ctx, load_settings())
+
+
+def test_a_yuris_build_with_text_cp932_can_hold_succeeds(tmp_path, monkeypatch):
+    """Ellipsis, curly quotes and an honorific all encode, so an ordinary Yu-ris build must not start refusing
+    them."""
+    ctx = yuris_project(tmp_path, "\u2026\u201cNight\u201d \u3055\u3093")
+
+    def export(adapter_self, workdir, config, messages, out_dir):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return []
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.ypf").write_bytes(b"YPF")
+        return out_dir / "patch.ypf"
+
+    monkeypatch.setattr(YurisAdapter, "export_scripts", export)
+    monkeypatch.setattr(YurisAdapter, "build_patch", pack)
+    assert build(ctx, load_settings()).read_bytes() == b"YPF"
+
+
+def test_a_kirikiri_build_with_a_character_only_cp932_refuses_succeeds(db, project_ctx, sample_game, monkeypatch):
+    """Kirikiri writes a `.ks` as UTF-16 LE and a `.scn` string as UTF-8, so `\u00e9`, an em dash and an emoji are
+    all valid in its patch. The cp932 check is for a cp932 engine only: dc5 exports 53 `.scn` lines holding `\u00e9`
+    and they build today."""
+    import_sample(project_ctx, sample_game)
+    line = db.query(Line).filter(Line.ordinal == 5).one()  # a message body, not an attribute or a link pair
+    line.translation, line.status = "Her fianc\u00e9s \u2014 \U0001f600", "accepted"
+    db.commit()  # `build` opens its own session; an open write transaction would lock the database
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.xp3").write_bytes(b"XP3")
+        return out_dir / "patch.xp3"
+
+    monkeypatch.setattr(KirikiriAdapter, "build_patch", pack)
+    assert build(project_ctx, load_settings()).read_bytes() == b"XP3"
 
 
 def test_a_kirikiri_build_with_an_encodable_translation_still_succeeds(db, project_ctx, sample_game, monkeypatch):
