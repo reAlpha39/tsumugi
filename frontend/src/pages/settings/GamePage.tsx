@@ -10,7 +10,7 @@ import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
-import { EngineContext, HostActionsContext, useShellRefresh } from '../../context'
+import { EngineContext, HostActionsContext, extractsByJob, useShellRefresh } from '../../context'
 import { updateGame } from '../../services/api'
 import type { ProjectOut } from '../../types'
 
@@ -81,7 +81,7 @@ function GameSection({
               id="extracted-dir"
               label="Raw scripts folder"
               help={
-                project.engine === 'bgi'
+                extractsByJob(project.engine)
                   ? 'Set by Extract with bundled tools below.'
                   : 'Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract.'
               }
@@ -115,19 +115,18 @@ export function ReimportSection({ slug, onImported }: { slug: string; onImported
 }
 
 /** Gets the raw scripts, then imports them. A Kirikiri project follows the host-actions switch (playing the dump stays
- * on the host); a BGI project extracts with the bundled tools, which needs no host. An engine whose scripts come out of
- * its own archive at import (Yu-ris) needs no card: every way here is a Kirikiri or BGI tool. */
+ * on the host); a BGI or Yu-ris project extracts with the bundled tools, which needs no host. */
 export function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   const engine = useContext(EngineContext)
-  if (engine !== 'kirikiri' && engine !== 'bgi') return null
-  const isBgi = engine === 'bgi'
+  if (engine !== 'kirikiri' && !extractsByJob(engine)) return null
+  const byJob = extractsByJob(engine)
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">
-      {isBgi || hostActions ? (
+      {byJob || hostActions ? (
         <>
           <p className="mb-3 text-muted">
-            {isBgi
+            {byJob
               ? 'The raw scripts are imported as soon as you have them.'
               : 'For encrypted games. The raw scripts are imported as soon as you have them.'}
           </p>

@@ -46,6 +46,13 @@ describe('engine-aware settings copy', () => {
     expect(screen.queryByText(/works only on the machine that runs the server/i)).not.toBeInTheDocument()
   })
 
+  it('gives a yu-ris project the card on a LAN device without host actions', async () => {
+    withEngine('yuris', false, <GetScriptsSection slug="s" onImported={() => {}} />)
+    expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeInTheDocument()
+    expect(screen.getByText('The raw scripts are imported as soon as you have them.')).toBeInTheDocument()
+    expect(screen.queryByText(/works only on the machine that runs the server/i)).not.toBeInTheDocument()
+  })
+
   it('still shows the Kirikiri ways to a kirikiri project', () => {
     withEngine('kirikiri', true, <GetScriptsSection slug="s" onImported={() => {}} />)
     expect(screen.getByText(/For encrypted games/i)).toBeInTheDocument()

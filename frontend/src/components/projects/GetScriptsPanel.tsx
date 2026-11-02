@@ -184,7 +184,7 @@ function Outcome({ status, events, summary, failureText, showNotes }: { status: 
 /** Runs an extract job (an agent, or the bundled tools) that gets the scripts out of the archives and imports them;
  * follows its log until it ends, and picks it up again when the panel is opened while it works. `onBusyChange` tells
  * the panel when the other way has to wait; `locked` is for as long as the other way is going. `needsHost` false
- * leaves the button on whatever the host-actions switch says (a BGI extraction reads files and starts no game or
+ * leaves the button on whatever the host-actions switch says (a BGI or Yu-ris extraction reads files and starts no game or
  * download); `autoStart` starts the job once, on mount. */
 function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method, controls, controlsSaving = false, needsHost = true, autoStart = false }: {
   slug: string
@@ -337,18 +337,22 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
 }
 
 /** The ways to get the raw scripts of a game. `onImported` gets the import the chosen way ended with. A Kirikiri
- * project has three; a BGI project has Extract with bundled tools only, and `autoStart` begins it. Any other engine
- * (Yu-ris) gets no panel: its scripts come out of its own archive at import, and the agent path is a separate part. */
+ * project has three; a BGI or Yu-ris project has Extract with bundled tools only, and `autoStart` begins it. Any other
+ * engine gets no panel. */
 export function GetScriptsPanel({ slug, onImported, autoStart = false }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart?: boolean }) {
   const engine = useContext(EngineContext)
-  if (engine === 'bgi') return <BgiWays slug={slug} onImported={onImported} autoStart={autoStart} />
+  if (engine === 'bgi') return <JobWays slug={slug} onImported={onImported} autoStart={autoStart} intro={BGI_INTRO} />
+  if (engine === 'yuris') return <JobWays slug={slug} onImported={onImported} autoStart={autoStart} intro={YURIS_INTRO} />
   if (engine !== 'kirikiri') return null
   return <KirikiriWays slug={slug} onImported={onImported} />
 }
 
-/** A BGI game's scripts are read out of its archives by the bundled tools as a job. It needs no host: nothing runs the
- * game, and the game folder is not changed. */
-function BgiWays({ slug, onImported, autoStart }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart: boolean }) {
+const BGI_INTRO = "Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
+const YURIS_INTRO = "Reads the game's .ypf archives and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
+
+/** A BGI or Yu-ris game's scripts are read out of its archives by the bundled tools as a job. It needs no host:
+ * nothing runs the game, and the game folder is not changed. */
+function JobWays({ slug, onImported, autoStart, intro }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart: boolean; intro: string }) {
   const [loading, setLoading] = useState(true)
   const [follow, setFollow] = useState<number | null>(null)
   const [idle, setIdle] = useState(false) // decided once, from the answer: nothing was running, so autoStart may start
@@ -365,7 +369,7 @@ function BgiWays({ slug, onImported, autoStart }: { slug: string; onImported: (s
   return (
     <div className="flex flex-col gap-4">
       {!loading && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={onBusyChange} locked={false} followJobId={follow} startJob={(slug) => startCxdecExtract(slug)} needsHost={false} autoStart={autoStart && idle}
-        intro="Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
+        intro={intro}
         buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No story script could be extracted." showNotes={false} />}
       {error && <p role="alert" className="text-crimson">{error}</p>}
     </div>
