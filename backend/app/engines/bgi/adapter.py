@@ -1,9 +1,25 @@
+import hashlib
+import json
+import logging
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from app.core.config import Settings
-from app.engines.base import EngineAdapter, ExportMessage, ImportResult, InstallResult
+from app.engines.base import (
+    EngineAdapter,
+    ExportMessage,
+    ExtractedFile,
+    ExtractedMessage,
+    ImportResult,
+    InstallResult,
+)
+from app.engines.kirikiri import scn
+from app.engines.kirikiri.adapter import _check_unique_basenames, _stage_bytes
 
 BGI_MAGIC = b"BURIKO ARC20"
+
+logger = logging.getLogger(__name__)
 
 
 def _is_bgi_archive(path: Path) -> bool:
@@ -25,8 +41,11 @@ def bgi_archives(game_path: Path) -> list[Path]:
 class BgiAdapter(EngineAdapter):
     engine_id = "bgi"
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, run: Callable[[list[str], Path], tuple[int, list[str]]] | None = None):
         self.settings = settings
+        # The subprocess runner: the default one in production, a fake in tests. `EngineAdapter` fixes the
+        # `import_scripts` signature, so a stop-aware runner cannot be passed per import; see the note there.
+        self.run = run
 
     def identify(self, game_path: Path) -> bool:
         return bool(bgi_archives(game_path)) and any(p.suffix.lower() == ".exe" for p in game_path.iterdir())
@@ -41,7 +60,58 @@ class BgiAdapter(EngineAdapter):
         encrypted: bool | None,
         first_import: bool = False,
     ) -> ImportResult:
-        raise NotImplementedError
+        """Stage every readable story script as `<entry>.bgi` with VNTextPatch's JSON as `<entry>.bgi.json` beside it.
+
+        `extracted_dir`, `exclude_archives` and `encrypted` do not apply: BGI scripts come out of the game's archives,
+        and its install is loose files, never an archive of ours to skip.
+
+        shortcut: the job's stop-aware runner cannot reach here (the ABC fixes this signature), so an import started
+        inside the extract job runs its tools untracked; give the adapter that runner when imports move onto a job.
+        """
+        from app.engines.bgi.extract import extract_scripts, subprocess_run  # extract imports this module
+
+        run = self.run or subprocess_run
+        stage = workdir / "source.new"
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True)
+        try:
+            scripts, unreadable = extract_scripts(self.settings, game_path, workdir, logger.info, run)
+            files = self._stage(stage, scripts, workdir, run, unreadable)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
+            raise
+        if unreadable:  # a warning, not info: this is the line that says the import is incomplete
+            logger.warning("Import could not read %d scripts: %s", len(unreadable), ", ".join(unreadable))
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=unreadable)
+
+    def _stage(
+        self,
+        stage: Path,
+        scripts: dict[str, bytes],
+        workdir: Path,
+        run: Callable[[list[str], Path], tuple[int, list[str]]],
+        unreadable: list[str],
+    ) -> list[ExtractedFile]:
+        """Write each script and its sidecar; a script VNTextPatch reads no longer is reported, not dropped."""
+        from app.engines.bgi.extract import read_one
+
+        paths = {name: f"{name.replace(chr(92), '/')}.bgi" for name in scripts}
+        _check_unique_basenames(paths.values())  # two entries differing only in case land on one file
+        files = []
+        for name, data in scripts.items():
+            # shortcut: `extract_scripts` already parsed this script to test it, so each is read twice; return the
+            # entries from there when 186 extra VNTextPatch calls per import start to matter.
+            entries = read_one(self.settings, data, workdir, run)
+            if entries is None:
+                unreadable.append(name)
+                continue
+            if not entries:  # read fine, no strings: nothing to translate and nothing to patch, as for a .scn
+                continue
+            target = _stage_bytes(stage, paths[name], data)
+            sidecar = target.with_name(target.name + ".json")
+            sidecar.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            files.append(ExtractedFile(paths[name], hashlib.sha256(data).hexdigest(), _messages(entries)))
+        return files
 
     def export_scripts(
         self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
@@ -60,3 +130,15 @@ class BgiAdapter(EngineAdapter):
         self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
     ) -> None:
         raise NotImplementedError
+
+
+def _messages(entries: list[dict]) -> list[ExtractedMessage]:
+    """One message per JSON entry, `ordinal` being its index. BGI text is plain, so it is not masked: `to_kag` would
+    turn `[` into `[[` and no export could turn that back."""
+    messages = []
+    for i, entry in enumerate(entries):
+        name, message = entry.get("name"), entry["message"]
+        messages.append(
+            ExtractedMessage(i, "dialogue" if name else "narration", name, message, scn.entry_hash(name, message))
+        )
+    return messages
