@@ -47,12 +47,14 @@ test('a file with triage lines shows its Triage pill; others show none', () => {
   expect(within(second).queryByText(/in Triage/)).not.toBeInTheDocument()
 })
 
-test('percent is rounded and a file with 0 lines reads 0%', () => {
-  render(<FilesCard files={[file(1, { lines: 3, done: 2 }), file(2, { lines: 0, done: 0 })]} />)
+test('percent rounds down, so a file with a line left never reads 100%, and a file with 0 lines reads 0%', () => {
+  render(<FilesCard files={[file(1, { lines: 3, done: 2 }), file(2, { lines: 0, done: 0 }), file(3, { lines: 247, done: 246 })]} />)
   const first = screen.getByTitle('scn/file1.ks.scn').closest('li') as HTMLElement
   const second = screen.getByTitle('scn/file2.ks.scn').closest('li') as HTMLElement
+  const third = screen.getByTitle('scn/file3.ks.scn').closest('li') as HTMLElement
   expect(within(first).getByText('3 lines')).toBeInTheDocument()
-  expect(within(first).getByText('67%')).toBeInTheDocument()
+  expect(within(first).getByText('66%')).toBeInTheDocument()
+  expect(within(third).getByText('99%')).toBeInTheDocument()
   expect(within(second).getByText('0 lines')).toBeInTheDocument()
   expect(within(second).getByText('0%')).toBeInTheDocument()
   expect(second.textContent).not.toContain('NaN')
