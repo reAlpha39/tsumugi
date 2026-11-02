@@ -66,8 +66,9 @@ class BgiAdapter(EngineAdapter):
         `extracted_dir`, `exclude_archives` and `encrypted` do not apply: BGI scripts come out of the game's archives,
         and its install is loose files, never an archive of ours to skip.
 
-        shortcut: the job's stop-aware runner cannot reach here (the ABC fixes this signature), so an import started
-        inside the extract job runs its tools untracked; give the adapter that runner when imports move onto a job.
+        shortcut: no import path is Stop-killable, Kirikiri's included (its `run_tool` is a bare subprocess.run too),
+        so this matches it rather than introducing a hole; give the adapter a tracked runner when imports move onto a
+        job.
         """
         from app.engines.bgi.extract import extract_scripts, subprocess_run  # extract imports this module
 
@@ -80,6 +81,10 @@ class BgiAdapter(EngineAdapter):
             if not scripts and not unreadable:  # nothing found is a failure, not an import that kept nothing
                 raise ImportFailed("", 0, "no story scripts found in the game's archives")
             files = self._stage(stage, scripts, workdir, run, unreadable)
+            if not files:
+                # An import that staged nothing would orphan every line the project has (apply_import treats a file
+                # missing from the result as gone), so a run that read no script at all is a failure, not a success.
+                raise ImportFailed("", 0, _nothing_read(unreadable))
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
@@ -133,6 +138,15 @@ class BgiAdapter(EngineAdapter):
         self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
     ) -> None:
         raise NotImplementedError
+
+
+def _nothing_read(unreadable: list[str]) -> str:
+    """The failure message for an import that read no script at all, naming what it could not read."""
+    if not unreadable:
+        return "the game's archives hold no script with any text in it"
+    shown = ", ".join(unreadable[:5])
+    more = f" and {len(unreadable) - 5} more" if len(unreadable) > 5 else ""
+    return f"could not read any story script: {shown}{more}"
 
 
 def _messages(entries: list[dict]) -> list[ExtractedMessage]:
