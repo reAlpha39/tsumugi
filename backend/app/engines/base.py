@@ -2,7 +2,7 @@
 
 import shutil
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -27,6 +27,8 @@ class ImportResult:
     files: list[ExtractedFile]
     needs_unencrypted_dll: bool
     blank_lines: bool | None = None
+    # Scripts the parser could not read: skipped, never fatal, and reported so nothing is dropped silently.
+    unreadable: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

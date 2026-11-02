@@ -139,7 +139,7 @@ class YurisAdapter(EngineAdapter):
                                  if _is_engine_file(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
             if command_list is None:  # VNTextPatch reads every scenario through it
                 raise ImportFailed("", 0, f"no {COMMAND_LIST}.ybn to read the scripts with")
-            return ImportResult(self._extract(stage, story, dict(scripts), command_list), False, None)
+            return self._extract(stage, story, dict(scripts), command_list)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
@@ -174,13 +174,15 @@ class YurisAdapter(EngineAdapter):
         return [(p.relative_to(folder).as_posix(), p.read_bytes()) for p in paths]
 
     def _extract(self, stage: Path, scripts: list[str], data: dict[str, bytes],
-                 command_list: tuple[str, bytes]) -> list[ExtractedFile]:
+                 command_list: tuple[str, bytes]) -> ImportResult:
         """Stage each script with its JSON sidecar, extracting one script per VNTextPatch call from a folder that
         holds `ysc.ybn`. A script that parses with no messages keeps its file and gets no sidecar; one the tool
-        could not read fails the import, because VNTextPatch exits 0 and writes no JSON either way."""
+        could not read is skipped and named in `unreadable`, because VNTextPatch exits 0 and writes no JSON either
+        way and one bad scene must not cost the whole import. Every script failing means the command list itself
+        could not be read, so that is an import failure rather than an import of nothing."""
         command_rel, command_data = command_list
         _stage(stage, command_rel, command_data)  # beside the scripts, where the export needs it too
-        files = []
+        files, unreadable, failures = [], [], []
         for rel in scripts:
             _stage(stage, rel, data[rel])
             with tempfile.TemporaryDirectory(dir=stage) as tmp:
@@ -193,13 +195,19 @@ class YurisAdapter(EngineAdapter):
                 except subprocess.CalledProcessError as e:
                     raise ImportFailed(rel, 0, f"VNTextPatch failed: {e.stderr or e.stdout}") from e
                 if _TOTAL_LINES not in output:
-                    raise ImportFailed(rel, 0, _tool_message(output, {Path(rel).name, f"{COMMAND_LIST}.ybn"}))
+                    (stage / rel).unlink()  # the scene is skipped whole, not staged without its JSON
+                    unreadable.append(rel)
+                    failures.append(_tool_message(output, {Path(rel).name, f"{COMMAND_LIST}.ybn"}))
+                    continue
                 path = json_dir / f"{Path(rel).stem}.json"
                 raw = path.read_bytes() if path.is_file() else None
             if raw is not None:
                 (stage / f"{rel}.json").write_bytes(raw)
             files.append(ExtractedFile(rel, hashlib.sha256(data[rel]).hexdigest(), _messages(raw, rel) if raw else []))
-        return sorted(files, key=lambda f: f.relative_path)
+        if unreadable and len(unreadable) == len(scripts):  # the command list is the one thing every script reads
+            raise ImportFailed(unreadable[0], 0, f"no script could be read, so {command_rel} is unreadable: "
+                                                 f"{failures[0]}")
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, None, sorted(unreadable))
 
     def export_scripts(
         self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path

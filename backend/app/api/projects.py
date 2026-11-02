@@ -326,6 +326,8 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
             raise
     promote_source(ctx.dir)
     answer = {**asdict(summary), "needs_unencrypted_dll": result.needs_unencrypted_dll}
+    if result.unreadable:  # a script VNTextPatch could not read: skipped, so say which ones
+        answer["unreadable"] = result.unreadable
     if result.blank_lines is True:
         answer["parser_note"] = PARSER_NOTE
     return answer

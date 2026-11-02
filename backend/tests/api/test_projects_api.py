@@ -11,6 +11,8 @@ from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.importer import apply_import as real_apply_import
 from app.projects import open_project
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
+from tests.fakes import fake_ybn
+from tests.helpers.ypf import build_ypf
 from tests.helpers.xp3 import write_xp3
 from tests.prepare_helpers import seed_character, seed_style_guide
 
@@ -345,6 +347,21 @@ def _game_with(client, tmp_path, data_xp3: bytes | dict):
     else:
         write_xp3(game / "data.xp3", data_xp3)
     return client.post("/api/projects", json={"title": "G", "game_path": str(game)}).json()["id"]
+
+
+def test_a_yuris_import_reports_the_scripts_it_could_not_read(client, tmp_path, vntextpatch):
+    """One unreadable scene out of many must not fail the import, and the answer must name it."""
+    game = tmp_path / "yuris"
+    game.mkdir()
+    (game / "game.exe").write_bytes(b"MZ")
+    build_ypf(game / "data.ypf", {
+        "ysbin/ysc.ybn": b"YSCM" + b"\x00" * 8,
+        "ysbin/yst00001.ybn": fake_ybn([{"message": "\u3053\u3093\u306b\u3061\u306f"}]),
+        "ysbin/yst00002.ybn": fake_ybn([{"message": "\u4e8c"}])[:16],  # the magic, then a cut-off JSON
+    })
+    slug = client.post("/api/projects", json={"title": "Y", "game_path": str(game)}).json()["id"]
+    body = client.post(f"/api/projects/{slug}/import", json={}).json()
+    assert body["new"] == 1 and body["unreadable"] == ["ysbin/yst00002.ybn"]
 
 
 def test_encryption_errors(client, tmp_path):
