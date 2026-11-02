@@ -38,7 +38,7 @@ def build_ypf(path: Path, files: dict[str, bytes], *, version: int = 0x1EE, key:
         stored = zlib.compress(content) if packed else content
         tail = _TAIL.pack(0, int(packed), len(content), len(stored), offset)
         tail += struct.pack("<I", 0) + bytes(tail_size - len(tail) - 4)  # checksum, then version padding
-        directory += (struct.pack("<I", 0) + bytes([_swap(len(raw) ^ 0xFF)])
+        directory += (struct.pack("<I", 0) + bytes([_swap(len(raw)) ^ 0xFF])
                       + bytes(b ^ key for b in raw) + tail)
         body += stored + block
         offset += len(stored) + len(block)

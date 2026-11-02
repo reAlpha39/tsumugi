@@ -84,6 +84,8 @@ def _parse_header(data: bytes) -> tuple[int, int, int]:
 
 
 def _tail_size(version: int) -> int:
+    # The `version == 0xDE` +8 branch is unverified on this machine: no such archive was found,
+    # and the test helper shares the same assumption, so its test proves nothing.
     return _TAIL_SIZE + (4 if version >= 0x1DF else 0) + (8 if version == 0xDE else 0)
 
 
@@ -144,10 +146,17 @@ def _build_entry(data: bytes, entry: _RawEntry, key: int, trailer_end: int) -> Y
         raise YpfFormatError(f"{name}: its payload runs into the next one")
     payload = data[entry.offset:entry.offset + entry.size]
     if entry.packed:
+        # Inflate only up to the declared size (plus one byte, so an overrun is detectable), so a
+        # damaged entry cannot allocate far more than it declares.
         try:
-            payload = zlib.decompress(payload)
+            inflater = zlib.decompressobj()
+            payload = inflater.decompress(payload, entry.unpacked_size + 1)
         except zlib.error as e:
             raise YpfFormatError(f"{name}: bad zlib data: {e}") from e
+        if inflater.unconsumed_tail or len(payload) > entry.unpacked_size:
+            raise YpfFormatError(f"{name}: inflates past its declared size {entry.unpacked_size}")
+        if not inflater.eof:
+            raise YpfFormatError(f"{name}: truncated zlib stream")
         if len(payload) != entry.unpacked_size:
             raise YpfFormatError(f"{name}: inflated to {len(payload)} bytes, declares {entry.unpacked_size}")
     elif len(payload) != entry.unpacked_size:
