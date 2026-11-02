@@ -166,12 +166,12 @@ def _fake_scripts(folder: Path) -> list[Path]:
 
 
 def fake_vntextpatch(settings, name, args, cwd=None):
-    """A stand-in for `run_tool` that honours VNTextPatch's folder and JSON contract for `extractlocal`
-    and `insertlocal`, over `.scn` and Yu-ris `.ybn` scripts alike. Like the real tool it fails on a missing
-    folder (output ones too), on a script whose magic it does not know, on a Yu-ris script with no
-    `ysc.ybn` beside it, and writes no JSON for a script without strings. `insertlocal` works from the input
-    scripts: each gets its JSON's entries or, with no JSON, is copied unchanged; a JSON with no script writes
-    nothing."""
+    """A stand-in for `run_tool` honouring VNTextPatch v0.0.41's contract for `extractlocal` and `insertlocal`,
+    over `.scn` and Yu-ris `.ybn` scripts alike. A missing folder is a hard failure (the real tool exits 1). A
+    Yu-ris batch whose `ysc.ybn` is missing or unreadable, and a script whose magic it does not know, print an
+    error line and exit **0** with no JSON, exactly as the real tool does, so `Total lines:` on stdout is the only
+    sign a script was parsed. `insertlocal` works from the input scripts: each gets its JSON's entries or, with no
+    JSON, is copied unchanged; a JSON with no script writes nothing."""
     assert name == VNTEXTPATCH
 
     def fail(reason):
@@ -183,27 +183,44 @@ def fake_vntextpatch(settings, name, args, cwd=None):
         if not folder.is_dir():
             raise fail(f"{folder} does not exist")
     scripts = _fake_scripts(scn_dir)
-    for script in scripts:
-        if not script.read_bytes().startswith(FAKE_SCRIPTS[script.suffix.lower()]):
-            raise fail(f"{script.name} is not a script file")
+    lines: list[str] = []
     if any(s.suffix.lower() == ".ybn" for s in scripts):
         command_list = scn_dir / COMMAND_LIST
-        if not command_list.is_file() or not command_list.read_bytes().startswith(FAKE_YSC_MAGIC):
-            raise fail(f"Could not find {command_list}")
+        if not command_list.is_file():
+            lines.append(f"Could not find {command_list}")
+        elif not command_list.read_bytes().startswith(FAKE_YSC_MAGIC):
+            lines.append(f"Unable to read beyond the end of the stream. ({command_list.name})")
+    parsed: list[tuple[Path, list[dict]]] = []
+    for script in scripts:
+        magic = FAKE_SCRIPTS[script.suffix.lower()]
+        raw = script.read_bytes()
+        entries = None
+        if not raw.startswith(magic):
+            lines.append(f"{script.name} is not a script file")
+        elif lines:  # the command list already failed: the real tool reads no further script
+            continue
+        else:
+            try:
+                entries = json.loads(raw[len(magic):])
+            except ValueError:
+                lines.append(f"Unable to read beyond the end of the stream. ({script.name})")
+        if entries is not None:
+            parsed.append((script, entries))
     if command == "extractlocal":
-        for script in scripts:
-            magic = FAKE_SCRIPTS[script.suffix.lower()]
-            entries = json.loads(script.read_bytes()[len(magic):])
+        for script, entries in parsed:
             if entries:
                 (json_dir / f"{script.stem}.json").write_text(json.dumps(entries, ensure_ascii=False),
                                                               encoding="utf-8")
+        if not lines:
+            lines.append(f"Total lines: {sum(len(entries) for _, entries in parsed)}")
     elif command == "insertlocal":
-        for script in scripts:
-            magic = FAKE_SCRIPTS[script.suffix.lower()]
+        for script, entries in parsed:
             if (path := json_dir / f"{script.stem}.json").is_file():
                 entries = json.loads(path.read_text(encoding="utf-8"))
+                magic = FAKE_SCRIPTS[script.suffix.lower()]
                 (out[0] / script.name).write_bytes(magic + json.dumps(entries, ensure_ascii=False).encode("utf-8"))
             else:
                 shutil.copyfile(script, out[0] / script.name)
     else:
         raise fail(f"unknown command {command}")
+    return subprocess.CompletedProcess([name, *args], 0, "\n".join(lines) + "\n", "")

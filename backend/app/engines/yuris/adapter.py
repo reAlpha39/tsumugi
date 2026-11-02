@@ -7,6 +7,7 @@ reports a single `Total lines` and a scene with no text cannot then be told from
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -16,12 +17,40 @@ from pathlib import Path
 from app.core.config import Settings
 from app.engines.base import EngineAdapter, ExportMessage, ExtractedFile, ExtractedMessage, ImportFailed, ImportResult
 from app.engines.kirikiri import scn
-from app.engines.kirikiri.adapter import _safe_relative, archive_order
+from app.engines.kirikiri.adapter import _safe_relative
 from app.engines.yuris.ypf import YpfFormatError, is_ypf, read_names, read_ypf
 
 # The command list beside every scenario, and the engine's own scripts: menus and config, not story.
 COMMAND_LIST = "ysc"
 ENGINE_FILES = frozenset({"ysc", "yscfg", "yse", "ysl", "yst", "yst_list", "ysv"})
+
+_UPDATE_NAME = re.compile(r"update(\d)\.ypf")
+_TOTAL_LINES = "Total lines:"  # what VNTextPatch prints for a script it parsed; a failure prints an error instead
+
+
+def archive_order(path: Path) -> tuple:
+    """The engine loads `data.ypf` first, the rest alphabetically, and `updateN.ypf` last, so an update wins."""
+    name = path.name.lower()
+    if name == "data.ypf":
+        return (0, 0, "")
+    if m := _UPDATE_NAME.fullmatch(name):
+        return (2, int(m[1]), "")
+    return (1, 0, name)
+
+
+def _vntextpatch(settings: Settings, script_dir: Path, json_dir: Path) -> str:
+    """One VNTextPatch `extractlocal` call, returning its output. The tool exits 0 even when it cannot read a
+    script (a missing or truncated `ysc.ybn`), writing no JSON, so its output is the only sign it parsed one."""
+    json_dir.mkdir(parents=True, exist_ok=True)  # VNTextPatch fails if its output folder is missing
+    proc = scn.run_tool(settings, scn.VNTEXTPATCH, ["extractlocal", str(script_dir), str(json_dir)])
+    return f"{proc.stdout or ''}{proc.stderr or ''}"
+
+
+def _tool_message(output: str, filenames: set[str]) -> str:
+    """The tool's own error line: its output lists the files it looked at before saying what went wrong."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    reason = [line for line in lines if not line.endswith((".ybn", ".scn")) and line not in filenames]
+    return "; ".join(reason) or "VNTextPatch read no script"
 
 
 def _is_script(rel: str) -> bool:
@@ -50,12 +79,15 @@ def _stage(stage: Path, rel: str, data: bytes) -> Path:
     return target
 
 
-def _messages(raw: bytes) -> list[ExtractedMessage]:
+def _messages(raw: bytes, rel: str = "") -> list[ExtractedMessage]:
     """One message per entry of VNTextPatch's JSON, `ordinal` being the entry's index. A Yu-ris message is plain
     cp932 with no control codes, so it is kept verbatim; the speaker is the entry's `name`."""
     messages = []
     for i, entry in enumerate(json.loads(raw.decode("utf-8-sig"))):
-        name, message = entry.get("name"), entry["message"]
+        name = entry.get("name")
+        if "message" not in entry:
+            raise ImportFailed(rel, i, "VNTextPatch wrote an entry with no message")
+        message = entry["message"]
         line_type = "dialogue" if name else "narration"
         messages.append(ExtractedMessage(i, line_type, name, message, _hash(name, message)))
     return messages
@@ -144,7 +176,8 @@ class YurisAdapter(EngineAdapter):
     def _extract(self, stage: Path, scripts: list[str], data: dict[str, bytes],
                  command_list: tuple[str, bytes]) -> list[ExtractedFile]:
         """Stage each script with its JSON sidecar, extracting one script per VNTextPatch call from a folder that
-        holds `ysc.ybn`. A script with no messages keeps its file and gets no sidecar."""
+        holds `ysc.ybn`. A script that parses with no messages keeps its file and gets no sidecar; one the tool
+        could not read fails the import, because VNTextPatch exits 0 and writes no JSON either way."""
         command_rel, command_data = command_list
         _stage(stage, command_rel, command_data)  # beside the scripts, where the export needs it too
         files = []
@@ -153,18 +186,19 @@ class YurisAdapter(EngineAdapter):
             with tempfile.TemporaryDirectory(dir=stage) as tmp:
                 script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
                 script_dir.mkdir()
-                json_dir.mkdir()
                 shutil.copyfile(stage / rel, script_dir / Path(rel).name)
                 (script_dir / f"{COMMAND_LIST}.ybn").write_bytes(command_data)
                 try:
-                    scn.extract(self.settings, script_dir, json_dir)
+                    output = _vntextpatch(self.settings, script_dir, json_dir)
                 except subprocess.CalledProcessError as e:
                     raise ImportFailed(rel, 0, f"VNTextPatch failed: {e.stderr or e.stdout}") from e
+                if _TOTAL_LINES not in output:
+                    raise ImportFailed(rel, 0, _tool_message(output, {Path(rel).name, f"{COMMAND_LIST}.ybn"}))
                 path = json_dir / f"{Path(rel).stem}.json"
                 raw = path.read_bytes() if path.is_file() else None
             if raw is not None:
                 (stage / f"{rel}.json").write_bytes(raw)
-            files.append(ExtractedFile(rel, hashlib.sha256(data[rel]).hexdigest(), _messages(raw) if raw else []))
+            files.append(ExtractedFile(rel, hashlib.sha256(data[rel]).hexdigest(), _messages(raw, rel) if raw else []))
         return sorted(files, key=lambda f: f.relative_path)
 
     def export_scripts(
