@@ -29,6 +29,8 @@ from app.wrap import wrap_lines
 
 BGI_MAGIC = b"BURIKO ARC20"
 BGI_BREAK = "\r\n"  # BGI's break is a real newline; `[r]` is Kirikiri markup it would draw as four characters
+# Kirikiri's ways of getting raw scripts (dump, bundled tools, agent) refuse a BGI project with this.
+NOTHING_TO_EXTRACT = "a BGI game's scripts are read from its archives at import; there is nothing to extract"
 # Device names Win32 resolves instead of creating a file, whatever the extension.
 _RESERVED_NAMES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))})
 
