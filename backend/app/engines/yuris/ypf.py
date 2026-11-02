@@ -1,0 +1,156 @@
+"""Pure-Python reader for Yu-ris YPF archives.
+
+Archives come from the user's game folder, so every size and offset read from
+one is checked against the data actually present before it is used. Each entry's
+payload is followed by a block of undocumented bytes that the engine needs; it is
+carried through verbatim and never parsed.
+"""
+
+import struct
+import zlib
+from dataclasses import dataclass
+from pathlib import Path
+
+MAGIC = b"YPF\x00"
+# magic, version, entry count, directory size, then 16 unused zero bytes.
+_HEADER = struct.Struct("<4sIii")
+_HEADER_SIZE = 0x20
+_ENTRY_HEAD = struct.Struct("<IB")  # name hash, obfuscated name length
+_TAIL = struct.Struct("<BBIII")  # file type, packed flag, unpacked size, size, offset
+_TAIL_SIZE = 0x12
+# The stored name length is XORed with 0xFF, then swapped through this table. The table is a
+# list of pairs, so the same call swaps and unswaps.
+_SWAP_TABLE = bytes([0x03, 0x48, 0x06, 0x35, 0x0C, 0x10, 0x11, 0x19, 0x1C, 0x1E, 0x09, 0x0B, 0x0D, 0x13, 0x15,
+                     0x1B, 0x20, 0x23, 0x26, 0x29, 0x2C, 0x2F, 0x2E, 0x32])
+
+
+class YpfFormatError(Exception):
+    """The file is not a readable YPF archive."""
+
+
+@dataclass(frozen=True)
+class YpfEntry:
+    name: str  # "/" separators
+    payload: bytes
+    packed: bool
+    trailer: bytes  # the undocumented block after the payload, carried verbatim
+    file_type: int
+    name_hash: int
+    checksum: int
+
+
+@dataclass(frozen=True)
+class YpfArchive:
+    version: int
+    key: int
+    entries: list[YpfEntry]
+
+
+@dataclass(frozen=True)
+class _RawEntry:
+    name_hash: int
+    raw_name: bytes
+    file_type: int
+    packed: bool
+    unpacked_size: int
+    size: int
+    offset: int
+    checksum: int
+
+
+def read_ypf(path: Path) -> YpfArchive:
+    data = path.read_bytes()
+    version, count, directory_size = _parse_header(data)
+    raw = _parse_directory(data, version, count, directory_size)
+    key = _guess_key(raw)
+    # Payloads are not stored in directory order, so a trailer runs to the next payload in file
+    # order; the last one runs to the end of the file.
+    starts = sorted({entry.offset for entry in raw})
+    ends = {offset: (starts[i + 1] if i + 1 < len(starts) else len(data)) for i, offset in enumerate(starts)}
+    return YpfArchive(version, key, [_build_entry(data, entry, key, ends[entry.offset]) for entry in raw])
+
+
+def _parse_header(data: bytes) -> tuple[int, int, int]:
+    if len(data) < _HEADER_SIZE:
+        raise YpfFormatError(f"truncated archive: {len(data)} bytes is shorter than a YPF header")
+    magic, version, count, directory_size = _HEADER.unpack_from(data)
+    if magic != MAGIC:
+        raise YpfFormatError(f"not a YPF archive (bad magic {magic!r})")
+    if count < 0:
+        raise YpfFormatError(f"negative entry count {count}")
+    if not _HEADER_SIZE <= directory_size <= len(data):
+        raise YpfFormatError(f"directory size {directory_size} does not fit the {len(data)}-byte archive")
+    return version, count, directory_size
+
+
+def _tail_size(version: int) -> int:
+    return _TAIL_SIZE + (4 if version >= 0x1DF else 0) + (8 if version == 0xDE else 0)
+
+
+def _parse_directory(data: bytes, version: int, count: int, directory_size: int) -> list[_RawEntry]:
+    """Walk `count` entries, which must land exactly on `directory_size`."""
+    tail_size = _tail_size(version)
+    entries, pos = [], _HEADER_SIZE
+    for _ in range(count):
+        if pos + _ENTRY_HEAD.size > directory_size:
+            raise YpfFormatError(f"directory entry at {pos} runs past the stated directory size")
+        name_hash, stored_len = _ENTRY_HEAD.unpack_from(data, pos)
+        name_len = _swap(stored_len ^ 0xFF)
+        pos += _ENTRY_HEAD.size
+        if name_len == 0 or pos + name_len + tail_size > directory_size:
+            raise YpfFormatError(f"directory entry at {pos} has an impossible name length {name_len}")
+        raw_name = data[pos:pos + name_len]
+        pos += name_len
+        file_type, packed, unpacked_size, size, offset = _TAIL.unpack_from(data, pos)
+        # The checksum is the tail's last field; anything before it is version padding.
+        (checksum,) = struct.unpack_from("<I", data, pos + tail_size - 4)
+        entries.append(_RawEntry(name_hash, raw_name, file_type, bool(packed), unpacked_size, size, offset,
+                                 checksum))
+        pos += tail_size
+    if pos != directory_size:
+        raise YpfFormatError(f"directory walk ended at {pos}, not its stated size {directory_size}")
+    return entries
+
+
+def _swap(byte: int) -> int:
+    index = _SWAP_TABLE.find(bytes([byte]))
+    if index < 0:
+        return byte
+    return _SWAP_TABLE[index - 1] if index % 2 else _SWAP_TABLE[index + 1]
+
+
+def _guess_key(entries: list[_RawEntry]) -> int:
+    """Names end in a 3-character extension, so the byte before it is a `.` once unkeyed."""
+    if not entries:
+        return 0
+    if len(entries[0].raw_name) < 4:
+        raise YpfFormatError("cannot guess the archive's name key: the first name is too short")
+    return entries[0].raw_name[-4] ^ ord(".")
+
+
+def _decode_name(raw_name: bytes, key: int) -> str:
+    try:
+        return bytes(b ^ key for b in raw_name).decode("cp932").replace("\\", "/")
+    except UnicodeDecodeError as e:
+        raise YpfFormatError(f"cannot guess the archive's name key: {e}") from e
+
+
+def _build_entry(data: bytes, entry: _RawEntry, key: int, trailer_end: int) -> YpfEntry:
+    name = _decode_name(entry.raw_name, key)
+    if entry.offset + entry.size > len(data):
+        raise YpfFormatError(f"{name}: payload at offset {entry.offset} ({entry.size} bytes) "
+                             f"runs past the archive end ({len(data)})")
+    if trailer_end < entry.offset + entry.size:
+        raise YpfFormatError(f"{name}: its payload runs into the next one")
+    payload = data[entry.offset:entry.offset + entry.size]
+    if entry.packed:
+        try:
+            payload = zlib.decompress(payload)
+        except zlib.error as e:
+            raise YpfFormatError(f"{name}: bad zlib data: {e}") from e
+        if len(payload) != entry.unpacked_size:
+            raise YpfFormatError(f"{name}: inflated to {len(payload)} bytes, declares {entry.unpacked_size}")
+    elif len(payload) != entry.unpacked_size:
+        raise YpfFormatError(f"{name}: stored payload is {len(payload)} bytes, declares {entry.unpacked_size}")
+    return YpfEntry(name, payload, entry.packed, data[entry.offset + entry.size:trailer_end],
+                    entry.file_type, entry.name_hash, entry.checksum)
