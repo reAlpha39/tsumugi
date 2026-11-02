@@ -1,8 +1,9 @@
+import { useContext } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { useShellRefresh } from '../../context'
+import { EngineContext, useShellRefresh } from '../../context'
 import * as api from '../../services/api'
 import { job, project } from '../../test/factories'
 import { ProjectShell } from './ProjectShell'
@@ -153,3 +154,21 @@ test("a draft typed for one project is not kept for another", async () => {
   expect(await screen.findByRole('textbox', { name: 'Message' })).toHaveValue('')
   localStorage.clear()
 })
+
+test('the shell hands its pages the project engine, so engine-specific copy follows the project', async () => {
+  vi.spyOn(api, 'getProject').mockResolvedValue(project({}, { engine: 'bgi' }))
+  render(
+    <MemoryRouter initialEntries={['/p/s/triage']}>
+      <Routes>
+        <Route path="/p/:slug" element={<ProjectShell />}>
+          <Route path="triage" element={<EngineName />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('engine: bgi')).toBeInTheDocument()
+})
+
+function EngineName() {
+  return <p>{`engine: ${useContext(EngineContext)}`}</p>
+}

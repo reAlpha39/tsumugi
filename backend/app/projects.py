@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.db.models import Project, PromptTemplate
 from app.db.session import open_db
+from app.engines import detect
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.translation.prompt import DEFAULT_TEMPLATES
 
@@ -61,11 +62,13 @@ def create_project(
     folder = root / slug
     session_factory = open_db(folder / DB_NAME)
     name, system_prompt, user_prompt = DEFAULT_TEMPLATES["draft"]
+    detected = detect(settings, game_path)
     with session_factory() as db:
         db.add(
             Project(
                 id=slug,
                 title=title,
+                engine=detected.engine_id if detected else "kirikiri",
                 game_path=str(game_path),
                 game_exe=game_exe,
                 extracted_dir=str(extracted_dir) if extracted_dir else None,

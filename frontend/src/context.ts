@@ -7,6 +7,10 @@ export const IsHostContext = createContext<boolean>(false)
 /** True on the host, or on a LAN device while the host has turned on Allow host actions from the LAN. */
 export const HostActionsContext = createContext<boolean>(false)
 
+/** `Project.engine`: `kirikiri` or `bgi`. Kirikiri is the default, the only engine before BGI existed, so a component
+ * rendered outside the shell (a test, a page without a project) keeps the copy it had. */
+export const EngineContext = createContext<string>('kirikiri')
+
 /** What ProjectShell hands its pages through the Outlet. */
 export interface ShellContext {
   /** Read the project again, so the nav rail's counts follow a change the page just made. */

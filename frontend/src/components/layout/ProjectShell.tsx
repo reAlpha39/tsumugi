@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation, useParams } from 'react-router'
-import type { ShellContext } from '../../context'
+import { EngineContext, type ShellContext } from '../../context'
 import { ApiError, getProject } from '../../services/api'
 import { OPEN_LINK_MESSAGE } from '../../services/session'
 import type { ProjectOut } from '../../types'
@@ -55,14 +55,16 @@ export function ProjectShell() {
   const context: ShellContext = { refresh }
   return (
     <AssistantProvider slug={slug}>
-      <RefreshOnAssistantChange refresh={refresh} />
-      <div className="flex h-screen">
-        <NavRail slug={slug} project={project} />
-        <main className="min-w-0 flex-1 overflow-auto bg-paper">
-          <Outlet context={context} />
-        </main>
-        <AssistantPanel key={slug} slug={slug} />
-      </div>
+      <EngineContext.Provider value={project.engine}>
+        <RefreshOnAssistantChange refresh={refresh} />
+        <div className="flex h-screen">
+          <NavRail slug={slug} project={project} />
+          <main className="min-w-0 flex-1 overflow-auto bg-paper">
+            <Outlet context={context} />
+          </main>
+          <AssistantPanel key={slug} slug={slug} />
+        </div>
+      </EngineContext.Provider>
     </AssistantProvider>
   )
 }
