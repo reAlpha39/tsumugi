@@ -78,6 +78,7 @@ export function NewProjectFlow() {
   const [slug, setSlug] = useState<string | null>(null)
   const [engine, setEngine] = useState('')
   const [importFailed, setImportFailed] = useState(false)
+  const [droppedScripts, setDroppedScripts] = useState(false)
 
   if (!hostActions) {
     return (
@@ -142,8 +143,23 @@ export function NewProjectFlow() {
             {slug && engine === 'bgi' && (
               // This page is outside the project shell, so the panel is told the engine here.
               <EngineContext.Provider value={engine}>
-                <GetScriptsPanel slug={slug} autoStart onImported={() => navigate(`/p/${slug}/overview`)} />
+                <GetScriptsPanel
+                  slug={slug}
+                  autoStart
+                  onImported={(summary) => {
+                    // Leaving now would hide the list of scripts that were dropped.
+                    if (summary.unreadable?.length) setDroppedScripts(true)
+                    else navigate(`/p/${slug}/overview`)
+                  }}
+                />
               </EngineContext.Provider>
+            )}
+            {slug && droppedScripts && (
+              <p>
+                <Link to={`/p/${slug}/overview`} className="text-indigo underline">
+                  Open the project overview
+                </Link>
+              </p>
             )}
             {slug && engine !== 'bgi' && (
               <ImportPanel
