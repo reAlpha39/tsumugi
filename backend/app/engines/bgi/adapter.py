@@ -226,10 +226,21 @@ class BgiAdapter(EngineAdapter):
         # readable). The leftover loose file would stay in English and `files` would no longer name it, so uninstall
         # could never remove it. Only after the new files are in place, and only while it is still the one we wrote.
         for entry, digest in ours.items():
-            if entry not in files:
+            if entry in files:
+                continue
+            try:
                 target = _install_target(game_path, entry)
-                if _is_ours(target, digest):
-                    target.unlink()
+            except InstallConflict:
+                continue  # a name our own guard now refuses: we cannot have written it, so there is nothing to remove
+            if not _is_ours(target, digest):
+                continue  # the user replaced it, so it is theirs now
+            try:
+                target.unlink()
+            except OSError:
+                # Locked (the game is running, a scanner holds it). The new files are already in place, so the install
+                # succeeded: keep this entry tracked so uninstall and the next install try again rather than leaving the
+                # folder and the database disagreeing.
+                files[entry] = digest
         return InstallResult(f"{len(files)} files", _manifest(files), False, files)
 
     def uninstall_patch(
