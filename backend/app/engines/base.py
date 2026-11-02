@@ -44,6 +44,8 @@ class InstallResult:
     name: str
     sha256: str
     dll_installed: bool
+    # One hash per installed file for an engine that installs loose files; empty for an engine that installs one archive.
+    files: dict[str, str] = field(default_factory=dict)
 
 
 class EncryptedArchive(Exception):
@@ -100,12 +102,23 @@ class EngineAdapter(ABC):
 
     @abstractmethod
     def install_patch(
-        self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
+        self,
+        patch: Path,
+        game_path: Path,
+        needs_dll: bool,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_files: dict[str, str] | None = None,
     ) -> InstallResult: ...
 
     @abstractmethod
     def uninstall_patch(
-        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+        self,
+        game_path: Path,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_dll: bool,
+        installed_files: dict[str, str] | None = None,
     ) -> None: ...
 
 

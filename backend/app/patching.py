@@ -87,6 +87,11 @@ def readiness(db: Session) -> dict:
     return progress(db)
 
 
+def patch_path(build_dir: Path, engine: str) -> Path:
+    """What a build leaves behind, and what install reads: one archive for Kirikiri, a folder of loose scripts for BGI."""
+    return build_dir / "scripts" if engine == "bgi" else build_dir / "patch.xp3"
+
+
 def build(ctx: ProjectContext, settings: Settings) -> Path:
     started = datetime.now(UTC)  # a revision made during the build is newer than it, so it shows as stale
     with ctx.Session() as db:
@@ -108,19 +113,25 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
 
 
 def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
-    patch = ctx.dir / "build" / "patch.xp3"
-    if not patch.is_file():
-        raise ValueError("build the patch first")
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        patch = patch_path(ctx.dir / "build", project.engine)
+        if not patch.exists():  # a folder for BGI, a file for Kirikiri
+            raise ValueError("build the patch first")
         if project.dump_state is not None:  # the dump's loose scripts would block it, or the game would dump ours
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         result = _adapter(settings, project.engine).install_patch(
-            patch, game_path, project.needs_unencrypted_dll, project.installed_patch_name, project.installed_patch_sha256
+            patch,
+            game_path,
+            project.needs_unencrypted_dll,
+            project.installed_patch_name,
+            project.installed_patch_sha256,
+            project.installed_files,
         )
         project.installed_patch_name, project.installed_patch_sha256 = result.name, result.sha256
+        project.installed_files = result.files
         project.installed_dll = project.installed_dll or result.dll_installed  # a DLL stays until uninstall
         db.commit()
     return result
@@ -134,9 +145,14 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         _adapter(settings, project.engine).uninstall_patch(
-            game_path, project.installed_patch_name, project.installed_patch_sha256, project.installed_dll
+            game_path,
+            project.installed_patch_name,
+            project.installed_patch_sha256,
+            project.installed_dll,
+            project.installed_files,
         )
         project.installed_patch_name = project.installed_patch_sha256 = None
+        project.installed_files = {}
         project.installed_dll = False
         db.commit()
 

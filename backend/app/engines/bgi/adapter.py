@@ -7,6 +7,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from app import garbro
 from app.core.config import Settings
 from app.engines.base import (
     EngineAdapter,
@@ -15,6 +16,7 @@ from app.engines.base import (
     ExtractedMessage,
     ImportFailed,
     ImportResult,
+    InstallConflict,
     InstallResult,
     StaleExport,
 )
@@ -166,21 +168,96 @@ class BgiAdapter(EngineAdapter):
         return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
-        raise NotImplementedError("BGI patch building is not implemented yet")
+        """Nothing is packed: the engine reads a loose file in the game folder before the same entry in an archive, so the
+        patch *is* the folder of exported scripts. A folder with no script in it is a failed build, not an empty patch."""
+        if not any(p.is_file() for p in scripts_dir.glob("*.bgi")):
+            raise RuntimeError(f"no script to install in {scripts_dir}")
+        return scripts_dir
 
     def install_patch(
-        self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
+        self,
+        patch: Path,
+        game_path: Path,
+        needs_dll: bool,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        raise NotImplementedError("BGI patch installing is not implemented yet")
+        """Copy each `<entry>.bgi` into the game folder as `<entry>`: archive entries are extensionless, and a loose file
+        of that name is what the engine reads instead of the archived copy. No DLL: BGI needs none.
+
+        A file of that name already there is ours only while its hash is the one we recorded, so an official loose
+        script is never overwritten. Every target is checked before anything is copied, and a copy that fails removes
+        the ones already written, so a failed install never leaves a half-translated game behind.
+        """
+        ours = installed_files or {}
+        targets = []
+        for script in sorted(patch.glob("*.bgi")):
+            entry = script.stem
+            target = _install_target(game_path, entry)
+            if target.exists() and not _is_ours(target, ours.get(entry)):
+                raise InstallConflict(f"the game folder already has a {entry} that is not ours; move it out first")
+            targets.append((entry, script, target))
+        if not targets:  # an empty folder would report a successful install that changed nothing
+            raise ValueError("the patch holds no scripts; build it again")
+        written: list[Path] = []
+        try:
+            for _, script, target in targets:
+                written.append(target)  # before the copy: a copy that fails halfway has still written into it
+                shutil.copyfile(script, target)
+        except BaseException:  # no partial install stays in the game folder
+            for path in written:
+                path.unlink(missing_ok=True)
+            raise
+        files = {entry: _sha256(target) for entry, _, target in targets}
+        return InstallResult(f"{len(files)} files", _manifest(files), False, files)
 
     def uninstall_patch(
-        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+        self,
+        game_path: Path,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_dll: bool,
+        installed_files: dict[str, str] | None = None,
     ) -> None:
-        raise NotImplementedError("BGI patch uninstalling is not implemented yet")
+        """Delete only files whose hash is still the one we wrote: the user may have replaced one with their own."""
+        for entry, digest in (installed_files or {}).items():
+            target = _install_target(game_path, entry)
+            if _is_ours(target, digest):
+                target.unlink()
 
 
 def is_bgi(rel: str) -> bool:
     return rel.lower().endswith(".bgi")
+
+
+def _install_target(game_path: Path, entry: str) -> Path:
+    """Where the loose script for an archive entry goes. The entry name came out of an untrusted archive, so an
+    absolute name, a drive or stream (`:`), a UNC or a `..`-like part is refused rather than written outside the game
+    folder. The resolved path must still be inside the folder, which also catches a symlinked subfolder."""
+    if garbro.unsafe_names([entry]):
+        raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
+    target = (game_path / entry).resolve()
+    if not target.is_relative_to(game_path.resolve()):
+        raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
+    return target
+
+
+def _is_ours(path: Path, sha256: str | None) -> bool:
+    """The same rule Kirikiri's install uses: a file without a recorded hash is never ours."""
+    return sha256 is not None and path.is_file() and _sha256(path) == sha256
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _manifest(files: dict[str, str]) -> str:
+    """One hash standing for the whole install (what `installed_patch_sha256` holds), so a project keeps a single
+    value to compare, while `files` keeps the per-file hashes uninstall needs."""
+    text = "\n".join(f"{name} {digest}" for name, digest in sorted(files.items()))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def wrap_bgi(text: str, width: int) -> str:
