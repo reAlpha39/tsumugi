@@ -478,3 +478,17 @@ def test_project_out_hides_assistant_usage(client, project_slug):
     body = client.get(f"/api/projects/{project_slug}").json()
     assert "assistant_usage" not in body
     assert "patch_built_at" in body
+
+
+def test_pointing_a_project_at_a_bgi_game_records_the_new_engine(client, project_slug, tmp_path):
+    # an existing project must be able to become BGI, or the only route is deleting and recreating it
+    bgi = tmp_path / "bgi"
+    bgi.mkdir()
+    (bgi / "game.exe").write_bytes(b"MZ")
+    (bgi / "system.arc").write_bytes(b"BURIKO ARC20" + b"\x00" * 8)
+    r = client.patch(f"/api/projects/{project_slug}/game", json={"game_path": str(bgi)})
+    assert r.status_code == 200
+    assert r.json()["engine"] == "bgi"
+    back = client.patch(f"/api/projects/{project_slug}/game", json={"game_path": str(bgi.parent / "nope")})
+    assert back.status_code == 422  # an invalid folder changes nothing
+    assert client.get(f"/api/projects/{project_slug}").json()["engine"] == "bgi"

@@ -223,3 +223,37 @@ def test_entries_whose_names_collide_fail_the_import(tmp_path, tools):
     game = bgi_game(tmp_path, tools, {"scene": SCENE_A, "SCENE": SCENE_B})
     with pytest.raises(ImportFailed, match="duplicate script name"):
         import_game(game, tools, tmp_path / "w")
+
+
+def test_a_real_import_then_export_round_trip_does_not_raise_stale(tmp_path, tools):
+    # the hash the import stores must be the hash the export recomputes from the sidecar, or every build fails
+    from app.engines.base import ExportMessage
+    from app.engines.bgi.adapter import BgiAdapter as Adapter
+
+    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A})
+    work = tmp_path / "w"
+    result = Adapter(tools.settings, tools.run).import_scripts(game, None, work, {}, frozenset(), None)
+    promote_source(work)
+    (file,) = result.files
+    # export every message unchanged: the stale check is what would fail if the two hashes disagreed
+    messages = [ExportMessage(m.ordinal, m.source_hash, m.speaker_raw, m.source_raw) for m in file.messages]
+
+    def insertlocal(settings, name, args, cwd=None):
+        import subprocess as sp
+
+        scn_dir, json_dir, out_dir = Path(args[1]), Path(args[2]), Path(args[3])
+        for scn in scn_dir.glob("*.bgi"):
+            (out_dir / scn.name).write_bytes((json_dir / f"{scn.stem}.json").read_bytes())
+        return sp.CompletedProcess(args, 0, "", "")
+
+    from app.engines.kirikiri import scn as scn_module
+
+    original = scn_module.run_tool
+    scn_module.run_tool = insertlocal
+    try:
+        written = Adapter(tools.settings, tools.run).export_scripts(work, {}, {"scene_a.bgi": messages}, tmp_path / "o")
+    finally:
+        scn_module.run_tool = original
+    assert [p.name for p in written] == ["scene_a.bgi"]
+    exported = json.loads((tmp_path / "o" / "scene_a.bgi").read_text(encoding="utf-8"))
+    assert [e["message"] for e in exported] == [e["message"] for e in SCENE_A_JSON]
