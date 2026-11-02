@@ -75,6 +75,7 @@ export function NewProjectFlow() {
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [slug, setSlug] = useState<string | null>(null)
+  const [engine, setEngine] = useState<string | undefined>(undefined)
   const [importFailed, setImportFailed] = useState(false)
 
   if (!hostActions) {
@@ -96,7 +97,9 @@ export function NewProjectFlow() {
     setCreating(true)
     setError(null)
     try {
-      setSlug((await createProject(body)).id)
+      const created = await createProject(body)
+      setSlug(created.id)
+      setEngine(created.engine)
     } catch (err) {
       setError(err instanceof ApiError && err.detail ? err.detail : 'Could not create the project.')
       setCreating(false)
@@ -115,7 +118,7 @@ export function NewProjectFlow() {
             <Field
               id="game-path"
               label="Game folder"
-              help="The folder with the game's .exe and .xp3 files"
+              help="The folder with the game's .exe and its data files"
               value={gamePath}
               required
               disabled={creating}
@@ -138,6 +141,7 @@ export function NewProjectFlow() {
             {slug && (
               <ImportPanel
                 slug={slug}
+                engine={engine}
                 autoStart
                 onImported={() => navigate(`/p/${slug}/overview`)}
                 onFailed={() => setImportFailed(true)}

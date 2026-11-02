@@ -101,24 +101,24 @@ function GameSection({
 }
 
 /** The script import again, after the game folders or the parser settings changed. */
-function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+function ReimportSection({ slug, engine, onImported }: { slug: string; engine: string; onImported: () => void }) {
   return (
     <PartCard id="reimport" title="Re-import">
       <p className="mb-3 text-muted">Reads the game&apos;s raw scripts again with the folders and parser settings above.</p>
-      <ImportPanel slug={slug} onImported={onImported} />
+      <ImportPanel slug={slug} engine={engine} onImported={onImported} />
     </PartCard>
   )
 }
 
 /** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. */
-function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+function GetScriptsSection({ slug, engine, onImported }: { slug: string; engine: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">
       {hostActions ? (
         <>
           <p className="mb-3 text-muted">For encrypted games. The raw scripts are imported as soon as you have them.</p>
-          <GetScriptsPanel slug={slug} onImported={onImported} />
+          <GetScriptsPanel slug={slug} engine={engine} onImported={onImported} />
         </>
       ) : (
         <p className="text-muted">Getting the raw scripts works only on the machine that runs the server. {LAN_HINT}</p>
@@ -159,8 +159,8 @@ export function GamePage(): JSX.Element {
             project={data.project}
             onDirtyChange={reportToSettings}
           />
-          <ReimportSection slug={slug} onImported={onImported} />
-          <GetScriptsSection slug={slug} onImported={onImported} />
+          <ReimportSection slug={slug} engine={data.project.engine} onImported={onImported} />
+          <GetScriptsSection slug={slug} engine={data.project.engine} onImported={onImported} />
         </>
       )}
     </SectionPage>

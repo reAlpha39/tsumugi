@@ -325,14 +325,17 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   )
 }
 
-/** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with. */
-export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
+/** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with.
+ * Dump by playing and the bundled tools are Kirikiri's (a `version.dll` dump, `.xp3` archives), so another engine is
+ * offered the agent only. */
+export function GetScriptsPanel({ slug, engine = 'kirikiri', onImported }: { slug: string; engine?: string; onImported: (summary: ImportSummary) => void }) {
+  const kirikiri = engine === 'kirikiri'
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
   const [controlsSaving, setControlsSaving] = useState(false)
   const [extractSettings, setExtractSettings] = useState<{ runner: string | null; mode: 'approval' | 'yolo' }>({ runner: null, mode: 'approval' })
   const [agentBusy, setAgentBusy] = useState(false)
   const [cxdecBusy, setCxdecBusy] = useState(false)
-  const [dumping, setDumping] = useState(true)
+  const [dumping, setDumping] = useState(kirikiri) // nothing to wait for without a dump
   const [dumpReady, setDumpReady] = useState(false)
   const [loading, setLoading] = useState(true)
   const [follow, setFollow] = useState<{ job_id: number | null; method?: 'agent' | 'cxdec' | null }>({ job_id: null })
@@ -358,10 +361,10 @@ export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported
   const cxdecId = follow.method === 'cxdec' ? follow.job_id : null
   return (
     <div className="flex flex-col gap-4">
-      <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />
-      {!loading && dumpReady && <><ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
+      {kirikiri && <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />}
+      {!loading && (dumpReady || !kirikiri) && <>{kirikiri && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
         intro="Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game."
-        buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />
+        buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />}
       <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
         buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}
