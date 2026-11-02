@@ -1,7 +1,9 @@
 import pytest
 
 from app.characters import clear_stale_speaker_names
+from app.core.config import load_settings
 from app.db.models import Character, Line, Project
+from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.patching import collect_exports
 
 
@@ -263,7 +265,7 @@ def test_after_the_stale_speaker_name_is_cleared_a_new_given_name_drives_the_exp
 
     assert (out["name_en"], out["speaker_en"]) == ("Kujou Soma", "")
     with db_for(project_slug) as db:
-        (message,) = collect_exports(db, db.get_one(Project, project_slug))["scenario/first.ks"]
+        (message,) = collect_exports(db, db.get_one(Project, project_slug), KirikiriAdapter(load_settings()))["scenario/first.ks"]
         assert message.speaker == "Soma"
 
 

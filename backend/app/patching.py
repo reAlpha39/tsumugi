@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, Line, Project, ScriptFile
+from app.engines import BY_ENGINE, FALLBACK_ENGINE
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
-from app.engines.kirikiri.adapter import KirikiriAdapter, is_scn
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.queries import progress
@@ -21,12 +21,16 @@ from app.wrap import wrap_for_export
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
 
 
-def _adapter(settings: Settings) -> EngineAdapter:
-    # ponytail: Kirikiri is the only engine in v1; pick by Project.engine when a second one lands.
-    return KirikiriAdapter(settings)
+def adapter_for(engine: str | None) -> type[EngineAdapter]:
+    """The adapter class Project.engine names; an unknown or missing engine reads as Kirikiri."""
+    return BY_ENGINE.get(engine or FALLBACK_ENGINE, BY_ENGINE[FALLBACK_ENGINE])
 
 
-def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessage]]:
+def _adapter(settings: Settings, engine: str | None) -> EngineAdapter:
+    return adapter_for(engine)(settings)
+
+
+def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> dict[str, list[ExportMessage]]:
     """Spec 4.2 step 1: the lines that export their translation; every other line exports as extracted.
     Translations are raw script text already (unmask escapes `[`), so only attribute choices change:
     their values are literal, so `[[` goes back to `[`. A line whose character has an English name exports it as
@@ -49,7 +53,7 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     for line, rel in rows:
-        if is_scn(rel):  # an entry has no regions to parse; the export checks it against the sidecar
+        if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             kind = "message"
         else:
             if rel not in kinds:
@@ -82,10 +86,11 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
     started = datetime.now(UTC)  # a revision made during the build is newer than it, so it shows as stale
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        messages = collect_exports(db, project)
-    adapter = _adapter(settings)
+        adapter = _adapter(settings, project.engine)
+        messages = collect_exports(db, project, adapter)
+        config = dict(project.parser_config)
     scripts = ctx.dir / "build" / "scripts"
-    written = adapter.export_scripts(ctx.dir, dict(project.parser_config), messages, scripts)
+    written = adapter.export_scripts(ctx.dir, config, messages, scripts)
     try:
         patch = adapter.build_patch(scripts, ctx.dir / "build")
     except RuntimeError as e:
@@ -99,16 +104,17 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
 
 
 def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
-    patch = ctx.dir / "build" / "patch.xp3"
-    if not patch.is_file():
-        raise ValueError("build the patch first")
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        adapter = _adapter(settings, project.engine)
+        patch = ctx.dir / "build" / adapter.patch_filename()
+        if not patch.is_file():
+            raise ValueError("build the patch first")
         if project.dump_state is not None:  # the dump's loose scripts would block it, or the game would dump ours
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        result = _adapter(settings).install_patch(
+        result = adapter.install_patch(
             patch, game_path, project.needs_unencrypted_dll, project.installed_patch_name, project.installed_patch_sha256
         )
         project.installed_patch_name, project.installed_patch_sha256 = result.name, result.sha256
@@ -124,7 +130,7 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        _adapter(settings).uninstall_patch(
+        _adapter(settings, project.engine).uninstall_patch(
             game_path, project.installed_patch_name, project.installed_patch_sha256, project.installed_dll
         )
         project.installed_patch_name = project.installed_patch_sha256 = None

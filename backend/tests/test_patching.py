@@ -1,0 +1,76 @@
+"""The engine registry: which adapter class an engine name picks, and what Kirikiri answers about its scripts."""
+
+import pytest
+
+from app.core.config import load_settings
+from app.engines import ADAPTERS, BY_ENGINE
+from app.engines.base import InstallResult
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.patching import _adapter, adapter_for, install
+from app.projects import create_project
+
+
+def test_adapter_for_picks_the_class_by_engine_name():
+    assert adapter_for("kirikiri") is KirikiriAdapter
+
+
+@pytest.mark.parametrize("engine", ["nope", "", None])
+def test_an_unknown_or_missing_engine_falls_back_to_kirikiri(engine):
+    assert adapter_for(engine) is KirikiriAdapter
+
+
+def test_every_adapter_is_reachable_by_its_own_engine_name():  # a new engine that forgot to register is caught here
+    assert {cls.engine_name() for cls in ADAPTERS} == set(BY_ENGINE)
+
+
+@pytest.mark.parametrize("engine", ["nope", None])
+def test_adapter_falls_back_to_kirikiri(engine):
+    assert isinstance(_adapter(load_settings(), engine), KirikiriAdapter)
+
+
+@pytest.mark.parametrize(("rel", "expected"), [
+    ("scenario/a.ks.scn", True),
+    ("scenario/A.KS.SCN", True),
+    ("scenario/first.ks", False),
+    ("scenario/a.ybn", False),
+])
+def test_kirikiri_sidecar_is_exactly_is_scn(rel, expected):
+    assert KirikiriAdapter(load_settings()).is_sidecar(rel) is expected
+
+
+def test_kirikiri_patch_filename():
+    assert KirikiriAdapter(load_settings()).patch_filename() == "patch.xp3"
+
+
+def test_install_looks_for_the_engines_own_artefact_name(tmp_path, monkeypatch):
+    """A build that holds patch.ypf installs instead of raising "build the patch first"."""
+    calls = []
+
+    class StubAdapter(KirikiriAdapter):  # stands in for the Yu-ris adapter until Task 5 lands
+        def engine_name(self) -> str:
+            return "yuris"
+
+        def patch_filename(self) -> str:
+            return "patch.ypf"
+
+        def install_patch(self, patch, game_path, needs_dll, installed_name, installed_sha):
+            calls.append(patch.name)
+            return InstallResult(name=patch.name, sha256="0", dll_installed=False)
+
+    monkeypatch.setitem(BY_ENGINE, "yuris", StubAdapter)
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="T", game_path=game, extracted_dir=None, game_exe=None, engine="yuris")
+    (ctx.dir / "build").mkdir()
+    (ctx.dir / "build" / "patch.ypf").write_bytes(b"YPF\x00")
+
+    assert install(ctx, load_settings()).name == "patch.ypf"
+    assert calls == ["patch.ypf"]
+
+
+def test_install_still_refuses_a_missing_artefact(tmp_path):
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="T", game_path=game, extracted_dir=None, game_exe=None)
+    with pytest.raises(ValueError, match="build the patch first"):
+        install(ctx, load_settings())

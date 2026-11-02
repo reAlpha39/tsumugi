@@ -45,6 +45,7 @@ def create_project(
     game_path: Path,
     extracted_dir: Path | None,
     game_exe: str | None,
+    engine: str = "kirikiri",
 ) -> ProjectContext:
     check_inputs(game_path, extracted_dir, game_exe)
     root = settings.workspace_root
@@ -69,6 +70,7 @@ def create_project(
                 game_path=str(game_path),
                 game_exe=game_exe,
                 extracted_dir=str(extracted_dir) if extracted_dir else None,
+                engine=engine,
             )
         )
         db.add(

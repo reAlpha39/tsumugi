@@ -73,8 +73,21 @@ class InstallConflict(Exception):
 
 
 class EngineAdapter(ABC):
+    @classmethod
+    @abstractmethod
+    def engine_name(cls) -> str:
+        """The name Project.engine holds for this engine."""
+
     @abstractmethod
     def identify(self, game_path: Path) -> bool: ...
+
+    @abstractmethod
+    def is_sidecar(self, rel: str) -> bool:
+        """True for a binary script the export writes whole, not by parsing regions out of it."""
+
+    @abstractmethod
+    def patch_filename(self) -> str:
+        """The name the build writes its patch under, in the project's build folder."""
 
     @abstractmethod
     def import_scripts(
