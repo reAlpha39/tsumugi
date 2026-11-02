@@ -34,6 +34,8 @@ from app.engines.base import (
     ExtractedMessage,
     ImportFailed,
     ImportResult,
+    InstallConflict,
+    InstallResult,
     StaleExport,
 )
 from app.engines.kirikiri import scn
@@ -45,6 +47,7 @@ from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, 
 COMMAND_LIST = "ysc"
 ENGINE_FILES = frozenset({"ysc", "yscfg", "yse", "ysl", "yst", "yst_list", "ysv"})
 MANIFEST = "archives.json"  # the archives the import read, for the build to take its metadata from
+PAC = "pac"  # where the engine reads its archives, and so where a patch slot belongs
 
 _UPDATE_NAME = re.compile(r"update(\d)\.ypf")
 _TOTAL_LINES = "Total lines:"  # what VNTextPatch prints for a script it parsed; a failure prints an error instead
@@ -412,13 +415,66 @@ class YurisAdapter(EngineAdapter):
 
     def install_patch(
         self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
-    ):
-        raise NotImplementedError("the Yu-ris install lands in Task 8")
+    ) -> InstallResult:
+        """The patch as a new `updateN.ypf`, the lowest free slot, never over a file that is not ours.
+
+        `amanee.exe` carries `update1.ypf` .. `update9.ypf` and loads `pac/*.ypf` with the highest update winning,
+        so `pac/` is where a patch belongs. Its strings do not say which folder it reads the updates from, so a slot
+        counts as taken in either the root or `pac/` (a name in one place may shadow the other), and an install
+        over our own file writes back where that file already is: a second install reuses the slot instead of
+        leaving the first as an orphan.
+        """
+        if needs_dll:  # Yu-ris needs no DLL: the caller's flag belongs to the game's engine, not to the adapter
+            raise ValueError("Yu-ris needs no DLL")
+        if installed_name and _is_ours(game_path / installed_name, installed_sha):
+            name = installed_name
+        else:  # never overwrite an update that is not ours
+            free = next((c for c in _slot_names() if not _taken(game_path, c)), None)
+            if free is None:
+                raise InstallConflict("the game folder already has update1.ypf to update9.ypf that are not ours; "
+                                      "move them out first")
+            name = _slot_path(game_path, free)
+        target = game_path / name
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)  # a game folder without its pac/ (a test, a rebuild)
+            shutil.copyfile(patch, target)
+        except BaseException:  # no partial copy stays in the game folder
+            target.unlink(missing_ok=True)
+            raise
+        return InstallResult(name, _sha256(target), False)
 
     def uninstall_patch(
         self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
     ) -> None:
-        raise NotImplementedError("the Yu-ris uninstall lands in Task 8")
+        """Delete the update this project installed, and only while it is still the file we wrote."""
+        if installed_name and _is_ours(game_path / installed_name, installed_sha):
+            (game_path / installed_name).unlink()
+
+
+def _slot_names() -> list[str]:
+    """The slots in the order the engine prefers them: the lowest update wins, so it is taken first."""
+    return [f"update{i}.ypf" for i in range(1, 10)]
+
+
+def _slot_path(game_path: Path, name: str) -> str:
+    """Beside the game's archives when it has a `pac/` folder, which is where the engine reads them."""
+    return f"{PAC}/{name}" if (game_path / PAC).is_dir() else name
+
+
+def _taken(game_path: Path, name: str) -> bool:
+    """A slot is taken wherever the file sits: the engine's own strings do not say which folder it reads."""
+    return any((folder / name).exists() for folder in (game_path, game_path / PAC))
+
+
+def _sha256(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _is_ours(path: Path, sha256: str | None) -> bool:
+    return sha256 is not None and _sha256(path) == sha256
 
 
 def _check_unique_basenames(rels: Iterable[str]) -> None:
