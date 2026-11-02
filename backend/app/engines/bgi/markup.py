@@ -13,8 +13,10 @@ Measured on the two real games (Triple Pairing, Happy Weekend):
 - 677 messages end with a bare `<`, the opening of a ruby tag whose remainder is not in this string. Left alone it
   reaches the translator as text and is translated away or mangled.
 
-Masking happens on import and unmasking on export, so the rest of the pipeline (mask, prompts, QC, the grid) only ever
-sees plain text plus `[[Tn]]` placeholders, exactly as it does for Kirikiri.
+Masking happens on import and unmasking on export. The pipeline reads a BGI source with the Kirikiri parser, so the cue
+is stored as the tag `[Tn]`: that parser masks it into its own kept `[[Tn]]` placeholder, QC checks the translation
+keeps it, and unmask writes `[Tn]` back. A stored `[[Tn]]` would not do: the parser reads `[[` as an escaped bracket,
+so the model saw `[Tn]]` as text and the export shipped it.
 """
 
 import re
@@ -29,7 +31,7 @@ STRAY_OPEN = re.compile(r"<(?![^<>]*>)")
 def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
     """The message as the pipeline should see it, and the tokens that must come back on export.
 
-    The cue becomes a `[[Tn]]` placeholder, which every prompt, QC rule and the grid already understand. A ruby span
+    The cue becomes the tag `[Tn]` (see the module note for why not `[[Tn]]`). A ruby span
     becomes `base《reading》` with no placeholder: the reading is a hint the translator is told to drop. A stray `<` is
     dropped, since it is markup with no body.
     """
@@ -38,7 +40,7 @@ def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
     rest = message
     while (at := rest.find(CUE)) >= 0:
         parts.append(rest[:at])
-        parts.append(f"[[T{len(tokens)}]]")
+        parts.append(f"[T{len(tokens)}]")
         tokens.append(CUE)
         rest = rest[at + len(CUE) :]
     parts.append(rest)
@@ -49,11 +51,11 @@ def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
 
 
 def from_plain(view: str, tokens: tuple[str, ...]) -> str:
-    """The reverse: `[[Tn]]` back to the cue. A `《reading》` left in the text is dropped, because the engine would
+    """The reverse: `[Tn]` back to the cue. A `《reading》` left in the text is dropped, because the engine would
     draw it as furigana over English."""
 
     def placeholder(m: re.Match[str]) -> str:
         n = int(m.group(1))
         return tokens[n] if n < len(tokens) else m.group(0)
 
-    return re.sub(r"《[^》]*》", "", re.sub(r"\[\[T(\d+)\]\]", placeholder, view))
+    return re.sub(r"《[^》]*》", "", re.sub(r"\[T(\d+)\]", placeholder, view))
