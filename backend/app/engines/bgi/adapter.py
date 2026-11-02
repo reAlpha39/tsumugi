@@ -192,7 +192,8 @@ class BgiAdapter(EngineAdapter):
 
         A file of that name already there is ours only while its hash is the one we recorded, so an official loose
         script is never overwritten. Every target is checked before anything is copied, and a copy that fails removes
-        the ones already written, so a failed install never leaves a half-translated game behind.
+        the ones already written, so a failed install never leaves a half-translated game behind. A script the previous
+        install wrote and this patch no longer holds is removed, so nothing is left untracked in the game folder.
         """
         ours = installed_files or {}
         targets = []
@@ -221,6 +222,14 @@ class BgiAdapter(EngineAdapter):
                 with suppress(OSError):  # a temporary that is locked must not stop the others being removed
                     temporary.unlink(missing_ok=True)
             raise
+        # A rebuild can hold fewer scripts than the last install (a translation discarded, a scene no longer
+        # readable). The leftover loose file would stay in English and `files` would no longer name it, so uninstall
+        # could never remove it. Only after the new files are in place, and only while it is still the one we wrote.
+        for entry, digest in ours.items():
+            if entry not in files:
+                target = _install_target(game_path, entry)
+                if _is_ours(target, digest):
+                    target.unlink()
         return InstallResult(f"{len(files)} files", _manifest(files), False, files)
 
     def uninstall_patch(

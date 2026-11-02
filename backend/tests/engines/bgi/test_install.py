@@ -92,6 +92,24 @@ def test_install_replaces_the_files_we_installed_last_time(patch_dir, game):
     assert second.files["scene_a"] == sha(b"v2") and second.files["scene_b"] == sha(SCENE_B)
 
 
+def test_a_reinstall_removes_a_script_the_new_patch_no_longer_holds(patch_dir, game):
+    # a rebuild can hold fewer scripts (a translation discarded, a scene no longer readable). The old loose file
+    # would otherwise stay in English, untracked, and uninstall could never find it again.
+    first = install(patch_dir, game)
+    (patch_dir / "scene_b.bgi").unlink()
+    second = install(patch_dir, game, first.files)
+    assert names(game) == ["game.exe", "scene_a"]
+    assert second.files == {"scene_a": sha(SCENE_A)}
+
+
+def test_a_reinstall_keeps_a_dropped_script_the_user_changed(patch_dir, game):
+    first = install(patch_dir, game)
+    (patch_dir / "scene_b.bgi").unlink()
+    (game / "scene_b").write_bytes(b"the user's own copy")
+    install(patch_dir, game, first.files)
+    assert (game / "scene_b").read_bytes() == b"the user's own copy"
+
+
 def test_a_partial_install_leaves_nothing_behind(patch_dir, game, monkeypatch):
     real = Path.write_bytes
 
@@ -104,6 +122,23 @@ def test_a_partial_install_leaves_nothing_behind(patch_dir, game, monkeypatch):
     with pytest.raises(OSError):
         install(patch_dir, game)
     assert names(game) == ["game.exe"]  # no target written, and no .tsumugi-new left behind
+
+
+def test_a_failed_reinstall_drops_no_script_the_new_patch_lacks(patch_dir, game, monkeypatch):
+    # the leftovers are removed only once the new files are in place, so a failed install leaves the old one whole
+    first = install(patch_dir, game)
+    (patch_dir / "scene_b.bgi").unlink()
+    (patch_dir / "scene_a.bgi").write_bytes(b"v2")
+    real = Path.write_bytes
+
+    def copy(src, dst):
+        real(Path(dst), b"part")
+        raise OSError("no space left")
+
+    monkeypatch.setattr("app.engines.bgi.adapter.shutil.copyfile", copy)
+    with pytest.raises(OSError):
+        install(patch_dir, game, first.files)
+    assert names(game) == ["game.exe", "scene_a", "scene_b"]
 
 
 def test_a_failed_reinstall_leaves_the_previous_install_working(patch_dir, game, monkeypatch):
