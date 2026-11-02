@@ -134,7 +134,7 @@ If `recover` fails (an error, `restored_files=0`, or no scripts), try `dump <inp
 input; it has no names but shows whether the key works. Record both results and their last log lines in {notes}, \
 then try xp3-brute.
 
-4. If GARbro and Cxdec_Tools both fail, run xp3-brute on a copy. Make `{xp3brute_in}` and copy into it the game exe, every `*.dll` and `*.tpm` at the top of the game folder, the `plugin` folder's `*.dll` and `*.tpm` (keep the `plugin` folder), and one archive (`data.xp3` first). Run `"{xp3brute}" unpack "<copied archive>" "{xp3brute_out}\\<archive name>" --exe "<copied exe>" --filter-exe "{xp3brute_in}" --no-hx-name-bootstrap --no-progress`. It emulates the game's own decryption module; the last line reads `summary total=N solved=S unresolved=U`. Then check the files as in step 3.
+4. If GARbro and Cxdec_Tools both fail, run xp3-brute on a copy. Make `{xp3brute_in}` and copy into it the game exe, every `*.dll` and `*.tpm` at the top of the game folder, the `plugin` folder's `*.dll` and `*.tpm` (keep the `plugin` folder), and one archive (`data.xp3` first). Run `"{xp3brute}" unpack "<copied archive>" "{xp3brute_out}\\<archive name>" --exe "<copied exe>" --filter-exe "{xp3brute_in}" --no-hx-name-bootstrap --no-progress`. It emulates the game's own decryption module; the last line reads `summary total=N solved=S unresolved=U`. (If an archive's segments are already unencrypted raw/zlib, `"{xp3brute}" extract-raw "<copied archive>" "{xp3brute_out}\\<archive name>"` unpacks them without emulation.) Then check the files as in step 3.
 
 ## When to stop early
 
