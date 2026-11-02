@@ -64,7 +64,8 @@ def _archive_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log
     read: list[Path] = []
     for archive in archives:
         try:
-            rels = [_safe_relative(rel) for rel in read_names(archive) if _is_script(rel)]
+            # read_names already turns the archive's `\` into `/`; normalise again so the check never depends on it
+            rels = [_safe_relative(rel.replace("\\", "/")) for rel in read_names(archive) if _is_script(rel)]
         except YpfFormatError as e:
             raise ImportFailed(archive.name, 0, f"cannot read archive: {e}") from e
         if rels:
@@ -93,7 +94,10 @@ def _read_one(settings: Settings, rel: str, data: bytes, command_data: bytes, wo
         script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
         script_dir.mkdir()
         json_dir.mkdir()  # VNTextPatch fails if its output folder is missing
-        (script_dir / _basename(rel)).write_bytes(data)
+        target = (script_dir / _basename(rel)).resolve()
+        if not target.is_relative_to(script_dir.resolve()):
+            raise ImportFailed(rel, 0, "unsafe entry name")
+        target.write_bytes(data)
         (script_dir / f"{COMMAND_LIST}.ybn").write_bytes(command_data)
         command = [str(tool_path(settings, VNTEXTPATCH)), "extractlocal", str(script_dir), str(json_dir)]
         returncode, lines = run(command, Path(tmp))
@@ -108,7 +112,7 @@ def _read_one(settings: Settings, rel: str, data: bytes, command_data: bytes, wo
             entries = json.loads(path.read_text(encoding="utf-8-sig"))
         except (json.JSONDecodeError, UnicodeDecodeError, OSError):
             return None, "VNTextPatch wrote a JSON that cannot be read"  # one bad sidecar must not end the run
-        if not isinstance(entries, list):
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
             return None, "VNTextPatch wrote a JSON that is not a list of entries"
         return entries, ""
 

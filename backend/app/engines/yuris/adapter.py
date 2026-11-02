@@ -209,8 +209,8 @@ def _archives(workdir: Path) -> list[Path]:
     """The archives the import read, in the order it read them, so a later archive still wins a name."""
     manifest = workdir / "source" / MANIFEST
     if not manifest.is_file():
-        raise RuntimeError("this project has no record of the archives it was imported from; import the game from "
-                           "its .ypf archive to build a patch")
+        raise RuntimeError("this project has no record of the archives it was extracted from; run Extract with "
+                           "bundled tools again to build a patch")
     return [Path(name) for name in json.loads(manifest.read_text("utf-8"))["archives"]]
 
 
