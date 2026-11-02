@@ -87,10 +87,10 @@ def readiness(db: Session) -> dict:
 
 
 def validate_cp932(messages: dict[str, list[ExportMessage]]) -> None:
-    """Refuse text cp932 cannot hold, once per build and for every engine. Xp3Pack and VNTextPatch both write an
-    invalid byte pair (`0x81 0x01` for a U+2014) or a `?` and exit 0, so a patch would ship corrupted text with
-    nothing saying so. The body and the speaker are both written into the script, so both are checked. `[r]` is this
-    export's break, ASCII, and stays as it is: only the characters around it matter."""
+    """Refuse text cp932 cannot hold, for an engine whose scripts are cp932 (see `EngineAdapter.writes_cp932`).
+    VNTextPatch writes an invalid byte pair (`0x81 0x01` for a U+2014) or a `?` and exits 0, so a patch would ship
+    corrupted text with nothing saying so. The body and the speaker are both written into the script, so both are
+    checked. `[r]` is this export's break, ASCII, and stays as it is: only the characters around it matter."""
     bad: dict[str, dict[str, list[int]]] = {}  # file -> character -> line ordinals
     for rel, msgs in messages.items():
         for m in msgs:
@@ -121,7 +121,8 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
         adapter = _adapter(settings, project.engine)
         messages = collect_exports(db, project, adapter)
         config = dict(project.parser_config)
-    validate_cp932(messages)  # here rather than in an adapter's export, so every engine gets it
+    if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
+        validate_cp932(messages)
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts)
     try:

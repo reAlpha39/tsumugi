@@ -104,6 +104,10 @@ class KirikiriAdapter(EngineAdapter):
     def engine_name(cls) -> str:
         return "kirikiri"
 
+    @classmethod
+    def writes_cp932(cls) -> bool:
+        return False  # `.ks` is UTF-16 LE with a BOM, a `.scn` string is UTF-8
+
     def is_sidecar(self, rel: str) -> bool:
         return is_scn(rel)
 
