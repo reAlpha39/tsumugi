@@ -1,4 +1,7 @@
+import struct
 import zlib
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -219,12 +222,14 @@ def test_a_truncated_zlib_stream_is_a_named_failure(tmp_path):
 
 
 def _entry(name: str = SCENARIO, payload: bytes = b"YSTB" + b"\x00" * 8, *, packed: bool = True,
-           trailer: bytes = b"") -> YpfEntry:
-    return YpfEntry(name, payload, packed, trailer, 0, 0, 0)
+           trailer: bytes = b"", stored: bytes = b"") -> YpfEntry:
+    return YpfEntry(name, payload, packed, trailer, 0, 0, 0, stored)
 
 
 def test_a_written_archive_reads_back_identically(tmp_path):
-    entries = [_entry(trailer=b"\x00\x04\x00\x00\x05\x00\x00\x00" + b"\xaa" * 16)]
+    payload = b"YSTB" + b"\x00" * 8
+    entries = [_entry(payload=payload, trailer=b"\x00\x04\x00\x00\x05\x00\x00\x00" + b"\xaa" * 16,
+                      stored=zlib.compress(payload))]
     write_ypf(tmp_path / "out.ypf", entries, version=0x1EE, key=0xFF)
     (back,) = read_ypf(tmp_path / "out.ypf").entries
     assert back.name == SCENARIO
@@ -235,8 +240,9 @@ def test_a_written_archive_reads_back_identically(tmp_path):
 
 def test_the_trailer_survives_a_round_trip(tmp_path):
     trailers = [b"\x01\x02\x03", b"\x04" * 11]
-    entries = [_entry(payload=b"A" * 40, trailer=trailers[0], packed=False),
-               _entry("ysbin/yst00002.ybn", b"B" * 40, trailer=trailers[1], packed=False)]
+    entries = [_entry(payload=b"A" * 40, trailer=trailers[0], packed=False, stored=b"A" * 40),
+               _entry("ysbin/yst00002.ybn", b"B" * 40, trailer=trailers[1], packed=False,
+                      stored=b"B" * 40)]
     write_ypf(tmp_path / "out.ypf", entries, version=0x1EE, key=0xFF)
     back = read_ypf(tmp_path / "out.ypf").entries
     assert [e.trailer for e in back] == trailers
@@ -265,7 +271,7 @@ def test_a_thirteen_byte_name_is_swapped_before_it_is_xored(tmp_path):
 
 
 def test_the_name_hash_and_checksum_are_written_through(tmp_path):
-    entry = YpfEntry(SCENARIO, b"YSTB" * 4, False, b"\xff" * 5, 1, 0x1234, 0xABCD)
+    entry = YpfEntry(SCENARIO, b"YSTB" * 4, False, b"\xff" * 5, 1, 0x1234, 0xABCD, b"YSTB" * 4)
     path = tmp_path / "out.ypf"
     write_ypf(path, [entry], version=0x1EE, key=0xFF)
     back = read_ypf(path).entries[0]
@@ -290,6 +296,91 @@ def test_an_empty_archive_is_written(tmp_path):
     write_ypf(path, [], version=0x1EE, key=0xFF)
     archive = read_ypf(path)
     assert archive.entries == [] and archive.version == 0x1EE and len(path.read_bytes()) == 0x20
+
+
+def _compress_at_level(payload: bytes, level: int) -> bytes:
+    compressor = zlib.compressobj(level, zlib.DEFLATED, 15)
+    return compressor.compress(payload) + compressor.flush()
+
+
+def test_a_round_trip_keeps_payloads_stored_bytes_and_trailers(tmp_path):
+    trailers = [b"\x00\x04\x00\x00\x01\x00\x00\x00" + b"\xaa" * 16, b"\x09" * 7]
+    source = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB" * 50, "ysbin/yst00002.ybn": b"YSTB" * 50},
+                       trailers=trailers)
+    first = read_ypf(source).entries
+    write_ypf(tmp_path / "out.ypf", first, version=0x1EE, key=0xFF)
+    second = read_ypf(tmp_path / "out.ypf").entries
+    assert [e.payload for e in second] == [e.payload for e in first]
+    assert [e.stored for e in second] == [e.stored for e in first]
+    assert [e.trailer for e in second] == trailers
+
+
+def test_an_untouched_packed_entry_keeps_its_original_compressed_bytes(tmp_path):
+    """The game's stream may come from any zlib level, so it is written back, not re-compressed."""
+    payload = b"YSTB" * 100
+    stored = _compress_at_level(payload, 1)
+    assert len(stored) == len(zlib.compress(payload)) and stored != zlib.compress(payload)
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: payload}, trailer=b"\x07" * 9)
+    path.write_bytes(path.read_bytes().replace(zlib.compress(payload), stored))
+    write_ypf(tmp_path / "out.ypf", read_ypf(path).entries, version=0x1EE, key=0xFF)
+    written = (tmp_path / "out.ypf").read_bytes()
+    assert stored in written and zlib.compress(payload) not in written
+    (back,) = read_ypf(tmp_path / "out.ypf").entries
+    assert (back.payload, back.stored, back.trailer) == (payload, stored, b"\x07" * 9)
+
+
+def test_a_changed_payload_is_recompressed_without_a_trailer(tmp_path):
+    """A stale trailer is provably wrong; the writer omits it rather than guessing the algorithm."""
+    source = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB" * 20}, trailer=b"\xaa" * 20)
+    (entry,) = read_ypf(source).entries
+    changed = replace(entry, payload=entry.payload + b"MORE")
+    write_ypf(tmp_path / "out.ypf", [changed], version=0x1EE, key=0xFF)
+    (back,) = read_ypf(tmp_path / "out.ypf").entries
+    assert back.payload == changed.payload and back.stored == zlib.compress(changed.payload)
+    assert back.trailer == b""
+
+
+def test_the_trailer_block_count_still_counts_the_compressed_stream(tmp_path):
+    """The trailer header's second word counts 1024-byte blocks of the compressed stream, so it
+    must survive untouched even though it disagrees with the unpacked size."""
+    payload = b"YSTB" * 700
+    stored = zlib.compress(payload)
+    assert -(-len(stored) // 1024) != -(-len(payload) // 1024)
+    trailer = struct.pack("<II", 1024, -(-len(stored) // 1024)) + b"\x5a" * 1024
+    source = build_ypf(tmp_path / "data.ypf", {SCENARIO: payload}, trailer=trailer)
+    write_ypf(tmp_path / "out.ypf", read_ypf(source).entries, version=0x1EE, key=0xFF)
+    (back,) = read_ypf(tmp_path / "out.ypf").entries
+    assert back.trailer == trailer
+    assert int.from_bytes(back.trailer[4:8], "little") == -(-len(back.stored) // 1024)
+
+
+def test_a_failed_write_leaves_the_old_archive_intact(tmp_path, monkeypatch):
+    destination = tmp_path / "out.ypf"
+    destination.write_bytes(b"the patch already installed")
+    original = Path.write_bytes
+
+    def truncating_write(self, data):
+        original(self, data[:4])  # what a full disk or a killed process leaves behind
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", truncating_write)
+    with pytest.raises(OSError, match="no space"):
+        write_ypf(destination, [_entry()], version=0x1EE, key=0xFF)
+    monkeypatch.undo()
+    assert destination.read_bytes() == b"the patch already installed"
+    assert [p.name for p in tmp_path.iterdir()] == [destination.name]
+
+
+def test_an_empty_name_is_rejected(tmp_path):
+    with pytest.raises(YpfFormatError, match="1 to 255"):
+        write_ypf(tmp_path / "out.ypf", [_entry("")], version=0x1EE, key=0xFF)
+
+
+def test_a_name_longer_than_255_bytes_is_rejected(tmp_path):
+    name = "ysbin/" + "y" * 250 + ".ybn"
+    assert len(name) > 255
+    with pytest.raises(YpfFormatError, match="1 to 255"):
+        write_ypf(tmp_path / "out.ypf", [_entry(name)], version=0x1EE, key=0xFF)
 
 
 def test_inflation_stops_at_the_declared_size(tmp_path):
