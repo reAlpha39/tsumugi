@@ -11,6 +11,7 @@ from app.engines.base import (
     ExportMessage,
     ExtractedFile,
     ExtractedMessage,
+    ImportFailed,
     ImportResult,
     InstallResult,
 )
@@ -76,6 +77,8 @@ class BgiAdapter(EngineAdapter):
         stage.mkdir(parents=True)
         try:
             scripts, unreadable = extract_scripts(self.settings, game_path, workdir, logger.info, run)
+            if not scripts and not unreadable:  # nothing found is a failure, not an import that kept nothing
+                raise ImportFailed("", 0, "no story scripts found in the game's archives")
             files = self._stage(stage, scripts, workdir, run, unreadable)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
