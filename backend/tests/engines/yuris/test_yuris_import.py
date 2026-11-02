@@ -122,6 +122,57 @@ def test_a_name_in_two_archives_is_taken_from_the_later_one(tmp_path):
     assert [m.source_raw for m in f.messages] == ["update"]
 
 
+def test_update_wins_over_a_later_alphabetical_archive(tmp_path):
+    """The engine loads updateN last, so a name in `zz.ypf` too must come from `update1.ypf`."""
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn([{"message": "data"}])})
+    build_ypf(g / "pac" / "update1.ypf", {"ysbin/yst00001.ybn": fake_ybn([{"message": "update"}])})
+    build_ypf(g / "pac" / "zz.ypf", {"ysbin/yst00001.ybn": fake_ybn([{"message": "zz"}])})
+    (f,) = import_game(g, tmp_path).files
+    assert [m.source_raw for m in f.messages] == ["update"]
+
+
+def test_an_archive_after_data_wins(tmp_path):
+    """`data.ypf` is loaded first, so anything else overrides it, alphabetically."""
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn([{"message": "data"}])})
+    build_ypf(g / "pac" / "zz.ypf", {"ysbin/yst00001.ybn": fake_ybn([{"message": "zz"}])})
+    (f,) = import_game(g, tmp_path).files
+    assert [m.source_raw for m in f.messages] == ["zz"]
+
+
+def test_an_unreadable_script_is_a_named_failure_not_an_empty_one(tmp_path):
+    """VNTextPatch exits 0 with no JSON when it cannot read a script, so an import of nothing must not look like
+    a success: the tool's own message is raised against the script."""
+    g = game(tmp_path, {
+        "ysbin/ysc.ybn": YSC,
+        "ysbin/yst00001.ybn": fake_ybn(ENTRIES),
+        "ysbin/yst00002.ybn": fake_ybn(ENTRIES)[:16],  # the magic, then a cut-off JSON
+    })
+    with pytest.raises(ImportFailed, match=r"yst00002\.ybn.*Unable to read") as e:
+        import_game(g, tmp_path)
+    assert e.value.relative_path == "ysbin/yst00002.ybn"
+    assert not (tmp_path / "w/source.new").exists()
+
+
+def test_a_bad_command_list_fails_on_the_first_script(tmp_path):
+    """A truncated `ysc.ybn` makes every script unreadable; the import must say so rather than import 0 lines."""
+    g = game(tmp_path, {
+        "ysbin/ysc.ybn": YSC[:2],
+        "ysbin/yst00001.ybn": fake_ybn(ENTRIES),
+    })
+    with pytest.raises(ImportFailed, match=r"yst00001\.ybn.*Unable to read") as e:
+        import_game(g, tmp_path)
+    assert e.value.reason == "Unable to read beyond the end of the stream. (ysc.ybn)"
+    assert not (tmp_path / "w/source.new").exists()
+
+
+def test_a_json_entry_with_no_message_is_a_named_failure(tmp_path):
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn([{"name": "少女"}])})
+    with pytest.raises(ImportFailed, match=r"yst00001\.ybn.*no message") as e:
+        import_game(g, tmp_path)
+    assert e.value.line_no == 0
+    assert not (tmp_path / "w/source.new").exists()
+
+
 def test_an_excluded_archive_is_not_read(tmp_path):
     """The project's own installed patch must not be re-imported as the game's script."""
     g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn([{"message": "data"}])})
