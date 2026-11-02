@@ -235,9 +235,12 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         if project.dump_state is not None and Path(fields["game_path"]) != Path(project.game_path):
             raise HTTPException(status_code=409, detail="finish the dump before changing the game folder")
         extracted_dir = Path(fields["extracted_dir"]) if fields["extracted_dir"] else None
-        _checked_adapter(request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"])
+        adapter = _checked_adapter(
+            request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]
+        )
         for key, value in fields.items():
             setattr(project, key, value)
+        project.engine = adapter.engine_id  # a project pointed at a different game follows its engine
         db.commit()
         return project_out(db, project)
 

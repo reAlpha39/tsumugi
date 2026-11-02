@@ -158,3 +158,30 @@ def test_a_kirikiri_project_still_gets_the_kirikiri_adapter(db, project):
 def test_is_bgi():
     assert is_bgi("scene_a.bgi") and is_bgi("sub/SCENE.BGI")
     assert not is_bgi("scenario/first.ks") and not is_bgi("a.ks.scn")
+
+
+def test_a_stored_escape_exports_as_one_bracket(db, project):
+    # The DB keeps a literal `[` as `[[` for every engine; Kirikiri undoes it in from_kag, BGI must undo it here,
+    # or the game draws a double bracket while the Scripts grid shows one.
+    project.engine, project.chars_per_line = "bgi", 200
+    script = ScriptFile(relative_path="scene_a.bgi", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
+                translation="[[laughs] He said", status="accepted"))
+    db.flush()
+    (message,) = collect_exports(db, project)["scene_a.bgi"]
+    assert message.body == "[laughs] He said"
+
+
+def test_a_kirikiri_escape_is_still_undone_by_its_own_path(db, project):
+    # the same stored text on a Kirikiri message keeps its existing behaviour (from_kag, not this branch)
+    project.chars_per_line = 200
+    script = ScriptFile(relative_path="a.ks.scn", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
+                translation="[[laughs] He said", status="accepted"))
+    db.flush()
+    (message,) = collect_exports(db, project)["a.ks.scn"]
+    assert message.body == "[[laughs] He said"  # Kirikiri's _scn_entries applies from_kag on export

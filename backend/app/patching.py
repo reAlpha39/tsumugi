@@ -57,10 +57,14 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
                 kinds[rel] = _region_kinds(workdir, rel, config)
             kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
         if kind == "message":
+            # The DB stores a literal `[` as `[[` for every engine (unmask writes it that way, and the punctuation
+            # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; BGI text is plain, so it is
+            # undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
+            text = line.translation.replace("[[", "[") if bgi else line.translation
             body = (
-                wrap_bgi(line.translation, project.chars_per_line)
+                wrap_bgi(text, project.chars_per_line)
                 if bgi
-                else wrap_for_export(line.translation, project.chars_per_line)
+                else wrap_for_export(text, project.chars_per_line)
             )
         elif kind == "attr":
             body = line.translation.replace("[[", "[")

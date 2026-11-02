@@ -160,17 +160,17 @@ class BgiAdapter(EngineAdapter):
         return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
-        raise NotImplementedError
+        raise NotImplementedError("BGI patch building is not implemented yet")
 
     def install_patch(
         self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
     ) -> InstallResult:
-        raise NotImplementedError
+        raise NotImplementedError("BGI patch installing is not implemented yet")
 
     def uninstall_patch(
         self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
     ) -> None:
-        raise NotImplementedError
+        raise NotImplementedError("BGI patch uninstalling is not implemented yet")
 
 
 def is_bgi(rel: str) -> bool:
@@ -181,7 +181,8 @@ def wrap_bgi(text: str, width: int) -> str:
     """Wrapped like a Kirikiri message, joined with BGI's break instead of `[r]`.
 
     shortcut: `wrap_lines` counts `[x]` as a zero-width tag, and BGI's `[` is literal text, so a BGI line
-    containing one wraps short; fix it with the per-engine masking that known-limits records.
+    containing one wraps short. A line whose *source* has a bracket does not translate today (the pipeline masks with
+    the Kirikiri parser), and `collect_exports` un-escapes `[[` before wrapping; fix the count with per-engine masking.
     """
     return BGI_BREAK.join(wrap_lines(text, width))
 
