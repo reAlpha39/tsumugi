@@ -7,8 +7,9 @@ one; size does not separate them.
 `extractlocal` is all-or-nothing: one script it cannot read aborts the call and writes no JSON for any file in it
 (measured: one bad script cost 24 of 29 scenes). So it is always called on exactly one file.
 
-Every subprocess goes through the `run` callback, which the caller supplies (the job's stop-aware, process-tracked
-runner in production). That keeps this module testable with fakes and keeps a hung GARbro killable by Stop.
+Every subprocess goes through the `run` callback, which the caller supplies. That keeps this module testable with fakes
+and lets a stop-aware runner be wired in later; today the import passes the plain `subprocess_run` (see
+`BgiAdapter.import_scripts`), so a hung tool ends at `TOOL_TIMEOUT_S`, not at Stop.
 """
 
 import json
@@ -172,10 +173,13 @@ def extract_scripts(
             scripts = 0
             for name in names:
                 path = folder / _local(name)
-                if path.is_symlink() or not path.is_file():
-                    if path.is_symlink():
-                        log(f"Skipped {archive.name}/{name}: it is a link")
-                        failed.append(name)
+                if path.is_symlink():
+                    log(f"Skipped {archive.name}/{name}: it is a link")
+                    failed.append(name)
+                    continue
+                if not path.is_file():  # listed, exit 0, nothing written: it may be a scene, so report it
+                    log(f"Skipped {archive.name}/{name}: GARbro wrote no file for it")
+                    failed.append(name)
                     continue
                 with path.open("rb") as f:  # a media entry in a script archive must not be read whole
                     if f.read(len(SCRIPT_MAGIC)) != SCRIPT_MAGIC:

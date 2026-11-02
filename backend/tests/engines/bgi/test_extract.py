@@ -59,14 +59,14 @@ def tools(tmp_path, monkeypatch):
     return SimpleNamespace(plan=plan, calls=calls, run=run, settings=Settings(tool_dir=tool_dir))
 
 
-def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes]]) -> Path:
+def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes | dict]]) -> Path:
     """A game folder holding one BURIKO ARC20 archive per name, and the entries the fake GARbro reports for it."""
     game = tmp_path / "game"
     game.mkdir()
     plan = {}
     for name, entries in archives.items():
         (game / name).write_bytes(BGI_MAGIC + b"\x00" * 8)
-        plan[name] = {"entries": {entry: list(data) for entry, data in entries.items()}}
+        plan[name] = {"entries": {e: d if isinstance(d, dict) else list(d) for e, d in entries.items()}}
     tools.plan.write_text(json.dumps(plan))
     return game
 
@@ -165,6 +165,16 @@ def test_entries_that_are_not_scripts_are_left_out_of_a_script_archive(tmp_path,
     scripts, unreadable, _ = run(tmp_path, tools, game)
     assert sorted(scripts) == ["scene_a"]
     assert unreadable == []
+
+
+def test_a_listed_entry_garbro_did_not_write_is_reported_unread(tmp_path, tools):
+    # GARbro listed it and exited 0 but wrote no file (a name decoded differently from the one on disk, say): the
+    # entry sits in a script archive, so it may be a scene, and it must not vanish without a word
+    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A, "scene_b": {"missing": True}}})
+    scripts, unreadable, log = run(tmp_path, tools, game)
+    assert sorted(scripts) == ["scene_a"]
+    assert unreadable == ["scene_b"]
+    assert "Skipped data01000.arc/scene_b: GARbro wrote no file for it" in log
 
 
 def test_a_script_archive_garbro_cannot_extract_is_reported_unread(tmp_path, tools):

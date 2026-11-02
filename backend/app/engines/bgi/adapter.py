@@ -200,7 +200,9 @@ class BgiAdapter(EngineAdapter):
         for script in sorted(patch.glob("*.bgi")):
             entry = script.stem
             target = _install_target(game_path, entry)
-            if target.exists() and not _is_ours(target, ours.get(entry)):
+            # A file byte-for-byte this patch's script is ours too: an install that failed while renaming left it in
+            # place and recorded nothing, and refusing it would wedge every later install.
+            if target.exists() and not (_is_ours(target, ours.get(entry)) or _is_ours(target, _sha256(script))):
                 raise InstallConflict(f"the game folder already has a {entry} that is not ours; move it out first")
             targets.append((entry, script, target))
         if not targets:  # an empty folder would report a successful install that changed nothing
