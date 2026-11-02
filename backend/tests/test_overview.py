@@ -47,6 +47,14 @@ def test_a_translation_only_on_an_orphaned_line_has_no_patch_item(db, imported_l
     assert "patch" not in _kinds(db, tmp_path)
 
 
+def test_waiting_triage_counts_orphans_as_the_triage_page_does(db, imported_lines, tmp_path):
+    imported_lines[0].status, imported_lines[0].translation, imported_lines[0].qc_status = "drafted", "x", "error"
+    imported_lines[1].status, imported_lines[1].translation = ORPHANED, "old"  # listed in Triage until discarded
+    db.flush()
+    assert _kinds(db, tmp_path)["triage"]["count"] == 2
+    assert progress_segments(db)["triage"] == 1  # Progress still leaves orphans out
+
+
 def test_an_empty_project_is_all_zero(db, project):
     assert set(progress_segments(db).values()) == {0}
     assert file_rows(db) == []

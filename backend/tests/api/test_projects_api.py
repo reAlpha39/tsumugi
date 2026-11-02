@@ -289,7 +289,7 @@ def test_reimport_skips_our_installed_patch(client, project_slug, sample_game): 
         project.installed_patch_sha256 = hashlib.sha256(patch.read_bytes()).hexdigest()
         db.commit()
     assert client.post(f"/api/projects/{project_slug}/import", json={}).json() == \
-        {"kept": 7, "moved": 0, "new": 0, "orphaned": 0, "needs_unencrypted_dll": False}
+        {"kept": 7, "moved": 0, "new": 0, "orphaned": 0, "needs_unencrypted_dll": False, "unreadable": []}
 
 
 def test_reimport_reads_an_official_patch_that_replaced_ours(client, project_slug, sample_game):
@@ -542,3 +542,17 @@ def test_project_out_hides_assistant_usage(client, project_slug):
     body = client.get(f"/api/projects/{project_slug}").json()
     assert "assistant_usage" not in body
     assert "patch_built_at" in body
+
+
+def test_pointing_a_project_at_a_bgi_game_records_the_new_engine(client, project_slug, tmp_path):
+    # an existing project must be able to become BGI, or the only route is deleting and recreating it
+    bgi = tmp_path / "bgi"
+    bgi.mkdir()
+    (bgi / "game.exe").write_bytes(b"MZ")
+    (bgi / "system.arc").write_bytes(b"BURIKO ARC20" + b"\x00" * 8)
+    r = client.patch(f"/api/projects/{project_slug}/game", json={"game_path": str(bgi)})
+    assert r.status_code == 200
+    assert r.json()["engine"] == "bgi"
+    back = client.patch(f"/api/projects/{project_slug}/game", json={"game_path": str(bgi.parent / "nope")})
+    assert back.status_code == 422  # an invalid folder changes nothing
+    assert client.get(f"/api/projects/{project_slug}").json()["engine"] == "bgi"

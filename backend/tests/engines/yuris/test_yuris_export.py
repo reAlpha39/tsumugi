@@ -12,13 +12,14 @@ from pathlib import Path
 import pytest
 
 from app.core.config import load_settings
-from app.engines.base import ExportMessage, StaleExport, UnencodableText, promote_source
+from app.engines.base import ExportMessage, StaleExport, promote_source
+from app.engines.bgi.encoding import UnencodableText
 from app.engines.kirikiri import scn
 from app.engines.yuris import adapter as adapter_module
 from app.engines.yuris import ystb
 from app.engines.yuris.adapter import MANIFEST, YurisAdapter, _hash
 from app.engines.yuris.ypf import read_ypf
-from app.patching import validate_cp932
+from app.patching import validate_encoding
 from tests.fakes import COMMAND_LIST, _ystb_entries, fake_ystb, fake_vntextpatch
 from tests.helpers.ypf import build_ypf
 
@@ -189,14 +190,14 @@ def test_a_failed_tool_copy_leaves_no_temp_directory(tmp_path, monkeypatch):
 def test_a_character_cp932_cannot_hold_fails_naming_the_line(tmp_path):
     """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so the build must
     refuse it before any adapter's export runs. The error has to name the line, or the owner cannot find the text to
-    fix. The check is shared (`patching.validate_cp932`); this pins it over a Yu-ris message."""
-    with pytest.raises(UnencodableText, match=r"cp932 cannot encode.*ysbin/yst00001\.ybn.*line 1 has '\u2014'"):
-        validate_cp932({SCENARIO: [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
+    fix. The check is shared (`patching.validate_encoding`); this pins it over a Yu-ris message."""
+    with pytest.raises(UnencodableText, match=r"Shift-JIS cannot store.*ysbin/yst00001\.ybn:1"):
+        validate_encoding({SCENARIO: [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
 
 
 def test_a_character_cp932_cannot_hold_in_a_speaker_fails_naming_the_line():
-    with pytest.raises(UnencodableText, match=r"line 1 has '\u00e9'"):
-        validate_cp932({SCENARIO: [msg(1, "Fine", speaker="C\u00e9line")]})
+    with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn:1"):
+        validate_encoding({SCENARIO: [msg(1, "Fine", speaker="C\u00e9line")]})
 
 
 def test_a_build_with_an_encodable_translation_still_succeeds(tmp_path):

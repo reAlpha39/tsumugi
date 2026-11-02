@@ -1,0 +1,187 @@
+"""`BgiAdapter.export_scripts`: the sidecar's entries with the translated ones replaced, the break a real newline.
+
+BGI's break is a newline; `[r]` and the PSB's `\\n` are Kirikiri conventions and must never be written here.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from app.core.config import load_settings
+from app.db.models import Line, ScriptFile
+from app.engines.base import ExportMessage, StaleExport
+from app.engines.bgi.adapter import BGI_BREAK, BgiAdapter, is_bgi, wrap_bgi
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash
+from app.patching import _adapter, collect_exports
+
+FIXTURES = Path(__file__).parents[2] / "fixtures/bgi"
+
+SCENE_A = (FIXTURES / "scene_a.bgi").read_bytes()
+SCENE_A_JSON = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
+FAKE_MAGIC = b"FAKEBGI\n"  # what the fake writes before the JSON it was handed
+
+
+@pytest.fixture
+def bgi_vntextpatch(monkeypatch):
+    """`insertlocal` replaced: writes FAKE_MAGIC then the JSON it was given, so a test reads back exactly what the
+    tool would insert into the script."""
+    def fake(settings, name, args, cwd=None):
+        assert name == VNTEXTPATCH
+        command, scn_dir, json_dir, out_dir = args[0], Path(args[1]), Path(args[2]), Path(args[3])
+        assert command == "insertlocal"
+        for scn in sorted(scn_dir.glob("*.bgi")):
+            path = json_dir / f"{scn.stem}.json"
+            if path.is_file():
+                (out_dir / scn.name).write_bytes(FAKE_MAGIC + path.read_bytes())
+            else:
+                shutil.copyfile(scn, out_dir / scn.name)
+
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake)
+
+
+@pytest.fixture
+def bgi_workdir(tmp_path):
+    """`scene_a.bgi` and VNTextPatch's own JSON staged as an import leaves them."""
+    work = tmp_path / "w"
+    (work / "source").mkdir(parents=True)
+    (work / "source/scene_a.bgi").write_bytes(SCENE_A)
+    shutil.copyfile(FIXTURES / "scene_a.json", work / "source/scene_a.bgi.json")
+    return work
+
+
+def entries(path: Path) -> list[dict]:
+    return json.loads(path.read_bytes().removeprefix(FAKE_MAGIC))
+
+
+def export(workdir: Path, out: Path, messages: dict[str, list[ExportMessage]]) -> list[Path]:
+    return BgiAdapter(load_settings()).export_scripts(workdir, {}, messages, out)
+
+
+def hash_of(i: int) -> str:
+    return entry_hash(SCENE_A_JSON[i].get("name"), SCENE_A_JSON[i]["message"])
+
+
+def test_export_replaces_only_translated_messages(tmp_path, bgi_workdir, bgi_vntextpatch):
+    msg = ExportMessage(1, hash_of(1), "Nasuka", "Huh?")
+    out = tmp_path / "patch"
+    assert export(bgi_workdir, out, {"scene_a.bgi": [msg]}) == [out / "scene_a.bgi"]
+    got = entries(out / "scene_a.bgi")
+    assert got[1] == {"name": "Nasuka", "message": "Huh?"}
+    assert got[:1] + got[2:] == SCENE_A_JSON[:1] + SCENE_A_JSON[2:]  # every other entry untouched
+    assert list(out.iterdir()) == [out / "scene_a.bgi"]  # nothing else leaks into the patch
+
+
+def test_an_untranslated_speaker_stays(tmp_path, bgi_workdir, bgi_vntextpatch):
+    msg = ExportMessage(1, hash_of(1), None, "Huh?")  # no English name yet: the entry's own name stays
+    out = tmp_path / "patch"
+    export(bgi_workdir, out, {"scene_a.bgi": [msg]})
+    assert entries(out / "scene_a.bgi")[1] == {"name": SCENE_A_JSON[1]["name"], "message": "Huh?"}
+
+
+def test_a_wrapped_message_uses_a_real_newline_not_the_r_token(tmp_path, bgi_workdir, bgi_vntextpatch):
+    text = "The Holy Grail War begins tonight. There is no turning back."
+    assert wrap_bgi(text, 30) == f"The Holy Grail War begins{BGI_BREAK}tonight. There is no turning{BGI_BREAK}back."
+    out = tmp_path / "patch"
+    export(bgi_workdir, out, {"scene_a.bgi": [ExportMessage(1, hash_of(1), None, wrap_bgi(text, 30))]})
+    message = entries(out / "scene_a.bgi")[1]["message"]
+    assert message == f"The Holy Grail War begins{BGI_BREAK}tonight. There is no turning{BGI_BREAK}back."
+    assert "[r]" not in message and "\\n" not in message  # neither Kirikiri token: both would show as text
+
+
+def test_an_existing_newline_in_a_message_survives_a_round_trip(tmp_path, bgi_workdir, bgi_vntextpatch):
+    # two messages in the test games carry a real break; they must not be escaped or dropped
+    text = "一行目\n二行目"
+    sidecar = bgi_workdir / "source/scene_a.bgi.json"
+    staged = [{**SCENE_A_JSON[0], "message": text}, *SCENE_A_JSON[1:]]
+    sidecar.write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    out = tmp_path / "patch"
+    export(bgi_workdir, out, {"scene_a.bgi": [ExportMessage(1, hash_of(1), None, "one\r\ntwo")]})
+    got = entries(out / "scene_a.bgi")
+    assert got[0]["message"] == text  # left alone, break intact
+    assert got[1]["message"] == "one\r\ntwo"  # written verbatim, not turned into `\\n` or `[r]`
+
+
+@pytest.mark.parametrize("ordinal, source_hash", [
+    (1, "0" * 40),  # the entry changed
+    (len(SCENE_A_JSON), hash_of(1)),  # the entry is gone
+    (-1, hash_of(1)),  # not an index, though the last entry matches it
+])
+def test_a_stale_hash_fails_the_export(tmp_path, bgi_workdir, bgi_vntextpatch, ordinal, source_hash):
+    with pytest.raises(StaleExport) as e:
+        export(bgi_workdir, tmp_path / "patch", {"scene_a.bgi": [ExportMessage(ordinal, source_hash, None, "Hi")]})
+    assert e.value.relative_path == "scene_a.bgi"
+
+
+def test_a_file_with_no_messages_is_not_exported(tmp_path, bgi_workdir, bgi_vntextpatch):
+    out = tmp_path / "patch"
+    out.mkdir()
+    (out / "stale.bgi").write_bytes(b"old")
+    assert export(bgi_workdir, out, {"scene_a.bgi": []}) == []
+    assert list(out.iterdir()) == []
+
+
+def test_without_vntextpatch_output_is_a_runtime_error(tmp_path, bgi_workdir, monkeypatch):
+    monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", lambda settings, name, args, cwd=None: None)
+    with pytest.raises(RuntimeError, match=r"VNTextPatch wrote no scene_a\.bgi"):  # a patch without the translation
+        export(bgi_workdir, tmp_path / "patch", {"scene_a.bgi": [ExportMessage(1, hash_of(1), None, "Hi")]})
+
+
+def test_collect_exports_sends_bgi_lines_to_the_bgi_adapter(db, project):
+    project.engine, project.chars_per_line = "bgi", 10
+    script = ScriptFile(relative_path="scene_a.bgi", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
+                translation="One two three four", status="accepted"))
+    db.flush()
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["scene_a.bgi"]
+    assert message.body == f"One two{BGI_BREAK}three four"  # BGI's break, never `[r]`
+
+
+def test_a_kirikiri_project_still_gets_the_kirikiri_adapter(db, project):
+    assert isinstance(_adapter(load_settings(), "kirikiri"), KirikiriAdapter)
+    assert isinstance(_adapter(load_settings(), "bgi"), BgiAdapter)
+    project.chars_per_line = 10
+    script = ScriptFile(relative_path="a.ks.scn", source_sha256="x")  # a message file: no source to read
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
+                translation="One two three four", status="accepted"))
+    db.flush()
+    (message,) = collect_exports(db, project, KirikiriAdapter(load_settings()))["a.ks.scn"]
+    assert message.body == "One two[r]three four"  # Kirikiri's wrap is unchanged
+
+
+def test_is_bgi():
+    assert is_bgi("scene_a.bgi") and is_bgi("sub/SCENE.BGI")
+    assert not is_bgi("scenario/first.ks") and not is_bgi("a.ks.scn")
+
+
+def test_a_stored_escape_exports_as_one_bracket(db, project):
+    # The DB keeps a literal `[` as `[[` for every engine; Kirikiri undoes it in from_kag, BGI must undo it here,
+    # or the game draws a double bracket while the Scripts grid shows one.
+    project.engine, project.chars_per_line = "bgi", 200
+    script = ScriptFile(relative_path="scene_a.bgi", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
+                translation="[[laughs] He said", status="accepted"))
+    db.flush()
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["scene_a.bgi"]
+    assert message.body == "[laughs] He said"
+
+
+def test_a_kirikiri_escape_is_still_undone_by_its_own_path(db, project):
+    # the same stored text on a Kirikiri message keeps its existing behaviour (from_kag, not this branch)
+    project.chars_per_line = 200
+    script = ScriptFile(relative_path="a.ks.scn", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
+                translation="[[laughs] He said", status="accepted"))
+    db.flush()
+    (message,) = collect_exports(db, project, KirikiriAdapter(load_settings()))["a.ks.scn"]
+    assert message.body == "[[laughs] He said"  # Kirikiri's _scn_entries applies from_kag on export
