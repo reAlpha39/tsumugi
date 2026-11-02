@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { HostActionsContext, IsHostContext } from '../../context'
+import { EngineContext, HostActionsContext, IsHostContext } from '../../context'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
 import { ev, job } from '../../test/factories'
@@ -146,5 +146,36 @@ describe('an encrypted game', () => {
     expect(await screen.findByText('The raw scripts are encrypted.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
     expect(api.getDump).not.toHaveBeenCalled()
+  })
+})
+
+describe('a game whose scripts are not extracted yet', () => {
+  const needsExtraction = new ApiError(409, { detail: 'needs_extraction', message: 'Not extracted yet' })
+
+  async function renderPanel(engine: string, hostActions: boolean) {
+    vi.spyOn(api, 'importProject').mockRejectedValue(needsExtraction)
+    vi.spyOn(api, 'getSettings').mockResolvedValue({ runners: [], host: {} as import('../../types').HostSettings })
+    vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
+    vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
+    render(
+      <EngineContext.Provider value={engine}>
+        <HostActionsContext.Provider value={hostActions}>
+          <ImportPanel slug="s" />
+        </HostActionsContext.Provider>
+      </EngineContext.Provider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /import/i }))
+  }
+
+  test('needs_extraction opens the panel for a bgi project', async () => {
+    await renderPanel('bgi', false)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not extracted yet')
+    expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+  })
+
+  test('needs_extraction does not open the Kirikiri panel without host actions', async () => {
+    await renderPanel('kirikiri', false)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not extracted yet')
+    expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
   })
 })

@@ -181,10 +181,12 @@ function Outcome({ status, events, summary, failureText, showNotes }: { status: 
   )
 }
 
-/** Runs an agent as a job that gets the scripts out of the archives and imports them; follows its log until it
- * ends, and picks it up again when the panel is opened while it works. `onBusyChange` tells the panel when the other
- * way has to wait; `disabled` is for as long as the other way is going. */
-function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method, controls, controlsSaving = false }: {
+/** Runs an extract job (an agent, or the bundled tools) that gets the scripts out of the archives and imports them;
+ * follows its log until it ends, and picks it up again when the panel is opened while it works. `onBusyChange` tells
+ * the panel when the other way has to wait; `locked` is for as long as the other way is going. `needsHost` false
+ * leaves the button on whatever the host-actions switch says (a BGI extraction reads files and starts no game or
+ * download); `autoStart` starts the job once, on mount. */
+function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method, controls, controlsSaving = false, needsHost = true, autoStart = false }: {
   slug: string
   onImported: (summary: ImportSummary) => void
   onBusyChange: (busy: boolean) => void
@@ -199,8 +201,10 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   method: 'agent' | 'cxdec'
   controls?: (disabled: boolean) => React.ReactNode
   controlsSaving?: boolean
+  needsHost?: boolean
+  autoStart?: boolean
 }) {
-  const hostActions = useContext(HostActionsContext)
+  const hostActions = useContext(HostActionsContext) || !needsHost
   const [jobId, setJobId] = useState<number | null>(null)
   const [job, setJob] = useState<JobOut | null>(null)
   const [events, setEvents] = useState<EventOut[]>([])
@@ -211,6 +215,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   const [stopping, setStopping] = useState(false) // stays set until the job ends, so a Stop is sent once
   const answered = useRef(new Set<string>())
   const reported = useRef<number | null>(null) // the job whose import onImported has been told
+  const autoStarted = useRef(false) // React runs an effect twice in development; the job starts once
   const finishedAt = job?.finished_at
   const activeId = jobId ?? followJobId
   const running = activeId !== null && !finishedAt
@@ -277,6 +282,12 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     }
   }
 
+  useEffect(() => {
+    if (!autoStart || autoStarted.current) return
+    autoStarted.current = true
+    void start()
+  }, [autoStart]) // eslint-disable-line react-hooks/exhaustive-deps -- start() is read once, on mount
+
   const stop = async () => {
     if (jobId === null) return
     setStopping(true)
@@ -325,17 +336,40 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   )
 }
 
-/** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with.
- * A BGI project has none: its scripts come straight out of its own archives, so every way below is Kirikiri's. */
-export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
+/** The ways to get the raw scripts of a game. `onImported` gets the import the chosen way ended with. A Kirikiri
+ * project has three; a BGI project has Extract with bundled tools only, and `autoStart` begins it. */
+export function GetScriptsPanel({ slug, onImported, autoStart = false }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart?: boolean }) {
   const engine = useContext(EngineContext)
-  if (engine === 'bgi') {
-    return <p className="text-muted">This game&apos;s raw scripts are read straight out of its archives at import.</p>
-  }
+  if (engine === 'bgi') return <BgiWays slug={slug} onImported={onImported} autoStart={autoStart} />
   return <KirikiriWays slug={slug} onImported={onImported} />
 }
 
-/** Dump by playing, the bundled tools, and the agent: none of them reads a BGI archive. */
+/** A BGI game's scripts are read out of its archives by the bundled tools as a job. It needs no host: nothing runs the
+ * game, and the game folder is not changed. */
+function BgiWays({ slug, onImported, autoStart }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart: boolean }) {
+  const [loading, setLoading] = useState(true)
+  const [follow, setFollow] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    getExtract(slug).then(
+      (result) => { if (live) setFollow(result.job_id) },
+      (err) => { if (live) setError(detailMessage(err, 'Could not check whether an extraction is running.')) },
+    ).finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [slug])
+  const onBusyChange = useCallback((busy: boolean) => { if (busy) setFollow(null) }, []) // ExtractJob has taken the job up
+  return (
+    <div className="flex flex-col gap-4">
+      {!loading && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={onBusyChange} locked={false} followJobId={follow} startJob={(slug) => startCxdecExtract(slug)} needsHost={false} autoStart={autoStart && follow === null}
+        intro="Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
+        buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No story script could be extracted." showNotes={false} />}
+      {error && <p role="alert" className="text-crimson">{error}</p>}
+    </div>
+  )
+}
+
+/** Dump by playing, the bundled tools, and the agent, for a Kirikiri game. */
 function KirikiriWays({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
   const [controlsSaving, setControlsSaving] = useState(false)
