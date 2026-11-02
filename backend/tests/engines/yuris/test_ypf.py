@@ -137,3 +137,91 @@ def test_bad_zlib_data_is_a_named_failure(tmp_path):
 def test_an_empty_archive_reads_as_no_entries(tmp_path):
     archive = read_ypf(build_ypf(tmp_path / "data.ypf", {}))
     assert archive.entries == [] and archive.version == 0x1EE
+
+
+def test_a_thirteen_byte_name_length_round_trips(tmp_path):
+    """Only a name whose length is 13 tells the two orders apart; 18 and 8 agree either way."""
+    name = "ysbin/yst.ybn"
+    assert len(name) == 13
+    path = build_ypf(tmp_path / "data.ypf", {name: b"YSTB"})
+    assert path.read_bytes()[0x24] == 0xEC  # _swap(13) ^ 0xFF, as the real archives store it
+    assert [e.name for e in read_ypf(path).entries] == [name]
+
+
+def test_a_file_shorter_than_a_header_is_a_named_failure(tmp_path):
+    path = tmp_path / "data.ypf"
+    path.write_bytes(b"YPF\x00" + bytes(12))
+    with pytest.raises(YpfFormatError, match="truncated"):
+        read_ypf(path)
+
+
+def test_a_negative_entry_count_is_a_named_failure(tmp_path):
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB"})
+    data = bytearray(path.read_bytes())
+    data[0x08:0x0C] = (-1).to_bytes(4, "little", signed=True)
+    path.write_bytes(bytes(data))
+    with pytest.raises(YpfFormatError, match="negative entry count"):
+        read_ypf(path)
+
+
+def test_a_zero_name_length_is_a_named_failure(tmp_path):
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB"})
+    data = bytearray(path.read_bytes())
+    data[0x24] = 0xFF  # _swap(0xFF ^ 0xFF) is 0
+    path.write_bytes(bytes(data))
+    with pytest.raises(YpfFormatError, match="impossible name length"):
+        read_ypf(path)
+
+
+def test_a_first_name_too_short_to_guess_a_key_is_a_named_failure(tmp_path):
+    # No 3-byte length survives the swap table, so the length byte is set to the one that decodes
+    # to 3 and the stated directory size is shrunk to match.
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB"})
+    data = bytearray(path.read_bytes())
+    data[0x24] = _swap(3) ^ 0xFF
+    data[0x0C:0x10] = (0x20 + 5 + 3 + TAIL_SIZE).to_bytes(4, "little")
+    path.write_bytes(bytes(data))
+    with pytest.raises(YpfFormatError, match="too short"):
+        read_ypf(path)
+
+
+def test_a_payload_that_runs_into_the_next_one_is_a_named_failure(tmp_path):
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB", "ysbin/yst00002.ybn": b"YSTB"})
+    data = bytearray(path.read_bytes())
+    pos = 0x20 + 5 + _swap(data[0x24] ^ 0xFF) + 6  # entry 0's size field
+    data[pos:pos + 4] = (int.from_bytes(data[pos:pos + 4], "little") + 4).to_bytes(4, "little")
+    path.write_bytes(bytes(data))
+    with pytest.raises(YpfFormatError, match="runs into the next one"):
+        read_ypf(path)
+
+
+def test_an_unpacked_size_mismatch_is_a_named_failure(tmp_path):
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"YSTB" * 4})
+    data = bytearray(path.read_bytes())
+    pos = 0x20 + 5 + _swap(data[0x24] ^ 0xFF) + 2  # the tail's unpacked size field
+    data[pos:pos + 4] = (100).to_bytes(4, "little")
+    path.write_bytes(bytes(data))
+    with pytest.raises(YpfFormatError, match="declares 100"):
+        read_ypf(path)
+
+
+def test_a_truncated_zlib_stream_is_a_named_failure(tmp_path):
+    """A stream cut off mid-way must still fail; an inflater stops quietly instead of raising."""
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"A" * 100})
+    data = bytearray(path.read_bytes())
+    pos = 0x20 + 5 + _swap(data[0x24] ^ 0xFF) + 6  # entry 0's stored-size field
+    data[pos:pos + 4] = (int.from_bytes(data[pos:pos + 4], "little") - 4).to_bytes(4, "little")
+    path.write_bytes(bytes(data))
+    with pytest.raises(YpfFormatError, match="truncated zlib"):
+        read_ypf(path)
+
+
+def test_inflation_stops_at_the_declared_size(tmp_path):
+    """A small entry declaring a small size must not be inflated into a large allocation."""
+    path = build_ypf(tmp_path / "data.ypf", {SCENARIO: b"A" * (4 << 20)})
+    data = bytearray(path.read_bytes())
+    pos = 0x20 + 5 + _swap(data[0x24] ^ 0xFF) + 2
+    data[pos:pos + 4] = (1024).to_bytes(4, "little")
+    path.write_bytes(bytes(data))
+    with pytest.raises(YpfFormatError, match="past its declared size"):
+        read_ypf(path)
