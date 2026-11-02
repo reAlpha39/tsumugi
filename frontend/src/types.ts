@@ -207,6 +207,7 @@ export interface ImportSummary {
   new: number
   orphaned: number
   needs_unencrypted_dll: boolean
+  unreadable?: string[] // scripts the parser could not read: skipped, and named so nothing drops silently
 }
 
 export interface DumpStatus {
