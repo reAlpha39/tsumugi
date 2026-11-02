@@ -101,7 +101,7 @@ def write_ypf(path: Path, entries: list[YpfEntry], *, version: int, key: int) ->
     and loses its trailer (see the module docstring).
     """
     tail_size = _tail_size(version)
-    raw_names = [_raw_name(entry.name, key) for entry in entries]
+    raw_names = [_raw_name(entry.name) for entry in entries]
     directory_size = _HEADER_SIZE + sum(_ENTRY_HEAD.size + len(raw) + tail_size for raw in raw_names)
 
     directory, body, offset = bytearray(), bytearray(), directory_size
@@ -120,12 +120,16 @@ def write_ypf(path: Path, entries: list[YpfEntry], *, version: int, key: int) ->
     _replace(path, header + bytes(directory) + bytes(body))
 
 
-def _raw_name(name: str, key: int) -> bytes:
-    """The archive's name bytes. The length byte is one byte, so 1 to 255 is all it can hold."""
-    raw = name.replace("/", "\\").encode("cp932")
+def _raw_name(name: str) -> bytes:
+    """The archive's name bytes, before keying. The length byte is one byte, so 1 to 255 is all it
+    can hold."""
+    try:
+        raw = name.replace("/", "\\").encode("cp932")
+    except UnicodeEncodeError as e:
+        raise YpfFormatError(f"{name!r}: a name must be cp932-encodable: {e}") from e
     if not 1 <= len(raw) <= 255:
         raise YpfFormatError(f"{name!r}: a name must be 1 to 255 bytes, this one is {len(raw)}")
-    return bytes(b ^ key for b in raw)
+    return raw
 
 
 def _carried(entry: YpfEntry) -> tuple[bytes, bytes] | None:

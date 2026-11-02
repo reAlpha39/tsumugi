@@ -270,6 +270,24 @@ def test_a_thirteen_byte_name_is_swapped_before_it_is_xored(tmp_path):
     assert read_ypf(path).entries[0].name == name
 
 
+def test_the_directory_stores_keyed_names_not_plaintext(tmp_path):
+    """A plaintext name re-reads fine with key 0, so a round trip cannot catch an unkeyed write.
+
+    The real archives key their names, and an engine expecting a key cannot resolve plaintext.
+    """
+    path = tmp_path / "out.ypf"
+    write_ypf(path, [_entry("ysbin/yst.ybn")], version=0x1EE, key=0xFF)
+    data = path.read_bytes()
+    assert bytes(b ^ 0xFF for b in b"ysbin\\yst.ybn") in data
+    assert b"ysbin\\yst.ybn" not in data
+    assert read_ypf(path).key == 0xFF
+
+
+def test_a_name_that_is_not_cp932_is_a_named_failure(tmp_path):
+    with pytest.raises(YpfFormatError, match="cp932"):
+        write_ypf(tmp_path / "out.ypf", [_entry("ysbin/\u2603")], version=0x1EE, key=0xFF)
+
+
 def test_the_name_hash_and_checksum_are_written_through(tmp_path):
     entry = YpfEntry(SCENARIO, b"YSTB" * 4, False, b"\xff" * 5, 1, 0x1234, 0xABCD, b"YSTB" * 4)
     path = tmp_path / "out.ypf"
