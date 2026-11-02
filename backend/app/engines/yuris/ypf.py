@@ -1,9 +1,9 @@
-"""Pure-Python reader for Yu-ris YPF archives.
+"""Pure-Python reader and writer for Yu-ris YPF archives.
 
 Archives come from the user's game folder, so every size and offset read from
 one is checked against the data actually present before it is used. Each entry's
 payload is followed by a block of undocumented bytes that the engine needs; it is
-carried through verbatim and never parsed.
+carried through verbatim and never parsed, in both directions.
 """
 
 import struct
@@ -81,6 +81,32 @@ def _parse_header(data: bytes) -> tuple[int, int, int]:
     if not _HEADER_SIZE <= directory_size <= len(data):
         raise YpfFormatError(f"directory size {directory_size} does not fit the {len(data)}-byte archive")
     return version, count, directory_size
+
+
+def write_ypf(path: Path, entries: list[YpfEntry], *, version: int, key: int) -> None:
+    """Write a fresh archive: header, directory, then each payload followed by its trailer.
+
+    Names are keyed and `\\`-separated, payloads re-compressed when `packed`, and each trailer is
+    written back verbatim after its own payload. The name hash and checksum are carried through.
+    """
+    tail_size = _tail_size(version)
+    raw_names = [entry.name.replace("/", "\\").encode("cp932") for entry in entries]
+    directory_size = _HEADER_SIZE + sum(_ENTRY_HEAD.size + len(raw) + tail_size for raw in raw_names)
+
+    directory, body, offset = bytearray(), bytearray(), directory_size
+    for raw, entry in zip(raw_names, entries):
+        stored = zlib.compress(entry.payload) if entry.packed else entry.payload
+        tail = _TAIL.pack(entry.file_type, int(entry.packed), len(entry.payload), len(stored), offset)
+        # The checksum is the tail's last field; anything between it and _TAIL is version padding,
+        # which the reader also drops, so it is written as zeroes.
+        tail += bytes(tail_size - _TAIL.size - 4) + struct.pack("<I", entry.checksum)
+        directory += (struct.pack("<I", entry.name_hash) + bytes([_swap(len(raw)) ^ 0xFF])
+                      + bytes(b ^ key for b in raw) + tail)
+        body += stored + entry.trailer
+        offset += len(stored) + len(entry.trailer)
+
+    header = MAGIC + struct.pack("<Iii", version, len(entries), directory_size) + bytes(16)
+    path.write_bytes(header + bytes(directory) + bytes(body))
 
 
 def _tail_size(version: int) -> int:
