@@ -37,10 +37,19 @@ The owner wants one model for both engines (2026-11-02): **get the raw scripts**
 ## Decided
 
 - **Folder layout.** `dump/<entry>.bgi` (the raw script bytes) and `dump/<entry>.bgi.json` (VNTextPatch's entries, as `read_one` returns them). Entry names are flat in both test games; `_check_unique_basenames` still guards the import.
-- **One read per script.** `extract_scripts` already parses each script with `read_one` to test it. It returns those entries, so the job writes the JSON without a second VNTextPatch call (this closes review finding 4).
+- **One read per script.** `extract_scripts` already parses each script with `read_one` to test it. It returns those entries, so the job writes the JSON without a second VNTextPatch call (this closes review finding 4). Its callers are the adapter's `_stage` (which goes away with this part) and the tests.
 - **Route.** `POST /extract/cxdec` (UI name Extract with bundled tools) becomes engine-aware: a BGI project runs the BGI job instead of being refused. The `27b22a1` guard on that route is removed; the dump and agent guards stay.
 - **Host gating.** Today a BGI import needs no host, and a LAN device can run it. BGI extraction writes nothing to the game folder, so it keeps that: the BGI branch of the route is not behind `require_host_action`. Kirikiri's branch keeps its gate. (Builder's choice how: a separate dependency check inside the route, or a second route the UI picks by engine.)
 - **Existing BGI projects.** None is in the project state list, so there is no migration. A BGI project whose `extracted_dir` is unset answers `needs_extraction` on its next import.
+
+- **Outcome.** Pairs are written to a staging folder and moved into `dump/` only after the last tool call, so a Stop or a failure leaves `dump/` and `extracted_dir` as they were (Kirikiri's "nothing imported" rule). Nothing readable at all ends the job `done_with_errors` with no import. Otherwise the job imports and ends `done` when the import succeeded; the scripts and archives extraction could not read are logged as warnings and merged into the import summary's `unreadable`, so `GetScriptsPanel`'s Outcome shows them. (My call.)
+- **Stop.** The stop-aware runner raises when the job is cancelled, so `extract_scripts` stops spawning tools at once; the `Run` callback's signature does not change. (My call.)
+- **Time limits and log volume.** No time is measured yet. The BGI job keeps the 600 s per-call timeout but has no job deadline (the field check records how long a full run takes), and it logs one line per archive and per unread script, not each tool's output. (My call.)
+- **Case collisions.** Before anything is written, the job applies the import's `_check_unique_basenames` rule to the entry names; a collision fails the job naming both, rather than one file silently overwriting the other on NTFS. (My call.)
+- **Shared dump helpers.** `dumping.SCRIPT_SUFFIXES` gains `.bgi`, and `seed_dump_from` copies a `.bgi`'s `.bgi.json` beside it when present; Finish dump is refused for BGI, so its collection is unaffected. `_import_dump`'s "The agent found no raw scripts. Try Dump by playing." becomes engine-neutral ("No raw scripts were found."). (My call.)
+- **LAN in the UI too.** The BGI path ignores the host-actions switch everywhere, not only at the route: `ImportPanel` shows the panel, `ExtractJob`'s button is enabled, and the "works only on the machine that runs the server" copy is not shown. (My call, following the host-gating decision.)
+- **New project.** A new BGI project starts Extract with bundled tools by itself instead of an import that would fail with `needs_extraction`: it has one method, so there is no choice to ask for, and the owner's agent-centric rule says cut the click. The new-project screen follows the job like any extraction and does not show "its raw scripts were not imported". (My call.)
+- **Copy that becomes false.** `GamePage`'s "Not needed: the game is read from its own archives" for the extracted folder and the BGI copy in `GetScriptsSection` are rewritten: the folder is now set by the job. (My call; wording is the builder's.)
 
 ## Left to the builder
 
@@ -50,7 +59,7 @@ The owner wants one model for both engines (2026-11-02): **get the raw scripts**
 
 ## Tests
 
-- Extraction job on the fake GARbro and fake VNTextPatch: writes the pairs, sets `extracted_dir`, imports, logs unread scripts; Stop mid-run kills the tool and the job ends `stopped`; the game folder is byte-for-byte unchanged.
+- Extraction job on the fake GARbro and fake VNTextPatch: writes the pairs, sets `extracted_dir`, imports, logs unread scripts; Stop mid-run kills the tool and the job ends `cancelled` (shown as Stopped); the game folder is byte-for-byte unchanged.
 - Import from a folder of pairs makes no subprocess call; a `.bgi` with no JSON is reported unreadable; an empty or unset folder answers `needs_extraction`.
 - `extract_scripts` calls VNTextPatch once per script.
 - UI: a BGI project's Get the raw scripts shows only Extract with bundled tools; Re-import is back for BGI; `needs_extraction` from ImportPanel opens the panel.
