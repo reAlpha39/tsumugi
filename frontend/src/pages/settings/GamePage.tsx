@@ -113,6 +113,7 @@ function ReimportSection({ slug, engine, onImported }: { slug: string; engine: s
 /** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. */
 function GetScriptsSection({ slug, engine, onImported }: { slug: string; engine: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
+  if (engine !== 'kirikiri') return null // every way here is a Kirikiri tool, so a card explaining them would be empty
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">
       {hostActions ? (

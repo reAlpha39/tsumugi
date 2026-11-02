@@ -326,8 +326,8 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
 }
 
 /** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with.
- * Dump by playing and the bundled tools are Kirikiri's (a `version.dll` dump, `.xp3` archives), so another engine is
- * offered the agent only. */
+ * All three are Kirikiri's: the dump is a `version.dll` read, the bundled tools are `.xp3` tools, and the agent is told
+ * to find `.ks`/`.scn` and counts only those. So another engine gets no panel at all. */
 export function GetScriptsPanel({ slug, engine = 'kirikiri', onImported }: { slug: string; engine?: string; onImported: (summary: ImportSummary) => void }) {
   const kirikiri = engine === 'kirikiri'
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
@@ -359,6 +359,7 @@ export function GetScriptsPanel({ slug, engine = 'kirikiri', onImported }: { slu
   const markDumpReady = useCallback(() => setDumpReady(true), [])
   const agentId = follow.method !== 'cxdec' ? follow.job_id : null
   const cxdecId = follow.method === 'cxdec' ? follow.job_id : null
+  if (!kirikiri) return null // the agent-extract path for another engine is a separate part, not a working button
   return (
     <div className="flex flex-col gap-4">
       {kirikiri && <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />}

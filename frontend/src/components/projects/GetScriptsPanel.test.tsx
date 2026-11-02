@@ -348,10 +348,12 @@ test('a kirikiri project keeps all three ways, and the bundled tools still name 
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
 })
 
-test('a yu-ris project gets no dump and no xp3 wording, only the agent', async () => {
+test('a yu-ris project is offered none of the three ways, because none of them can work on it', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
-  render(<GetScriptsPanel slug="s" engine="yuris" onImported={vi.fn()} />)
-  expect(await screen.findByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  const { container } = render(<GetScriptsPanel slug="s" engine="yuris" onImported={vi.fn()} />)
+  await waitFor(() => expect(api.getExtract).toHaveBeenCalled())
+  expect(container).toBeEmptyDOMElement()
+  expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
   expect(screen.queryByText(/xp3/i)).not.toBeInTheDocument()
