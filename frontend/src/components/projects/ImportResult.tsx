@@ -2,8 +2,8 @@ import { useContext } from 'react'
 import { EngineContext } from '../../context'
 import type { ImportSummary } from '../../types'
 
-/** The import's counts, and what it could not read. A BGI import names the scripts whose text it dropped; a Kirikiri
- * one warns about the DLL its patch installs, which a BGI patch never places. */
+/** The import's counts, and what it could not read. Any engine's import names the scripts it skipped; a Kirikiri one
+ * also warns about the DLL its patch installs, which no other engine's patch places. */
 export function ImportResult({ summary }: { summary: ImportSummary }) {
   const engine = useContext(EngineContext)
   const unreadable = summary.unreadable ?? []
@@ -25,7 +25,7 @@ export function ImportResult({ summary }: { summary: ImportSummary }) {
           </ul>
         </div>
       )}
-      {engine !== 'bgi' && summary.needs_unencrypted_dll && (
+      {engine === 'kirikiri' && summary.needs_unencrypted_dll && (
         <p className="text-muted">Encrypted game: version.dll will be installed with the patch.</p>
       )}
     </>

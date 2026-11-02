@@ -56,7 +56,20 @@ def bgi_archives(game_path: Path) -> list[Path]:
 
 
 class BgiAdapter(EngineAdapter):
-    engine_id = "bgi"
+    @classmethod
+    def engine_name(cls) -> str:
+        return "bgi"
+
+    @classmethod
+    def writes_cp932(cls) -> bool:
+        return True  # a `.bgi` script stores Shift-JIS
+
+    def is_sidecar(self, rel: str) -> bool:
+        return is_bgi(rel)  # a `.bgi` has no regions to parse: the export writes it whole
+
+    def patch_filename(self) -> str:
+        """Empty: the patch is the folder of exported scripts, not a file (see `build_patch`)."""
+        return ""
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -157,7 +170,7 @@ class BgiAdapter(EngineAdapter):
             raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
         return written
 
-    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path | None = None) -> Path:
         """Nothing is packed: the engine reads a loose file in the game folder before the same entry in an archive, so the
         patch *is* the folder of exported scripts. A folder with no script in it is a failed build, not an empty patch."""
         if not any(p.is_file() for p in scripts_dir.glob("*.bgi")):

@@ -153,9 +153,10 @@ def create(body: ProjectIn, request: Request) -> dict:
     game_path = Path(body.game_path)
     extracted_dir = Path(body.extracted_dir) if body.extracted_dir else None
     game_exe = body.game_exe or None
-    _checked_adapter(settings, game_path, extracted_dir, game_exe)
+    adapter = _checked_adapter(settings, game_path, extracted_dir, game_exe)
     ctx = create_project(
-        settings, title=body.title, game_path=game_path, extracted_dir=extracted_dir, game_exe=game_exe
+        settings, title=body.title, game_path=game_path, extracted_dir=extracted_dir, game_exe=game_exe,
+        engine=adapter.engine_name(),
     )
     with ctx.Session() as db:
         return project_out(db, _project(db, ctx))
@@ -254,7 +255,7 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         )
         for key, value in fields.items():
             setattr(project, key, value)
-        project.engine = adapter.engine_id  # a project pointed at a different game follows its engine
+        project.engine = adapter.engine_name()  # a project pointed at a different game follows its engine
         db.commit()
         return project_out(db, project)
 
@@ -324,6 +325,7 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
         game_path = Path(project.game_path)
         extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
+        project.engine = adapter.engine_name()  # detection wins: the row follows the game folder, not the reverse
         # Only while the file is still ours: an updater may have replaced it with an official patch of that name.
         name = project.installed_patch_name
         ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)
@@ -368,7 +370,7 @@ def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineA
     resolve_speakers(db)  # a re-import can change speaker_raw, and new lines start with none
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
     # The row must name the engine the import actually read, or build and install pick the wrong adapter.
-    project.engine = adapter.engine_id
+    project.engine = adapter.engine_name()
     changed = [line for line in translated if line.status != ORPHANED and line.source_raw != old_source[line.id]]
     recheck_lines(db, changed, "re-import")
     return summary

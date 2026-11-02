@@ -4,9 +4,13 @@ from app.core.config import Settings
 from app.engines.base import EngineAdapter
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.yuris.adapter import YurisAdapter
 
 # Kirikiri first: a folder holding both a .xp3 and a BURIKO archive keeps detecting as Kirikiri.
-ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter, BgiAdapter]
+ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter, BgiAdapter, YurisAdapter]
+# Project.engine to the adapter that handles it. A new engine is one line here and one in ADAPTERS.
+BY_ENGINE: dict[str, type[EngineAdapter]] = {cls.engine_name(): cls for cls in ADAPTERS}
+FALLBACK_ENGINE = KirikiriAdapter.engine_name()  # an unknown or missing Project.engine reads as Kirikiri
 
 
 def detect(settings: Settings, game_path: Path) -> EngineAdapter | None:

@@ -137,7 +137,7 @@ def test_collect_exports_sends_bgi_lines_to_the_bgi_adapter(db, project):
     db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
                 translation="One two three four", status="accepted"))
     db.flush()
-    (message,) = collect_exports(db, project)["scene_a.bgi"]
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["scene_a.bgi"]
     assert message.body == f"One two{BGI_BREAK}three four"  # BGI's break, never `[r]`
 
 
@@ -151,7 +151,7 @@ def test_a_kirikiri_project_still_gets_the_kirikiri_adapter(db, project):
     db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
                 translation="One two three four", status="accepted"))
     db.flush()
-    (message,) = collect_exports(db, project)["a.ks.scn"]
+    (message,) = collect_exports(db, project, KirikiriAdapter(load_settings()))["a.ks.scn"]
     assert message.body == "One two[r]three four"  # Kirikiri's wrap is unchanged
 
 
@@ -170,7 +170,7 @@ def test_a_stored_escape_exports_as_one_bracket(db, project):
     db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
                 translation="[[laughs] He said", status="accepted"))
     db.flush()
-    (message,) = collect_exports(db, project)["scene_a.bgi"]
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["scene_a.bgi"]
     assert message.body == "[laughs] He said"
 
 
@@ -183,5 +183,5 @@ def test_a_kirikiri_escape_is_still_undone_by_its_own_path(db, project):
     db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="あ", source_hash="h",
                 translation="[[laughs] He said", status="accepted"))
     db.flush()
-    (message,) = collect_exports(db, project)["a.ks.scn"]
+    (message,) = collect_exports(db, project, KirikiriAdapter(load_settings()))["a.ks.scn"]
     assert message.body == "[[laughs] He said"  # Kirikiri's _scn_entries applies from_kag on export

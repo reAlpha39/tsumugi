@@ -259,8 +259,8 @@ def test_build_patch_refuses_a_folder_with_no_script(tmp_path):
 
 
 def test_patch_path_is_the_archive_for_kirikiri_and_the_folder_for_bgi(tmp_path):
-    assert patching.patch_path(tmp_path, "kirikiri") == tmp_path / "patch.xp3"
-    assert patching.patch_path(tmp_path, "bgi") == tmp_path / "scripts"
+    assert patching.patch_path(tmp_path, "kirikiri", load_settings()) == tmp_path / "patch.xp3"
+    assert patching.patch_path(tmp_path, "bgi", load_settings()) == tmp_path / "scripts"
 
 
 def test_a_kirikiri_project_still_builds_installs_and_uninstalls_a_patch_xp3(project_ctx, db):

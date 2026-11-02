@@ -1,6 +1,7 @@
 """The project Overview page: one read-only route."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
 
 from app.api.projects import project_ctx
 from app.db.models import Project
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/api/projects/{slug}/overview")
 
 
 @router.get("")
-def get_overview(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+def get_overview(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
-        engine = db.get_one(Project, ctx.slug).engine
-        return build_overview(db, patch_path(ctx.dir / "build", engine))
+        engine = db.get_one(Project, ctx.slug).engine  # the build's artefact name follows the engine
+        return build_overview(db, patch_path(ctx.dir / "build", engine, request.app.state.settings))

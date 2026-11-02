@@ -115,10 +115,12 @@ export function ReimportSection({ slug, onImported }: { slug: string; onImported
 }
 
 /** Gets the raw scripts, then imports them. A Kirikiri project follows the host-actions switch (playing the dump stays
- * on the host); a BGI project extracts with the bundled tools, which needs no host. */
+ * on the host); a BGI project extracts with the bundled tools, which needs no host. An engine whose scripts come out of
+ * its own archive at import (Yu-ris) needs no card: every way here is a Kirikiri or BGI tool. */
 export function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   const engine = useContext(EngineContext)
+  if (engine !== 'kirikiri' && engine !== 'bgi') return null
   const isBgi = engine === 'bgi'
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">

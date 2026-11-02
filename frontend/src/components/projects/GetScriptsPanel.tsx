@@ -337,10 +337,12 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
 }
 
 /** The ways to get the raw scripts of a game. `onImported` gets the import the chosen way ended with. A Kirikiri
- * project has three; a BGI project has Extract with bundled tools only, and `autoStart` begins it. */
+ * project has three; a BGI project has Extract with bundled tools only, and `autoStart` begins it. Any other engine
+ * (Yu-ris) gets no panel: its scripts come out of its own archive at import, and the agent path is a separate part. */
 export function GetScriptsPanel({ slug, onImported, autoStart = false }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart?: boolean }) {
   const engine = useContext(EngineContext)
   if (engine === 'bgi') return <BgiWays slug={slug} onImported={onImported} autoStart={autoStart} />
+  if (engine !== 'kirikiri') return null
   return <KirikiriWays slug={slug} onImported={onImported} />
 }
 
@@ -370,14 +372,15 @@ function BgiWays({ slug, onImported, autoStart }: { slug: string; onImported: (s
   )
 }
 
-/** Dump by playing, the bundled tools, and the agent, for a Kirikiri game. */
+/** Dump by playing, the bundled tools, and the agent: none of them reads another engine's archive. */
 function KirikiriWays({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
+  const kirikiri = true
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
   const [controlsSaving, setControlsSaving] = useState(false)
   const [extractSettings, setExtractSettings] = useState<{ runner: string | null; mode: 'approval' | 'yolo' }>({ runner: null, mode: 'approval' })
   const [agentBusy, setAgentBusy] = useState(false)
   const [cxdecBusy, setCxdecBusy] = useState(false)
-  const [dumping, setDumping] = useState(true)
+  const [dumping, setDumping] = useState(kirikiri) // nothing to wait for without a dump
   const [dumpReady, setDumpReady] = useState(false)
   const [loading, setLoading] = useState(true)
   const [follow, setFollow] = useState<{ job_id: number | null; method?: 'agent' | 'cxdec' | null }>({ job_id: null })
@@ -401,12 +404,13 @@ function KirikiriWays({ slug, onImported }: { slug: string; onImported: (summary
   const markDumpReady = useCallback(() => setDumpReady(true), [])
   const agentId = follow.method !== 'cxdec' ? follow.job_id : null
   const cxdecId = follow.method === 'cxdec' ? follow.job_id : null
+  if (!kirikiri) return null // the agent-extract path for another engine is a separate part, not a working button
   return (
     <div className="flex flex-col gap-4">
-      <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />
-      {!loading && dumpReady && <><ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
+      {kirikiri && <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />}
+      {!loading && (dumpReady || !kirikiri) && <>{kirikiri && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
         intro="Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game."
-        buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />
+        buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />}
       <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
         buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}

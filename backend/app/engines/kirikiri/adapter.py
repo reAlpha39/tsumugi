@@ -97,10 +97,22 @@ def _has_text_line(text: str) -> bool:
 
 
 class KirikiriAdapter(EngineAdapter):
-    engine_id = "kirikiri"
-
     def __init__(self, settings: Settings):
         self.settings = settings
+
+    @classmethod
+    def engine_name(cls) -> str:
+        return "kirikiri"
+
+    @classmethod
+    def writes_cp932(cls) -> bool:
+        return False  # `.ks` is UTF-16 LE with a BOM, a `.scn` string is UTF-8
+
+    def is_sidecar(self, rel: str) -> bool:
+        return is_scn(rel)
+
+    def patch_filename(self) -> str:
+        return "patch.xp3"
 
     def identify(self, game_path: Path) -> bool:
         return any(game_path.glob("*.xp3")) and any(p.suffix.lower() == ".exe" for p in game_path.iterdir())
@@ -312,7 +324,7 @@ class KirikiriAdapter(EngineAdapter):
             raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
         return written
 
-    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
         packed = scripts_dir.with_suffix(".xp3")
         packed.unlink(missing_ok=True)  # only this run's output counts
         try:

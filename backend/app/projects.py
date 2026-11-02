@@ -46,8 +46,11 @@ def create_project(
     game_path: Path,
     extracted_dir: Path | None,
     game_exe: str | None,
+    engine: str | None = None,
 ) -> ProjectContext:
     check_inputs(game_path, extracted_dir, game_exe)
+    if engine is None:  # the route passes what it detected; a direct caller gets the same answer here
+        engine = (detected := detect(settings, game_path)) and detected.engine_name() or "kirikiri"
     root = settings.workspace_root
     root.mkdir(parents=True, exist_ok=True)
     base = slugify(title)
@@ -62,16 +65,15 @@ def create_project(
     folder = root / slug
     session_factory = open_db(folder / DB_NAME)
     name, system_prompt, user_prompt = DEFAULT_TEMPLATES["draft"]
-    detected = detect(settings, game_path)
     with session_factory() as db:
         db.add(
             Project(
                 id=slug,
                 title=title,
-                engine=detected.engine_id if detected else "kirikiri",
                 game_path=str(game_path),
                 game_exe=game_exe,
                 extracted_dir=str(extracted_dir) if extracted_dir else None,
+                engine=engine,
             )
         )
         db.add(
