@@ -13,7 +13,7 @@ export function ImportResult({ summary }: { summary: ImportSummary }) {
         Kept {summary.kept}, moved {summary.moved}, new {summary.new}, orphaned {summary.orphaned}
       </p>
       {unreadable.length > 0 && (
-        <div className="rounded-card border border-ochre/20 bg-ochre-tint px-4 py-3 text-meta text-ochre-ink">
+        <div role="status" className="rounded-card border border-ochre/20 bg-ochre-tint px-4 py-3 text-meta text-ochre-ink">
           <p>
             {`${unreadable.length} ${unreadable.length === 1 ? 'script' : 'scripts'} could not be read. `}
             {unreadable.length === 1 ? 'Its lines are' : 'Their lines are'} not imported:

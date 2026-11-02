@@ -10,7 +10,7 @@ import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
-import { HostActionsContext, useShellRefresh } from '../../context'
+import { EngineContext, HostActionsContext, useShellRefresh } from '../../context'
 import { updateGame } from '../../services/api'
 import type { ProjectOut } from '../../types'
 
@@ -114,12 +114,17 @@ function ReimportSection({ slug, onImported }: { slug: string; onImported: () =>
   )
 }
 
-/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. Every way here is Kirikiri's, so a BGI project gets a note instead of them. */
-function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. Every way here is Kirikiri's, so a BGI project gets a note instead of them and needs no host. */
+export function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
+  const engine = useContext(EngineContext)
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">
-      {hostActions ? (
+      {engine === 'bgi' ? (
+        <p className="text-muted">
+          This game&apos;s raw scripts are read straight out of its archives at import, so there is nothing to do here.
+        </p>
+      ) : hostActions ? (
         <>
           <p className="mb-3 text-muted">For encrypted games. The raw scripts are imported as soon as you have them.</p>
           <GetScriptsPanel slug={slug} onImported={onImported} />
