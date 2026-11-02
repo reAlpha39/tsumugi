@@ -115,14 +115,20 @@ and `.ypf` resolves by `ADAPTERS` order, and the field check confirms which one 
 `count` entries of `{name hash u32, obfuscated name length, name, file type, packed flag, unpacked size, size, offset,
 checksum}`. Three version-dependent pieces:
 
-- *Directory entry size.* `0x12`, plus 4 when version ≥ `0x1D9`, plus 8 when version == `0xDE`. Confirmed: `0x1EE` uses
-  `0x16`, and the walk lands exactly on the stated directory size.
-- *Name length obfuscation.* The stored byte is XORed with `0xFF` and then swapped through a table picked by version
-  (`<0x100`, `0x12C–0x196`, else the wide table). The swap is an involution over pairs, so one function serves both
+- *Directory entry size.* `0x12`, plus 4 when version ≥ `0x1DF`, plus 8 when version == `0xDE`. The `0x1D9` this
+  design first carried was wrong: on `0x1EE` the walk with the wider tail is what lands exactly on the stated
+  directory size, and the build is what proved it. (The `0xDE` branch is unverified — no such archive was found —
+  and the reader and its test helper share the assumption, so its test proves nothing.)
+- *Name length obfuscation.* The stored byte is **swapped through a table picked by version first**
+  (`<0x100`, `0x12C–0x196`, else the wide table), **then XORed with `0xFF`**: `len = swap(stored ^ 0xFF)`. Reading it
+  the other way round decodes every length wrong. The swap is an involution over pairs, so one function serves both
   directions.
 - *Name key.* One byte, XORed over every name. Unknown in general, so it is **guessed**: the first entry is assumed to
   end in `.xxx`, so `key = raw_name[-4] ^ ord('.')`. Confirmed (`0xFF` here). A wrong guess produces non-cp932 names,
   which is the signal to report a failure rather than guess again.
+
+The header is **`0x20` bytes**: the four header fields, then 16 unused zero bytes before the directory starts. The
+reader takes that as its base offset and its minimum directory size, and the writer emits the same 16 zeroes.
 
 Name-hash and checksum fields are **all zero** in the test archive, so neither is validated; both are carried over
 unchanged when writing.
@@ -141,11 +147,15 @@ silently dropped 203,836 bytes of blocks in the test archive.
 Payloads are re-compressed with zlib when the original entry was packed. Compression level is ours to pick; the engine
 only needs a valid stream.
 
-**The ScriptKey layer.** Some games declare a YPF-level 32-bit `ScriptKey`, a second XOR over a script's data regions on
-top of the key the script carries itself. GARbro's version-dependent region list (`3..7` for newer versions, `2..4` for
-older, with the total having to equal the file length exactly) is the specification. VNTextPatch does **not** do this
-layer, so the adapter applies it on the way in and reverses it on the way out, and only when the archive declares a key.
-The test game does not, so this is the part the field check cannot fully cover — it needs a second game.
+**The ScriptKey layer — a future part, not in this cut.** Some games declare a YPF-level 32-bit `ScriptKey`, a second
+XOR over a script's data regions on top of the key the script carries itself. GARbro's version-dependent region list
+(`3..7` for newer versions, `2..4` older, with the total having to equal the file length exactly) is the
+specification. VNTextPatch does **not** do this layer, so it would have to be applied on the way in and reversed on
+the way out, and only when the archive declares a key.
+
+Nothing implements it: `app/engines/yuris/` has no ScriptKey handling, and a game that needs it will import its
+scripts as encrypted bytes and fail to parse. It is a separate part because it cannot be tested here — the test game
+declares no key, so it needs a second game to be proven at all.
 
 **Import and export.** Yu-ris reuses the `.scn`/`.bgi` sidecar approach: stage each script with its JSON beside it,
 `insertlocal` on export. Two differences, both already true of BGI:
@@ -197,9 +207,10 @@ re-install — untracked, and uninstall removes only the newest. Yu-ris uses the
 loudly when all nine are taken by files that are not ours, and **checks both the game root and `pac/`** for an existing
 slot; the field check decides which one the engine reads.
 
-**The ScriptKey layer sits outside `source/`.** `source/` holds exactly what the script file contained, because
-`source_sha256` is computed from those bytes (`adapter.py:255`) and drives the stale-export check and re-import matching.
-So YPF-level decryption is applied in memory after reading an entry and reversed when writing it, never persisted.
+**The ScriptKey layer sits outside `source/` (when it exists).** `source/` holds exactly what the script file
+contained, because `source_sha256` is computed from those bytes (`adapter.py:255`) and drives the stale-export check
+and re-import matching. So YPF-level decryption would be applied in memory after reading an entry and reversed when
+writing it, never persisted. The layer itself is the future part above, not built here.
 
 The in-place writer mode is **not in this cut**; only the fresh patch archive is built.
 
@@ -248,4 +259,6 @@ and the route's `UnencodableText` handler answers 422 with them. Same code BGI n
    second time and confirm it reuses its own slot rather than taking `update2.ypf`.
 5. If the game shows Japanese, confirm the override slot works at all by copying the *original* `data.ypf` to
    `update1.ypf`, then fall back to approach C rather than trying more layouts.
-6. A second Yu-ris game, ideally one with a YPF `ScriptKey`, to exercise the encrypted path.
+6. Re-import the project with its patch still installed, and confirm the patch is not read as game data: the lines
+   keep their source text and the archive list does not name `update1.ypf`.
+7. A second Yu-ris game, ideally one with a YPF `ScriptKey`, to exercise the encrypted path (a later part).
