@@ -2,7 +2,7 @@
 
 import shutil
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -28,7 +28,7 @@ class ImportResult:
     needs_unencrypted_dll: bool
     blank_lines: bool | None = None
     # Scripts the import could not read, so an import never looks complete while it dropped scenes.
-    unreadable: list[str] = ()
+    unreadable: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
