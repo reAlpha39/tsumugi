@@ -1191,10 +1191,9 @@ def test_other_script_archive_reached_by_garbro_and_xp3brute(worker, sample_game
     from tests.helpers.xp3 import write_xp3
     from app.dumping import dump_dir
     ctx, _, run, result = worker
-    write_xp3(sample_game / 'k_scenario.xp3', {'s01.ks': b'x'})
+    write_xp3(sample_game / 'k_scenario.xp3', {'s01.ks': b'[s]\nHello'})
     (tmp_path / 'brute-plan.json').write_text(json.dumps({
         'data.xp3': {'entries': {'init.tjs': '1'}},
-        'k_scenario.xp3': {'entries': {'s01.ks': '[s]\nHello'}},
     }))
     run(exit_code=1)
     job, events = result()
