@@ -278,7 +278,7 @@ class YurisAdapter(EngineAdapter):
         Archives are probed by their entry names, so the 1.6 GB `cg.ypf` is never read whole and the script
         archive is found whatever it is called. The archives read come back with the scripts: the build takes its
         version, key and entry metadata from them."""
-        excluded = {name.lower() for name in exclude_archives}
+        excluded = {_basename(name) for name in exclude_archives}  # a recorded slot is `pac/update1.ypf`
         archives = sorted((p for p in game_path.rglob("*.ypf") if p.name.lower() not in excluded), key=archive_order)
         chosen: dict[str, tuple[Path, str]] = {}
         read: list[Path] = []
