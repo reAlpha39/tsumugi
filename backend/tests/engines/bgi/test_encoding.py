@@ -77,3 +77,29 @@ def test_nothing_is_written_when_validation_fails(tmp_path, bgi_workdir, bgi_vnt
     with pytest.raises(UnencodableText):  # a folder that does not exist yet is not created either
         export(bgi_workdir, tmp_path / "fresh", {"scene_a.bgi": [ExportMessage(1, hash_of(1), None, "–")]})
     assert not (tmp_path / "fresh").exists()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "\u301c",  # 〜 WAVE DASH: cp932 stores it, VNTextPatch writes `?` (EUC-JP round trips produce this form)
+        "\u9ad9",  # 髙: an IBM-extension lead byte, comes back as `?`
+        "\u00a2",  # ¢: JIS row 1, comes back as `?`
+        "\ue000",  # a private-use codepoint
+    ],
+)
+def test_a_character_the_tool_would_write_as_a_question_mark_is_rejected(text):
+    # each of these passes Python's cp932 encoder; measured against the real tool, all come back as `?`
+    assert unencodable({"a.bgi": [ExportMessage(0, "h", None, text)]}) == [("a.bgi", 0)]
+
+
+@pytest.mark.parametrize("text", ["\u301c".replace("\u301c", "\uff5e"), "\u2026", "\u201c\u201d", "\u2019", "\u2460", "\u2160", "\u00b0", "abc", "\u65e5\u672c\u8a9e"])
+def test_the_full_width_wave_dash_and_common_punctuation_are_accepted(text):
+    # ～ U+FF5E is the form that survives; 〜 U+301C is rejected above
+    assert unencodable({"a.bgi": [ExportMessage(0, "h", None, text)]}) == []
+
+
+def test_a_single_offending_line_reads_grammatically():
+    with pytest.raises(UnencodableText) as e:
+        raise UnencodableText([("a.bgi", 3)])
+    assert str(e.value) == "1 line holds text Shift-JIS cannot store: a.bgi:3"
