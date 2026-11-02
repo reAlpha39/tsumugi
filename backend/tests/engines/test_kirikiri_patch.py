@@ -297,7 +297,7 @@ def test_build_patch_calls_xp3pack(tmp_path, monkeypatch, fake_tools):
     def fake_run(settings, name, args, cwd=None):
         assert name == "Xp3Pack.exe" and args == [str(scripts)]; scripts.with_suffix(".xp3").write_bytes(b"XP3")
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", fake_run)
-    out = KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build")
+    out = KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build", tmp_path)
     assert out == tmp_path / "build/patch.xp3" and out.read_bytes() == b"XP3"
     assert not scripts.with_suffix(".xp3").exists()
 
@@ -310,7 +310,7 @@ def test_a_hung_tool_fails_like_a_failed_one(tmp_path, monkeypatch, fake_tools):
         raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
     monkeypatch.setattr("app.core.tools.subprocess.run", hangs)
     with pytest.raises(RuntimeError, match="Xp3Pack.exe timed out after 600 s"):
-        KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build")
+        KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build", tmp_path)
     assert timeouts == [600]
 
 
@@ -320,4 +320,4 @@ def test_build_patch_without_output_reports_tool_output(tmp_path, monkeypatch, f
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool",
                         lambda s, n, a, cwd=None: subprocess.CompletedProcess(a, 0, "packed 0 files", "no input"))
     with pytest.raises(RuntimeError, match="packed 0 files.*no input"):
-        KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build")
+        KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build", tmp_path)
