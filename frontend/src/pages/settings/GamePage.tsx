@@ -104,8 +104,11 @@ function GameSection({
   )
 }
 
-/** The script import again, after the game folders or the parser settings changed. */
-function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+/** The script import again, after the game folders or the parser settings changed. A BGI project reads its archives in
+ * the same step, so it does that once, in `GetScriptsSection`, rather than twice under two names. */
+export function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+  const engine = useContext(EngineContext)
+  if (engine === 'bgi') return null
   return (
     <PartCard id="reimport" title="Re-import">
       <p className="mb-3 text-muted">Reads the game&apos;s raw scripts again with the folders and parser settings above.</p>
@@ -114,16 +117,19 @@ function ReimportSection({ slug, onImported }: { slug: string; onImported: () =>
   )
 }
 
-/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. Every way here is Kirikiri's, so a BGI project gets a note instead of them and needs no host. */
+/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. Every way here is Kirikiri's, so a BGI project imports its archives here instead, and needs no host. */
 export function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   const engine = useContext(EngineContext)
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">
       {engine === 'bgi' ? (
-        <p className="text-muted">
-          This game&apos;s raw scripts are read straight out of its archives at import, so there is nothing to do here.
-        </p>
+        <>
+          <p className="mb-3 text-muted">
+            This game&apos;s raw scripts are read straight out of its archives. Nothing is changed in the game folder.
+          </p>
+          <ImportPanel slug={slug} onImported={onImported} />
+        </>
       ) : hostActions ? (
         <>
           <p className="mb-3 text-muted">For encrypted games. The raw scripts are imported as soon as you have them.</p>
