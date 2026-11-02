@@ -133,18 +133,37 @@ def test_a_script_with_no_strings_is_not_unreadable_and_is_not_imported(tmp_path
     assert result.unreadable == []
 
 
-def test_an_archive_that_cannot_be_read_is_reported(tmp_path, tools):
+def test_an_archive_that_cannot_be_read_fails_the_import_naming_it(tmp_path, tools):
+    # Reading nothing must fail: apply_import treats a file missing from the result as gone, so a "successful"
+    # empty import would orphan every line the project already has.
     game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A})
     tools.plan.write_text(json.dumps({"data01000.arc": "unknown"}))
-    result = import_game(game, tools, tmp_path / "w")
-    assert result.files == [] and result.unreadable == ["data01000.arc"]
+    with pytest.raises(ImportFailed, match="data01000.arc"):
+        import_game(game, tools, tmp_path / "w")
 
 
-def test_a_game_whose_scripts_are_all_unreadable_still_reports_them(tmp_path, tools):
-    # not a 422: the names are the answer, and hiding them behind an error would lose them
+def test_a_game_whose_scripts_are_all_unreadable_fails_the_import_naming_them(tmp_path, tools):
     game = bgi_game(tmp_path, tools, {"broken": BROKEN_SCRIPT})
-    result = import_game(game, tools, tmp_path / "w")
-    assert result.files == [] and result.unreadable == ["broken"]
+    with pytest.raises(ImportFailed, match="broken"):
+        import_game(game, tools, tmp_path / "w")
+
+
+def test_an_import_that_reads_nothing_does_not_orphan_existing_lines(tmp_path, tools):
+    # the consequence the failure exists to prevent: an empty result orphans everything (see apply_import)
+    from app.db.models import Line
+    from app.engines.bgi.adapter import BgiAdapter
+    from app.importer import apply_import
+
+    game = bgi_game(tmp_path, tools, {"broken": BROKEN_SCRIPT})
+    tools.plan.write_text(json.dumps({"data01000.arc": {"broken": list(BROKEN_SCRIPT)}}))
+    ctx = create_project(tools.settings, title="t", game_path=game, extracted_dir=None, game_exe=None)
+    with pytest.raises(ImportFailed):
+        BgiAdapter(tools.settings, run=tools.run).import_scripts(
+            game, None, ctx.dir, {}, frozenset(), None, True
+        )
+    with ctx.Session() as db:
+        assert db.query(Line).count() == 0  # nothing was orphaned because nothing was imported
+    assert not (ctx.dir / "source").exists() or not any((ctx.dir / "source").iterdir())
 
 
 def test_a_game_with_no_script_archives_fails_the_import(tmp_path, tools):
