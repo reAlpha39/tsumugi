@@ -5,10 +5,11 @@ import inspect
 import pytest
 
 from app.core.config import load_settings
+from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE
 from app.engines.base import InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
-from app.patching import _adapter, adapter_for, install
+from app.patching import _adapter, adapter_for, collect_exports, install
 from app.projects import create_project
 
 
@@ -57,6 +58,31 @@ def test_adapter_falls_back_to_kirikiri(engine):
 ])
 def test_kirikiri_sidecar_is_exactly_is_scn(rel, expected):
     assert KirikiriAdapter(load_settings()).is_sidecar(rel) is expected
+
+
+def test_a_binary_sidecar_script_does_not_crash_the_export(db, project_ctx):
+    """A .ybn entry is binary, so the region path would raise NotText; a sidecar must skip it."""
+
+    class StubAdapter(KirikiriAdapter):  # stands in for the Yu-ris adapter until Task 5 lands
+        @classmethod
+        def engine_name(cls) -> str:
+            return "yuris"
+
+        def is_sidecar(self, rel: str) -> bool:
+            return rel.endswith(".ybn")
+
+    script = ScriptFile(relative_path="scenario/opening.ybn", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="dialogue", source_raw="こんにちは", source_hash="h0",
+                translation="Hello.", status="accepted"))
+    db.flush()
+    source = project_ctx.dir / "source/scenario/opening.ybn"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"YSTB\x00\x00\x00\x00\x01\x02")  # not KAG text: decode_script raises NotText
+
+    messages = collect_exports(db, db.get_one(Project, project_ctx.slug), StubAdapter(load_settings()))
+    assert [(m.ordinal, m.body) for m in messages["scenario/opening.ybn"]] == [(0, "Hello.")]
 
 
 def test_kirikiri_patch_filename():
