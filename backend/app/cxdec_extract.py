@@ -95,10 +95,10 @@ def _status(ctx: ProjectContext, job_id: int) -> str:
         return db.get_one(Job, job_id).status
 
 
-def _cleanup(ctx: ProjectContext, job_id: int) -> tuple[str, str, dict] | None:
+def _cleanup(ctx: ProjectContext, job_id: int, name: str = "cxdec-work") -> tuple[str, str, dict] | None:
     """Removes the old work folder; an event whose data has `left` means it is still there."""
     for attempt in range(REMOVE_TRIES):
-        event = remove_leftover(ctx.dir, "cxdec-work")
+        event = remove_leftover(ctx.dir, name)
         if event is None or not event[2].get("left"):
             if event:
                 _log(ctx, job_id, *event)
