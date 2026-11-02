@@ -140,6 +140,13 @@ def test_an_archive_that_cannot_be_read_is_reported(tmp_path, tools):
     assert result.files == [] and result.unreadable == ["data01000.arc"]
 
 
+def test_a_game_whose_scripts_are_all_unreadable_still_reports_them(tmp_path, tools):
+    # not a 422: the names are the answer, and hiding them behind an error would lose them
+    game = bgi_game(tmp_path, tools, {"broken": BROKEN_SCRIPT})
+    result = import_game(game, tools, tmp_path / "w")
+    assert result.files == [] and result.unreadable == ["broken"]
+
+
 def test_a_game_with_no_script_archives_fails_the_import(tmp_path, tools):
     # an import that found nothing must not report success with zero lines, as Kirikiri's does
     game = tmp_path / "game"
