@@ -1,10 +1,12 @@
 import hashlib
 import json
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
 from app import garbro
@@ -27,6 +29,8 @@ from app.wrap import wrap_lines
 
 BGI_MAGIC = b"BURIKO ARC20"
 BGI_BREAK = "\r\n"  # BGI's break is a real newline; `[r]` is Kirikiri markup it would draw as four characters
+# Device names Win32 resolves instead of creating a file, whatever the extension.
+_RESERVED_NAMES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))})
 
 logger = logging.getLogger(__name__)
 
@@ -200,16 +204,23 @@ class BgiAdapter(EngineAdapter):
             targets.append((entry, script, target))
         if not targets:  # an empty folder would report a successful install that changed nothing
             raise ValueError("the patch holds no scripts; build it again")
-        written: list[Path] = []
+        # Each script is written beside its target and then renamed over it, so a copy that fails part way never
+        # touches a working install and never leaves a truncated script in the game folder. A previous install's
+        # files are only replaced once the new bytes are complete on disk.
+        staged: list[tuple[Path, Path]] = []
         try:
             for _, script, target in targets:
-                written.append(target)  # before the copy: a copy that fails halfway has still written into it
-                shutil.copyfile(script, target)
-        except BaseException:  # no partial install stays in the game folder
-            for path in written:
-                path.unlink(missing_ok=True)
+                temporary = target.with_name(f"{target.name}.tsumugi-new")
+                staged.append((temporary, target))
+                shutil.copyfile(script, temporary)
+            files = {entry: _sha256(temporary) for (temporary, _), (entry, _, _) in zip(staged, targets)}
+            for temporary, target in staged:
+                os.replace(temporary, target)
+        except BaseException:
+            for temporary, _ in staged:
+                with suppress(OSError):  # a temporary that is locked must not stop the others being removed
+                    temporary.unlink(missing_ok=True)
             raise
-        files = {entry: _sha256(target) for entry, _, target in targets}
         return InstallResult(f"{len(files)} files", _manifest(files), False, files)
 
     def uninstall_patch(
@@ -234,9 +245,12 @@ def is_bgi(rel: str) -> bool:
 def _install_target(game_path: Path, entry: str) -> Path:
     """Where the loose script for an archive entry goes. The entry name came out of an untrusted archive, so an
     absolute name, a drive or stream (`:`), a UNC or a `..`-like part is refused rather than written outside the game
-    folder. The resolved path must still be inside the folder, which also catches a symlinked subfolder."""
-    if garbro.unsafe_names([entry]):
+    folder. The resolved path must still be inside the folder, which also catches a symlinked subfolder. A trailing
+    dot or space is refused too: Win32 strips it, so `evil.` and `evil` would write one file under two names."""
+    if garbro.unsafe_names([entry]) or entry != entry.rstrip(" ."):
         raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
+    if entry.upper().split(".")[0] in _RESERVED_NAMES:
+        raise InstallConflict(f"reserved device name in the archive: {entry!r}")
     target = (game_path / entry).resolve()
     if not target.is_relative_to(game_path.resolve()):
         raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
