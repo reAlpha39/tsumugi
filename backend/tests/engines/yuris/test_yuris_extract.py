@@ -109,7 +109,9 @@ def test_an_archive_read_is_logged_with_its_script_count(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["../evil.ybn", "a/../../evil.ybn", "/evil.ybn", "C:/evil.ybn",
-                                  "a//b.ybn", "./x.ybn"])
+                                  "a//b.ybn", "./x.ybn",
+                                  "..\\..\\x.ybn", "a\\..\\..\\x.ybn", "..\\a/x.ybn", "\\x.ybn",
+                                  "C:\\x.ybn"])  # a YPF's own separator is a backslash
 def test_an_unsafe_entry_name_is_rejected(tmp_path, name):
     g = game(tmp_path, {"ysbin/ysc.ybn": YSC, name: fake_ybn(ENTRIES)})
     with pytest.raises(ImportFailed, match="unsafe"):
@@ -152,6 +154,19 @@ def test_an_unreadable_script_is_skipped_named_and_logged(tmp_path):
     assert sorted(got.entries) == sorted(got.scripts)
     assert got.unreadable == ["ysbin/yst00002.ybn"]
     assert any("ysbin/yst00002.ybn" in line and "Unable to read" in line for line in lines)
+
+
+def test_a_json_that_is_not_a_list_of_entries_leaves_its_script_unreadable(tmp_path):
+    def odd(command, cwd):
+        out = fake_run(command, cwd)
+        if (Path(command[2]) / "yst00002.ybn").exists():
+            (Path(command[3]) / "yst00002.json").write_text("[1, 2]", encoding="utf-8")
+        return out
+
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn(ENTRIES),
+                        "ysbin/yst00002.ybn": fake_ybn(ENTRIES)})
+    got = extract(g, tmp_path, run=odd)
+    assert got.unreadable == ["ysbin/yst00002.ybn"] and list(got.entries) == ["ysbin/yst00001.ybn"]
 
 
 def test_a_tool_that_fails_leaves_its_script_unreadable(tmp_path):

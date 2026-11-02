@@ -311,7 +311,7 @@ def test_build_without_the_manifest_says_where_it_comes_from(tmp_path):
     scripts = tmp_path / "build/scripts"
     scripts.mkdir(parents=True)
     (scripts / "yst00001.ybn").write_bytes(fake_ystb(ENTRIES))
-    with pytest.raises(RuntimeError, match="import the game from its .ypf archive"):
+    with pytest.raises(RuntimeError, match="run Extract with bundled tools again"):
         adapter().build_patch(scripts, tmp_path / "build", tmp_path)
 
 
@@ -323,7 +323,7 @@ def test_an_export_from_a_folder_without_archives_json_cannot_be_built(tmp_path)
     adapter().import_scripts(g, folder, tmp_path / "w", {}, frozenset(), None)
     promote_source(tmp_path / "w")
     (written,) = exported(tmp_path / "w", {SCENARIO: [msg(0, "Hi")]})
-    with pytest.raises(RuntimeError, match="import the game from its .ypf archive"):
+    with pytest.raises(RuntimeError, match="run Extract with bundled tools again"):
         adapter().build_patch(written.parent, tmp_path / "build", tmp_path / "w")
 
 
