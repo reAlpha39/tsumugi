@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import load_settings
-from app.engines.base import ExportMessage, StaleExport, promote_source
+from app.engines.base import ExportMessage, StaleExport, UnencodableText, promote_source
 from app.engines.kirikiri import scn
 from app.engines.yuris import adapter as adapter_module
 from app.engines.yuris import ystb
@@ -137,8 +137,72 @@ def test_a_translation_the_script_does_not_hold_raises(tmp_path, monkeypatch):
         return subprocess.CompletedProcess([name, *args], 0, "yst00001.ybn\n", "")
 
     monkeypatch.setattr(scn, "run_tool", lies)
-    with pytest.raises(RuntimeError, match=r"no translation into ysbín|no translation into .*yst00001"):
+    with pytest.raises(RuntimeError, match=r"wrote no translation into ysbin/yst00001\.ybn: line 0"):
         exported(w, {SCENARIO: [msg(0, "One")]})
+
+
+def test_the_write_check_decodes_each_script_once(tmp_path, monkeypatch):
+    """Decoding the values XORs the whole section, about 12 ms a call on the real game: checking 11,190 messages
+    must not pay that per message."""
+    _, w = imported(tmp_path)
+    (written,) = exported(w, {SCENARIO: [msg(0, "One"), msg(1, "Two")]})
+    decoded, real = [], ystb.values
+
+    def counting(blob):
+        decoded.append(blob)
+        return real(blob)
+
+    monkeypatch.setattr(ystb, "values", counting)
+    adapter_module._check_written(written, SCENARIO, [msg(0, "One"), msg(1, "Two")])
+    assert len(decoded) == 1
+
+
+def test_a_script_that_is_not_a_ystb_fails_as_a_build_error(tmp_path, monkeypatch):
+    """`YstbFormatError` is neither `RuntimeError` nor `ValueError`, so the route would answer 500 instead of the 424
+    every other build failure gets."""
+    _, w = imported(tmp_path)
+
+    def garbage(settings, name, args, cwd=None):
+        (Path(args[3]) / "yst00001.ybn").write_bytes(b"NOTAYSTB" + b"\x00" * 64)
+        return subprocess.CompletedProcess([name, *args], 0, "yst00001.ybn\n", "")
+
+    monkeypatch.setattr(scn, "run_tool", garbage)
+    with pytest.raises(RuntimeError, match="not a YSTB"):
+        exported(w, {SCENARIO: [msg(0, "One")]})
+
+
+def test_a_failed_tool_copy_leaves_no_temp_directory(tmp_path, monkeypatch):
+    """A missing `tool_dir` or a full disk fails the copy, and an empty temp folder must not be left behind."""
+    stage = tmp_path / "stage"
+    monkeypatch.setattr(adapter_module.tempfile, "mkdtemp", lambda: stage.mkdir() or str(stage))
+
+    def full_disk(*args, **kwargs):
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(adapter_module.shutil, "copytree", full_disk)
+    with pytest.raises(OSError, match="no space"):
+        adapter_module._nowrap_settings(load_settings())
+    assert not stage.exists()
+
+
+def test_a_character_cp932_cannot_hold_fails_naming_the_line(tmp_path):
+    """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so the build must
+    refuse it here. The error has to name the line, or the owner cannot find the text to fix."""
+    _, w = imported(tmp_path)
+    with pytest.raises(UnencodableText, match=r"cp932 cannot encode.*ysbin/yst00001\.ybn.*line 1 has '\u2014'"):
+        exported(w, {SCENARIO: [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
+
+
+def test_a_character_cp932_cannot_hold_in_a_speaker_fails_naming_the_line(tmp_path):
+    _, w = imported(tmp_path)
+    with pytest.raises(UnencodableText, match=r"line 1 has '\u00e9'"):
+        exported(w, {SCENARIO: [msg(1, "Fine", speaker="C\u00e9line")]})
+
+
+def test_a_build_with_an_encodable_translation_still_succeeds(tmp_path):
+    _, w = imported(tmp_path)
+    (written,) = exported(w, {SCENARIO: [msg(1, "Huh? Who", speaker="Yui")]})  # ASCII and kana both encode
+    assert entries_of(written)[1]["message"] == "Huh? Who"
 
 
 def test_insertlocal_runs_once_per_script_with_the_command_list_beside_it(tmp_path, monkeypatch):
