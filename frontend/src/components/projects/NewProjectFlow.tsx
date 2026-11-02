@@ -1,6 +1,6 @@
 import { useContext, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { EngineContext, HostActionsContext } from '../../context'
+import { EngineContext, HostActionsContext, extractsByJob } from '../../context'
 import { ApiError, createProject } from '../../services/api'
 import type { ProjectIn } from '../../types'
 import { LAN_HINT } from '../common/hostActions'
@@ -140,7 +140,7 @@ export function NewProjectFlow() {
             <p className="text-muted">
               The game's raw scripts are read and split into lines. Your game files are never changed.
             </p>
-            {slug && engine === 'bgi' && (
+            {slug && extractsByJob(engine) && (
               // This page is outside the project shell, so the panel is told the engine here.
               <EngineContext.Provider value={engine}>
                 <GetScriptsPanel
@@ -161,7 +161,7 @@ export function NewProjectFlow() {
                 </Link>
               </p>
             )}
-            {slug && engine !== 'bgi' && (
+            {slug && !extractsByJob(engine) && (
               <ImportPanel
                 slug={slug}
                 autoStart
@@ -169,7 +169,7 @@ export function NewProjectFlow() {
                 onFailed={() => setImportFailed(true)}
               />
             )}
-            {slug && engine !== 'bgi' && importFailed && (
+            {slug && !extractsByJob(engine) && importFailed && (
               <p>
                 {'The project was created, but its raw scripts were not imported. '}
                 <Link to={`/p/${slug}/settings/game`} className="text-indigo underline">

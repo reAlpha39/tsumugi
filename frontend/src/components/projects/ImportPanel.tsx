@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { EngineContext, HostActionsContext } from '../../context'
+import { EngineContext, HostActionsContext, extractsByJob } from '../../context'
 import { ApiError, importProject } from '../../services/api'
 import type { ImportSummary } from '../../types'
 import { BusyButton } from '../common/BusyButton'
@@ -30,7 +30,7 @@ export function ImportPanel({
   onFailed?: () => void
 }) {
   const hostActions = useContext(HostActionsContext)
-  const isBgi = useContext(EngineContext) === 'bgi' // its extraction needs no host actions
+  const byJob = extractsByJob(useContext(EngineContext)) // its extraction needs no host actions
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [encrypted, setEncrypted] = useState(false)
   const started = useRef(false)
@@ -95,7 +95,7 @@ export function ImportPanel({
         </p>
       )}
       {/* Stays after it reports an import, for the agent's notes and its result; a new import takes it away. */}
-      {(hostActions || isBgi) && (state.kind === 'error' ? state.needsScripts : state.kind === 'done' && state.viaScripts) && (
+      {(hostActions || byJob) && (state.kind === 'error' ? state.needsScripts : state.kind === 'done' && state.viaScripts) && (
         <GetScriptsPanel slug={slug} onImported={(summary) => imported(summary, true)} />
       )}
     </div>
