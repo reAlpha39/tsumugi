@@ -68,6 +68,11 @@ class StaleExport(Exception):
         self.relative_path = relative_path
 
 
+class UnencodableText(Exception):
+    """A translation holds a character the script encoding cannot hold. Deliberately neither a `RuntimeError` nor a
+    `ValueError`: the build route maps those to "nothing to export", and this is a real build failure with a cause."""
+
+
 class InstallConflict(Exception):
     def __init__(self, message: str):
         super().__init__(message)

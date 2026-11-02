@@ -35,6 +35,7 @@ from app.engines.base import (
     ImportFailed,
     ImportResult,
     StaleExport,
+    UnencodableText,
 )
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _safe_relative
@@ -90,7 +91,11 @@ def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
     copied beside a rewritten config; the bundled folder is never touched.
     """
     stage = Path(tempfile.mkdtemp())
-    shutil.copytree(settings.tool_dir, stage / "tools")
+    try:
+        shutil.copytree(settings.tool_dir, stage / "tools")
+    except OSError:  # a missing `tool_dir`, a full disk: do not leave the empty folder behind
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
     config = stage / "tools" / f"{scn.VNTEXTPATCH}.config"
     text = config.read_text(encoding="utf-8-sig")
     if not _WRAP_SETTING.search(text):  # a tool version that stopped wrapping needs no copy, but must be noticed
@@ -177,14 +182,39 @@ def _tool_message(output: str, filenames: set[str]) -> str:
 def _check_written(target: Path, rel: str, msgs: list[ExportMessage]) -> None:
     """Prove the translation is in the script that was written. VNTextPatch's Yu-ris extractor reports
     `Total lines: 0` for some script shapes whose text it wrote perfectly well, so re-extracting cannot tell a lost
-    translation from a parsing quirk; the script's own attribute values can."""
+    translation from a parsing quirk; the script's own attribute values can. Decoding the values XORs the whole
+    section (about 12 ms on a real script), so each script is decoded once for all of its messages."""
     try:
         blob = target.read_bytes()
     except OSError as e:
         raise RuntimeError(f"cannot read the {target.name} VNTextPatch wrote: {e}") from e
+    try:
+        plain = ystb.strip_breaks(ystb.values(blob))
+    except ystb.YstbFormatError as e:  # not a `RuntimeError` or `ValueError`, so the route would answer 500
+        raise RuntimeError(f"VNTextPatch wrote {target.name}, which is not a YSTB scenario: {e}") from e
     for m in msgs:
-        if not ystb.contains(blob, m.body.replace("[r]", "\r\n")):
+        if not ystb.holds(plain, m.body.replace("[r]", "\r\n")):
             raise RuntimeError(f"VNTextPatch wrote no translation into {rel}: line {m.ordinal} is not in the script")
+
+
+def _check_cp932(rel: str, msgs: list[ExportMessage]) -> None:
+    """Refuse text cp932 cannot hold. VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and
+    exits 0, producing a script it cannot read back, so the build must fail here and name the lines."""
+    bad: dict[str, list[int]] = {}
+    for m in msgs:
+        for text in (m.body.replace("[r]", "\r\n"), m.speaker or ""):
+            try:
+                text.encode("cp932")
+            except UnicodeEncodeError:  # walk the characters only when the whole text fails
+                for ch in text:
+                    try:
+                        ch.encode("cp932")
+                    except UnicodeEncodeError:
+                        bad.setdefault(ch, []).append(m.ordinal)
+    if bad:
+        named = "; ".join(f"line {', '.join(str(n) for n in sorted(set(lines)))} has {ch!r} (U+{ord(ch):04X})"
+                          for ch, lines in bad.items())
+        raise UnencodableText(f"cp932 cannot encode a character in {rel}: {named}")
 
 
 def _archives(workdir: Path) -> list[Path]:
@@ -344,6 +374,8 @@ class YurisAdapter(EngineAdapter):
         if command is None:  # the import stages it beside the scripts
             raise RuntimeError(f"no {COMMAND_LIST}.ybn in the imported scripts; re-import the game")
         written = []
+        for rel, msgs in messages.items():
+            _check_cp932(rel, msgs)  # before the tool runs: it would ship an invalid byte pair and exit 0
         nowrap, stage = _nowrap_settings(self.settings)  # once per export: the copy is the whole tool folder
         try:
             for rel, msgs in messages.items():
