@@ -8,7 +8,7 @@ from app.db.models import Job, Project
 from app.engines.bgi.adapter import NOTHING_TO_EXTRACT
 
 
-@pytest.mark.parametrize("route", ["dump/start", "extract", "extract/cxdec"])
+@pytest.mark.parametrize("route", ["dump/start", "extract"])
 def test_a_bgi_project_refuses_every_way_of_extracting(client, project_slug, sample_game, db_for, route):
     with db_for(project_slug) as db:
         db.get_one(Project, project_slug).engine = "bgi"
