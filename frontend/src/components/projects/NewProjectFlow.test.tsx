@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { HostActionsContext, IsHostContext } from '../../context'
 import * as api from '../../services/api'
 import { ApiError } from '../../services/api'
+import { act } from '@testing-library/react'
+import { ev, job } from '../../test/factories'
 import { project } from '../../test/factories'
 import { NewProjectFlow } from './NewProjectFlow'
 
@@ -75,4 +77,36 @@ test('a 422 on create shows the detail and stays on the form', async () => {
   await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
   expect(await screen.findByText('no supported engine detected')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /create project and import/i })).toBeEnabled()
+})
+
+test('a new bgi project starts Extract with bundled tools by itself', async () => {
+  vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { id: 'b', engine: 'bgi' }))
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  const imp = vi.spyOn(api, 'importProject')
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  renderFlow()
+  await fillRequired()
+  await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
+  expect(start).toHaveBeenCalledTimes(1)
+  expect(start).toHaveBeenCalledWith('b')
+  expect(imp).not.toHaveBeenCalled()
+})
+
+test('a failed bgi extraction does not claim the import failed', async () => {
+  vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { id: 'b', engine: 'bgi' }))
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
+  vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  let stream: Parameters<typeof api.openJobStream>[3] | undefined
+  vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
+  renderFlow()
+  await fillRequired()
+  await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
+  await screen.findByText(/The bundled tools are working/)
+  act(() => {
+    stream!.onLog(ev({ id: 5, stage: 'extract', kind: 'error', message: 'No story script could be extracted.' }))
+    stream!.onJob(job({ id: 7, stage: 'extract', status: 'failed', finished_at: '2026-10-22T15:00:00Z' }))
+  })
+  expect(screen.queryByText(/were not imported/)).not.toBeInTheDocument()
 })
