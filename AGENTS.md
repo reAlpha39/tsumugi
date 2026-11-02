@@ -29,7 +29,7 @@ Full detail of every part (what it built, field-check runs, test counts at merge
 
 **Parked by the owner (2026-10-28)**, reasons in the master plan: F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory). Candidates later: X1 part 2 (run the game with approval, Recycle Bin cleanup, Dump by playing as fallback), the "Name these speakers" button in Settings, tuning the restore bar in Prompt Studio.
 
-**Last test counts** (O1, 2026-11-01): backend 3,052 passed (2 skipped); frontend 1,661 passed; build and lint pass (three existing lint warnings). e2e 101 passed at O1b.
+**Last test counts** (O1, 2026-11-01): backend 3,053 passed (2 skipped); frontend 1,661 passed; build and lint pass (three existing lint warnings). e2e 101 passed at O1b.
 
 Source of truth, in this order:
 
