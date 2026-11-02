@@ -80,7 +80,11 @@ function GameSection({
             <Path
               id="extracted-dir"
               label="Raw scripts folder"
-              help="Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract."
+              help={
+                project.engine === 'bgi'
+                  ? 'Not needed: the game is read from its own archives.'
+                  : 'Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract.'
+              }
               value={extracted}
               onChange={setExtracted}
             />
@@ -110,7 +114,7 @@ function ReimportSection({ slug, onImported }: { slug: string; onImported: () =>
   )
 }
 
-/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. */
+/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. Every way here is Kirikiri's, so a BGI project gets a note instead of them. */
 function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   return (

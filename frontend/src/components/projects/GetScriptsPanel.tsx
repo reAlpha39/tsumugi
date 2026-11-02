@@ -11,7 +11,7 @@ import {
   startExtract,
   stopJob,
 } from '../../services/api'
-import { HostActionsContext, IsHostContext } from '../../context'
+import { EngineContext, HostActionsContext, IsHostContext } from '../../context'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -325,8 +325,18 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   )
 }
 
-/** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with. */
+/** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with.
+ * A BGI project has none: its scripts come straight out of its own archives, so every way below is Kirikiri's. */
 export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
+  const engine = useContext(EngineContext)
+  if (engine === 'bgi') {
+    return <p className="text-muted">This game&apos;s raw scripts are read straight out of its archives at import.</p>
+  }
+  return <KirikiriWays slug={slug} onImported={onImported} />
+}
+
+/** Dump by playing, the bundled tools, and the agent: none of them reads a BGI archive. */
+function KirikiriWays({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
   const [controlsSaving, setControlsSaving] = useState(false)
   const [extractSettings, setExtractSettings] = useState<{ runner: string | null; mode: 'approval' | 'yolo' }>({ runner: null, mode: 'approval' })
