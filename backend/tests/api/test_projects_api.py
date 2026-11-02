@@ -3,8 +3,10 @@ import hashlib
 import pytest
 
 import app.api.projects as projects_api
+import app.engines as engines
 from app.core.config import load_settings
 from app.db.models import Character, Job, Line, Project
+from app.engines import ADAPTERS, BY_ENGINE
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.importer import apply_import as real_apply_import
 from app.projects import open_project
@@ -123,6 +125,36 @@ def test_a_reimport_corrects_a_changed_engine(client, project_slug, db_for):
         db.get(Project, project_slug).engine = "yuris"
         db.commit()
     assert client.post(f"/api/projects/{project_slug}/import", json={}).status_code == 200
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).engine == "kirikiri"
+
+
+def test_pointing_a_project_at_another_engines_game_corrects_the_engine(
+    client, project_slug, db_for, sample_game, tmp_path, monkeypatch
+):
+    """The game settings route re-detects, so a project moved to a Yu-ris folder stops building for Kirikiri."""
+    class StubAdapter(KirikiriAdapter):  # stands in for the Yu-ris adapter until Task 5 lands
+        @classmethod
+        def engine_name(cls) -> str:
+            return "yuris"
+
+        def identify(self, game_path):
+            return (game_path / "game.ypf").exists()
+
+    monkeypatch.setitem(BY_ENGINE, "yuris", StubAdapter)
+    monkeypatch.setattr(engines, "ADAPTERS", [*ADAPTERS, StubAdapter])
+    url = f"/api/projects/{project_slug}/game"
+    yuris_game = tmp_path / "yuris"
+    yuris_game.mkdir()
+    (yuris_game / "game.ypf").write_bytes(b"YPF\x00")
+
+    r = client.patch(url, json={"game_path": str(yuris_game)})
+    assert r.status_code == 200 and r.json()["engine"] == "yuris"
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).engine == "yuris"
+
+    r = client.patch(url, json={"game_path": str(sample_game)})  # and back again
+    assert r.status_code == 200 and r.json()["engine"] == "kirikiri"
     with db_for(project_slug) as db:
         assert db.get(Project, project_slug).engine == "kirikiri"
 

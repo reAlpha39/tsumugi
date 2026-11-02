@@ -1,5 +1,6 @@
 """Export, build, install, uninstall and launch: what the patch routes run."""
 
+import logging
 import subprocess
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -19,10 +20,13 @@ from app.queries import progress
 from app.wrap import wrap_for_export
 
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
+logger = logging.getLogger(__name__)
 
 
 def adapter_for(engine: str | None) -> type[EngineAdapter]:
     """The adapter class Project.engine names; an unknown or missing engine reads as Kirikiri."""
+    if engine is not None and engine not in BY_ENGINE:
+        logger.warning("engine %r has no adapter; falling back to Kirikiri", engine)
     return BY_ENGINE.get(engine or FALLBACK_ENGINE, BY_ENGINE[FALLBACK_ENGINE])
 
 
