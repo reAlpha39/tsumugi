@@ -169,8 +169,16 @@ higher-numbered archive wins (Kirikiri's later-wins convention), and confirm it 
 
 - The speaker is a separate `name` field in the JSON, not an inline tag. It maps onto `speaker_raw`/`speaker_en` exactly
   as a Kirikiri name tag does, so character resolution, `export_speaker` and the speaker-naming pass work unchanged.
-- There are no KAG control codes to mask. Message text is plain, so `to_kag`/`from_kag` are not used and QC's tag
-  masking has nothing to preserve.
+- There are no KAG control codes to mask, so `to_kag`/`from_kag` are not used and `source_raw` is the message
+  verbatim. **This was too optimistic and the Task 4 review caught it.** The rest of the pipeline still runs
+  `tags.mask(line.source_raw, config)` (`translation/chunker.py` `_parses` and `select_lines`, `qc/rules.py`), and the
+  Kirikiri parser treats `[` as tag syntax. Measured on this branch: `"a[b"` raises `ParseError: unclosed tag`, so
+  `_parses` drops the line and the job logs *"Skipped 1 line whose source no longer parses"* — a misleading message for
+  a line that is fine and will never be translated; `"[sic] desu"` becomes a phantom tag the translation is then asked
+  to preserve; and `"a\r\nb"` masks to `"ab"`, losing the break. In the two test games no message contains `[`, `]`,
+  `%` or `\` (1,315 messages checked), so this does not bite today, but it is a real limit: **BGI lines containing `[`
+  will not translate correctly** until the pipeline masks per engine rather than with the Kirikiri parser. Recorded in
+  `docs/known-limits.md`; the fix is its own part, not this one.
 
 **Line breaks.** Two things are wrong with reusing the Kirikiri wrap path. `wrap_for_export` joins wrapped lines with
 `[r]`, which BGI's `insertlocal` writes literally (it round-trips as the four characters `[r]`), while `\r\n` survives
