@@ -1,6 +1,8 @@
+import zlib
+
 import pytest
 
-from app.engines.yuris.ypf import YpfFormatError, read_ypf
+from app.engines.yuris.ypf import YpfEntry, YpfFormatError, read_ypf, write_ypf
 from tests.helpers.ypf import _swap, build_ypf
 
 SCENARIO = "ysbin/yst00001.ybn"
@@ -214,6 +216,80 @@ def test_a_truncated_zlib_stream_is_a_named_failure(tmp_path):
     path.write_bytes(bytes(data))
     with pytest.raises(YpfFormatError, match="truncated zlib"):
         read_ypf(path)
+
+
+def _entry(name: str = SCENARIO, payload: bytes = b"YSTB" + b"\x00" * 8, *, packed: bool = True,
+           trailer: bytes = b"") -> YpfEntry:
+    return YpfEntry(name, payload, packed, trailer, 0, 0, 0)
+
+
+def test_a_written_archive_reads_back_identically(tmp_path):
+    entries = [_entry(trailer=b"\x00\x04\x00\x00\x05\x00\x00\x00" + b"\xaa" * 16)]
+    write_ypf(tmp_path / "out.ypf", entries, version=0x1EE, key=0xFF)
+    (back,) = read_ypf(tmp_path / "out.ypf").entries
+    assert back.name == SCENARIO
+    assert back.payload == entries[0].payload
+    assert back.trailer == entries[0].trailer  # carried, never regenerated
+    assert back.packed is True
+
+
+def test_the_trailer_survives_a_round_trip(tmp_path):
+    trailers = [b"\x01\x02\x03", b"\x04" * 11]
+    entries = [_entry(payload=b"A" * 40, trailer=trailers[0], packed=False),
+               _entry("ysbin/yst00002.ybn", b"B" * 40, trailer=trailers[1], packed=False)]
+    write_ypf(tmp_path / "out.ypf", entries, version=0x1EE, key=0xFF)
+    back = read_ypf(tmp_path / "out.ypf").entries
+    assert [e.trailer for e in back] == trailers
+    assert [e.payload for e in back] == [b"A" * 40, b"B" * 40]
+
+
+def test_the_written_header_is_the_real_thirty_two_bytes(tmp_path):
+    """Pinned against the reference archive layout, not against the reader."""
+    path = tmp_path / "out.ypf"
+    write_ypf(path, [_entry("ysbin/yst.ybn")], version=0x1EE, key=0xFF)
+    directory_size = 0x20 + 5 + 13 + 0x16  # header, name hash + length, name, tail
+    assert path.read_bytes()[:0x20] == (b"YPF\x00" + (0x1EE).to_bytes(4, "little")
+                                       + (1).to_bytes(4, "little") + directory_size.to_bytes(4, "little")
+                                       + bytes(16))
+    assert path.read_bytes()[0x20:0x25] == bytes(4) + b"\xec"  # 13-byte length, obfuscated
+
+
+def test_a_thirteen_byte_name_is_swapped_before_it_is_xored(tmp_path):
+    """The two orders agree for most lengths; 13 is one where they do not."""
+    name = "ysbin/yst.ybn"
+    assert len(name) == 13 and (_swap(13) ^ 0xFF) != _swap(13 ^ 0xFF)
+    path = tmp_path / "out.ypf"
+    write_ypf(path, [_entry(name)], version=0x1EE, key=0xFF)
+    assert path.read_bytes()[0x24] == 0xEC
+    assert read_ypf(path).entries[0].name == name
+
+
+def test_the_name_hash_and_checksum_are_written_through(tmp_path):
+    entry = YpfEntry(SCENARIO, b"YSTB" * 4, False, b"\xff" * 5, 1, 0x1234, 0xABCD)
+    path = tmp_path / "out.ypf"
+    write_ypf(path, [entry], version=0x1EE, key=0xFF)
+    back = read_ypf(path).entries[0]
+    assert (back.name_hash, back.checksum, back.file_type) == (0x1234, 0xABCD, 1)
+    assert back.trailer == b"\xff" * 5
+
+
+def test_a_packed_payload_is_recompressed_and_an_unpacked_one_is_not(tmp_path):
+    payload = b"YSTB" * 100
+    path = tmp_path / "out.ypf"
+    write_ypf(path, [_entry(payload=payload), _entry("ysbin/yst00002.ybn", payload, packed=False)],
+              version=0x1EE, key=0xFF)
+    back = read_ypf(path).entries
+    assert [e.payload for e in back] == [payload, payload]
+    assert [e.packed for e in back] == [True, False]
+    # The first payload is stored compressed, the second verbatim.
+    assert zlib.compress(payload) in path.read_bytes()
+
+
+def test_an_empty_archive_is_written(tmp_path):
+    path = tmp_path / "out.ypf"
+    write_ypf(path, [], version=0x1EE, key=0xFF)
+    archive = read_ypf(path)
+    assert archive.entries == [] and archive.version == 0x1EE and len(path.read_bytes()) == 0x20
 
 
 def test_inflation_stops_at_the_declared_size(tmp_path):
