@@ -13,7 +13,7 @@ def test_the_cue_becomes_a_placeholder_and_comes_back_byte_for_byte():
     # 0xFF decodes to U+F8F3 and VNTextPatch re-encodes it as "?", so it must never reach the encoder
     source = "「お泊まりデート用セクシーパジャマ" + CUE + "」"
     view, tokens = to_plain(source)
-    assert view == "「お泊まりデート用セクシーパジャマ[[T0]]」"
+    assert view == "「お泊まりデート用セクシーパジャマ[T0]」"
     assert tokens == (CUE,)
     assert from_plain(view, tokens) == source
 
@@ -21,7 +21,7 @@ def test_the_cue_becomes_a_placeholder_and_comes_back_byte_for_byte():
 def test_every_cue_in_a_message_gets_its_own_placeholder():
     source = CUE + "あ" + CUE
     view, tokens = to_plain(source)
-    assert view == "[[T0]]あ[[T1]]"
+    assert view == "[T0]あ[T1]"
     assert from_plain(view, tokens) == source
 
 
@@ -72,5 +72,5 @@ def test_plain_text_is_untouched(source):
 def test_the_cue_and_ruby_together_round_trip():
     source = "「うわぁ" + CUE + "そんな<R女王>お方</R>が」"
     view, tokens = to_plain(source)
-    assert view == "「うわぁ[[T0]]そんなお方《女王》が」"
+    assert view == "「うわぁ[T0]そんなお方《女王》が」"
     assert from_plain(view, tokens) == "「うわぁ" + CUE + "そんなお方が」"
