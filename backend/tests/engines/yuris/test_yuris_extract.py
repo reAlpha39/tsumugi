@@ -209,3 +209,19 @@ def test_an_unreadable_archive_is_a_named_failure(tmp_path):
     (g / "pac" / "update2.ypf").write_bytes(b"junk" * 32)
     with pytest.raises(ImportFailed, match="cannot read archive"):
         extract(g, tmp_path)
+
+
+def test_each_archive_holding_a_script_is_read_once(tmp_path, monkeypatch):
+    """A 187-script archive must be parsed once, not once per script."""
+    import app.engines.yuris.extract as module
+
+    g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn(ENTRIES),
+                        "ysbin/yst00002.ybn": fake_ybn(ENTRIES), "ysbin/yst00003.ybn": fake_ybn(ENTRIES)})
+    build_ypf(g / "pac" / "update1.ypf", {"ysbin/yst00004.ybn": fake_ybn(ENTRIES), "ysbin/yst00005.ybn": fake_ybn(ENTRIES)})
+    build_ypf(g / "pac" / "cg.ypf", {"cg/a.png": b"png"})  # holds no script: never read whole
+    reads = []
+    real = module.read_ypf
+    monkeypatch.setattr(module, "read_ypf", lambda archive: reads.append(archive.name) or real(archive))
+    got = extract(g, tmp_path)
+    assert sorted(got.scripts) == [f"ysbin/yst0000{n}.ybn" for n in range(1, 6)]
+    assert sorted(reads) == ["data.ypf", "update1.ypf"]

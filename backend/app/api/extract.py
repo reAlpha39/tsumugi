@@ -10,7 +10,6 @@ from app.api.patch import _host_action
 from app.api.projects import _project_lock, project_ctx
 from app.core.security import require_host_action
 from app.db.models import Job, Project
-from app.engines import extraction_refusal
 from app.extract_agent.approval import answer
 from app.projects import ProjectContext
 from app.queries import active_extract
@@ -91,7 +90,5 @@ def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) ->
         return {'job_id': _host_action(bgi_extract.start_bgi_extract, ctx, request)}
     if engine == 'yuris':
         return {'job_id': _host_action(yuris_extract.start_yuris_extract, ctx, request)}
-    if refusal := extraction_refusal(engine):  # neither chain reads this engine's archives
-        raise HTTPException(status_code=409, detail=refusal)
     require_host_action(request)
     return {'job_id': _host_action(cxdec_extract.start_cxdec, ctx, request)}

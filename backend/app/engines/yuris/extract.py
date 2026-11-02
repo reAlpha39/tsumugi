@@ -76,12 +76,20 @@ def _archive_scripts(game_path: Path, exclude_archives: frozenset[str], log: Log
             if chosen.get(key, (None,))[0] == archive:  # extracted by basename
                 raise ImportFailed(rel, 0, f"duplicate script name: {key}")
             chosen[key] = (archive, rel)
-    scripts = {}
-    for archive, rel in sorted(chosen.values(), key=lambda found: found[1]):
+    by_archive: dict[Path, list[str]] = {}
+    for archive, rel in chosen.values():
+        by_archive.setdefault(archive, []).append(rel)
+    payloads: dict[str, bytes] = {}
+    for archive, rels in by_archive.items():  # one read per archive, not one per script
         try:
-            scripts[rel] = next(e.payload for e in read_ypf(archive).entries if e.name == rel)
-        except (YpfFormatError, StopIteration) as e:
-            raise ImportFailed(rel, 0, f"cannot read from {archive.name}: {e}") from e
+            held = {e.name: e.payload for e in read_ypf(archive).entries}
+        except YpfFormatError as e:
+            raise ImportFailed(rels[0], 0, f"cannot read from {archive.name}: {e}") from e
+        for rel in rels:
+            if rel not in held:
+                raise ImportFailed(rel, 0, f"cannot read from {archive.name}: {rel}")
+            payloads[rel] = held[rel]
+    scripts = {rel: payloads[rel] for rel in sorted(payloads)}
     return scripts, read
 
 
