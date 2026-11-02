@@ -1,5 +1,7 @@
 """The engine registry: which adapter class an engine name picks, and what Kirikiri answers about its scripts."""
 
+import inspect
+
 import pytest
 
 from app.core.config import load_settings
@@ -21,6 +23,25 @@ def test_an_unknown_or_missing_engine_falls_back_to_kirikiri(engine):
 
 def test_every_adapter_is_reachable_by_its_own_engine_name():  # a new engine that forgot to register is caught here
     assert {cls.engine_name() for cls in ADAPTERS} == set(BY_ENGINE)
+
+
+def test_no_two_adapters_share_an_engine_name():  # the map would keep only the last of them, silently
+    assert len({cls.engine_name() for cls in ADAPTERS}) == len(ADAPTERS)
+
+
+def test_engine_name_is_a_classmethod_on_every_adapter():  # the registry calls it on the class, at import
+    for cls in ADAPTERS:
+        assert isinstance(inspect.getattr_static(cls, "engine_name"), classmethod), cls.__name__
+
+
+def test_an_unknown_engine_name_is_logged(caplog):  # a hand-edited row must not silently build for Kirikiri
+    with caplog.at_level("WARNING"):
+        assert adapter_for("nope") is KirikiriAdapter
+    assert "nope" in caplog.text and "Kirikiri" in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING"):  # a missing engine is the ordinary case, not a surprise
+        assert adapter_for(None) is KirikiriAdapter
+    assert caplog.text == ""
 
 
 @pytest.mark.parametrize("engine", ["nope", None])
@@ -47,7 +68,8 @@ def test_install_looks_for_the_engines_own_artefact_name(tmp_path, monkeypatch):
     calls = []
 
     class StubAdapter(KirikiriAdapter):  # stands in for the Yu-ris adapter until Task 5 lands
-        def engine_name(self) -> str:
+        @classmethod
+        def engine_name(cls) -> str:
             return "yuris"
 
         def patch_filename(self) -> str:

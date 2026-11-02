@@ -91,7 +91,8 @@ def test_a_kirikiri_project_still_reads_build_patch_xp3(client, project_slug, db
 def test_the_patch_item_reads_the_engines_own_artefact_name(client, project_slug, db_for, ctx_for, monkeypatch):
     """A built patch.ypf counts as built; the Kirikiri name it never wrote does not."""
     class StubAdapter(KirikiriAdapter):  # stands in for the Yu-ris adapter until Task 5 lands
-        def engine_name(self) -> str:
+        @classmethod
+        def engine_name(cls) -> str:
             return "yuris"
 
         def patch_filename(self) -> str:
