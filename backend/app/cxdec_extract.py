@@ -22,6 +22,7 @@ from app.core.config import Settings
 from app.core import proc as procs
 from app.core.tools import tool_path
 from app.xp3brute import XP3BRUTE
+from app.engines.bgi.adapter import NOTHING_TO_EXTRACT
 from app.engines.kirikiri.adapter import DESCRAMBLER
 from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.db.models import Job, Project
@@ -64,6 +65,8 @@ def tool_command(settings: Settings, work: Path, mode: str = 'recover') -> list[
 def start_cxdec(ctx: ProjectContext, settings: Settings) -> int:
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        if project.engine == 'bgi':  # the import reads the archives itself; refused here, not by a missing data*.xp3
+            raise HTTPException(status_code=409, detail=NOTHING_TO_EXTRACT)
         if project.dump_state is not None:
             raise HTTPException(status_code=409, detail='finish the dump before extracting')
         if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first() or active_extract_job_id(db) is not None:
