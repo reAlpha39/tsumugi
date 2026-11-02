@@ -11,6 +11,11 @@ from app.translation.runners import ChunkRequest, Reply, RunnerError, RunnerResu
 from app.translation.speakers import SYSTEM_PREFIX
 
 FAKE_SCN_MAGIC = b"FAKESCN\n"
+FAKE_YBN_MAGIC = b"FAKEYBN\n"
+FAKE_YSC_MAGIC = b"YSCM"
+# The script extensions the fake VNTextPatch reads, each with its own magic (the real tool dispatches on it).
+FAKE_SCRIPTS = {".scn": FAKE_SCN_MAGIC, ".ybn": FAKE_YBN_MAGIC}
+COMMAND_LIST = "ysc.ybn"  # Yu-ris: the command list a scenario is read with, from the script's own folder
 
 
 class FakeRunner:
@@ -150,12 +155,23 @@ def fake_scn(entries: list[dict]) -> bytes:
     return FAKE_SCN_MAGIC + json.dumps(entries, ensure_ascii=False).encode("utf-8")
 
 
+def fake_ybn(entries: list[dict]) -> bytes:
+    """A stand-in Yu-ris `.ybn` scenario: the same shape behind its own magic."""
+    return FAKE_YBN_MAGIC + json.dumps(entries, ensure_ascii=False).encode("utf-8")
+
+
+def _fake_scripts(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.iterdir()
+                  if p.is_file() and p.suffix.lower() in FAKE_SCRIPTS and p.name.lower() != COMMAND_LIST)
+
+
 def fake_vntextpatch(settings, name, args, cwd=None):
     """A stand-in for `run_tool` that honours VNTextPatch's folder and JSON contract for `extractlocal`
-    and `insertlocal`. Like the real tool it fails on a missing folder (output ones too), on a file that
-    isn't a `.scn`, and writes no JSON for a script without strings. `insertlocal` works from the input
-    scripts: each gets its JSON's entries or, with no JSON, is copied unchanged; a JSON with no script
-    writes nothing."""
+    and `insertlocal`, over `.scn` and Yu-ris `.ybn` scripts alike. Like the real tool it fails on a missing
+    folder (output ones too), on a script whose magic it does not know, on a Yu-ris script with no
+    `ysc.ybn` beside it, and writes no JSON for a script without strings. `insertlocal` works from the input
+    scripts: each gets its JSON's entries or, with no JSON, is copied unchanged; a JSON with no script writes
+    nothing."""
     assert name == VNTEXTPATCH
 
     def fail(reason):
@@ -166,19 +182,28 @@ def fake_vntextpatch(settings, name, args, cwd=None):
     for folder in (scn_dir, json_dir, *out):
         if not folder.is_dir():
             raise fail(f"{folder} does not exist")
+    scripts = _fake_scripts(scn_dir)
+    for script in scripts:
+        if not script.read_bytes().startswith(FAKE_SCRIPTS[script.suffix.lower()]):
+            raise fail(f"{script.name} is not a script file")
+    if any(s.suffix.lower() == ".ybn" for s in scripts):
+        command_list = scn_dir / COMMAND_LIST
+        if not command_list.is_file() or not command_list.read_bytes().startswith(FAKE_YSC_MAGIC):
+            raise fail(f"Could not find {command_list}")
     if command == "extractlocal":
-        for scn in sorted(scn_dir.glob("*.scn")):
-            data = scn.read_bytes()
-            if not data.startswith(FAKE_SCN_MAGIC):
-                raise fail(f"{scn.name} is not a PSB file")
-            entries = json.loads(data[len(FAKE_SCN_MAGIC) :])
+        for script in scripts:
+            magic = FAKE_SCRIPTS[script.suffix.lower()]
+            entries = json.loads(script.read_bytes()[len(magic):])
             if entries:
-                (json_dir / f"{scn.stem}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+                (json_dir / f"{script.stem}.json").write_text(json.dumps(entries, ensure_ascii=False),
+                                                              encoding="utf-8")
     elif command == "insertlocal":
-        for scn in sorted(scn_dir.glob("*.scn")):
-            if (path := json_dir / f"{scn.stem}.json").is_file():
-                (out[0] / scn.name).write_bytes(fake_scn(json.loads(path.read_text(encoding="utf-8"))))
+        for script in scripts:
+            magic = FAKE_SCRIPTS[script.suffix.lower()]
+            if (path := json_dir / f"{script.stem}.json").is_file():
+                entries = json.loads(path.read_text(encoding="utf-8"))
+                (out[0] / script.name).write_bytes(magic + json.dumps(entries, ensure_ascii=False).encode("utf-8"))
             else:
-                shutil.copyfile(scn, out[0] / scn.name)
+                shutil.copyfile(script, out[0] / script.name)
     else:
         raise fail(f"unknown command {command}")

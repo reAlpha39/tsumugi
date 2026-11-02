@@ -67,6 +67,33 @@ class _RawEntry:
     checksum: int
 
 
+def is_ypf(path: Path) -> bool:
+    """True when the file's header parses as YPF, from its first 32 bytes: a game's 1.6 GB
+    `cg.ypf` is never read whole just to tell whether it is one."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(_HEADER_SIZE)
+        _parse_header(head, path.stat().st_size)
+    except (OSError, YpfFormatError):
+        return False
+    return True
+
+
+def read_names(path: Path) -> list[str]:
+    """The entry names, from the header and directory alone: probing a game's archives for scripts
+    must not read the payloads of a 1.6 GB one."""
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        head = f.read(_HEADER_SIZE)
+        version, count, directory_size = _parse_header(head, size)
+        directory = head + f.read(directory_size - _HEADER_SIZE)
+    if len(directory) < directory_size:
+        raise YpfFormatError(f"truncated archive: the directory needs {directory_size} bytes")
+    raw = _parse_directory(directory, version, count, directory_size)
+    key = _guess_key(raw)
+    return [_decode_name(entry.raw_name, key) for entry in raw]
+
+
 def read_ypf(path: Path) -> YpfArchive:
     data = path.read_bytes()
     version, count, directory_size = _parse_header(data)
@@ -79,16 +106,18 @@ def read_ypf(path: Path) -> YpfArchive:
     return YpfArchive(version, key, [_build_entry(data, entry, key, ends[entry.offset]) for entry in raw])
 
 
-def _parse_header(data: bytes) -> tuple[int, int, int]:
-    if len(data) < _HEADER_SIZE:
-        raise YpfFormatError(f"truncated archive: {len(data)} bytes is shorter than a YPF header")
+def _parse_header(data: bytes, size: int | None = None) -> tuple[int, int, int]:
+    """`size` is the file's length, given when `data` holds only its first 32 bytes."""
+    size = len(data) if size is None else size
+    if size < _HEADER_SIZE or len(data) < _HEADER.size:
+        raise YpfFormatError(f"truncated archive: {size} bytes is shorter than a YPF header")
     magic, version, count, directory_size = _HEADER.unpack_from(data)
     if magic != MAGIC:
         raise YpfFormatError(f"not a YPF archive (bad magic {magic!r})")
     if count < 0:
         raise YpfFormatError(f"negative entry count {count}")
-    if not _HEADER_SIZE <= directory_size <= len(data):
-        raise YpfFormatError(f"directory size {directory_size} does not fit the {len(data)}-byte archive")
+    if not _HEADER_SIZE <= directory_size <= size:
+        raise YpfFormatError(f"directory size {directory_size} does not fit the {size}-byte archive")
     return version, count, directory_size
 
 
