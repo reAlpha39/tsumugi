@@ -19,14 +19,78 @@ db129121b210891eaa9a70e754dfea3399392a3f91bf8a004dedd84c1134ac6c  tools/Kirikiri
 `VNTextPatch/` is the `VNTextPatch` folder of `VNTranslationTools.zip` from
 [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools), release tag `v0.0.41`
 (<https://github.com/arcusmaximus/VNTranslationTools/releases/tag/v0.0.41>), MIT license: see `LICENSE-VNTranslationTools.txt`.
-It needs .NET Framework 4.8. The release assets are unmodified except `VNTextPatch/VNTextPatch.exe.config`, which sets
-`ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap `.scn` messages (the app wraps them).
+It needs .NET Framework 4.8. Two files are not the release asset: `VNTextPatch/VNTextPatch.exe.config` sets
+`ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap `.scn` messages (the app wraps them);
+and `VNTextPatch.Shared.dll` is our own build (see the next section). Everything else is unmodified.
 The license comes from the repository's `v0.0.41` tag.
 
 SHA-256 of the release zip (`shasum -a 256`):
 
 ```
 37fc44f2c2fb73190b783df44bb58b60ce44e70131942f262ee3bf17dfa12439  VNTranslationTools.zip
+```
+
+### Our change: six BGI opcodes (2026-11-01)
+
+Fork lives at `D:\Code\oss\VNTranslationTools`, branch `tsumugi/bgi-opcodes`, commit `cb53d2e`, based on tag
+`v0.0.41` (commit `36fbe909d02f2e9bb187443e03e2df595f56bfec`). The only difference from upstream is the fix below.
+
+VNTextPatch's BGI/Ethornell amd64 scanner (`EthornellV1Disassembler.OperandTemplates`) has no entries for six opcodes,
+so any script containing one aborts with `The given key was not present in the dictionary.` In our two test games
+(Happy Weekend, Triple Pairing) that hit 28 of 331 scripts, including main chapters. All six take **no operands**;
+this was established by re-implementing `Disassemble` (including its `_largestCodeAddressOperandEncountered` end-of-code
+rule and the five specialized readers, which consume no operands except `0x0003`) and walking every script in both
+games to its `0x001B`/`0x00F4` terminator. With the six added, all 331 walk clean (was 303).
+
+```diff
+diff --git a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs b/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
+--- a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
++++ b/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
+@@ -562,6 +562,18 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
+                 { 0x045C, "" },
+                 { 0x045D, "" },
+                 { 0x045E, "" },
++                // Tsumugi: opcodes the v0.0.41 table lacks. They appear in Happy Weekend and Triple Pairing, and
++                // without them Disassemble() throws KeyNotFoundException on any script that uses one. All six take no
++                // operands, established by re-implementing Disassemble (including the
++                // _largestCodeAddressOperandEncountered end-of-code rule and the five specialized readers, which
++                // consume no operands except 0x0003) and walking all 331 scripts in both games to their 0x001B/0x00F4
++                // terminator: 303 of 331 walked clean before, 331 of 331 after.
++                { 0x0462, "" },
++                { 0x0463, "" },
++                { 0x0464, "" },
++                { 0x0468, "" },
++                { 0x0469, "" },
++                { 0x04B0, "" },
+                 { 0x0480, "" },
+                 { 0x0481, "" },
+                 { 0x0482, "" },
+```
+
+Rebuild steps (Windows, .NET Framework 4.8 + MSBuild; the `external/FreeMote` submodule is required):
+
+1. `git clone https://github.com/arcusmaximus/VNTranslationTools.git` (or use the fork at
+   `D:\Code\oss\VNTranslationTools`, branch `tsumugi/bgi-opcodes`)
+2. `git checkout v0.0.41 && git submodule update --init --recursive` (skip the checkout on the fork)
+3. Apply the diff above, if building from upstream.
+4. `dotnet restore VNTextPatch/VNTextPatch.csproj -p:RuntimeIdentifiers=win`
+5. `msbuild VNTextPatch/VNTextPatch.csproj -p:LangVersion=9 -p:AllowUnsafeBlocks=true -p:Platform=AnyCPU
+   -p:Configuration=Release -p:OutputPath=..\Build\VNTextPatch\`
+6. Copy `Build/VNTextPatch/VNTextPatch.Shared.dll` over `tools/VNTextPatch/`, and keep the existing
+   `VNTextPatch.exe.config` (the `ProportionalLineWidth` 1000000 setting stops VNTextPatch wrapping; a fresh build's
+   config has 1000/670 and would wrap every message).
+
+Only `VNTextPatch.Shared.dll` changes; `VNTextPatch.exe` is byte-identical to the release. The build also emits
+`FreeMote.LICENSE.txt`, which is new here (the `FreeMote.dll` and `FreeMote.Psb.dll` binaries were already in the
+v0.0.41 release and are unchanged).
+
+A DLL built at a different path has a different SHA-256 (the build embeds the source path), so compare behaviour, not
+hashes, when rebuilding elsewhere.
+
+SHA-256 of the DLL installed here (`shasum -a 256`):
+
+```
+3cd021b7b270d332dd27306438bb59a28c8903c6e929b6a73c4e7986e8974c8e  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
 
 ## Cxdec_Tools

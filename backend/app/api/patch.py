@@ -13,6 +13,7 @@ from app.core.config import Settings
 from app.core.security import require_host, require_host_action
 from app.core.tools import ToolMissing
 from app.engines.base import InstallConflict, StaleExport
+from app.engines.bgi.encoding import UnencodableText
 from app.projects import ProjectContext
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -31,6 +32,8 @@ def build(request: Request, ctx: ProjectContext = Depends(project_ctx)):
             patch = patching.build(ctx, request.app.state.settings)
     except StaleExport as e:
         return JSONResponse({"detail": "stale", "file": e.relative_path}, status_code=409)
+    except UnencodableText as e:  # the message names the lines, so it is not `nothing_to_export`
+        raise HTTPException(status_code=422, detail=str(e)) from None
     except ValueError:  # nothing translated yet, and Xp3Pack refused the empty folder
         return JSONResponse({"detail": "nothing_to_export"}, status_code=409)
     except (ToolMissing, RuntimeError) as e:  # Xp3Pack is missing or failed; the message carries its output
