@@ -283,6 +283,13 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 - **Verified:** backend 2,987 passed (2 skipped), frontend 1,605 passed, build passed, lint passed with three existing warnings.
 - **Field check (rearo):** bundled extraction reaches xp3-brute after GARbro and Cxdec fail, solves data and imports 248 `.ks` with the setting note; inspect speaker and two-row narration on Scripts; Stop during xp3-brute removes work and leaves the game folder unchanged; dc5fl still succeeds with Cxdec before xp3-brute; API extract agent on rearo reaches xp3-brute.
 
+### X7 Yu-ris extraction as a job (2026-11-03)
+
+**Status: built on branch `feat/yuris-extract-job` (not merged to `main`); Windows field check outstanding.** Spec `specs/2026-11-03-yuris-extract-job-design.md`; plan `plans/2026-11-03-x7-yuris-extract-job.md`.
+
+- **Built:** X6's model applied to Yu-ris. `app/engines/yuris/extract.py` reads the `.ypf` archives (each once, later archive wins by basename, our installed `updateN.ypf` skipped while ours) and runs VNTextPatch once per script with `ysc.ybn` beside it; `app/yuris_extract.py` runs it as a job (live log, Stop, no host actions), stages `<rel>`, `<rel>.json`, `ysbin/ysc.ybn`, `archives.json`, copies the tree into `dump/` keeping subfolders (line keys stay `ysbin/...`), then imports. `YurisAdapter.import_scripts` only reads that folder and answers `needs_extraction` when it is empty. UI: `extractsByJob` in `context.ts` gives Yu-ris the BGI panel, auto-start on a new project, and no host gate.
+- **Field check (`あまねぇ`):** see the spec's "Field check" section.
+
 ### X6 BGI extraction as a job (2026-11-02)
 
 **Status: built on branch `fix/bgi-review` (not merged to `main`); Windows field check outstanding.** Spec `specs/2026-11-02-bgi-extract-job-design.md`; plan `plans/2026-11-02-x6-bgi-extract-job.md`.
