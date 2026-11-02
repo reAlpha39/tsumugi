@@ -241,6 +241,9 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
             raise HTTPException(status_code=422, detail="game_path cannot be empty")
         if project.dump_state is not None and Path(fields["game_path"]) != Path(project.game_path):
             raise HTTPException(status_code=409, detail="finish the dump before changing the game folder")
+        # The patch stays in the old folder, and uninstall would look for it in the new one and forget it.
+        if project.installed_patch_name is not None and Path(fields["game_path"]) != Path(project.game_path):
+            raise HTTPException(status_code=409, detail="uninstall the patch before changing the game folder")
         extracted_dir = Path(fields["extracted_dir"]) if fields["extracted_dir"] else None
         adapter = _checked_adapter(
             request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]

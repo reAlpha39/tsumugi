@@ -492,3 +492,20 @@ def test_pointing_a_project_at_a_bgi_game_records_the_new_engine(client, project
     back = client.patch(f"/api/projects/{project_slug}/game", json={"game_path": str(bgi.parent / "nope")})
     assert back.status_code == 422  # an invalid folder changes nothing
     assert client.get(f"/api/projects/{project_slug}").json()["engine"] == "bgi"
+
+
+def test_the_game_folder_cannot_change_while_a_patch_is_installed(client, project_slug, tmp_path):
+    # the installed patch stays in the old folder, and uninstall would look for it in the new one and forget it
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "game.exe").write_bytes(b"MZ")
+    (other / "system.arc").write_bytes(b"BURIKO ARC20" + b"\x00" * 8)
+    with session_for(project_slug) as db:
+        db.get_one(Project, project_slug).installed_patch_name = "patch2.xp3"
+        db.commit()
+    url = f"/api/projects/{project_slug}/game"
+    r = client.patch(url, json={"game_path": str(other)})
+    assert r.status_code == 409 and r.json()["detail"] == "uninstall the patch before changing the game folder"
+    body = client.get(f"/api/projects/{project_slug}").json()
+    assert body["engine"] == "kirikiri" and body["game_path"] != str(other)
+    assert client.patch(url, json={"game_exe": "game.exe"}).status_code == 200  # the same folder is still editable
