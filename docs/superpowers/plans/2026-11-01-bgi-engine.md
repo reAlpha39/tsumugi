@@ -110,11 +110,11 @@ git commit -m "feat: detect BGI/Ethornell games and record the engine"
 
 **Files:**
 - Create: `backend/tests/fixtures/bgi/` — `make_arc.py` (writes a synthetic `BURIKO ARC20` archive from a dict of name→bytes), plus four committed files: `scene_a.bgi`, `scene_b.bgi`, `scene_a.json`, `scene_b.json`.
-- Modify: `backend/tests/fakes/fake_garbro.py` (a `bgi` mode: `-x` writes the fixture entries as plain files; listing prints `    <size> [<hex offset>] <name>`)
+- Modify: `backend/tests/fake_garbro.py` (it is driven by the `FAKE_GARBRO_PLAN` JSON file — see its docstring — so a BGI archive needs no code change: the plan maps the archive name to `{"entries": {"<name>": <bytes>}}`, and the fake already writes each requested entry under the current directory and prints `<size> [<hex offset>] <name>` for a listing. Only extend it if a test needs the fake to report a non-`BurikoCompiledScript` first entry.)
 - Test: `backend/tests/engines/bgi/test_fixture.py`
 
 **Interfaces:**
-- Produces: `make_arc(entries: dict[str, bytes]) -> bytes`; fixture files `scene_a.bgi`, `scene_b.bgi` (each a real `BurikoCompiledScriptVer1.00` blob with known messages) and `scene_a.json`, `scene_b.json` (the JSON VNTextPatch produces for them); `fake_garbro` gaining a BGI mode selected by the archive's magic.
+- Produces: `make_arc(entries: dict[str, bytes]) -> bytes`; fixture files `scene_a.bgi`, `scene_b.bgi` (each a real `BurikoCompiledScriptVer1.00` blob with known messages) and `scene_a.json`, `scene_b.json` (the JSON VNTextPatch produces for them). The fake needs no new mode; see the Modify line.
 
 **Controller step, before the implementer starts:** the four fixture files are generated **on the owner's Windows box**
 from a real game — copy two small scripts out of
@@ -148,7 +148,7 @@ def test_fake_garbro_extracts_a_bgi_archive(tmp_path):
 
 **Files:**
 - Create: `backend/app/engines/bgi/extract.py`
-- Modify: `backend/app/garbro.py` (`pick_scripts` must not strip BGI entries), `backend/app/script_check.py` (`check_scripts` accepts a BGI set)
+- Modify: `backend/app/garbro.py` (`pick_scripts` currently returns `[]` for extensionless names, which is every BGI entry; add a BGI-aware picker rather than changing `pick_scripts`, whose Kirikiri behaviour two existing tests pin), `backend/app/script_check.py` (`check_scripts` accepts a BGI set)
 - Test: `backend/tests/engines/bgi/test_extract.py`
 
 **Interfaces:**

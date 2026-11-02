@@ -115,7 +115,7 @@ export function NewProjectFlow() {
             <Field
               id="game-path"
               label="Game folder"
-              help="The folder with the game's .exe and .xp3 files"
+              help="The folder with the game's .exe and its archives"
               value={gamePath}
               required
               disabled={creating}
