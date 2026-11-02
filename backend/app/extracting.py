@@ -290,7 +290,7 @@ def start_extract(ctx: ProjectContext, settings: Settings) -> int:
     queued, running or paused, and holds the project lock, so no import or other start lands in between."""
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        if project.engine == "bgi":  # the import reads the archives itself and would ignore what the agent got
+        if project.engine == "bgi":  # agent extraction is not built for BGI; only Extract with bundled tools is
             raise HTTPException(status_code=409, detail=NOTHING_TO_EXTRACT)
         runner = resolve_extract_runner(settings, project)
         if (runner is None or runner.type == "agy") and not resolve_agy(settings.agy_path):
