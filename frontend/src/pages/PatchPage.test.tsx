@@ -1,19 +1,21 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { HostActionsContext, IsHostContext } from '../context'
+import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import * as api from '../services/api'
 import { PatchPage } from './PatchPage'
 
 const readiness = { total: 7, translated: 6, accepted: 4, reviewed: 1, approved: 1, needs_you: 1, errors: 1, warnings: 0 }
 
-function renderPatch(isHost: boolean, hostActions = isHost) {
+function renderPatch(isHost: boolean, hostActions = isHost, engine = 'kirikiri') {
   return render(
     <IsHostContext.Provider value={isHost}>
       <HostActionsContext.Provider value={hostActions}>
-        <MemoryRouter>
-          <PatchPage slug="s" />
-        </MemoryRouter>
+        <EngineContext.Provider value={engine}>
+          <MemoryRouter>
+            <PatchPage slug="s" />
+          </MemoryRouter>
+        </EngineContext.Provider>
       </HostActionsContext.Provider>
     </IsHostContext.Provider>,
   )
@@ -77,6 +79,7 @@ test.each([
   [409, { detail: 'stale', file: 'scenario/first.ks' }, /import again first.*scenario\/first\.ks/],
   [409, { detail: 'nothing_to_export' }, /nothing is translated yet/i],
   [409, { detail: 'the project is busy with an import' }, /the project is busy with an import/],
+  [422, { detail: '2 lines hold text Shift-JIS cannot store: scene_a.bgi:3, scene_a.bgi:9' }, /scene_a\.bgi:3/],
   [424, { detail: 'Xp3Pack.exe not found' }, /Xp3Pack\.exe not found/],
   [422, { detail: 'Permission denied' }, /Permission denied/],
 ])('a failed build says why (%s %j)', async (status, body, message) => {
@@ -132,6 +135,26 @@ test('a LAN client is told why the host actions are unavailable', async () => {
   renderPatch(false)
   expect(await screen.findByText(/only on the machine that runs the server/i)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Install' })).toHaveAttribute('title', 'host only')
+})
+
+test('a bgi install says the loose scripts must be checked in the game', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: '7 files' })
+  renderPatch(true, true, 'bgi')
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(await screen.findByText('Installed as 7 files')).toBeInTheDocument()
+  expect(
+    screen.getByText('The patch is installed as loose script files. Check in the game that the translated text shows.'),
+  ).toBeInTheDocument()
+})
+
+test('a kirikiri install says nothing about loose scripts', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'patch.xp3' })
+  renderPatch(true)
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(await screen.findByText('Installed as patch.xp3')).toBeInTheDocument()
+  expect(screen.queryByText(/loose script files/)).toBeNull()
 })
 
 test('sections are wrapped in cards and page heading is outside cards', async () => {

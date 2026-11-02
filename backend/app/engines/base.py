@@ -2,7 +2,7 @@
 
 import shutil
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -27,6 +27,8 @@ class ImportResult:
     files: list[ExtractedFile]
     needs_unencrypted_dll: bool
     blank_lines: bool | None = None
+    # Scripts the import could not read, so an import never looks complete while it dropped scenes.
+    unreadable: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,8 @@ class InstallResult:
     name: str
     sha256: str
     dll_installed: bool
+    # One hash per installed file for an engine that installs loose files; empty for an engine that installs one archive.
+    files: dict[str, str] = field(default_factory=dict)
 
 
 class EncryptedArchive(Exception):
@@ -98,12 +102,23 @@ class EngineAdapter(ABC):
 
     @abstractmethod
     def install_patch(
-        self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
+        self,
+        patch: Path,
+        game_path: Path,
+        needs_dll: bool,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_files: dict[str, str] | None = None,
     ) -> InstallResult: ...
 
     @abstractmethod
     def uninstall_patch(
-        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+        self,
+        game_path: Path,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_dll: bool,
+        installed_files: dict[str, str] | None = None,
     ) -> None: ...
 
 
