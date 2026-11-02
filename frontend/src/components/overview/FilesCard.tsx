@@ -8,7 +8,7 @@ export const FILES_SHOWN = 8
 const COLUMNS = '@min-[640px]:grid-cols-[minmax(0,1fr)_5rem_6rem_3rem_7rem]'
 
 /** A file's share done; a file with no lines gives 0, never NaN. */
-const percentOf = (f: OverviewFile): number => (f.lines === 0 ? 0 : Math.round((f.done / f.lines) * 100))
+const percentOf = (f: OverviewFile): number => (f.lines === 0 ? 0 : Math.floor((f.done / f.lines) * 100))
 
 function FileLine({ file }: { file: OverviewFile }) {
   const percent = percentOf(file)
