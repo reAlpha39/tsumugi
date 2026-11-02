@@ -2,7 +2,13 @@
 
 `VNTextPatch`'s `YurisScenarioScript.Load` reads `<folder>/ysc.ybn` from the script's own folder and fails without
 it, so every staged script is extracted from a folder that holds a copy. One call per script, because a batch
-reports a single `Total lines` and a scene with no text cannot then be told from an unreadable one.
+reports a single `Total lines` and a scene with no text cannot then be told from an unreadable one, and because the
+export has to name the script whose output is missing.
+
+`build_patch` is handed only the exported scripts, so it needs the archives the import read from: their entries
+carry the metadata a patch has to repeat (file type, name hash, checksum) and the archives themselves the version
+and name key. `MANIFEST` beside `source/` records them, since no adapter method receives the game folder at build
+time.
 """
 
 import hashlib
@@ -12,17 +18,27 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 
 from app.core.config import Settings
-from app.engines.base import EngineAdapter, ExportMessage, ExtractedFile, ExtractedMessage, ImportFailed, ImportResult
+from app.engines.base import (
+    EngineAdapter,
+    ExportMessage,
+    ExtractedFile,
+    ExtractedMessage,
+    ImportFailed,
+    ImportResult,
+    StaleExport,
+)
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _safe_relative
-from app.engines.yuris.ypf import YpfFormatError, is_ypf, read_names, read_ypf
+from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_names, read_ypf, write_ypf
 
 # The command list beside every scenario, and the engine's own scripts: menus and config, not story.
 COMMAND_LIST = "ysc"
 ENGINE_FILES = frozenset({"ysc", "yscfg", "yse", "ysl", "yst", "yst_list", "ysv"})
+MANIFEST = "archives.json"  # the archives the import read, for the build to take its metadata from
 
 _UPDATE_NAME = re.compile(r"update(\d)\.ypf")
 _TOTAL_LINES = "Total lines:"  # what VNTextPatch prints for a script it parsed; a failure prints an error instead
@@ -43,6 +59,13 @@ def _vntextpatch(settings: Settings, script_dir: Path, json_dir: Path) -> str:
     script (a missing or truncated `ysc.ybn`), writing no JSON, so its output is the only sign it parsed one."""
     json_dir.mkdir(parents=True, exist_ok=True)  # VNTextPatch fails if its output folder is missing
     proc = scn.run_tool(settings, scn.VNTEXTPATCH, ["extractlocal", str(script_dir), str(json_dir)])
+    return f"{proc.stdout or ''}{proc.stderr or ''}"
+
+
+def _insert(settings: Settings, script_dir: Path, json_dir: Path, out_dir: Path) -> str:
+    """One `insertlocal` call, returning its output. It exits 0 whether or not it wrote a script (a missing
+    `ysc.ybn`, a JSON shorter than the scene, a script it cannot decode), so the caller checks the file."""
+    proc = scn.run_tool(settings, scn.VNTEXTPATCH, ["insertlocal", str(script_dir), str(json_dir), str(out_dir)])
     return f"{proc.stdout or ''}{proc.stderr or ''}"
 
 
@@ -97,6 +120,53 @@ def _hash(name: str | None, message: str) -> str:
     return hashlib.sha1(json.dumps([name, message], ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
+    """The sidecar's entries with the exported messages replaced, and the `name` too where the message carries a
+    speaker. A Yu-ris message is plain cp932, so nothing is masked or unmasked; the only change is the export step's
+    `[r]`, which is this engine's break. An ordinal outside the entries or a hash that no longer matches (the check
+    reads the sidecar's own entry, before any replacing) means the source changed since the import."""
+    entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
+    replaced = {}
+    for m in msgs:
+        entry = entries[m.ordinal] if 0 <= m.ordinal < len(entries) else None
+        if entry is None or _hash(entry.get("name"), entry["message"]) != m.source_hash:
+            raise StaleExport(rel)
+        speaker = {} if m.speaker is None else {"name": m.speaker}  # no speaker leaves the entry's own name
+        replaced[m.ordinal] = {**entry, **speaker, "message": m.body.replace("[r]", "\r\n")}
+    return [replaced.get(i, entry) for i, entry in enumerate(entries)]
+
+
+def _tool_message(output: str, filenames: set[str]) -> str:
+    """The tool's own error line: its output lists the files it looked at before saying what went wrong."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    reason = [line for line in lines if not line.endswith((".ybn", ".scn")) and line not in filenames]
+    return "; ".join(reason) or "VNTextPatch read no script"
+
+
+def _archives(workdir: Path) -> list[Path]:
+    """The archives the import read, in the order it read them, so a later archive still wins a name."""
+    manifest = workdir / "source" / MANIFEST
+    if not manifest.is_file():
+        raise RuntimeError("this project has no record of the archives it was imported from; import the game from "
+                           "its .ypf archive to build a patch")
+    return [Path(name) for name in json.loads(manifest.read_text("utf-8"))["archives"]]
+
+
+def _originals(workdir: Path) -> dict[str, tuple[YpfArchive, YpfEntry]]:
+    """Each script's archive entry, from the archives the import read: a later archive's entry replaces an earlier
+    one's, as the import took it."""
+    found: dict[str, tuple[YpfArchive, YpfEntry]] = {}
+    for path in _archives(workdir):
+        try:
+            archive = read_ypf(path)
+        except (OSError, YpfFormatError) as e:
+            raise RuntimeError(f"cannot read {path} to build the patch from it; re-import the game: {e}") from e
+        for entry in archive.entries:
+            if _is_script(entry.name) and not _is_engine_file(entry.name):
+                found[_basename(entry.name)] = (archive, entry)
+    return found
+
+
 class YurisAdapter(EngineAdapter):
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -129,8 +199,8 @@ class YurisAdapter(EngineAdapter):
         shutil.rmtree(stage, ignore_errors=True)
         stage.mkdir(parents=True)
         try:
-            scripts = self._folder_scripts(extracted_dir) if extracted_dir is not None else self._archive_scripts(
-                game_path, exclude_archives)
+            scripts, archives = (self._folder_scripts(extracted_dir) if extracted_dir is not None
+                                 else self._archive_scripts(game_path, exclude_archives))
             story = _scripts(rel for rel, _ in scripts)
             if not story:
                 raise ImportFailed("", 0, "no .ybn scripts found")
@@ -139,23 +209,28 @@ class YurisAdapter(EngineAdapter):
                                  if _is_engine_file(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
             if command_list is None:  # VNTextPatch reads every scenario through it
                 raise ImportFailed("", 0, f"no {COMMAND_LIST}.ybn to read the scripts with")
-            return self._extract(stage, story, dict(scripts), command_list)
+            return self._extract(stage, story, dict(scripts), command_list, archives)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
 
-    def _archive_scripts(self, game_path: Path, exclude_archives: frozenset[str]) -> list[tuple[str, bytes]]:
+    def _archive_scripts(self, game_path: Path, exclude_archives: frozenset[str]
+                         ) -> tuple[list[tuple[str, bytes]], list[Path]]:
         """Every .ybn entry of every archive that holds one, later archives overriding earlier ones by basename.
         Archives are probed by their entry names, so the 1.6 GB `cg.ypf` is never read whole and the script
-        archive is found whatever it is called."""
+        archive is found whatever it is called. The archives read come back with the scripts: the build takes its
+        version, key and entry metadata from them."""
         excluded = {name.lower() for name in exclude_archives}
         archives = sorted((p for p in game_path.rglob("*.ypf") if p.name.lower() not in excluded), key=archive_order)
         chosen: dict[str, tuple[Path, str]] = {}
+        read: list[Path] = []
         for archive in archives:
             try:
                 rels = [_safe_relative(rel) for rel in read_names(archive) if _is_script(rel)]
             except YpfFormatError as e:
                 raise ImportFailed(archive.name, 0, f"cannot read archive: {e}") from e
+            if rels:
+                read.append(archive)
             for rel in rels:
                 key = _basename(rel)
                 if chosen.get(key, (None,))[0] == archive:  # staged and extracted by basename
@@ -167,14 +242,14 @@ class YurisAdapter(EngineAdapter):
                 scripts.append((rel, next(e.payload for e in read_ypf(archive).entries if e.name == rel)))
             except (YpfFormatError, StopIteration) as e:
                 raise ImportFailed(rel, 0, f"cannot read from {archive.name}: {e}") from e
-        return scripts
+        return scripts, read
 
-    def _folder_scripts(self, folder: Path) -> list[tuple[str, bytes]]:
+    def _folder_scripts(self, folder: Path) -> tuple[list[tuple[str, bytes]], list[Path]]:
         paths = [p for p in sorted(folder.rglob("*")) if _is_script(p.name) and p.is_file()]
-        return [(p.relative_to(folder).as_posix(), p.read_bytes()) for p in paths]
+        return [(p.relative_to(folder).as_posix(), p.read_bytes()) for p in paths], []
 
     def _extract(self, stage: Path, scripts: list[str], data: dict[str, bytes],
-                 command_list: tuple[str, bytes]) -> ImportResult:
+                 command_list: tuple[str, bytes], archives: list[Path]) -> ImportResult:
         """Stage each script with its JSON sidecar, extracting one script per VNTextPatch call from a folder that
         holds `ysc.ybn`. A script that parses with no messages keeps its file and gets no sidecar; one the tool
         could not read is skipped and named in `unreadable`, because VNTextPatch exits 0 and writes no JSON either
@@ -182,6 +257,8 @@ class YurisAdapter(EngineAdapter):
         could not be read, so that is an import failure rather than an import of nothing."""
         command_rel, command_data = command_list
         _stage(stage, command_rel, command_data)  # beside the scripts, where the export needs it too
+        if archives:  # a folder import read no archive, so the build has nothing to take a patch's shape from
+            (stage / MANIFEST).write_text(json.dumps({"archives": [str(p) for p in archives]}), encoding="utf-8")
         files, unreadable, failures = [], [], []
         for rel in scripts:
             _stage(stage, rel, data[rel])
@@ -212,10 +289,63 @@ class YurisAdapter(EngineAdapter):
     def export_scripts(
         self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
     ) -> list[Path]:
-        raise NotImplementedError("the Yu-ris export lands in Task 6")
+        """Each sidecar gets its translated messages, then `insertlocal` writes them into the staged script. One call
+        per script: a batch reports one result for the whole folder, so a script it could not write could not be
+        named. The tool exits 0 either way, so what it wrote is the only signal."""
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(parents=True)
+        command = next(iter(sorted((workdir / "source").rglob(f"{COMMAND_LIST}.ybn"))), None)
+        if command is None:  # the import stages it beside the scripts
+            raise RuntimeError(f"no {COMMAND_LIST}.ybn in the imported scripts; re-import the game")
+        written = []
+        for rel, msgs in messages.items():
+            if not msgs:
+                continue
+            entries = _sidecar_entries(workdir / "source" / f"{rel}.json", rel, msgs)
+            with tempfile.TemporaryDirectory() as tmp:
+                script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
+                script_dir.mkdir()
+                json_dir.mkdir()
+                shutil.copyfile(workdir / "source" / rel, script_dir / _basename(rel))
+                shutil.copyfile(command, script_dir / command.name)  # VNTextPatch reads every script through it
+                (json_dir / f"{Path(rel).stem}.json").write_text(json.dumps(entries, ensure_ascii=False),
+                                                                 encoding="utf-8")
+                output = _insert(self.settings, script_dir, json_dir, out_dir)
+            target = out_dir / _basename(rel)
+            (out_dir / command.name).unlink(missing_ok=True)  # the tool copies the command list through, unasked
+            if not target.is_file() or not target.stat().st_size:
+                raise RuntimeError(f"VNTextPatch wrote no {target.name}: "
+                                   f"{_tool_message(output, {target.name, command.name})}")
+            written.append(target)
+        if not written:
+            raise RuntimeError("nothing to export")
+        return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
-        raise NotImplementedError("the Yu-ris patch build lands in Task 6")
+        """The exported scripts as one archive, in the original's shape: its version and name key, and each entry's
+        own file type, name hash and checksum. `write_ypf` carries an unchanged payload's stored bytes and trailer
+        through untouched and re-compresses a changed one, which then loses a trailer that described the old stream.
+        The originals come from the archives the import recorded, since the build is handed only the scripts."""
+        originals = _originals(scripts_dir.parent.parent)
+        entries, version, key = [], None, None
+        for script in sorted(scripts_dir.iterdir()):
+            if not script.is_file():
+                continue
+            original = originals.get(_basename(script.name))
+            if original is None:
+                raise RuntimeError(f"{script.name} is not in the archive the project was imported from; re-import "
+                                   "the game")
+            archive, entry = original
+            version, key = archive.version, archive.key
+            payload = script.read_bytes()
+            entries.append(entry if payload == entry.payload else replace(entry, payload=payload, stored=b""))
+        if not entries:
+            raise RuntimeError("nothing to export")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        target = out_dir / self.patch_filename()
+        write_ypf(target, entries, version=version, key=key)
+        return target
 
     def install_patch(
         self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None

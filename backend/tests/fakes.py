@@ -215,12 +215,18 @@ def fake_vntextpatch(settings, name, args, cwd=None):
             lines.append(f"Total lines: {sum(len(entries) for _, entries in parsed)}")
     elif command == "insertlocal":
         for script, entries in parsed:
-            if (path := json_dir / f"{script.stem}.json").is_file():
-                entries = json.loads(path.read_text(encoding="utf-8"))
-                magic = FAKE_SCRIPTS[script.suffix.lower()]
-                (out[0] / script.name).write_bytes(magic + json.dumps(entries, ensure_ascii=False).encode("utf-8"))
-            else:
-                shutil.copyfile(script, out[0] / script.name)
+            target = out[0] / script.name
+            path = json_dir / f"{script.stem}.json"
+            if not path.is_file():
+                shutil.copyfile(script, target)
+                continue
+            translated = json.loads(path.read_text(encoding="utf-8"))
+            if len(translated) < len(entries):  # the real tool prints this and leaves a 0-byte script behind
+                lines.append("Not enough lines in translated script")
+                target.write_bytes(b"")
+                continue
+            magic = FAKE_SCRIPTS[script.suffix.lower()]
+            target.write_bytes(magic + json.dumps(translated, ensure_ascii=False).encode("utf-8"))
     else:
         raise fail(f"unknown command {command}")
     return subprocess.CompletedProcess([name, *args], 0, "\n".join(lines) + "\n", "")
