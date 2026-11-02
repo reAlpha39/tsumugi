@@ -1,5 +1,6 @@
 """Export, build, install, uninstall and launch: what the patch routes run."""
 
+import logging
 import subprocess
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -11,22 +12,31 @@ from sqlalchemy.orm import Session
 from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, Line, Project, ScriptFile
+from app.engines import BY_ENGINE, FALLBACK_ENGINE
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
-from app.engines.bgi.adapter import BgiAdapter, is_bgi, wrap_bgi
-from app.engines.kirikiri.adapter import KirikiriAdapter, is_scn
+from app.engines.bgi.adapter import is_bgi, wrap_bgi
+from app.engines.bgi.encoding import UnencodableText, unencodable
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.queries import progress
 from app.wrap import wrap_for_export
 
 EXPORTED_STATUSES = ("drafted", "accepted", "reviewed", "approved")  # orphaned and untranslated lines stay out
+logger = logging.getLogger(__name__)
 
 
-def _adapter(settings: Settings, engine: str) -> EngineAdapter:
-    return BgiAdapter(settings) if engine == "bgi" else KirikiriAdapter(settings)
+def adapter_for(engine: str | None) -> type[EngineAdapter]:
+    """The adapter class Project.engine names; an unknown or missing engine reads as Kirikiri."""
+    if engine is not None and engine not in BY_ENGINE:
+        logger.warning("engine %r has no adapter; falling back to Kirikiri", engine)
+    return BY_ENGINE.get(engine or FALLBACK_ENGINE, BY_ENGINE[FALLBACK_ENGINE])
 
 
-def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessage]]:
+def _adapter(settings: Settings, engine: str | None) -> EngineAdapter:
+    return adapter_for(engine)(settings)
+
+
+def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> dict[str, list[ExportMessage]]:
     """Spec 4.2 step 1: the lines that export their translation; every other line exports as extracted.
     Translations are raw script text already (unmask escapes `[`), so only attribute choices change:
     their values are literal, so `[[` goes back to `[`. A line whose character has an English name exports it as
@@ -49,8 +59,8 @@ def collect_exports(db: Session, project: Project) -> dict[str, list[ExportMessa
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     for line, rel in rows:
-        bgi = is_bgi(rel)
-        if is_scn(rel) or bgi:  # an entry has no regions to parse; the export checks it against the sidecar
+        bgi = adapter.engine_name() == "bgi"  # its text is plain, so the `[[` escape is undone here, not by a parser
+        if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             kind = "message"
         else:
             if rel not in kinds:
@@ -87,21 +97,36 @@ def readiness(db: Session) -> dict:
     return progress(db)
 
 
-def patch_path(build_dir: Path, engine: str) -> Path:
-    """What a build leaves behind, and what install reads: one archive for Kirikiri, a folder of loose scripts for BGI."""
-    return build_dir / "scripts" if engine == "bgi" else build_dir / "patch.xp3"
+def validate_encoding(messages: dict[str, list[ExportMessage]]) -> None:
+    """Refuse text the engine's script encoding cannot store, for an engine whose scripts are cp932 (see
+    `EngineAdapter.writes_cp932`). VNTextPatch writes an invalid byte pair or a `?` for such a character and exits 0,
+    so a patch would ship corrupted text with nothing saying so. `bgi.encoding` does the check: it round-trips each
+    character through cp932, because 2,262 codepoints cp932 accepts still come back as `?`. The body and the speaker
+    are both script text, so both are checked."""
+    if lines := unencodable(messages):
+        raise UnencodableText(lines)
+
+
+def patch_path(build_dir: Path, engine: str | None, settings: Settings) -> Path:
+    """What a build leaves behind, and what install reads: the adapter's own artefact. BGI's is the folder of loose
+    scripts it exports; every other engine names a file (`patch.xp3`, `patch.ypf`)."""
+    name = adapter_for(engine)(settings).patch_filename()
+    return build_dir / name if name else build_dir / "scripts"
 
 
 def build(ctx: ProjectContext, settings: Settings) -> Path:
     started = datetime.now(UTC)  # a revision made during the build is newer than it, so it shows as stale
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        messages = collect_exports(db, project)
-    adapter = _adapter(settings, project.engine)
+        adapter = _adapter(settings, project.engine)
+        messages = collect_exports(db, project, adapter)
+        config = dict(project.parser_config)
+    if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
+        validate_encoding(messages)
     scripts = ctx.dir / "build" / "scripts"
-    written = adapter.export_scripts(ctx.dir, dict(project.parser_config), messages, scripts)
+    written = adapter.export_scripts(ctx.dir, config, messages, scripts)
     try:
-        patch = adapter.build_patch(scripts, ctx.dir / "build")
+        patch = adapter.build_patch(scripts, ctx.dir / "build", ctx.dir)
     except RuntimeError as e:
         if not written:  # Xp3Pack may refuse an empty folder (M0 checks)
             raise ValueError("nothing to export") from e
@@ -115,14 +140,15 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
 def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        patch = patch_path(ctx.dir / "build", project.engine)
-        if not patch.exists():  # a folder for BGI, a file for Kirikiri
+        adapter = _adapter(settings, project.engine)
+        patch = patch_path(ctx.dir / "build", project.engine, settings)
+        if not patch.exists():  # a folder for BGI, a file for the rest
             raise ValueError("build the patch first")
         if project.dump_state is not None:  # the dump's loose scripts would block it, or the game would dump ours
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
-        result = _adapter(settings, project.engine).install_patch(
+        result = adapter.install_patch(
             patch,
             game_path,
             project.needs_unencrypted_dll,

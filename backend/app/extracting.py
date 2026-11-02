@@ -515,6 +515,8 @@ def _import_dump(
     if summary.get("parser_note"):
         _log(ctx, job_id, "info", summary["parser_note"])
     message = "Imported: {new} new, {kept} kept, {moved} moved, {orphaned} orphaned lines".format(**summary)
+    if unreadable := summary.get("unreadable"):  # a skipped script is named here too, or a headless run is silent
+        message += f", {len(unreadable)} {'script' if len(unreadable) == 1 else 'scripts'} could not be read"
     _log(ctx, job_id, "info", message, summary)
     return "done"
 

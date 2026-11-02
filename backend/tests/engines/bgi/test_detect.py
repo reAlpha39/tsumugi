@@ -34,7 +34,7 @@ def test_kirikiri_still_wins_a_folder_with_both(tmp_path):
     (tmp_path / "data.xp3").write_bytes(b"XP3\r\n \n\x1a\x8bg" + b"\x00" * 8)
     (tmp_path / "system.arc").write_bytes(ARC20_HEADER + b"\x00" * 8)
     adapter = detect(load_settings(), tmp_path)
-    assert adapter.engine_id == "kirikiri"
+    assert adapter.engine_name() == "kirikiri"
 
 
 def test_create_project_writes_the_detected_engine(tmp_path):

@@ -27,7 +27,7 @@ class ImportResult:
     files: list[ExtractedFile]
     needs_unencrypted_dll: bool
     blank_lines: bool | None = None
-    # Scripts the import could not read, so an import never looks complete while it dropped scenes.
+    # Scripts the import could not read: skipped, never fatal, and reported so nothing is dropped silently.
     unreadable: list[str] = field(default_factory=list)
 
 
@@ -74,6 +74,11 @@ class StaleExport(Exception):
         self.relative_path = relative_path
 
 
+class UnencodableText(Exception):
+    """A translation holds a character the script encoding cannot hold. Deliberately neither a `RuntimeError` nor a
+    `ValueError`: the build route maps those to "nothing to export", and this is a real build failure with a cause."""
+
+
 class InstallConflict(Exception):
     def __init__(self, message: str):
         super().__init__(message)
@@ -81,8 +86,29 @@ class InstallConflict(Exception):
 
 
 class EngineAdapter(ABC):
+    @classmethod
+    @abstractmethod
+    def engine_name(cls) -> str:
+        """The name Project.engine holds for this engine."""
+
+    @classmethod
+    def writes_cp932(cls) -> bool:
+        """True when the scripts this engine writes are cp932, so a translation holding a character cp932 cannot
+        encode would ship corrupted. Kirikiri writes a `.ks` as UTF-16 LE and a `.scn` string as UTF-8, so it is
+        False; Yu-ris is cp932. Defaults to True: a wrong True refuses a build and names the line, a wrong False
+        ships corrupted text with nothing saying so. Declare it in every adapter (a test pins that)."""
+        return True
+
     @abstractmethod
     def identify(self, game_path: Path) -> bool: ...
+
+    @abstractmethod
+    def is_sidecar(self, rel: str) -> bool:
+        """True for a binary script the export writes whole, not by parsing regions out of it."""
+
+    @abstractmethod
+    def patch_filename(self) -> str:
+        """The name the build writes its patch under, in the project's build folder."""
 
     @abstractmethod
     def import_scripts(
@@ -102,7 +128,9 @@ class EngineAdapter(ABC):
     ) -> list[Path]: ...
 
     @abstractmethod
-    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path: ...
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
+        """The patch for the exported scripts. `workdir` is the project folder the import staged into, for an
+        engine whose archive has to be re-read for its metadata; Kirikiri's packer needs only the scripts."""
 
     @abstractmethod
     def install_patch(

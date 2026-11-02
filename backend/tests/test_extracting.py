@@ -319,6 +319,32 @@ def test_import_dump_merges_the_unreadable_names_into_the_summary(ctx, settings,
     assert imported.data["unreadable"] == ["b", "a", "c"]  # de-duplicated, order kept
 
 
+def test_the_import_log_line_names_the_scripts_it_could_not_read(ctx, settings, agy, start, monkeypatch):
+    """A headless run has no page to show the skipped scripts on, so the log line carries the count."""
+    summary = {"kept": 1, "moved": 0, "new": 5, "orphaned": 0, "needs_unencrypted_dll": False,
+               "unreadable": ["ysbin/yst00193.ybn"]}
+    monkeypatch.setattr("app.extracting.run_import", lambda *a, **kw: dict(summary))
+    agy(act=lambda: (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}])))
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    _, events = _job(ctx, job_id)
+    [imported] = [e for e in events if e.kind == "info" and e.message.startswith("Imported:")]
+    assert imported.message.endswith("1 script could not be read")
+    assert imported.data["unreadable"] == ["ysbin/yst00193.ybn"]
+
+
+def test_the_import_log_line_says_nothing_about_unreadable_scripts_when_there_are_none(
+        ctx, settings, agy, start, monkeypatch):
+    monkeypatch.setattr("app.extracting.run_import", lambda *a, **kw: {
+        "kept": 1, "moved": 0, "new": 5, "orphaned": 0, "needs_unencrypted_dll": False})
+    agy(act=lambda: (dump_dir(ctx) / "a.ks.scn").write_bytes(fake_scn([{"message": "あ"}])))
+    job_id = start(ctx, settings)
+    run_extract(ctx, settings, job_id)
+    _, events = _job(ctx, job_id)
+    [imported] = [e for e in events if e.kind == "info" and e.message.startswith("Imported:")]
+    assert imported.message == "Imported: 5 new, 1 kept, 0 moved, 0 orphaned lines"
+
+
 def test_run_extract_reports_game_folder_changes_and_downloads(ctx, settings, sample_game, agy, start):
     def work():
         (sample_game / "foo.txt").write_text("x", encoding="utf-8")

@@ -3,12 +3,16 @@ import hashlib
 import pytest
 
 import app.api.projects as projects_api
+import app.engines as engines
 from app.core.config import load_settings
 from app.db.models import Character, Job, Line, Project
+from app.engines import ADAPTERS, BY_ENGINE
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.importer import apply_import as real_apply_import
 from app.projects import open_project
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
+from tests.fakes import fake_ybn
+from tests.helpers.ypf import build_ypf
 from tests.helpers.xp3 import write_xp3
 from tests.prepare_helpers import seed_character, seed_style_guide
 
@@ -110,6 +114,51 @@ def test_project_out_and_list(client, project_slug):
     assert "installed_patch_sha256" not in listed and listed["installed_patch_name"] is None
     assert "dump_state" not in listed
     assert client.get("/api/projects/nope").status_code == 404
+
+
+def test_create_records_the_detected_engine(client, sample_game):
+    slug = client.post("/api/projects", json={"title": "Sample", "game_path": str(sample_game)}).json()["id"]
+    with session_for(slug) as db:
+        assert db.get(Project, slug).engine == "kirikiri"
+
+
+def test_a_reimport_corrects_a_changed_engine(client, project_slug, db_for):
+    with db_for(project_slug) as db:  # the game folder was replaced by one of another engine
+        db.get(Project, project_slug).engine = "yuris"
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).status_code == 200
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).engine == "kirikiri"
+
+
+def test_pointing_a_project_at_another_engines_game_corrects_the_engine(
+    client, project_slug, db_for, sample_game, tmp_path, monkeypatch
+):
+    """The game settings route re-detects, so a project moved to a Yu-ris folder stops building for Kirikiri."""
+    class StubAdapter(KirikiriAdapter):  # stands in for the Yu-ris adapter until Task 5 lands
+        @classmethod
+        def engine_name(cls) -> str:
+            return "yuris"
+
+        def identify(self, game_path):
+            return (game_path / "game.ypf").exists()
+
+    monkeypatch.setitem(BY_ENGINE, "yuris", StubAdapter)
+    monkeypatch.setattr(engines, "ADAPTERS", [*ADAPTERS, StubAdapter])
+    url = f"/api/projects/{project_slug}/game"
+    yuris_game = tmp_path / "yuris"
+    yuris_game.mkdir()
+    (yuris_game / "game.ypf").write_bytes(b"YPF\x00")
+
+    r = client.patch(url, json={"game_path": str(yuris_game)})
+    assert r.status_code == 200 and r.json()["engine"] == "yuris"
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).engine == "yuris"
+
+    r = client.patch(url, json={"game_path": str(sample_game)})  # and back again
+    assert r.status_code == 200 and r.json()["engine"] == "kirikiri"
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).engine == "kirikiri"
 
 
 def test_create_rejects_bad_input(client, tmp_path, sample_game):
@@ -298,6 +347,21 @@ def _game_with(client, tmp_path, data_xp3: bytes | dict):
     else:
         write_xp3(game / "data.xp3", data_xp3)
     return client.post("/api/projects", json={"title": "G", "game_path": str(game)}).json()["id"]
+
+
+def test_a_yuris_import_reports_the_scripts_it_could_not_read(client, tmp_path, vntextpatch):
+    """One unreadable scene out of many must not fail the import, and the answer must name it."""
+    game = tmp_path / "yuris"
+    game.mkdir()
+    (game / "game.exe").write_bytes(b"MZ")
+    build_ypf(game / "data.ypf", {
+        "ysbin/ysc.ybn": b"YSCM" + b"\x00" * 8,
+        "ysbin/yst00001.ybn": fake_ybn([{"message": "\u3053\u3093\u306b\u3061\u306f"}]),
+        "ysbin/yst00002.ybn": fake_ybn([{"message": "\u4e8c"}])[:16],  # the magic, then a cut-off JSON
+    })
+    slug = client.post("/api/projects", json={"title": "Y", "game_path": str(game)}).json()["id"]
+    body = client.post(f"/api/projects/{slug}/import", json={}).json()
+    assert body["new"] == 1 and body["unreadable"] == ["ysbin/yst00002.ybn"]
 
 
 def test_encryption_errors(client, tmp_path):
