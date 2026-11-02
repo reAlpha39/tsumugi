@@ -5,10 +5,15 @@ it, so every staged script is extracted from a folder that holds a copy. One cal
 reports a single `Total lines` and a scene with no text cannot then be told from an unreadable one, and because the
 export has to name the script whose output is missing.
 
-`build_patch` is handed only the exported scripts, so it needs the archives the import read from: their entries
-carry the metadata a patch has to repeat (file type, name hash, checksum) and the archives themselves the version
-and name key. `MANIFEST` beside `source/` records them, since no adapter method receives the game folder at build
-time.
+`build_patch` is handed the exported scripts and the project folder, so it needs the archives the import read
+from: their entries carry the metadata a patch has to repeat (file type, name hash, checksum) and the archives
+themselves the version and name key. `MANIFEST` beside `source/` records them.
+
+VNTextPatch's writer re-wraps every message it writes, changed or not, at the `MonospaceCharactersPerLine` of its
+own config, so a single translated line used to ship eleven re-wrapped lines nobody reviewed. The export runs a
+copy of the tool with that setting turned off, then reads each written script's attribute values to prove the
+translation landed: the tool's own extractor reports `Total lines: 0` for some script shapes whose text it wrote
+perfectly well, so re-extracting cannot tell a lost translation from a parsing quirk.
 """
 
 import hashlib
@@ -33,6 +38,7 @@ from app.engines.base import (
 )
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _safe_relative
+from app.engines.yuris import ystb
 from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_names, read_ypf, write_ypf
 
 # The command list beside every scenario, and the engine's own scripts: menus and config, not story.
@@ -67,6 +73,31 @@ def _insert(settings: Settings, script_dir: Path, json_dir: Path, out_dir: Path)
     `ysc.ybn`, a JSON shorter than the scene, a script it cannot decode), so the caller checks the file."""
     proc = scn.run_tool(settings, scn.VNTEXTPATCH, ["insertlocal", str(script_dir), str(json_dir), str(out_dir)])
     return f"{proc.stdout or ''}{proc.stderr or ''}"
+
+
+_NO_WRAP = 1_000_000
+_WRAP_SETTING = re.compile(r'(MonospaceCharactersPerLine"\s+value=")[^"\r\n]*(\")')
+
+
+def _nowrap_settings(settings: Settings) -> tuple[Settings, Path]:
+    """Settings whose `tool_dir` is a copy of the bundled tools with VNTextPatch's re-wrapping turned off, and the
+    folder to delete afterwards.
+
+    VNTextPatch rewrites every message it writes, including the ones it was not asked to change: at the bundled
+    `MonospaceCharactersPerLine` of 50 it inserts a break into any message longer than that, so a script with one
+    translated line ships eleven lines nobody reviewed. Turning that setting off makes its writer leave a message
+    alone, which is what an untouched entry has to be. It is a setting of the tool, not an argument, so the tool is
+    copied beside a rewritten config; the bundled folder is never touched.
+    """
+    stage = Path(tempfile.mkdtemp())
+    shutil.copytree(settings.tool_dir, stage / "tools")
+    config = stage / "tools" / f"{scn.VNTEXTPATCH}.config"
+    text = config.read_text(encoding="utf-8-sig")
+    if not _WRAP_SETTING.search(text):  # a tool version that stopped wrapping needs no copy, but must be noticed
+        shutil.rmtree(stage, ignore_errors=True)
+        raise RuntimeError(f"{config.name} has no MonospaceCharactersPerLine to turn off")
+    config.write_text(_WRAP_SETTING.sub(rf"\g<1>{_NO_WRAP}\g<2>", text), encoding="utf-8")
+    return settings.model_copy(update={"tool_dir": stage / "tools"}), stage
 
 
 def _tool_message(output: str, filenames: set[str]) -> str:
@@ -141,6 +172,19 @@ def _tool_message(output: str, filenames: set[str]) -> str:
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     reason = [line for line in lines if not line.endswith((".ybn", ".scn")) and line not in filenames]
     return "; ".join(reason) or "VNTextPatch read no script"
+
+
+def _check_written(target: Path, rel: str, msgs: list[ExportMessage]) -> None:
+    """Prove the translation is in the script that was written. VNTextPatch's Yu-ris extractor reports
+    `Total lines: 0` for some script shapes whose text it wrote perfectly well, so re-extracting cannot tell a lost
+    translation from a parsing quirk; the script's own attribute values can."""
+    try:
+        blob = target.read_bytes()
+    except OSError as e:
+        raise RuntimeError(f"cannot read the {target.name} VNTextPatch wrote: {e}") from e
+    for m in msgs:
+        if not ystb.contains(blob, m.body.replace("[r]", "\r\n")):
+            raise RuntimeError(f"VNTextPatch wrote no translation into {rel}: line {m.ordinal} is not in the script")
 
 
 def _archives(workdir: Path) -> list[Path]:
@@ -291,7 +335,8 @@ class YurisAdapter(EngineAdapter):
     ) -> list[Path]:
         """Each sidecar gets its translated messages, then `insertlocal` writes them into the staged script. One call
         per script: a batch reports one result for the whole folder, so a script it could not write could not be
-        named. The tool exits 0 either way, so what it wrote is the only signal."""
+        named. The tool exits 0 either way, so what it wrote is the only signal, and a script is read back to prove
+        the translation landed: its extractor reports `Total lines: 0` for some shapes whose text it wrote fine."""
         if out_dir.exists():
             shutil.rmtree(out_dir)
         out_dir.mkdir(parents=True)
@@ -299,35 +344,40 @@ class YurisAdapter(EngineAdapter):
         if command is None:  # the import stages it beside the scripts
             raise RuntimeError(f"no {COMMAND_LIST}.ybn in the imported scripts; re-import the game")
         written = []
-        for rel, msgs in messages.items():
-            if not msgs:
-                continue
-            entries = _sidecar_entries(workdir / "source" / f"{rel}.json", rel, msgs)
-            with tempfile.TemporaryDirectory() as tmp:
-                script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
-                script_dir.mkdir()
-                json_dir.mkdir()
-                shutil.copyfile(workdir / "source" / rel, script_dir / _basename(rel))
-                shutil.copyfile(command, script_dir / command.name)  # VNTextPatch reads every script through it
-                (json_dir / f"{Path(rel).stem}.json").write_text(json.dumps(entries, ensure_ascii=False),
-                                                                 encoding="utf-8")
-                output = _insert(self.settings, script_dir, json_dir, out_dir)
-            target = out_dir / _basename(rel)
-            (out_dir / command.name).unlink(missing_ok=True)  # the tool copies the command list through, unasked
-            if not target.is_file() or not target.stat().st_size:
-                raise RuntimeError(f"VNTextPatch wrote no {target.name}: "
-                                   f"{_tool_message(output, {target.name, command.name})}")
-            written.append(target)
+        nowrap, stage = _nowrap_settings(self.settings)  # once per export: the copy is the whole tool folder
+        try:
+            for rel, msgs in messages.items():
+                if not msgs:
+                    continue
+                entries = _sidecar_entries(workdir / "source" / f"{rel}.json", rel, msgs)
+                with tempfile.TemporaryDirectory() as tmp:
+                    script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
+                    script_dir.mkdir()
+                    json_dir.mkdir()
+                    shutil.copyfile(workdir / "source" / rel, script_dir / _basename(rel))
+                    shutil.copyfile(command, script_dir / command.name)  # VNTextPatch reads every script through it
+                    (json_dir / f"{Path(rel).stem}.json").write_text(json.dumps(entries, ensure_ascii=False),
+                                                                     encoding="utf-8")
+                    output = _insert(nowrap, script_dir, json_dir, out_dir)
+                target = out_dir / _basename(rel)
+                (out_dir / command.name).unlink(missing_ok=True)  # the tool copies the command list through, unasked
+                if not target.is_file() or not target.stat().st_size:
+                    raise RuntimeError(f"VNTextPatch wrote no {target.name}: "
+                                       f"{_tool_message(output, {target.name, command.name})}")
+                _check_written(target, rel, msgs)
+                written.append(target)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
         if not written:
             raise RuntimeError("nothing to export")
         return written
 
-    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
         """The exported scripts as one archive, in the original's shape: its version and name key, and each entry's
         own file type, name hash and checksum. `write_ypf` carries an unchanged payload's stored bytes and trailer
         through untouched and re-compresses a changed one, which then loses a trailer that described the old stream.
         The originals come from the archives the import recorded, since the build is handed only the scripts."""
-        originals = _originals(scripts_dir.parent.parent)
+        originals = _originals(workdir)
         entries, version, key = [], None, None
         for script in sorted(scripts_dir.iterdir()):
             if not script.is_file():

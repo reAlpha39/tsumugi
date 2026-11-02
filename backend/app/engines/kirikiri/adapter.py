@@ -320,7 +320,7 @@ class KirikiriAdapter(EngineAdapter):
             raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
         return written
 
-    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
         packed = scripts_dir.with_suffix(".xp3")
         packed.unlink(missing_ok=True)  # only this run's output counts
         try:

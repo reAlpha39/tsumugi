@@ -96,7 +96,7 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts)
     try:
-        patch = adapter.build_patch(scripts, ctx.dir / "build")
+        patch = adapter.build_patch(scripts, ctx.dir / "build", ctx.dir)
     except RuntimeError as e:
         if not written:  # Xp3Pack may refuse an empty folder (M0 checks)
             raise ValueError("nothing to export") from e

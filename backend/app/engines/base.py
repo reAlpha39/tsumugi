@@ -109,7 +109,9 @@ class EngineAdapter(ABC):
     ) -> list[Path]: ...
 
     @abstractmethod
-    def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path: ...
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
+        """The patch for the exported scripts. `workdir` is the project folder the import staged into, for an
+        engine whose archive has to be re-read for its metadata; Kirikiri's packer needs only the scripts."""
 
     @abstractmethod
     def install_patch(
