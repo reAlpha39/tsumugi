@@ -207,6 +207,8 @@ export interface ImportSummary {
   new: number
   orphaned: number
   needs_unencrypted_dll: boolean
+  // Always present in an import answer; absent in an extract event recorded before it existed.
+  unreadable?: string[]
 }
 
 export interface DumpStatus {

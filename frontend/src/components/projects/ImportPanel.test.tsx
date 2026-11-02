@@ -21,6 +21,16 @@ test('asks encryption question then re-posts', async () => {
   expect(screen.getByText(/version\.dll will be installed/)).toBeInTheDocument()
 })
 
+test('an import that could not read scripts names them', async () => {
+  vi.spyOn(api, 'importProject').mockResolvedValue({
+    kept: 1, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false, unreadable: ['008_com_01'],
+  })
+  render(<ImportPanel slug="s" />)
+  await userEvent.click(screen.getByRole('button', { name: /import/i }))
+  expect(await screen.findByText('1 script could not be read. Its lines are not imported:')).toBeInTheDocument()
+  expect(screen.getByText('008_com_01')).toBeInTheDocument()
+})
+
 test('parse error shows file and line, and reports the failure', async () => {
   vi.spyOn(api, 'importProject').mockRejectedValue(
     new ApiError(422, { detail: 'parse_error', file: 'a.ks', line: 2, reason: 'unclosed tag' }),

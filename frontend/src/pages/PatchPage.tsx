@@ -6,7 +6,7 @@ import { Card } from '../components/common/Card'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
 import { LAN_HINT, LAUNCH_HOST_ONLY } from '../components/common/hostActions'
-import { HostActionsContext, IsHostContext } from '../context'
+import { EngineContext, HostActionsContext, IsHostContext } from '../context'
 import { ApiError, buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
 
@@ -104,11 +104,12 @@ function WhatShips({ readiness, slug }: { readiness: Readiness; slug: string }) 
   )
 }
 
-type Outcome = { kind: 'ok'; message: string } | { kind: 'error'; message: ReactNode }
+type Outcome = { kind: 'ok'; message: ReactNode } | { kind: 'error'; message: ReactNode }
 
 /** Readiness, the build, and the install, uninstall and launch actions for one project. Install and uninstall follow the
  * host-actions switch; launch stays on the host. */
 function PatchScreen({ slug }: { slug: string }) {
+  const engine = useContext(EngineContext)
   const isHost = useContext(IsHostContext)
   const hostActions = useContext(HostActionsContext)
   const [readiness, setReadiness] = useState<Readiness | null>(null)
@@ -127,7 +128,7 @@ function PatchScreen({ slug }: { slug: string }) {
     }
   }, [slug])
 
-  const act = async (run: () => Promise<string>, fail: (err: unknown) => ReactNode) => {
+  const act = async (run: () => Promise<ReactNode>, fail: (err: unknown) => ReactNode) => {
     setBusy(true)
     setOutcome(null)
     try {
@@ -146,6 +147,21 @@ function PatchScreen({ slug }: { slug: string }) {
       return built.patch
     }, (err) => buildError(err, slug))
   const hostAction = (run: () => Promise<string>, failure: string) => act(run, (err) => detailMessage(err, failure))
+  // A BGI install is loose scripts rather than an archive, which the engine may or may not pick up: say so plainly.
+  const install = () =>
+    act(async () => {
+      const name = (await installPatch(slug)).name
+      return (
+        <>
+          {`Installed as ${name}`}
+          {engine === 'bgi' && (
+            <span className="mt-2 block text-muted">
+              The patch is installed as loose script files. Check in the game that the translated text shows.
+            </span>
+          )}
+        </>
+      )
+    }, (err) => detailMessage(err, 'The install failed.'))
 
   if (loadFailed) return <p className="p-6 text-body text-crimson">Could not load the patch readiness.</p>
   if (!readiness) return null
@@ -164,11 +180,7 @@ function PatchScreen({ slug }: { slug: string }) {
           <BusyButton className={primaryButton} disabled={busy} onClick={() => build()}>
             Build
           </BusyButton>
-          <BusyButton
-            className={secondaryButton}
-            {...actionProps}
-            onClick={() => hostAction(async () => `Installed as ${(await installPatch(slug)).name}`, 'The install failed.')}
-          >
+          <BusyButton className={secondaryButton} {...actionProps} onClick={() => install()}>
             Install
           </BusyButton>
           <BusyButton
