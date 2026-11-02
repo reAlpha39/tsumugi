@@ -207,7 +207,7 @@ def test_names_differing_only_in_case_fail_the_import(tmp_path, settings):
     folder = write_pairs(tmp_path / "raw", {"scene": (SCENE_A, SCENE_A_JSON), "SCENE": (SCENE_B, SCENE_B_JSON)})
     if len(list(folder.glob("*.bgi"))) < 2:
         pytest.skip("case-insensitive filesystem")
-    with pytest.raises(ImportFailed, match="duplicate script name"):
+    with pytest.raises(ImportFailed, match=r"duplicate script name: scene\.bgi \((scene\.bgi and SCENE\.bgi|SCENE\.bgi and scene\.bgi)\)"):
         import_folder(settings, folder, tmp_path / "w")
 
 
@@ -240,3 +240,10 @@ def test_a_real_import_then_export_round_trip_does_not_raise_stale(tmp_path, set
     assert [p.name for p in written] == ["scene_a.bgi"]
     exported = json.loads((tmp_path / "o" / "scene_a.bgi").read_text(encoding="utf-8"))
     assert [e["message"] for e in exported] == [e["message"] for e in SCENE_A_JSON]
+
+
+def test_the_duplicate_name_message_names_both_files():
+    from app.engines.kirikiri.adapter import _check_unique_basenames
+
+    with pytest.raises(ImportFailed, match=r"duplicate script name: scene\.bgi \(scene\.bgi and SCENE\.bgi\)"):
+        _check_unique_basenames(["scene.bgi", "SCENE.bgi"])
