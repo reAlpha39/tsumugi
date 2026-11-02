@@ -44,7 +44,14 @@ ENCRYPTED_MESSAGE = (
     "The game's raw scripts are encrypted. Get them with Dump by playing or Let an agent extract, "
     "or extract them with GARbro or KrkrExtract and set the extracted folder."
 )
-_HIDDEN_COLUMNS = {"installed_patch_sha256", "dump_state", "assistant_mode", "extract_mode", "assistant_usage"}
+_HIDDEN_COLUMNS = {
+    "installed_patch_sha256",
+    "installed_files",
+    "dump_state",
+    "assistant_mode",
+    "extract_mode",
+    "assistant_usage",
+}
 
 # One lock per project, held by import, run start, patch build, install, uninstall and dump start and finish.
 # ponytail: in-process locks, enough for the single-worker server.
@@ -236,10 +243,12 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         if project.dump_state is not None and Path(fields["game_path"]) != Path(project.game_path):
             raise HTTPException(status_code=409, detail="finish the dump before changing the game folder")
         extracted_dir = Path(fields["extracted_dir"]) if fields["extracted_dir"] else None
-        adapter = _checked_adapter(request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"])
+        adapter = _checked_adapter(
+            request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"]
+        )
         for key, value in fields.items():
             setattr(project, key, value)
-        project.engine = adapter.engine_name()  # a game folder of another engine corrects the row here
+        project.engine = adapter.engine_name()  # a project pointed at a different game follows its engine
         db.commit()
         return project_out(db, project)
 
@@ -316,7 +325,7 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
                                         db.query(Line.id).first() is None)
         try:
             _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
-            summary = _apply(db, project, result)
+            summary = _apply(db, project, result, adapter)
             if result.blank_lines is not None:
                 project.parser_config = {**project.parser_config, "blank_line_ends_message": result.blank_lines}
             db.commit()
@@ -325,9 +334,11 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
             shutil.rmtree(ctx.dir / "source.new", ignore_errors=True)
             raise
     promote_source(ctx.dir)
-    answer = {**asdict(summary), "needs_unencrypted_dll": result.needs_unencrypted_dll}
-    if result.unreadable:  # a script VNTextPatch could not read: skipped, so say which ones
-        answer["unreadable"] = result.unreadable
+    answer = {
+        **asdict(summary),
+        "needs_unencrypted_dll": result.needs_unencrypted_dll,
+        "unreadable": list(result.unreadable),  # always present: an import must not look complete while dropping scenes
+    }
     if result.blank_lines is True:
         answer["parser_note"] = PARSER_NOTE
     return answer
@@ -342,13 +353,15 @@ def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None
         )
 
 
-def _apply(db: Session, project: Project, result: ImportResult) -> ImportSummary:
+def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineAdapter) -> ImportSummary:
     """Flushes, never commits. Translated lines whose source text changed get QC re-run, so qc_status stays current."""
     translated = translated_lines(db)
     old_source = {line.id: line.source_raw for line in translated}
     summary = apply_import(db, result)  # updates these same session objects in place
     resolve_speakers(db)  # a re-import can change speaker_raw, and new lines start with none
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
+    # The row must name the engine the import actually read, or build and install pick the wrong adapter.
+    project.engine = adapter.engine_name()
     changed = [line for line in translated if line.status != ORPHANED and line.source_raw != old_source[line.id]]
     recheck_lines(db, changed, "re-import")
     return summary

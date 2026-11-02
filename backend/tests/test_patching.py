@@ -1,16 +1,18 @@
 """The engine registry: which adapter class an engine name picks, and what Kirikiri answers about its scripts."""
 
 import inspect
+from pathlib import Path
 
 import pytest
 
 from app.core.config import load_settings
 from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE
-from app.engines.base import ExportMessage, InstallResult, UnencodableText
+from app.engines.bgi.encoding import UnencodableText
+from app.engines.base import ExportMessage, InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.yuris.adapter import YurisAdapter
-from app.patching import _adapter, adapter_for, build, collect_exports, install, validate_cp932
+from app.patching import _adapter, adapter_for, build, collect_exports, install, validate_encoding
 from app.projects import create_project
 from tests.conftest import import_sample
 
@@ -103,7 +105,7 @@ def test_install_looks_for_the_engines_own_artefact_name(tmp_path, monkeypatch):
         def patch_filename(self) -> str:
             return "patch.ypf"
 
-        def install_patch(self, patch, game_path, needs_dll, installed_name, installed_sha):
+        def install_patch(self, patch, game_path, needs_dll, installed_name, installed_sha, installed_files=None):
             calls.append(patch.name)
             return InstallResult(name=patch.name, sha256="0", dll_installed=False)
 
@@ -135,14 +137,14 @@ def msg(ordinal, body, speaker=None):
 def test_a_translation_cp932_cannot_hold_names_the_file_and_the_line():
     """Xp3Pack and VNTextPatch both write an invalid byte pair for such a character and exit 0, so the build has to
     refuse it itself; the message names the file and the line, or the owner cannot find the text to fix."""
-    with pytest.raises(UnencodableText, match=r"cp932 cannot encode.*scenario/first\.ks.*line 1 has '\u2014'"):
-        validate_cp932({"scenario/first.ks": [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
+    with pytest.raises(UnencodableText, match=r"Shift-JIS cannot store.*scenario/first\.ks:1"):
+        validate_encoding({"scenario/first.ks": [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
 
 
 def test_a_speaker_cp932_cannot_hold_is_checked_too():
     """The speaker is written into the script as well, so it can corrupt the same way."""
-    with pytest.raises(UnencodableText, match=r"line 1 has '\u00e9'"):
-        validate_cp932({"scenario/first.ks": [msg(1, "Fine", speaker="C\u00e9line")]})
+    with pytest.raises(UnencodableText, match=r"scenario/first\.ks:1"):
+        validate_encoding({"scenario/first.ks": [msg(1, "Fine", speaker="C\u00e9line")]})
 
 
 @pytest.mark.parametrize("body", [
@@ -151,13 +153,16 @@ def test_a_speaker_cp932_cannot_hold_is_checked_too():
     "One[r]Two",  # `[r]` is this export's break and is ASCII; the body around it must still be checked
 ])
 def test_text_cp932_can_hold_passes(body):
-    validate_cp932({"scenario/first.ks": [msg(0, body, speaker="Yui")]})
+    validate_encoding({"scenario/first.ks": [msg(0, body, speaker="Yui")]})
 
 
-def test_the_check_is_not_a_value_error_so_the_route_answers_422():
-    """The route reads `ValueError` as "nothing to export" and answers 409; a character cp932 cannot hold is a real
-    build failure, so `UnencodableText` must stay outside both `ValueError` and `RuntimeError`."""
-    assert not issubclass(UnencodableText, (ValueError, RuntimeError))
+def test_the_check_is_caught_before_value_error_so_the_route_answers_422():
+    """The route reads `ValueError` as "nothing to export" and answers 409, so its `UnencodableText` arm must come
+    first or a real build failure would be reported as an empty build. `UnencodableText` is a `ValueError`, which
+    makes that ordering load-bearing rather than incidental."""
+    assert issubclass(UnencodableText, ValueError)
+    source = Path("app/api/patch.py").read_text(encoding="utf-8")
+    assert source.index("except UnencodableText") < source.index("except ValueError")
 
 
 def test_every_adapter_declares_whether_its_scripts_are_cp932():
@@ -194,7 +199,7 @@ def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp
         raise AssertionError("the export ran with text cp932 cannot hold")
 
     monkeypatch.setattr(YurisAdapter, "export_scripts", never)
-    with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn.*line 1 has '\u2014'"):
+    with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn:1"):
         build(ctx, load_settings())
 
 

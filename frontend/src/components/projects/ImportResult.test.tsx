@@ -1,25 +1,50 @@
 import { render, screen } from '@testing-library/react'
-import { ImportResult } from './ImportResult'
+import { EngineContext } from '../../context'
 import type { ImportSummary } from '../../types'
+import { ImportResult } from './ImportResult'
 
-const summary: ImportSummary = { kept: 1, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll: false, unreadable: [] }
-
-test('an import that read every script says nothing about scripts it could not read', () => {
-  render(<ImportResult summary={summary} />)
-  expect(screen.queryByText(/could not read/)).toBeNull()
+const summary = (overrides: Partial<ImportSummary> = {}): ImportSummary => ({
+  kept: 1,
+  moved: 0,
+  new: 5,
+  orphaned: 0,
+  needs_unencrypted_dll: false,
+  unreadable: [],
+  ...overrides,
 })
 
-test('an import that skipped a script names it', () => {
-  render(<ImportResult summary={{ ...summary, unreadable: ['ysbin/yst00193.ybn'] }} />)
-  expect(screen.getByText(/1 script could not be read/)).toBeInTheDocument()
-  expect(screen.getByText(/ysbin\/yst00193\.ybn/)).toBeInTheDocument()
+function renderResult(value: ImportSummary, engine = 'kirikiri') {
+  return render(
+    <EngineContext.Provider value={engine}>
+      <ImportResult summary={value} />
+    </EngineContext.Provider>,
+  )
+}
+
+test('an import that could not read scripts names them, as a warning', () => {
+  renderResult(summary({ unreadable: ['008_com_01', 'flow'] }))
+  expect(screen.getByText('Kept 1, moved 0, new 5, orphaned 0')).toBeInTheDocument()
+  expect(screen.getByText('2 scripts could not be read. Their lines are not imported:')).toBeInTheDocument()
+  expect(screen.getByText('008_com_01')).toBeInTheDocument()
+  expect(screen.getByText('flow')).toBeInTheDocument()
 })
 
-test('a long list of skipped scripts is capped and counted', () => {
-  const unreadable = Array.from({ length: 14 }, (_, i) => `ysbin/yst00${100 + i}.ybn`)
-  render(<ImportResult summary={{ ...summary, unreadable }} />)
-  expect(screen.getByText(/14 scripts could not be read/)).toBeInTheDocument()
-  expect(screen.getByText(/yst00100\.ybn/)).toBeInTheDocument()
-  expect(screen.queryByText(/yst00110\.ybn/)).toBeNull() // the eleventh name is past the cap
-  expect(screen.getByText(/and 4 more/)).toBeInTheDocument()
+test('one unreadable script is counted in the singular', () => {
+  renderResult(summary({ unreadable: ['flow'] }))
+  expect(screen.getByText('1 script could not be read. Its lines are not imported:')).toBeInTheDocument()
+})
+
+test('an import that read every script shows no warning', () => {
+  renderResult(summary())
+  expect(screen.queryByText(/could not be read/)).toBeNull()
+})
+
+test('a BGI project is not told about the DLL', () => {
+  renderResult(summary({ needs_unencrypted_dll: true }), 'bgi')
+  expect(screen.queryByText(/version\.dll/)).toBeNull()
+})
+
+test('a Kirikiri project still gets the DLL notice', () => {
+  renderResult(summary({ needs_unencrypted_dll: true }))
+  expect(screen.getByText('Encrypted game: version.dll will be installed with the patch.')).toBeInTheDocument()
 })

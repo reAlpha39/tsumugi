@@ -338,8 +338,15 @@ class KirikiriAdapter(EngineAdapter):
         return target
 
     def install_patch(
-        self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
+        self,
+        patch: Path,
+        game_path: Path,
+        needs_dll: bool,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
+        """`installed_files` does not apply: a Kirikiri install is one archive, whose hash is `installed_sha`."""
         game_dll = game_path / DLL
         new_dll = dll_to_place(self.settings, game_path) if needs_dll else None
         if needs_dll:
@@ -366,7 +373,12 @@ class KirikiriAdapter(EngineAdapter):
         return InstallResult(name, _sha256(target), new_dll is not None)
 
     def uninstall_patch(
-        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+        self,
+        game_path: Path,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_dll: bool,
+        installed_files: dict[str, str] | None = None,
     ) -> None:
         if installed_name and _is_ours(game_path / installed_name, installed_sha):
             (game_path / installed_name).unlink()

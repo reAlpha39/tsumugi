@@ -1,7 +1,7 @@
 import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
-import { HostActionsContext, IsHostContext } from '../../context'
+import { EngineContext, HostActionsContext, IsHostContext } from '../../context'
 import { ApiError } from '../../services/api'
 import * as api from '../../services/api'
 import { ev, job } from '../../test/factories'
@@ -14,10 +14,12 @@ const summary = { kept: 1, moved: 0, new: 5, orphaned: 0, needs_unencrypted_dll:
 const finished = { dump: { moved: 0, copied: 5, deleted: 5 }, import: summary }
 
 /** The panel on the host by default; `isHost` false is a LAN device with host actions on. */
-function render(ui: ReactElement, { isHost = true }: { isHost?: boolean } = {}) {
+function render(ui: ReactElement, { isHost = true, engine = 'kirikiri' }: { isHost?: boolean; engine?: string } = {}) {
   return rtlRender(
     <IsHostContext.Provider value={isHost}>
-      <HostActionsContext.Provider value>{ui}</HostActionsContext.Provider>
+      <HostActionsContext.Provider value>
+        <EngineContext.Provider value={engine}>{ui}</EngineContext.Provider>
+      </HostActionsContext.Provider>
     </IsHostContext.Provider>,
   )
 }
@@ -27,6 +29,24 @@ beforeEach(() => {
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null }) // no agent is working, unless a test says so
 })
 afterEach(() => vi.useRealTimers())
+
+test('a bgi project is offered none of the Kirikiri ways, since its scripts come out of its own archives', async () => {
+  const dump = vi.spyOn(api, 'getDump')
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'bgi' })
+  expect(await screen.findByText("This game's raw scripts are read straight out of its archives at import.")).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
+  expect(dump).not.toHaveBeenCalled()
+})
+
+test('a kirikiri project still gets the dump and both extract ways', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'kirikiri' })
+  expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Extract with bundled tools' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeInTheDocument()
+})
 
 test('a LAN device with host actions on can use the agent but not play the dump', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
@@ -350,9 +370,14 @@ test('a kirikiri project keeps all three ways, and the bundled tools still name 
 
 test('a yu-ris project is offered none of the three ways, because none of them can work on it', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
-  const { container } = render(<GetScriptsPanel slug="s" engine="yuris" onImported={vi.fn()} />)
-  await waitFor(() => expect(api.getExtract).toHaveBeenCalled())
+  const { container } = render(
+    <EngineContext.Provider value="yuris">
+      <GetScriptsPanel slug="s" onImported={vi.fn()} />
+    </EngineContext.Provider>,
+  )
+  // It renders nothing at all, before asking the server anything: there is no way here that could work.
   expect(container).toBeEmptyDOMElement()
+  expect(api.getExtract).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()

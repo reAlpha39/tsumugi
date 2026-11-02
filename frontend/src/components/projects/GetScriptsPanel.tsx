@@ -11,7 +11,7 @@ import {
   startExtract,
   stopJob,
 } from '../../services/api'
-import { HostActionsContext, IsHostContext } from '../../context'
+import { EngineContext, HostActionsContext, IsHostContext } from '../../context'
 import type { DumpStatus, EventOut, ImportSummary, JobOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -326,10 +326,21 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
 }
 
 /** The ways to get the raw scripts of an encrypted game. `onImported` gets the import the chosen way ended with.
- * All three are Kirikiri's: the dump is a `version.dll` read, the bundled tools are `.xp3` tools, and the agent is told
- * to find `.ks`/`.scn` and counts only those. So another engine gets no panel at all. */
-export function GetScriptsPanel({ slug, engine = 'kirikiri', onImported }: { slug: string; engine?: string; onImported: (summary: ImportSummary) => void }) {
-  const kirikiri = engine === 'kirikiri'
+ * Every way below is Kirikiri's: the dump is a `version.dll` read, the bundled tools are `.xp3` tools, and the agent is
+ * told to find `.ks`/`.scn` and counts only those. So an engine whose scripts come out of its own archive gets no panel:
+ * BGI reads its archives at import, and the agent path for Yu-ris is a separate part, not a working button. */
+export function GetScriptsPanel({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
+  const engine = useContext(EngineContext)
+  if (engine === 'bgi') {
+    return <p className="text-muted">This game&apos;s raw scripts are read straight out of its archives at import.</p>
+  }
+  if (engine !== 'kirikiri') return null
+  return <KirikiriWays slug={slug} onImported={onImported} />
+}
+
+/** Dump by playing, the bundled tools, and the agent: none of them reads another engine's archive. */
+function KirikiriWays({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
+  const kirikiri = true
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
   const [controlsSaving, setControlsSaving] = useState(false)
   const [extractSettings, setExtractSettings] = useState<{ runner: string | null; mode: 'approval' | 'yolo' }>({ runner: null, mode: 'approval' })

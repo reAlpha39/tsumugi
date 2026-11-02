@@ -42,7 +42,7 @@ def progress_segments(db: Session) -> dict[str, int]:
 def _patch_item(db: Session, patch_file: Path) -> dict | None:
     if not db.scalar(select(Line.id).where(_LIVE, func.length(Line.translation) > 0).limit(1)):
         return None
-    if not patch_file.is_file():
+    if not patch_file.exists():  # a file for Kirikiri, a folder of loose scripts for BGI
         return {"kind": "patch", "count": None, "reason": "not_built"}
     built_at = db.scalars(select(Project.patch_built_at)).first()
     if built_at is None:  # a build older than the saved time
@@ -55,7 +55,7 @@ def _patch_item(db: Session, patch_file: Path) -> dict | None:
 
 def waiting(db: Session, patch_file: Path) -> list[dict]:
     items = []
-    triage = db.scalar(select(func.count()).where(_LIVE, needs_you_filter(db)))
+    triage = db.scalar(select(func.count()).where(needs_you_filter(db)))  # orphans included, as on the Triage page
     if triage:
         items.append({"kind": "triage", "count": triage, "reason": None})
     pending = pending_proposal_count(db)

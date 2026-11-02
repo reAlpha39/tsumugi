@@ -4,21 +4,21 @@ Read this first when you resume work. It is the hand-off: what the project is, w
 
 ## What this is
 
-Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local folders are still `game-translator`, the config dir is still `GameTranslator` and the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri engine) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
+Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local folders are still `game-translator`, the config dir is still `GameTranslator` and the UI title still says "Game Translator") is a local tool that translates Japanese visual novels (Kirikiri and BGI/Ethornell engines) into English and ships the result as a drop-in game patch. It is agent-centric: agents draft, review, check and fix lines; the owner only handles the "Needs you" exceptions, approves setup once, spot-checks a sample, and play-tests. Clean lines auto-accept and ship without per-line approval.
 
 - Backend: Python 3.12+ (FastAPI, SQLAlchemy, SQLite) in `backend/`. Frontend: React, Vite, Tailwind, Lucide in `frontend/`. Bundled Windows tools in `tools/` (Xp3Pack, KirikiriDescrambler, `version.dll`, VNTextPatch, Cxdec_Tools, GARbro console, xp3-brute).
-- Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`.
+- Windows only. The server binds to the LAN behind an access token. The test game is D.C.5 (CIRCUS, protected Kirikiri Z with `.scn` scenes), imported as project `dc5`. The BGI test games are Happy Weekend and Triple Pairing (both `BurikoCompiledScriptVer1.00`); no BGI project is listed under project state below.
 - Runners on the owner's machine: `agy-gemini-low`, `-medium` and `-high` (the `agy` agent CLI on Gemini 3.8 Flash at three reasoning levels) and API runners such as `index-translate-35b-a3b` and `deepseek-4-1-1017` (OpenRouter).
 
 ## Where the plan stands
 
 Full detail of every part (what it built, field-check runs, test counts at merge) is in `docs/handoff-detail.md` and the part's section of the master plan. This is the summary.
 
-**Done and field-checked:** M0, M1, PK, M4a, M2a, G1, H1, M2b, U1, M2c, M2d1, M2d2, M2e, M2f, M3a1, M3a2, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, A1a, A1b, U2.
+**Done and field-checked:** M0, M1, PK, M4a, M2a, G1, H1, M2b, U1, M2c, M2d1, M2d2, M2e, M2f, M3a1, M3a2, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, A1a, A1b, U2, O1.
 
 **Built, field check outstanding** (run it on the owner's Windows box, then mark the part field-checked here and in the master plan):
 
-- **O1** Project Overview (2026-11-01): `/p/<slug>/overview`, now the page a project opens on, with progress, what waits for the owner, the last run with Reference counts, usage per runner and the files. O1a (backend, `03f2035`) records runners and figures per stage on each job; O1b (frontend, `1de9745`). Spec `specs/2026-10-31-project-overview-design.md`, plans `plans/2026-10-31-o1a-project-overview-backend.md` and `-o1b-project-overview-frontend.md`. Check on dc5: Progress matches Patch's counts, jobs from before O1 read as Earlier runs, the cost total says `reported` while agy rows read `subscription`, a long file name truncates at 896 px.
+- **BGI/Ethornell as a second engine** (2026-11-02): `backend/app/engines/bgi/` detects a game by a `BURIKO ARC20` archive, extracts its story scripts with the bundled GARbro and the bundled VNTextPatch (our fork, six opcodes added), imports them through the `.scn` sidecar path, exports with a real newline break after a cp932 check, and installs by copying loose scripts into the game folder. Spec `specs/2026-11-01-bgi-engine-design.md`, plan `plans/2026-11-01-bgi-engine.md`. Check: import both games (no script reported unreadable, `com03`/`com04`/`nasuka_01` present with text), translate one archive, build, install, launch, confirm the English shows in game, uninstall.
 - **X5** xp3-brute extraction and blank-line message splitting (2026-11-01; extended `b9d73e9`+ with UTF-8 no-BOM `.ks`, non-`data*` visible script archives + unencrypted fast-path, and PSB root-dict scene naming). Spec `specs/2026-11-01-xp3-brute-extract-design.md`, plan `plans/2026-11-01-x5-xp3-brute-extract.md`. Check: rearo bundled extraction and import (messages, speakers, Stop, game folder unchanged); dc5fl still takes Cxdec first; API agent extraction on rearo.
 - **Project deletion** (2026-11-01). Spec `specs/2026-10-31-delete-project-design.md`. Check: confirmation, cancellation, deletion, an installed patch, a busy project.
 - **X4** Extract with bundled tools: GARbro, then Cxdec_Tools, then xp3-brute (2026-10-31). Spec `specs/2026-10-31-bundled-extract-chain-design.md`, section "Field check": `jktm` (GARbro passes), `dc5fl` (falls to `recover`), Stop during each, agent extract on `jktm` with an API runner.
@@ -29,7 +29,7 @@ Full detail of every part (what it built, field-check runs, test counts at merge
 
 **Parked by the owner (2026-10-28)**, reasons in the master plan: F1 (tighter Fluency template), M4b (script search for agy), M2g (translation memory). Candidates later: X1 part 2 (run the game with approval, Recycle Bin cleanup, Dump by playing as fallback), the "Name these speakers" button in Settings, tuning the restore bar in Prompt Studio.
 
-**Last test counts** (O1, 2026-11-01): backend 3,052 passed (2 skipped); frontend 1,661 passed; build and lint pass (three existing lint warnings). e2e 101 passed at O1b.
+**Last test counts** (BGI, 2026-11-02): backend 3,147 passed, 9 failed, 4 skipped. The 9 fail on `main` before this part: five in `tests/extract_agent/test_run_tool.py`, three in `tests/extract_agent/test_tools.py`, `tests/test_script_check.py::test_scrambled_ks_is_descrambled_on_a_copy`, and `tests/test_bundled_tools.py::test_xp3_brute_is_bundled_with_its_license_and_provenance` (the last is the recorded hash of `LICENSE-xp3-brute.txt`, which a CRLF checkout does not match; a tenth, `test_directory_tools_do_not_use_eager_path_iteration`, is environment-dependent and passes on some boxes). Frontend 1,677 passed; build and lint pass (three existing lint warnings). e2e 101 passed at BGI.
 
 Source of truth, in this order:
 
@@ -59,6 +59,7 @@ cd frontend && npm ci
 
 ```
 cd backend && .venv/bin/python -m pytest          # backend tests
+cd backend && .venv/bin/python -m pytest -n auto  # backend tests in parallel (about 45s, not 3 min); see known-limits for the two timing-sensitive tests
 cd frontend && npm test                           # vitest
 cd frontend && npm run build                      # tsc -b + vite build
 cd frontend && npm run lint                       # oxlint
@@ -104,7 +105,7 @@ cd frontend && npm run build && npx playwright test e2e/layout.spec.ts     # one
 
 **Server.** `backend/main.py` runs uvicorn on `app/main_app.py` `create_app`: every router except `session` sits behind `require_session` (cookie set from `/?token=`); `require_host` / `require_host_action` in `app/core/security.py` gate host-only routes; unmatched GETs fall through to the built SPA. `ProjectRequests` middleware coordinates project requests with project deletion.
 
-**Engine layer.** `app/engines/base.py` `EngineAdapter` (extract, export, build patch) has one implementation, `engines/kirikiri/`: the own `.ks` parser (`ks_parser.py`), `.scn` through VNTextPatch (`scn.py`), and `.xp3` reading. Getting raw scripts out of a protected game is separate: runtime dump (`dumping.py`, `version.dll`), bundled-tool chain (`extracting.py` → `garbro.py`, `cxdec_extract.py`, `xp3brute.py`, each output checked by `extract_checks.py` / `script_check.py`), or an agent (`extract_agent/`, approval-gated tools). `importer.py` matches re-extracted messages onto existing lines so translations survive. `patching.py` collects translated lines, wraps them (`wrap.py`), builds the `.xp3` and installs, uninstalls or launches.
+**Engine layer.** `app/engines/base.py` `EngineAdapter` (extract, export, build patch) has two implementations, registered in `engines/__init__.py` `ADAPTERS` with Kirikiri first. `engines/kirikiri/`: the own `.ks` parser (`ks_parser.py`), `.scn` through VNTextPatch (`scn.py`), and `.xp3` reading. `engines/bgi/`: detection by a `BURIKO ARC20` archive (`adapter.py`), story archives picked by decompressing their first entry and each script read with `extractlocal` one file per call (`extract.py`), `.bgi` sidecars on import and `insertlocal` on export, a cp932 check before anything is written (`encoding.py`), and an install that copies loose scripts into the game folder. Getting raw scripts out of a protected game is separate: runtime dump (`dumping.py`, `version.dll`), bundled-tool chain (`extracting.py` → `garbro.py`, `cxdec_extract.py`, `xp3brute.py`, each output checked by `extract_checks.py` / `script_check.py`), or an agent (`extract_agent/`, approval-gated tools). `importer.py` matches re-extracted messages onto existing lines so translations survive. `patching.py` collects translated lines, wraps them (`wrap.py`), builds the patch (an `.xp3` for Kirikiri, a folder of loose scripts for BGI) and installs, uninstalls or launches; `_adapter(settings, engine)` picks the adapter from `Project.engine`, and `patch_path` picks `build/patch.xp3` against `build/scripts/`.
 
 **Jobs.** Long work runs on daemon threads started from `app/api/jobs.py` (and the setup, extract and dump routes), recorded as a `Job` row with `JobEvent` rows. The UI follows a job through Server-Sent Events (`GET /jobs/{id}/stream`, `openJobStream` in `frontend/src/services/api.ts`). Pause and Stop are status writes that workers poll; Stop also kills the job's child processes (`app/core/proc.py`, which tracks owners and kills orphans at start-up).
 
@@ -131,6 +132,8 @@ UI names changed; code ids did not. When docs or code say the old name, it is th
 
 - `Character`: `name_jp` key plus aliases, `family_en`, `given_en`, `name_en` (their join, used in the prompt), `speaker_en` (name box), gender, notes, speaking style, `vndb_char_id`, `user_edited_fields`, `auto_named`. Plus `GlossaryEntry`. Speakers resolve onto `Line.character_id` (tags trimmed before comparing).
 - Export speaker is `speaker_en`, else `given_en`, else `name_en`, else the original tag. Only translated lines export.
+- `Project.engine` is `kirikiri` or `bgi`: `create_project` writes it from `detect()`, `update_game` from the adapter that accepted the new game folder.
+- A BGI import answers with `unreadable` (the scripts it could not read; empty for Kirikiri) and a BGI install records one hash per file in `Project.installed_files` (`{entry name: sha256}`), so uninstall deletes only files still ours. `ImportResult.unreadable` and `InstallResult.files` are the same two facts on the adapter side.
 - VNDB import writes the English name group as one, is blocked by any owner edit and never writes `speaker_en`.
 - `run_pipeline` (`POST /pipeline`; not `run_job` / `POST /jobs`) first names speaker tags that have no character (`speakers.name_speakers`, marked `auto_named`).
 - Pipeline stages in order: draft, review, fluency, QC, auto-fix, re-review, escalate. Review, fluency and escalate each have their own runner slot with **no fallback** (Off by default); auto-fix falls back to the draft runner.
@@ -151,6 +154,7 @@ Full list in `docs/known-limits.md`; read the section for the area you touch bef
 - Escalate is the last stage and nothing re-checks its rewrite.
 - `pipeline.py` is about 1,570 lines and the review, fluency and escalate save paths are near copies; a refactor is deferred.
 - A line agy's prompt filter blocks at every step fails and is retried every run (except in Escalate, which marks it `Blocked by prompt filter`).
+- BGI: the pipeline still masks `Line.source_raw` with the Kirikiri parser, so a BGI message holding `[` is skipped as unparseable or read as a phantom tag (no message in either test game has one). And the loose-file install is unverified until the field check: if the engine ignores a loose script, install reports success while the game stays Japanese.
 
 ## Field-check access (owner's Windows box)
 
@@ -161,6 +165,7 @@ Project state (full history in `docs/handoff-detail.md`):
 - **dc5** (D.C.5): 3,580 lines, 3,553 accepted, 1 in Triage (#1478, `Sent back`, already reads Hakarigoto, for the owner to approve). Runners: Draft `index-translate-35b-a3b`, Auto-fix and Fluency `agy-gemini-low`, Review `agy-gemini-medium`, Escalate `agy-gemini-high`. Prompt templates at their defaults.
 - **dc5fl** (D.C.5 FL, `E:\Sharing\Circus\D.C.5 FL\DC5FL`, Hxv4): 29,382 lines from 283 scenes, none translated; box still the default 60 x 3 (check in game before drafting); no characters, glossary or style guide yet.
 - SSH to the Windows box works as `realpha39@rec39` (PowerShell 5.1; call the toolchain's `cargo.exe` directly).
+- BGI field check: the games are `E:\Sharing\ハッピーウィークエンド_Ver101` and `E:\OFFICELOVE\トリプルペアリング -Triple Pairing-`. No BGI project is in the project state list.
 
 ## Keeping this file true
 

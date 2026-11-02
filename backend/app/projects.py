@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.db.models import Project, PromptTemplate
 from app.db.session import open_db
+from app.engines import detect
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.translation.prompt import DEFAULT_TEMPLATES
 
@@ -45,9 +46,11 @@ def create_project(
     game_path: Path,
     extracted_dir: Path | None,
     game_exe: str | None,
-    engine: str = "kirikiri",
+    engine: str | None = None,
 ) -> ProjectContext:
     check_inputs(game_path, extracted_dir, game_exe)
+    if engine is None:  # the route passes what it detected; a direct caller gets the same answer here
+        engine = (detected := detect(settings, game_path)) and detected.engine_name() or "kirikiri"
     root = settings.workspace_root
     root.mkdir(parents=True, exist_ok=True)
     base = slugify(title)

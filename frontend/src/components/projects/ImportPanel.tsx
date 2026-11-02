@@ -20,13 +20,11 @@ type State =
 /** Runs the script import. `encrypted` is sent only after the backend asked for it. */
 export function ImportPanel({
   slug,
-  engine,
   autoStart = false,
   onImported,
   onFailed,
 }: {
   slug: string
-  engine?: string
   autoStart?: boolean
   onImported?: (summary: ImportSummary) => void
   onFailed?: () => void
@@ -97,7 +95,7 @@ export function ImportPanel({
       )}
       {/* Stays after it reports an import, for the agent's notes and its result; a new import takes it away. */}
       {hostActions && (state.kind === 'error' ? state.encrypted : state.kind === 'done' && state.viaScripts) && (
-        <GetScriptsPanel slug={slug} engine={engine} onImported={(summary) => imported(summary, true)} />
+        <GetScriptsPanel slug={slug} onImported={(summary) => imported(summary, true)} />
       )}
     </div>
   )

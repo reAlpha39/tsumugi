@@ -68,6 +68,9 @@ class Project(Base):
     installed_dll: Mapped[bool] = mapped_column(Boolean, default=False)
     installed_patch_name: Mapped[str | None] = mapped_column(String, default=None)
     installed_patch_sha256: Mapped[str | None] = mapped_column(String, default=None)
+    # {"<archive entry name>": "<sha256>"}: BGI installs N loose files, and uninstall hash-checks each. server_default
+    # lets _add_missing_columns add the column to a database an older build made.
+    installed_files: Mapped[dict] = mapped_column(JsonObject, default=dict, server_default="{}")
     # {"started_at": str, "game_path": str, "preexisting": [str], "folder_existed": bool}; set while a dump by
     # playing is open. game_path is the folder the dump started in; Finish works there, whatever the project says now.
     dump_state: Mapped[dict | None] = mapped_column(JsonObject, default=None)

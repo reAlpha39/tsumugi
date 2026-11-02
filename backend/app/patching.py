@@ -13,7 +13,9 @@ from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, Line, Project, ScriptFile
 from app.engines import BY_ENGINE, FALLBACK_ENGINE
-from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport, UnencodableText
+from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
+from app.engines.bgi.adapter import is_bgi, wrap_bgi
+from app.engines.bgi.encoding import UnencodableText, unencodable
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.queries import progress
@@ -57,6 +59,7 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
     for line, rel in rows:
+        bgi = adapter.engine_name() == "bgi"  # its text is plain, so the `[[` escape is undone here, not by a parser
         if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             kind = "message"
         else:
@@ -64,7 +67,15 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
                 kinds[rel] = _region_kinds(workdir, rel, config)
             kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
         if kind == "message":
-            body = wrap_for_export(line.translation, project.chars_per_line)
+            # The DB stores a literal `[` as `[[` for every engine (unmask writes it that way, and the punctuation
+            # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; BGI text is plain, so it is
+            # undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
+            text = line.translation.replace("[[", "[") if bgi else line.translation
+            body = (
+                wrap_bgi(text, project.chars_per_line)
+                if bgi
+                else wrap_for_export(text, project.chars_per_line)
+            )
         elif kind == "attr":
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped
@@ -86,32 +97,21 @@ def readiness(db: Session) -> dict:
     return progress(db)
 
 
-def validate_cp932(messages: dict[str, list[ExportMessage]]) -> None:
-    """Refuse text cp932 cannot hold, for an engine whose scripts are cp932 (see `EngineAdapter.writes_cp932`).
-    VNTextPatch writes an invalid byte pair (`0x81 0x01` for a U+2014) or a `?` and exits 0, so a patch would ship
-    corrupted text with nothing saying so. The body and the speaker are both written into the script, so both are
-    checked. `[r]` is this export's break, ASCII, and stays as it is: only the characters around it matter."""
-    bad: dict[str, dict[str, list[int]]] = {}  # file -> character -> line ordinals
-    for rel, msgs in messages.items():
-        for m in msgs:
-            for text in (m.body.replace("[r]", "\r\n"), m.speaker or ""):
-                try:
-                    text.encode("cp932")
-                except UnicodeEncodeError:  # walk the characters only when the whole text fails
-                    for ch in text:
-                        try:
-                            ch.encode("cp932")
-                        except UnicodeEncodeError:
-                            bad.setdefault(rel, {}).setdefault(ch, []).append(m.ordinal)
-    if bad:  # one clause per file, so one file's message reads exactly as it did before the check was shared
-        named = "; ".join(
-            f"cp932 cannot encode a character in {rel}: " + "; ".join(
-                f"line {', '.join(str(n) for n in sorted(set(lines)))} has {ch!r} (U+{ord(ch):04X})"
-                for ch, lines in found.items()
-            )
-            for rel, found in bad.items()
-        )
-        raise UnencodableText(named)
+def validate_encoding(messages: dict[str, list[ExportMessage]]) -> None:
+    """Refuse text the engine's script encoding cannot store, for an engine whose scripts are cp932 (see
+    `EngineAdapter.writes_cp932`). VNTextPatch writes an invalid byte pair or a `?` for such a character and exits 0,
+    so a patch would ship corrupted text with nothing saying so. `bgi.encoding` does the check: it round-trips each
+    character through cp932, because 2,262 codepoints cp932 accepts still come back as `?`. The body and the speaker
+    are both script text, so both are checked."""
+    if lines := unencodable(messages):
+        raise UnencodableText(lines)
+
+
+def patch_path(build_dir: Path, engine: str | None, settings: Settings) -> Path:
+    """What a build leaves behind, and what install reads: the adapter's own artefact. BGI's is the folder of loose
+    scripts it exports; every other engine names a file (`patch.xp3`, `patch.ypf`)."""
+    name = adapter_for(engine)(settings).patch_filename()
+    return build_dir / name if name else build_dir / "scripts"
 
 
 def build(ctx: ProjectContext, settings: Settings) -> Path:
@@ -122,7 +122,7 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
         messages = collect_exports(db, project, adapter)
         config = dict(project.parser_config)
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
-        validate_cp932(messages)
+        validate_encoding(messages)
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts)
     try:
@@ -141,17 +141,23 @@ def install(ctx: ProjectContext, settings: Settings) -> InstallResult:
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         adapter = _adapter(settings, project.engine)
-        patch = ctx.dir / "build" / adapter.patch_filename()
-        if not patch.is_file():
+        patch = patch_path(ctx.dir / "build", project.engine, settings)
+        if not patch.exists():  # a folder for BGI, a file for the rest
             raise ValueError("build the patch first")
         if project.dump_state is not None:  # the dump's loose scripts would block it, or the game would dump ours
             raise ValueError("finish the dump first")
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         result = adapter.install_patch(
-            patch, game_path, project.needs_unencrypted_dll, project.installed_patch_name, project.installed_patch_sha256
+            patch,
+            game_path,
+            project.needs_unencrypted_dll,
+            project.installed_patch_name,
+            project.installed_patch_sha256,
+            project.installed_files,
         )
         project.installed_patch_name, project.installed_patch_sha256 = result.name, result.sha256
+        project.installed_files = result.files
         project.installed_dll = project.installed_dll or result.dll_installed  # a DLL stays until uninstall
         db.commit()
     return result
@@ -165,9 +171,14 @@ def uninstall(ctx: ProjectContext, settings: Settings) -> None:
         game_path = Path(project.game_path)
         check_inputs(game_path, None, None)
         _adapter(settings, project.engine).uninstall_patch(
-            game_path, project.installed_patch_name, project.installed_patch_sha256, project.installed_dll
+            game_path,
+            project.installed_patch_name,
+            project.installed_patch_sha256,
+            project.installed_dll,
+            project.installed_files,
         )
         project.installed_patch_name = project.installed_patch_sha256 = None
+        project.installed_files = {}
         project.installed_dll = False
         db.commit()
 

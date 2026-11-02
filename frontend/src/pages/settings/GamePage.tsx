@@ -10,7 +10,7 @@ import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
-import { HostActionsContext, useShellRefresh } from '../../context'
+import { EngineContext, HostActionsContext, useShellRefresh } from '../../context'
 import { updateGame } from '../../services/api'
 import type { ProjectOut } from '../../types'
 
@@ -80,7 +80,11 @@ function GameSection({
             <Path
               id="extracted-dir"
               label="Raw scripts folder"
-              help="Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract."
+              help={
+                project.engine === 'bgi'
+                  ? 'Not needed: the game is read from its own archives.'
+                  : 'Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract.'
+              }
               value={extracted}
               onChange={setExtracted}
             />
@@ -100,26 +104,42 @@ function GameSection({
   )
 }
 
-/** The script import again, after the game folders or the parser settings changed. */
-function ReimportSection({ slug, engine, onImported }: { slug: string; engine: string; onImported: () => void }) {
+/** The script import again, after the game folders or the parser settings changed. A BGI project reads its archives in
+ * the same step, so it does that once, in `GetScriptsSection`, rather than twice under two names. */
+export function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+  const engine = useContext(EngineContext)
+  if (engine === 'bgi') return null
   return (
     <PartCard id="reimport" title="Re-import">
       <p className="mb-3 text-muted">Reads the game&apos;s raw scripts again with the folders and parser settings above.</p>
-      <ImportPanel slug={slug} engine={engine} onImported={onImported} />
+      <ImportPanel slug={slug} onImported={onImported} />
     </PartCard>
   )
 }
 
-/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. */
-function GetScriptsSection({ slug, engine, onImported }: { slug: string; engine: string; onImported: () => void }) {
+/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch;
+ * playing the dump stays on the host. Every way here is Kirikiri's, so a BGI project imports its archives in this card
+ * instead and needs no host; an engine whose scripts come out of its own archive at import needs no card at all. */
+export function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
+  const engine = useContext(EngineContext)
+  if (engine === 'bgi') {
+    return (
+      <PartCard id="get-scripts" title="Get the raw scripts">
+        <p className="mb-3 text-muted">
+          This game&apos;s raw scripts are read straight out of its archives. Nothing is changed in the game folder.
+        </p>
+        <ImportPanel slug={slug} onImported={onImported} />
+      </PartCard>
+    )
+  }
   if (engine !== 'kirikiri') return null // every way here is a Kirikiri tool, so a card explaining them would be empty
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">
       {hostActions ? (
         <>
           <p className="mb-3 text-muted">For encrypted games. The raw scripts are imported as soon as you have them.</p>
-          <GetScriptsPanel slug={slug} engine={engine} onImported={onImported} />
+          <GetScriptsPanel slug={slug} onImported={onImported} />
         </>
       ) : (
         <p className="text-muted">Getting the raw scripts works only on the machine that runs the server. {LAN_HINT}</p>
@@ -160,8 +180,8 @@ export function GamePage(): JSX.Element {
             project={data.project}
             onDirtyChange={reportToSettings}
           />
-          <ReimportSection slug={slug} engine={data.project.engine} onImported={onImported} />
-          <GetScriptsSection slug={slug} engine={data.project.engine} onImported={onImported} />
+          <ReimportSection slug={slug} onImported={onImported} />
+          <GetScriptsSection slug={slug} onImported={onImported} />
         </>
       )}
     </SectionPage>

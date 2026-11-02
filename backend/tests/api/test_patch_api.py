@@ -7,6 +7,8 @@ import app.api.projects as projects_api
 from app.characters import resolve_speakers
 from app.core.config import load_settings
 from app.db.models import Character, Line, Project
+from app.engines.bgi.adapter import BgiAdapter
+from app.engines.bgi.encoding import UnencodableText
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
 from app.patching import collect_exports
@@ -282,7 +284,7 @@ def test_build_with_an_unencodable_translation_is_not_nothing_to_export(client, 
 
     r = client.post(f"/api/projects/{project_slug}/patch/build")
     assert r.status_code == 422 and r.json()["detail"] != "nothing_to_export"
-    assert "scenario/first.ks" in r.json()["detail"] and "line 1 has '\u2014'" in r.json()["detail"]
+    assert "scenario/first.ks:1" in r.json()["detail"]  # the merged message names file:ordinal
 
 
 def test_build_stale_source_is_409(client, project_slug, db_for):
@@ -303,6 +305,22 @@ def test_empty_build_refused_by_xp3pack_is_nothing_to_export(client, project_slu
     monkeypatch.setattr("app.engines.kirikiri.adapter.run_tool", refuses)
     r = client.post(f"/api/projects/{project_slug}/patch/build")
     assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
+
+
+def test_a_build_that_shift_jis_cannot_store_names_the_lines(client, project_slug, db_for, monkeypatch):
+    # not `nothing_to_export`: that would tell the person nothing is translated while the real problem is a
+    # character the engine cannot draw
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "bgi"
+        db.commit()
+
+    def refuses(self, workdir, config, messages, out_dir):
+        raise UnencodableText([("scene_a.bgi", 3)])
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", refuses)
+    r = client.post(f"/api/projects/{project_slug}/patch/build")
+    assert r.status_code == 422
+    assert "scene_a.bgi:3" in r.json()["detail"] and "Shift-JIS" in r.json()["detail"]
 
 
 def test_missing_tools_are_424(app, client, project_slug, sample_game, tmp_path, db_for):
