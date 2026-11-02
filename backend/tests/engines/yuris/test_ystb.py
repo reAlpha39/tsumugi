@@ -33,6 +33,17 @@ def test_contains_ignores_where_the_tool_broke_a_line():
     assert ystb.contains(broken, "あ" * 20 + "\r\n" + "い" * 20)
 
 
+def test_holds_checks_a_message_against_values_decoded_once():
+    """A caller with many messages for one script decodes once and asks `holds` per message; `contains` is the
+    one-question convenience and must agree with it."""
+    blob = fake_ystb(MESSAGES)
+    plain = ystb.strip_breaks(ystb.values(blob))
+    assert ystb.holds(plain, "こんにちは")
+    assert ystb.holds(plain, "「え？」")
+    assert not ystb.holds(plain, "a translation nobody wrote")
+    assert ystb.holds(plain, "こんにちは") == ystb.contains(blob, "こんにちは")
+
+
 def test_a_real_shaped_header_is_read_at_its_documented_offsets():
     """The layout the real tool writes, checked against the fields this module claims: the descriptor starts at
     `0x20 + instructions`, and the values at the descriptor plus its own size."""
