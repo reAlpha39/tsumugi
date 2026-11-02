@@ -8,7 +8,7 @@ import queue
 import subprocess
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -490,11 +490,14 @@ def _report(
         db.commit()
 
 
-def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int, secrets: tuple = ()) -> str:
-    """With scripts in dump/, makes it the extracted folder and imports, as Finish dump does. Returns the outcome."""
+def _import_dump(
+    ctx: ProjectContext, settings: Settings, job_id: int, secrets: tuple = (), unreadable: Sequence[str] = ()
+) -> str:
+    """With scripts in dump/, makes it the extracted folder and imports, as Finish dump does. Returns the outcome.
+    `unreadable`: names the extraction could not read; they join the import's own in the logged summary."""
     folder = dump_dir(ctx)
     if not count_scripts(folder):
-        _log(ctx, job_id, "failed", "The agent found no raw scripts. Try Dump by playing.")
+        _log(ctx, job_id, "failed", "No raw scripts were found.")
         return "done_with_errors"
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
@@ -508,6 +511,7 @@ def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int, secrets: 
             raise
         _log(ctx, job_id, "failed", scrub(f"Import failed: {reason}", secrets))
         return "done_with_errors"
+    summary = {**summary, "unreadable": list(dict.fromkeys([*summary.get("unreadable", []), *unreadable]))}
     if summary.get("parser_note"):
         _log(ctx, job_id, "info", summary["parser_note"])
     message = "Imported: {new} new, {kept} kept, {moved} moved, {orphaned} orphaned lines".format(**summary)

@@ -308,13 +308,17 @@ def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list
     return [replaced.get(i, entry) for i, entry in enumerate(entries)]
 
 
+def named(unreadable: list[str]) -> str:
+    """The first five names and a count of the rest."""
+    more = f" and {len(unreadable) - 5} more" if len(unreadable) > 5 else ""
+    return f"{', '.join(unreadable[:5])}{more}"
+
+
 def _nothing_read(unreadable: list[str]) -> str:
     """The failure message for an import that read no script at all, naming what it could not read."""
     if not unreadable:
         return "the game's archives hold no script with any text in it"
-    shown = ", ".join(unreadable[:5])
-    more = f" and {len(unreadable) - 5} more" if len(unreadable) > 5 else ""
-    return f"could not read any story script: {shown}{more}"
+    return f"could not read any story script: {named(unreadable)}"
 
 
 def _read_entries(path: Path) -> list[dict] | None:
