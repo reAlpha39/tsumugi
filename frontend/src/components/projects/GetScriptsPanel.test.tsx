@@ -339,6 +339,26 @@ test('shows and starts the bundled tools, locking the other ways', async () => {
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeDisabled()
 })
 
+test('a kirikiri project keeps all three ways, and the bundled tools still name xp3-brute', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  render(<GetScriptsPanel slug="s" engine="kirikiri" onImported={vi.fn()} />)
+  expect(await screen.findByRole('button', { name: 'Dump by playing' })).toBeEnabled()
+  expect(screen.getByText('Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+})
+
+test('a yu-ris project gets no dump and no xp3 wording, only the agent', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  render(<GetScriptsPanel slug="s" engine="yuris" onImported={vi.fn()} />)
+  expect(await screen.findByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/xp3/i)).not.toBeInTheDocument()
+  expect(screen.queryByText(/version\.dll/)).not.toBeInTheDocument()
+  expect(api.getDump).not.toHaveBeenCalled()
+})
+
 test('lists Let an agent extract last', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)

@@ -41,6 +41,12 @@ test('a LAN client with host actions on sees the form', () => {
   expect(screen.queryByText(/Turn on Allow host actions/)).toBeNull()
 })
 
+test('the game folder help names no archive format, since the engine is not known yet', () => {
+  renderFlow()
+  expect(screen.getByText("The folder with the game's .exe and its data files")).toBeInTheDocument()
+  expect(screen.queryByText(/\.xp3/)).toBeNull()
+})
+
 test('creates the project, imports, then opens the overview', async () => {
   const create = vi.spyOn(api, 'createProject').mockResolvedValue(project())
   const imp = vi
