@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool
 
-from app import bgi_extract, cxdec_extract, extracting
+from app import bgi_extract, cxdec_extract, extracting, yuris_extract
 from app.api.patch import _host_action
 from app.api.projects import _project_lock, project_ctx
 from app.core.security import require_host_action
@@ -83,12 +83,14 @@ def start(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 @router.post('/extract/cxdec', status_code=201)
 def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    """Extract with bundled tools. BGI reads archives in place and touches nothing but the project folder, so any
-    session may start it; Kirikiri's chain runs tools against the game folder and keeps the host-action gate."""
+    """Extract with bundled tools. BGI and Yu-ris read archives in place and touch nothing but the project folder, so
+    any session may start them; Kirikiri's chain runs tools against the game folder and keeps the host-action gate."""
     with ctx.Session() as db:
         engine = db.get_one(Project, ctx.slug).engine
     if engine == 'bgi':
         return {'job_id': _host_action(bgi_extract.start_bgi_extract, ctx, request)}
+    if engine == 'yuris':
+        return {'job_id': _host_action(yuris_extract.start_yuris_extract, ctx, request)}
     if refusal := extraction_refusal(engine):  # neither chain reads this engine's archives
         raise HTTPException(status_code=409, detail=refusal)
     require_host_action(request)

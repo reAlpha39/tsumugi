@@ -54,6 +54,11 @@ ENGINE_FILES = frozenset({"ysc", "yscfg", "yse", "ysl", "yst", "yst_list", "ysv"
 MANIFEST = "archives.json"  # the archives the extraction read, for the build to take its metadata from
 PAC = "pac"  # where the engine reads its archives, and so where a patch slot belongs
 
+# Kirikiri's dump and agent extraction refuse a Yu-ris project with this.
+NOTHING_TO_EXTRACT = (
+    "Dump by playing and Let an agent extract are Kirikiri's; a Yu-ris game's scripts come from Extract with bundled tools"
+)
+
 _UPDATE_NAME = re.compile(r"update([1-9])\.ypf")
 
 
