@@ -8,7 +8,7 @@ import queue
 import subprocess
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +27,7 @@ from app.core.secrets import get_key
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.dumping import count_scripts, dump_dir, seed_dump_from
+from app.engines.bgi.adapter import NOTHING_TO_EXTRACT
 from app.extract_checks import after_run_events
 from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
 from app.projects import ProjectContext, check_inputs
@@ -289,6 +290,8 @@ def start_extract(ctx: ProjectContext, settings: Settings) -> int:
     queued, running or paused, and holds the project lock, so no import or other start lands in between."""
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
+        if project.engine == "bgi":  # agent extraction is not built for BGI; only Extract with bundled tools is
+            raise HTTPException(status_code=409, detail=NOTHING_TO_EXTRACT)
         runner = resolve_extract_runner(settings, project)
         if (runner is None or runner.type == "agy") and not resolve_agy(settings.agy_path):
             raise ValueError(NO_AGY)
@@ -487,11 +490,14 @@ def _report(
         db.commit()
 
 
-def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int, secrets: tuple = ()) -> str:
-    """With scripts in dump/, makes it the extracted folder and imports, as Finish dump does. Returns the outcome."""
+def _import_dump(
+    ctx: ProjectContext, settings: Settings, job_id: int, secrets: tuple = (), unreadable: Sequence[str] = ()
+) -> str:
+    """With scripts in dump/, makes it the extracted folder and imports, as Finish dump does. Returns the outcome.
+    `unreadable`: names the extraction could not read; they join the import's own in the logged summary."""
     folder = dump_dir(ctx)
     if not count_scripts(folder):
-        _log(ctx, job_id, "failed", "The agent found no raw scripts. Try Dump by playing.")
+        _log(ctx, job_id, "failed", "No raw scripts were found.")
         return "done_with_errors"
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
@@ -505,6 +511,7 @@ def _import_dump(ctx: ProjectContext, settings: Settings, job_id: int, secrets: 
             raise
         _log(ctx, job_id, "failed", scrub(f"Import failed: {reason}", secrets))
         return "done_with_errors"
+    summary = {**summary, "unreadable": list(dict.fromkeys([*summary.get("unreadable", []), *unreadable]))}
     if summary.get("parser_note"):
         _log(ctx, job_id, "info", summary["parser_note"])
     message = "Imported: {new} new, {kept} kept, {moved} moved, {orphaned} orphaned lines".format(**summary)

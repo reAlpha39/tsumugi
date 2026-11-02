@@ -1,87 +1,55 @@
-"""`BgiAdapter.import_scripts`: every readable story script staged as `<entry>.bgi` with VNTextPatch's JSON beside it,
-and every script that could not be read reported rather than dropped."""
+"""`BgiAdapter.import_scripts`: a quick read of the folder the extraction job filled. Each `<entry>.bgi` is paired with
+its `<entry>.bgi.json`, staged with the sidecar beside it, and a script whose JSON is missing or unusable is reported
+rather than dropped. No tool runs."""
 
 import hashlib
 import json
-import shutil
 import subprocess
-import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from app.core.config import Settings, load_settings
 from app.db.models import Line
-from app.engines.base import ImportFailed, promote_source
+from app.engines.base import ImportFailed, NeedsExtraction, promote_source
 from app.engines.bgi import adapter as bgi_adapter
-from app.engines.bgi.adapter import BGI_MAGIC, BgiAdapter
-from app.engines.bgi.extract import SCRIPT_MAGIC
+from app.engines.bgi.adapter import BgiAdapter
 from app.engines.kirikiri.scn import entry_hash
 from app.importer import apply_import
 from app.projects import create_project
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/bgi"
-FAKE_GARBRO = Path(__file__).parents[2] / "fake_garbro.py"
-FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_bgi_vntextpatch.py"
 
 SCENE_A = (FIXTURES / "scene_a.bgi").read_bytes()
 SCENE_B = (FIXTURES / "scene_b.bgi").read_bytes()
 SCENE_A_JSON = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
-EMPTY_SCRIPT = SCRIPT_MAGIC + b"EMPTY"  # the fake reads this and finds no strings
-BROKEN_SCRIPT = SCRIPT_MAGIC + b"CRASH"  # the fake reports the disassembler crash the real tool reports
+SCENE_B_JSON = json.loads((FIXTURES / "scene_b.json").read_text(encoding="utf-8"))
+
+
+def write_pairs(folder: Path, pairs: dict[str, tuple[bytes, list | str | None]]) -> Path:
+    """`<entry>.bgi` for each entry, and `<entry>.bgi.json` when its second value is not None (a str is written as is,
+    anything else as JSON)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for entry, (data, entries) in pairs.items():
+        (folder / f"{entry}.bgi").write_bytes(data)
+        if entries is not None:
+            text = entries if isinstance(entries, str) else json.dumps(entries, ensure_ascii=False)
+            (folder / f"{entry}.bgi.json").write_text(text, encoding="utf-8")
+    return folder
 
 
 @pytest.fixture
-def tools(tmp_path, monkeypatch):
-    """GARbro and VNTextPatch replaced by fakes through the adapter's `run`; `known` holds the JSON the fake returns
-    for a script whose bytes match one of its `.bgi` files."""
-    plan = tmp_path / "garbro-plan.json"
-    plan.write_text("{}")
-    known = tmp_path / "known"
-    shutil.copytree(FIXTURES, known)
-    monkeypatch.setenv("FAKE_GARBRO_PLAN", str(plan))
-    monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(known))
-
-    def run(command, cwd):
-        if "extractlocal" in command:
-            done = subprocess.run(
-                [sys.executable, str(FAKE_VNTEXTPATCH), *command[1:]], cwd=cwd, capture_output=True, text=True,
-                encoding="utf-8", errors="replace",
-            )
-        else:  # a GARbro call: the fake replaces the real exe in the command
-            done = subprocess.run(
-                [sys.executable, str(FAKE_GARBRO), *command[1:]], cwd=cwd, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-            )
-        return done.returncode, done.stdout.splitlines()
-
-    # the real command builders resolve the exe under tool_dir; point them at the fakes so no real tool is needed
-    tool_dir = tmp_path / "tools"
-    (tool_dir / "GARbro").mkdir(parents=True)
-    (tool_dir / "VNTextPatch").mkdir(parents=True)
-    (tool_dir / "GARbro" / "GARbro.Console.exe").write_bytes(b"")
-    (tool_dir / "VNTextPatch" / "VNTextPatch.exe").write_bytes(b"")
-    return SimpleNamespace(plan=plan, known=known, run=run, settings=Settings(tool_dir=tool_dir))
+def settings(tmp_path):
+    return Settings(tool_dir=tmp_path / "tools")
 
 
-def bgi_game(tmp_path: Path, tools, entries: dict[str, bytes]) -> Path:
-    """A game folder holding the exe and one BURIKO ARC20 archive, and the entries the fake GARbro reports for it."""
-    game = tmp_path / "game"
-    game.mkdir(exist_ok=True)
-    (game / "game.exe").write_bytes(b"MZ")
-    (game / "data01000.arc").write_bytes(BGI_MAGIC + b"\x00" * 8)
-    tools.plan.write_text(json.dumps({"data01000.arc": {"entries": {n: list(d) for n, d in entries.items()}}}))
-    return game
+def import_folder(settings, folder: Path | None, workdir: Path, game: Path | None = None):
+    return BgiAdapter(settings).import_scripts(game or workdir, folder, workdir, {}, frozenset(), None)
 
 
-def import_game(game: Path, tools, workdir: Path):
-    return BgiAdapter(tools.settings, tools.run).import_scripts(game, None, workdir, {}, frozenset(), None)
-
-
-def test_messages_keep_their_speaker_and_type(tmp_path, tools):
-    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A})
-    (file,) = import_game(game, tools, tmp_path / "w").files
+def test_messages_keep_their_speaker_and_type(tmp_path, settings):
+    folder = write_pairs(tmp_path / "raw", {"scene_a": (SCENE_A, SCENE_A_JSON)})
+    (file,) = import_folder(settings, folder, tmp_path / "w").files
     assert file.relative_path == "scene_a.bgi"
     assert file.source_sha256 == hashlib.sha256(SCENE_A).hexdigest()
     assert len(file.messages) == 35
@@ -95,22 +63,21 @@ def test_messages_keep_their_speaker_and_type(tmp_path, tools):
     assert file.messages[3].source_hash == entry_hash(SCENE_A_JSON[3].get("name"), SCENE_A_JSON[3]["message"])
 
 
-def test_source_raw_is_the_message_verbatim(tmp_path, tools):
+def test_source_raw_is_the_message_verbatim(tmp_path, settings):
     # no KAG masking: BGI text is plain, so `to_kag` would turn "[a]" into "[[a]" and lose the newline's meaning
     messages = [{"message": "「a[b]」%f;\\n"}, {"name": "リン", "message": "一行目\n二行目"}]
-    (tools.known / "scene_a.json").write_text(json.dumps(messages, ensure_ascii=False), encoding="utf-8")
-    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A})
-    narration, dialogue = import_game(game, tools, tmp_path / "w").files[0].messages
+    folder = write_pairs(tmp_path / "raw", {"scene_a": (SCENE_A, messages)})
+    narration, dialogue = import_folder(settings, folder, tmp_path / "w").files[0].messages
     assert narration.source_raw == "「a[b]」%f;\\n"  # byte-identical, escapes included
     assert dialogue.source_raw == "一行目\n二行目"  # a real break survives (two exist in the test games)
     assert dialogue.speaker_raw == "リン" and dialogue.line_type == "dialogue"
     assert dialogue.source_hash == entry_hash("リン", "一行目\n二行目")
 
 
-def test_the_sidecar_json_is_staged_beside_the_script(tmp_path, tools):
-    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A, "scene_b": SCENE_B})
+def test_the_sidecar_json_is_staged_beside_the_script(tmp_path, settings):
+    folder = write_pairs(tmp_path / "raw", {"scene_a": (SCENE_A, SCENE_A_JSON), "scene_b": (SCENE_B, SCENE_B_JSON)})
     work = tmp_path / "w"
-    import_game(game, tools, work)
+    import_folder(settings, folder, work)
     stage = work / "source.new"
     assert (stage / "scene_a.bgi").read_bytes() == SCENE_A
     assert json.loads((stage / "scene_a.bgi.json").read_text(encoding="utf-8")) == SCENE_A_JSON
@@ -118,70 +85,87 @@ def test_the_sidecar_json_is_staged_beside_the_script(tmp_path, tools):
     assert not (work / "source").exists()  # staged only, until promote_source
 
 
-def test_unreadable_scripts_are_reported_and_the_rest_import(tmp_path, tools):
-    game = bgi_game(tmp_path, tools, {"broken": BROKEN_SCRIPT, "scene_a": SCENE_A})
-    result = import_game(game, tools, tmp_path / "w")
+def test_a_bgi_with_no_json_is_unreadable_and_the_rest_import(tmp_path, settings):
+    folder = write_pairs(tmp_path / "raw", {"broken": (b"x", None), "scene_a": (SCENE_A, SCENE_A_JSON)})
+    result = import_folder(settings, folder, tmp_path / "w")
     assert [f.relative_path for f in result.files] == ["scene_a.bgi"]
     assert result.unreadable == ["broken"]
     assert not (tmp_path / "w/source.new/broken.bgi").exists()
 
 
-def test_a_script_with_no_strings_is_not_unreadable_and_is_not_imported(tmp_path, tools):
-    game = bgi_game(tmp_path, tools, {"flow": EMPTY_SCRIPT, "scene_a": SCENE_A})
-    result = import_game(game, tools, tmp_path / "w")
+@pytest.mark.parametrize(
+    "text",
+    ['{"a":', '{"message": "x"}', "[1, 2]", '["x"]', '[{"name": "n"}]', '[{"message": 5}]'],
+    ids=["malformed", "not-a-list", "non-dicts", "strings", "no-message", "non-string-message"],
+)
+def test_a_json_that_is_not_a_list_of_messages_is_unreadable(tmp_path, settings, text):
+    folder = write_pairs(tmp_path / "raw", {"bad": (b"x", text), "scene_a": (SCENE_A, SCENE_A_JSON)})
+    result = import_folder(settings, folder, tmp_path / "w")
+    assert result.unreadable == ["bad"]
+    assert [f.relative_path for f in result.files] == ["scene_a.bgi"]
+
+
+def test_a_pair_with_an_empty_json_is_not_imported_and_not_unreadable(tmp_path, settings):
+    folder = write_pairs(tmp_path / "raw", {"flow": (b"x", []), "scene_a": (SCENE_A, SCENE_A_JSON)})
+    result = import_folder(settings, folder, tmp_path / "w")
     assert [f.relative_path for f in result.files] == ["scene_a.bgi"]
     assert result.unreadable == []
 
 
-def test_an_archive_that_cannot_be_read_fails_the_import_naming_it(tmp_path, tools):
+def test_no_extracted_folder_needs_extraction(tmp_path, settings):
+    with pytest.raises(NeedsExtraction):
+        import_folder(settings, None, tmp_path / "w")
+    with pytest.raises(NeedsExtraction):
+        import_folder(settings, tmp_path / "missing", tmp_path / "w")
+    assert not (tmp_path / "w/source.new").exists()
+
+
+def test_a_folder_with_no_bgi_needs_extraction(tmp_path, settings):
+    folder = tmp_path / "raw"
+    folder.mkdir()
+    (folder / "scene_a").write_bytes(SCENE_A)  # an extensionless file is not a script of ours
+    (folder / "scene_a.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(NeedsExtraction):
+        import_folder(settings, folder, tmp_path / "w")
+
+
+def test_every_script_unreadable_fails_naming_them(tmp_path, settings):
     # Reading nothing must fail: apply_import treats a file missing from the result as gone, so a "successful"
     # empty import would orphan every line the project already has.
-    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A})
-    tools.plan.write_text(json.dumps({"data01000.arc": "unknown"}))
-    with pytest.raises(ImportFailed, match="data01000.arc"):
-        import_game(game, tools, tmp_path / "w")
-
-
-def test_a_game_whose_scripts_are_all_unreadable_fails_the_import_naming_them(tmp_path, tools):
-    game = bgi_game(tmp_path, tools, {"broken": BROKEN_SCRIPT})
+    folder = write_pairs(tmp_path / "raw", {"broken": (b"x", None)})
     with pytest.raises(ImportFailed, match="broken"):
-        import_game(game, tools, tmp_path / "w")
+        import_folder(settings, folder, tmp_path / "w")
+    assert not (tmp_path / "w/source.new").exists()
 
 
-def test_an_import_that_reads_nothing_does_not_orphan_existing_lines(tmp_path, tools):
+def test_an_import_that_reads_nothing_does_not_orphan_existing_lines(tmp_path, settings):
     # the consequence the failure exists to prevent: an empty result orphans everything (see apply_import)
-    from app.db.models import Line
-    from app.engines.bgi.adapter import BgiAdapter
-    from app.importer import apply_import
-
-    game = bgi_game(tmp_path, tools, {"broken": BROKEN_SCRIPT})
-    tools.plan.write_text(json.dumps({"data01000.arc": {"broken": list(BROKEN_SCRIPT)}}))
-    ctx = create_project(tools.settings, title="t", game_path=game, extracted_dir=None, game_exe=None)
+    folder = write_pairs(tmp_path / "raw", {"broken": (b"x", None)})
+    ctx = create_project(settings, title="t", game_path=tmp_path, extracted_dir=None, game_exe=None)
     with pytest.raises(ImportFailed):
-        BgiAdapter(tools.settings, run=tools.run).import_scripts(
-            game, None, ctx.dir, {}, frozenset(), None, True
-        )
+        BgiAdapter(settings).import_scripts(tmp_path, folder, ctx.dir, {}, frozenset(), None, True)
     with ctx.Session() as db:
         assert db.query(Line).count() == 0  # nothing was orphaned because nothing was imported
     assert not (ctx.dir / "source").exists() or not any((ctx.dir / "source").iterdir())
 
 
-def test_a_game_with_no_script_archives_fails_the_import(tmp_path, tools):
-    # an import that found nothing must not report success with zero lines, as Kirikiri's does
-    game = tmp_path / "game"
-    game.mkdir()
-    (game / "game.exe").write_bytes(b"MZ")
-    with pytest.raises(ImportFailed, match="no story scripts found"):
-        import_game(game, tools, tmp_path / "w")
+def test_import_runs_no_subprocess(tmp_path, settings, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("the import started a process")
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    folder = write_pairs(tmp_path / "raw", {"scene_a": (SCENE_A, SCENE_A_JSON), "scene_b": (SCENE_B, SCENE_B_JSON)})
+    assert len(import_folder(settings, folder, tmp_path / "w").files) == 2
 
 
-def test_a_reimport_keeps_translations(tmp_path, tools):
+def test_a_reimport_keeps_translations(tmp_path):
     # Review Focus 4: a second import after lines are translated must not lose them
-    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A})
-    ctx = create_project(load_settings(), title="bgi", game_path=game, extracted_dir=None, game_exe="game.exe")
-    adapter = BgiAdapter(tools.settings, tools.run)
+    folder = write_pairs(tmp_path / "raw", {"scene_a": (SCENE_A, SCENE_A_JSON)})
+    ctx = create_project(load_settings(), title="bgi", game_path=tmp_path, extracted_dir=folder, game_exe="game.exe")
+    adapter = BgiAdapter(load_settings())
     with ctx.Session() as db:
-        apply_import(db, adapter.import_scripts(game, None, ctx.dir, {}, frozenset(), None))
+        apply_import(db, adapter.import_scripts(tmp_path, folder, ctx.dir, {}, frozenset(), None))
         db.commit()
     promote_source(ctx.dir)
     with ctx.Session() as db:
@@ -190,16 +174,16 @@ def test_a_reimport_keeps_translations(tmp_path, tools):
         db.commit()
         line_id = line.id
     with ctx.Session() as db:
-        summary = apply_import(db, adapter.import_scripts(game, None, ctx.dir, {}, frozenset(), None))
+        summary = apply_import(db, adapter.import_scripts(tmp_path, folder, ctx.dir, {}, frozenset(), None))
         db.commit()
         assert db.get(Line, line_id).translation == "Hello"
         assert db.query(Line).count() == 35
     assert (summary.kept, summary.new, summary.orphaned) == (35, 0, 0)
 
 
-def test_import_failure_leaves_source_untouched(tmp_path, tools, monkeypatch):
+def test_import_failure_leaves_source_untouched(tmp_path, settings, monkeypatch):
     # a failure partway through staging leaves neither a half-written source.new nor a changed source/
-    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A, "scene_b": SCENE_B})
+    folder = write_pairs(tmp_path / "raw", {"scene_a": (SCENE_A, SCENE_A_JSON), "scene_b": (SCENE_B, SCENE_B_JSON)})
     work = tmp_path / "w"
     (work / "source").mkdir(parents=True)
     (work / "source/keep.txt").write_text("kept", encoding="utf-8")
@@ -213,47 +197,53 @@ def test_import_failure_leaves_source_untouched(tmp_path, tools, monkeypatch):
 
     monkeypatch.setattr(bgi_adapter, "_messages", boom)
     with pytest.raises(OSError, match="disk full"):
-        import_game(game, tools, work)
+        import_folder(settings, folder, work)
     assert (work / "source/keep.txt").read_text(encoding="utf-8") == "kept"
     assert not (work / "source.new").exists()
 
 
-def test_entries_whose_names_collide_fail_the_import(tmp_path, tools):
+def test_names_differing_only_in_case_fail_the_import(tmp_path, settings):
     # two entries differing only in case land on one file on a Windows disk, so one would silently replace the other
-    game = bgi_game(tmp_path, tools, {"scene": SCENE_A, "SCENE": SCENE_B})
-    with pytest.raises(ImportFailed, match="duplicate script name"):
-        import_game(game, tools, tmp_path / "w")
+    folder = write_pairs(tmp_path / "raw", {"scene": (SCENE_A, SCENE_A_JSON), "SCENE": (SCENE_B, SCENE_B_JSON)})
+    if len(list(folder.glob("*.bgi"))) < 2:
+        pytest.skip("case-insensitive filesystem")
+    with pytest.raises(ImportFailed, match=r"duplicate script name: scene\.bgi \((scene\.bgi and SCENE\.bgi|SCENE\.bgi and scene\.bgi)\)"):
+        import_folder(settings, folder, tmp_path / "w")
 
 
-def test_a_real_import_then_export_round_trip_does_not_raise_stale(tmp_path, tools):
+def test_a_real_import_then_export_round_trip_does_not_raise_stale(tmp_path, settings):
     # the hash the import stores must be the hash the export recomputes from the sidecar, or every build fails
     from app.engines.base import ExportMessage
-    from app.engines.bgi.adapter import BgiAdapter as Adapter
 
-    game = bgi_game(tmp_path, tools, {"scene_a": SCENE_A})
+    folder = write_pairs(tmp_path / "raw", {"scene_a": (SCENE_A, SCENE_A_JSON)})
     work = tmp_path / "w"
-    result = Adapter(tools.settings, tools.run).import_scripts(game, None, work, {}, frozenset(), None)
+    result = import_folder(settings, folder, work)
     promote_source(work)
     (file,) = result.files
     # export every message unchanged: the stale check is what would fail if the two hashes disagreed
     messages = [ExportMessage(m.ordinal, m.source_hash, m.speaker_raw, m.source_raw) for m in file.messages]
 
     def insertlocal(settings, name, args, cwd=None):
-        import subprocess as sp
-
         scn_dir, json_dir, out_dir = Path(args[1]), Path(args[2]), Path(args[3])
         for scn in scn_dir.glob("*.bgi"):
             (out_dir / scn.name).write_bytes((json_dir / f"{scn.stem}.json").read_bytes())
-        return sp.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
 
     from app.engines.kirikiri import scn as scn_module
 
     original = scn_module.run_tool
     scn_module.run_tool = insertlocal
     try:
-        written = Adapter(tools.settings, tools.run).export_scripts(work, {}, {"scene_a.bgi": messages}, tmp_path / "o")
+        written = BgiAdapter(settings).export_scripts(work, {}, {"scene_a.bgi": messages}, tmp_path / "o")
     finally:
         scn_module.run_tool = original
     assert [p.name for p in written] == ["scene_a.bgi"]
     exported = json.loads((tmp_path / "o" / "scene_a.bgi").read_text(encoding="utf-8"))
     assert [e["message"] for e in exported] == [e["message"] for e in SCENE_A_JSON]
+
+
+def test_the_duplicate_name_message_names_both_files():
+    from app.engines.kirikiri.adapter import _check_unique_basenames
+
+    with pytest.raises(ImportFailed, match=r"duplicate script name: scene\.bgi \(scene\.bgi and SCENE\.bgi\)"):
+        _check_unique_basenames(["scene.bgi", "SCENE.bgi"])

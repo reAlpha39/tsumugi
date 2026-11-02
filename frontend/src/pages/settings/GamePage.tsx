@@ -82,7 +82,7 @@ function GameSection({
               label="Raw scripts folder"
               help={
                 project.engine === 'bgi'
-                  ? 'Not needed: the game is read from its own archives.'
+                  ? 'Set by Extract with bundled tools below.'
                   : 'Only for encrypted games. Get the raw scripts first: dump by playing, or extract with GARbro or KrkrExtract.'
               }
               value={extracted}
@@ -104,11 +104,8 @@ function GameSection({
   )
 }
 
-/** The script import again, after the game folders or the parser settings changed. A BGI project reads its archives in
- * the same step, so it does that once, in `GetScriptsSection`, rather than twice under two names. */
+/** The script import again, after the game folders or the parser settings changed. */
 export function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
-  const engine = useContext(EngineContext)
-  if (engine === 'bgi') return null
   return (
     <PartCard id="reimport" title="Re-import">
       <p className="mb-3 text-muted">Reads the game&apos;s raw scripts again with the folders and parser settings above.</p>
@@ -117,22 +114,21 @@ export function ReimportSection({ slug, onImported }: { slug: string; onImported
   )
 }
 
-/** Gets the scripts of an encrypted game out of its archives, then imports them. Follows the host-actions switch; playing the dump stays on the host. Every way here is Kirikiri's, so a BGI project imports its archives here instead, and needs no host. */
+/** Gets the raw scripts, then imports them. A Kirikiri project follows the host-actions switch (playing the dump stays
+ * on the host); a BGI project extracts with the bundled tools, which needs no host. */
 export function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   const engine = useContext(EngineContext)
+  const isBgi = engine === 'bgi'
   return (
     <PartCard id="get-scripts" title="Get the raw scripts">
-      {engine === 'bgi' ? (
+      {isBgi || hostActions ? (
         <>
           <p className="mb-3 text-muted">
-            This game&apos;s raw scripts are read straight out of its archives. Nothing is changed in the game folder.
+            {isBgi
+              ? 'The raw scripts are imported as soon as you have them.'
+              : 'For encrypted games. The raw scripts are imported as soon as you have them.'}
           </p>
-          <ImportPanel slug={slug} onImported={onImported} />
-        </>
-      ) : hostActions ? (
-        <>
-          <p className="mb-3 text-muted">For encrypted games. The raw scripts are imported as soon as you have them.</p>
           <GetScriptsPanel slug={slug} onImported={onImported} />
         </>
       ) : (

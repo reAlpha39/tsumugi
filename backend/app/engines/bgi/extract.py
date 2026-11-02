@@ -7,14 +7,16 @@ one; size does not separate them.
 `extractlocal` is all-or-nothing: one script it cannot read aborts the call and writes no JSON for any file in it
 (measured: one bad script cost 24 of 29 scenes). So it is always called on exactly one file.
 
-Every subprocess goes through the `run` callback, which the caller supplies (the job's stop-aware, process-tracked
-runner in production). That keeps this module testable with fakes and keeps a hung GARbro killable by Stop.
+Every subprocess goes through the `run` callback, which the caller supplies. That keeps this module testable with fakes:
+the extraction job passes a stop-aware runner (Stop and the job deadline kill the tool), and `subprocess_run` is the
+plain default, where a hung tool ends at `TOOL_TIMEOUT_S`.
 """
 
 import json
 import subprocess
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from app import garbro
@@ -30,6 +32,13 @@ TOTAL_LINES = "Total lines:"  # the only sign that VNTextPatch read a script and
 # `run(command, cwd)` returns (exit code, output lines). The caller wires this to its stop-aware runner.
 Run = Callable[[list[str], Path], "tuple[int, list[str]]"]
 Log = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class Script:
+    """A readable story script: its bytes and what VNTextPatch read from it (`[]` when it found no strings)."""
+    data: bytes
+    entries: list[dict]
 
 
 def _local(name: str) -> Path:
@@ -131,7 +140,7 @@ def read_one(settings: Settings, bgi_bytes: bytes, work: Path, run: Run = subpro
 
 def extract_scripts(
     settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run
-) -> tuple[dict[str, bytes], list[str]]:
+) -> tuple[dict[str, Script], list[str]]:
     """Every readable story script by entry name, and the names it could not read.
 
     Duplicate entry names across archives are resolved by the later archive winning (73 such names in one test game).
@@ -172,10 +181,13 @@ def extract_scripts(
             scripts = 0
             for name in names:
                 path = folder / _local(name)
-                if path.is_symlink() or not path.is_file():
-                    if path.is_symlink():
-                        log(f"Skipped {archive.name}/{name}: it is a link")
-                        failed.append(name)
+                if path.is_symlink():
+                    log(f"Skipped {archive.name}/{name}: it is a link")
+                    failed.append(name)
+                    continue
+                if not path.is_file():  # listed, exit 0, nothing written: it may be a scene, so report it
+                    log(f"Skipped {archive.name}/{name}: GARbro wrote no file for it")
+                    failed.append(name)
                     continue
                 with path.open("rb") as f:  # a media entry in a script archive must not be read whole
                     if f.read(len(SCRIPT_MAGIC)) != SCRIPT_MAGIC:
@@ -186,7 +198,7 @@ def extract_scripts(
                 scripts += 1
             log(f"Extracted {scripts} scripts from {archive.name}")
 
-    readable: dict[str, bytes] = {}
+    readable: dict[str, Script] = {}
     unreadable: list[str] = []
     for name, data in taken.items():
         entries = read_one(settings, data, work, run)
@@ -194,8 +206,7 @@ def extract_scripts(
             unreadable.append(name)
             log(f"VNTextPatch could not read {name}")
             continue
-        readable[name] = data
-        log(f"Read {len(entries)} messages from {name}")
+        readable[name] = Script(data, entries)
     # A failed archive's names are reported only when nothing else supplied them; a name is reported once.
     unreadable.extend(name for name in dict.fromkeys(failed) if name not in taken)
     return readable, list(dict.fromkeys(unreadable))

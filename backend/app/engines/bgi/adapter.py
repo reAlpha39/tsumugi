@@ -5,7 +5,6 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from app.engines.base import (
     ImportResult,
     InstallConflict,
     InstallResult,
+    NeedsExtraction,
     StaleExport,
 )
 from app.engines.bgi.encoding import UnencodableText, unencodable
@@ -29,6 +29,10 @@ from app.wrap import wrap_lines
 
 BGI_MAGIC = b"BURIKO ARC20"
 BGI_BREAK = "\r\n"  # BGI's break is a real newline; `[r]` is Kirikiri markup it would draw as four characters
+# Kirikiri's dump and agent extraction refuse a BGI project with this.
+NOTHING_TO_EXTRACT = (
+    "Dump by playing and Let an agent extract are Kirikiri's; a BGI game's scripts come from Extract with bundled tools"
+)
 # Device names Win32 resolves instead of creating a file, whatever the extension.
 _RESERVED_NAMES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))})
 
@@ -54,11 +58,8 @@ def bgi_archives(game_path: Path) -> list[Path]:
 class BgiAdapter(EngineAdapter):
     engine_id = "bgi"
 
-    def __init__(self, settings: Settings, run: Callable[[list[str], Path], tuple[int, list[str]]] | None = None):
+    def __init__(self, settings: Settings):
         self.settings = settings
-        # The subprocess runner: the default one in production, a fake in tests. `EngineAdapter` fixes the
-        # `import_scripts` signature, so a stop-aware runner cannot be passed per import; see the note there.
-        self.run = run
 
     def identify(self, game_path: Path) -> bool:
         return bool(bgi_archives(game_path)) and any(p.suffix.lower() == ".exe" for p in game_path.iterdir())
@@ -73,26 +74,23 @@ class BgiAdapter(EngineAdapter):
         encrypted: bool | None,
         first_import: bool = False,
     ) -> ImportResult:
-        """Stage every readable story script as `<entry>.bgi` with VNTextPatch's JSON as `<entry>.bgi.json` beside it.
+        """Stage every readable script of the extracted folder as `<entry>.bgi` with its `<entry>.bgi.json` beside it.
 
-        `extracted_dir`, `exclude_archives` and `encrypted` do not apply: BGI scripts come out of the game's archives,
-        and its install is loose files, never an archive of ours to skip.
-
-        shortcut: no import path is Stop-killable, Kirikiri's included (its `run_tool` is a bare subprocess.run too),
-        so this matches it rather than introducing a hole; give the adapter a tracked runner when imports move onto a
-        job.
+        The folder is what the extraction job (GARbro, then VNTextPatch) filled; this only reads it, so no tool runs.
+        A script whose JSON is missing or unusable is reported in `unreadable`, and one with no strings is skipped.
+        `game_path`, `exclude_archives` and `encrypted` do not apply: the install is loose files, never an archive
+        of ours to skip.
         """
-        from app.engines.bgi.extract import extract_scripts, subprocess_run  # extract imports this module
-
-        run = self.run or subprocess_run
+        found = extracted_dir.iterdir() if extracted_dir and extracted_dir.is_dir() else ()
+        scripts = sorted((p for p in found if p.suffix.lower() == ".bgi" and p.is_file()), key=lambda p: p.name.lower())
+        if not scripts:
+            raise NeedsExtraction()
         stage = workdir / "source.new"
         shutil.rmtree(stage, ignore_errors=True)
         stage.mkdir(parents=True)
+        unreadable: list[str] = []
         try:
-            scripts, unreadable = extract_scripts(self.settings, game_path, workdir, logger.info, run)
-            if not scripts and not unreadable:  # nothing found is a failure, not an import that kept nothing
-                raise ImportFailed("", 0, "no story scripts found in the game's archives")
-            files = self._stage(stage, scripts, workdir, run, unreadable)
+            files = self._stage(stage, scripts, unreadable)
             if not files:
                 # An import that staged nothing would orphan every line the project has (apply_import treats a file
                 # missing from the result as gone), so a run that read no script at all is a failure, not a success.
@@ -104,33 +102,21 @@ class BgiAdapter(EngineAdapter):
             logger.warning("Import could not read %d scripts: %s", len(unreadable), ", ".join(unreadable))
         return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=unreadable)
 
-    def _stage(
-        self,
-        stage: Path,
-        scripts: dict[str, bytes],
-        workdir: Path,
-        run: Callable[[list[str], Path], tuple[int, list[str]]],
-        unreadable: list[str],
-    ) -> list[ExtractedFile]:
-        """Write each script and its sidecar; a script VNTextPatch reads no longer is reported, not dropped."""
-        from app.engines.bgi.extract import read_one
-
-        paths = {name: f"{name.replace(chr(92), '/')}.bgi" for name in scripts}
-        _check_unique_basenames(paths.values())  # two entries differing only in case land on one file
+    def _stage(self, stage: Path, scripts: list[Path], unreadable: list[str]) -> list[ExtractedFile]:
+        """Write each script and its sidecar; a script with no usable JSON is reported, not dropped."""
+        _check_unique_basenames([p.name for p in scripts])  # two names differing only in case land on one file
         files = []
-        for name, data in scripts.items():
-            # shortcut: `extract_scripts` already parsed this script to test it, so each is read twice; return the
-            # entries from there when 186 extra VNTextPatch calls per import start to matter.
-            entries = read_one(self.settings, data, workdir, run)
+        for script in scripts:
+            entries = _read_entries(script.with_name(script.name + ".json"))
             if entries is None:
-                unreadable.append(name)
+                unreadable.append(script.stem)
                 continue
             if not entries:  # read fine, no strings: nothing to translate and nothing to patch, as for a .scn
                 continue
-            target = _stage_bytes(stage, paths[name], data)
-            sidecar = target.with_name(target.name + ".json")
-            sidecar.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-            files.append(ExtractedFile(paths[name], hashlib.sha256(data).hexdigest(), _messages(entries)))
+            data = script.read_bytes()
+            target = _stage_bytes(stage, script.name, data)
+            target.with_name(target.name + ".json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            files.append(ExtractedFile(script.name, hashlib.sha256(data).hexdigest(), _messages(entries)))
         return files
 
     def export_scripts(
@@ -200,7 +186,9 @@ class BgiAdapter(EngineAdapter):
         for script in sorted(patch.glob("*.bgi")):
             entry = script.stem
             target = _install_target(game_path, entry)
-            if target.exists() and not _is_ours(target, ours.get(entry)):
+            # A file byte-for-byte this patch's script is ours too: an install that failed while renaming left it in
+            # place and recorded nothing, and refusing it would wedge every later install.
+            if target.exists() and not (_is_ours(target, ours.get(entry)) or _is_ours(target, _sha256(script))):
                 raise InstallConflict(f"the game folder already has a {entry} that is not ours; move it out first")
             targets.append((entry, script, target))
         if not targets:  # an empty folder would report a successful install that changed nothing
@@ -320,13 +308,29 @@ def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list
     return [replaced.get(i, entry) for i, entry in enumerate(entries)]
 
 
+def named(unreadable: list[str]) -> str:
+    """The first five names and a count of the rest."""
+    more = f" and {len(unreadable) - 5} more" if len(unreadable) > 5 else ""
+    return f"{', '.join(unreadable[:5])}{more}"
+
+
 def _nothing_read(unreadable: list[str]) -> str:
     """The failure message for an import that read no script at all, naming what it could not read."""
     if not unreadable:
         return "the game's archives hold no script with any text in it"
-    shown = ", ".join(unreadable[:5])
-    more = f" and {len(unreadable) - 5} more" if len(unreadable) > 5 else ""
-    return f"could not read any story script: {shown}{more}"
+    return f"could not read any story script: {named(unreadable)}"
+
+
+def _read_entries(path: Path) -> list[dict] | None:
+    """The sidecar's entries, or None when the file is missing, is not JSON, or is not a list of dicts that each carry
+    a string `message` (the extraction job's output is a file on disk, so it is checked, not trusted)."""
+    try:
+        entries = json.loads(path.read_bytes().decode("utf-8-sig"))
+    except (OSError, ValueError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
+        return None
+    if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("message"), str) for e in entries):
+        return None
+    return entries
 
 
 def _messages(entries: list[dict]) -> list[ExtractedMessage]:

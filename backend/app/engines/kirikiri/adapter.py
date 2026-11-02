@@ -70,12 +70,12 @@ def _safe_relative(name: str) -> str:
 
 
 def _check_unique_basenames(paths: Iterable[str]) -> None:
-    seen: set[str] = set()
+    seen: dict[str, str] = {}
     for rel in paths:
         key = rel.rsplit("/", 1)[-1].lower()
         if key in seen:
-            raise ImportFailed(rel, 0, f"duplicate script name: {key}")
-        seen.add(key)
+            raise ImportFailed(rel, 0, f"duplicate script name: {key} ({seen[key]} and {rel})")
+        seen[key] = rel
 
 
 def _is_text(data: bytes) -> bool:

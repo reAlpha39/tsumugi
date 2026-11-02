@@ -119,7 +119,7 @@ HOST_ACTION = {
     ("POST", "/api/projects"), ("PATCH", "/api/projects/{slug}/game"),
     ("DELETE", "/api/projects/{slug}"),
     ("POST", "/api/projects/{slug}/patch/install"), ("POST", "/api/projects/{slug}/patch/uninstall"),
-    ("POST", "/api/projects/{slug}/extract"), ("POST", "/api/projects/{slug}/extract/cxdec"),
+    ("POST", "/api/projects/{slug}/extract"),  # extract/cxdec checks inside its handler: BGI is ungated
     ("POST", "/api/projects/{slug}/extract/approval"), ("PUT", "/api/projects/{slug}/extract/mode"),
 }
 

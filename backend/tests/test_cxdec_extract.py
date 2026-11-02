@@ -1201,3 +1201,68 @@ def test_other_script_archive_reached_by_garbro_and_xp3brute(worker, sample_game
     assert 'Trying GARbro on data.xp3, k_scenario.xp3' in messages(events)
     assert 'Trying xp3-brute on data.xp3, k_scenario.xp3' in messages(events)
     assert [p.name for p in dump_dir(ctx).iterdir()] == ['s01.ks']
+
+
+def _python(code):
+    return [sys.executable, '-c', code]
+
+
+def test_a_quiet_call_records_no_output_events(worker):
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, result = worker
+    run = cx._run_tool(ctx, job_id, _python("print('a'); print('b')"), label='GARbro', deadline=time.monotonic() + 60, quiet=True)
+    assert run.lines == ['a', 'b'] and run.tail == ['a', 'b']
+    assert not [e for e in result()[1] if e.kind == 'output']
+
+
+def test_a_noisy_call_is_logged_when_not_quiet(worker):
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, result = worker
+    cx._run_tool(ctx, job_id, _python("print('a'); print('b')"), label='GARbro', deadline=time.monotonic() + 60)
+    assert [e.message for e in result()[1] if e.kind == 'output'] == ['a', 'b']
+
+
+def test_a_quiet_call_printing_more_than_the_queue_holds_completes(worker, monkeypatch):
+    import time
+    import app.cxdec_extract as cx
+    monkeypatch.setattr(cx, 'OUTPUT_CAP', 3)
+    ctx, job_id, _, result = worker
+    start = time.monotonic()
+    run = cx._run_tool(ctx, job_id, _python("[print(i) for i in range(1000)]"), label='GARbro',
+                       deadline=time.monotonic() + 60, timeout_s=20, quiet=True)
+    assert run.outcome is None and len(run.lines) == 1000
+    assert time.monotonic() - start < 15
+    events = result()[1]
+    assert not [e for e in events if e.kind == 'output' or e.message.endswith('more lines not shown')]
+
+
+def test_the_return_code_is_reported(worker):
+    import time
+    import app.cxdec_extract as cx
+    ctx, job_id, _, _ = worker
+    run = cx._run_tool(ctx, job_id, _python("raise SystemExit(3)"), label='GARbro',
+                       deadline=time.monotonic() + 60, fails=lambda *a: False)
+    assert run.outcome is None and run.returncode == 3
+
+
+def test_a_call_that_ends_at_once_is_not_held_for_poll_s(worker, monkeypatch):
+    import time
+    import app.cxdec_extract as cx
+    monkeypatch.setattr(cx, 'POLL_S', 30)
+    ctx, job_id, _, _ = worker
+    start = time.monotonic()
+    run = cx._run_tool(ctx, job_id, _python("print('x')"), label='GARbro', deadline=time.monotonic() + 60)
+    assert run.outcome is None
+    assert time.monotonic() - start < 5
+
+
+def test_a_decode_hook_reads_cp932_output(worker):
+    import time
+    import app.cxdec_extract as cx
+    from app.engines.bgi.extract import _decode
+    ctx, job_id, _, _ = worker
+    code = "import sys; sys.stdout.buffer.write('シーン\\n'.encode('cp932'))"
+    run = cx._run_tool(ctx, job_id, _python(code), label='GARbro', deadline=time.monotonic() + 60, decode=_decode)
+    assert run.lines == ['シーン']
