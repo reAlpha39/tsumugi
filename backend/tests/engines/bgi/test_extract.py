@@ -160,6 +160,17 @@ def test_entries_that_are_not_scripts_are_left_out_of_a_script_archive(tmp_path,
     assert unreadable == []
 
 
+def test_a_script_archive_garbro_cannot_extract_is_reported_unread(tmp_path, tools):
+    # an archive that will not come out must not look like one with nothing in it
+    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A, "scene_b": SCENE_B}})
+    plan = json.loads(tools.plan.read_text())
+    plan["data01000.arc"]["extract_exit"] = 1
+    tools.plan.write_text(json.dumps(plan))
+    scripts, unreadable, log = run(tmp_path, tools, game)
+    assert (scripts, unreadable) == ({}, ["scene_a", "scene_b"])
+    assert "Could not extract data01000.arc; its 2 entries are reported unread" in log
+
+
 def test_is_script_archive_probes_only_the_first_entry(tmp_path, tools):
     game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A}, "data02000.arc": {"bg01": b"CompressedBG___"}})
     work = tmp_path / "work"

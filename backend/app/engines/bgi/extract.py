@@ -59,23 +59,26 @@ def _extract(settings: Settings, archive: Path, names: list[str], cwd: Path) -> 
 
 def _is_script(settings: Settings, archive: Path, name: str, cwd: Path) -> bool:
     if not _extract(settings, archive, [name], cwd):
-        return False
+        return True  # unknown, so the extraction attempt reports it unread rather than dropping it silently
     with (cwd / _local(name)).open("rb") as f:
         return f.read(len(SCRIPT_MAGIC)) == SCRIPT_MAGIC
 
 
 def is_script_archive(settings: Settings, archive: Path, work: Path) -> bool:
-    """Decompress the archive's first entry and test its magic."""
+    """Decompress the archive's first entry and test its magic. True when the probe cannot be run: an archive this
+    tool cannot read is not evidence of a media archive, and `extract_scripts` reports it instead of skipping it."""
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         folder = Path(tmp)
         names = _list(settings, archive, folder)
-        if not names or garbro.unsafe_names(names[:1]):
+        if not names:
             return False
+        if garbro.unsafe_names(names[:1]):
+            return True  # let `extract_scripts` name the unsafe entry
         try:
             return _is_script(settings, archive, names[0], folder)
         except OSError:
-            return False  # a locked or truncated archive is not evidence either way
+            return True
 
 
 def read_one(settings: Settings, bgi_bytes: bytes, work: Path) -> list[dict] | None:
@@ -112,6 +115,7 @@ def extract_scripts(
     """
     work.mkdir(parents=True, exist_ok=True)
     taken: dict[str, bytes] = {}
+    failed: list[str] = []  # entries of archives GARbro could not extract
     for archive in bgi_archives(game_path):
         if archive.name.lower() in SYSTEM_ARCHIVES:
             log(f"Skipped {archive.name}: engine and system scripts, not story")
@@ -125,8 +129,10 @@ def extract_scripts(
             if unsafe := garbro.unsafe_names(names):
                 log(f"Skipped {archive.name}: unsafe entry name {unsafe[0]}")
                 continue
-            if not _extract(settings, archive, names, folder):
-                log(f"Skipped {archive.name}: GARbro could not extract it")
+            if names and not _extract(settings, archive, names, folder):
+                # a story archive that will not come out must not look like an archive with nothing in it
+                log(f"Could not extract {archive.name}; its {len(names)} entries are reported unread")
+                failed.extend(names)
                 continue
             scripts = 0
             for name in names:
@@ -141,7 +147,7 @@ def extract_scripts(
             log(f"Extracted {scripts} scripts from {archive.name}")
 
     readable: dict[str, bytes] = {}
-    unreadable: list[str] = []
+    unreadable = [name for name in failed if name not in taken]  # a later archive may hold the same name
     for name, data in taken.items():
         entries = read_one(settings, data, work)
         if entries is None:
