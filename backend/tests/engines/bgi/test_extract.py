@@ -26,34 +26,37 @@ BYTES = {SCENE_A: "scene_a", SCENE_B: "scene_b", EMPTY_SCRIPT: "empty", BROKEN_S
 
 @pytest.fixture
 def tools(tmp_path, monkeypatch):
-    """GARbro and VNTextPatch replaced by fakes; `calls` records the `.bgi` files each extractlocal call was given."""
+    """GARbro and VNTextPatch replaced by fakes through the `run` callback; `calls` records the `.bgi` files each
+    extractlocal call was given."""
     plan = tmp_path / "garbro-plan.json"
     plan.write_text("{}")
     monkeypatch.setenv("FAKE_GARBRO_PLAN", str(plan))
     monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(FIXTURES))
-    monkeypatch.setattr(
-        "app.garbro.list_command", lambda settings, archive: [sys.executable, str(FAKE_GARBRO), str(archive)]
-    )
     calls = []
 
-    def run_tool(settings, name, args, cwd=None):
-        assert name == VNTEXTPATCH
-        given = [p.read_bytes() for p in Path(args[1]).glob("*.bgi")]
-        calls.append([BYTES.get(data, "other") for data in given])
-        done = subprocess.run(
-            [sys.executable, str(FAKE_VNTEXTPATCH), *args],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-        if done.returncode:
-            raise subprocess.CalledProcessError(done.returncode, args, done.stdout, done.stderr)
-        return done
+    def run(command, cwd):
+        if "extractlocal" in command:
+            given = [p.read_bytes() for p in Path(command[2]).glob("*.bgi")]
+            calls.append([BYTES.get(data, "other") for data in given])
+            done = subprocess.run(
+                [sys.executable, str(FAKE_VNTEXTPATCH), *command[1:]],
+                cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+        else:  # a GARbro call: the fake replaces the real exe in the command
+            done = subprocess.run(
+                [sys.executable, str(FAKE_GARBRO), *command[1:]],
+                cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
+            )
+        return done.returncode, done.stdout.splitlines()
 
-    monkeypatch.setattr("app.engines.bgi.extract.run_tool", run_tool)
-    return SimpleNamespace(plan=plan, calls=calls, settings=Settings(tool_dir=tmp_path))
+        # the real command builders resolve the exe under tool_dir; point them at the fakes so no real tool is needed
+    tool_dir = tmp_path / "tools"
+    (tool_dir / "GARbro").mkdir(parents=True)
+    (tool_dir / "VNTextPatch").mkdir(parents=True)
+    (tool_dir / "GARbro" / "GARbro.Console.exe").write_bytes(b"")
+    (tool_dir / "VNTextPatch" / "VNTextPatch.exe").write_bytes(b"")
+    return SimpleNamespace(plan=plan, calls=calls, run=run, settings=Settings(tool_dir=tool_dir))
 
 
 def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes]]) -> Path:
@@ -70,7 +73,7 @@ def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes]]) -> Pa
 
 def run(tmp_path: Path, tools, game: Path) -> tuple[dict[str, bytes], list[str], list[str]]:
     log = []
-    scripts, unreadable = extract_scripts(tools.settings, game, tmp_path / "work", log.append)
+    scripts, unreadable = extract_scripts(tools.settings, game, tmp_path / "work", log.append, tools.run)
     return scripts, unreadable, log
 
 
@@ -119,9 +122,9 @@ def test_each_script_is_read_in_its_own_vntextpatch_call(tmp_path, tools):
 
 
 def test_a_script_with_no_strings_returns_an_empty_list_not_none(tmp_path, tools):
-    assert read_one(tools.settings, EMPTY_SCRIPT, tmp_path / "work") == []
-    assert read_one(tools.settings, BROKEN_SCRIPT, tmp_path / "work") is None
-    assert read_one(tools.settings, SCENE_A, tmp_path / "work") == json.loads(
+    assert read_one(tools.settings, EMPTY_SCRIPT, tmp_path / "work", tools.run) == []
+    assert read_one(tools.settings, BROKEN_SCRIPT, tmp_path / "work", tools.run) is None
+    assert read_one(tools.settings, SCENE_A, tmp_path / "work", tools.run) == json.loads(
         (FIXTURES / "scene_a.json").read_text(encoding="utf-8")
     )
 
@@ -139,10 +142,14 @@ def test_duplicate_entry_names_are_resolved_by_the_later_archive(tmp_path, tools
     assert scripts == {"scene": SCENE_B}
 
 
-def test_an_archive_garbro_cannot_read_is_not_extracted(tmp_path, tools):
+def test_an_archive_garbro_cannot_read_is_reported_not_silently_skipped(tmp_path, tools):
+    # "unknown format" is GARbro saying it cannot read the archive, not that it holds nothing
     game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A}})
     tools.plan.write_text(json.dumps({"data01000.arc": "unknown"}))
-    assert run(tmp_path, tools, game)[:2] == ({}, [])
+    scripts, unreadable, log = run(tmp_path, tools, game)
+    assert scripts == {}
+    assert unreadable == ["data01000.arc"]
+    assert "Could not read data01000.arc; its entries are reported unread" in log
 
 
 def test_an_unsafe_entry_name_skips_its_archive_and_writes_nothing_outside(tmp_path, tools):
@@ -167,12 +174,42 @@ def test_a_script_archive_garbro_cannot_extract_is_reported_unread(tmp_path, too
     plan["data01000.arc"]["extract_exit"] = 1
     tools.plan.write_text(json.dumps(plan))
     scripts, unreadable, log = run(tmp_path, tools, game)
-    assert (scripts, unreadable) == ({}, ["scene_a", "scene_b"])
-    assert "Could not extract data01000.arc; its 2 entries are reported unread" in log
+    # the probe's own extraction fails first, so the archive is reported by name: its entries were never listed
+    assert (scripts, unreadable) == ({}, ["data01000.arc"])
+    assert "Could not read data01000.arc; its entries are reported unread" in log
 
 
 def test_is_script_archive_probes_only_the_first_entry(tmp_path, tools):
     game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A}, "data02000.arc": {"bg01": b"CompressedBG___"}})
     work = tmp_path / "work"
-    assert is_script_archive(tools.settings, game / "data01000.arc", work) is True
-    assert is_script_archive(tools.settings, game / "data02000.arc", work) is False
+    assert is_script_archive(tools.settings, game / "data01000.arc", work, tools.run) is True
+    assert is_script_archive(tools.settings, game / "data02000.arc", work, tools.run) is False
+
+
+def test_a_malformed_sidecar_does_not_end_the_extraction(tmp_path, tools):
+    # a crash mid-write leaves a partial JSON; that script is unread, the others still import
+    def run(command, cwd):
+        if "extractlocal" in command:
+            given = [p.read_bytes() for p in Path(command[2]).glob("*.bgi")]
+            if given and given[0] == SCENE_A:
+                Path(command[3]).mkdir(parents=True, exist_ok=True)
+                (Path(command[3]) / "script.json").write_text('{"name": "trunc', encoding="utf-8")
+                return 0, []
+        return tools.run(command, cwd)
+
+    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A, "scene_b": SCENE_B}})
+    log = []
+    scripts, unreadable = extract_scripts(tools.settings, game, tmp_path / "work", log.append, run)
+    assert sorted(scripts) == ["scene_b"]
+    assert unreadable == ["scene_a"]
+
+
+def test_a_failed_archive_is_reported_by_name_even_when_another_archive_supplies_the_same_entry(tmp_path, tools):
+    # the later archive wins the shared entry, but the earlier one still could not be read and must be named once
+    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene": SCENE_A}, "data02000.arc": {"scene": SCENE_B}})
+    plan = json.loads(tools.plan.read_text())
+    plan["data01000.arc"]["extract_exit"] = 1
+    tools.plan.write_text(json.dumps(plan))
+    scripts, unreadable = extract_scripts(tools.settings, game, tmp_path / "work", lambda _m: None, tools.run)[:2]
+    assert scripts == {"scene": SCENE_B}
+    assert unreadable == ["data01000.arc"]
