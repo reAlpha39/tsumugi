@@ -1,0 +1,59 @@
+"""BGI inline markup: the `<R …>` ruby tags, the `FF 01` cue and the bare `<` that end a line.
+
+Measured on the two real games (Triple Pairing, Happy Weekend):
+
+- `FF 01` appears inside messages 482 times and **is destroyed by a write**: `0xFF` decodes to `U+F8F3`, and
+  VNTextPatch's tunnel encoder refuses any byte `>= 0xF0` and re-encodes it as `?`. 261 messages in Triple Pairing
+  therefore cannot build at all. It is a game cue, so it is carried through untouched rather than encoded.
+- `<R reading>base</R>` is ruby. Ordinary furigana should not survive into English (the reading is only how to say the
+  kanji), but some readings carry the joke or a name — 「女王様」read `クイーンビー`, the bar `Le colore`, a character's
+  name. So the reading is handed over the way Kirikiri already hands one over, as `base《reading》`, and the prompt's
+  existing "Text in 《》 is a ruby reading hint; never output it" line applies. The model can tell a pun from furigana
+  because it can read the sentence; a regex cannot.
+- 677 messages end with a bare `<`, the opening of a ruby tag whose remainder is not in this string. Left alone it
+  reaches the translator as text and is translated away or mangled.
+
+Masking happens on import and unmasking on export, so the rest of the pipeline (mask, prompts, QC, the grid) only ever
+sees plain text plus `[[Tn]]` placeholders, exactly as it does for Kirikiri.
+"""
+
+import re
+
+# `FF 01` as it appears once the two bytes are decoded as cp932. Carried verbatim; never encoded again.
+CUE = "\uf8f3\x01"
+RUBY = re.compile(r"<R\s*(?P<reading>[^>]*)>(?P<base>.*?)</R>", re.S)
+# A `<` that opens no complete tag on this line: markup whose body is not in this string.
+STRAY_OPEN = re.compile(r"<(?![^<>]*>)")
+
+
+def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
+    """The message as the pipeline should see it, and the tokens that must come back on export.
+
+    The cue becomes a `[[Tn]]` placeholder, which every prompt, QC rule and the grid already understand. A ruby span
+    becomes `base《reading》` with no placeholder: the reading is a hint the translator is told to drop. A stray `<` is
+    dropped, since it is markup with no body.
+    """
+    tokens: list[str] = []
+    parts: list[str] = []
+    rest = message
+    while (at := rest.find(CUE)) >= 0:
+        parts.append(rest[:at])
+        parts.append(f"[[T{len(tokens)}]]")
+        tokens.append(CUE)
+        rest = rest[at + len(CUE) :]
+    parts.append(rest)
+    text = "".join(parts)
+
+    text = RUBY.sub(lambda m: f"{m['base']}《{m['reading'].strip()}》" if m["reading"].strip() else m["base"], text)
+    return STRAY_OPEN.sub("", text), tuple(tokens)
+
+
+def from_plain(view: str, tokens: tuple[str, ...]) -> str:
+    """The reverse: `[[Tn]]` back to the cue. A `《reading》` left in the text is dropped, because the engine would
+    draw it as furigana over English."""
+
+    def placeholder(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        return tokens[n] if n < len(tokens) else m.group(0)
+
+    return re.sub(r"《[^》]*》", "", re.sub(r"\[\[T(\d+)\]\]", placeholder, view))
