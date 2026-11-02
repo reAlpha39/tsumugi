@@ -178,12 +178,17 @@ def test_a_json_entry_with_no_message_is_a_named_failure(tmp_path):
     assert not (tmp_path / "w/source.new").exists()
 
 
-def test_an_excluded_archive_is_not_read(tmp_path):
-    """The project's own installed patch must not be re-imported as the game's script."""
+@pytest.mark.parametrize("excluded", ["pac/update1.ypf", "update1.ypf", "PAC/UPDATE1.YPF"])
+def test_an_excluded_archive_is_not_read(tmp_path, excluded):
+    """The project's own installed patch must not be re-imported as the game's script. `install_patch` records
+    `pac/update1.ypf`, a relative path, so a comparison of bare basenames is what has to match it."""
     g = game(tmp_path, {"ysbin/ysc.ybn": YSC, "ysbin/yst00001.ybn": fake_ybn([{"message": "data"}])})
     build_ypf(g / "pac" / "update1.ypf", {"ysbin/yst00001.ybn": fake_ybn([{"message": "ours"}])})
-    (f,) = import_game(g, tmp_path, excluded=frozenset({"update1.ypf"})).files
+    res = import_game(g, tmp_path, excluded=frozenset({excluded}))
+    (f,) = res.files
     assert [m.source_raw for m in f.messages] == ["data"]
+    manifest = json.loads((tmp_path / "w/source.new/archives.json").read_text(encoding="utf-8"))
+    assert not [a for a in manifest["archives"] if a.endswith("update1.ypf")]  # not the patch's own source
 
 
 def test_an_archive_without_scripts_is_skipped(tmp_path):
