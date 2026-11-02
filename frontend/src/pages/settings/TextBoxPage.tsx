@@ -154,7 +154,7 @@ export function TextBoxPage(): JSX.Element {
           {engine === 'bgi' ? (
             <PartCard id="parser" title="Parser">
               <p className="text-muted">
-                The parser settings are Kirikiri&apos;s. This game&apos;s scripts are read straight out of its archives,
+                The parser settings are Kirikiri&apos;s. This game&apos;s scripts come from Extract with bundled tools,
                 so the message box size above is all that applies.
               </p>
             </PartCard>
