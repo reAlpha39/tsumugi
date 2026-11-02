@@ -23,6 +23,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.bgi.encoding import UnencodableText, unencodable
+from app.engines.bgi.markup import from_plain, to_plain
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _check_unique_basenames, _stage_bytes
 from app.wrap import wrap_lines
@@ -309,7 +310,12 @@ def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list
     """The sidecar's entries with the exported messages replaced, and the `name` too where the message carries a
     speaker. Nothing is escaped: BGI's break is a real newline, so a message leaves exactly as it stands. An ordinal
     outside the entries or a hash that no longer matches (the check reads the sidecar's own entry, before any
-    replacing) means the source changed since the import."""
+    replacing) means the source changed since the import.
+
+    The exported body is a masked view (`app.engines.bgi.markup`), so it goes back through `from_plain` with the
+    tokens of *this* entry: that restores the `FF 01` cue byte for byte and drops a ruby reading the translator left
+    in, which the engine would otherwise draw as furigana over English.
+    """
     entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
     replaced = {}
     for m in msgs:
@@ -317,7 +323,8 @@ def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list
         if entry is None or scn.entry_hash(entry.get("name"), entry["message"]) != m.source_hash:
             raise StaleExport(rel)
         speaker = {} if m.speaker is None else {"name": m.speaker}  # no speaker leaves the entry's own name
-        replaced[m.ordinal] = {**entry, **speaker, "message": m.body}
+        _, tokens = to_plain(entry["message"])
+        replaced[m.ordinal] = {**entry, **speaker, "message": from_plain(m.body, tokens)}
     return [replaced.get(i, entry) for i, entry in enumerate(entries)]
 
 
@@ -347,12 +354,18 @@ def _read_entries(path: Path) -> list[dict] | None:
 
 
 def _messages(entries: list[dict]) -> list[ExtractedMessage]:
-    """One message per JSON entry, `ordinal` being its index. BGI text is plain, so it is not masked: `to_kag` would
-    turn `[` into `[[` and no export could turn that back."""
+    """One message per JSON entry, `ordinal` being its index.
+
+    `source_raw` is the masked view (`app.engines.bgi.markup`): the `FF 01` cue becomes a `[[Tn]]` placeholder because
+    a write would destroy it, ruby becomes a `base《reading》` hint, and a stray `<` goes. `source_hash` stays over the
+    raw message, so the export's stale check compares like with like. `to_kag` is not used: BGI text is plain, and it
+    would turn a real `[` into `[[` that no export could undo.
+    """
     messages = []
     for i, entry in enumerate(entries):
         name, message = entry.get("name"), entry["message"]
+        view, _ = to_plain(message)
         messages.append(
-            ExtractedMessage(i, "dialogue" if name else "narration", name, message, scn.entry_hash(name, message))
+            ExtractedMessage(i, "dialogue" if name else "narration", name, view, scn.entry_hash(name, message))
         )
     return messages
