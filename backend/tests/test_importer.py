@@ -16,6 +16,14 @@ def run(db, *texts):
     return apply_import(db, ImportResult([ExtractedFile("a.ks", "sha", [msg(i, t) for i, t in enumerate(texts)])], False))
 
 
+def test_an_import_reports_no_unreadable_scripts_unless_told_so():
+    """Kirikiri never skips a script, so its result carries an empty list, not a shared one."""
+    a, b = ImportResult([], False), ImportResult([], False)
+    assert a.unreadable == []
+    a.unreadable.append("x")
+    assert b.unreadable == []
+
+
 def test_first_import_all_new(db):
     assert run(db, "あ", "い") == ImportSummary(0, 0, 2, 0)
 

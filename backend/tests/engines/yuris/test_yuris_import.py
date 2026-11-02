@@ -100,6 +100,7 @@ def test_a_script_with_no_messages_is_empty_not_an_error(tmp_path):
     res = import_game(g, tmp_path)
     assert [f.relative_path for f in res.files] == ["ysbin/yst00001.ybn", "ysbin/yst00002.ybn"]
     assert [len(f.messages) for f in res.files] == [2, 0]
+    assert res.unreadable == []  # parsed with zero lines is empty, not unreadable
     stage = tmp_path / "w/source.new"
     assert (stage / "ysbin/yst00002.ybn").is_file()  # the scene is kept
     assert not (stage / "ysbin/yst00002.ybn.json").exists()  # VNTextPatch wrote no JSON for it
@@ -139,18 +140,20 @@ def test_an_archive_after_data_wins(tmp_path):
     assert [m.source_raw for m in f.messages] == ["zz"]
 
 
-def test_an_unreadable_script_is_a_named_failure_not_an_empty_one(tmp_path):
-    """VNTextPatch exits 0 with no JSON when it cannot read a script, so an import of nothing must not look like
-    a success: the tool's own message is raised against the script."""
+def test_an_unreadable_script_is_skipped_and_reported(tmp_path):
+    """VNTextPatch exits 0 with no JSON when it cannot read a script, so one unreadable file out of 194 must not
+    cost the whole import: the rest import and the skipped one is named in `unreadable`."""
     g = game(tmp_path, {
         "ysbin/ysc.ybn": YSC,
         "ysbin/yst00001.ybn": fake_ybn(ENTRIES),
         "ysbin/yst00002.ybn": fake_ybn(ENTRIES)[:16],  # the magic, then a cut-off JSON
+        "ysbin/yst00003.ybn": fake_ybn([{"message": "三"}]),
     })
-    with pytest.raises(ImportFailed, match=r"yst00002\.ybn.*Unable to read") as e:
-        import_game(g, tmp_path)
-    assert e.value.relative_path == "ysbin/yst00002.ybn"
-    assert not (tmp_path / "w/source.new").exists()
+    res = import_game(g, tmp_path)
+    assert [f.relative_path for f in res.files] == ["ysbin/yst00001.ybn", "ysbin/yst00003.ybn"]
+    assert [len(f.messages) for f in res.files] == [2, 1]
+    assert res.unreadable == ["ysbin/yst00002.ybn"]
+    assert not (tmp_path / "w/source.new/ysbin/yst00002.ybn").exists()  # nothing half-imported is left behind
 
 
 def test_a_bad_command_list_fails_on_the_first_script(tmp_path):
@@ -158,10 +161,12 @@ def test_a_bad_command_list_fails_on_the_first_script(tmp_path):
     g = game(tmp_path, {
         "ysbin/ysc.ybn": YSC[:2],
         "ysbin/yst00001.ybn": fake_ybn(ENTRIES),
+        "ysbin/yst00002.ybn": fake_ybn(ENTRIES),
     })
-    with pytest.raises(ImportFailed, match=r"yst00001\.ybn.*Unable to read") as e:
+    with pytest.raises(ImportFailed, match=r"yst00001\.ybn.*no script could be read") as e:
         import_game(g, tmp_path)
-    assert e.value.reason == "Unable to read beyond the end of the stream. (ysc.ybn)"
+    assert "Unable to read beyond the end of the stream. (ysc.ybn)" in e.value.reason
+    assert "ysc.ybn" in e.value.reason  # the command list is named as the likely cause
     assert not (tmp_path / "w/source.new").exists()
 
 
