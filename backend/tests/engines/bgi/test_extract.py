@@ -8,7 +8,7 @@ import pytest
 
 from app.core.config import Settings
 from app.engines.bgi.adapter import BGI_MAGIC
-from app.engines.bgi.extract import SYSTEM_ARCHIVES, extract_scripts, is_script_archive, read_one
+from app.engines.bgi.extract import SYSTEM_ARCHIVES, Script, extract_scripts, is_script_archive, read_one
 from app.engines.kirikiri.scn import VNTEXTPATCH
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/bgi"
@@ -71,7 +71,7 @@ def bgi_game(tmp_path: Path, tools, archives: dict[str, dict[str, bytes | dict]]
     return game
 
 
-def run(tmp_path: Path, tools, game: Path) -> tuple[dict[str, bytes], list[str], list[str]]:
+def run(tmp_path: Path, tools, game: Path) -> tuple[dict[str, Script], list[str], list[str]]:
     log = []
     scripts, unreadable = extract_scripts(tools.settings, game, tmp_path / "work", log.append, tools.run)
     return scripts, unreadable, log
@@ -88,7 +88,7 @@ def test_only_archives_whose_first_entry_is_a_script_are_extracted(tmp_path, too
     )
     scripts, unreadable, _ = run(tmp_path, tools, game)
     assert sorted(scripts) == ["scene_a"]
-    assert scripts["scene_a"] == SCENE_A
+    assert scripts["scene_a"].data == SCENE_A
     assert unreadable == []
 
 
@@ -139,7 +139,7 @@ def test_a_script_with_no_strings_is_kept_and_is_not_unreadable(tmp_path, tools)
 def test_duplicate_entry_names_are_resolved_by_the_later_archive(tmp_path, tools):
     game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene": SCENE_A}, "data02000.arc": {"scene": SCENE_B}})
     scripts, _, _ = run(tmp_path, tools, game)
-    assert scripts == {"scene": SCENE_B}
+    assert {name: script.data for name, script in scripts.items()} == {"scene": SCENE_B}
 
 
 def test_an_archive_garbro_cannot_read_is_reported_not_silently_skipped(tmp_path, tools):
@@ -221,5 +221,19 @@ def test_a_failed_archive_is_reported_by_name_even_when_another_archive_supplies
     plan["data01000.arc"]["extract_exit"] = 1
     tools.plan.write_text(json.dumps(plan))
     scripts, unreadable = extract_scripts(tools.settings, game, tmp_path / "work", lambda _m: None, tools.run)[:2]
-    assert scripts == {"scene": SCENE_B}
+    assert {name: script.data for name, script in scripts.items()} == {"scene": SCENE_B}
     assert unreadable == ["data01000.arc"]
+
+
+def test_extract_scripts_returns_each_scripts_entries(tmp_path, tools):
+    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A, "flow": EMPTY_SCRIPT}})
+    scripts, _, _ = run(tmp_path, tools, game)
+    assert scripts["scene_a"].entries == json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
+    assert scripts["scene_a"].entries  # a script with text has entries
+    assert scripts["flow"].entries == []
+
+
+def test_extract_scripts_does_not_log_each_readable_script(tmp_path, tools):
+    game = bgi_game(tmp_path, tools, {"data01000.arc": {"scene_a": SCENE_A, "scene_b": SCENE_B}})
+    _, _, log = run(tmp_path, tools, game)
+    assert log and not [line for line in log if line.startswith("Read ")]
