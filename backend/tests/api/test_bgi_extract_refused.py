@@ -1,7 +1,6 @@
-"""A BGI game's scripts come straight out of its archives at import, so Kirikiri's three ways of getting raw scripts
-must refuse a BGI project instead of half-running: the dump would leave `version.dll` in the game folder with nothing
-tracking it, the agent would spend tokens on scripts the import ignores, and the bundled tools refused only by accident.
-"""
+"""Kirikiri's runtime dump and agent extraction do not apply to a BGI project: the dump would leave `version.dll` in the
+game folder with nothing tracking it, and the agent would spend tokens on scripts the BGI chain never reads. They must
+refuse a BGI project instead of half-running."""
 
 import pytest
 

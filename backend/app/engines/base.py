@@ -56,6 +56,10 @@ class NeedsEncryptionAnswer(Exception):
     """An archive index could not be parsed; the user must say whether the game is encrypted."""
 
 
+class NeedsExtraction(Exception):
+    """The game's raw scripts have not been extracted yet, so there is nothing to import."""
+
+
 class ImportFailed(Exception):
     def __init__(self, relative_path: str, line_no: int, reason: str):
         super().__init__(f"{relative_path}:{line_no}: {reason}" if line_no else f"{relative_path}: {reason}")
