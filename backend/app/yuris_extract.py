@@ -84,10 +84,10 @@ def _copy_tree(stage: Path, dump: Path) -> None:
         rel = source.relative_to(stage)
         target = dump / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        if cx._is_link(target):
-            target.unlink()
         if not target.parent.resolve().is_relative_to(root):
             raise OSError(f"{rel.as_posix()} would land outside dump/")
+        if cx._is_link(target):
+            target.unlink()
         shutil.copyfile(source, target)
 
 
