@@ -18,6 +18,7 @@ from app.engines.base import (
     InstallResult,
     StaleExport,
 )
+from app.engines.bgi.encoding import UnencodableText, unencodable
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _check_unique_basenames, _stage_bytes
 from app.wrap import wrap_lines
@@ -134,11 +135,16 @@ class BgiAdapter(EngineAdapter):
         Not `KirikiriAdapter._export_scn`: that ends in `to_psb`, which writes the PSB's backslash-n break. BGI's
         break is a real newline, so a message is handed over exactly as it stands. `insertlocal` copies every input
         script it has no JSON for, so its input folder holds only the scripts exported here.
+
+        Shift-JIS is checked first, before anything is written: `insertlocal` writes `?` for what cp932 cannot store,
+        and an emoji produced a script `extractlocal` could not read at all, both while exiting 0.
         """
+        messages = {rel: msgs for rel, msgs in messages.items() if msgs}
+        if lines := unencodable(messages):
+            raise UnencodableText(lines)
         if out_dir.exists():
             shutil.rmtree(out_dir)
         out_dir.mkdir(parents=True)
-        messages = {rel: msgs for rel, msgs in messages.items() if msgs}
         if not messages:
             return []
         with tempfile.TemporaryDirectory() as tmp:

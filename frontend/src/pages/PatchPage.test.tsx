@@ -77,6 +77,7 @@ test.each([
   [409, { detail: 'stale', file: 'scenario/first.ks' }, /import again first.*scenario\/first\.ks/],
   [409, { detail: 'nothing_to_export' }, /nothing is translated yet/i],
   [409, { detail: 'the project is busy with an import' }, /the project is busy with an import/],
+  [422, { detail: '2 lines hold text Shift-JIS cannot store: scene_a.bgi:3, scene_a.bgi:9' }, /scene_a\.bgi:3/],
   [424, { detail: 'Xp3Pack.exe not found' }, /Xp3Pack\.exe not found/],
   [422, { detail: 'Permission denied' }, /Permission denied/],
 ])('a failed build says why (%s %j)', async (status, body, message) => {
