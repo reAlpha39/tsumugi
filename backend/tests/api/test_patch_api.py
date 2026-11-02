@@ -269,24 +269,18 @@ def test_build_without_vntextpatch_output_is_424(client, tmp_path, db_for, monke
     assert (r.status_code, r.json()) == (424, {"detail": "VNTextPatch wrote no a.ks.scn"})
 
 
-def test_build_with_an_unencodable_translation_is_not_nothing_to_export(client, project_slug, db_for, monkeypatch,
-                                                                       fake_tools):
+def test_build_with_an_unencodable_translation_is_not_nothing_to_export(client, project_slug, db_for, fake_tools):
     """`UnicodeEncodeError` is a `ValueError`, which the route reads as "nothing to export"; a translation cp932
-    cannot hold is a real build failure and has to say which line, or the owner cannot find the text."""
+    cannot hold is a real build failure and has to say which line, or the owner cannot find the text. The check runs
+    in `patching.build` itself, so the route sees it before any adapter's export does."""
     with db_for(project_slug) as db:
         line = db.query(Line).filter(Line.ordinal == 1).one()
         line.translation, line.status = "An \u2014 em dash", "accepted"
-        line_id = line.id
         db.commit()
 
-    def unencodable(adapter_self, workdir, config, messages, out_dir):
-        from app.engines.base import UnencodableText
-        raise UnencodableText(f"cp932 cannot encode a character in scenario/first.ks: line {line_id} has '\u2014'")
-
-    monkeypatch.setattr(KirikiriAdapter, "export_scripts", unencodable)
     r = client.post(f"/api/projects/{project_slug}/patch/build")
     assert r.status_code == 422 and r.json()["detail"] != "nothing_to_export"
-    assert f"line {line_id}" in r.json()["detail"] and "cp932" in r.json()["detail"]
+    assert "scenario/first.ks" in r.json()["detail"] and "line 1 has '\u2014'" in r.json()["detail"]
 
 
 def test_build_stale_source_is_409(client, project_slug, db_for):

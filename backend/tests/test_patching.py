@@ -7,10 +7,11 @@ import pytest
 from app.core.config import load_settings
 from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE
-from app.engines.base import InstallResult
+from app.engines.base import ExportMessage, InstallResult, UnencodableText
 from app.engines.kirikiri.adapter import KirikiriAdapter
-from app.patching import _adapter, adapter_for, collect_exports, install
+from app.patching import _adapter, adapter_for, build, collect_exports, install, validate_cp932
 from app.projects import create_project
+from tests.conftest import import_sample
 
 
 def test_adapter_for_picks_the_class_by_engine_name():
@@ -122,3 +123,70 @@ def test_install_still_refuses_a_missing_artefact(tmp_path):
     ctx = create_project(load_settings(), title="T", game_path=game, extracted_dir=None, game_exe=None)
     with pytest.raises(ValueError, match="build the patch first"):
         install(ctx, load_settings())
+
+
+# --- the shared cp932 check, every engine's export step ------------------------------------------------
+
+def msg(ordinal, body, speaker=None):
+    return ExportMessage(ordinal, "0" * 40, speaker, body)
+
+
+def test_a_translation_cp932_cannot_hold_names_the_file_and_the_line():
+    """Xp3Pack and VNTextPatch both write an invalid byte pair for such a character and exit 0, so the build has to
+    refuse it itself; the message names the file and the line, or the owner cannot find the text to fix."""
+    with pytest.raises(UnencodableText, match=r"cp932 cannot encode.*scenario/first\.ks.*line 1 has '\u2014'"):
+        validate_cp932({"scenario/first.ks": [msg(0, "Fine"), msg(1, "An \u2014 em dash")]})
+
+
+def test_a_speaker_cp932_cannot_hold_is_checked_too():
+    """The speaker is written into the script as well, so it can corrupt the same way."""
+    with pytest.raises(UnencodableText, match=r"line 1 has '\u00e9'"):
+        validate_cp932({"scenario/first.ks": [msg(1, "Fine", speaker="C\u00e9line")]})
+
+
+@pytest.mark.parametrize("body", [
+    "Plain ASCII.",
+    "\u3055\u3093: an honorific, an ellipsis \u2026 and curly quotes \u201c\u201d",
+    "One[r]Two",  # `[r]` is this export's break and is ASCII; the body around it must still be checked
+])
+def test_text_cp932_can_hold_passes(body):
+    validate_cp932({"scenario/first.ks": [msg(0, body, speaker="Yui")]})
+
+
+def test_the_check_is_not_a_value_error_so_the_route_answers_422():
+    """The route reads `ValueError` as "nothing to export" and answers 409; a character cp932 cannot hold is a real
+    build failure, so `UnencodableText` must stay outside both `ValueError` and `RuntimeError`."""
+    assert not issubclass(UnencodableText, (ValueError, RuntimeError))
+
+
+def test_a_kirikiri_build_with_an_unencodable_translation_fails_naming_the_line(db, project_ctx, sample_game,
+                                                                               monkeypatch):
+    """Kirikiri used to reach Xp3Pack unchecked: it writes the invalid byte pair `0x81 0x01` and exits 0."""
+    import_sample(project_ctx, sample_game)
+    line = db.query(Line).filter(Line.ordinal == 5).one()  # a message body, not an attribute or a link pair
+    line.translation, line.status = "An \u2014 em dash", "accepted"
+    db.commit()  # `build` opens its own session; an open write transaction would lock the database
+
+    def never(adapter_self, workdir, config, messages, out_dir):
+        raise AssertionError("the export ran with text cp932 cannot hold")
+
+    monkeypatch.setattr(KirikiriAdapter, "export_scripts", never)
+    with pytest.raises(UnencodableText, match=r"scenario/first\.ks.*line 5 has '\u2014'"):
+        build(project_ctx, load_settings())
+
+
+def test_a_kirikiri_build_with_an_encodable_translation_still_succeeds(db, project_ctx, sample_game, monkeypatch):
+    """Ellipsis, curly quotes and an honorific all encode, so an ordinary build must not start refusing them."""
+    import_sample(project_ctx, sample_game)
+    line = db.query(Line).filter(Line.ordinal == 5).one()
+    line.translation, line.status = "\u2026\u201cNight\u201d \u3055\u3093", "accepted"
+    db.commit()
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.xp3").write_bytes(b"XP3")
+        return out_dir / "patch.xp3"
+
+    monkeypatch.setattr(KirikiriAdapter, "build_patch", pack)
+    assert build(project_ctx, load_settings()).read_bytes() == b"XP3"
+
+

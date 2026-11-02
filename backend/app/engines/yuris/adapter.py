@@ -35,7 +35,6 @@ from app.engines.base import (
     ImportFailed,
     ImportResult,
     StaleExport,
-    UnencodableText,
 )
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _safe_relative
@@ -197,26 +196,6 @@ def _check_written(target: Path, rel: str, msgs: list[ExportMessage]) -> None:
             raise RuntimeError(f"VNTextPatch wrote no translation into {rel}: line {m.ordinal} is not in the script")
 
 
-def _check_cp932(rel: str, msgs: list[ExportMessage]) -> None:
-    """Refuse text cp932 cannot hold. VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and
-    exits 0, producing a script it cannot read back, so the build must fail here and name the lines."""
-    bad: dict[str, list[int]] = {}
-    for m in msgs:
-        for text in (m.body.replace("[r]", "\r\n"), m.speaker or ""):
-            try:
-                text.encode("cp932")
-            except UnicodeEncodeError:  # walk the characters only when the whole text fails
-                for ch in text:
-                    try:
-                        ch.encode("cp932")
-                    except UnicodeEncodeError:
-                        bad.setdefault(ch, []).append(m.ordinal)
-    if bad:
-        named = "; ".join(f"line {', '.join(str(n) for n in sorted(set(lines)))} has {ch!r} (U+{ord(ch):04X})"
-                          for ch, lines in bad.items())
-        raise UnencodableText(f"cp932 cannot encode a character in {rel}: {named}")
-
-
 def _archives(workdir: Path) -> list[Path]:
     """The archives the import read, in the order it read them, so a later archive still wins a name."""
     manifest = workdir / "source" / MANIFEST
@@ -374,8 +353,6 @@ class YurisAdapter(EngineAdapter):
         if command is None:  # the import stages it beside the scripts
             raise RuntimeError(f"no {COMMAND_LIST}.ybn in the imported scripts; re-import the game")
         written = []
-        for rel, msgs in messages.items():
-            _check_cp932(rel, msgs)  # before the tool runs: it would ship an invalid byte pair and exit 0
         nowrap, stage = _nowrap_settings(self.settings)  # once per export: the copy is the whole tool folder
         try:
             for rel, msgs in messages.items():
