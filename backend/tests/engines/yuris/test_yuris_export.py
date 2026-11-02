@@ -21,7 +21,7 @@ from app.engines.yuris.adapter import MANIFEST, YurisAdapter, _hash
 from app.engines.yuris.ypf import read_ypf
 from app.patching import validate_encoding
 from tests.fakes import COMMAND_LIST, _ystb_entries, fake_ystb, fake_vntextpatch
-from tests.helpers.ypf import build_ypf
+from tests.helpers.ypf import build_ypf, extract_game, import_game
 
 YSC = b"YSCM" + b"\x00" * 8  # the command list every scenario needs beside it, both ways
 ENTRIES = [{"message": "こんにちは"}, {"name": "少女", "message": "「え？」"}]
@@ -46,7 +46,7 @@ def game(tmp_path, files=None, **archive):
 def imported(tmp_path, files=None, **archive):
     """A game imported and promoted, so `workdir/source` is what the export reads."""
     g = game(tmp_path, files, **archive)
-    adapter().import_scripts(g, None, tmp_path / "w", {}, frozenset(), None)
+    import_game(adapter(), g, tmp_path)
     promote_source(tmp_path / "w")
     return g, tmp_path / "w"
 
@@ -213,7 +213,7 @@ def test_insertlocal_runs_once_per_script_with_the_command_list_beside_it(tmp_pa
         SCENARIO: fake_ystb(ENTRIES),
         "ysbin/yst00002.ybn": fake_ystb([{"message": "二"}]),
     })
-    adapter().import_scripts(g, None, tmp_path / "w", {}, frozenset(), None)
+    import_game(adapter(), g, tmp_path)
     promote_source(tmp_path / "w")
     calls, real = [], scn.run_tool
 
@@ -315,15 +315,14 @@ def test_build_without_the_manifest_says_where_it_comes_from(tmp_path):
         adapter().build_patch(scripts, tmp_path / "build", tmp_path)
 
 
-def test_an_export_from_a_folder_import_cannot_be_built(tmp_path):
-    """No archive was read, so the patch has no version, key or entry metadata to write."""
-    folder = tmp_path / "extracted"
-    folder.mkdir()
-    (folder / "yst00001.ybn").write_bytes(fake_ystb(ENTRIES))
-    (folder / COMMAND_LIST).write_bytes(YSC)
-    adapter().import_scripts(tmp_path / "game", folder, tmp_path / "w", {}, frozenset(), None)
+def test_an_export_from_a_folder_without_archives_json_cannot_be_built(tmp_path):
+    """No record of the archives was extracted from, so the patch has no version, key or entry metadata to write."""
+    g = game(tmp_path)
+    folder = extract_game(g, tmp_path / "extracted")
+    (folder / MANIFEST).unlink()
+    adapter().import_scripts(g, folder, tmp_path / "w", {}, frozenset(), None)
     promote_source(tmp_path / "w")
-    (written,) = exported(tmp_path / "w", {"yst00001.ybn": [ExportMessage(0, _hash(None, "こんにちは"), None, "Hi")]})
+    (written,) = exported(tmp_path / "w", {SCENARIO: [msg(0, "Hi")]})
     with pytest.raises(RuntimeError, match="import the game from its .ypf archive"):
         adapter().build_patch(written.parent, tmp_path / "build", tmp_path / "w")
 

@@ -1,13 +1,14 @@
-"""Yu-ris: scripts out of a YPF archive through VNTextPatch, which needs the command list `ysc.ybn` beside each.
+"""Yu-ris: scripts read from the folder the extraction job leaves, and written back through VNTextPatch.
 
-`VNTextPatch`'s `YurisScenarioScript.Load` reads `<folder>/ysc.ybn` from the script's own folder and fails without
-it, so every staged script is extracted from a folder that holds a copy. One call per script, because a batch
-reports a single `Total lines` and a scene with no text cannot then be told from an unreadable one, and because the
-export has to name the script whose output is missing.
+The archives are read and each script extracted by `extract.py` (run by the extraction job), which leaves `<script>`
+and `<script>.json` pairs, the command list `ysc.ybn` and `archives.json` in one folder. The import only reads that
+folder: no archive, no tool call. `VNTextPatch`'s `YurisScenarioScript` reads `<folder>/ysc.ybn` from the script's own
+folder and fails without it, so every staged script keeps a copy beside it for the export too. The export is one call
+per script, because it has to name the script whose output is missing.
 
-`build_patch` is handed the exported scripts and the project folder, so it needs the archives the import read
+`build_patch` is handed the exported scripts and the project folder, so it needs the archives the extraction read
 from: their entries carry the metadata a patch has to repeat (file type, name hash, checksum) and the archives
-themselves the version and name key. `MANIFEST` beside `source/` records them.
+themselves the version and name key. `MANIFEST` beside `source/` records them (the import copies it from the folder).
 
 VNTextPatch's writer re-wraps every message it writes, changed or not, at the `MonospaceCharactersPerLine` of its
 own config, so a single translated line used to ship eleven re-wrapped lines nobody reviewed. The export runs a
@@ -25,7 +26,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Iterable
 from dataclasses import replace
@@ -41,21 +41,20 @@ from app.engines.base import (
     ImportResult,
     InstallConflict,
     InstallResult,
+    NeedsExtraction,
     StaleExport,
 )
 from app.engines.kirikiri import scn
-from app.engines.kirikiri.adapter import _safe_relative
 from app.engines.yuris import ystb
-from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_names, read_ypf, write_ypf
+from app.engines.yuris.ypf import YpfArchive, YpfEntry, YpfFormatError, is_ypf, read_ypf, write_ypf
 
 # The command list beside every scenario, and the engine's own scripts: menus and config, not story.
 COMMAND_LIST = "ysc"
 ENGINE_FILES = frozenset({"ysc", "yscfg", "yse", "ysl", "yst", "yst_list", "ysv"})
-MANIFEST = "archives.json"  # the archives the import read, for the build to take its metadata from
+MANIFEST = "archives.json"  # the archives the extraction read, for the build to take its metadata from
 PAC = "pac"  # where the engine reads its archives, and so where a patch slot belongs
 
 _UPDATE_NAME = re.compile(r"update([1-9])\.ypf")
-_TOTAL_LINES = "Total lines:"  # what VNTextPatch prints for a script it parsed; a failure prints an error instead
 
 
 def archive_order(path: Path) -> tuple:
@@ -66,14 +65,6 @@ def archive_order(path: Path) -> tuple:
     if m := _UPDATE_NAME.fullmatch(name):
         return (2, int(m[1]), "")
     return (1, 0, name)
-
-
-def _vntextpatch(settings: Settings, script_dir: Path, json_dir: Path) -> str:
-    """One VNTextPatch `extractlocal` call, returning its output. The tool exits 0 even when it cannot read a
-    script (a missing or truncated `ysc.ybn`), writing no JSON, so its output is the only sign it parsed one."""
-    json_dir.mkdir(parents=True, exist_ok=True)  # VNTextPatch fails if its output folder is missing
-    proc = scn.run_tool(settings, scn.VNTEXTPATCH, ["extractlocal", str(script_dir), str(json_dir)])
-    return f"{proc.stdout or ''}{proc.stderr or ''}"
 
 
 def _insert(settings: Settings, script_dir: Path, json_dir: Path, out_dir: Path) -> str:
@@ -143,6 +134,23 @@ def _stage(stage: Path, rel: str, data: bytes) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return target
+
+
+def _folder_files(folder: Path | None) -> list[str]:
+    """Every file under the folder, relative with forward slashes, sorted; none for no folder."""
+    if folder is None or not folder.is_dir():
+        return []
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+def _read_sidecar(path: Path) -> bytes | None:
+    """The sidecar's bytes when it holds a list of entries, None when it is missing or not one."""
+    try:
+        raw = path.read_bytes()
+        entries = json.loads(raw.decode("utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return raw if isinstance(entries, list) and all(isinstance(e, dict) for e in entries) else None
 
 
 def _messages(raw: bytes, rel: str = "") -> list[ExtractedMessage]:
@@ -253,96 +261,55 @@ class YurisAdapter(EngineAdapter):
         encrypted: bool | None,
         first_import: bool = False,
     ) -> ImportResult:
+        """Stage every script of the extracted folder with its JSON sidecar, the command list and `archives.json`.
+
+        The folder is what the extraction job filled (`extract.py`); this only reads it, so no tool runs and no
+        archive is opened. A script whose JSON is missing or unusable is named in `unreadable` and skipped, because
+        one bad scene must not cost the whole import; every script failing is an import failure instead, since
+        importing nothing would orphan every line the project has. `game_path`, `exclude_archives` and `encrypted` do
+        not apply: the job already chose the archives.
+        """
+        found = _folder_files(extracted_dir)
+        story = _scripts(found)
+        if not story:
+            raise NeedsExtraction()
         stage = workdir / "source.new"
         shutil.rmtree(stage, ignore_errors=True)
         stage.mkdir(parents=True)
         try:
-            scripts, archives = (self._folder_scripts(extracted_dir) if extracted_dir is not None
-                                 else self._archive_scripts(game_path, exclude_archives))
-            story = _scripts(rel for rel, _ in scripts)
-            if not story:
-                raise ImportFailed("", 0, "no .ybn scripts found")
             _check_unique_basenames(story)
-            command_list = next(((rel, data) for rel, data in scripts
-                                 if _is_engine_file(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
-            if command_list is None:  # VNTextPatch reads every scenario through it
+            command_rel = next((rel for rel in found
+                                if _is_script(rel) and Path(rel).stem.lower() == COMMAND_LIST), None)
+            if command_rel is None:  # the export reads every scenario through it
                 raise ImportFailed("", 0, f"no {COMMAND_LIST}.ybn to read the scripts with")
-            return self._extract(stage, story, dict(scripts), command_list, archives)
+            _stage(stage, command_rel, (extracted_dir / command_rel).read_bytes())
+            manifest = extracted_dir / MANIFEST
+            if manifest.is_file():  # without it the build has nothing to take a patch's shape from, and says so
+                (stage / MANIFEST).write_bytes(manifest.read_bytes())
+            files, unreadable = self._stage_scripts(stage, extracted_dir, story)
+            if not files:
+                raise ImportFailed(unreadable[0], 0, f"no script could be read: {unreadable[0]}.json is missing or "
+                                                     "unusable; run Extract with bundled tools again")
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
-
-    def _archive_scripts(self, game_path: Path, exclude_archives: frozenset[str]
-                         ) -> tuple[list[tuple[str, bytes]], list[Path]]:
-        """Every .ybn entry of every archive that holds one, later archives overriding earlier ones by basename.
-        Archives are probed by their entry names, so the 1.6 GB `cg.ypf` is never read whole and the script
-        archive is found whatever it is called. The archives read come back with the scripts: the build takes its
-        version, key and entry metadata from them."""
-        excluded = {_basename(name) for name in exclude_archives}  # a recorded slot is `pac/update1.ypf`
-        archives = sorted((p for p in game_path.rglob("*.ypf") if p.name.lower() not in excluded), key=archive_order)
-        chosen: dict[str, tuple[Path, str]] = {}
-        read: list[Path] = []
-        for archive in archives:
-            try:
-                rels = [_safe_relative(rel) for rel in read_names(archive) if _is_script(rel)]
-            except YpfFormatError as e:
-                raise ImportFailed(archive.name, 0, f"cannot read archive: {e}") from e
-            if rels:
-                read.append(archive)
-            for rel in rels:
-                key = _basename(rel)
-                if chosen.get(key, (None,))[0] == archive:  # staged and extracted by basename
-                    raise ImportFailed(rel, 0, f"duplicate script name: {key}")
-                chosen[key] = (archive, rel)
-        scripts = []
-        for archive, rel in chosen.values():
-            try:
-                scripts.append((rel, next(e.payload for e in read_ypf(archive).entries if e.name == rel)))
-            except (YpfFormatError, StopIteration) as e:
-                raise ImportFailed(rel, 0, f"cannot read from {archive.name}: {e}") from e
-        return scripts, read
-
-    def _folder_scripts(self, folder: Path) -> tuple[list[tuple[str, bytes]], list[Path]]:
-        paths = [p for p in sorted(folder.rglob("*")) if _is_script(p.name) and p.is_file()]
-        return [(p.relative_to(folder).as_posix(), p.read_bytes()) for p in paths], []
-
-    def _extract(self, stage: Path, scripts: list[str], data: dict[str, bytes],
-                 command_list: tuple[str, bytes], archives: list[Path]) -> ImportResult:
-        """Stage each script with its JSON sidecar, extracting one script per VNTextPatch call from a folder that
-        holds `ysc.ybn`. A script that parses with no messages keeps its file and gets no sidecar; one the tool
-        could not read is skipped and named in `unreadable`, because VNTextPatch exits 0 and writes no JSON either
-        way and one bad scene must not cost the whole import. Every script failing means the command list itself
-        could not be read, so that is an import failure rather than an import of nothing."""
-        command_rel, command_data = command_list
-        _stage(stage, command_rel, command_data)  # beside the scripts, where the export needs it too
-        if archives:  # a folder import read no archive, so the build has nothing to take a patch's shape from
-            (stage / MANIFEST).write_text(json.dumps({"archives": [str(p) for p in archives]}), encoding="utf-8")
-        files, unreadable, failures = [], [], []
-        for rel in scripts:
-            _stage(stage, rel, data[rel])
-            with tempfile.TemporaryDirectory(dir=stage) as tmp:
-                script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
-                script_dir.mkdir()
-                shutil.copyfile(stage / rel, script_dir / Path(rel).name)
-                (script_dir / f"{COMMAND_LIST}.ybn").write_bytes(command_data)
-                try:
-                    output = _vntextpatch(self.settings, script_dir, json_dir)
-                except subprocess.CalledProcessError as e:
-                    raise ImportFailed(rel, 0, f"VNTextPatch failed: {e.stderr or e.stdout}") from e
-                if _TOTAL_LINES not in output:
-                    (stage / rel).unlink()  # the scene is skipped whole, not staged without its JSON
-                    unreadable.append(rel)
-                    failures.append(_tool_message(output, {Path(rel).name, f"{COMMAND_LIST}.ybn"}))
-                    continue
-                path = json_dir / f"{Path(rel).stem}.json"
-                raw = path.read_bytes() if path.is_file() else None
-            if raw is not None:
-                (stage / f"{rel}.json").write_bytes(raw)
-            files.append(ExtractedFile(rel, hashlib.sha256(data[rel]).hexdigest(), _messages(raw, rel) if raw else []))
-        if unreadable and len(unreadable) == len(scripts):  # the command list is the one thing every script reads
-            raise ImportFailed(unreadable[0], 0, f"no script could be read, so {command_rel} is unreadable: "
-                                                 f"{failures[0]}")
         return ImportResult(sorted(files, key=lambda f: f.relative_path), False, None, sorted(unreadable))
+
+    def _stage_scripts(self, stage: Path, folder: Path, story: list[str]) -> tuple[list[ExtractedFile], list[str]]:
+        """Each script with its JSON. One that parsed with no messages keeps its file and gets no sidecar."""
+        files, unreadable = [], []
+        for rel in story:
+            raw = _read_sidecar(folder / f"{rel}.json")
+            if raw is None:
+                unreadable.append(rel)
+                continue
+            data = (folder / rel).read_bytes()
+            _stage(stage, rel, data)
+            messages = _messages(raw, rel)
+            if messages:
+                (stage / f"{rel}.json").write_bytes(raw)
+            files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
+        return files, unreadable
 
     def export_scripts(
         self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path

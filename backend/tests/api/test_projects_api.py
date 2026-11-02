@@ -12,7 +12,7 @@ from app.importer import apply_import as real_apply_import
 from app.projects import open_project
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.fakes import fake_ybn
-from tests.helpers.ypf import build_ypf
+from tests.helpers.ypf import build_ypf, extract_game
 from tests.helpers.xp3 import write_xp3
 from tests.prepare_helpers import seed_character, seed_style_guide
 
@@ -357,9 +357,12 @@ def test_a_yuris_import_reports_the_scripts_it_could_not_read(client, tmp_path, 
     build_ypf(game / "data.ypf", {
         "ysbin/ysc.ybn": b"YSCM" + b"\x00" * 8,
         "ysbin/yst00001.ybn": fake_ybn([{"message": "\u3053\u3093\u306b\u3061\u306f"}]),
-        "ysbin/yst00002.ybn": fake_ybn([{"message": "\u4e8c"}])[:16],  # the magic, then a cut-off JSON
+        "ysbin/yst00002.ybn": fake_ybn([{"message": "\u4e8c"}]),
     })
-    slug = client.post("/api/projects", json={"title": "Y", "game_path": str(game)}).json()["id"]
+    ext = extract_game(game, tmp_path / "ext")
+    (ext / "ysbin/yst00002.ybn.json").unlink()  # a script the extraction left without its JSON
+    payload = {"title": "Y", "game_path": str(game), "extracted_dir": str(ext)}
+    slug = client.post("/api/projects", json=payload).json()["id"]
     body = client.post(f"/api/projects/{slug}/import", json={}).json()
     assert body["new"] == 1 and body["unreadable"] == ["ysbin/yst00002.ybn"]
 
