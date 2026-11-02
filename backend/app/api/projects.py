@@ -323,7 +323,7 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
                                         db.query(Line.id).first() is None)
         try:
             _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
-            summary = _apply(db, project, result)
+            summary = _apply(db, project, result, adapter)
             if result.blank_lines is not None:
                 project.parser_config = {**project.parser_config, "blank_line_ends_message": result.blank_lines}
             db.commit()
@@ -351,13 +351,15 @@ def _refuse_if_job_active(db: Session, except_job_id: int | None = None) -> None
         )
 
 
-def _apply(db: Session, project: Project, result: ImportResult) -> ImportSummary:
+def _apply(db: Session, project: Project, result: ImportResult, adapter: EngineAdapter) -> ImportSummary:
     """Flushes, never commits. Translated lines whose source text changed get QC re-run, so qc_status stays current."""
     translated = translated_lines(db)
     old_source = {line.id: line.source_raw for line in translated}
     summary = apply_import(db, result)  # updates these same session objects in place
     resolve_speakers(db)  # a re-import can change speaker_raw, and new lines start with none
     project.needs_unencrypted_dll = result.needs_unencrypted_dll
+    # The row must name the engine the import actually read, or build and install pick the wrong adapter.
+    project.engine = adapter.engine_id
     changed = [line for line in translated if line.status != ORPHANED and line.source_raw != old_source[line.id]]
     recheck_lines(db, changed, "re-import")
     return summary

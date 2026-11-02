@@ -19,7 +19,7 @@ from pathlib import Path
 
 from app import garbro
 from app.core.config import Settings
-from app.core.tools import TOOL_TIMEOUT_S, run_tool
+from app.core.tools import TOOL_TIMEOUT_S, tool_path
 from app.engines.bgi.adapter import bgi_archives
 from app.engines.kirikiri.scn import VNTEXTPATCH
 
@@ -116,7 +116,7 @@ def read_one(settings: Settings, bgi_bytes: bytes, work: Path, run: Run = subpro
         scn_dir.mkdir()
         json_dir.mkdir()
         (scn_dir / "script.bgi").write_bytes(bgi_bytes)  # extractlocal only reads the extensions it knows
-        command = [str(run_tool_path(settings, VNTEXTPATCH)), "extractlocal", str(scn_dir), str(json_dir)]
+        command = [str(tool_path(settings, VNTEXTPATCH)), "extractlocal", str(scn_dir), str(json_dir)]
         returncode, lines = run(command, folder)
         path = json_dir / "script.json"
         if path.is_file():
@@ -127,12 +127,6 @@ def read_one(settings: Settings, bgi_bytes: bytes, work: Path, run: Run = subpro
         if returncode != 0:
             return None
         return [] if any(TOTAL_LINES in line for line in lines) else None
-
-
-def run_tool_path(settings: Settings, name: str) -> Path:
-    from app.core.tools import tool_path
-
-    return tool_path(settings, name)
 
 
 def extract_scripts(
