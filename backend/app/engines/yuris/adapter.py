@@ -384,7 +384,13 @@ class YurisAdapter(EngineAdapter):
         return target
 
     def install_patch(
-        self, patch: Path, game_path: Path, needs_dll: bool, installed_name: str | None, installed_sha: str | None
+        self,
+        patch: Path,
+        game_path: Path,
+        needs_dll: bool,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_files: dict[str, str] | None = None,  # a loose-file install's record; one archive needs none
     ) -> InstallResult:
         """The patch as a new `updateN.ypf`, the lowest free slot, never over a file that is not ours.
 
@@ -412,7 +418,12 @@ class YurisAdapter(EngineAdapter):
         return InstallResult(name, _sha256(target), False)
 
     def uninstall_patch(
-        self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
+        self,
+        game_path: Path,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_dll: bool,
+        installed_files: dict[str, str] | None = None,
     ) -> None:
         """Delete the update this project installed, and only while it is still the file we wrote."""
         slot = _slot_name(installed_name)
