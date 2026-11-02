@@ -240,7 +240,7 @@ def test_reimport_skips_our_installed_patch(client, project_slug, sample_game): 
         project.installed_patch_sha256 = hashlib.sha256(patch.read_bytes()).hexdigest()
         db.commit()
     assert client.post(f"/api/projects/{project_slug}/import", json={}).json() == \
-        {"kept": 7, "moved": 0, "new": 0, "orphaned": 0, "needs_unencrypted_dll": False}
+        {"kept": 7, "moved": 0, "new": 0, "orphaned": 0, "needs_unencrypted_dll": False, "unreadable": []}
 
 
 def test_reimport_reads_an_official_patch_that_replaced_ours(client, project_slug, sample_game):

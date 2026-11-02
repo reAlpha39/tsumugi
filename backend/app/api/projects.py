@@ -322,7 +322,11 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
             shutil.rmtree(ctx.dir / "source.new", ignore_errors=True)
             raise
     promote_source(ctx.dir)
-    answer = {**asdict(summary), "needs_unencrypted_dll": result.needs_unencrypted_dll}
+    answer = {
+        **asdict(summary),
+        "needs_unencrypted_dll": result.needs_unencrypted_dll,
+        "unreadable": list(result.unreadable),  # always present: an import must not look complete while dropping scenes
+    }
     if result.blank_lines is True:
         answer["parser_note"] = PARSER_NOTE
     return answer

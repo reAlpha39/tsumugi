@@ -27,6 +27,8 @@ class ImportResult:
     files: list[ExtractedFile]
     needs_unencrypted_dll: bool
     blank_lines: bool | None = None
+    # Scripts the import could not read, so an import never looks complete while it dropped scenes.
+    unreadable: list[str] = ()
 
 
 @dataclass(frozen=True)
