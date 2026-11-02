@@ -48,7 +48,19 @@ def values(blob: bytes) -> bytes:
     return decode(blob)[offset:offset + length]
 
 
+def strip_breaks(values: bytes) -> bytes:
+    """The decoded values with the tool's line breaks removed, so where it broke a message cannot hide its text.
+    `values()` XORs the whole section, so a caller checking many messages decodes and strips once."""
+    return values.replace(BREAK, b"")
+
+
+def holds(plain: bytes, message: str) -> bool:
+    """True when the break-free values carry `message` as cp932. A message's own breaks are `\\r\\n` in the
+    sidecar and `BREAK` in the script, so both sides are normalised."""
+    return message.replace("\r\n", "").encode("cp932") in plain
+
+
 def contains(blob: bytes, message: str) -> bool:
-    """True when the values carry `message`, as cp932, wherever the tool chose to break its lines. A message's own
-    breaks are `\\r\\n` in the sidecar and `BREAK` in the script, so both sides are normalised."""
-    return message.replace("\r\n", "").encode("cp932") in values(blob).replace(BREAK, b"")
+    """One message against a whole script, for a caller with a single question: this decodes the script, so a
+    loop over a script's messages must call `values()` and `strip_breaks()` once and `holds()` per message."""
+    return holds(strip_breaks(values(blob)), message)
