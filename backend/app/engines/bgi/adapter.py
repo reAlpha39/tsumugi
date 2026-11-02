@@ -2,6 +2,8 @@ import hashlib
 import json
 import logging
 import shutil
+import subprocess
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,11 +16,14 @@ from app.engines.base import (
     ImportFailed,
     ImportResult,
     InstallResult,
+    StaleExport,
 )
 from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _check_unique_basenames, _stage_bytes
+from app.wrap import wrap_lines
 
 BGI_MAGIC = b"BURIKO ARC20"
+BGI_BREAK = "\r\n"  # BGI's break is a real newline; `[r]` is Kirikiri markup it would draw as four characters
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +129,35 @@ class BgiAdapter(EngineAdapter):
     def export_scripts(
         self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
     ) -> list[Path]:
-        raise NotImplementedError
+        """Each staged script's sidecar with its translated messages, then `insertlocal` writes the script.
+
+        Not `KirikiriAdapter._export_scn`: that ends in `to_psb`, which writes the PSB's backslash-n break. BGI's
+        break is a real newline, so a message is handed over exactly as it stands. `insertlocal` copies every input
+        script it has no JSON for, so its input folder holds only the scripts exported here.
+        """
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(parents=True)
+        messages = {rel: msgs for rel, msgs in messages.items() if msgs}
+        if not messages:
+            return []
+        with tempfile.TemporaryDirectory() as tmp:
+            scn_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
+            scn_dir.mkdir()
+            json_dir.mkdir()
+            for rel, msgs in messages.items():  # basenames are unique (the import checked)
+                entries = _sidecar_entries(workdir / "source" / f"{rel}.json", rel, msgs)
+                shutil.copyfile(workdir / "source" / rel, scn_dir / rel.rsplit("/", 1)[-1])
+                text = json.dumps(entries, ensure_ascii=False)
+                (json_dir / f"{Path(rel).stem}.json").write_text(text, encoding="utf-8")
+            try:
+                scn.insert(self.settings, scn_dir, json_dir, out_dir)
+            except subprocess.CalledProcessError as e:
+                raise RuntimeError(f"VNTextPatch failed: {e.stderr or e.stdout}") from e
+        written = [out_dir / rel.rsplit("/", 1)[-1] for rel in messages]
+        if missing := [p.name for p in written if not p.is_file()]:  # the patch would quietly lack the translation
+            raise RuntimeError(f"VNTextPatch wrote no {', '.join(missing)}")
+        return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path) -> Path:
         raise NotImplementedError
@@ -138,6 +171,35 @@ class BgiAdapter(EngineAdapter):
         self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
     ) -> None:
         raise NotImplementedError
+
+
+def is_bgi(rel: str) -> bool:
+    return rel.lower().endswith(".bgi")
+
+
+def wrap_bgi(text: str, width: int) -> str:
+    """Wrapped like a Kirikiri message, joined with BGI's break instead of `[r]`.
+
+    shortcut: `wrap_lines` counts `[x]` as a zero-width tag, and BGI's `[` is literal text, so a BGI line
+    containing one wraps short; fix it with the per-engine masking that known-limits records.
+    """
+    return BGI_BREAK.join(wrap_lines(text, width))
+
+
+def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list[dict]:
+    """The sidecar's entries with the exported messages replaced, and the `name` too where the message carries a
+    speaker. Nothing is escaped: BGI's break is a real newline, so a message leaves exactly as it stands. An ordinal
+    outside the entries or a hash that no longer matches (the check reads the sidecar's own entry, before any
+    replacing) means the source changed since the import."""
+    entries = json.loads(sidecar.read_bytes().decode("utf-8-sig"))
+    replaced = {}
+    for m in msgs:
+        entry = entries[m.ordinal] if 0 <= m.ordinal < len(entries) else None
+        if entry is None or scn.entry_hash(entry.get("name"), entry["message"]) != m.source_hash:
+            raise StaleExport(rel)
+        speaker = {} if m.speaker is None else {"name": m.speaker}  # no speaker leaves the entry's own name
+        replaced[m.ordinal] = {**entry, **speaker, "message": m.body}
+    return [replaced.get(i, entry) for i, entry in enumerate(entries)]
 
 
 def _nothing_read(unreadable: list[str]) -> str:
