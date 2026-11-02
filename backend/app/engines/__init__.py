@@ -5,6 +5,9 @@ from app.engines.base import EngineAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
 
 ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter]
+# Project.engine to the adapter that handles it. A new engine is one line here and one in ADAPTERS.
+BY_ENGINE: dict[str, type[EngineAdapter]] = {cls.engine_name(): cls for cls in ADAPTERS}
+FALLBACK_ENGINE = KirikiriAdapter.engine_name()  # an unknown or missing Project.engine reads as Kirikiri
 
 
 def detect(settings: Settings, game_path: Path) -> EngineAdapter | None:

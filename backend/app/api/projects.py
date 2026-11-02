@@ -142,9 +142,10 @@ def create(body: ProjectIn, request: Request) -> dict:
     game_path = Path(body.game_path)
     extracted_dir = Path(body.extracted_dir) if body.extracted_dir else None
     game_exe = body.game_exe or None
-    _checked_adapter(settings, game_path, extracted_dir, game_exe)
+    adapter = _checked_adapter(settings, game_path, extracted_dir, game_exe)
     ctx = create_project(
-        settings, title=body.title, game_path=game_path, extracted_dir=extracted_dir, game_exe=game_exe
+        settings, title=body.title, game_path=game_path, extracted_dir=extracted_dir, game_exe=game_exe,
+        engine=adapter.engine_name(),
     )
     with ctx.Session() as db:
         return project_out(db, _project(db, ctx))
@@ -235,9 +236,10 @@ def update_game(body: GamePatch, request: Request, ctx: ProjectContext = Depends
         if project.dump_state is not None and Path(fields["game_path"]) != Path(project.game_path):
             raise HTTPException(status_code=409, detail="finish the dump before changing the game folder")
         extracted_dir = Path(fields["extracted_dir"]) if fields["extracted_dir"] else None
-        _checked_adapter(request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"])
+        adapter = _checked_adapter(request.app.state.settings, Path(fields["game_path"]), extracted_dir, fields["game_exe"])
         for key, value in fields.items():
             setattr(project, key, value)
+        project.engine = adapter.engine_name()  # a game folder of another engine corrects the row here
         db.commit()
         return project_out(db, project)
 
@@ -305,6 +307,7 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
         game_path = Path(project.game_path)
         extracted_dir = Path(project.extracted_dir) if project.extracted_dir else None
         adapter = _checked_adapter(settings, game_path, extracted_dir, project.game_exe)
+        project.engine = adapter.engine_name()  # detection wins: the row follows the game folder, not the reverse
         # Only while the file is still ours: an updater may have replaced it with an official patch of that name.
         name = project.installed_patch_name
         ours = name is not None and _is_ours(game_path / name, project.installed_patch_sha256)

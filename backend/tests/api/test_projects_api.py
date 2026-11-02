@@ -112,6 +112,21 @@ def test_project_out_and_list(client, project_slug):
     assert client.get("/api/projects/nope").status_code == 404
 
 
+def test_create_records_the_detected_engine(client, sample_game):
+    slug = client.post("/api/projects", json={"title": "Sample", "game_path": str(sample_game)}).json()["id"]
+    with session_for(slug) as db:
+        assert db.get(Project, slug).engine == "kirikiri"
+
+
+def test_a_reimport_corrects_a_changed_engine(client, project_slug, db_for):
+    with db_for(project_slug) as db:  # the game folder was replaced by one of another engine
+        db.get(Project, project_slug).engine = "yuris"
+        db.commit()
+    assert client.post(f"/api/projects/{project_slug}/import", json={}).status_code == 200
+    with db_for(project_slug) as db:
+        assert db.get(Project, project_slug).engine == "kirikiri"
+
+
 def test_create_rejects_bad_input(client, tmp_path, sample_game):
     def create(**body):
         return client.post("/api/projects", json={"title": "x", **body})

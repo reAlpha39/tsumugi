@@ -15,6 +15,9 @@ from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
 
+KIRIKIRI = KirikiriAdapter(load_settings())  # the sample game's engine
+
+
 def fake_xp3pack(s, n, a, cwd=None):
     Path(a[0]).with_suffix(".xp3").write_bytes(b"XP3")
 
@@ -22,13 +25,13 @@ def fake_xp3pack(s, n, a, cwd=None):
 def test_error_lines_not_exported(db, imported_lines, project):
     imported_lines[1].translation, imported_lines[1].status, imported_lines[1].qc_status = "Bad", "drafted", "error"
     imported_lines[2].translation, imported_lines[2].status = "Fight", "approved"
-    ex = collect_exports(db, project)
+    ex = collect_exports(db, project, KIRIKIRI)
     assert [m.ordinal for m in ex["scenario/first.ks"]] == [2]
 
 
 def _export_first_ks(db, project, project_ctx, out) -> str:
     """The sample script as an export writes it (the build route minus the packing)."""
-    messages = collect_exports(db, project)
+    messages = collect_exports(db, project, KIRIKIRI)
     KirikiriAdapter(load_settings()).export_scripts(project_ctx.dir, dict(project.parser_config), messages, out)
     return decode_script((out / "first.ks").read_bytes())[0]
 
@@ -45,7 +48,7 @@ def _translate_rin_line(db, name_en: str) -> Line:
 
 def test_exported_ks_speaker_is_the_english_name(db, imported_lines, project, project_ctx, tmp_path):
     line = _translate_rin_line(db, "Rin")
-    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    (message,) = collect_exports(db, project, KIRIKIRI)["scenario/first.ks"]
     assert (message.ordinal, message.speaker) == (line.ordinal, "Rin")
     script = _export_first_ks(db, project, project_ctx, tmp_path / "out")
     assert '[name text="Rin"]' in script and "リン" not in script
@@ -57,27 +60,27 @@ def test_exported_speaker_prefers_speaker_en_then_given_en_then_name_en(db, impo
     rin.family_en, rin.given_en = "Kujou", "Souma"
 
     rin.speaker_en = "Sou"
-    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    (message,) = collect_exports(db, project, KIRIKIRI)["scenario/first.ks"]
     assert (message.ordinal, message.speaker) == (line.ordinal, "Sou")
     script = _export_first_ks(db, project, project_ctx, tmp_path / "speaker")
     assert '[name text="Sou"]' in script and "Kujou" not in script and "リン" not in script
 
     rin.speaker_en = "  "  # blank: the given name is the speaker
-    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    (message,) = collect_exports(db, project, KIRIKIRI)["scenario/first.ks"]
     assert message.speaker == "Souma"
     script = _export_first_ks(db, project, project_ctx, tmp_path / "given")
     assert '[name text="Souma"]' in script and "Kujou" not in script
 
     rin.name_en, rin.family_en, rin.given_en = "Rin Tohsaka", "", " "  # no parts: the full English name
-    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    (message,) = collect_exports(db, project, KIRIKIRI)["scenario/first.ks"]
     assert message.speaker == "Rin Tohsaka"
 
     rin.name_en = " "  # all blank: the original speaker stays
-    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    (message,) = collect_exports(db, project, KIRIKIRI)["scenario/first.ks"]
     assert message.speaker is None
 
     rin.speaker_en = " Sou "  # a speaker name alone is enough, and it is trimmed
-    (message,) = collect_exports(db, project)["scenario/first.ks"]
+    (message,) = collect_exports(db, project, KIRIKIRI)["scenario/first.ks"]
     assert message.speaker == "Sou"
 
 
@@ -85,7 +88,7 @@ def test_a_blank_english_name_and_a_line_without_a_character_keep_the_original(d
     _translate_rin_line(db, "  ")  # the character holds the speaker but has no English name yet
     saber = next(line for line in imported_lines if line.speaker_raw == "セイバー")  # no character holds this one
     saber.translation, saber.status = "Hm.", "accepted"
-    messages = collect_exports(db, project)["scenario/first.ks"]
+    messages = collect_exports(db, project, KIRIKIRI)["scenario/first.ks"]
     assert len(messages) == 2 and [m.speaker for m in messages] == [None, None]
 
 

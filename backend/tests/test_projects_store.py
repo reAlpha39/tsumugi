@@ -61,6 +61,17 @@ def test_extracted_dir_stored(tmp_path):
         assert db.query(Project).one().extracted_dir == str(ext)
 
 
+def test_create_project_records_the_engine(tmp_path):
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="T", game_path=game, extracted_dir=None, game_exe=None, engine="yuris")
+    with ctx.Session() as db:
+        assert db.get_one(Project, ctx.slug).engine == "yuris"
+    plain = create_project(load_settings(), title="K", game_path=game, extracted_dir=None, game_exe=None)
+    with plain.Session() as db:
+        assert db.get_one(Project, plain.slug).engine == "kirikiri"  # the default
+
+
 def test_open_rejects_traversal_and_unknown():
     with pytest.raises(KeyError):
         open_project(load_settings(), "../x")

@@ -100,6 +100,16 @@ class KirikiriAdapter(EngineAdapter):
     def __init__(self, settings: Settings):
         self.settings = settings
 
+    @classmethod
+    def engine_name(cls) -> str:
+        return "kirikiri"
+
+    def is_sidecar(self, rel: str) -> bool:
+        return is_scn(rel)
+
+    def patch_filename(self) -> str:
+        return "patch.xp3"
+
     def identify(self, game_path: Path) -> bool:
         return any(game_path.glob("*.xp3")) and any(p.suffix.lower() == ".exe" for p in game_path.iterdir())
 
