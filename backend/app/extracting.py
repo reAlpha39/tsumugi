@@ -27,7 +27,7 @@ from app.core.secrets import get_key
 from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.dumping import count_scripts, dump_dir, seed_dump_from
-from app.engines.bgi.adapter import NOTHING_TO_EXTRACT
+from app.engines import extraction_refusal
 from app.extract_checks import after_run_events
 from app.engines.kirikiri.adapter import OVERRIDE_DIR, KirikiriAdapter, _sha256
 from app.projects import ProjectContext, check_inputs
@@ -290,8 +290,8 @@ def start_extract(ctx: ProjectContext, settings: Settings) -> int:
     queued, running or paused, and holds the project lock, so no import or other start lands in between."""
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        if project.engine == "bgi":  # agent extraction is not built for BGI; only Extract with bundled tools is
-            raise HTTPException(status_code=409, detail=NOTHING_TO_EXTRACT)
+        if refusal := extraction_refusal(project.engine):  # agent extraction is built for Kirikiri only
+            raise HTTPException(status_code=409, detail=refusal)
         runner = resolve_extract_runner(settings, project)
         if (runner is None or runner.type == "agy") and not resolve_agy(settings.agy_path):
             raise ValueError(NO_AGY)

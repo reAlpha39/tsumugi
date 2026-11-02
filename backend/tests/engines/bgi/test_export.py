@@ -13,8 +13,11 @@ from app.core.config import load_settings
 from app.db.models import Line, ScriptFile
 from app.engines.base import ExportMessage, StaleExport
 from app.engines.bgi.adapter import BGI_BREAK, BgiAdapter, is_bgi, wrap_bgi
+from app.engines.bgi.markup import CUE, from_plain, to_plain
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.scn import VNTEXTPATCH, entry_hash
+from app.engines.kirikiri.tags import mask, unmask
 from app.patching import _adapter, collect_exports
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/bgi"
@@ -185,3 +188,21 @@ def test_a_kirikiri_escape_is_still_undone_by_its_own_path(db, project):
     db.flush()
     (message,) = collect_exports(db, project, KirikiriAdapter(load_settings()))["a.ks.scn"]
     assert message.body == "[[laughs] He said"  # Kirikiri's _scn_entries applies from_kag on export
+
+
+def test_a_cue_survives_the_pipeline_and_the_export(db, project):
+    # The pipeline masks a BGI source with the Kirikiri parser, so the cue's stored form must be one that parser turns
+    # into a kept placeholder; `[[T0]]` read as an escaped bracket and shipped "[T0]]" into the game.
+    source, tokens = to_plain("あ" + CUE + "い")
+    masked = mask(source, ParserConfig())
+    assert masked.view == "あ[[T0]]い" and len(masked.tags) == 1  # a placeholder the model must keep, and QC checks
+    stored = unmask(masked.view.replace("あ", "Ah ").replace("い", " yes"), masked)
+    project.engine, project.chars_per_line = "bgi", 200
+    script = ScriptFile(relative_path="scene_a.bgi", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="narration", source_raw=source, source_hash="h",
+                translation=stored, status="accepted"))
+    db.flush()
+    (message,) = collect_exports(db, project, BgiAdapter(load_settings()))["scene_a.bgi"]
+    assert from_plain(message.body, tokens) == "Ah " + CUE + " yes"
