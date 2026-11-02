@@ -12,7 +12,13 @@ from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
 from app.db.models import Base, Job, PromptTemplate
-from app.translation.prompt import DEFAULT_TEMPLATES, REVIEW_SYSTEM_M3A, REVIEW_USER_M3A
+from app.translation.prompt import (
+    DEFAULT_TEMPLATES,
+    REVIEW_SYSTEM_M3A,
+    REVIEW_USER_M3A,
+    RUBY_RULE,
+    RUBY_RULE_BEFORE_EMPHASIS,
+)
 
 INTERRUPTED_STATUSES = ("running", "queued", "paused")
 
@@ -46,6 +52,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _seed_template(maker, "autofix")
     _seed_template(maker, "review")
     _update_review_template(maker)
+    _add_ruby_emphasis_rule(maker)
     _seed_template(maker, "fluency")
     _seed_template(maker, "escalate")
     _fail_interrupted_jobs(maker)
@@ -180,6 +187,20 @@ def _update_review_template(maker: sessionmaker[Session]) -> None:
             return
         _, system, user = DEFAULT_TEMPLATES["review"]
         db.execute(update(PromptTemplate).where(*conditions).values(system_prompt=system, user_prompt_template=user))
+        db.commit()
+
+
+def _add_ruby_emphasis_rule(maker: sessionmaker[Session]) -> None:
+    """An active default still worded as before emphasis dots were explained gets the new ruby line. Only a template
+    whose system prompt is exactly that old default changes; an edited one is the owner's and stays."""
+    with maker() as db:
+        for stage, (_, system, _) in DEFAULT_TEMPLATES.items():
+            if RUBY_RULE not in system:
+                continue
+            old = system.replace(RUBY_RULE, RUBY_RULE_BEFORE_EMPHASIS)
+            conditions = (PromptTemplate.stage == stage, PromptTemplate.is_active, PromptTemplate.system_prompt == old)
+            if db.scalar(select(exists().where(*conditions))):
+                db.execute(update(PromptTemplate).where(*conditions).values(system_prompt=system))
         db.commit()
 
 
