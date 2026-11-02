@@ -2,6 +2,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db.models import Project
+from app.engines import BY_ENGINE
+from app.engines.kirikiri.adapter import KirikiriAdapter
 from tests.fakes import FakeRunner
 
 
@@ -69,3 +71,41 @@ def test_overview_usage_is_unchanged_by_clearing_the_assistant(client, project_s
     after = client.get(_url(project_slug)).json()["usage"]
     assert after == before
     assert after["totals"]["cost"] == pytest.approx(0.25)
+
+
+def _patch_reason(client, slug, db_for):
+    with db_for(slug) as db:
+        db.get(Project, slug).patch_built_at = None
+        db.commit()
+    return [w for w in client.get(_url(slug)).json()["waiting"] if w["kind"] == "patch"]
+
+
+def test_a_kirikiri_project_still_reads_build_patch_xp3(client, project_slug, db_for, ctx_for, monkeypatch):
+    _run_pipeline(client, project_slug, monkeypatch)
+    build = ctx_for(project_slug).dir / "build"
+    build.mkdir()
+    (build / "patch.xp3").write_bytes(b"x")
+    assert _patch_reason(client, project_slug, db_for) == []  # built, and no revision is newer
+
+
+def test_the_patch_item_reads_the_engines_own_artefact_name(client, project_slug, db_for, ctx_for, monkeypatch):
+    """A built patch.ypf counts as built; the Kirikiri name it never wrote does not."""
+    class StubAdapter(KirikiriAdapter):  # stands in for the Yu-ris adapter until Task 5 lands
+        def engine_name(self) -> str:
+            return "yuris"
+
+        def patch_filename(self) -> str:
+            return "patch.ypf"
+
+    monkeypatch.setitem(BY_ENGINE, "yuris", StubAdapter)
+    _run_pipeline(client, project_slug, monkeypatch)  # a translated line is what makes a patch wait at all
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).engine = "yuris"
+        db.commit()
+    build = ctx_for(project_slug).dir / "build"
+    assert _patch_reason(client, project_slug, db_for)[0]["reason"] == "not_built"  # nothing written yet
+    build.mkdir()
+    (build / "patch.xp3").write_bytes(b"x")
+    assert _patch_reason(client, project_slug, db_for)[0]["reason"] == "not_built"  # not this engine's artefact
+    (build / "patch.ypf").write_bytes(b"x")
+    assert _patch_reason(client, project_slug, db_for) == []  # built, and no revision is newer
