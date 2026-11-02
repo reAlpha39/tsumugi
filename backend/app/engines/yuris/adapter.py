@@ -14,10 +14,15 @@ own config, so a single translated line used to ship eleven re-wrapped lines nob
 copy of the tool with that setting turned off, then reads each written script's attribute values to prove the
 translation landed: the tool's own extractor reports `Total lines: 0` for some script shapes whose text it wrote
 perfectly well, so re-extracting cannot tell a lost translation from a parsing quirk.
+
+`install_patch` writes `updateN.ypf`, and the engine loads the *highest* `updateN.ypf` last, so a game that ships
+an official update above the slot the patch took would shadow it and the patch would silently do nothing. Field
+check: an install on a real game still shows translated text in game.
 """
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -49,7 +54,7 @@ ENGINE_FILES = frozenset({"ysc", "yscfg", "yse", "ysl", "yst", "yst_list", "ysv"
 MANIFEST = "archives.json"  # the archives the import read, for the build to take its metadata from
 PAC = "pac"  # where the engine reads its archives, and so where a patch slot belongs
 
-_UPDATE_NAME = re.compile(r"update(\d)\.ypf")
+_UPDATE_NAME = re.compile(r"update([1-9])\.ypf")
 _TOTAL_LINES = "Total lines:"  # what VNTextPatch prints for a script it parsed; a failure prints an error instead
 
 
@@ -424,10 +429,12 @@ class YurisAdapter(EngineAdapter):
         over our own file writes back where that file already is: a second install reuses the slot instead of
         leaving the first as an orphan.
         """
-        if needs_dll:  # Yu-ris needs no DLL: the caller's flag belongs to the game's engine, not to the adapter
-            raise ValueError("Yu-ris needs no DLL")
-        if installed_name and _is_ours(game_path / installed_name, installed_sha):
-            name = installed_name
+        if needs_dll:  # the flag belongs to the game's engine, not to this adapter, so it is stale
+            raise ValueError("Yu-ris needs no unencrypted-DLL helper, so this project's DLL flag is stale; "
+                             "re-import the game folder to clear it")
+        slot = _slot_name(installed_name)  # only a slot this adapter writes may be reused
+        if slot and _is_ours(game_path / slot, installed_sha):
+            name = slot
         else:  # never overwrite an update that is not ours
             free = next((c for c in _slot_names() if not _taken(game_path, c)), None)
             if free is None:
@@ -435,24 +442,56 @@ class YurisAdapter(EngineAdapter):
                                       "move them out first")
             name = _slot_path(game_path, free)
         target = game_path / name
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)  # a game folder without its pac/ (a test, a rebuild)
-            shutil.copyfile(patch, target)
-        except BaseException:  # no partial copy stays in the game folder
-            target.unlink(missing_ok=True)
-            raise
+        target.parent.mkdir(parents=True, exist_ok=True)  # a game folder without its pac/ (a test, a rebuild)
+        _copy_in_place(patch, target)
         return InstallResult(name, _sha256(target), False)
 
     def uninstall_patch(
         self, game_path: Path, installed_name: str | None, installed_sha: str | None, installed_dll: bool
     ) -> None:
         """Delete the update this project installed, and only while it is still the file we wrote."""
-        if installed_name and _is_ours(game_path / installed_name, installed_sha):
-            (game_path / installed_name).unlink()
+        slot = _slot_name(installed_name)
+        target = game_path / slot if slot else None
+        if target is not None and _inside(target, game_path) and _is_ours(target, installed_sha):
+            target.unlink()
+
+
+def _copy_in_place(patch: Path, target: Path) -> None:
+    """Copy beside the target, then move it into place in one step: a crash or a full disk leaves whatever was
+    already at `target` untouched, and no partial file is ever visible under the slot's own name."""
+    staging = target.with_name(f"{target.name}.part")
+    try:
+        shutil.copyfile(patch, staging)
+        os.replace(staging, target)
+    except BaseException:
+        staging.unlink(missing_ok=True)
+        raise
+
+
+def _slot_name(name: str | None) -> str | None:
+    """The slot a recorded name refers to, or None when it names anything else.
+
+    A recorded name is joined onto the game folder, so it may only be a slot this adapter writes: `updateN.ypf` at
+    the root or under `pac/`. A traversal, an absolute path or any other file is not ours to reuse or to delete.
+    Windows stores a path with either separator, so both are accepted.
+    """
+    if not name:
+        return None
+    folder, _, base = name.replace("\\", "/").rpartition("/")
+    base = base.lower()
+    if folder.lower() not in ("", PAC) or not _UPDATE_NAME.fullmatch(base):
+        return None
+    return f"{PAC}/{base}" if folder else base
 
 
 def _slot_names() -> list[str]:
-    """The slots in the order the engine prefers them: the lowest update wins, so it is taken first."""
+    """The slots this adapter can own, lowest first, which is the order it fills them in.
+
+    The engine and `archive_order` make the *highest* `updateN.ypf` win, so the lowest free slot is the weakest
+    claim on the load order: a game that ships an official `update2.ypf` would shadow our `update1.ypf` and the
+    patch would silently do nothing. Taking the lowest free slot is still the rule (it never overwrites an
+    official update), so this is a field check rather than a code change.
+    """
     return [f"update{i}.ypf" for i in range(1, 10)]
 
 
@@ -463,7 +502,18 @@ def _slot_path(game_path: Path, name: str) -> str:
 
 def _taken(game_path: Path, name: str) -> bool:
     """A slot is taken wherever the file sits: the engine's own strings do not say which folder it reads."""
-    return any((folder / name).exists() for folder in (game_path, game_path / PAC))
+    return any(_occupied(folder / name) for folder in (game_path, game_path / PAC))
+
+
+def _occupied(path: Path) -> bool:
+    """`exists()` is false for a broken symlink, and a copy to one would be written through the link into whatever
+    it points at, outside the game folder, so a link is taken even when its target is gone."""
+    return path.is_symlink() or path.exists()
+
+
+def _inside(path: Path, game_path: Path) -> bool:
+    """The file's own folder with links followed, so a delete cannot be steered out of the game folder."""
+    return path.parent.resolve().is_relative_to(game_path.resolve())
 
 
 def _sha256(path: Path) -> str | None:

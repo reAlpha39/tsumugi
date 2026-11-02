@@ -6,6 +6,7 @@ rather than leaving the first behind as an orphan.
 """
 
 import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -137,3 +138,103 @@ def test_a_failed_copy_leaves_nothing_in_the_game_folder(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         adapter().install_patch(patch_file(tmp_path), g, False, None, None)
     assert slots(g) == before
+
+
+def symlink(link, target):
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):  # Windows without the privilege
+        pytest.skip("symlinks unavailable")
+
+
+def test_a_traversal_name_is_not_reused(tmp_path):
+    g, a = game(tmp_path), adapter()
+    victim = tmp_path / "victim.ypf"  # what "../victim.ypf" would resolve to from the game folder
+    victim.write_bytes(b"ours")
+    r = a.install_patch(patch_file(tmp_path, b"ours v2"), g, False, "../victim.ypf", sha(victim))
+    assert r.name == "pac/update1.ypf" and victim.read_bytes() == b"ours"
+
+
+def test_an_absolute_name_is_not_reused(tmp_path):
+    g, a = game(tmp_path), adapter()
+    victim = tmp_path / "victim.ypf"
+    victim.write_bytes(b"ours")
+    r = a.install_patch(patch_file(tmp_path, b"ours v2"), g, False, str(victim), sha(victim))
+    assert r.name == "pac/update1.ypf" and victim.read_bytes() == b"ours"
+
+
+@pytest.mark.parametrize("recorded", ["../victim.ypf", "pac/../victim.ypf", "{abs}"])
+def test_uninstall_with_a_name_outside_the_slots_deletes_nothing(tmp_path, recorded):
+    g, a = game(tmp_path), adapter()
+    victim = tmp_path / "victim.ypf"
+    victim.write_bytes(b"ours")
+    a.uninstall_patch(g, recorded.replace("{abs}", str(victim)), sha(victim), False)
+    assert victim.read_bytes() == b"ours"
+
+
+def test_a_dangling_symlink_at_a_slot_counts_as_taken(tmp_path):
+    g, a = game(tmp_path), adapter()
+    outside = tmp_path / "outside.ypf"
+    link = g / "pac/update1.ypf"
+    symlink(link, outside)
+    r = a.install_patch(patch_file(tmp_path), g, False, None, None)
+    assert r.name == "pac/update2.ypf" and link.is_symlink()
+    assert not outside.exists()  # a copy through the link would have created it
+
+
+def test_a_live_symlink_at_a_slot_counts_as_taken(tmp_path):
+    g, a = game(tmp_path), adapter()
+    target = tmp_path / "theirs.ypf"
+    target.write_bytes(b"theirs")
+    link = g / "update1.ypf"
+    symlink(link, target)
+    r = a.install_patch(patch_file(tmp_path), g, False, None, None)
+    assert r.name == "pac/update2.ypf" and target.read_bytes() == b"theirs"
+
+
+def test_a_directory_at_a_slot_counts_as_taken(tmp_path):
+    g, a = game(tmp_path), adapter()
+    (g / "pac/update1.ypf").mkdir()
+    r = a.install_patch(patch_file(tmp_path), g, False, None, None)
+    assert r.name == "pac/update2.ypf"
+
+
+def test_reuse_finds_the_recorded_slot_in_the_game_root(tmp_path):
+    g, a = game(tmp_path), adapter()
+    (g / "update1.ypf").write_bytes(b"ours")
+    r = a.install_patch(patch_file(tmp_path, b"ours v2"), g, False, "update1.ypf", sha(g / "update1.ypf"))
+    assert r.name == "update1.ypf" and (g / "update1.ypf").read_bytes() == b"ours v2"
+    assert not (g / "pac/update1.ypf").exists()
+
+
+def test_a_backslash_separator_names_the_same_slot(tmp_path):
+    g, a = game(tmp_path), adapter()
+    (g / "pac/update1.ypf").write_bytes(b"ours")
+    r = a.install_patch(patch_file(tmp_path, b"ours v2"), g, False, r"pac\update1.ypf", sha(g / "pac/update1.ypf"))
+    assert r.name == "pac/update1.ypf" and (g / "pac/update1.ypf").read_bytes() == b"ours v2"
+
+
+def test_a_failed_copy_keeps_the_patch_already_installed(tmp_path, monkeypatch):
+    g, a = game(tmp_path), adapter()
+    r1 = a.install_patch(patch_file(tmp_path), g, False, None, None)
+
+    def copy(src, dst):  # e.g. a full disk: part of the file is written, then the copy fails
+        Path(dst).write_bytes(b"part")
+        raise OSError("no space left")
+
+    monkeypatch.setattr("app.engines.yuris.adapter.shutil.copyfile", copy)
+    with pytest.raises(OSError):
+        a.install_patch(patch_file(tmp_path, b"ours v2"), g, False, r1.name, r1.sha256)
+    assert (g / "pac/update1.ypf").read_bytes() == b"ours" and not list(g.rglob("*.part"))
+
+
+def test_uninstall_does_not_delete_through_a_linked_pac_folder(tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "update1.ypf").write_bytes(b"ours")  # the same bytes, so the hash matches
+    g = tmp_path / "game"
+    g.mkdir()
+    (g / "game.exe").write_bytes(b"MZ")
+    symlink(g / "pac", outside)
+    adapter().uninstall_patch(g, "pac/update1.ypf", sha(outside / "update1.ypf"), False)
+    assert (outside / "update1.ypf").read_bytes() == b"ours"
