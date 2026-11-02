@@ -55,7 +55,7 @@ def _patch_item(db: Session, patch_file: Path) -> dict | None:
 
 def waiting(db: Session, patch_file: Path) -> list[dict]:
     items = []
-    triage = db.scalar(select(func.count()).where(_LIVE, needs_you_filter(db)))
+    triage = db.scalar(select(func.count()).where(needs_you_filter(db)))  # orphans included, as on the Triage page
     if triage:
         items.append({"kind": "triage", "count": triage, "reason": None})
     pending = pending_proposal_count(db)
