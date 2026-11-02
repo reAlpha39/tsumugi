@@ -19,8 +19,9 @@ db129121b210891eaa9a70e754dfea3399392a3f91bf8a004dedd84c1134ac6c  tools/Kirikiri
 `VNTextPatch/` is the `VNTextPatch` folder of `VNTranslationTools.zip` from
 [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools), release tag `v0.0.41`
 (<https://github.com/arcusmaximus/VNTranslationTools/releases/tag/v0.0.41>), MIT license: see `LICENSE-VNTranslationTools.txt`.
-It needs .NET Framework 4.8. The release assets are unmodified except `VNTextPatch/VNTextPatch.exe.config`, which sets
-`ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap `.scn` messages (the app wraps them).
+It needs .NET Framework 4.8. Two files are not the release asset: `VNTextPatch/VNTextPatch.exe.config` sets
+`ProportionalLineWidth` and `SecondaryProportionalLineWidth` to `1000000`, so VNTextPatch does not wrap `.scn` messages (the app wraps them);
+and `VNTextPatch.Shared.dll` is our own build (see the next section). Everything else is unmodified.
 The license comes from the repository's `v0.0.41` tag.
 
 SHA-256 of the release zip (`shasum -a 256`):
@@ -42,12 +43,19 @@ rule and the five specialized readers, which consume no operands except `0x0003`
 games to its `0x001B`/`0x00F4` terminator. With the six added, all 331 walk clean (was 303).
 
 ```diff
+diff --git a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs b/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
 --- a/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
 +++ b/VNTextPatch.Shared/Scripts/Ethornell/EthornellV1Disassembler.cs
-@@ -562,6 +562,14 @@
+@@ -562,6 +562,18 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
+                 { 0x045C, "" },
+                 { 0x045D, "" },
                  { 0x045E, "" },
-+                // Tsumugi: opcodes the bundled v0.0.41 build lacks; they appear in Happy Weekend and Triple Pairing
-+                // and take no operands (verified by walking all 331 scripts in both games to their 0x001B/0x00F4 end).
++                // Tsumugi: opcodes the v0.0.41 table lacks. They appear in Happy Weekend and Triple Pairing, and
++                // without them Disassemble() throws KeyNotFoundException on any script that uses one. All six take no
++                // operands, established by re-implementing Disassemble (including the
++                // _largestCodeAddressOperandEncountered end-of-code rule and the five specialized readers, which
++                // consume no operands except 0x0003) and walking all 331 scripts in both games to their 0x001B/0x00F4
++                // terminator: 303 of 331 walked clean before, 331 of 331 after.
 +                { 0x0462, "" },
 +                { 0x0463, "" },
 +                { 0x0464, "" },
@@ -55,6 +63,8 @@ games to its `0x001B`/`0x00F4` terminator. With the six added, all 331 walk clea
 +                { 0x0469, "" },
 +                { 0x04B0, "" },
                  { 0x0480, "" },
+                 { 0x0481, "" },
+                 { 0x0482, "" },
 ```
 
 Rebuild steps (Windows, .NET Framework 4.8 + MSBuild; the `external/FreeMote` submodule is required):
@@ -70,8 +80,9 @@ Rebuild steps (Windows, .NET Framework 4.8 + MSBuild; the `external/FreeMote` su
    `VNTextPatch.exe.config` (the `ProportionalLineWidth` 1000000 setting stops VNTextPatch wrapping; a fresh build's
    config has 1000/670 and would wrap every message).
 
-Only `VNTextPatch.Shared.dll` changes; `VNTextPatch.exe` is byte-identical to the release. `FreeMote.LICENSE.txt` and
-`FreeMote.Psb.dll` are new files the build now emits.
+Only `VNTextPatch.Shared.dll` changes; `VNTextPatch.exe` is byte-identical to the release. The build also emits
+`FreeMote.LICENSE.txt`, which is new here (the `FreeMote.dll` and `FreeMote.Psb.dll` binaries were already in the
+v0.0.41 release and are unchanged).
 
 A DLL built at a different path has a different SHA-256 (the build embeds the source path), so compare behaviour, not
 hashes, when rebuilding elsewhere.
