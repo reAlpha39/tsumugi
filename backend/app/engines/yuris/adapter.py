@@ -179,13 +179,6 @@ def _sidecar_entries(sidecar: Path, rel: str, msgs: list[ExportMessage]) -> list
     return [replaced.get(i, entry) for i, entry in enumerate(entries)]
 
 
-def _tool_message(output: str, filenames: set[str]) -> str:
-    """The tool's own error line: its output lists the files it looked at before saying what went wrong."""
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    reason = [line for line in lines if not line.endswith((".ybn", ".scn")) and line not in filenames]
-    return "; ".join(reason) or "VNTextPatch read no script"
-
-
 def _check_written(target: Path, rel: str, msgs: list[ExportMessage]) -> None:
     """Prove the translation is in the script that was written. VNTextPatch's Yu-ris extractor reports
     `Total lines: 0` for some script shapes whose text it wrote perfectly well, so re-extracting cannot tell a lost
