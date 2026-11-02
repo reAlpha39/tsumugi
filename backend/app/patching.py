@@ -13,7 +13,7 @@ from app.characters import export_speaker
 from app.core.config import Settings
 from app.db.models import Character, Line, Project, ScriptFile
 from app.engines import BY_ENGINE, FALLBACK_ENGINE
-from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
+from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport, UnencodableText
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.queries import progress
@@ -86,6 +86,34 @@ def readiness(db: Session) -> dict:
     return progress(db)
 
 
+def validate_cp932(messages: dict[str, list[ExportMessage]]) -> None:
+    """Refuse text cp932 cannot hold, once per build and for every engine. Xp3Pack and VNTextPatch both write an
+    invalid byte pair (`0x81 0x01` for a U+2014) or a `?` and exit 0, so a patch would ship corrupted text with
+    nothing saying so. The body and the speaker are both written into the script, so both are checked. `[r]` is this
+    export's break, ASCII, and stays as it is: only the characters around it matter."""
+    bad: dict[str, dict[str, list[int]]] = {}  # file -> character -> line ordinals
+    for rel, msgs in messages.items():
+        for m in msgs:
+            for text in (m.body.replace("[r]", "\r\n"), m.speaker or ""):
+                try:
+                    text.encode("cp932")
+                except UnicodeEncodeError:  # walk the characters only when the whole text fails
+                    for ch in text:
+                        try:
+                            ch.encode("cp932")
+                        except UnicodeEncodeError:
+                            bad.setdefault(rel, {}).setdefault(ch, []).append(m.ordinal)
+    if bad:  # one clause per file, so one file's message reads exactly as it did before the check was shared
+        named = "; ".join(
+            f"cp932 cannot encode a character in {rel}: " + "; ".join(
+                f"line {', '.join(str(n) for n in sorted(set(lines)))} has {ch!r} (U+{ord(ch):04X})"
+                for ch, lines in found.items()
+            )
+            for rel, found in bad.items()
+        )
+        raise UnencodableText(named)
+
+
 def build(ctx: ProjectContext, settings: Settings) -> Path:
     started = datetime.now(UTC)  # a revision made during the build is newer than it, so it shows as stale
     with ctx.Session() as db:
@@ -93,6 +121,7 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
         adapter = _adapter(settings, project.engine)
         messages = collect_exports(db, project, adapter)
         config = dict(project.parser_config)
+    validate_cp932(messages)  # here rather than in an adapter's export, so every engine gets it
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts)
     try:
