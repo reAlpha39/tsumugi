@@ -1,9 +1,10 @@
 import { useContext, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { HostActionsContext } from '../../context'
+import { EngineContext, HostActionsContext } from '../../context'
 import { ApiError, createProject } from '../../services/api'
 import type { ProjectIn } from '../../types'
 import { LAN_HINT } from '../common/hostActions'
+import { GetScriptsPanel } from './GetScriptsPanel'
 import { buttonClass, ImportPanel } from './ImportPanel'
 
 const inputClass = 'h-8 w-full max-w-lg rounded-control border border-rule bg-surface px-2 text-body'
@@ -75,6 +76,7 @@ export function NewProjectFlow() {
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [slug, setSlug] = useState<string | null>(null)
+  const [engine, setEngine] = useState('')
   const [importFailed, setImportFailed] = useState(false)
 
   if (!hostActions) {
@@ -96,7 +98,9 @@ export function NewProjectFlow() {
     setCreating(true)
     setError(null)
     try {
-      setSlug((await createProject(body)).id)
+      const created = await createProject(body)
+      setEngine(created.engine)
+      setSlug(created.id)
     } catch (err) {
       setError(err instanceof ApiError && err.detail ? err.detail : 'Could not create the project.')
       setCreating(false)
@@ -135,7 +139,13 @@ export function NewProjectFlow() {
             <p className="text-muted">
               The game's raw scripts are read and split into lines. Your game files are never changed.
             </p>
-            {slug && (
+            {slug && engine === 'bgi' && (
+              // This page is outside the project shell, so the panel is told the engine here.
+              <EngineContext.Provider value={engine}>
+                <GetScriptsPanel slug={slug} autoStart onImported={() => navigate(`/p/${slug}/overview`)} />
+              </EngineContext.Provider>
+            )}
+            {slug && engine !== 'bgi' && (
               <ImportPanel
                 slug={slug}
                 autoStart
@@ -143,7 +153,7 @@ export function NewProjectFlow() {
                 onFailed={() => setImportFailed(true)}
               />
             )}
-            {slug && importFailed && (
+            {slug && engine !== 'bgi' && importFailed && (
               <p>
                 {'The project was created, but its raw scripts were not imported. '}
                 <Link to={`/p/${slug}/settings/game`} className="text-indigo underline">
