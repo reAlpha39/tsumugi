@@ -67,11 +67,19 @@ def render(template: str, values: dict[str, str]) -> str:
     return _VARIABLE.sub(lambda m: values[m.group(1)], template)
 
 
+# The ruby line as the defaults said it before emphasis dots were explained; kept to upgrade unchanged defaults.
+RUBY_RULE_BEFORE_EMPHASIS = "Text in 《》 is a ruby reading hint; never output it."
+RUBY_RULE = (
+    RUBY_RULE_BEFORE_EMPHASIS
+    + " Dots there (《・・》) are emphasis marks on the word before them, not a reading: never output them either,"
+    " and stress that word through the English wording."
+)
+
 DRAFT_SYSTEM = """You are an expert visual novel translator localizing Japanese games into English.
 Keep each character's voice, the scene's tone, and natural English dialogue flow.
 Follow the glossary and the style guide exactly.
 Tokens like [[T0]] are engine codes: keep every one, unchanged, in a sensible position.
-Text in 《》 is a ruby reading hint; never output it."""
+""" + RUBY_RULE
 
 DRAFT_USER = """Style guide:
 {{style_guide}}
@@ -98,7 +106,7 @@ Make the smallest change that clears the listed issues.
 Keep every fact, name, honorific, and [[T0]] placeholder unchanged in a sensible position.
 Never drop a sentence to fit the box.
 Follow the glossary and the style guide exactly.
-Text in 《》 is a ruby reading hint; never output it."""
+""" + RUBY_RULE
 
 AUTOFIX_USER = """Style guide:
 {{style_guide}}
@@ -169,7 +177,7 @@ For a line with earlier English, never rewrite: answer keep, restore or flag. Co
 When changed_by does not name auto-fix, restore whenever the current English lost, changed or added anything the earlier English said, even if it reads better. A dropped hedge, swapped subject, flipped yes or no, he turned into she, or a new name or nickname all count. Keep when the current English says the same thing as the earlier English, however it is worded.
 When changed_by names auto-fix, lost filler and tighter phrasing are fine. Restore only when a fact, a name, who does what to whom, a yes or no, or a number changed, was dropped or was invented.
 Keep every [[T0]] placeholder unchanged in a sensible position.
-Text in 《》 is a ruby reading hint; never output it."""
+""" + RUBY_RULE
 
 REVIEW_USER = """Style guide:
 {{style_guide}}
@@ -236,7 +244,7 @@ Default to keep: keep the line when it reads right and is faithful to the Japane
 Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, a glossary or style guide violation, or a QC issue the scene shows is real. Keep the rewrite inside the box size.
 Keep every [[T0]] placeholder unchanged in a sensible position.
 Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved.
-Text in 《》 is a ruby reading hint; never output it."""
+""" + RUBY_RULE
 
 ESCALATE_USER = """Style guide:
 {{style_guide}}
