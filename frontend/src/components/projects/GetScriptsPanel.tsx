@@ -349,11 +349,12 @@ export function GetScriptsPanel({ slug, onImported, autoStart = false }: { slug:
 function BgiWays({ slug, onImported, autoStart }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart: boolean }) {
   const [loading, setLoading] = useState(true)
   const [follow, setFollow] = useState<number | null>(null)
+  const [idle, setIdle] = useState(false) // decided once, from the answer: nothing was running, so autoStart may start
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     getExtract(slug).then(
-      (result) => { if (live) setFollow(result.job_id) },
+      (result) => { if (live) { setFollow(result.job_id); setIdle(result.job_id === null) } },
       (err) => { if (live) setError(detailMessage(err, 'Could not check whether an extraction is running.')) },
     ).finally(() => { if (live) setLoading(false) })
     return () => { live = false }
@@ -361,7 +362,7 @@ function BgiWays({ slug, onImported, autoStart }: { slug: string; onImported: (s
   const onBusyChange = useCallback((busy: boolean) => { if (busy) setFollow(null) }, []) // ExtractJob has taken the job up
   return (
     <div className="flex flex-col gap-4">
-      {!loading && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={onBusyChange} locked={false} followJobId={follow} startJob={(slug) => startCxdecExtract(slug)} needsHost={false} autoStart={autoStart && follow === null}
+      {!loading && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={onBusyChange} locked={false} followJobId={follow} startJob={(slug) => startCxdecExtract(slug)} needsHost={false} autoStart={autoStart && idle}
         intro="Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
         buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No story script could be extracted." showNotes={false} />}
       {error && <p role="alert" className="text-crimson">{error}</p>}

@@ -92,7 +92,9 @@ test('autoStart does not start the bgi extraction when a job is already running'
   vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} autoStart />, { engine: 'bgi' })
   expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100))) // the panel lets go of the job it follows; that must not start another
   expect(start).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 test('a kirikiri project still gets the dump and both extract ways', async () => {
