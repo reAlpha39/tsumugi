@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react'
+import { useContext, useState, type JSX } from 'react'
 import { useParams } from 'react-router'
 import { control, fieldLabel, textarea } from '../../components/settings/fieldStyles'
 import { PartCard } from '../../components/settings/PartCard'
@@ -7,6 +7,7 @@ import { SectionPage } from '../../components/settings/SectionPage'
 import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
+import { EngineContext } from '../../context'
 import { updateProject } from '../../services/api'
 import type { ProjectOut } from '../../types'
 
@@ -135,6 +136,7 @@ export function TextBoxPage(): JSX.Element {
   const { slug = '' } = useParams<{ slug: string }>()
   const { data, failed } = useSettingsData(slug)
   const { setDirty } = useSettings()
+  const engine = useContext(EngineContext)
   const [boxDirty, setBoxDirty] = useState(false)
   const [parserDirty, setParserDirty] = useState(false)
   useReportDirty(boxDirty || parserDirty, setDirty)
@@ -148,7 +150,17 @@ export function TextBoxPage(): JSX.Element {
       {data && (
         <>
           <TextBoxSection project={data.project} onDirtyChange={setBoxDirty} />
-          <ParserSection project={data.project} onDirtyChange={setParserDirty} />
+          {/* The parser keys are read by the Kirikiri parser; a BGI import never looks at them. */}
+          {engine === 'bgi' ? (
+            <PartCard id="parser" title="Parser">
+              <p className="text-muted">
+                The parser settings are Kirikiri&apos;s. This game&apos;s scripts are read straight out of its archives,
+                so the message box size above is all that applies.
+              </p>
+            </PartCard>
+          ) : (
+            <ParserSection project={data.project} onDirtyChange={setParserDirty} />
+          )}
         </>
       )}
     </SectionPage>
