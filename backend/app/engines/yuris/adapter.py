@@ -246,6 +246,14 @@ class YurisAdapter(EngineAdapter):
     def writes_cp932(cls) -> bool:
         return True  # a `.ybn` message is cp932
 
+    @classmethod
+    def plain_text(cls) -> bool:
+        return False  # a `.ybn` message keeps Kirikiri's `[r]` break
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return NOTHING_TO_EXTRACT
+
     def is_sidecar(self, rel: str) -> bool:
         return _is_script(rel)
 
