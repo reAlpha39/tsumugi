@@ -76,6 +76,31 @@ def test_a_non_identical_status_fails_with_status_detail_and_the_embedded_source
     assert len(siglus_fake.calls()) == 1  # nothing was unpacked
 
 
+def test_an_exact_round_trip_is_accepted(siglus_fake, tmp_path):
+    """`test` reports `EXACT` when the rebuilt archive is byte-identical: the best result, not a refusal."""
+    siglus_fake.plan(profile=2, status="EXACT", detail="pck bytes identical", scenes=SCENES)
+    got = extract_scenes(a_pck(tmp_path), tmp_path / "work", lambda _: None, siglus_fake.run)
+    assert got.profile == 2 and got.scenes == 2
+    assert siglus_fake.calls()[1][:2] == ["--const-profile", "2"]
+
+
+@pytest.mark.parametrize("status", ["PAYLOAD_DIFF", "SKIP", "FAIL"])
+def test_any_other_status_fails_with_the_embedded_sources_hint(siglus_fake, tmp_path, status):
+    siglus_fake.plan(profile=2, status=status, detail="real_diff=79", scenes=SCENES)
+    with pytest.raises(ImportFailed) as e:
+        extract_scenes(a_pck(tmp_path), tmp_path / "work", lambda _: None, siglus_fake.run)
+    assert f"status {status}" in e.value.reason and "real_diff=79" in e.value.reason
+    assert "embedded" in e.value.reason
+    assert len(siglus_fake.calls()) == 1  # nothing was unpacked
+
+
+def test_a_report_with_no_status_fails(tmp_path):
+    report = {"results": [{"detail": "nothing", "profile": 2}]}
+    with pytest.raises(ImportFailed) as e:
+        extract_scenes(a_pck(tmp_path), tmp_path / "work", lambda _: None, report_run(report))
+    assert "status no result" in e.value.reason and "embedded" in e.value.reason
+
+
 def test_report_problems_fail(siglus_fake, tmp_path):
     pck = a_pck(tmp_path)
     same = {"status": "PAYLOAD_SAME", "detail": "profile=2 same=79"}
