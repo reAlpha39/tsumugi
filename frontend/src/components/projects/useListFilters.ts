@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router'
-import { SORTS, STATUS_TABS, type SortKey, type StatusFilter } from './projectList'
+import { ENGINE_LABELS, SORTS, STATUS_TABS, type SortKey, type StatusFilter } from './projectList'
 
 export interface ListFilters {
   q: string
@@ -21,10 +21,11 @@ export function useListFilters(): UseListFilters {
   const [params, setParams] = useSearchParams()
   const status = params.get('status') as StatusFilter
   const sort = params.get('sort') as SortKey
+  const engine = params.get('engine') ?? ''
   const current: ListFilters = {
     q: params.get('q') ?? '',
     status: STATUS_TABS.some((t) => t.key === status) ? status : DEFAULTS.status,
-    engine: params.get('engine') ?? '',
+    engine: Object.hasOwn(ENGINE_LABELS, engine) ? engine : DEFAULTS.engine,
     sort: SORTS.some((s) => s.key === sort) ? sort : DEFAULTS.sort,
   }
 
