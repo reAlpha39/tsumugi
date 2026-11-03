@@ -59,14 +59,23 @@ def _text_map_rel(rel: str) -> str:
     return rel[: -len(SCENE_SUFFIX)] + TEXT_MAP_SUFFIX
 
 
-def _text_map(folder: Path, rel: str) -> Path:
-    return folder / _text_map_rel(rel)
+def _scene_dat(rel: str) -> str:
+    """The scene's `.dat`, named as the scene is: part 2 pairs `<stem>.dat.csv` with `<stem>.dat` by exact name."""
+    return rel[: -len(SCENE_SUFFIX)] + ".dat"
 
 
-def _scene(folder: Path, rel: str) -> tuple[bytes, bytes, list[ExtractedMessage]]:
+def _by_case(found: Iterable[str]) -> dict[str, str]:
+    """{lower-cased path: the path as the folder spells it}, so a name is resolved whatever its case."""
+    return {rel.lower(): rel for rel in found}
+
+
+def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, bytes, list[ExtractedMessage]]:
     """The scene's bytes, its text map's bytes and its messages, or a `ValueError` when the two do not agree.
 
     Everything is read here, so staging only writes: a scene is never left half-copied.
+
+    The text map is found by case-insensitive stem, since the tool does not always use the scene's case
+    (`_00_GION.ss` has `_00_gion.dat.csv`), and a case-sensitive filesystem would otherwise refuse the scene.
 
     The text map is the authority on what the scene holds: a dialogue or speaker row no message claims means text
     outside the shapes the parser reads (or a line its narrow native rule skipped), so the scene is refused rather
@@ -75,7 +84,7 @@ def _scene(folder: Path, rel: str) -> tuple[bytes, bytes, list[ExtractedMessage]
     """
     data = (folder / rel).read_bytes()
     parsed = parse_ss(decode_ss(data))
-    raw = _text_map(folder, rel).read_bytes()
+    raw = (folder / names.get(_text_map_rel(rel).lower(), _text_map_rel(rel))).read_bytes()
     matched = match_messages(parsed, read_rows(raw.decode("utf-8-sig")))
     if matched.unclaimed:
         raise ValueError(f"rows no message claims: {', '.join(str(i) for i in matched.unclaimed)}")
@@ -86,12 +95,14 @@ def _scene(folder: Path, rel: str) -> tuple[bytes, bytes, list[ExtractedMessage]
     ]
 
 
-def _stage_build_inputs(stage: Path, folder: Path, found: Iterable[str]) -> None:
+def _stage_build_inputs(stage: Path, folder: Path, found: Iterable[str], story: Iterable[str]) -> None:
     """Copy what part 2's build repacks from: every `.dat` (the scenes and `暗号.dat`) and `.inc`, and the original
-    archive. A missing one is not an import error; the build says so."""
+    archive. A missing one is not an import error; the build says so. A scene's `.dat` is written under the scene's
+    own name, whatever case the game spells it in, so part 2's `<stem>.dat` + `<stem>.dat.csv` pairing is exact."""
+    scenes = {_scene_dat(rel).lower(): _scene_dat(rel) for rel in story}
     for rel in found:
         if rel.lower().endswith(BUILD_INPUT_SUFFIXES) or rel == ORIGINAL_PCK:
-            _stage_bytes(stage, rel, (folder / rel).read_bytes())
+            _stage_bytes(stage, scenes.get(rel.lower(), rel), (folder / rel).read_bytes())
 
 
 def _check_unique_basenames(rels: Iterable[str]) -> None:
@@ -183,7 +194,7 @@ class SiglusAdapter(EngineAdapter):
                         f"no scene could be read: {unreadable[0]} is unreadable ({reasons[unreadable[0]]}); "
                         "run Extract with bundled tools again")
                 raise ImportFailed("", 0, "no scene holds any message")
-            _stage_build_inputs(stage, extracted_dir, found)
+            _stage_build_inputs(stage, extracted_dir, found, story)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
@@ -197,9 +208,10 @@ class SiglusAdapter(EngineAdapter):
         files: list[ExtractedFile] = []
         unreadable: list[str] = []
         reasons: dict[str, str] = {}
+        names = _by_case(_folder_files(folder))
         for rel in story:
             try:
-                data, text_map, messages = _scene(folder, rel)
+                data, text_map, messages = _scene(folder, rel, names)
             except (ValueError, OSError, csv.Error) as e:  # a bad scene: SsParseError, CsvError, UnmatchedMessage, an
                 unreadable.append(rel)  # undecodable byte, a text map missing or unreadable, or one the csv reader
                 reasons[rel] = str(e)  # refuses (a field over its limit: a csv.Error, not a ValueError)

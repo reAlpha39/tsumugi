@@ -154,7 +154,8 @@ Kirikiri, and the field check confirms which engine the game actually is.
 `api/extract.py` beside the `bgi` and `yuris` ones, and a `siglus` answer from `extraction_refusal` saying the scripts
 come from Extract with bundled tools. The job runs `test --report-json` once to find the game's const profile (about
 2 s on both test games) and stores it as `parser_config["siglus_const_profile"]`; every later call passes it as
-`--const-profile N`. A game no profile passes fails the extraction with the report's reason, rather than guessing.
+`--const-profile N`. A game no profile passes fails the extraction with the report's reason, rather than guessing; a report whose
+`status` is `EXACT` (byte-identical repack) or `PAYLOAD_SAME` passes, and any other status is refused.
 Then one `-x <pck> <outdir>` into `extracted_dir`. Its output folder is timestamped
 (`output_YYYYMMDD_HHMMSS_nnnnnnnnn`, printed after `Output:`), so the job passes an explicit base directory and takes
 the one subfolder that lands there rather than guessing the name. Last, `-m <that folder> --angou <game Scene.pck>`
@@ -162,7 +163,9 @@ writes a `.dat.csv` beside every scene `.dat` (measured: 86 of 86 and 104 of 104
 embedded sources (see the builder's list) and says why.
 
 **Import: the line set comes from the `.ss`.** Reads the `.ss` and `.dat.csv` files in `extracted_dir`; `.inc`,
-`Gameexe.ini` and `暗号.dat` are left alone. No `.ss` at all raises `NeedsExtraction`. A scene whose `.ss` is
+`Gameexe.ini` and `暗号.dat` are left alone. A scene's text map is found by lower-cased path, because the tool does not
+always use the scene's case (`_00_GION.ss` has `_00_gion.dat` and `_00_gion.dat.csv`, 10 of Sana-chan's 86 scenes), and
+every staged `.dat` takes its scene's case so the build's `<stem>.dat` + `<stem>.dat.csv` pairing is exact. No `.ss` at all raises `NeedsExtraction`. A scene whose `.ss` is
 unparseable, or whose messages cannot all be matched to CSV rows, is reported in `unreadable`, never dropped silently —
 the same contract BGI and Yu-ris use. The parser reads both shapes measured above:
 - `@T("...")` (and `@T_GF`, if a game uses it): the string argument, consumed as a literal (the only escapes are
