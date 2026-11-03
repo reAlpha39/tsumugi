@@ -185,3 +185,28 @@ describe('a game whose scripts are not extracted yet', () => {
     expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
   })
 })
+
+test('a way that fails inside the panel reaches onFailed too', async () => {
+  vi.spyOn(api, 'importProject').mockRejectedValue(new ApiError(409, { detail: 'needs_extraction', message: 'Not extracted yet' }))
+  vi.spyOn(api, 'getSettings').mockResolvedValue({ runners: [], host: {} as import('../../types').HostSettings })
+  vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
+  vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  let stream: { onLog: (e: EventOut) => void; onJob: (j: JobOut) => void } | undefined
+  vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => {
+    stream = handlers
+    return () => {}
+  })
+  const onFailed = vi.fn()
+  render(
+    <HostActionsContext.Provider value={true}>
+      <ImportPanel slug="s" onFailed={onFailed} />
+    </HostActionsContext.Provider>,
+  )
+  await userEvent.click(screen.getByRole('button', { name: /import/i }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Extract with bundled tools' }))
+  await screen.findByText(/The bundled tools are working/)
+  expect(onFailed).toHaveBeenCalledTimes(1) // the import itself
+  act(() => stream!.onJob(job({ id: 7, stage: 'extract', status: 'failed', finished_at: '2026-10-22T15:00:00Z' })))
+  expect(onFailed).toHaveBeenCalledTimes(2)
+})

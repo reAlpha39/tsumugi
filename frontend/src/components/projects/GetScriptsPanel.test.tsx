@@ -711,3 +711,104 @@ test('an answer from a finished job cannot hide the same approval id in a new jo
   await act(async () => resolve())
   expect(screen.getByText('second.exe')).toBeInTheDocument()
 })
+
+/** A Kirikiri panel with Extract with bundled tools started as job 7; the test sends what the stream says. */
+async function startBundled(onImported = vi.fn(), onFailed = vi.fn()) {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  let stream!: Stream
+  vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
+  render(<GetScriptsPanel slug="s" onImported={onImported} onFailed={onFailed} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Extract with bundled tools' }))
+  await screen.findByText(/The bundled tools are working/)
+  return { onImported, onFailed, stream }
+}
+
+test('bundled tools that fail call onFailed once', async () => {
+  const { stream, onImported, onFailed } = await startBundled()
+  act(() => stream.onJob(finish('failed')))
+  act(() => stream.onJob(finish('failed'))) // a repeated update of the same job
+  expect(onFailed).toHaveBeenCalledTimes(1)
+  expect(onImported).not.toHaveBeenCalled()
+})
+
+test('a stopped extraction calls onFailed', async () => {
+  const { stream, onFailed } = await startBundled()
+  act(() => stream.onJob(finish('cancelled')))
+  expect(onFailed).toHaveBeenCalledTimes(1)
+})
+
+test('an extraction that ends done with no import calls onFailed', async () => {
+  const { stream, onFailed } = await startBundled()
+  act(() => stream.onJob(finish('done')))
+  expect(onFailed).toHaveBeenCalledTimes(1)
+})
+
+test('a running extraction does not call onFailed', async () => {
+  const { onFailed } = await startBundled()
+  expect(onFailed).not.toHaveBeenCalled()
+})
+
+test('an extraction that imports does not call onFailed', async () => {
+  const { stream, onImported, onFailed } = await startBundled()
+  act(() => {
+    stream.onLog(ev({ id: 5, stage: 'extract', kind: 'info', message: 'Imported', data: summary }))
+    stream.onJob(finish('done'))
+  })
+  expect(onImported).toHaveBeenCalledTimes(1)
+  expect(onFailed).not.toHaveBeenCalled()
+})
+
+test('a second extraction that fails calls onFailed again', async () => {
+  const { stream, onFailed } = await startBundled()
+  act(() => stream.onJob(finish('failed')))
+  vi.mocked(api.startCxdecExtract).mockResolvedValue({ job_id: 8 })
+  await userEvent.click(screen.getByRole('button', { name: 'Extract with bundled tools' }))
+  await screen.findByText(/The bundled tools are working/)
+  act(() => stream.onJob(job({ id: 8, stage: 'extract', status: 'failed', finished_at: '2026-10-22T15:05:00Z' })))
+  expect(onFailed).toHaveBeenCalledTimes(2)
+})
+
+test('a BGI extraction that fails calls onFailed', async () => {
+  vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  let stream!: Stream
+  vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
+  const onFailed = vi.fn()
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} onFailed={onFailed} autoStart />, { engine: 'bgi' })
+  await screen.findByText(/The bundled tools are working/)
+  expect(onFailed).not.toHaveBeenCalled()
+  act(() => stream.onJob(finish('failed')))
+  expect(onFailed).toHaveBeenCalledTimes(1)
+})
+
+test('a dump whose import fails calls onFailed', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValueOnce(running(2)).mockResolvedValue(idle)
+  vi.spyOn(api, 'finishDump').mockRejectedValue(new ApiError(422, { detail: 'parse_error', file: 'a.ks', line: 2, reason: 'unclosed tag' }))
+  const onFailed = vi.fn()
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} onFailed={onFailed} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Finish dump' }))
+  await screen.findByRole('alert')
+  expect(onFailed).toHaveBeenCalledTimes(1)
+})
+
+test('a dump that the game still holds open does not call onFailed', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(running(2))
+  vi.spyOn(api, 'finishDump').mockRejectedValue(new ApiError(409, { detail: 'close the game first' }))
+  const onFailed = vi.fn()
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} onFailed={onFailed} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Finish dump' }))
+  await screen.findByRole('alert')
+  expect(onFailed).not.toHaveBeenCalled()
+})
+
+test('without onFailed, a failed extraction still shows its message', async () => {
+  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
+  vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  let stream!: Stream
+  vi.spyOn(api, 'openJobStream').mockImplementation((_slug, _id, _after, handlers) => { stream = handlers; return () => {} })
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Extract with bundled tools' }))
+  await screen.findByText(/The bundled tools are working/)
+  act(() => stream.onJob(finish('failed')))
+  expect(screen.getByRole('alert')).toHaveTextContent('No bundled tool could extract the raw scripts.')
+})
