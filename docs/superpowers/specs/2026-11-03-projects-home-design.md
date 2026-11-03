@@ -18,7 +18,7 @@ overhaul, then for search and filters for when there are many projects.
 
 ### Home (`/`)
 
-- **App header**: a 48px bar on `surface` with the wordmark "Tsumugi" and 紡ぎ beside it (muted, regular weight),
+- **App header**: a 48px bar on `surface` with the wordmark "Tsumugi" (the owner dropped 紡ぎ beside it, 2026-11-03),
   and the theme switch (the existing `ThemeSwitch`) on the right. The wordmark links to `/`. Type only, no icon.
 - **Title row**: "Projects" (page title) and a primary **New project** link to `/new` on the right.
 - **Waiting on you**: a card in the `need-bg` / `need-line` colours, shown only when it has rows. One row per project,
