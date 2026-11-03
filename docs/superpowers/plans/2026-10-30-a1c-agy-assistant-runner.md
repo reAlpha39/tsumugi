@@ -24,7 +24,7 @@ These decide the argument list. The proof on the owner's Windows install is part
 
 ## Global Constraints
 
-- **agy's own tools stay off.** Never pass `--dangerously-skip-permissions`, `--mode`, `--add-dir`, `--continue` or `--conversation`. Always pass `--settings` with `AGY_NO_TOOLS = '{"permissions":{"allow":[]}}'` exactly.
+- **agy's own tools stay off.** Never pass `--dangerously-skip-permissions`, `--mode`, `--add-dir`, `--continue` or `--conversation`. Always pass `--settings` with `AGY_NO_TOOLS` from `app/core/agy.py` exactly. Since 2026-11-03 it is `{"permissions":{"allow":[],"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)"]},"agentMode":null,"allowNonWorkspaceAccess":false}`: `--settings` replaces only the keys it names, and the owner's Windows `agentMode: "auto"` approved shell, read and write with only the empty allow list.
 - The check: any `step_update` with `step_type` `tool` whose `tool_name` is not `finish` kills agy's process tree and fails the call with `agy tried to use its own tool ({name}), so the call was stopped.`; a `result` event with a non-empty `denied_actions` fails it the same way (name from `denied_actions[0].action`).
 - The prompt goes inline (`-p`). It is at most `MAX_PROMPT_CHARS` (30,000) and the command line at most `MAX_COMMAND_UNITS` (32,766, counted by `_command_units`), both from `app/translation/agy_runner.py`. A conversation over budget drops its oldest user turns first; one turn still over budget fails with `the conversation is too long for agy; Clear the chat`.
 - Every subprocess gets an argument list, never a shell. agy runs in an empty `tempfile.TemporaryDirectory`.
