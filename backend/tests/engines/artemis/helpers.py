@@ -125,7 +125,8 @@ def _names(text: str) -> list[str] | None:
     """The names in `{"a"},` or `{"a","b"},`; None when the line is anything else.
 
     The names come from the quoted spans, not from splitting on `,`: a name may hold a comma once the export writes
-    English into the second slot (`"Suzume, the elder"`).
+    English into the second slot (`"Suzume, the elder"`). Any number of slots is read, so a test can hand the export
+    a source the game's name box cannot show and see it refused rather than silently cut down to two.
     """
     if not (text.startswith("{") and text.endswith("},")):
         return None
@@ -144,4 +145,4 @@ def _names(text: str) -> list[str] | None:
         names.append(name)
     if inner[at:]:
         return None
-    return names if 1 <= len(names) <= 2 else None
+    return names if len(names) >= 1 else None

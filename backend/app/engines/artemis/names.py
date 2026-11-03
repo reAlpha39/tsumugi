@@ -7,8 +7,10 @@ slot one and takes slot two from the project's names.
 
 VNTextPatch's `insertlocal` refuses a change in the slot count by writing an empty file and exiting 0 (measured,
 `Translation type mismatch`), so the export hands it the source's names exactly as they were and sets slot two here,
-on the text it wrote. The `.ast` escape for a quote, a backslash or a line break is not measured, so a name holding
-one is refused rather than guessed: the wrong guess is a script the game cannot read.
+on the text it wrote. The `.ast` escape for a quote, a backslash, a line break or a control character is not
+measured, so a name holding one is refused rather than guessed: the wrong guess is a script the game cannot read. A
+table the edit would write exactly as it already stands is left byte for byte, so a source's own spelling (a `\\u`
+escape included) survives.
 """
 
 import json
@@ -16,8 +18,16 @@ import re
 from collections.abc import Mapping
 
 NAME_LINE = re.compile(r'^name=\{((?:"[^"]*",?)+)\},\r?$', re.M)
-# What a slot may not hold: `"` ends the string, `\` starts an escape, and a break would end the line.
-UNWRITABLE = ('"', "\\", "\r", "\n")
+# One quoted name. The line pattern allows no `"` inside one, but an escape such as `\u9234` is still possible.
+QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def _decoded(inner: str) -> list[str] | None:
+    """What a matched line's names decode to, or None when a quoted name is not a JSON string."""
+    try:
+        return [json.loads(m.group(0)) for m in QUOTED.finditer(inner)]
+    except json.JSONDecodeError:
+        return None
 
 
 def shown_names(source: list[str], speaker: str | None, names: Mapping[str, str]) -> tuple[list[str], str | None]:
@@ -25,13 +35,18 @@ def shown_names(source: list[str], speaker: str | None, names: Mapping[str, str]
 
     `source` is the entry's own slots. No speaker (narration) and no slots leave it alone. One slot gains the speaker
     as slot two. Two slots keep slot one and take slot two from `names`; a slot two the map does not hold stays
-    Japanese, which is a name the owner has not translated yet, not a failure.
+    Japanese, which is a name the owner has not translated yet, not a failure. More than two slots is refused: the
+    name box shows at most two, so anything past the second would be dropped with nothing saying so.
 
     The map is keyed on the trimmed tag (`app/characters.py` `_tag`), while a slot is stored verbatim, so a slot with
     padding is looked up both ways: otherwise it would keep Japanese with nothing saying why.
     """
     if speaker is None or not source:
         return source, None
+    if len(source) > 2:
+        raise RuntimeError(
+            f"cannot show a name table of {len(source)} slots ({', '.join(source)}): the name box holds at most two"
+        )
     if len(source) == 1:
         return [source[0], speaker], None
     english = names.get(source[1]) or names.get(source[1].strip(" \t　"))
@@ -41,24 +56,28 @@ def shown_names(source: list[str], speaker: str | None, names: Mapping[str, str]
 def set_names(text: str, wanted: list[list[str]]) -> str:
     """`wanted[i]` is the slot list for the i-th name table, in the order the file holds them.
 
-    Every matched line becomes `name={"a","b"},` with its own line ending, and nothing else in the file changes. The
-    count must match: a script holding fewer tables than the caller asked for would otherwise get fewer names, and
-    the messages after the shortfall would keep Japanese with nothing saying so.
+    Every matched line becomes `name={"a","b"},` with its own line ending, and nothing else in the file changes. A
+    line whose own names already decode to `wanted` is left as it is, so an untouched entry keeps its own spelling
+    rather than being re-serialised. The count must match: a script holding fewer tables than the caller asked for
+    would otherwise get fewer names, and the messages after the shortfall would keep Japanese with nothing saying so.
     """
     found = list(NAME_LINE.finditer(text))
     if len(found) != len(wanted):
         raise RuntimeError(f"{len(wanted)} name tables were asked for, but the script holds {len(found)}")
     parts, at = [], 0
     for match, slots in zip(found, wanted):
-        for slot in slots:
-            if any(char in slot for char in UNWRITABLE):
-                raise RuntimeError(
-                    f"cannot write the name {slot!r}: the .ast string escape for a quote, a backslash or a line "
-                    "break is not measured"
-                )
         parts.append(text[at : match.start()])
-        names = ",".join(json.dumps(slot, ensure_ascii=False) for slot in slots)
-        parts.append(f"name={{{names}}}," + ("\r" if match.group(0).endswith("\r") else ""))
+        if _decoded(match.group(1)) == slots:
+            parts.append(match.group(0))  # already what was asked for: not one byte of it changes
+        else:
+            for slot in slots:
+                if "\\" in json.dumps(slot, ensure_ascii=False):
+                    raise RuntimeError(
+                        f"cannot write the name {slot!r}: the .ast string escape for a quote, a backslash, a line "
+                        "break or a control character is not measured"
+                    )
+            names = ",".join(json.dumps(slot, ensure_ascii=False) for slot in slots)
+            parts.append(f"name={{{names}}}," + ("\r" if match.group(0).endswith("\r") else ""))
         at = match.end()
     parts.append(text[at:])
     return "".join(parts)
