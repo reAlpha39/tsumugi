@@ -1,0 +1,297 @@
+"""The Siglus extraction job: three `siglus-ssu` calls feed a tree that moves into dump/ after the last Stop check,
+with the game's own `Scene.pck` beside it, and the shared import follows.
+
+The game folder is only read, so the tests hash it before and after.
+"""
+
+import hashlib
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app import cxdec_process, siglus_extract
+from app.core.config import Settings
+from app.db.models import Job, JobEvent, Line, Project, ScriptFile
+from app.dumping import dump_dir
+from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.siglus.adapter import ORIGINAL_PCK
+from app.projects import create_project, parser_config
+from app.siglus_extract import run_siglus_extract, start_siglus_extract
+from tests.engines.siglus.helpers import siglus_game
+
+SANA = 'KOE(000100020,001)@T("【サナ】「さむっ…」")R'
+NARRATION = '@T("地の文")R'
+SCENES = {
+    "a": {"ss": f"{SANA}\n", "csv": [(0, 3, "_00ef_ny", ""), (1, 3, "【サナ】「さむっ…」", ""), (2, 3, "地の文", "")]},
+    "b": {"ss": f"{NARRATION}\n", "csv": [(0, 3, "地の文", "")]},
+}
+# One `kind 1` row no message claims: the scene is refused whole, the rest import.
+BAD_SCENE = {"ss": f"{SANA}\n", "csv": [(0, 3, "【サナ】「さむっ…」", ""), (1, 1, "どこにも無い行", "")]}
+# What the import stages: every `.dat` and `.inc` (part 2 repacks from them), the game's own archive, and not
+# `Gameexe.ini`, which is the game's config.
+STAGED = [ORIGINAL_PCK, "a.dat", "a.dat.csv", "a.ss", "b.dat", "b.dat.csv", "b.ss", "x.inc", "暗号.dat"]
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return Settings(workspace_root=tmp_path / "ws")
+
+
+@pytest.fixture
+def make(settings):
+    def make(folder="game"):
+        game = siglus_game(settings.workspace_root.parent / folder)
+        ctx = create_project(settings, title=f"siglus-{folder}", game_path=game, extracted_dir=None,
+                             game_exe="SiglusEngine.exe")
+        return ctx, game
+
+    return make
+
+
+@pytest.fixture
+def queue_job(settings, monkeypatch):
+    """start_siglus_extract without its thread: the test runs the job itself."""
+
+    def queue(ctx) -> int:
+        with monkeypatch.context() as m:
+            m.setattr("threading.Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+            return start_siglus_extract(ctx, settings)
+
+    return queue
+
+
+@pytest.fixture
+def run_job(settings, queue_job, siglus_fake):
+    def run(ctx, **plan) -> int:
+        siglus_fake.plan(**{"profile": 2, "scenes": SCENES, **plan})
+        job_id = queue_job(ctx)
+        run_siglus_extract(ctx, settings, job_id)
+        return job_id
+
+    return run
+
+
+def job_of(ctx, job_id) -> tuple[Job, list[JobEvent]]:
+    with ctx.Session() as db:
+        events = db.query(JobEvent).filter(JobEvent.job_id == job_id).order_by(JobEvent.id).all()
+        return db.get_one(Job, job_id), events
+
+
+def project_of(ctx) -> Project:
+    with ctx.Session() as db:
+        return db.get_one(Project, ctx.slug)
+
+
+def imported(events) -> JobEvent:
+    [event] = [e for e in events if e.kind == "info" and "kept" in e.data]
+    return event
+
+
+def set_status(ctx, job_id, status) -> None:
+    with ctx.Session() as db:
+        db.get_one(Job, job_id).status = status
+        db.commit()
+
+
+def files_under(folder: Path) -> list[str]:
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+def snapshot(folder: Path) -> dict:
+    return {
+        p.relative_to(folder).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_size,
+                                           p.stat().st_mtime_ns)
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def wait_for_calls(siglus_fake, timeout=30) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if siglus_fake.calls():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_a_run_writes_the_tree_sets_extracted_dir_stores_the_profile_and_imports(make, run_job):
+    ctx, game = make()
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert files_under(dump_dir(ctx)) == sorted(["Gameexe.ini", *STAGED])
+    assert (dump_dir(ctx) / ORIGINAL_PCK).read_bytes() == (game / "Scene.pck").read_bytes()
+    assert files_under(ctx.dir / "source") == STAGED  # the build's inputs, and not the game's own config
+    project = project_of(ctx)
+    assert project.extracted_dir == str(dump_dir(ctx))
+    assert ParserConfig.from_dict(project.parser_config).siglus_const_profile == 2
+    assert parser_config(project).siglus_const_profile == 2  # every route that reads the config still works
+    with ctx.Session() as db:
+        assert {f.relative_path for f in db.query(ScriptFile).all()} == {"a.ss", "b.ss"}
+        assert db.query(Line).count() == 2
+    assert imported(events).data["new"] == 2
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_profile_zero_is_stored(make, run_job):
+    ctx, _ = make()
+    assert run_job(ctx, profile=0)
+    assert project_of(ctx).parser_config["siglus_const_profile"] == 0  # `0` is a profile, not "unset"
+
+
+def test_not_payload_same_ends_done_with_errors_without_importing(make, run_job):
+    ctx, _ = make()
+    job, events = job_of(ctx, run_job(ctx, status="PAYLOAD_DIFF",
+                                      detail="profile=2 same=0 text_only=0 real_diff=79"))
+    assert job.status == "done_with_errors"
+    [failed] = [e for e in events if e.kind == "failed"]
+    assert "PAYLOAD_DIFF" in failed.message
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_bad_scene_is_in_the_summary_and_the_rest_import(make, run_job):
+    ctx, _ = make()
+    job, events = job_of(ctx, run_job(ctx, scenes={**SCENES, "c": BAD_SCENE}))
+    assert job.status == "done"
+    assert imported(events).data["unreadable"] == ["c.ss"]
+    assert files_under(ctx.dir / "source") == sorted([*STAGED, "c.dat"])  # the refused scene, and not its text map
+
+
+def test_stop_kills_the_tool_and_leaves_everything_as_it_was(make, queue_job, settings, siglus_fake, monkeypatch):
+    ctx, _ = make()
+    siglus_fake.plan(profile=2, scenes=SCENES, sleep=30)
+    killed, original = [], cxdec_process.kill
+
+    def kill(proc, job):
+        killed.append(proc)
+        original(proc, job)
+
+    monkeypatch.setattr(cxdec_process, "kill", kill)
+    job_id = queue_job(ctx)
+    thread = threading.Thread(target=run_siglus_extract, args=(ctx, settings, job_id))
+    thread.start()
+    assert wait_for_calls(siglus_fake)
+    set_status(ctx, job_id, "cancelled")
+    thread.join(30)
+    assert not thread.is_alive() and killed and killed[0].poll() is not None
+    job, events = job_of(ctx, job_id)
+    assert job.status == "cancelled"
+    assert not [e for e in events if "Internal error" in e.message]  # a Stop is not an error
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_cancelled_job_spawns_no_further_tool(make, queue_job, settings, siglus_fake):
+    ctx, _ = make()
+    siglus_fake.plan(profile=2, scenes=SCENES)
+    job_id = queue_job(ctx)
+    set_status(ctx, job_id, "cancelled")
+    run_siglus_extract(ctx, settings, job_id)
+    assert siglus_fake.calls() == []
+    assert job_of(ctx, job_id)[0].status == "cancelled"
+
+
+def test_the_game_folder_is_unchanged(make, run_job):
+    ctx, game = make()
+    before = snapshot(game)
+    assert run_job(ctx)
+    assert snapshot(game) == before
+
+
+def test_a_path_with_a_space_and_japanese_reaches_the_tool(make, run_job, siglus_fake):
+    ctx, game = make("ゲーム フォルダ")
+    assert run_job(ctx)
+    pck = game / "Scene.pck"
+    assert "ゲーム フォルダ" in str(pck)  # the fixture really did put the game there
+    assert siglus_fake.calls()[0][-1] == str(pck)
+
+
+def test_re_extraction_keeps_a_translation(make, run_job):
+    ctx, _ = make()
+    run_job(ctx)
+    with ctx.Session() as db:
+        line = db.query(Line).join(ScriptFile).filter(ScriptFile.relative_path == "a.ss", Line.ordinal == 0).one()
+        line.translation, line.status = "Brr...", "accepted"
+        line_id = line.id
+        db.commit()
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert imported(events).data["kept"] == 2 and imported(events).data["orphaned"] == 0
+    with ctx.Session() as db:
+        assert db.get_one(Line, line_id).translation == "Brr..."
+
+
+def test_a_link_at_the_original_archive_is_replaced_not_written_through(make, run_job, tmp_path):
+    ctx, game = make()
+    victim = tmp_path / "victim.bin"
+    victim.write_bytes(b"keep")
+    dump_dir(ctx).mkdir(parents=True)
+    try:
+        (dump_dir(ctx) / ORIGINAL_PCK).symlink_to(victim)
+    except OSError:
+        pytest.skip("no symlinks here")
+    assert run_job(ctx)
+    assert victim.read_bytes() == b"keep"
+    assert not (dump_dir(ctx) / ORIGINAL_PCK).is_symlink()
+    assert (dump_dir(ctx) / ORIGINAL_PCK).read_bytes() == (game / "Scene.pck").read_bytes()
+
+
+def test_a_failed_copy_ends_done_with_errors(make, run_job, monkeypatch):
+    ctx, _ = make()
+
+    def full(pck, dump):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(siglus_extract, "_copy_original", full)
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert "The bundled tools could not run: the disk is full" in [e.message for e in events if e.kind == "failed"]
+    assert project_of(ctx).extracted_dir is None  # nothing was imported
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_start_refuses_while_a_run_is_active(make, queue_job):
+    ctx, _ = make()
+    queue_job(ctx)
+    with pytest.raises(HTTPException) as refused:
+        queue_job(ctx)
+    assert (refused.value.status_code, refused.value.detail) == (409, "a run is already active")
+
+
+def test_start_needs_the_exe_and_the_scene_pck(make, queue_job):
+    ctx, game = make()
+    (game / "Scene.pck").unlink()
+    with pytest.raises(HTTPException) as refused:
+        queue_job(ctx)
+    assert (refused.value.status_code, refused.value.detail) == (
+        409, "no SiglusEngine.exe and Scene.pck in the game folder")
+
+
+def test_start_needs_siglus_ssu_installed(make, queue_job, monkeypatch):
+    from app.core.tools import ToolMissing
+    from app.engines.siglus import tool
+
+    ctx, _ = make()
+    monkeypatch.setattr(tool, "PREFIX", list(tool.DEFAULT_PREFIX))
+    monkeypatch.setattr(tool.importlib.util, "find_spec", lambda name: None)
+    with pytest.raises(ToolMissing):
+        queue_job(ctx)
+
+
+def test_start_creates_an_extract_job_and_its_thread(make, settings, monkeypatch):
+    ctx, _ = make()
+    started = []
+    monkeypatch.setattr("threading.Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    job_id = start_siglus_extract(ctx, settings)
+    assert started[0]["target"] is run_siglus_extract and started[0]["daemon"] is True
+    assert started[0]["args"] == (ctx, settings, job_id)
+    job, _ = job_of(ctx, job_id)
+    assert (job.stage, job.status, job.options) == ("extract", "queued", {"extract": True, "method": "cxdec"})
