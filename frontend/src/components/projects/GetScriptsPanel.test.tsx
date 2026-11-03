@@ -449,6 +449,30 @@ test('autoStart starts the yu-ris extraction once', async () => {
   expect(start).toHaveBeenCalledTimes(1)
 })
 
+const SIGLUS_INTRO = "Reads Scene.pck with siglus-ssu and saves each scene's source and text table for import, without running the game. The game folder is not changed."
+
+test('a siglus project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {
+  const dump = vi.spyOn(api, 'getDump')
+  const settings = vi.mocked(api.getSettings)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'siglus', isHost: false, hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+  expect(screen.getByText(SIGLUS_INTRO)).toBeInTheDocument()
+  expect(screen.queryByText(/GARbro/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Turn on Allow host actions from the LAN/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
+  expect(dump).not.toHaveBeenCalled()
+  expect(settings).not.toHaveBeenCalled()
+})
+
+test('autoStart starts the siglus extraction once', async () => {
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} autoStart />, { engine: 'siglus' })
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
+  expect(start).toHaveBeenCalledTimes(1)
+})
+
 test('lists Let an agent extract last', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)

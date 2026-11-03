@@ -115,6 +115,21 @@ test('a new yu-ris project starts Extract with bundled tools by itself and is no
   expect(screen.queryByText(/were not imported/)).not.toBeInTheDocument()
 })
 
+test('a new siglus project starts Extract with bundled tools by itself and is not told its scripts were not imported', async () => {
+  vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { id: 'g', engine: 'siglus' }))
+  vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  const imp = vi.spyOn(api, 'importProject')
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  renderFlow()
+  await fillRequired()
+  await userEvent.click(screen.getByRole('button', { name: /create project and import/i }))
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
+  expect(start).toHaveBeenCalledWith('g')
+  expect(imp).not.toHaveBeenCalled()
+  expect(screen.queryByText(/were not imported/)).not.toBeInTheDocument()
+})
+
 test('a failed bgi extraction does not claim the import failed', async () => {
   vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { id: 'b', engine: 'bgi' }))
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
