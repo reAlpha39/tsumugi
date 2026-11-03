@@ -188,6 +188,13 @@ test('engine and sort read from the URL, and an unknown value falls back', async
   expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveValue('recent')
 })
 
+test('an unknown engine in the URL falls back to all engines', async () => {
+  mount([named('a', 'Alpha', { engine: 'bgi' }), named('b', 'Beta', { engine: 'kirikiri' })], { url: '/?engine=foo' })
+  await screen.findByRole('link', { name: 'Alpha' })
+  expect(rowTitles()).toHaveLength(2)
+  expect(screen.getByRole('combobox', { name: 'Engine' })).toHaveValue('')
+})
+
 test('no match offers to clear the search and filters', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha'), named('b', 'Beta')])
