@@ -53,7 +53,7 @@ def test_running_stop_and_late_reply(client, project_slug, ready):
         release.set(); release2.set(); wait_idle(client, project_slug)
 
 
-@pytest.mark.parametrize('runner', [None, 'missing', 'batch', 'agy'])
+@pytest.mark.parametrize('runner', [None, 'missing', 'batch'])
 def test_post_without_a_runner_is_409(client, project_slug, app, runner):
     app.state.settings.assistant.runner = runner
     app.state.settings.runners = [RunnerConfig(name='batch', base_url='https://example.org', model='m', batch=True), RunnerConfig(name='agy', type='agy', model='m')]
@@ -557,3 +557,47 @@ def test_stop_drops_the_partial_answer(client, project_slug, ready):
         release.set()
     time.sleep(.1)
     assert client.get(url(project_slug)).json()['turn']['partial'] is None
+
+
+def test_agy_missing_path_reports_error_and_never_reads_key(client, project_slug, app, monkeypatch):
+    app.state.settings.assistant.runner = 'agy-low'
+    app.state.settings.runners = [RunnerConfig(name='agy-low', type='agy', model='m')]
+    app.state.settings.agy_path = None
+    monkeypatch.setattr('app.api.assistant.get_key', lambda *args: pytest.fail('agy has no key'))
+    assert client.get(url(project_slug)).json()['runner'] == {'name': 'agy-low', 'ok': True}
+    assert client.post(url(project_slug) + '/messages', json={'text': 'hello'}).status_code == 202
+    rows = wait_idle(client, project_slug)['messages']
+    assert rows[-1]['kind'] == 'error' and rows[-1]['text'] == 'set the agy path in Settings'
+
+
+def test_stop_kills_owner_outside_registry_lock(client, project_slug, app, ready, monkeypatch):
+    from app.assistant.engine import turn_owner
+    entered = threading.Event()
+    def chat(req, **_):
+        entered.set()
+        handle.stop.wait(5)
+        return text('late')
+    ready.chat = chat
+    turns = app.state.assistant_turns
+    handle = None
+    # Capture the handle created by the route before its worker starts.
+    original = turns.start
+    def start(slug):
+        nonlocal handle
+        handle = original(slug)
+        return handle
+    monkeypatch.setattr(turns, 'start', start)
+    killed = []
+    def kill(owner):
+        acquired = threading.Event()
+        def check():
+            with turns.locked(): acquired.set()
+        t = threading.Thread(target=check); t.start()
+        assert acquired.wait(.5)
+        t.join()
+        killed.append(owner)
+    monkeypatch.setattr('app.core.proc.kill_owned', kill)
+    assert client.post(url(project_slug) + '/messages', json={'text': 'hi'}).status_code == 202
+    assert entered.wait(2)
+    assert client.post(url(project_slug) + '/stop').status_code == 200
+    assert killed == [turn_owner(project_slug, handle)]
