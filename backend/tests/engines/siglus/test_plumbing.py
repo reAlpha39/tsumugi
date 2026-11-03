@@ -2,7 +2,6 @@
 part-2 refusals. The extraction, the import and the build arrive in later tasks."""
 
 import sys
-from pathlib import Path
 
 import pytest
 

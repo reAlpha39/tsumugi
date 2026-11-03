@@ -165,6 +165,31 @@ def test_not_payload_same_ends_done_with_errors_without_importing(make, run_job)
     assert not (ctx.dir / siglus_extract.WORK).exists()
 
 
+def test_a_timed_out_call_keeps_the_key_out_of_the_job_log(make, queue_job, settings, siglus_fake, monkeypatch):
+    """A `-x` that hangs is logged with its last output lines, and those hold the key the tool prints first."""
+    ctx, _ = make()
+    siglus_fake.plan(profile=2, scenes=SCENES, hang=30)
+    monkeypatch.setattr("app.bgi_extract.TOOL_TIMEOUT_S", 0.5)  # the per-call timeout every job call takes
+    job_id = queue_job(ctx)
+    run_siglus_extract(ctx, settings, job_id)
+    job, events = job_of(ctx, job_id)
+    assert job.status == "done_with_errors"
+    assert any(e.kind == "failed" and "timed out" in e.message for e in events)
+    logged = "\n".join([e.message for e in events] + [str(e.data) for e in events])
+    assert "00112233" not in logged and "key source" not in logged.lower()
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
+
+
+def test_a_failed_text_map_call_keeps_the_key_out_of_the_job_log(make, run_job):
+    """The same for a plain failure: the `-m` tail reaches no event either."""
+    ctx, _ = make()
+    job, events = job_of(ctx, run_job(ctx, fail="m"))
+    assert job.status == "done_with_errors"
+    logged = "\n".join([e.message for e in events] + [str(e.data) for e in events])
+    assert "00112233" not in logged and "key source" not in logged.lower()
+    assert any(e.kind == "failed" and "siglus-ssu -m failed" in e.message for e in events)
+
+
 def test_a_bad_scene_is_in_the_summary_and_the_rest_import(make, run_job):
     ctx, _ = make()
     job, events = job_of(ctx, run_job(ctx, scenes={**SCENES, "c": BAD_SCENE}))

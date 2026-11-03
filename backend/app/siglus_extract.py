@@ -39,6 +39,13 @@ from app.yuris_extract import _copy_tree
 WORK = "siglus-work"
 
 
+def siglus_runner(ctx: ProjectContext, job_id: int) -> extract.Run:
+    """`job_runner` with `tool.scrub` on the tail a timeout logs: `siglus-ssu` prints the game's key on every `-x` and
+    `-m`, and BGI's runner is shared, so only this engine scrubs."""
+    run = job_runner(ctx, job_id)
+    return lambda command, cwd: run(command, cwd, scrub_tail=tool.scrub)
+
+
 def start_siglus_extract(ctx: ProjectContext, settings: Settings) -> int:
     with _project_lock(ctx), ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
@@ -124,7 +131,7 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> s
     ready) or a final status, which leaves dump/ as it found it."""
     pck = _scene_pck(game_path)
     got = extract.extract_scenes(
-        pck, work / "tmp", lambda message: _log(ctx, job_id, "info", message), job_runner(ctx, job_id)
+        pck, work / "tmp", lambda message: _log(ctx, job_id, "info", message), siglus_runner(ctx, job_id)
     )
     _copy_original(pck, got.folder)  # staged with the scenes, not written into dump/
     if cx._status(ctx, job_id) == "cancelled":

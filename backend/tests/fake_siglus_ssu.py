@@ -89,11 +89,14 @@ def _maps(folder: str, pck: str, plan: dict) -> int:
 def main(argv: list[str]) -> int:
     _log(argv)
     plan = json.loads(Path(os.environ["FAKE_SIGLUS_PLAN"]).read_text(encoding="utf-8"))
-    time.sleep(float(plan.get("sleep", 0)))
     if argv[:1] == ["test"]:
+        time.sleep(float(plan.get("sleep", 0)))
         return _report(argv[argv.index("--report-json") + 1], argv[-1], plan)
+    # The key lines come first, as the real tool prints them at the start of every call that reads the key.
     print(f"key source try: {KEY}", flush=True)
     print(f"key source accepted: {KEY}", flush=True)
+    time.sleep(float(plan.get("sleep", 0)))
+    time.sleep(float(plan.get("hang", 0)))  # a call that outlives its timeout, with the key already on the pipe
     profile = argv[argv.index("--const-profile") + 1]
     if str(plan.get("profile")) != profile:  # a wrong profile must fail loudly, never extract garbage
         return _fail(f"cannot use --const-profile {profile}: the archive's profile is {plan.get('profile')}",

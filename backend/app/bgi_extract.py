@@ -9,6 +9,7 @@ they were. Nothing is written to the game folder. There is no job deadline: a ca
 import json
 import math
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -41,14 +42,16 @@ class Stopped(Exception):
 
 
 def job_runner(ctx: ProjectContext, job_id: int) -> extract.Run:
-    """The `run(command, cwd)` callback for `extract_scripts`: one stop-aware tool call, output not logged."""
+    """The `run(command, cwd)` callback for `extract_scripts`: one stop-aware tool call, output not logged.
+    `scrub_tail` is passed through to `_run_tool` (a tool that prints a key on the timeout path); the default is none."""
 
-    def run(command: list[str], cwd: Path) -> tuple[int, list[str]]:
+    def run(command: list[str], cwd: Path, scrub_tail: Callable[[list[str]], list[str]] = list) -> tuple[int, list[str]]:
         if cx._status(ctx, job_id) == "cancelled":
             raise Stopped
         done = cx._run_tool(
             ctx, job_id, command, label=Path(command[0]).stem, cwd=cwd, deadline=math.inf,
             timeout_s=TOOL_TIMEOUT_S, quiet=True, listing=True, fails=lambda *a: False, decode=extract._decode,
+            scrub_tail=scrub_tail,
         )
         if done.outcome == "cancelled":
             raise Stopped
