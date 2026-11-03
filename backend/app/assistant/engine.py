@@ -3,10 +3,13 @@ import logging
 import threading
 
 from app.assistant import cards, events, policy, store
+from app.assistant.agy_chat import AgyChatRunner
 from app.assistant.prompt import SYSTEM_PROMPT, to_wire, trim_history
 from app.assistant.registry import default_registry
 from app.assistant.scrub import scrub, scrubbed_traceback, tool_error_text
 from app.assistant.tools.base import ToolEnv, ToolError, line_snapshot, trim_result
+from app.core import proc
+from app.core.agy import resolve_agy
 from app.core.secrets import get_key
 from app.db.models import Line, Project
 from app.translation.chat import ChatRequest, ToolCall
@@ -53,12 +56,12 @@ class TurnRegistry:
         with self._lock:
             handle = self._turns.get(slug)
             if handle is None:
-                return False
+                return None
             with handle.lock:
                 handle.stop.set()
                 del self._turns[slug]
                 self._stopped.add((slug, handle))
-            return True
+            return handle
 
     def winding_down(self, slug):
         with self._lock:
@@ -92,13 +95,22 @@ def resolve_chat_runner(settings):
     if config is None:
         raise AssistantRunnerError('Assistant runner not found.')
     if config.type == 'agy':
-        raise AssistantRunnerError('agy comes in A1c')
+        return AgyChatRunner(config, resolve_agy(settings.agy_path))
     if config.batch:
         raise AssistantRunnerError('A batch runner cannot be used for the assistant.')
     return ApiRunner(config, get_key(config.name, config.base_url))
 
 
+def turn_owner(slug, handle):
+    return ('assistant', slug, id(handle))
+
+
 def advance(app, ctx, caller, handle, *, registry=None, answer=None):
+    with proc.owned_by(turn_owner(ctx.slug, handle), handle.stop):
+        _advance(app, ctx, caller, handle, registry=registry, answer=answer)
+
+
+def _advance(app, ctx, caller, handle, *, registry=None, answer=None):
     registry = registry if registry is not None else default_registry()
     settings = app.state.settings
     count = 0

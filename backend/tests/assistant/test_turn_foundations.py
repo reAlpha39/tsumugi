@@ -276,8 +276,7 @@ def test_resolve_refuses_ineligible_runners():
     from app.assistant.engine import AssistantRunnerError, resolve_chat_runner
     from app.core.config import RunnerConfig
     for settings in (Settings(), Settings(assistant={'runner': 'missing'}),
-                     Settings(assistant={'runner': 'batch'}, runners=[RunnerConfig(name='batch', base_url='https://example.org', model='m', batch=True)]),
-                     Settings(assistant={'runner': 'agy'}, runners=[RunnerConfig(name='agy', type='agy', model='m')])):
+                     Settings(assistant={'runner': 'batch'}, runners=[RunnerConfig(name='batch', base_url='https://example.org', model='m', batch=True)])):
         with pytest.raises(AssistantRunnerError):
             resolve_chat_runner(settings)
 
@@ -454,3 +453,36 @@ def test_wire_pairs_card_result_across_stop_note():
     wire = to_wire(rows)
     assert [row['role'] for row in wire] == ['user', 'assistant', 'tool', 'assistant', 'assistant']
     assert wire[2]['content'] == '{"ok": true}'
+
+
+def test_resolve_agy_uses_resolved_path(monkeypatch):
+    from app.assistant.engine import resolve_chat_runner
+    from app.assistant.agy_chat import AgyChatRunner
+    from app.core.config import RunnerConfig
+    monkeypatch.setattr('app.assistant.engine.resolve_agy', lambda path: '/bin/agy' if path == 'agy' else None)
+    settings = Settings(agy_path='agy', assistant={'runner': 'agy'}, runners=[RunnerConfig(name='agy', type='agy', model='m')])
+    runner = resolve_chat_runner(settings)
+    assert isinstance(runner, AgyChatRunner) and runner.command('p')[0] == '/bin/agy'
+
+
+def test_turn_owners_are_unique_and_advance_uses_owner(tmp_path, monkeypatch):
+    from app.assistant.engine import TurnRegistry, advance, turn_owner
+    from app.core import proc
+    from app.assistant.registry import ToolRegistry
+    turns = TurnRegistry()
+    h1 = turns.start('p')
+    assert turns.stop('p') is h1
+    h2 = turns.start('p')
+    assert turn_owner('p', h1) != turn_owner('p', h2)
+    session = open_db(tmp_path / 'p.db')
+    ctx = ProjectContext('p', tmp_path, session)
+    with session() as db:
+        db.add(Project(id='p', title='P', game_path='.')); db.commit()
+    seen = []
+    class Runner:
+        def chat(self, req, **_):
+            seen.append(proc.current_owner.get())
+            return ChatResult('done', (), 0, 0, 0, 0, 'fake')
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())
+    advance(SimpleNamespace(state=SimpleNamespace(settings=Settings())), ctx, Caller(True), h2, registry=ToolRegistry([]))
+    assert seen == [turn_owner('p', h2)]
