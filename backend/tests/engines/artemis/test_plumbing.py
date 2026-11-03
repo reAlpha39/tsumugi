@@ -1,5 +1,7 @@
 """Detection, the adapter's facts and the registry entry: what makes an Artemis game an Artemis project."""
 
+from pathlib import Path
+
 import pytest
 
 from app import dumping
@@ -50,6 +52,22 @@ def test_pfs_archives_sorted_and_magic_checked(tmp_path):
     (tmp_path / "a.pfs").write_bytes(b"pf8" + b"\x00" * 8)
     (tmp_path / "c.pfs").write_bytes(b"xyz" + b"\x00" * 8)
     assert pfs_archives(tmp_path) == [tmp_path / "a.pfs", tmp_path / "b.pfs"]
+
+
+def test_an_unreadable_pfs_is_not_evidence_of_artemis(tmp_path, monkeypatch):
+    # A locked archive must read as "not this engine", not as a 500 out of POST /api/projects.
+    game = artemis_game(tmp_path / "game")
+
+    real_open = Path.open
+
+    def denied(self, *args, **kwargs):
+        if self.suffix == ".pfs":
+            raise PermissionError(13, "denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", denied)
+    assert pfs_archives(game) == []
+    assert ArtemisAdapter(load_settings()).identify(game) is False
 
 
 def test_adapter_facts():
