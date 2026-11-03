@@ -279,7 +279,7 @@ def test_build_with_an_unencodable_translation_is_not_nothing_to_export(client, 
     with db_for(project_slug) as db:
         db.get(Project, project_slug).engine = "yuris"
         line = db.query(Line).filter(Line.ordinal == 1).one()
-        line.translation, line.status = "An \u2014 em dash", "accepted"
+        line.translation, line.status = "An \u2013 en dash", "accepted"
         db.commit()
 
     r = client.post(f"/api/projects/{project_slug}/patch/build")

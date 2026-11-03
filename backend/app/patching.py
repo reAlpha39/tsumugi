@@ -15,7 +15,7 @@ from app.db.models import Character, Line, Project, ScriptFile
 from app.engines import BY_ENGINE, FALLBACK_ENGINE
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
 from app.engines.bgi.adapter import is_bgi, wrap_bgi
-from app.engines.bgi.encoding import UnencodableText, unencodable
+from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalikes
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, decode_script, parse
 from app.projects import ProjectContext, check_inputs, parser_config
 from app.queries import progress
@@ -122,6 +122,7 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
         messages = collect_exports(db, project, adapter)
         config = dict(project.parser_config)
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
+        messages = with_lookalikes(messages)
         validate_encoding(messages)
     scripts = ctx.dir / "build" / "scripts"
     written = adapter.export_scripts(ctx.dir, config, messages, scripts)
