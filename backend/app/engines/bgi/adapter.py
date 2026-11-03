@@ -65,6 +65,14 @@ class BgiAdapter(EngineAdapter):
     def writes_cp932(cls) -> bool:
         return True  # a `.bgi` script stores Shift-JIS
 
+    @classmethod
+    def plain_text(cls) -> bool:
+        return True  # a `.bgi` message is plain: no markup, a real newline for a break
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return NOTHING_TO_EXTRACT
+
     def is_sidecar(self, rel: str) -> bool:
         return is_bgi(rel)  # a `.bgi` has no regions to parse: the export writes it whole
 

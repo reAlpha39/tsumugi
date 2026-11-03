@@ -15,6 +15,10 @@ from app.core.config import Settings
 from app.engines.base import EngineAdapter
 
 PFS_MAGICS = (b"pf6", b"pf8")
+# Kirikiri's dump and agent extraction refuse an Artemis project with this.
+NOTHING_TO_EXTRACT = (
+    "Dump by playing and Let an agent extract are Kirikiri's; an Artemis game's scripts come from Extract with bundled tools"
+)
 
 
 def _has_magic(path: Path) -> bool:
@@ -60,6 +64,14 @@ class ArtemisAdapter(EngineAdapter):
     @classmethod
     def writes_cp932(cls) -> bool:
         return False  # a `.ast` script stores UTF-8
+
+    @classmethod
+    def plain_text(cls) -> bool:
+        return True  # an `.ast` message is plain: no markup, a real newline for a break
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return NOTHING_TO_EXTRACT
 
     def is_sidecar(self, rel: str) -> bool:
         return is_ast(rel)  # a `.ast` is written whole; the export checks it against its sidecar

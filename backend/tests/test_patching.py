@@ -9,6 +9,7 @@ from app.core.config import load_settings
 from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE
 from app.engines.artemis.adapter import ArtemisAdapter
+from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
@@ -274,5 +275,44 @@ def test_a_kirikiri_build_with_an_encodable_translation_still_succeeds(db, proje
 
     monkeypatch.setattr(KirikiriAdapter, "build_patch", pack)
     assert build(project_ctx, load_settings()).read_bytes() == b"XP3"
+
+
+# --- what every engine declares about its message text and its extraction ------------------------------------------
+
+def test_every_adapter_declares_plain_text_and_nothing_to_extract():
+    """A new engine has to make both choices: inheriting the defaults silently would export its text the Kirikiri way,
+    and would hand it whichever refusal happened to be last in the chain."""
+    for cls in ADAPTERS:
+        assert "plain_text" in cls.__dict__, f"{cls.__name__} does not declare plain_text"
+        assert "nothing_to_extract" in cls.__dict__, f"{cls.__name__} does not declare nothing_to_extract"
+    assert [cls.plain_text() for cls in (KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter)] == [
+        False, True, False, True
+    ]
+
+
+def test_an_artemis_export_is_plain_text(tmp_path):
+    """An `.ast` message is plain text like BGI's: the `[[` escape is undone here and wrapped lines join with a real
+    newline, not Kirikiri's `[r]`."""
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="A", game_path=game, extracted_dir=None, game_exe=None,
+                         engine="artemis")
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path="script/a.ast", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=0, line_type="message", source_raw="\u3042", source_hash="h0",
+                    translation="a [[b] c", status="accepted"))  # `[[` is how a literal `[` is stored
+        project = db.get_one(Project, ctx.slug)
+        project.chars_per_line = 10
+        db.commit()
+        (message,) = collect_exports(db, project, ArtemisAdapter(load_settings()))["script/a.ast"]
+        assert message.body == "a [b] c"
+
+        line = db.query(Line).one()
+        line.translation = "one two three four"
+        db.commit()
+        (wrapped,) = collect_exports(db, project, ArtemisAdapter(load_settings()))["script/a.ast"]
+        assert wrapped.body == "one two\r\nthree four" and "[r]" not in wrapped.body
 
 

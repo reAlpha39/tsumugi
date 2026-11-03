@@ -58,8 +58,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     config = parser_config(project)
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
+    plain = adapter.plain_text()  # its text carries no markup, so the `[[` escape is undone here, not by a parser
     for line, rel in rows:
-        bgi = adapter.engine_name() == "bgi"  # its text is plain, so the `[[` escape is undone here, not by a parser
         if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             kind = "message"
         else:
@@ -68,12 +68,12 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
         if kind == "message":
             # The DB stores a literal `[` as `[[` for every engine (unmask writes it that way, and the punctuation
-            # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; BGI text is plain, so it is
-            # undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
-            text = line.translation.replace("[[", "[") if bgi else line.translation
+            # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; a plain-text engine has no
+            # parser, so it is undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
+            text = line.translation.replace("[[", "[") if plain else line.translation
             body = (
                 wrap_bgi(text, project.chars_per_line)
-                if bgi
+                if plain
                 else wrap_for_export(text, project.chars_per_line)
             )
         elif kind == "attr":

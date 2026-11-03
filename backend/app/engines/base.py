@@ -99,6 +99,20 @@ class EngineAdapter(ABC):
         ships corrupted text with nothing saying so. Declare it in every adapter (a test pins that)."""
         return True
 
+    @classmethod
+    def plain_text(cls) -> bool:
+        """True when the engine's message text is plain, so `collect_exports` undoes the `[[` escape and joins wrapped
+        lines with a real `\r\n` instead of Kirikiri's `[r]` markup. Kirikiri's own text goes through its parser and
+        Yu-ris keeps `[r]`, so it is False. Defaults to False, Kirikiri's behaviour, because a wrong True would put a
+        real newline into a script that draws it as nothing. Declare it in every adapter (a test pins that)."""
+        return False
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        """Why Kirikiri's ways of getting raw scripts (Dump by playing, Let an agent extract) do not apply to this
+        engine, or None for Kirikiri itself. Defaults to None. Declare it in every adapter (a test pins that)."""
+        return None
+
     @abstractmethod
     def identify(self, game_path: Path) -> bool: ...
 

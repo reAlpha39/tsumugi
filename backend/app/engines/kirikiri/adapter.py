@@ -108,6 +108,14 @@ class KirikiriAdapter(EngineAdapter):
     def writes_cp932(cls) -> bool:
         return False  # `.ks` is UTF-16 LE with a BOM, a `.scn` string is UTF-8
 
+    @classmethod
+    def plain_text(cls) -> bool:
+        return False  # its own text is KAG markup, read and written by the parser
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return None  # Kirikiri is the engine those ways of extracting belong to
+
     def is_sidecar(self, rel: str) -> bool:
         return is_scn(rel)
 
