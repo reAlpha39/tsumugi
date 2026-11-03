@@ -5,7 +5,7 @@ import pytest
 
 from app.assistant.agy_chat import AgyChatRunner, OWN_TOOL
 from app.assistant.agy_protocol import REPLY_SCHEMA
-from app.core.agy import NO_AGY
+from app.core.agy import AGY_NO_TOOLS, NO_AGY
 from app.core.config import RunnerConfig
 from app.translation.chat import ChatRequest
 from app.translation.runners import RunnerError
@@ -36,7 +36,7 @@ def result(response='{"kind":"answer","text":"Hi"}', **kwargs):
 def test_command(make):
     runner, _ = make
     argv = runner().command('P')
-    assert argv == ['C:/agy/agy.exe', '-p', 'P', '--model', MODEL, '--output-format', 'stream-json', '--print-timeout', '120s', '--settings', '{"permissions":{"allow":[]}}', '--json-schema', REPLY_SCHEMA]
+    assert argv == ['C:/agy/agy.exe', '-p', 'P', '--model', MODEL, '--output-format', 'stream-json', '--print-timeout', '120s', '--settings', AGY_NO_TOOLS, '--json-schema', REPLY_SCHEMA]
     assert not set(argv) & {'--dangerously-skip-permissions', '--mode', '--add-dir', '--continue', '--conversation'}
 
 def test_result(make):
