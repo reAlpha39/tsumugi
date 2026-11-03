@@ -6,17 +6,17 @@ which rows a message owns, and which rows no message owns at all: a `kind 1` or 
 holds text outside the shapes the parser reads, and a scene like that is refused rather than imported half-Japanese.
 A `kind 3` row is not counted when unused, because asset names live there too.
 
-The two measured layouts drive the matching. Sana-chan merges a repeated string into one `kind 3` row and lists its
-rows out of source order, so a key can be found above or below the cursor, and a repeat that finds nothing ahead
-takes the nearest unused row behind it, sharing a row only when every earlier one is claimed. anemoi writes one row
-per occurrence with identical texts, so identical keys take successive rows. `NLI` and a real newline are the same text on both sides, so every comparison goes through
-`nli_to_newline`.
+Rows are matched in **`index` order**, not file order: a scene's rows are listed out of source order and the index is
+what says where a string sits. A macro message owns the single `kind 3` row holding `【speaker】text`. A native message
+owns a **run** of consecutive `kind 1` rows whose texts join to its text, with `kind 3` rows (a ruby annotation) claimed
+inside the run, and the nearest `kind 2` row above the run that holds its speaker's name or one of its `/` parts. A run
+is taken at or after the cursor first, so a repeat never leaves an unused row behind while an unused one exists;
+`NLI` and a real newline are the same text on both sides, so every comparison goes through `nli_to_newline`.
 """
 
 import csv
 import io
 import re
-from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -28,6 +28,9 @@ SPEAKER = 2
 ASSET = 3
 
 _UNESCAPE = re.compile(r"\\(\\|n|r|t|u([dD][89a-fA-F][0-9a-fA-F]{2}))")
+# A ruby annotation: `総羽愛乃（ふさばあいの）`. The CSV holds the annotation as its own kind 3 row inside the run.
+_RUBY = re.compile(r"（[^（）]*）")
+_NAME_SPLIT = re.compile(r"[／/]")
 
 
 class CsvError(ValueError):
@@ -97,44 +100,126 @@ def read_rows(text: str) -> list[CsvRow]:
     return rows
 
 
-def _keys(message: SsMessage) -> list[tuple[int, str]]:
-    """The `(kind, key)` pairs the message must claim, in row order: the speaker name before its text."""
-    if message.shape == "macro":
-        speaker = f"【{message.speaker}】" if message.speaker else ""
-        return [(ASSET, nli_to_newline(speaker + message.text_raw))]
-    keys = [(DIALOGUE, nli_to_newline(message.text_raw))]
-    if message.speaker:
-        keys.insert(0, (SPEAKER, message.speaker))
+def _macro_key(message: SsMessage) -> str:
+    speaker = f"【{message.speaker}】" if message.speaker else ""
+    return nli_to_newline(speaker + message.text_raw)
+
+
+def _asset_keys(row: CsvRow) -> list[str]:
+    """The texts a `kind 3` row answers to: its own, and its own without a leading `#Z`.
+
+    Measured: 470 of Sana-chan's 471 `#Z` macro bodies have a row that *keeps* the marker while one drops it, so
+    both sides are normalised and the marker never decides a match.
+    """
+    text = nli_to_newline(row.original)
+    return [text, text.removeprefix("#Z")]
+
+
+def _native_keys(message: SsMessage) -> list[str]:
+    """The texts a native message's rows may join to: its own, and its own without the ruby annotations."""
+    keys = [nli_to_newline(message.text_raw)]
+    without_ruby = _RUBY.sub("", message.text_raw)
+    if without_ruby != message.text_raw:
+        keys.append(nli_to_newline(without_ruby))
     return keys
+
+
+def _runs(rows: Sequence[CsvRow], ordered: Sequence[int], keys: Sequence[str]) -> list[tuple[int, list[int]]]:
+    """Every run of `kind 1` rows whose texts join to one of `keys`, as `(start, dialogue positions)`."""
+    found: list[tuple[int, list[int]]] = []
+    for start in range(len(ordered)):
+        if rows[ordered[start]].kind != DIALOGUE:
+            continue
+        joined, dialogue = "", []
+        for position in range(start, len(ordered)):
+            row = rows[ordered[position]]
+            if row.kind == ASSET:
+                continue
+            if row.kind != DIALOGUE:
+                break
+            joined += nli_to_newline(row.original)
+            dialogue.append(position)
+            if joined in keys:
+                found.append((start, dialogue))
+                break
+            if not any(key.startswith(joined) for key in keys):
+                break
+    return found
+
+
+def _choose_run(runs: list[tuple[int, list[int]]], cursor: int, used: set[int]) -> tuple[int, list[int]] | None:
+    """The run at or after the cursor, else the nearest unused one before it, else the nearest one before it."""
+    ahead = [run for run in runs if run[0] >= cursor]
+    if ahead:
+        return min(ahead, key=lambda run: run[0])
+    behind = [run for run in runs if run[0] < cursor]
+    if not behind:
+        return None
+    spare = [run for run in behind if all(p not in used for p in range(run[0], run[1][-1] + 1))]
+    return max(spare or behind, key=lambda run: run[0])
+
+
+def _speaker_position(rows: Sequence[CsvRow], ordered: Sequence[int], start: int, message: SsMessage) -> int | None:
+    """The nearest `kind 2` row above the run holding the message's speaker or one of its `/` parts."""
+    names = {nli_to_newline(name) for name in _NAME_SPLIT.split(message.speaker or "")}
+    for position in range(start - 1, -1, -1):
+        row = rows[ordered[position]]
+        if row.kind == SPEAKER and nli_to_newline(row.original) in names:
+            return position
+    return None
 
 
 def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> MatchResult:
     """The CSV `index` values each message claims, and the text rows no message claimed."""
-    positions: dict[tuple[int, str], list[int]] = {}
-    for position, row in enumerate(rows):
-        positions.setdefault((row.kind, nli_to_newline(row.original)), []).append(position)
+    ordered = sorted(range(len(rows)), key=lambda position: rows[position].index)
+    assets: dict[str, list[int]] = {}
+    for position in ordered:
+        if rows[position].kind == ASSET:
+            for key in _asset_keys(rows[position]):
+                assets.setdefault(key, []).append(position)
     cursor = 0
     used: set[int] = set()
     claimed: list[tuple[int, ...]] = []
     for message in messages:
-        indices: list[int] = []
-        for key in _keys(message):
-            found = positions.get(key, [])
-            p = bisect_left(found, cursor)
-            if p < len(found):
-                cursor = found[p] + 1
-            elif found:
+        if message.shape == "macro":
+            found = assets.get(_macro_key(message), [])
+            ahead = [p for p in found if p >= cursor]
+            if ahead:
+                position = ahead[0]
+            else:
+                behind = [p for p in found if p < cursor]
                 # A repeat takes the nearest unused row below the cursor, walking down; only when every earlier row
                 # is claimed does it share one. The cursor stays put so the next message can still take a row ahead.
-                p = next((i for i in range(len(found) - 1, -1, -1) if found[i] not in used), len(found) - 1)
-            else:
+                spare = [p for p in behind if p not in used]
+                if not spare and not behind:
+                    raise UnmatchedMessage(message.ordinal, message.text)
+                position = max(spare or behind)
+            used.add(position)
+            cursor = position + 1
+            claimed.append((rows[ordered[position]].index,))
+            continue
+        run = _choose_run(_runs(rows, ordered, _native_keys(message)), cursor, used)
+        if run is None:
+            raise UnmatchedMessage(message.ordinal, message.text)
+        start, dialogue = run
+        indices: list[int] = []
+        if message.speaker:
+            speaker = _speaker_position(rows, ordered, start, message)
+            if speaker is None:
                 raise UnmatchedMessage(message.ordinal, message.text)
-            used.add(found[p])
-            indices.append(rows[found[p]].index)
+            used.add(speaker)
+            indices.append(rows[ordered[speaker]].index)
+        # Every row of the run is claimed, the kind 3 ruby rows between the dialogue rows included.
+        used.update(range(start, dialogue[-1] + 1))
+        indices.extend(rows[ordered[position]].index for position in dialogue)
+        # A run taken behind the cursor leaves it where it was, so the next message can still take a row ahead.
+        cursor = max(cursor, dialogue[-1] + 1)
         claimed.append(tuple(indices))
     unclaimed = [
-        row.index
-        for position, row in enumerate(rows)
-        if row.kind in (DIALOGUE, SPEAKER) and position not in used
+        rows[position].index
+        for position in ordered
+        if rows[position].kind in (DIALOGUE, SPEAKER)
+        and position not in used
+        and rows[position].original.strip()
     ]
     return MatchResult(claimed, unclaimed)
