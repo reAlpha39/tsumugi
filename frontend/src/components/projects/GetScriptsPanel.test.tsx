@@ -425,22 +425,28 @@ test('a kirikiri project keeps all three ways, and the bundled tools still name 
   expect(screen.getByRole('button', { name: 'Let an agent extract' })).toBeEnabled()
 })
 
-test('a yu-ris project is offered none of the three ways, because none of them can work on it', async () => {
-  vi.spyOn(api, 'getDump').mockResolvedValue(idle)
-  const { container } = render(
-    <EngineContext.Provider value="yuris">
-      <GetScriptsPanel slug="s" onImported={vi.fn()} />
-    </EngineContext.Provider>,
-  )
-  // It renders nothing at all, before asking the server anything: there is no way here that could work.
-  expect(container).toBeEmptyDOMElement()
-  expect(api.getExtract).not.toHaveBeenCalled()
-  expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
+const YURIS_INTRO = "Reads the game's .ypf archives and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
+
+test('a yu-ris project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {
+  const dump = vi.spyOn(api, 'getDump')
+  const settings = vi.mocked(api.getSettings)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'yuris', isHost: false, hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+  expect(screen.getByText(YURIS_INTRO)).toBeInTheDocument()
+  expect(screen.queryByText(/GARbro/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Turn on Allow host actions from the LAN/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Extract with bundled tools' })).not.toBeInTheDocument()
-  expect(screen.queryByText(/xp3/i)).not.toBeInTheDocument()
-  expect(screen.queryByText(/version\.dll/)).not.toBeInTheDocument()
-  expect(api.getDump).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
+  expect(dump).not.toHaveBeenCalled()
+  expect(settings).not.toHaveBeenCalled()
+})
+
+test('autoStart starts the yu-ris extraction once', async () => {
+  const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
+  vi.spyOn(api, 'openJobStream').mockReturnValue(() => {})
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} autoStart />, { engine: 'yuris' })
+  expect(await screen.findByText(/The bundled tools are working/)).toBeInTheDocument()
+  expect(start).toHaveBeenCalledTimes(1)
 })
 
 test('lists Let an agent extract last', async () => {
