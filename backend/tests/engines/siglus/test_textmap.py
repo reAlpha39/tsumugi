@@ -1,0 +1,166 @@
+"""The Siglus `.dat.csv` text map: its rows, and which row holds each parsed message.
+
+The CSV is the game's own string table, written beside each scene; part 2 writes the translation back into the rows
+this module matches. Two measured layouts have to work: Sana-chan merges a repeated string into one `kind 3` row and
+lists its rows out of source order, anemoi has one row per occurrence and splits speaker names (kind 2) from
+dialogue (kind 1).
+"""
+
+import pytest
+
+from app.engines.siglus.ss_parser import parse_ss
+from app.engines.siglus.textmap import (
+    CsvError,
+    CsvRow,
+    UnmatchedMessage,
+    match_messages,
+    read_rows,
+)
+
+HEADER = "index,kind,original,replacement\n"
+SANA = 'KOE(000100020,001)@T("【サナ】「さむっ…」")R'
+
+
+def message(source: str):
+    return parse_ss(source)[0]
+
+
+def test_read_rows_keeps_file_order_and_types():
+    text = HEADER + "0,3,_00ef_ny,\n" + '1,3,"【サナ】「さむっ…」",「Brr…」\n' + "2,1,駅前で震える,\n"
+    assert read_rows(text) == [
+        CsvRow(0, 3, "_00ef_ny", ""),
+        CsvRow(1, 3, "【サナ】「さむっ…」", "「Brr…」"),
+        CsvRow(2, 1, "駅前で震える", ""),
+    ]
+
+
+def test_read_rows_unescapes_fields():
+    [row] = read_rows(HEADER + "0,1,a\\nb\\\\c\\td,x\\ry\\tz\n")
+    assert row.original == "a\nb\\c\td"
+    assert row.replacement == "x\ry\tz"
+
+
+def test_a_escaped_backslash_before_an_n_is_not_a_newline():
+    [row] = read_rows(HEADER + "0,1,a\\\\nb,\n")
+    assert row.original == "a\\nb"
+
+
+def test_read_rows_unescapes_a_lone_surrogate():
+    [row] = read_rows(HEADER + "0,1,\\ud800,\\uDFFF\n")
+    assert (row.original, row.replacement) == ("\ud800", "\udfff")
+
+
+def test_read_rows_leaves_an_unknown_sequence_alone():
+    [row] = read_rows(HEADER + "0,1,\\x41,\\u0041\n")
+    assert (row.original, row.replacement) == ("\\x41", "\\u0041")
+
+
+def test_read_rows_reads_a_quoted_field():
+    [row] = read_rows(HEADER + '0,3,"a,b""c",\n')
+    assert row.original == 'a,b"c'
+
+
+def test_a_wrong_header_raises():
+    with pytest.raises(CsvError, match="index,kind,original,replacement"):
+        read_rows("id,kind,original,replacement\n0,1,a,b\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        HEADER + "0,1\n",
+        HEADER + "0,1,a,b,c\n",
+        HEADER + "x,1,a,b\n",
+        HEADER + "0,k,a,b\n",
+        HEADER + "0,1,a\n",
+    ],
+)
+def test_a_bad_row_raises_naming_the_row(text):
+    with pytest.raises(CsvError, match="row 2"):
+        read_rows(text)
+
+
+def test_macro_matches_the_kind_3_row_and_ignores_asset_names():
+    result = match_messages(
+        [message(SANA)],
+        [CsvRow(0, 3, "_00ef_ny", ""), CsvRow(1, 3, "【サナ】「さむっ…」", "")],
+    )
+    assert result.rows == [(1,)]
+    assert result.unclaimed == []
+
+
+def test_nli_equivalence():
+    [native] = parse_ss("駅前でNLI震えるR")
+    assert match_messages([native], [CsvRow(0, 1, "駅前でNLI震える", "")]).rows == [(0,)]
+    assert match_messages([native], [CsvRow(0, 1, "駅前で\n震える", "")]).rows == [(0,)]
+    [real_newline] = parse_ss('@T("駅前で\\n震える")R')
+    assert match_messages([real_newline], [CsvRow(0, 3, "駅前でNLI震える", "")]).rows == [(0,)]
+
+
+def test_native_name_and_text():
+    rows = [CsvRow(4, 2, "六花", ""), CsvRow(5, 1, "「おはようございます、兄さん」", "")]
+    assert match_messages([message("【六花】「おはようございます、兄さん」R")], rows).rows == [(4, 5)]
+    narration = "見るとテーブルには焼きたてと思われるパンが並べられている。"
+    assert match_messages([message(narration + "R")], [CsvRow(5, 1, narration, "")]).rows == [(5,)]
+
+
+def test_a_native_name_row_holding_the_brackets_does_not_match():
+    with pytest.raises(UnmatchedMessage):
+        match_messages(
+            [message("【六花】「おはよう」R")],
+            [CsvRow(4, 2, "【六花】", ""), CsvRow(5, 1, "「おはよう」", "")],
+        )
+
+
+def test_identical_native_texts_take_successive_rows():
+    messages = parse_ss("「ふぁぁ」R\n「ふぁぁ」R")
+    rows = [CsvRow(5, 1, "「ふぁぁ」", ""), CsvRow(9, 1, "「ふぁぁ」", "")]
+    assert match_messages(messages, rows).rows == [(5,), (9,)]
+
+
+def test_a_repeat_shares_one_row():
+    messages = parse_ss(SANA + "\n" + SANA)
+    assert match_messages(messages, [CsvRow(3, 3, "【サナ】「さむっ…」", "")]).rows == [(3,), (3,)]
+
+
+def test_rows_out_of_source_order():
+    messages = parse_ss('@T("【A】「あ」")R\n@T("【B】「い」")R')
+    rows = [CsvRow(0, 3, "【B】「い」", ""), CsvRow(1, 3, "【A】「あ」", "")]
+    assert match_messages(messages, rows).rows == [(1,), (0,)]
+
+
+def test_earlier_row_choice_is_the_nearest_below_the_cursor():
+    messages = parse_ss('@T("【A】「い」")R\n@T("【A】「あ」")R')
+    rows = [
+        CsvRow(5, 3, "【A】「あ」", ""),
+        CsvRow(6, 3, "【A】「あ」", ""),
+        CsvRow(10, 3, "【A】「い」", ""),
+    ]
+    assert match_messages(messages, rows).rows == [(10,), (6,)]
+
+
+def test_unmatched_message_raises_with_its_ordinal():
+    messages = parse_ss('@T("【A】「あ」")R\n@T("【A】「い」")R')
+    with pytest.raises(UnmatchedMessage) as caught:
+        match_messages(messages, [CsvRow(0, 3, "【A】「あ」", "")])
+    assert (caught.value.ordinal, caught.value.text) == (1, "「い」")
+
+
+def test_a_missing_name_row_raises():
+    with pytest.raises(UnmatchedMessage):
+        match_messages([message("【六花】「おはよう」R")], [CsvRow(5, 1, "「おはよう」", "")])
+
+
+def test_unclaimed_lists_text_rows_no_message_used():
+    messages = parse_ss(SANA + "\n【麦】「ふぁぁ」R")
+    rows = [
+        CsvRow(0, 3, "【サナ】「さむっ…」", ""),
+        CsvRow(1, 1, "「ふぁぁ」", ""),
+        CsvRow(2, 2, "麦", ""),
+        CsvRow(3, 1, "使われない行", ""),
+        CsvRow(4, 2, "六花", ""),
+        CsvRow(5, 3, "_00ef_ny", ""),
+    ]
+    result = match_messages(messages, rows)
+    assert result.rows == [(0,), (2, 1)]
+    assert result.unclaimed == [3, 4]
