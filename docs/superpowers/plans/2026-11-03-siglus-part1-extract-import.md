@@ -20,7 +20,7 @@
 - `SiglusAdapter`: `engine_name()` `"siglus"`, `writes_cp932()` True, `is_sidecar(rel)` True for `.ss`, `patch_filename()` `"Scene.pck"`, registered in `ADAPTERS` after `YurisAdapter` (a folder holding a `.xp3`, `.arc` or `.ypf` keeps its earlier engine).
 - `.ss` is cp932 text. Message line shapes: macro `KOE(000100020,001)@T("【サナ】「さむっ…」")R` (also `@T_GF`), native `KOE(000400009,005)【六花】「おはようございます、兄さん」R`. A leading `【name】` is `speaker_raw`; `NLI` in text is stored as a newline. Ordinals, not content, identify a message.
 - `.dat.csv`: columns `index,kind,original,replacement`, UTF-8 (`utf-8-sig`), field escapes `\\`, `\n`, `\r`, `\t`, `\uD800`-`\uDFFF`; `kind` 1 dialogue, 2 speaker name, 3 other.
-- Owner's rules: tests first (RED, GREEN), each new rule or branch gets a passing and a failing test; immutable updates; small files; commit messages `<type>: <description>`; `git add` explicit paths, never `git add .` or `git commit -a`; never commit `tools/VNTextPatch/names.xml`. Every subagent runs on sonnet.
+- Owner's rules: tests first (RED, GREEN), each new rule or branch gets a passing and a failing test; immutable updates; small files; commit messages `<type>: <description>`; `git add` explicit paths, never `git add .` or `git commit -a`; never commit `tools/VNTextPatch/names.xml`.
 - Kirikiri, BGI and Yu-ris behaviour must not change. Do not edit `run_bgi_extract` / `run_yuris_extract`.
 - UI copy (Task 7): no all-caps labels, no emoji.
 
