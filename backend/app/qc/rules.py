@@ -140,18 +140,19 @@ def run_qc(
         source_plain = glossary_source(source_raw, config)
         if source_plain is not None:
             vis_lower = visible_text(translation).casefold()
-            # A term inside a longer term (魔法 in 魔法使) is not a mention: the longest match wins.
-            shadowed = {
-                t.source
-                for t in env.glossary
-                if any(t.source != o.source and t.source in o.source for o in env.glossary)
-            }
             for term in env.glossary:
-                if not term.source or not term.target or term.source in shadowed:
+                if not term.source or not term.target:
                     continue
                 if f"{GLOSSARY_CONSISTENCY}:{term.source}" in ignored:
                     continue
-                if term.source in source_plain and term.target.casefold() not in vis_lower:
+                if term.target.casefold() in vis_lower:
+                    continue
+                # A term inside a longer term (魔法 in 魔法使) is not a mention: only where the longer one is.
+                bare = source_plain
+                for other in env.glossary:
+                    if other.source != term.source and term.source in other.source:
+                        bare = bare.replace(other.source, "\0")
+                if term.source in bare:
                     issues.append(
                         Issue(
                             GLOSSARY_CONSISTENCY,
