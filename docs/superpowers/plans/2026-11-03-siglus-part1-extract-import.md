@@ -136,12 +136,13 @@ Rules (the tests pin them; this is what they decide):
 - `@dataclass(frozen=True) class MatchResult: rows: list[tuple[int, ...]]; unclaimed: list[int]`: `rows[i]` holds the CSV `index` values message `i` uses (macro: the one kind 3 row; native: the kind 2 row when it has a speaker, then the kind 1 row); `unclaimed` holds the `index` of every kind 1 and kind 2 row no message used (kind 3 rows are asset names and are never counted).
 - `match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> MatchResult`; raises `UnmatchedMessage` for the first message with no row.
 
-Matching rules: compare through `nli_to_newline` on both sides (the CSV may keep `NLI` or a newline). Macro key: `f"【{speaker}】{text_raw}"` with a speaker, else `text_raw`, matched against kind 3. Native name matched against kind 2 by the bare name only (measured on anemoi: `index 2 kind 2 original 麦`, `index 8 kind 2 original 六花`; a row holding `【六花】` does not match), native text against kind 1. Sketch of the cursor rule, per needed `(kind, key)`, on positions in the row list:
+Matching rules: compare through `nli_to_newline` on both sides (the CSV may keep `NLI` or a newline). Macro key: `f"【{speaker}】{text_raw}"` with a speaker, else `text_raw`, matched against kind 3. Native name matched against kind 2 by the bare name only (measured on anemoi: `index 2 kind 2 original 麦`, `index 8 kind 2 original 六花`; a row holding `【六花】` does not match), native text against kind 1. The cursor rule, per needed `(kind, key)`, on positions in the row list: a forward hit moves the cursor past the row; a miss below the cursor takes the nearest **unused** position, walking down, and shares an already-claimed row only when every earlier position is claimed (a row left unused while an unused one exists is the bug this rule forbids); the cursor stays put on the backward branch. Sketch:
 
 ```
 positions[(kind, key)] = sorted row positions                # built once
 p = first position >= cursor                                  # bisect: the next occurrence in order
-if p is None: p = last position < cursor                      # a repeat that shares an earlier row
+if p is None: p = nearest unused position < cursor            # walk down; skip rows already claimed
+if p is None: p = last position < cursor                      # every earlier row claimed: share one
 if p is None: raise UnmatchedMessage
 else: cursor = p + 1 (only on the forward branch)
 ```
@@ -152,7 +153,10 @@ else: cursor = p + 1 (only on the forward branch)
   - `test_nli_equivalence`: row original `駅前でNLI震える` and a message whose `text_raw` has `NLI`, and a row holding a real newline, both match.
   - `test_native_name_and_text`: kind 2 `六花` (index 4), kind 1 text (index 5) gives `(4, 5)`; a name row holding `【六花】` does not match (`UnmatchedMessage`); narration gives `(text_index,)`.
   - `test_identical_native_texts_take_successive_rows`: kind 1 rows at indices 5 and 9 with the same text and two identical messages give `[(5,), (9,)]`.
-  - `test_a_repeat_shares_one_row`: one kind 3 row and two identical macro messages give `[(i,), (i,)]`.
+  - `test_a_repeat_shares_one_row`: one kind 3 row and two identical macro messages give `[(i,), (i,)]`; three repeats over one row give `[(i,), (i,), (i,)]`.
+  - `test_two_identical_macro_messages_over_two_rows_take_both`: rows `[A at index 0, A at index 1, B at index 2]` and messages `[B, A, A]` give `[(2,), (1,), (0,)]`, `unclaimed == []` — a repeat after a forward jump takes the row it skipped, not the one already used.
+  - `test_a_repeat_after_a_forward_jump_takes_the_row_it_skipped`: rows `[ふ at 0, ふ at 1, は at 2]` and messages `[はい, ふぁぁ, ふぁぁ]` give `[(2,), (1,), (0,)]`, `unclaimed == []`.
+  - `test_a_shared_name_row_is_reused_and_the_text_row_after_it_still_taken`: two `【麦】` messages over one kind 2 row and two kind 1 rows give `[(5, 0), (5, 1)]` — a repeat may share its earlier row, and a different key still claims a row below it.
   - `test_rows_out_of_source_order`: rows `[B at index 0, A at index 1]` and messages `[A, B]` give `[(1,), (0,)]`.
   - `test_earlier_row_choice_is_the_nearest_below_the_cursor`: two earlier rows with the same text, the message takes the later one.
   - `test_unmatched_message_raises_with_its_ordinal`: the second of two messages has no row, `UnmatchedMessage` has `ordinal == 1`; a speaker whose kind 2 row is missing raises too.
