@@ -70,13 +70,23 @@ def render_prompt(req: ChatRequest, budget: int = MAX_PROMPT_CHARS) -> str:
         messages = trimmed
 
 
+def _nested_reply(text: str) -> str | None:
+    """The text when it is, as a whole, another reply object: Gemini sometimes double-encodes its reply."""
+    try:
+        inner = json.loads(text)
+    except ValueError:
+        return None
+    return text if isinstance(inner, dict) and inner.get('kind') in ('answer', 'tool') else None
+
+
 def parse_agy_reply(text: str) -> tuple[str | None, ToolCall | None]:
     try:
         start = text.index('{')
         reply, _ = json.JSONDecoder().raw_decode(text[start:])
         if isinstance(reply, dict):
             if reply.get('kind') == 'answer' and isinstance(reply.get('text'), str) and reply['text'].strip():
-                return reply['text'], None
+                nested = _nested_reply(reply['text'])
+                return parse_agy_reply(nested) if nested else (reply['text'], None)
             if reply.get('kind') == 'tool' and isinstance(reply.get('tool'), str) and reply['tool'].strip():
                 args = reply.get('args')
                 return None, ToolCall('agy-' + uuid4().hex[:12], reply['tool'],

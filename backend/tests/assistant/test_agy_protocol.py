@@ -1,3 +1,4 @@
+import json
 import pytest
 
 from app.assistant.agy_protocol import AGY_RESULT_CHARS, TOO_LONG_CHAT, parse_agy_reply, render_prompt, render_tools
@@ -90,3 +91,17 @@ def test_explicit_budget_cannot_exceed_runner_limit():
     with pytest.raises(RunnerError) as exc:
         render_prompt(request([{'role': 'user', 'content': 'x' * 31_000}]), budget=50_000)
     assert exc.value.reason == 'too_long'
+
+
+def test_a_reply_object_nested_in_the_answer_text_is_unwrapped():
+    # Field check 2026-11-03: Gemini put the whole reply inside "text", and the chat showed the raw JSON.
+    nested = json.dumps({'kind': 'answer', 'text': json.dumps({'kind': 'answer', 'text': 'Nothing was added.'})})
+    assert parse_agy_reply(nested) == ('Nothing was added.', None)
+    wrapped_call = json.dumps({'kind': 'answer', 'text': json.dumps({'kind': 'tool', 'tool': 'list_glossary', 'args': {}})})
+    text, call = parse_agy_reply(wrapped_call)
+    assert text is None and call.name == 'list_glossary'
+
+
+def test_answer_text_that_only_mentions_json_stays_text():
+    reply = json.dumps({'kind': 'answer', 'text': 'Use {"kind": "x"} style keys.'})
+    assert parse_agy_reply(reply) == ('Use {"kind": "x"} style keys.', None)
