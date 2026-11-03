@@ -29,7 +29,7 @@
 - The shared cp932 check stays (`writes_cp932()` True): `patching.build` runs `with_lookalikes` and `validate_encoding` before `export_scripts`. `collect_exports` for Siglus undoes `[[` like BGI and does not wrap.
 - Install replaces the game's `Scene.pck` (the one `siglus_files` finds beside the exe), backup `Scene.pck.tsumugi-orig` in the same folder, made once and never overwritten. `Project.installed_patch_name` = the `Scene.pck` path relative to the game folder (`/` separators), `installed_patch_sha256` = the patch's sha256, `installed_files` = `{<rel>: <patch sha256>, <rel>.tsumugi-orig: <original sha256>}`.
 - Exceptions (decided in part 1): build-route errors are `RuntimeError` (424 with the message), "nothing translated" is `ValueError("nothing to export")` (409 `nothing_to_export`), a stale source is `StaleExport`, install/uninstall refusals are `InstallConflict` (409) or `ValueError` (422).
-- Owner's rules: tests first (RED, GREEN), each new rule or branch gets a passing and a failing test; immutable updates; small files; commits `<type>: <description>`, `git add` explicit paths, never `git add .` or `git commit -a`; never commit `tools/VNTextPatch/names.xml`; every subagent runs on sonnet. Kirikiri, BGI, Yu-ris unchanged.
+- Owner's rules: tests first (RED, GREEN), each new rule or branch gets a passing and a failing test; immutable updates; small files; commits `<type>: <description>`, `git add` explicit paths, never `git add .` or `git commit -a`; never commit `tools/VNTextPatch/names.xml`. Kirikiri, BGI, Yu-ris unchanged.
 
 ## Review Focus
 
