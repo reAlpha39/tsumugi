@@ -177,6 +177,9 @@ not content, identify a message.
 Each message is then matched to the CSV row(s) holding it, by `original` string, in order: for `@T`, the one kind `3`
 row equal to `【name】text`; for a native statement, the kind `2` row for the name and the kind `1` row for the text.
 The matched indices are stored with the line. A message that matches no row makes the scene unreadable.
+A scene where any dialogue (kind `1`) or speaker (kind `2`) row is claimed by no message is reported unreadable too,
+because importing the rest would ship Japanese lines with nothing saying so; an unclaimed kind `3` row is an asset
+name and is ignored.
 
 **Export: write the CSV, not the source.** `is_sidecar` returns `True` for `.ss`, so `collect_exports` treats every
 line as a message without running the Kirikiri region parser. For each scene with translated lines, a copy of its
@@ -196,16 +199,41 @@ literal text. The field check reads the result in game; if English breaks mid-wo
 whether the engine's font renders a character cp932 lacks is what is unknown. The shared `bgi.encoding` check is
 reused as it is (its extra lead-byte rule only refuses PUA and NEC/IBM-extension characters drafts do not produce).
 
-**Build.** A flat copy of the extracted folder's `.dat` files and `暗号.dat`, then
-`siglus-ssu --const-profile N -m --apply <folder> --angou <game Scene.pck>` with the filled CSVs beside their `.dat`
-files, then `siglus-ssu --const-profile N -c --dat-repack <folder> <out>/Scene.pck`. Nothing is compiled from source.
-`--apply` exiting `1` (an `original` that no longer matches) fails the build naming the scene.
+**Build.** Measured 2026-11-03 on a copy of Sana-chan's `Scene.pck` (profile 2, `siglus-ssu` 0.5.8, run as
+`python -X utf8 -m siglus_ssu --const-profile 2 ...`). The stage is a flat copy of the extracted folder's `.dat` files,
+its `.inc` files and `暗号.dat`. With the `.dat` files alone, `-c --dat-repack` silently drops the archive's global
+tables (`-a` header: `inc_prop_cnt: 356 -> 0`, `inc_cmd_cnt: 158 -> 0`); with the `.inc` files staged they stay 356 and
+158. The filled CSVs (`<scene>.dat.csv`, UTF-8 with BOM, header `index,kind,original,replacement`, written back with
+`csv.writer` in `utf-8-sig`) go beside their `.dat` files, then
+`siglus-ssu --const-profile N -m --apply <stage> --angou <original Scene.pck>` prints `textmap: applied 1 changes` and
+`textmap: <scene>.dat: no changes to apply` per untouched file (exit 0). The CSVs are deleted from the stage, then
+`siglus-ssu --const-profile N -c --dat-repack <stage> <out>/Scene.pck` (exit 0; prints `IA: <name>.inc`,
+`[PARALLEL] LZSS compressing 86 scenes...`, `OS: <name>.inc`, `OS: 暗号.dat`) writes only `Scene.pck`, no `Gameexe.dat`.
+Nothing is compiled from source. `--apply` exiting `1` (an `original` that no longer matches) fails the build naming
+the scene. The repacked archive embeds the `.inc` files and `暗号.dat` as original sources but not the `.ss` (107
+original sources, 20 built; 4,843,705 bytes against 5,719,204), which is expected and needs no `--no-os`.
 
-The build then checks its own output and fails if either check does:
-- `-a --payload <game Scene.pck> <built Scene.pck> --angou <game dir>`: every scene must be `same` or `text_only`.
-  Any `real_diff`, `-` or `INCOMPLETE` fails the build naming the scene; the output is parsed, not the exit code.
-- `-x` of the built archive, then `-m` on one translated scene, returns its first translated row exactly as written.
-  A comparison cannot catch a wrong key or string XOR; a readable translated line can.
+The original `Scene.pck` is the `--angou` key source and the comparison baseline. The extraction job keeps a copy
+(`Scene.original.pck` in the extracted folder, staged into the project's `source/` by the import), because once the
+patch is installed the game's own `Scene.pck` is ours.
+
+The build then checks its own output and fails if any check does. Every output is parsed; an exit code alone proves
+nothing.
+- **Counts.** `-a <archive>` prints a `counts:` block (`  inc_prop=356  inc_cmd=158` and
+  `  scn_name=86  scn_data_index=86  scn_data_cnt=86`). The built archive's counts must equal the original's.
+- **Payload.** `-a --payload <original> <built> --angou <original>` prints a `==== Compare ====` report with a header
+  difference (`original_source_header_size: 614 -> 358`, expected) and a table of the sections that differ
+  (`START1 LAST1 SIZE1 START2 LAST2 SIZE2 ID PAYLOAD NAME`; unchanged scenes do not appear). A row whose NAME is a
+  scene (no `.ss` or `.inc` suffix) must have PAYLOAD `same` or `text_only`; anything else (`real_diff`, `-`,
+  `INCOMPLETE`) fails the build naming it. Rows naming `.ss` or `.inc` are embedded-source chunks (the `.ss` ones are
+  expected to be missing) and are ignored.
+- **Read-back.** `-x <built> <dir>` (prints `Output: <dir>\output_...`, `Extracted original sources: 20`,
+  `Extracted scenes: 86`), then `-m <that folder>\<scene>.dat --angou <original>`: the CSV row of a translated line
+  reads exactly as applied (`【Sana】"So cold..."`). A comparison cannot catch a wrong key or string XOR; a readable
+  translated line can.
+
+Every call prints `key source try: ...` and `key source accepted: ...` lines holding the key bytes. They are dropped
+from every log and message; only summaries are logged.
 
 **Install.** Replace the game's `Scene.pck`, backed up as `Scene.pck.tsumugi-orig` beside it. The backup lives in the
 game folder rather than the project folder so it survives deleting the project and can be restored by hand.
@@ -226,8 +254,9 @@ returns `True`; `patch_filename` returns `Scene.pck`.
 
 ## What is left to the builder
 
-- Whether `-c --dat-repack` embeds the original Japanese sources again, and whether that matters; `--no-os` drops
-  them if it does. Measure with `-a --payload` on one applied scene before writing the build.
+- ~~Whether `-c --dat-repack` embeds the original Japanese sources again~~: measured. It embeds the `.inc` files and
+  `暗号.dat` and not the `.ss` (see Build), and the payload comparison reports those chunks by name, which the build
+  ignores.
 - The 11 anemoi scenes whose CSV rows a plain `str.find` could not place in the source (a statement spanning lines,
   or text the CSV escapes): what the parser must handle there.
 - How anemoi breaks a line inside a message, if it does.
