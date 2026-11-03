@@ -8,6 +8,7 @@ import pytest
 from app.core.config import load_settings
 from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE
+from app.engines.artemis.adapter import ArtemisAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
@@ -172,6 +173,7 @@ def test_every_adapter_declares_whether_its_scripts_are_cp932():
         assert "writes_cp932" in cls.__dict__, f"{cls.__name__} does not declare writes_cp932"
     assert KirikiriAdapter.writes_cp932() is False
     assert YurisAdapter.writes_cp932() is True
+    assert ArtemisAdapter.writes_cp932() is False
 
 
 def yuris_project(tmp_path, body):

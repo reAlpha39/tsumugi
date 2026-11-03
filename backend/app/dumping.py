@@ -14,7 +14,7 @@ from app.engines.kirikiri.adapter import DLL, DUMP_TRIGGER, OVERRIDE_DIR, dll_to
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 
-SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn")
+SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn", ".ast")
 
 
 class DumpRefused(Exception):
