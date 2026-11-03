@@ -173,6 +173,12 @@ describe('a game whose scripts are not extracted yet', () => {
     expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
   })
 
+  test('needs_extraction opens the panel for a yu-ris project', async () => {
+    await renderPanel('yuris', false)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not extracted yet')
+    expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+  })
+
   test('needs_extraction does not open the Kirikiri panel without host actions', async () => {
     await renderPanel('kirikiri', false)
     expect(await screen.findByRole('alert')).toHaveTextContent('Not extracted yet')

@@ -14,7 +14,7 @@ from app.engines.kirikiri.adapter import DLL, DUMP_TRIGGER, OVERRIDE_DIR, dll_to
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 
-SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi")
+SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn")
 
 
 class DumpRefused(Exception):
@@ -136,8 +136,8 @@ def seed_dump_from(previous: Path | None, target: Path) -> int:
     for path in _scripts(previous):
         if path.name.lower() not in present:
             shutil.copy2(path, target / path.name)
-            sidecar = path.with_name(path.name + ".json")  # a BGI script's strings, read once by the extraction job
-            if path.suffix.lower() == ".bgi" and sidecar.is_file():
+            sidecar = path.with_name(path.name + ".json")  # a BGI or Yu-ris script's strings, read once by the job
+            if path.suffix.lower() in (".bgi", ".ybn") and sidecar.is_file():
                 shutil.copy2(sidecar, target / sidecar.name)
             present.add(path.name.lower())
             copied += 1

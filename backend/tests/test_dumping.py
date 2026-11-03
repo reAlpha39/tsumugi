@@ -223,6 +223,20 @@ def test_seed_dump_copies_a_bgi_script_with_its_json_when_it_has_one(tmp_path):
     assert (target / "a.bgi.json").read_bytes() == b"[1]"
 
 
+def test_a_yuris_script_counts_as_a_script_but_its_json_does_not(tmp_path):
+    _write(tmp_path, {"ysbin/a.ybn": b"a", "ysbin/a.ybn.json": b"[]", "ysbin/B.YBN": b"b", "archives.json": b"{}"})
+    assert count_scripts(tmp_path) == 2
+
+
+def test_seed_dump_copies_a_yuris_script_with_its_json_when_it_has_one(tmp_path):
+    previous, target = tmp_path / "old", tmp_path / "dump"
+    _write(previous, {"a.ybn": b"a", "a.ybn.json": b"[1]", "b.ybn": b"b"})  # b has no JSON: none is invented
+    target.mkdir()
+    assert seed_dump_from(previous, target) == 2
+    assert _tree(target) == ["a.ybn", "a.ybn.json", "b.ybn"]
+    assert (target / "a.ybn.json").read_bytes() == b"[1]"
+
+
 def test_seed_dump_skips_without_another_folder(tmp_path):
     target = tmp_path / "dump"
     _write(target, {"a.ks.scn": b"a"})
