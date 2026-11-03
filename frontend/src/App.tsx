@@ -8,6 +8,7 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PatchPage } from './pages/PatchPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RunPage } from './pages/RunPage'
+import { NewProjectPage } from './pages/NewProjectPage'
 import { NeedsYouPage } from './pages/NeedsYouPage'
 import { SetupPage } from './pages/SetupPage'
 import { SpotCheckPage } from './pages/SpotCheckPage'
@@ -38,6 +39,7 @@ export default function App() {
       <HostActionsContext.Provider value={session.hostActions}>
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
+        <Route path="/new" element={<NewProjectPage />} />
         <Route path="/p/:slug" element={<ProjectShell />}>
           <Route index element={<Navigate to="overview" replace />} />
           <Route path="overview" element={<WithSlug page={OverviewPage} />} />
