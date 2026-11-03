@@ -29,8 +29,8 @@ class SsParseError(ValueError):
 _KOE = re.compile(r"^KOE\(\d+,\d+\)")
 # The speaker box, which may not itself hold a bracket.
 _SPEAKER = re.compile(r"^【([^【】]+)】")
-# `NLI` is a line break, but only as a token of its own: `ONLINE` is a word.
-_NLI = re.compile(r"(?<![A-Za-z])NLI(?![A-Za-z])")
+# `NLI` is a line break unless ASCII letters sit on both sides of it, so `ONLINE` is a word but `NLINLI` is two breaks.
+_NLI = re.compile(r"(?<![A-Za-z])NLI|NLI(?![A-Za-z])")
 _MACRO_PREFIXES = ("@T(", "@T_GF(")
 _ESCAPES = {"\\": "\\", '"': '"', "n": "\n"}
 
@@ -104,7 +104,9 @@ def _is_native(rest: str) -> str | None:
 def parse_ss(text: str) -> list[SsMessage]:
     messages: list[SsMessage] = []
     for line_no, line in enumerate(text.split("\n"), start=1):
-        line = line.removesuffix("\r").strip(" \t")
+        line = line.removesuffix("\r").strip(" \t\u3000")
+        if line.startswith("//"):
+            continue
         koe = _KOE.match(line)
         rest = line[koe.end():] if koe else line
         if rest.startswith(_MACRO_PREFIXES):
@@ -114,6 +116,8 @@ def parse_ss(text: str) -> list[SsMessage]:
             speaker, after = _split_speaker(rest)
             text_raw = _is_native(after)
             if text_raw is None:
+                if "@T" in line:
+                    raise SsParseError(line_no, "a @T call of a shape this parser cannot read")
                 continue
             shape = "native"
         messages.append(SsMessage(len(messages), shape, speaker, nli_to_newline(text_raw), text_raw))
