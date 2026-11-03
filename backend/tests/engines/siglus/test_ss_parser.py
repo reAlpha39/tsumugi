@@ -124,6 +124,33 @@ def test_a_full_width_indent_before_the_call_is_ignored():
     assert (message.shape, message.speaker, message.text) == ("macro", "A", "あ")
 
 
+def test_t_gf_takes_five_arguments_and_its_hash_z_is_stripped():
+    source = (
+        'KOE(000200202,002)@T_GF("#Z【ゆうか】「ンあああッ！？　きてるッ！　NLIきてるうぅぅッ！」",'
+        '"CG_SN01_GF",1699,413,0)R'
+    )
+    assert parse_ss(source) == [
+        SsMessage(
+            0,
+            "macro",
+            "ゆうか",
+            "「ンあああッ！？　きてるッ！　\nきてるうぅぅッ！」",
+            "「ンあああッ！？　きてるッ！　NLIきてるうぅぅッ！」",
+        )
+    ]
+
+
+def test_hash_z_is_stripped_from_a_plain_t_call():
+    [message] = parse_ss('@T("#Z【A】「あ」")R')
+    assert (message.speaker, message.text, message.text_raw) == ("A", "「あ」", "「あ」")
+
+
+@pytest.mark.parametrize("source", ['@T_GF("a",1)X', '@T_GF("a","x"', '@T_GF("a" ,1)R'])
+def test_a_t_gf_tail_that_cannot_be_read_raises(source):
+    with pytest.raises(SsParseError, match="line 2"):
+        parse_ss('@T("ok")R\n' + source)
+
+
 @pytest.mark.parametrize("source", ['@T_GFX("x")R', '@T ("a")R', 'KOE(1,2,3)@T("a")R'])
 def test_a_t_call_that_cannot_be_read_raises(source):
     with pytest.raises(SsParseError, match="line 2"):
@@ -132,6 +159,52 @@ def test_a_t_call_that_cannot_be_read_raises(source):
 
 def test_a_commented_t_call_and_ordinary_code_are_skipped():
     assert parse_ss('//@T("x")\nset_flag(1)\n#ラベル') == []
+
+
+def test_a_block_comment_holding_a_t_call_yields_no_message():
+    text = '/*\n@T("【A】あ")R\n*/\n@T("【B】い")R'
+    assert [message.text for message in parse_ss(text)] == ["い"]
+
+
+def test_a_one_line_block_comment_does_not_swallow_what_follows_it():
+    assert [message.text for message in parse_ss('/*@T("x")R*/@T("【A】あ")R')] == ["あ"]
+
+
+def test_a_trailing_semicolon_comment_after_the_terminator_is_ignored():
+    [message] = parse_ss("KOE(000100001,001)【ツミレ】「オロォ！　オロロォ！　オロォ！」R\t;>>魚を食べている")
+    assert (message.speaker, message.text) == ("ツミレ", "「オロォ！　オロロォ！　オロォ！」")
+
+
+def test_a_trailing_slash_comment_hiding_a_t_call_is_not_a_message():
+    source = (
+        'L[0000]=@nyef_dispchat(@nyef_chatset01)R\t'
+        '//@T("ゆうか『おはよー！　ゆうかからモーニングコールだよ』")R'
+    )
+    assert parse_ss(source) == []
+
+
+def test_an_inline_tag_with_a_japanese_name_is_stripped():
+    [message] = parse_ss("【麦】@大声「うわあああああああ」@声リセットR")
+    assert (message.shape, message.speaker, message.text) == ("native", "麦", "「うわあああああああ」")
+
+
+def test_an_inline_tag_after_a_koe_speaker_is_stripped():
+    [message] = parse_ss("KOE(999300003,050)【奇声１】@大声「くけー！！！」@声リセットR")
+    assert (message.speaker, message.text) == ("奇声１", "「くけー！！！」")
+
+
+def test_a_koe_line_with_no_trailing_r_is_a_message():
+    [message] = parse_ss("KOE(099900005,001)【紗波】「フリル」")
+    assert (message.shape, message.speaker, message.text) == ("native", "紗波", "「フリル」")
+
+
+def test_a_choice_label_with_no_koe_and_no_terminator_is_not_a_message():
+    assert parse_ss("選択肢のテキスト") == []
+
+
+@pytest.mark.parametrize("source", ["@TIME_FADE(52)", "@TIME_FADE_W(3)", "@TIME(1)", "@TRIAL()"])
+def test_a_directive_starting_with_t_is_not_a_macro_call(source):
+    assert parse_ss(source) == []
 
 
 def test_crlf_gives_the_same_messages():

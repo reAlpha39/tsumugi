@@ -168,9 +168,9 @@ def test_three_repeats_over_one_row_share_it():
 
 def test_a_shared_name_row_is_reused_and_the_text_row_after_it_still_taken():
     messages = parse_ss("【麦】「あ」R\n【麦】「い」R")
-    rows = [CsvRow(5, 2, "麦", ""), CsvRow(0, 1, "「あ」", ""), CsvRow(1, 1, "「い」", "")]
+    rows = [CsvRow(5, 2, "麦", ""), CsvRow(6, 1, "「あ」", ""), CsvRow(7, 1, "「い」", "")]
     result = match_messages(messages, rows)
-    assert result.rows == [(5, 0), (5, 1)]
+    assert result.rows == [(5, 6), (5, 7)]
     assert result.unclaimed == []
 
 
@@ -190,12 +190,79 @@ def test_unclaimed_lists_text_rows_no_message_used():
     messages = parse_ss(SANA + "\n【麦】「ふぁぁ」R")
     rows = [
         CsvRow(0, 3, "【サナ】「さむっ…」", ""),
-        CsvRow(1, 1, "「ふぁぁ」", ""),
-        CsvRow(2, 2, "麦", ""),
+        CsvRow(1, 2, "麦", ""),
+        CsvRow(2, 1, "「ふぁぁ」", ""),
         CsvRow(3, 1, "使われない行", ""),
         CsvRow(4, 2, "六花", ""),
         CsvRow(5, 3, "_00ef_ny", ""),
     ]
     result = match_messages(messages, rows)
-    assert result.rows == [(0,), (2, 1)]
+    assert result.rows == [(0,), (1, 2)]
     assert result.unclaimed == [3, 4]
+
+
+def test_a_whitespace_only_dialogue_row_is_not_unclaimed():
+    result = match_messages([message(SANA)], [CsvRow(0, 3, "【サナ】「さむっ…」", ""), CsvRow(1, 1, " ", "")])
+    assert result.rows == [(0,)]
+    assert result.unclaimed == []
+
+
+def test_rows_are_matched_in_index_order_not_file_order():
+    messages = parse_ss("「あ」R\n「い」R")
+    rows = [CsvRow(9, 1, "「い」", ""), CsvRow(2, 1, "「あ」", "")]
+    assert match_messages(messages, rows).rows == [(2,), (9,)]
+
+
+def test_a_ruby_split_message_claims_all_four_rows_and_its_speaker():
+    [ruby] = parse_ss("【愛乃】「総羽愛乃（ふさばあいの）です」R")
+    rows = [
+        CsvRow(0, 2, "愛乃", ""),
+        CsvRow(1, 1, "「", ""),
+        CsvRow(2, 3, "ふさばあいの", ""),
+        CsvRow(3, 1, "総羽愛乃", ""),
+        CsvRow(4, 1, "です」", ""),
+    ]
+    result = match_messages([ruby], rows)
+    assert result.rows == [(0, 1, 3, 4)]
+    assert result.unclaimed == []
+
+
+def test_a_ruby_message_also_matches_the_rows_holding_the_annotations():
+    [ruby] = parse_ss("【愛乃】「総羽愛乃（ふさばあいの）です」R")
+    rows = [
+        CsvRow(0, 2, "愛乃", ""),
+        CsvRow(1, 1, "「総羽愛乃（ふさばあいの）です」", ""),
+    ]
+    assert match_messages([ruby], rows).rows == [(0, 1)]
+
+
+def test_a_split_speaker_name_matches_one_of_its_parts():
+    rows = [CsvRow(3, 2, "少女", ""), CsvRow(4, 1, "「あ」", "")]
+    assert match_messages([message("【スピカ／少女】「あ」R")], rows).rows == [(3, 4)]
+    rows = [CsvRow(3, 2, "スピカ", ""), CsvRow(4, 1, "「あ」", "")]
+    assert match_messages([message("【スピカ／少女】「あ」R")], rows).rows == [(3, 4)]
+
+
+def test_the_speaker_row_is_the_nearest_one_above_its_run():
+    messages = parse_ss("【麦】「あ」R\n【麦】「い」R")
+    rows = [
+        CsvRow(0, 2, "麦", ""),
+        CsvRow(1, 1, "「あ」", ""),
+        CsvRow(2, 2, "麦", ""),
+        CsvRow(3, 1, "「い」", ""),
+    ]
+    assert match_messages(messages, rows).rows == [(0, 1), (2, 3)]
+
+
+def test_a_hash_z_marker_on_either_side_still_matches():
+    # Measured on Sana-chan: 470 of 471 rows keep the `#Z` the source body carries, one drops it.
+    message = parse_ss('@T("#Z【A】「あ」")R')[0]
+    assert message.text_raw == "「あ」"
+    assert match_messages([message], [CsvRow(0, 3, "#Z【A】「あ」", "")]).rows == [(0,)]
+    assert match_messages([message], [CsvRow(0, 3, "【A】「あ」", "")]).rows == [(0,)]
+
+
+def test_a_hash_z_row_does_not_match_a_message_with_other_text():
+    message = parse_ss('@T("#Z【A】「あ」")R')[0]
+    with pytest.raises(UnmatchedMessage):
+        match_messages([message], [CsvRow(0, 3, "#Z【A】「い」", "")])
