@@ -1,7 +1,8 @@
 # Artemis as a fourth engine
 
 **Date:** 2026-11-03
-**Status:** design, awaiting approval
+**Status:** design, reviewed 2026-11-03 (two measurements outstanding before the plan: which speaker slot the game
+shows, and whether a loose file or an overlay archive wins; see Speaker and Install), awaiting approval
 **Test game:** `E:\OFFICELOVE\[v61200] Aibeya 3\アイベヤ3` (`aibeya3.exe`, Artemis 4, `pf8` archive, 51 scripts)
 
 ## Intent and why
@@ -51,8 +52,8 @@ What already exists and needs no new code (all verified on the test games before
 
 - `.asb` (engine and UI bytecode), `.art` (`ArtemisTxtScript`), `.lua`, `.tbl`, `.dat`, images, audio and movies.
   Only `script\*.ast` is read and only those are written. (Same line as BGI dropping `system.arc`.)
-- Writing a `.pfs` archive. There is no bundled Artemis packer, and every entry in the test games is either stored
-  raw or compressed by a codec we do not have.
+- Writing a `.pfs` archive, unless the spike shows a loose file is ignored and an overlay archive is read (see
+  Install). There is no bundled Artemis packer; whether the format needs a codec we do not have is not measured.
 - The `SiglusEngine`-style install-name hunt. Artemis has one obvious candidate and it is the field check's job.
 
 ## Anti-goals
@@ -80,9 +81,10 @@ there is no per-archive decompress-and-sniff step). Import stages `<entry>.ast` 
 module and one job — all closely modelled on code that already exists and is field-checked.
 
 **B. Vendor a Python `.pfs` reader/writer and do the archive in-process.** Removes the GARbro dependency and would make
-the install a drop-in archive. Rejected: writing needs each entry's codec, which no bundled tool provides, and GARbro
-already reads the format cleanly. This is the Yu-ris route, and Yu-ris needed its own reader only because nothing
-bundled could read `.ypf`.
+the install a drop-in archive. Rejected: GARbro already reads the format cleanly, and a loose-file install, if the spike
+confirms the engine reads one, needs no writer at all. This is the Yu-ris route, and Yu-ris needed its own reader only
+because nothing bundled could read `.ypf`. (An earlier draft also said writing needs each entry's codec, which no
+bundled tool has. That is not measured, and may not hold: see Install.)
 
 **C. Ship the patched `.ast` files and tell the user to repack by hand.** Rejected: it is the "no install" option and
 the owner's rule is a drop-in patch.
@@ -94,7 +96,8 @@ part (line mapping, speaker slots, markup, install, job).
 
 **Detection.** `identify` returns true for a folder holding an `.exe` **and** a `*.pfs` whose first three bytes are
 `pf6` or `pf8`, at the root or one level down. Registry order goes **after** the existing three, so a folder holding
-both an `.xp3` and a `.pfs` keeps resolving as Kirikiri. `Project.engine` gains `artemis`.
+both an `.xp3` and a `.pfs` keeps resolving as Kirikiri. `Project.engine` gains `artemis`. An older `pf2` archive is
+not detected: no test game has one, so it is a non-goal until one turns up.
 
 **Extract.** `app/artemis_extract.py`, a job shaped exactly like `yuris_extract.py`: stop-aware tool calls through
 `bgi_extract.job_runner`, staged first and copied into `dump/` only after the last call, no host actions, auto-start on
@@ -112,6 +115,15 @@ Duplicate entry names across archives resolve later-archive-wins, as BGI and Yu-
 A script with no JSON is `unreadable`; one whose JSON is `[]` is skipped. `needs_extraction` when the folder holds no
 `.ast`.
 
+A stub scene (`Total lines: 0`, no JSON written) is not unreadable: the extraction job writes `[]` for it, the rule
+`bgi/extract.py` already applies through `TOTAL_LINES`, so the import skips it. That is why Aibeya 3 stages 42 of its
+51 scripts with nothing reported unreadable.
+
+A game whose scripts all come back `[]` (Real Eroge Situation 2) passes detection and stages nothing. The import fails
+with a message that says what happened: no `.ast` script holds Japanese text, so this game keeps its story text
+outside its scripts, which Tsumugi does not read. BGI's "nothing read" message would be built from an empty
+`unreadable` list here and explain nothing.
+
 **Speaker.** A message is `dialogue` when the entry carries a name, `narration` otherwise. Artemis's name is a **list**:
 `name={"鈴芽","少女"}` is two character-name slots, most are one. VNTextPatch requires the slot count to match on write
 — measured: one slot where the source had two produces `Translation type mismatch` and an **empty output file**, exit 0.
@@ -122,13 +134,34 @@ whose speaker resolved to nothing) leaves the original names alone.
 readable test games pair a name with a variant of the same person: `鈴芽` / `少女` and `鈴芽` / `幼い鈴芽` (Suzume, and
 Suzume as a child), `玲那` / `？？？` and `楓` / `？？？` (named, and before the player has met her), `友梨夏` /
 `女性客` (named, and as "a female customer"). So `speaker_raw` takes the **first slot** — the primary display name —
-and every slot gets the same English name on export. No second character, no new column, no QC change.
+and that is the slot the character resolves on. No second character, no new column, no QC change.
+
+**Which slot the game shows is not measured, and the export depends on it.** The pairs above differ on purpose:
+`？？？` hides a name the player has not learned yet, `幼い鈴芽` marks a flashback. If the game ever shows a later slot,
+writing the primary English name into every slot puts "Rena" where the player should read "???". So the spike (see
+Install) also edits one two-slot message with a different marker in each slot and looks at which one the name box
+shows.
+
+- If only the first slot is ever shown (the later ones are voice or backlog keys), every slot gets the English
+  speaker, as above.
+- If a later slot can be shown, each slot is translated on its own. Slot one gets the English speaker. A later slot
+  is resolved at export, not at import, because `Line.speaker_raw` holds only the first slot and a later slot never
+  becomes a speaker tag: the export reads the slot from the sidecar's own `names` and matches it against the
+  characters' `name_jp` and aliases, taking that character's English name (`export_speaker`). So `？？？` or
+  `幼い鈴芽` is named by adding it as an alias, or as a character of its own, on Settings → Characters. A later slot
+  that matches nothing keeps its source text and the build log names it. No new column either way, and the count
+  still matches.
 
 **Markup.** `[txruby text="reading"]base[txruby]` is ruby: 55 spans across 74 scripts. Ordinary furigana must not
 survive into English, but a reading sometimes carries a pun or a name — the rule BGI already applies. So
 `app/engines/artemis/markup.py` mirrors `bgi/markup.py`: on import a span becomes `base《reading》` (the prompt's
 existing "never output 《》" line applies), and on export a `《reading》` left in the text is dropped with its tags.
 There is no Artemis analogue of BGI's `FF 01` cue, so nothing needs a `[Tn]` placeholder.
+
+Any other `[...]` tag left in a message once the ruby is masked would reach the pipeline, which masks
+`Line.source_raw` with the Kirikiri parser and would read it as a phantom tag (the BGI known limit). None appeared in
+the 14,218 messages measured, so `to_plain` does not try to handle one: the import reports that script as unreadable,
+naming the tag, so a new game with new markup fails loudly instead of being translated around it.
 
 **Export.** For each translated script: rewrite the sidecar's entries, run `insertlocal`, then **prove it**. A written
 `.ast` is read back with `extractlocal` and its messages compared against what was asked for; an empty file, a
@@ -153,16 +186,44 @@ archive's entry is. `Project.installed_files` records one hash per file, the sam
 not ours is never overwritten, a failed copy removes what it already wrote, and a rebuild holding fewer scripts
 removes the ones the previous install wrote.
 
+**The BGI code is flat and does not carry over as it is.** Its import reads `extracted_dir.iterdir()` one level deep
+and checks basenames, its export writes `rel.rsplit("/", 1)[-1]`, and its build and install glob `*.bgi`. Yu-ris
+already stages and installs a tree (`ysbin/...`, `target.parent.mkdir`), so the staging and path handling come from
+Yu-ris and the hash guard from BGI. The tree adds three things:
+
+- `_install_target`'s reserved-name test reads `entry.upper().split(".")[0]`, which for `script/CON.ast` is
+  `SCRIPT/CON` and passes. The test runs on every part of the path.
+- Uniqueness is checked on the whole relative path ignoring case, not on the basename.
+- A game folder without `script\` gets one, and the install records that it made it. Once uninstall has removed our
+  files, it removes a folder it made if the folder is empty, so field check 3 finds no leftover. A folder the game
+  already had is never removed. How that is recorded beside `installed_files` is the plan's choice.
+
 **Whether the engine prefers a loose `script\*.ast` over the archived copy is unverified.** `aibeya3.exe` carries
 `root.pfs` and `CArtemisPackFile`, and its Lua is inside the archive, so nothing readable says which wins. This is the
-part's one real risk, and the plan handles it by **spiking it first**: hand-edit one `.ast`, drop it into `script\`,
-launch, look. If the engine ignores loose files, this part still delivers extract, import, translate and build —
-which is what makes a project useful — and install is parked with a written reason, the way BGI's packing is. A
-`.pfs` writer is not the fallback: no bundled tool has the codecs, so that would be a part of its own.
+part's one real risk, and the plan handles it by **spiking it first**, trying two candidates in one session:
+
+1. **A loose file.** Hand-edit one `.ast`, drop it into `script\`, launch, look. The same edit carries the speaker-slot
+   markers (see Speaker).
+2. **An overlay archive**, only if the loose file is ignored. Check whether the engine loads numbered archives as
+   layers, a later one winning an entry name (`<name>.pfs.000` and up). This is said to be how Artemis update patches
+   ship; it is not verified here. The measured `.pfs.000`+ files in the test games hold media, which fits a layer as
+   well as it fits a plain split.
+
+If neither works, this part still delivers extract, import, translate and build — which is what makes a project useful
+— and install is parked with a written reason, the way BGI's packing is.
+
+**Whether a `.pfs` writer is small is open, not closed.** The claim that entries use a codec no bundled tool has was
+never measured. As GARbro reads the format, `pf6` stores entries plain and `pf8` XORs them with a key from the SHA1 of
+the index, with no compression (from GARbro's reader, not checked against these games). If GARbro's listing of the
+test archives confirms that, a `pf8` writer for an overlay archive is a small Python module with no new binary, and it
+becomes the fallback in step 2 rather than a part of its own.
 
 **Engine plumbing.** `is_sidecar` is true for `.ast` (the export writes the whole script, no regions parsed);
 `writes_cp932` returns `False`; `extraction_refusal` answers with the same "this engine reads its archives at import"
-message BGI and Yu-ris use, so Dump by playing and Let an agent extract stay Kirikiri's.
+message BGI and Yu-ris use, so Dump by playing and Let an agent extract stay Kirikiri's. Today that function returns
+Yu-ris's message for every engine that is not Kirikiri or BGI (`engines/__init__.py`), so Artemis would get Yu-ris's
+text by accident. It becomes an adapter classmethod (`None` for Kirikiri), each engine answering with its own
+message, and a test pins it on every adapter.
 `dumping.SCRIPT_SUFFIXES` gains `.ast` so `count_scripts` sees the dump. `patching.collect_exports` replaces its
 `adapter.engine_name() == "bgi"` test with a new `EngineAdapter.plain_text()` classmethod — `True` for BGI and
 Artemis, `False` for Kirikiri and Yu-ris — so Artemis gets the `[[` undo and `wrap_bgi`'s `\r\n` join (Artemis's break
@@ -177,6 +238,8 @@ Artemis as well as BGI.
 (`2026-11-03-siglus-engine-design.md`) is still awaiting approval, and both parts touch the same three seams:
 `ADAPTERS` order, the `engine == 'bgi'` branch in `api/extract.py`, and `extractsByJob`. This part owns the
 `plain_text()` refactor, so whoever writes the Siglus plan inherits a predicate instead of a second `===` branch.
+The Siglus spec also registers its adapter after `YurisAdapter`. The order between the two matters only for a folder
+holding both a `.pfs` and a `Scene.pck`; whichever plan lands second puts its adapter last.
 
 ## What is left to the builder
 
@@ -191,14 +254,18 @@ games (none did in the 14,218 messages measured), and so how defensive `markup.t
 
 ## Field check (owner's box)
 
-1. Import `E:\OFFICELOVE\[v61200] Aibeya 3\アイベヤ3`: detection names Artemis, 51 scripts read, 6,457 lines, speakers
-   resolve, nothing reported unreadable.
+1. Import `E:\OFFICELOVE\[v61200] Aibeya 3\アイベヤ3`: detection names Artemis, 42 scripts staged (of 51 `.ast`, 9
+   are stubs with no text), 6,457 lines, speakers resolve, nothing reported unreadable.
 2. Translate one script, build, install, launch, confirm the English shows in game. **If it does not, the loose-file
    install is wrong** — that is the first thing to conclude, before doubting the format.
 3. Confirm the game's own `aibeya3.pfs` is unchanged (hash) and uninstall leaves the game in Japanese with no
    leftovers.
 4. Stop during an extraction and during a build: the GARbro and VNTextPatch processes must die.
 5. A script `VNTextPatch` cannot read (`toshi_19.ast` on Toshiue Kanojo 2) is reported by name and costs only itself.
+6. A two-slot message (`玲那` / `？？？` or `鈴芽` / `幼い鈴芽`) shows the name the slot rule chose, in the scene where the
+   game shows the later slot.
+7. Import Real Eroge Situation 2: the import fails with the "text outside its scripts" message and stages nothing.
+8. On a game folder with no loose `script\` before the install, uninstall leaves no `script\` behind.
 
 ## Against the v1 spec
 
