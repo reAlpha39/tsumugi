@@ -11,19 +11,26 @@ import hashlib
 import json
 import logging
 import shutil
+import subprocess
+import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from app.core.config import Settings
-from app.engines.artemis.markup import UnknownMarkup, to_plain
+from app.engines.artemis.markup import UnknownMarkup, from_plain, to_plain
+from app.engines.artemis.names import set_names, shown_names
 from app.engines.base import (
     EngineAdapter,
+    ExportMessage,
     ExtractedFile,
     ExtractedMessage,
     ImportFailed,
     ImportResult,
     NeedsExtraction,
+    StaleExport,
 )
 from app.engines.bgi.adapter import named
+from app.engines.kirikiri import scn
 from app.engines.kirikiri.adapter import _safe_relative, _stage_bytes
 from app.engines.yuris.adapter import _folder_files
 
@@ -106,6 +113,105 @@ def read_entries(path: Path) -> list[dict] | None:
     if not isinstance(entries, list) or not all(_valid(entry) for entry in entries):
         return None
     return entries
+
+
+def _entries_for(source: list[dict], rel: str, msgs: list[ExportMessage]) -> list[dict]:
+    """The sidecar's entries with the exported messages' text replaced and their names left exactly as they were.
+
+    A name is not touched here on purpose: `insertlocal` writes an empty file and exits 0 for a change in slot count,
+    so the slot the owner is shown is set on the written script instead (`artemis.names`). An ordinal outside the
+    entries or a hash that no longer matches (the check reads the sidecar's own entry, before any replacing) means
+    the source changed since the import. The exported body is a masked view (`artemis.markup`), so it goes back
+    through `from_plain` with the tokens of *this* entry: that restores an `[exfont]` tag byte for byte and drops a
+    ruby reading the translator left in, which the engine would otherwise draw as furigana over English.
+    """
+    replaced = {}
+    for m in msgs:
+        entry = source[m.ordinal] if 0 <= m.ordinal < len(source) else None
+        if entry is None or entry_hash(entry) != m.source_hash:
+            raise StaleExport(rel)
+        _, tokens = to_plain(entry["message"])
+        replaced[m.ordinal] = {**entry, "message": from_plain(m.body, tokens)}
+    return [replaced.get(i, entry) for i, entry in enumerate(source)]
+
+
+def _write_one(
+    settings: Settings, workdir: Path, rel: str, msgs: list[ExportMessage], out_dir: Path, names: Mapping[str, str]
+) -> None:
+    """`insertlocal` on one script, then the shown name slot, then the read-back. Only a script that passes is kept.
+
+    The temporary folders are per script: `insertlocal` copies every input script it has no JSON for, so its input
+    folder must hold exactly this one. The written text is edited as text (an `.ast` is UTF-8), then read back with
+    `extractlocal` — looked up on the module at call time, so a test can replace it.
+    """
+    source = read_entries(workdir / "source" / f"{rel}.json")
+    if source is None:
+        raise RuntimeError(f"cannot read the {rel} sidecar; re-import the game")
+    entries = _entries_for(source, rel, msgs)
+    with tempfile.TemporaryDirectory(dir=workdir) as tmp:
+        script_dir, json_dir, written_dir = Path(tmp, "script"), Path(tmp, "json"), Path(tmp, "out")
+        script_dir.mkdir()
+        json_dir.mkdir()
+        shutil.copyfile(workdir / "source" / rel, script_dir / Path(rel).name)
+        (json_dir / f"{Path(rel).stem}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+        try:
+            scn.insert(settings, script_dir, json_dir, written_dir)
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"VNTextPatch failed on {rel}: {e.stderr or e.stdout}") from e
+        path = written_dir / Path(rel).name
+        if not path.is_file() or not path.stat().st_size:
+            raise RuntimeError(f"cannot read back the {rel} VNTextPatch wrote: it wrote no file")
+        # read as bytes: a text-mode read would collapse the `\r\n` an `.ast` script uses into `\n`
+        text = path.read_bytes().decode("utf-8")
+        wanted = _wanted(source, msgs, names, rel)
+        data = set_names(text, wanted).encode("utf-8")
+        _check_written(settings, rel, data, entries, wanted, Path(tmp))
+        target = out_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)  # only now: a script that failed the read-back leaves no file for it
+
+
+def _wanted(source: list[dict], msgs: list[ExportMessage], names: Mapping[str, str], rel: str) -> list[list[str]]:
+    """The slots each name table in the written script is to hold, in the file's own order, and a warning for every
+    slot two left in Japanese (a name the owner has not translated yet, which is not a failure)."""
+    exported = {m.ordinal: m for m in msgs}
+    wanted = []
+    for i, entry in enumerate(source):
+        own = slots(entry)
+        if not own:
+            continue  # a narration has no name table, so it is not one of `set_names`' matches
+        message = exported.get(i)
+        if message is None:
+            wanted.append(own)
+            continue
+        wanted_slots, kept = shown_names(own, message.speaker, names)
+        if kept is not None:
+            logger.warning("%s line %d: slot 2 '%s' has no glossary entry or character; kept in Japanese", rel, i, kept)
+        wanted.append(wanted_slots)
+    return wanted
+
+
+def _check_written(
+    settings: Settings, rel: str, data: bytes, asked: list[dict], wanted: list[list[str]], work: Path
+) -> None:
+    """Prove what was written: `extractlocal` on the bytes, compared against the entries handed to `insertlocal`.
+
+    An empty file, a script it cannot read, or a different entry count is a failure, and so is any entry whose text
+    or slots differ from the asked-for ones — every entry is compared, not just the first, so a write that landed one
+    message and lost the next is caught. `insertlocal` exits 0 whatever it wrote, so this is the only signal there is.
+    """
+    from app.engines.artemis import extract  # deferred: `extract` imports this module's `read_entries` and friends
+
+    entries, message = extract.read_one(settings, rel, data, work, extract.subprocess_run)
+    if entries is None:
+        raise RuntimeError(f"cannot read back the {rel} VNTextPatch wrote: {message}")
+    if len(entries) != len(asked):
+        raise RuntimeError(f"VNTextPatch wrote {rel} without line {len(asked) - 1}")
+    # an entry with no name table is not one of `set_names`' matches, so its slots are the empty list
+    wanted_by_entry = dict(zip((i for i, entry in enumerate(asked) if slots(entry)), wanted))
+    for i, entry in enumerate(entries):
+        if entry["message"] != asked[i]["message"] or slots(entry) != wanted_by_entry.get(i, []):
+            raise RuntimeError(f"VNTextPatch wrote {rel} without line {i}")
 
 
 def _check_unique_rels(rels: list[str]) -> None:
@@ -234,8 +340,31 @@ class ArtemisAdapter(EngineAdapter):
             files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
         return files
 
-    def export_scripts(self, workdir, config, messages, out_dir, names=None):
-        raise NotImplementedError
+    def export_scripts(
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,
+    ) -> list[Path]:
+        """Each script with its translated messages, the English in the shown name slot, and the result read back.
+
+        Slot one is the character's identity (the key the game looks faces and voices up by), so it is never written:
+        the names handed to `insertlocal` are the source's own, and slot two is set on the written text afterwards
+        (`artemis.names`). `insertlocal` refuses a change in slot count by writing an empty file and exiting 0, so
+        nothing it says can be trusted: the script it wrote is read back and compared, and only a script that holds
+        what was asked for reaches `out_dir`. One script per call in its own folders, because a batch reports one
+        result for the whole folder and a script it refused could not be named.
+        """
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(parents=True)
+        written = []
+        for rel in sorted(rel for rel, msgs in messages.items() if msgs):
+            _write_one(self.settings, workdir, rel, messages[rel], out_dir, names or {})
+            written.append(out_dir / rel)
+        return written
 
     def build_patch(self, scripts_dir, out_dir, workdir):
         raise NotImplementedError
