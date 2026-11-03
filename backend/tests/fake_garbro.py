@@ -29,7 +29,7 @@ def main() -> int:
         contents = entries[name]
         if isinstance(contents, dict) and contents.get('missing'):
             continue  # listed, exit 0, but no file written
-        path = Path(name)
+        path = Path(*re.split(r"[\\/]", name))  # GARbro writes a `\` entry name as subfolders, on every OS
         path.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(contents, dict):
             path.symlink_to(contents['symlink'], target_is_directory=Path(contents['symlink']).is_dir())

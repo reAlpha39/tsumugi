@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import export_speaker
 from app.core.config import Settings
-from app.db.models import Character, Line, Project, ScriptFile
+from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
 from app.engines import BY_ENGINE, FALLBACK_ENGINE
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
 from app.engines.bgi.adapter import is_bgi, wrap_bgi
@@ -58,8 +58,8 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
     config = parser_config(project)
     kinds: dict[str, dict[int, str]] = {}
     out: dict[str, list[ExportMessage]] = defaultdict(list)
+    plain = adapter.plain_text()  # its text carries no markup, so the `[[` escape is undone here, not by a parser
     for line, rel in rows:
-        bgi = adapter.engine_name() == "bgi"  # its text is plain, so the `[[` escape is undone here, not by a parser
         if adapter.is_sidecar(rel):  # an entry has no regions to parse; the export checks it against the sidecar
             kind = "message"
         else:
@@ -68,12 +68,12 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             kind = kinds[rel].get(line.ordinal)  # a stale ordinal fails the export's hash check
         if kind == "message":
             # The DB stores a literal `[` as `[[` for every engine (unmask writes it that way, and the punctuation
-            # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; BGI text is plain, so it is
-            # undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
-            text = line.translation.replace("[[", "[") if bgi else line.translation
+            # fixer maps the full-width bracket to it). Kirikiri undoes that in `from_kag`; a plain-text engine has no
+            # parser, so it is undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
+            text = line.translation.replace("[[", "[") if plain else line.translation
             body = (
                 wrap_bgi(text, project.chars_per_line)
-                if bgi
+                if plain
                 else wrap_for_export(text, project.chars_per_line)
             )
         elif kind == "attr":
@@ -91,6 +91,25 @@ def _region_kinds(workdir: Path, rel: str, config: ParserConfig) -> dict[int, st
         return {region.ordinal: region.kind for region in parse(text, config)}
     except ParseError as e:  # the parser settings changed since the import
         raise StaleExport(rel) from e
+
+
+def speaker_names(db: Session) -> dict[str, str]:
+    """Every Japanese name a script may hold, mapped to its English: each character's `name_jp` and aliases, then the
+    glossary over them. A character with no English is absent rather than blank (a blank would empty the name box),
+    and a glossary entry wins for the same key: it is the owner's explicit rendering of a variant like `少女`."""
+    names: dict[str, str] = {}
+    for name_jp, speaker_en, given_en, name_en, aliases in db.execute(
+        select(Character.name_jp, Character.speaker_en, Character.given_en, Character.name_en, Character.aliases)
+    ):
+        if english := export_speaker(speaker_en, given_en, name_en):  # a character with no English is left out
+            for key in [name_jp, *(aliases or [])]:
+                names[key] = english
+    names.update(
+        (source, target.strip())
+        for source, target in db.execute(select(GlossaryEntry.source_term, GlossaryEntry.target_term))
+        if target.strip()  # a blank target is not a rendering, so it must not blank out the character's own name
+    )
+    return names
 
 
 def readiness(db: Session) -> dict:
@@ -121,11 +140,12 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
         adapter = _adapter(settings, project.engine)
         messages = collect_exports(db, project, adapter)
         config = dict(project.parser_config)
+        names = speaker_names(db)  # an engine whose script carries the speaker name needs it; the rest ignore it
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
         messages = with_lookalikes(messages)
         validate_encoding(messages)
     scripts = ctx.dir / "build" / "scripts"
-    written = adapter.export_scripts(ctx.dir, config, messages, scripts)
+    written = adapter.export_scripts(ctx.dir, config, messages, scripts, names=names)
     try:
         patch = adapter.build_patch(scripts, ctx.dir / "build", ctx.dir)
     except RuntimeError as e:

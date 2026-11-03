@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from operator import itemgetter
 from pathlib import Path
@@ -107,6 +107,14 @@ class KirikiriAdapter(EngineAdapter):
     @classmethod
     def writes_cp932(cls) -> bool:
         return False  # `.ks` is UTF-16 LE with a BOM, a `.scn` string is UTF-8
+
+    @classmethod
+    def plain_text(cls) -> bool:
+        return False  # its own text is KAG markup, read and written by the parser
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return None  # Kirikiri is the engine those ways of extracting belong to
 
     def is_sidecar(self, rel: str) -> bool:
         return is_scn(rel)
@@ -281,7 +289,14 @@ class KirikiriAdapter(EngineAdapter):
                     files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _scn_messages(raw)))
         return files
 
-    def export_scripts(self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path) -> list[Path]:
+    def export_scripts(
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,  # unused: a `.ks`/`.scn` speaker is the line's own, not in the script
+    ) -> list[Path]:
         parser_config = ParserConfig.from_dict(config)
         if out_dir.exists():
             shutil.rmtree(out_dir)

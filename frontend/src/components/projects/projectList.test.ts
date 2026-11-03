@@ -40,7 +40,7 @@ describe('constants', () => {
   })
 
   test('engine labels', () => {
-    expect(ENGINE_LABELS).toEqual({ kirikiri: 'Kirikiri', bgi: 'BGI', yuris: 'Yu-ris' })
+    expect(ENGINE_LABELS).toEqual({ kirikiri: 'Kirikiri', bgi: 'BGI', yuris: 'Yu-ris', artemis: 'Artemis' })
     expect(ENGINE_LABELS['siglus']).toBeUndefined()
   })
 })
