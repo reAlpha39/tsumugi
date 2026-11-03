@@ -573,7 +573,7 @@ def test_agy_missing_path_reports_error_and_never_reads_key(client, project_slug
 def test_stop_kills_owner_outside_registry_lock(client, project_slug, app, ready, monkeypatch):
     from app.assistant.engine import turn_owner
     entered = threading.Event()
-    def chat(req):
+    def chat(req, **_):
         entered.set()
         handle.stop.wait(5)
         return text('late')

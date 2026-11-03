@@ -480,7 +480,7 @@ def test_turn_owners_are_unique_and_advance_uses_owner(tmp_path, monkeypatch):
         db.add(Project(id='p', title='P', game_path='.')); db.commit()
     seen = []
     class Runner:
-        def chat(self, req):
+        def chat(self, req, **_):
             seen.append(proc.current_owner.get())
             return ChatResult('done', (), 0, 0, 0, 0, 'fake')
     monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: Runner())

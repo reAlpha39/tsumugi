@@ -30,7 +30,8 @@ class AgyChatRunner:
                 '--print-timeout', f'{math.ceil(self._config.timeout_s)}s', '--settings', AGY_NO_TOOLS,
                 '--json-schema', REPLY_SCHEMA]
 
-    def chat(self, req: ChatRequest, on_retry=None) -> ChatResult:
+    def chat(self, req: ChatRequest, on_retry=None, on_text=None) -> ChatResult:
+        # on_text is unused: agy answers with one JSON object at the end, so there is nothing to stream.
         prompt = render_prompt(req)
         if self._agy_path is None:
             raise RunnerError(NO_AGY)
