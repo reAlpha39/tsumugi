@@ -86,7 +86,7 @@ export function RowMenu({ project, canDelete, onDelete }: RowMenuProps): JSX.Ele
             role="menuitem"
             disabled={!canDelete}
             className={`${ITEM} text-crimson disabled:opacity-50`}
-            onClick={() => { setOpen(false); onDelete() }}
+            onClick={() => { setOpen(false); buttonRef.current?.focus(); onDelete() }}
           >
             Delete project…
           </button>
