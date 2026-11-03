@@ -5,10 +5,10 @@ comparison baseline), and `Gameexe.ini`, which the import leaves behind.
 
 Same shape as the BGI and Yu-ris jobs: stop-aware tool calls, and the whole tree staged inside the work folder (the
 game's own `Scene.pck` included) so that dump/ is written only after the last Stop check and never needs undoing. A
-cancelled job therefore leaves dump/ exactly as it found it, and so does a failure: a first publish builds beside dump/
-and renames, an existing dump/ is only ever written over, never removed from. The one window left is a Stop that lands
-between the last status check and the first published byte, which no code can close. Nothing is written to the game
-folder. There is no job deadline: a call that hangs ends at its own 600 s.
+cancelled job therefore leaves dump/ exactly as it found it, and so does a failure: the tree is built whole in
+dump.new and swapped into place with two renames, so no half tree is ever published and no previous tree is written
+over. The one window left is those two renames, which no code can close. Nothing is written to the game folder.
+There is no job deadline: a call that hangs ends at its own 600 s.
 """
 
 import os
@@ -89,25 +89,34 @@ def _store_profile(ctx: ProjectContext, profile: int) -> None:
 
 
 def _publish(stage: Path, dump: Path, ctx: ProjectContext, job_id: int) -> bool:
-    """The staged tree into dump/, the last write the job does. A dump/ that does not exist yet is built beside it and
-    renamed into place, so a Stop inside the copy leaves no half dump; an existing dump/ is written over in place, so
-    nothing the previous run left is removed. False when a Stop landed before the first published byte. dump/ itself
-    may not be a link: a junction there would send the tree into the game folder."""
-    if cx._is_link(dump):
-        raise OSError(f"{dump} is a link; remove it so the scenes can be written there")
-    if dump.exists():
-        _copy_tree(stage, dump)
-        return True
-    fresh = dump.with_name(f"{dump.name}.new")
-    shutil.rmtree(fresh, ignore_errors=True)
+    """The staged tree into dump/, the last write the job does. It is built whole in dump.new, checked once more,
+    then swapped in with two renames (dump/ aside as dump.old, dump.new in, the old tree removed), so a Stop before
+    the swap leaves the previous dump/ byte for byte and no half tree is ever published. False when the check sees a
+    Stop. The two renames are a window no code can close. Neither dump/ nor dump.new may be a link: a junction there
+    survives an rmtree and would send the tree into the game folder."""
+    fresh, old = dump.with_name(f"{dump.name}.new"), dump.with_name(f"{dump.name}.old")
+    for path in (dump, fresh):
+        if cx._is_link(path):
+            raise OSError(f"{path} is a link; remove it so the scenes can be written there")
+    for path in (fresh, old):  # leftovers of a run that was killed mid-swap
+        if cx._is_link(path):
+            path.unlink()
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+    swapped = False
     try:
         _copy_tree(stage, fresh)
         if cx._status(ctx, job_id) == "cancelled":
             return False
+        if dump.exists():
+            os.replace(dump, old)
         os.replace(fresh, dump)
+        swapped = True
         return True
     finally:
         shutil.rmtree(fresh, ignore_errors=True)
+        if swapped:  # only once the new tree is in place; a failed swap keeps the old one at dump.old
+            shutil.rmtree(old, ignore_errors=True)
 
 
 def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> str:
