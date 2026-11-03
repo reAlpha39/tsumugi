@@ -33,6 +33,12 @@ test('a stage runner that left the settings is flagged, not replaced by the firs
   expect(screen.getByText('Missing runner')).toBeInTheDocument()
 })
 
+test('the stage runner choices are sorted by name', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[{ ...local, name: 'zeta' }, local, { ...local, name: 'alpha' }]} />)
+  const names = within(screen.getByLabelText('Draft runner')).getAllByRole('option').map((option) => option.textContent)
+  expect(names).toEqual(['Choose a runner', 'alpha', 'local', 'zeta'])
+})
+
 test('an agy runner is listed by name in the stage runner choices', () => {
   const agy: RunnerView = { name: 'gemini', type: 'agy', base_url: null, model: 'gemini-3.8-flash-medium', json_mode: true, max_concurrency: 2, chunk_size: 30, timeout_s: 600, reasoning: 'default', batch: false, has_key: false }
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local, agy]} />)

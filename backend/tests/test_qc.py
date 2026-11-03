@@ -152,6 +152,25 @@ def test_glossary_consistency():
     assert run_qc("「秤事だ」", "A Hyouji.", SAMPLE_CONFIG, [], env=empty_target_env) == []
 
 
+def test_glossary_term_inside_a_longer_word_does_not_fire():
+    # 魔法 sits inside 魔法使 (which has its own entry): only the longer match counts
+    env = QcEnv(glossary=(GlossaryTerm("魔法", "magic"), GlossaryTerm("魔法使", "mage")))
+    src = "「やっぱり優秀な魔法使いだったとか？」"
+    assert run_qc(src, "She was a great mage, right?", SAMPLE_CONFIG, [], env=env) == []
+    assert run_qc(src, "She was a great mage of magic.", SAMPLE_CONFIG, [], env=env) == []
+    assert [i.key for i in run_qc(src, "She was a great witch, right?", SAMPLE_CONFIG, [], env=env)] == [
+        "魔法使"
+    ]
+
+
+def test_glossary_shorter_term_still_fires_when_the_longer_one_is_absent():
+    # 魔法 is shadowed only where 魔法使 is: alone in a line it is a real mention
+    env = QcEnv(glossary=(GlossaryTerm("魔法", "magic"), GlossaryTerm("魔法使", "mage")))
+    src = "「魔法を唱えた」"
+    assert [i.key for i in run_qc(src, "She cast a spell.", SAMPLE_CONFIG, [], env=env)] == ["魔法"]
+    assert run_qc(src, "She cast magic.", SAMPLE_CONFIG, [], env=env) == []
+
+
 def test_new_rules_honour_ignored():
     env = QcEnv(
         chars_per_line=10,
