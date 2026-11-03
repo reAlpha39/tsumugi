@@ -105,3 +105,32 @@ def test_a_reply_object_nested_in_the_answer_text_is_unwrapped():
 def test_answer_text_that_only_mentions_json_stays_text():
     reply = json.dumps({'kind': 'answer', 'text': 'Use {"kind": "x"} style keys.'})
     assert parse_agy_reply(reply) == ('Use {"kind": "x"} style keys.', None)
+
+
+def test_schema_asks_for_args_as_a_json_string():
+    # agy's structured output drops the contents of a free-form object, so args come as a string.
+    from app.assistant.agy_protocol import REPLY_SCHEMA
+    assert json.loads(REPLY_SCHEMA)['properties']['args']['type'] == 'string'
+
+
+def test_parse_tool_call_with_args_as_a_string():
+    answer, call = parse_agy_reply('{"kind":"tool","tool":"explain_line","args":"{\\"line_id\\": 1499}"}')
+    assert answer is None and call.name == 'explain_line' and call.arguments == {'line_id': 1499}
+    assert call.raw == '{"line_id": 1499}'
+
+
+def test_parse_args_string_that_is_not_an_object():
+    for args in ('"[1]"', '"not json"'):
+        assert parse_agy_reply('{"kind":"tool","tool":"x","args":' + args + '}')[1].arguments is None
+
+
+def test_the_call_nested_in_text_wins_over_emptied_args():
+    # Field check 2026-11-03: agy sent args {} and the real call, with its args, inside text.
+    reply = json.dumps({'args': {}, 'kind': 'tool', 'tool': 'needs_you',
+                        'text': json.dumps({'kind': 'tool', 'tool': 'needs_you', 'args': {'limit': 100}})})
+    assert parse_agy_reply(reply)[1].arguments == {'limit': 100}
+
+
+def test_prompt_shows_args_as_a_string():
+    req = ChatRequest('SYS', [{'role': 'user', 'content': 'hi'}], [])
+    assert '"args":"{...}"' in render_prompt(req)
