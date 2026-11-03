@@ -12,12 +12,14 @@ import pytest
 from fastapi import HTTPException
 
 from app import artemis_extract, cxdec_extract as cx, cxdec_process
+from app.api.projects import run_import
 from app.artemis_extract import run_artemis_extract, start_artemis_extract
 from app.core.tools import ToolMissing
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
+from app.engines.artemis.extract import Extracted
 from app.projects import create_project
-from tests.engines.artemis.helpers import FAKE_GARBRO, FAKE_VNTEXTPATCH, SCENE_A, artemis_game, render
+from tests.engines.artemis.helpers import FAKE_GARBRO, FAKE_VNTEXTPATCH, SCENE_A, SCENE_B, artemis_game, render
 
 ARCHIVE = "game.pfs"
 BROKEN = b"garbage"
@@ -133,6 +135,29 @@ def test_extracts_into_dump_and_imports(make, run_job):
     assert not (ctx.dir / artemis_extract.WORK).exists()
 
 
+def test_a_run_keeps_the_translation_of_a_script_it_does_not_produce(make, run_job, tools, tmp_path):
+    ctx, _ = make(STORY)
+    old = tmp_path / "garbro"  # a previous extraction the owner had set as the extracted folder
+    (old / "script").mkdir(parents=True)
+    (old / "script/old.ast").write_bytes(render(SCENE_B))
+    (old / "script/old.ast.json").write_text(json.dumps(SCENE_B, ensure_ascii=False), encoding="utf-8")
+    with ctx.Session() as db:
+        db.get_one(Project, ctx.slug).extracted_dir = str(old)
+        db.commit()
+    run_import(ctx, tools.settings, True)
+    with ctx.Session() as db:
+        line = db.query(Line).order_by(Line.id).first()
+        line.translation, line.status = "Hello", "accepted"
+        line_id = line.id
+        db.commit()
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert imported(events).data["orphaned"] == 0
+    with ctx.Session() as db:
+        assert db.get_one(Line, line_id).translation == "Hello"
+    assert (dump_dir(ctx) / "old.ast.json").exists()  # a bare .ast would be unreadable and orphan its lines
+
+
 def test_unreadable_is_reported_and_the_rest_imports(make, run_job):
     ctx, _ = make({**STORY, r"script\broken.ast": BROKEN})
     job, events = job_of(ctx, run_job(ctx))
@@ -197,6 +222,23 @@ def test_stop_during_vntextpatch(make, queue_job, tools, faked_tools, monkeypatc
     assert job.status == "cancelled"
     assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
     assert not (ctx.dir / artemis_extract.WORK).exists()
+
+
+def test_a_stop_after_the_tools_copies_nothing(make, queue_job, tools, monkeypatch):
+    ctx, _ = make(STORY)
+    job_id = queue_job(ctx)
+
+    def extract_scripts(settings, game_path, work, log, run):  # a Stop that lands after the last tool call
+        with ctx.Session() as db:
+            db.get_one(Job, job_id).status = "cancelled"
+            db.commit()
+        return Extracted({"script/scene_a.ast": render(SCENE_A)}, {"script/scene_a.ast": SCENE_A}, [])
+
+    monkeypatch.setattr(artemis_extract, "extract_scripts", extract_scripts)
+    run_artemis_extract(ctx, tools.settings, job_id)
+    job, _ = job_of(ctx, job_id)
+    assert job.status == "cancelled"
+    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
 
 
 def test_no_ast_fails_the_job(make, run_job):

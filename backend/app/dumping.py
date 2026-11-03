@@ -136,8 +136,8 @@ def seed_dump_from(previous: Path | None, target: Path) -> int:
     for path in _scripts(previous):
         if path.name.lower() not in present:
             shutil.copy2(path, target / path.name)
-            sidecar = path.with_name(path.name + ".json")  # a BGI or Yu-ris script's strings, read once by the job
-            if path.suffix.lower() in (".bgi", ".ybn") and sidecar.is_file():
+            sidecar = path.with_name(path.name + ".json")  # a BGI, Yu-ris or Artemis script's strings, read once by the job
+            if path.suffix.lower() in (".bgi", ".ybn", ".ast") and sidecar.is_file():
                 shutil.copy2(sidecar, target / sidecar.name)
             present.add(path.name.lower())
             copied += 1
