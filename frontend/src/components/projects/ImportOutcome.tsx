@@ -5,6 +5,7 @@ import type { ProjectOut } from '../../types'
 import { Card } from '../common/Card'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { DeleteDialog } from './DeleteDialog'
+import { UnreadableNotice } from './UnreadableNotice'
 
 type Loaded = { lines: number; files: number } | 'error' | null
 
@@ -47,19 +48,7 @@ function Imported({ slug, unreadable }: { slug: string; unreadable: string[] }):
           <span className="text-muted">{`from ${loaded.files.toLocaleString('en-GB')} files`}</span>
         </p>
       )}
-      {unreadable.length > 0 && (
-        <div role="status" className="rounded-card border border-ochre/20 bg-ochre-tint px-4 py-3 text-meta text-ochre-ink">
-          <p>
-            {`${unreadable.length} ${unreadable.length === 1 ? 'script' : 'scripts'} could not be read. `}
-            {unreadable.length === 1 ? 'Its lines are' : 'Their lines are'} not imported:
-          </p>
-          <ul className="mt-1 flex flex-col">
-            {unreadable.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <UnreadableNotice unreadable={unreadable} />
       <p className="text-muted">Overview shows what to set up before the first run: the text box size, characters and a glossary.</p>
       <div className="flex flex-wrap gap-2">
         <Link to={`/p/${slug}/overview`} className={primaryButton}>Open project</Link>
