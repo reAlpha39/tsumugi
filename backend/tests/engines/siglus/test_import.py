@@ -241,6 +241,23 @@ def test_duplicate_scene_names_differing_only_in_case_fail(tmp_path):
     assert not stage(tmp_path).exists()
 
 
+@pytest.mark.parametrize("text_map", ["A_GION.dat.csv", "a_gion.dat.csv"])
+def test_a_text_map_whose_stem_differs_only_by_case_pairs_with_its_scene(tmp_path, text_map):
+    """The tool does not always use the scene's case: 10 of Sana-chan's 86 scenes are `_00_GION.ss` with
+    `_00_gion.dat` and `_00_gion.dat.csv`. Everything is staged under the `.ss`'s case, so part 2's
+    `<stem>.dat` + `<stem>.dat.csv` pairing is exact."""
+    folder = scenes(tmp_path, {}, build_inputs=False)
+    (folder / "A_GION.ss").write_bytes(f"{NARRATION}\n".encode("cp932"))
+    (folder / "a_gion.dat").write_bytes(b"DAT")
+    (folder / text_map).write_bytes(rows_text([(0, 3, "地の文", "")]).encode("utf-8"))
+    res = import_folder(folder, tmp_path)
+    assert res.unreadable == [] and [f.relative_path for f in res.files] == ["A_GION.ss"]
+    assert (stage(tmp_path) / "A_GION.ss").is_file()
+    assert (stage(tmp_path) / "A_GION.dat.csv").is_file()
+    assert (stage(tmp_path) / "A_GION.dat").read_bytes() == b"DAT"  # the scene's case, not the game's
+    assert not [p for p in stage(tmp_path).iterdir() if p.name.startswith("a_")]
+
+
 def test_nested_folder_keeps_the_relative_path(tmp_path):
     folder = scenes(tmp_path, {"sub/a": GOOD})
     (scene,) = import_folder(folder, tmp_path).files
