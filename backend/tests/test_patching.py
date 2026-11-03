@@ -7,7 +7,7 @@ import pytest
 
 from app.core.config import load_settings
 from app.db.models import Line, Project, ScriptFile
-from app.engines import ADAPTERS, BY_ENGINE
+from app.engines import ADAPTERS, BY_ENGINE, extraction_refusal
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
@@ -29,6 +29,13 @@ def test_an_unknown_or_missing_engine_falls_back_to_kirikiri(engine):
 
 def test_every_adapter_is_reachable_by_its_own_engine_name():  # a new engine that forgot to register is caught here
     assert {cls.engine_name() for cls in ADAPTERS} == set(BY_ENGINE)
+
+
+def test_every_engine_but_kirikiri_refuses_kirikiri_extraction():  # a missing entry would fail open, allowing dump
+    assert extraction_refusal("kirikiri") is None
+    for cls in ADAPTERS:
+        if cls is not KirikiriAdapter:
+            assert extraction_refusal(cls.engine_name()), cls.__name__
 
 
 def test_no_two_adapters_share_an_engine_name():  # the map would keep only the last of them, silently

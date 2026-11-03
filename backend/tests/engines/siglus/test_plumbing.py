@@ -46,12 +46,23 @@ def test_identify(tmp_path, files, expected):
 
 
 def test_scene_pck_beside_the_exe_wins(tmp_path):
-    game = siglus_game(tmp_path / "g", sub="GameData")  # the exe and its own Scene.pck under GameData/
-    (game / "Scene.pck").write_bytes(b"PCK")  # a second one at the root, which the game does not read
-    assert siglus_files(game) == (game / "GameData/SiglusEngine.exe", game / "GameData/Scene.pck")
+    # the exe's folder sorts after the root, so the first by sorted path is the one the game does not read
+    game = siglus_game(tmp_path / "g", sub="zzz")
+    (game / "Scene.pck").write_bytes(b"PCK")
+    assert siglus_files(game) == (game / "zzz/SiglusEngine.exe", game / "zzz/Scene.pck")
     empty = tmp_path / "empty"
     empty.mkdir()
     assert siglus_files(empty) is None
+
+
+def test_the_first_scene_pck_by_path_wins_when_none_is_beside_the_exe(tmp_path):
+    game = tmp_path / "g"
+    (game / "aaa").mkdir(parents=True)
+    (game / "bbb").mkdir()
+    (game / "SiglusEngine.exe").write_bytes(b"MZ")
+    (game / "bbb/Scene.pck").write_bytes(b"PCK")
+    (game / "aaa/Scene.pck").write_bytes(b"PCK")
+    assert siglus_files(game) == (game / "SiglusEngine.exe", game / "aaa/Scene.pck")
 
 
 def test_adapter_facts():
@@ -84,6 +95,7 @@ def test_refusal():
     assert extraction_refusal("kirikiri") is None
     assert extraction_refusal("bgi") == BGI_NOTHING_TO_EXTRACT
     assert extraction_refusal("yuris") == YURIS_NOTHING_TO_EXTRACT
+    assert extraction_refusal("nope") is None  # an unknown engine reads as Kirikiri, as the registry does
 
 
 def test_part_two_methods_refuse(tmp_path):
