@@ -19,7 +19,7 @@ from app.engines.base import ImportFailed
 from app.engines.bgi.extract import subprocess_run
 from app.engines.siglus import tool
 
-STATUS_SAME = "PAYLOAD_SAME"  # the archive's scenes decompile back to the sources embedded in it
+STATUS_VERIFIED = frozenset({"EXACT", "PAYLOAD_SAME"})  # the rebuilt archive is byte-identical, or its payload is
 MAX_PROFILE = 10  # `--const-profile` takes 0 to 10
 SCENE_SUFFIX = ".ss"
 NO_RESULT = "no result"
@@ -66,7 +66,7 @@ def _verified(report: dict, pck: Path) -> int:
     status = first.get("status", NO_RESULT)
     detail = first.get("detail", NO_RESULT)
     profile = first.get("profile")
-    if status == STATUS_SAME and isinstance(profile, int) and not isinstance(profile, bool) \
+    if status in STATUS_VERIFIED and isinstance(profile, int) and not isinstance(profile, bool) \
             and 0 <= profile <= MAX_PROFILE:
         return profile
     raise ImportFailed("", 0, f"siglus-ssu could not verify {pck.name}: status {status}, {detail}. A Scene.pck with "
