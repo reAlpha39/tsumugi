@@ -11,7 +11,7 @@ from app.assistant.agy_protocol import REPLY_SCHEMA, TOO_LONG_CHAT, parse_agy_re
 from app.core import proc
 from app.core.agy import AGY_NO_TOOLS, NO_AGY
 from app.core.config import RunnerConfig
-from app.translation.agy_runner import KILL_GRACE_S, MAX_COMMAND_UNITS, REAP_WAIT_S, _command_units, _error
+from app.translation.agy_runner import KILL_GRACE_S, MAX_COMMAND_UNITS, MAX_PROMPT_CHARS, REAP_WAIT_S, _command_units, _error
 from app.translation.chat import ChatRequest, ChatResult
 from app.translation.runners import RunnerError
 
@@ -30,14 +30,28 @@ class AgyChatRunner:
                 '--print-timeout', f'{math.ceil(self._config.timeout_s)}s', '--settings', AGY_NO_TOOLS,
                 '--json-schema', REPLY_SCHEMA]
 
+    def _fitting_command(self, req: ChatRequest) -> list[str]:
+        """The command with as much of the chat as the Windows command line holds. Quotes in the prompt are escaped
+        on the command line, so a prompt under MAX_PROMPT_CHARS can still be too long; older turns go first, and
+        render_prompt raises TOO_LONG_CHAT when the latest turn alone does not fit."""
+        budget = MAX_PROMPT_CHARS
+        while True:
+            prompt = render_prompt(req, budget)
+            if len(prompt) > budget:
+                raise RunnerError(TOO_LONG_CHAT, reason='too_long')
+            argv = self.command(prompt)
+            over = _command_units(argv) - MAX_COMMAND_UNITS
+            if over <= 0:
+                return argv
+            budget = len(prompt) - over
+
     def chat(self, req: ChatRequest, on_retry=None, on_text=None) -> ChatResult:
         # on_text is unused: agy answers with one JSON object at the end, so there is nothing to stream.
-        prompt = render_prompt(req)
         if self._agy_path is None:
+            render_prompt(req)  # a chat too long for agy says so before the missing path does
             raise RunnerError(NO_AGY)
-        argv = self.command(prompt)
-        if _command_units(argv) > MAX_COMMAND_UNITS:
-            raise RunnerError(TOO_LONG_CHAT, reason='too_long')
+        argv = self._fitting_command(req)
+        prompt = argv[2]  # command() puts it right after -p
         started = self._clock()
         timed_out = threading.Event()
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, tempfile.TemporaryFile() as stderr:
