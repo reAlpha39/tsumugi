@@ -35,6 +35,9 @@ def test_plain_text_and_breaks_pass_through():
         ("a [ b", "["),  # a bare bracket
         ("a ] b", "]"),
         ('[txruby text="a]b"]安[txruby]', "[txruby"),  # a reading holding `]` is not a tag we can read
+        # a reading holding `[` must not let the font pass swallow the reading's tail
+        ('[txruby text="[exfont"]あ[txruby] ]', "[txruby"),
+        ("[exfontX]あ", "[exfontX]"),  # only the measured `[exfont]` / `[exfont …]` is a font tag
     ],
 )
 def test_unknown_markup_is_refused(message, offending):
