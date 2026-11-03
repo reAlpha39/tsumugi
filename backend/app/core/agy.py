@@ -12,4 +12,8 @@ def resolve_agy(path: str | None) -> str | None:
     POSIX, only a file with the exec bit."""
     return shutil.which(path) if path else None
 
-AGY_NO_TOOLS = '{"permissions":{"allow":[]}}'
+# --settings replaces only the keys it names; the owner's settings.json still applies to the rest. So every key that
+# loosens a permission is pinned: agentMode "auto" approved run_command and a plain read outside the folder ran on
+# agy 1.4.12 (Windows) with only an empty allow list. The deny rules hold even under "auto"; null is agy's default mode.
+AGY_NO_TOOLS = ('{"permissions":{"allow":[],"deny":["command(*)","read_file(*)","write_file(*)","mcp(*)"]},'
+                '"agentMode":null,"allowNonWorkspaceAccess":false}')
