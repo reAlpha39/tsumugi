@@ -1,15 +1,15 @@
 import hashlib
 import json
 import logging
-import os
+import os  # the install code moved to `loose_install`, and BGI's install tests patch `os.replace` here
 import shutil
 import subprocess
 import tempfile
-from contextlib import suppress
+from collections.abc import Mapping
 from pathlib import Path
 
-from app import garbro
 from app.core.config import Settings
+from app.engines import loose_install
 from app.engines.base import (
     EngineAdapter,
     ExportMessage,
@@ -17,7 +17,6 @@ from app.engines.base import (
     ExtractedMessage,
     ImportFailed,
     ImportResult,
-    InstallConflict,
     InstallResult,
     NeedsExtraction,
     StaleExport,
@@ -34,9 +33,6 @@ BGI_BREAK = "\r\n"  # BGI's break is a real newline; `[r]` is Kirikiri markup it
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a BGI game's scripts come from Extract with bundled tools"
 )
-# Device names Win32 resolves instead of creating a file, whatever the extension.
-_RESERVED_NAMES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))})
-
 logger = logging.getLogger(__name__)
 
 
@@ -64,6 +60,14 @@ class BgiAdapter(EngineAdapter):
     @classmethod
     def writes_cp932(cls) -> bool:
         return True  # a `.bgi` script stores Shift-JIS
+
+    @classmethod
+    def plain_text(cls) -> bool:
+        return True  # a `.bgi` message is plain: no markup, a real newline for a break
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return NOTHING_TO_EXTRACT
 
     def is_sidecar(self, rel: str) -> bool:
         return is_bgi(rel)  # a `.bgi` has no regions to parse: the export writes it whole
@@ -134,7 +138,12 @@ class BgiAdapter(EngineAdapter):
         return files
 
     def export_scripts(
-        self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,  # unused: BGI's speaker travels in the message, not in the script
     ) -> list[Path]:
         """Each staged script's sidecar with its translated messages, then `insertlocal` writes the script.
 
@@ -195,55 +204,9 @@ class BgiAdapter(EngineAdapter):
         the ones already written, so a failed install never leaves a half-translated game behind. A script the previous
         install wrote and this patch no longer holds is removed, so nothing is left untracked in the game folder.
         """
-        ours = installed_files or {}
-        targets = []
-        for script in sorted(patch.glob("*.bgi")):
-            entry = script.stem
-            target = _install_target(game_path, entry)
-            # A file byte-for-byte this patch's script is ours too: an install that failed while renaming left it in
-            # place and recorded nothing, and refusing it would wedge every later install.
-            if target.exists() and not (_is_ours(target, ours.get(entry)) or _is_ours(target, _sha256(script))):
-                raise InstallConflict(f"the game folder already has a {entry} that is not ours; move it out first")
-            targets.append((entry, script, target))
-        if not targets:  # an empty folder would report a successful install that changed nothing
-            raise ValueError("the patch holds no scripts; build it again")
-        # Each script is written beside its target and then renamed over it, so a copy that fails part way never
-        # touches a working install and never leaves a truncated script in the game folder. A previous install's
-        # files are only replaced once the new bytes are complete on disk.
-        staged: list[tuple[Path, Path]] = []
-        try:
-            for _, script, target in targets:
-                temporary = target.with_name(f"{target.name}.tsumugi-new")
-                staged.append((temporary, target))
-                shutil.copyfile(script, temporary)
-            files = {entry: _sha256(temporary) for (temporary, _), (entry, _, _) in zip(staged, targets)}
-            for temporary, target in staged:
-                os.replace(temporary, target)
-        except BaseException:
-            for temporary, _ in staged:
-                with suppress(OSError):  # a temporary that is locked must not stop the others being removed
-                    temporary.unlink(missing_ok=True)
-            raise
-        # A rebuild can hold fewer scripts than the last install (a translation discarded, a scene no longer
-        # readable). The leftover loose file would stay in English and `files` would no longer name it, so uninstall
-        # could never remove it. Only after the new files are in place, and only while it is still the one we wrote.
-        for entry, digest in ours.items():
-            if entry in files:
-                continue
-            try:
-                target = _install_target(game_path, entry)
-            except InstallConflict:
-                continue  # a name our own guard now refuses: we cannot have written it, so there is nothing to remove
-            if not _is_ours(target, digest):
-                continue  # the user replaced it, so it is theirs now
-            try:
-                target.unlink()
-            except OSError:
-                # Locked (the game is running, a scanner holds it). The new files are already in place, so the install
-                # succeeded: keep this entry tracked so uninstall and the next install try again rather than leaving the
-                # folder and the database disagreeing.
-                files[entry] = digest
-        return InstallResult(f"{len(files)} files", _manifest(files), False, files)
+        return loose_install.install(
+            [(script.stem, script) for script in sorted(patch.glob("*.bgi"))], game_path, installed_files
+        )
 
     def uninstall_patch(
         self,
@@ -254,46 +217,15 @@ class BgiAdapter(EngineAdapter):
         installed_files: dict[str, str] | None = None,
     ) -> None:
         """Delete only files whose hash is still the one we wrote: the user may have replaced one with their own."""
-        for entry, digest in (installed_files or {}).items():
-            target = _install_target(game_path, entry)
-            if _is_ours(target, digest):
-                target.unlink()
+        loose_install.uninstall(game_path, installed_files)
 
 
 def is_bgi(rel: str) -> bool:
     return rel.lower().endswith(".bgi")
 
 
-def _install_target(game_path: Path, entry: str) -> Path:
-    """Where the loose script for an archive entry goes. The entry name came out of an untrusted archive, so an
-    absolute name, a drive or stream (`:`), a UNC or a `..`-like part is refused rather than written outside the game
-    folder. The resolved path must still be inside the folder, which also catches a symlinked subfolder. A trailing
-    dot or space is refused too: Win32 strips it, so `evil.` and `evil` would write one file under two names."""
-    if garbro.unsafe_names([entry]) or entry != entry.rstrip(" ."):
-        raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
-    if entry.upper().split(".")[0] in _RESERVED_NAMES:
-        raise InstallConflict(f"reserved device name in the archive: {entry!r}")
-    target = (game_path / entry).resolve()
-    if not target.is_relative_to(game_path.resolve()):
-        raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
-    return target
-
-
-def _is_ours(path: Path, sha256: str | None) -> bool:
-    """The same rule Kirikiri's install uses: a file without a recorded hash is never ours."""
-    return sha256 is not None and path.is_file() and _sha256(path) == sha256
-
-
-def _sha256(path: Path) -> str:
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
-
-
-def _manifest(files: dict[str, str]) -> str:
-    """One hash standing for the whole install (what `installed_patch_sha256` holds), so a project keeps a single
-    value to compare, while `files` keeps the per-file hashes uninstall needs."""
-    text = "\n".join(f"{name} {digest}" for name, digest in sorted(files.items()))
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+# The install code lives in `loose_install` now; BGI's install tests still import the entry guard from here.
+_install_target = loose_install.install_target
 
 
 def wrap_bgi(text: str, width: int) -> str:

@@ -6,13 +6,23 @@ from pathlib import Path
 import pytest
 
 from app.core.config import load_settings
-from app.db.models import Line, Project, ScriptFile
+from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE
+from app.engines.artemis.adapter import ArtemisAdapter
+from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.yuris.adapter import YurisAdapter
-from app.patching import _adapter, adapter_for, build, collect_exports, install, validate_encoding
+from app.patching import (
+    _adapter,
+    adapter_for,
+    build,
+    collect_exports,
+    install,
+    speaker_names,
+    validate_encoding,
+)
 from app.projects import create_project
 from tests.conftest import import_sample
 
@@ -172,6 +182,7 @@ def test_every_adapter_declares_whether_its_scripts_are_cp932():
         assert "writes_cp932" in cls.__dict__, f"{cls.__name__} does not declare writes_cp932"
     assert KirikiriAdapter.writes_cp932() is False
     assert YurisAdapter.writes_cp932() is True
+    assert ArtemisAdapter.writes_cp932() is False
 
 
 def yuris_project(tmp_path, body):
@@ -195,7 +206,7 @@ def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp
     build has to refuse it before the export runs."""
     ctx = yuris_project(tmp_path, "An \u2013 en dash")
 
-    def never(adapter_self, workdir, config, messages, out_dir):
+    def never(adapter_self, workdir, config, messages, out_dir, names=None):
         raise AssertionError("the export ran with text cp932 cannot hold")
 
     monkeypatch.setattr(YurisAdapter, "export_scripts", never)
@@ -209,7 +220,7 @@ def test_a_build_writes_an_em_dash_as_the_cp932_dash(tmp_path, monkeypatch):
     ctx = yuris_project(tmp_path, "\u2014Spring.")
     seen = {}
 
-    def export(adapter_self, workdir, config, messages, out_dir):
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
         seen.update(messages)
         out_dir.mkdir(parents=True, exist_ok=True)
         return []
@@ -229,7 +240,7 @@ def test_a_yuris_build_with_text_cp932_can_hold_succeeds(tmp_path, monkeypatch):
     them."""
     ctx = yuris_project(tmp_path, "\u2026\u201cNight\u201d \u3055\u3093")
 
-    def export(adapter_self, workdir, config, messages, out_dir):
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         return []
 
@@ -274,3 +285,102 @@ def test_a_kirikiri_build_with_an_encodable_translation_still_succeeds(db, proje
     assert build(project_ctx, load_settings()).read_bytes() == b"XP3"
 
 
+# --- what every engine declares about its message text and its extraction ------------------------------------------
+
+def test_every_adapter_declares_plain_text_and_nothing_to_extract():
+    """A new engine has to make both choices: inheriting the defaults silently would export its text the Kirikiri way,
+    and would hand it whichever refusal happened to be last in the chain."""
+    for cls in ADAPTERS:
+        assert "plain_text" in cls.__dict__, f"{cls.__name__} does not declare plain_text"
+        assert "nothing_to_extract" in cls.__dict__, f"{cls.__name__} does not declare nothing_to_extract"
+    assert [cls.plain_text() for cls in (KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter)] == [
+        False, True, False, True
+    ]
+
+
+def test_an_artemis_export_is_plain_text(tmp_path):
+    """An `.ast` message is plain text like BGI's: the `[[` escape is undone here and wrapped lines join with a real
+    newline, not Kirikiri's `[r]`."""
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="A", game_path=game, extracted_dir=None, game_exe=None,
+                         engine="artemis")
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path="script/a.ast", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=0, line_type="message", source_raw="\u3042", source_hash="h0",
+                    translation="a [[b] c", status="accepted"))  # `[[` is how a literal `[` is stored
+        project = db.get_one(Project, ctx.slug)
+        project.chars_per_line = 10
+        db.commit()
+        (message,) = collect_exports(db, project, ArtemisAdapter(load_settings()))["script/a.ast"]
+        assert message.body == "a [b] c"
+
+        line = db.query(Line).one()
+        line.translation = "one two three four"
+        db.commit()
+        (wrapped,) = collect_exports(db, project, ArtemisAdapter(load_settings()))["script/a.ast"]
+        assert wrapped.body == "one two\r\nthree four" and "[r]" not in wrapped.body
+
+
+# --- the Japanese-to-English name map the export receives ------------------------------------------------------------
+
+def test_speaker_names_maps_characters_aliases_and_glossary(db):
+    """An `.ast` script carries the speaker as a Japanese name, so the export needs the English for it. A character
+    with no English is not in the map at all (mapping it to an empty string would blank a name box), and a glossary
+    entry wins over a character's name for the same key: it is the owner's explicit rendering of a variant."""
+    db.add_all([
+        Character(name_jp="\u9234\u82bd", given_en="Suzume", aliases=["\u3059\u305a"]),  # 鈴芽 / すず
+        Character(name_jp="\u5e78\u4ecb"),  # 幸介, no English name yet
+        GlossaryEntry(source_term="\u5c11\u5973", target_term="Girl"),  # 少女
+        GlossaryEntry(source_term="\u9234\u82bd", target_term="Suzu"),  # 鈴芽, an explicit rendering of the variant
+    ])
+    db.commit()
+    assert speaker_names(db) == {"\u9234\u82bd": "Suzu", "\u3059\u305a": "Suzume", "\u5c11\u5973": "Girl"}
+
+
+def test_speaker_names_skips_a_glossary_entry_with_no_target(db):
+    """A blank target is not a rendering, so it must not blank out a character's own English name."""
+    db.add_all([
+        Character(name_jp="\u9234\u82bd", given_en="Suzume"),
+        GlossaryEntry(source_term="\u9234\u82bd", target_term="  "),
+    ])
+    db.commit()
+    assert speaker_names(db) == {"\u9234\u82bd": "Suzume"}
+
+
+def test_build_passes_the_names_map(tmp_path, monkeypatch):
+    """Every other engine ignores it, but the build hands the map to the export all the same: an engine that writes a
+    name into the script cannot reach the DB from its export."""
+    game = tmp_path / "g"
+    game.mkdir()
+    ctx = create_project(load_settings(), title="B", game_path=game, extracted_dir=None, game_exe=None, engine="bgi")
+    with ctx.Session() as db:
+        db.add_all([
+            Character(name_jp="\u9234\u82bd", given_en="Suzume"),
+            GlossaryEntry(source_term="\u5c11\u5973", target_term="Girl"),
+        ])
+        script = ScriptFile(relative_path="001_prologue.bgi", source_sha256="x")
+        db.add(script)
+        db.flush()
+        db.add(Line(file_id=script.id, ordinal=1, line_type="message", source_raw="\u3042", source_hash="h1",
+                    translation="Hello.", status="accepted"))
+        db.commit()
+        expected = speaker_names(db)
+
+    seen = {}
+
+    def export(adapter_self, workdir, config, messages, out_dir, names=None):
+        seen["names"] = names
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return []
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.bgi").write_bytes(b"BGI")
+        return out_dir / "patch.bgi"
+
+    monkeypatch.setattr(BgiAdapter, "export_scripts", export)
+    monkeypatch.setattr(BgiAdapter, "build_patch", pack)
+    build(ctx, load_settings())
+    assert seen["names"] == expected == {"\u9234\u82bd": "Suzume", "\u5c11\u5973": "Girl"}

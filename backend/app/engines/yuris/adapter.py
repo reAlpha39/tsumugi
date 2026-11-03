@@ -27,7 +27,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -246,6 +246,14 @@ class YurisAdapter(EngineAdapter):
     def writes_cp932(cls) -> bool:
         return True  # a `.ybn` message is cp932
 
+    @classmethod
+    def plain_text(cls) -> bool:
+        return False  # a `.ybn` message keeps Kirikiri's `[r]` break
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return NOTHING_TO_EXTRACT
+
     def is_sidecar(self, rel: str) -> bool:
         return _is_script(rel)
 
@@ -317,7 +325,12 @@ class YurisAdapter(EngineAdapter):
         return files, unreadable
 
     def export_scripts(
-        self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,  # unused: Yu-ris keeps the speaker in the message, not the script
     ) -> list[Path]:
         """Each sidecar gets its translated messages, then `insertlocal` writes them into the staged script. One call
         per script: a batch reports one result for the whole folder, so a script it could not write could not be

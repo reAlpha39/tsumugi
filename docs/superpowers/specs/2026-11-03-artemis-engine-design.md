@@ -151,14 +151,18 @@ So the export **never changes slot 1** and writes the English into slot 2:
   at export, from the sidecar's own `names` (`Line.speaker_raw` holds only slot 1, so slot 2 never becomes a speaker
   tag): first against the glossary (`少女` → "Girl", `？？？` → "???", `幼い鈴芽` → "Young Suzume"), then against the
   characters' `name_jp` and aliases (`export_speaker`). A slot 2 that matches neither keeps its source text and the
-  build log names it, so the owner adds a glossary entry. No new column.
+  server console names it, so the owner adds a glossary entry. No new column.
 - **One slot.** It is both the identity and the shown name, so the export adds slot 2 with the English speaker:
   `{"鈴芽"}` becomes `{"鈴芽","Suzume"}`. Measured in game: the name box reads "Suzume" and the face stays.
 
 VNTextPatch refuses a change in the slot count, so it never writes names: the export hands `insertlocal` every
 message's names as they were, then sets slot 2 itself by editing the written `.ast`'s name tables (the file is UTF-8
-text). One path covers both cases. The read-back check then expects, for each message with a speaker, slot 1 as the
-source had it and slot 2 as asked for. On an engine whose name colour is on (`text_mwcolor`, off in Aibeya 3), the
+text). One path covers both cases. `insertlocal` does not write the table back as the source spells it: measured
+against the bundled `VNTextPatch.exe` on a real script, it reformats and indents the line it writes
+(`    name = {"鈴芽", "少女"},`), so the edit's pattern matches that shape as well as the source's `name={"a"},`, and it
+matches horizontal whitespace only — a newline-matching pattern would swallow the line ending (measured: 1337 CRLFs
+in, 1336 out). The read-back check then expects, for each message with a speaker, slot 1 as the source had it and slot
+2 as asked for. On an engine whose name colour is on (`text_mwcolor`, off in Aibeya 3), the
 colour is looked up by the shown name and an English slot 2 would lose it; the field check notes it if a game shows
 that.
 
@@ -283,15 +287,19 @@ games (none did in the 14,218 messages measured), and so how defensive `markup.t
 2. Translate one script, build, install, launch, confirm the English shows in game. **If it does not, the loose-file
    install is wrong** — that is the first thing to conclude, before doubting the format.
 3. Confirm the game's own `aibeya3.pfs` is unchanged (hash) and uninstall leaves the game in Japanese with no
-   leftovers.
-4. Stop during an extraction and during a build: the GARbro and VNTextPatch processes must die.
+   leftovers. The game folder already holds `script\aibeya03_01-1.ast` and `script\aibeya03_01-2.ast` — the owner's own
+   hand-edited probe copies, md5-identical to `E:\tl_project\artemis-check\script\` — so delete those two first:
+   uninstall correctly keeps a file that is not ours, and the check is about what the install leaves, not about them.
+   After the install and the uninstall, no file of ours is left and `script\` is gone only if the install made it.
+4. Stop during an extraction: the GARbro and VNTextPatch processes must die. A build has no Stop (`POST /patch/build`
+   is synchronous and its tool call is untracked), so there is nothing to check there; `docs/known-limits.md` records
+   it.
 5. A script `VNTextPatch` cannot read (`toshi_19.ast` on Toshiue Kanojo 2) is reported by name and costs only itself.
 6. A two-slot message (`玲那` / `？？？` or `鈴芽` / `幼い鈴芽`) shows the glossary's English for slot 2 ("???",
    "Young Suzume"), not the character's name, and a one-slot message shows the English name with her face still up
    (slot 1 left as 鈴芽).
 7. Import Real Eroge Situation 2: the import fails with the "text outside its scripts" message and stages nothing.
 8. On a game folder with no loose `script\` before the install, uninstall leaves no `script\` behind.
-
 ## Against the v1 spec
 
 Its section 1.2 lists "Engines other than Kirikiri" as a v1 non-goal. That line is already stale from BGI, Yu-ris and

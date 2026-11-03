@@ -117,7 +117,7 @@ export function ReimportSection({ slug, onImported }: { slug: string; onImported
 }
 
 /** Gets the raw scripts, then imports them. A Kirikiri project follows the host-actions switch (playing the dump stays
- * on the host); a BGI or Yu-ris project extracts with the bundled tools, which needs no host. */
+ * on the host); a BGI, Yu-ris or Artemis project extracts with the bundled tools, which needs no host. */
 export function GetScriptsSection({ slug, onImported }: { slug: string; onImported: () => void }) {
   const hostActions = useContext(HostActionsContext)
   const engine = useContext(EngineContext)

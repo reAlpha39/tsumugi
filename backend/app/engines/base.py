@@ -2,6 +2,7 @@
 
 import shutil
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -99,6 +100,20 @@ class EngineAdapter(ABC):
         ships corrupted text with nothing saying so. Declare it in every adapter (a test pins that)."""
         return True
 
+    @classmethod
+    def plain_text(cls) -> bool:
+        """True when the engine's message text is plain, so `collect_exports` undoes the `[[` escape and joins wrapped
+        lines with a real `\r\n` instead of Kirikiri's `[r]` markup. Kirikiri's own text goes through its parser and
+        Yu-ris keeps `[r]`, so it is False. Defaults to False, Kirikiri's behaviour, because a wrong True would put a
+        real newline into a script that draws it as nothing. Declare it in every adapter (a test pins that)."""
+        return False
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        """Why Kirikiri's ways of getting raw scripts (Dump by playing, Let an agent extract) do not apply to this
+        engine, or None for Kirikiri itself. Defaults to None. Declare it in every adapter (a test pins that)."""
+        return None
+
     @abstractmethod
     def identify(self, game_path: Path) -> bool: ...
 
@@ -124,8 +139,16 @@ class EngineAdapter(ABC):
 
     @abstractmethod
     def export_scripts(
-        self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
-    ) -> list[Path]: ...
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,
+    ) -> list[Path]:
+        """Write the translated scripts into `out_dir`. `names` maps a Japanese name as it stands in a script to its
+        English, for an engine whose script carries the speaker name (Artemis); an engine that reads the speaker from
+        the DB's own line ignores it."""
 
     @abstractmethod
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:

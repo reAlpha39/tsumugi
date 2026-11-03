@@ -302,7 +302,7 @@ def test_a_bgi_build_leaves_a_folder_and_needs_no_packer(project_ctx, db, monkey
     db.get_one(Project, project_ctx.slug).engine = "bgi"
     db.commit()
 
-    def export(self, workdir, config, messages, out_dir):
+    def export(self, workdir, config, messages, out_dir, names=None):
         out_dir.mkdir(parents=True)
         (out_dir / "scene_a.bgi").write_bytes(SCENE_A)
         return [out_dir / "scene_a.bgi"]

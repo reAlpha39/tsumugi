@@ -6,6 +6,7 @@ import pytest
 
 from app.db.models import Job, Project
 from app.engines import extraction_refusal
+from app.engines.artemis.adapter import NOTHING_TO_EXTRACT as ARTEMIS_NOTHING_TO_EXTRACT
 from app.engines.bgi.adapter import NOTHING_TO_EXTRACT
 from app.engines.yuris.adapter import NOTHING_TO_EXTRACT as YURIS_NOTHING_TO_EXTRACT
 
@@ -41,8 +42,28 @@ def test_a_yuris_project_refuses_the_dump_and_the_agent(client, project_slug, sa
         assert db.query(Job).count() == 0
 
 
+@pytest.mark.parametrize("route", ["dump/start", "extract"])
+def test_an_artemis_project_refuses_the_dump_and_the_agent(client, project_slug, sample_game, db_for, route):
+    # Artemis has its own Extract with bundled tools; a dump would put Kirikiri's version.dll in its game folder
+    with db_for(project_slug) as db:
+        db.get_one(Project, project_slug).engine = "artemis"
+        db.commit()
+    before = sorted(p.name for p in sample_game.iterdir())
+    r = client.post(f"/api/projects/{project_slug}/{route}")
+    assert (r.status_code, r.json()) == (409, {"detail": extraction_refusal("artemis")})
+    assert sorted(p.name for p in sample_game.iterdir()) == before
+    with db_for(project_slug) as db:
+        project = db.get_one(Project, project_slug)
+        assert project.dump_state is None and not project.installed_dll
+        assert db.query(Job).count() == 0
+
+
 def test_only_kirikiri_is_offered_kirikiri_extraction():
     assert extraction_refusal("kirikiri") is None
     assert extraction_refusal("bgi") == NOTHING_TO_EXTRACT
     assert extraction_refusal("yuris") == YURIS_NOTHING_TO_EXTRACT
+    assert extraction_refusal("artemis") == ARTEMIS_NOTHING_TO_EXTRACT
     assert "Extract with bundled tools" in YURIS_NOTHING_TO_EXTRACT
+    assert "Artemis" in ARTEMIS_NOTHING_TO_EXTRACT
+    assert "Extract with bundled tools" in ARTEMIS_NOTHING_TO_EXTRACT
+    assert extraction_refusal("nope") is None  # an unknown engine reads as Kirikiri, as the registry does

@@ -22,6 +22,9 @@ const REGION_SETTINGS: [key: string, words: string][] = [
   ['text_attrs', 'text attributes'],
 ]
 
+/** The engines whose imports never read the Kirikiri parser keys: their scripts come out of the bundled-tool job. */
+const PARSER_IS_KIRIKIRIS = new Set(['bgi', 'artemis'])
+
 /** The region-shaping settings that differ, in words: "boundary tags and skip blocks". */
 function regionChanges(before: Record<string, unknown>, after: Record<string, unknown>): string | null {
   const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)
@@ -150,8 +153,8 @@ export function TextBoxPage(): JSX.Element {
       {data && (
         <>
           <TextBoxSection project={data.project} onDirtyChange={setBoxDirty} />
-          {/* The parser keys are read by the Kirikiri parser; a BGI import never looks at them. */}
-          {engine === 'bgi' ? (
+          {/* The parser keys are read by the Kirikiri parser; a BGI or Artemis import never looks at them. */}
+          {PARSER_IS_KIRIKIRIS.has(engine) ? (
             <PartCard id="parser" title="Parser">
               <p className="text-muted">
                 The parser settings are Kirikiri&apos;s. This game&apos;s scripts come from Extract with bundled tools,
