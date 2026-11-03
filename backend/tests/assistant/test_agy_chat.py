@@ -79,7 +79,7 @@ def test_missing_path(make):
 
 def test_too_long(make, monkeypatch):
     factory, _ = make
-    monkeypatch.setattr('app.assistant.agy_chat.render_prompt', lambda req: '"' * 20000)
+    monkeypatch.setattr('app.assistant.agy_chat.render_prompt', lambda req, *_: '"' * 20000)
     with pytest.raises(RunnerError) as exc: factory().chat(REQ)
     assert exc.value.reason == 'too_long'
 
@@ -100,7 +100,7 @@ def test_timeout(make, monkeypatch):
 
 def test_prompt_hidden(make, monkeypatch):
     factory, _ = make
-    monkeypatch.setattr('app.assistant.agy_chat.render_prompt', lambda req: 'secret prompt')
+    monkeypatch.setattr('app.assistant.agy_chat.render_prompt', lambda req, *_: 'secret prompt')
     def popen(*args, **kwargs):
         kwargs['stderr'].write(b'secret prompt')
         return FakeProcess([])
@@ -122,3 +122,22 @@ def test_an_unusable_reply_is_logged_for_diagnosis(make, caplog):
     with pytest.raises(RunnerError, match='agy sent no usable answer'):
         factory([result('{"kind":"answer","text":""}', structured_output={'kind': 'answer'})]).chat(REQ)
     assert 'agy reply not usable' in caplog.text and '"kind":"answer","text":""' in caplog.text
+
+
+def test_older_turns_are_dropped_until_the_command_line_fits(monkeypatch):
+    # Field check 2026-11-03: a prompt under MAX_PROMPT_CHARS whose quotes Windows escapes went over
+    # MAX_COMMAND_UNITS, and the turn failed as too long instead of dropping older turns.
+    from app.translation.agy_runner import MAX_COMMAND_UNITS, _command_units
+    seen = []
+    def popen(argv, **kw):
+        seen.append(argv)
+        return FakeProcess([result()])
+    messages = []
+    for i in range(14):
+        messages += [{'role': 'user', 'content': f'turn {i} ' + '"' * 2000}, {'role': 'assistant', 'content': 'ok'}]
+    messages.append({'role': 'user', 'content': 'the last question'})
+    runner = AgyChatRunner(RunnerConfig(name='agy', type='agy', model=MODEL), 'C:/agy/agy.exe', popen=popen)
+    assert runner.chat(ChatRequest('system', messages, [])).text == 'Hi'
+    prompt = seen[0][2]
+    assert _command_units(seen[0]) <= MAX_COMMAND_UNITS
+    assert 'the last question' in prompt and 'turn 0 ' not in prompt
