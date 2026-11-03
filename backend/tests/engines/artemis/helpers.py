@@ -122,13 +122,26 @@ def parse(data: bytes) -> list[dict] | None:
 
 
 def _names(text: str) -> list[str] | None:
-    """The names in `{"a"},` or `{"a","b"},`; None when the line is anything else."""
+    """The names in `{"a"},` or `{"a","b"},`; None when the line is anything else.
+
+    The names come from the quoted spans, not from splitting on `,`: a name may hold a comma once the export writes
+    English into the second slot (`"Suzume, the elder"`).
+    """
     if not (text.startswith("{") and text.endswith("},")):
         return None
     inner = text[1:-2]
-    tokens = _QUOTED.findall(inner)
-    parts = inner.split(",")
-    if not tokens or len(parts) != len(tokens) or any(p.strip() != t for p, t in zip(parts, tokens)):
-        return None  # only quoted names, separated by commas
-    names = [json.loads(token) for token in tokens]
+    names, at = [], 0
+    for match in _QUOTED.finditer(inner):
+        if (at == 0 and match.start()) or (at and inner[at:match.start()] != ","):
+            return None  # only commas between the names
+        at = match.end()
+        try:
+            name = json.loads(match.group())
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(name, str):
+            return None
+        names.append(name)
+    if inner[at:]:
+        return None
     return names if 1 <= len(names) <= 2 else None

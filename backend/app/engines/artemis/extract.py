@@ -87,14 +87,15 @@ def extract_scripts(
     work.mkdir(parents=True, exist_ok=True)
     taken: dict[str, bytes] = {}  # lower-cased rel -> the bytes that won it
     rels: dict[str, str] = {}  # lower-cased rel -> the rel as the winning entry spells it
-    unreadable: list[str] = []
+    failed: list[str] = []  # an archive that would not list or come out, or a name GARbro would not write
+    unreadable: list[str] = []  # a rel VNTextPatch refused (nothing can supersede it: the loop above is done)
     for archive in pfs_archives(game_path):
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             folder = Path(tmp)
             names = _list(settings, archive, folder, run)
             if names is None:
                 log(f"Could not list {archive.name}; its scripts are reported unread")
-                unreadable.append(archive.name)
+                failed.append(archive.name)
                 continue
             ast = [name for name in names if is_ast(name)]
             if not ast:
@@ -105,11 +106,11 @@ def extract_scripts(
                 log(f"Skipped {engine} engine scripts (.asb) in {archive.name}")
             if unsafe := garbro.unsafe_names(ast):
                 log(f"Skipped {archive.name}: unsafe entry name {unsafe[0]}")
-                unreadable.extend(unsafe)
+                failed.extend(unsafe)
                 continue
             if not _extract(settings, archive, ast, folder, run):
                 log(f"Could not extract {archive.name}; its {len(ast)} scripts are reported unread")
-                unreadable.extend(name.replace("\\", "/") for name in ast)
+                failed.extend(name.replace("\\", "/") for name in ast)
                 continue
             count = 0
             for name in ast:
@@ -117,11 +118,11 @@ def extract_scripts(
                 path = folder / _local(name)
                 if path.is_symlink():
                     log(f"Skipped {archive.name}/{name}: it is a link")
-                    unreadable.append(rel)
+                    failed.append(rel)
                     continue
                 if not path.is_file():  # listed, exit 0, nothing written: report it rather than lose it
                     log(f"Skipped {archive.name}/{name}: GARbro wrote no file for it")
-                    unreadable.append(rel)
+                    failed.append(rel)
                     continue
                 key = rel.lower()
                 if key in taken:  # names differing only in case are the same file on Windows
@@ -131,9 +132,12 @@ def extract_scripts(
                 count += 1
             log(f"Extracted {count} scripts from {archive.name}")
 
+    # A name that failed is reported only when no later archive supplied the rel: the owner must not be told a scene
+    # failed while it is in the project. BGI guards this the same way (`bgi/extract.py`, `name not in taken`).
+    reported = [name for name in dict.fromkeys(failed) if _key(name) not in taken]
     if not taken:
-        if unreadable:  # an archive that would not list or come out must be named, not called empty
-            raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(unreadable)))}")
+        if reported:  # an archive that would not list or come out must be named, not called empty
+            raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(reported)))}")
         raise ImportFailed("", 0, "no .ast scripts in the game's .pfs archives")
     scripts: dict[str, bytes] = {}
     entries: dict[str, list[dict]] = {}
@@ -146,6 +150,12 @@ def extract_scripts(
             continue
         scripts[rel] = taken[key]
         entries[rel] = entries_or_none
+    unreadable.extend(reported)
     if not scripts:  # nothing readable at all: say so rather than import an empty project
         raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(unreadable)))}")
     return Extracted(scripts, entries, sorted(set(unreadable)))
+
+
+def _key(name: str) -> str:
+    """An entry name as `taken` keys it: `/`-separated and lower-cased, since Windows names differ only in case."""
+    return name.replace("\\", "/").lower()

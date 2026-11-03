@@ -10,7 +10,7 @@ import pytest
 from app.engines.artemis.extract import Extracted, extract_scripts, read_one
 from app.engines.artemis.adapter import read_entries
 from app.engines.base import ImportFailed
-from tests.engines.artemis.helpers import SCENE_A, SCENE_B, artemis_game, render
+from tests.engines.artemis.helpers import SCENE_A, SCENE_B, artemis_game, parse, render
 
 GARBAGE = b"garbage"
 
@@ -130,6 +130,44 @@ def test_later_archive_wins(tmp_path, tools):
     assert "Script/SCENE_A.ast in b.pfs replaces script/scene_a.ast from an earlier archive" in log
 
 
+def test_a_script_a_later_archive_supplies_is_not_unreadable(tmp_path, tools):
+    # the owner must not be told a scene failed while it is in the project: a failed archive is reported only for
+    # the rels nothing else supplied (the rule bgi/extract.py:180 follows)
+    folder = game(
+        tmp_path,
+        tools,
+        {"a.pfs": {r"script\scene_a.ast": render(SCENE_A)}, "b.pfs": {r"script\scene_a.ast": render(SCENE_B)}},
+    )
+    plan = json.loads(tools.plan.read_text())
+    plan["a.pfs"]["extract_exit"] = 1
+    tools.plan.write_text(json.dumps(plan))
+    found, log = extract(tmp_path, tools, folder)
+    assert list(found.scripts) == ["script/scene_a.ast"]
+    assert found.entries == {"script/scene_a.ast": SCENE_B}
+    assert found.unreadable == []
+    assert "Could not extract a.pfs; its 1 scripts are reported unread" in log
+
+
+def test_a_link_a_later_archive_supplies_is_not_unreadable(tmp_path, tools):
+    victim = tmp_path / "victim.ast"
+    victim.write_bytes(render(SCENE_A))
+    folder = game(
+        tmp_path,
+        tools,
+        {
+            "a.pfs": {r"script\scene_a.ast": {"symlink": str(victim)}},
+            "b.pfs": {r"script\scene_a.ast": render(SCENE_B)},
+        },
+    )
+    try:
+        (tmp_path / "probe").symlink_to(victim)
+    except OSError:
+        pytest.skip("no symlinks here")
+    found, _ = extract(tmp_path, tools, folder)
+    assert found.entries == {"script/scene_a.ast": SCENE_B}
+    assert found.unreadable == []
+
+
 def test_unlistable_archive_is_reported(tmp_path, tools):
     folder = game(tmp_path, tools, {"game.pfs": {r"script\scene_a.ast": render(SCENE_A)}})
     tools.plan.write_text(json.dumps({"game.pfs": "unknown"}))
@@ -219,6 +257,19 @@ def test_read_one_rules(tmp_path, tools):
     assert work.is_dir()
 
 
+def test_read_one_takes_the_json_over_the_exit_code(tmp_path, tools):
+    # a JSON only exists if the tool parsed the script, so exit 1 with a readable JSON is still a read
+    def run(command, cwd):
+        Path(command[3]).mkdir(parents=True, exist_ok=True)
+        (Path(command[3]) / "a.json").write_text(json.dumps([{"message": "m"}]), encoding="utf-8")
+        return 1, ["boom"]
+
+    assert read_one(tools.settings, "script/a.ast", render(SCENE_A), tmp_path / "work", run) == (
+        [{"message": "m"}],
+        "",
+    )
+
+
 def test_read_one_reports_a_json_that_is_not_a_list(tmp_path, tools):
     def run(command, cwd):
         if "extractlocal" in command:
@@ -291,6 +342,15 @@ def test_read_entries_refuses_an_invalid_shape(tmp_path, content):
 
 def test_read_entries_refuses_a_missing_file(tmp_path):
     assert read_entries(tmp_path / "nope.json") is None
+
+
+def test_fake_names_round_trip_through_a_comma():
+    # Task 8 writes English names into the second slot, so a name holding a comma must survive render -> parse
+    entries = [
+        {"name": "Suzume, elder", "message": "a"},
+        {"names": ["鈴芽", "Suzume, the elder"], "message": "b"},
+    ]
+    assert parse(render(entries)) == entries
 
 
 def test_fake_insertlocal_refuses_a_slot_change(tmp_path):
