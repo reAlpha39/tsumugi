@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { HostActionsContext, IsHostContext } from '../../context'
@@ -217,4 +217,14 @@ test('unreadable scripts are listed in step 3', async () => {
   expect(third.getByText('broken_01')).toBeInTheDocument()
   expect(third.getByRole('link', { name: 'Open project' })).toBeInTheDocument()
   expect(screen.queryByText('overview page')).toBeNull()
+})
+
+test('after Create, focus moves to the heading of step 2', async () => {
+  vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  vi.spyOn(api, 'importProject').mockReturnValue(new Promise(() => {}))
+  renderFlow()
+  await fillRequired()
+  await create()
+  const heading = await screen.findByRole('heading', { name: 'Get the raw scripts' })
+  await waitFor(() => expect(heading).toHaveFocus())
 })

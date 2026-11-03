@@ -250,3 +250,21 @@ test('footer counts the projects', async () => {
   mount([named('a', 'A'), named('b', 'B')])
   expect(await screen.findByText('2 projects')).toBeInTheDocument()
 })
+
+test('footer says project for one and counts of one', async () => {
+  const user = userEvent.setup()
+  mount([named('a', 'Alpha')])
+  expect(await screen.findByText('1 project')).toBeInTheDocument()
+  await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'alp')
+  expect(screen.getByText('Showing 1 of 1 project')).toBeInTheDocument()
+})
+
+test('slash does not pull focus out of the delete dialog', async () => {
+  const user = userEvent.setup()
+  mount([named('a', 'Alpha')])
+  await openDelete(user, 'Alpha')
+  const cancel = screen.getByRole('button', { name: 'Cancel' })
+  expect(cancel).toHaveFocus()
+  await user.keyboard('/')
+  expect(cancel).toHaveFocus()
+})

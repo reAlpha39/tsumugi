@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { EngineContext, HostActionsContext, extractsByJob } from '../../context'
 import type { ProjectOut } from '../../types'
@@ -22,6 +22,12 @@ export function NewProjectFlow() {
   const [project, setProject] = useState<ProjectOut | null>(null)
   const [outcome, setOutcome] = useState<Outcome>('waiting')
   const [unreadable, setUnreadable] = useState<string[]>([])
+  const step2Ref = useRef<HTMLHeadingElement>(null)
+
+  // The form goes away on Create; keep the keyboard place by moving to the next step.
+  useEffect(() => {
+    if (project) step2Ref.current?.focus()
+  }, [project])
 
   if (!hostActions) {
     return <p className="text-muted">Creating projects works only on the PC running Game Translator. {LAN_HINT}</p>
@@ -53,6 +59,7 @@ export function NewProjectFlow() {
         },
         {
           title: 'Get the raw scripts',
+          headingRef: step2Ref,
           state: project ? STEP_2_STATE[outcome] : 'future',
           children: !project ? (
             <p className="text-muted">Starts once the project exists. The raw scripts are read and split into lines.</p>

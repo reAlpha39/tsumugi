@@ -32,7 +32,7 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
           }}
           className="h-8 w-full rounded-control border border-rule bg-input pl-7.5 pr-13 text-body text-ink focus:border-indigo"
         />
-        {!q && <kbd className="absolute right-2 top-1.5 rounded border border-rule px-1.5 text-meta text-muted">/</kbd>}
+        {!q && <kbd aria-hidden="true" className="absolute right-2 top-1.5 rounded border border-rule px-1.5 text-meta text-muted">/</kbd>}
       </div>
       <div role="group" aria-label="Status" className="inline-flex flex-wrap gap-1">
         {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || counts[t.key] > 0).map((t) => (
