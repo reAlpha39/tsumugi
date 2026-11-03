@@ -9,16 +9,36 @@ extraction's question.
 
 import hashlib
 import json
+import logging
+import shutil
 from pathlib import Path
 
 from app.core.config import Settings
-from app.engines.base import EngineAdapter
+from app.engines.artemis.markup import UnknownMarkup, to_plain
+from app.engines.base import (
+    EngineAdapter,
+    ExtractedFile,
+    ExtractedMessage,
+    ImportFailed,
+    ImportResult,
+    NeedsExtraction,
+)
+from app.engines.bgi.adapter import named
+from app.engines.kirikiri.adapter import _safe_relative, _stage_bytes
+from app.engines.yuris.adapter import _folder_files
 
 PFS_MAGICS = (b"pf6", b"pf8")
 # Kirikiri's dump and agent extraction refuse an Artemis project with this.
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an Artemis game's scripts come from Extract with bundled tools"
 )
+# Every script came back as a stub: the game keeps its story text outside its scripts, so BGI's "nothing read" would
+# be built from an empty `unreadable` list and explain nothing.
+NO_TEXT = (
+    "no .ast script holds Japanese text: this game keeps its story text outside its scripts, which Tsumugi does not read"
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _has_magic(path: Path) -> bool:
@@ -88,6 +108,36 @@ def read_entries(path: Path) -> list[dict] | None:
     return entries
 
 
+def _check_unique_rels(rels: list[str]) -> None:
+    """Two rels that differ only in case are one file on Windows, so each whole lower-cased rel must be unique."""
+    seen: set[str] = set()
+    for rel in rels:
+        key = _safe_relative(rel).lower()
+        if key in seen:
+            raise ImportFailed(rel, 0, f"duplicate script name: {key}")
+        seen.add(key)
+
+
+def _messages(entries: list[dict]) -> list[ExtractedMessage]:
+    """One message per sidecar entry, `ordinal` being its index.
+
+    `source_raw` is the masked view (`app.engines.artemis.markup`): ruby becomes a `base《reading》` hint and a font tag
+    a `[Tn]` placeholder, since a write would destroy either. `source_hash` stays over the raw message, so the export's
+    stale check compares like with like. A message holding markup this engine does not know raises `UnknownMarkup`: it
+    would otherwise be translated around and written back over the game's own markup.
+
+    The speaker is slot one. A message's slots are alternative display names for one character (`鈴芽` / `少女`), and
+    slot one is the identity the game looks a character up by, so it is what a `Line` resolves on.
+    """
+    messages = []
+    for i, entry in enumerate(entries):
+        names = slots(entry)
+        view, _ = to_plain(entry["message"])
+        messages.append(ExtractedMessage(i, "dialogue" if names else "narration", names[0] if names else None, view,
+                                         entry_hash(entry)))
+    return messages
+
+
 class ArtemisAdapter(EngineAdapter):
     @classmethod
     def engine_name(cls) -> str:
@@ -118,8 +168,71 @@ class ArtemisAdapter(EngineAdapter):
     def identify(self, game_path: Path) -> bool:
         return bool(pfs_archives(game_path)) and any(p.suffix.lower() == ".exe" for p in game_path.iterdir())
 
-    def import_scripts(self, game_path, extracted_dir, workdir, config, exclude_archives, encrypted, first_import=False):
-        raise NotImplementedError
+    def import_scripts(
+        self,
+        game_path: Path,
+        extracted_dir: Path | None,
+        workdir: Path,
+        config: dict,
+        exclude_archives: frozenset[str],
+        encrypted: bool | None,
+        first_import: bool = False,
+    ) -> ImportResult:
+        """Stage every readable script of the extracted folder with its JSON sidecar beside it.
+
+        The folder is what the extraction job filled (`extract.py`); this only reads it, so no tool runs and no archive
+        is opened. A script whose JSON is missing or unusable is named in `unreadable` and skipped, because one bad
+        scene must not cost the whole import; a stub scene (`[]`) is skipped quietly, and every script coming back a
+        stub is `NO_TEXT`, since importing nothing would orphan every line the project has. `game_path`,
+        `exclude_archives` and `encrypted` do not apply: the job already chose the archives.
+        """
+        story = [rel for rel in _folder_files(extracted_dir) if is_ast(rel)]  # sorted by rel, forward slashes
+        if not story:
+            raise NeedsExtraction()
+        stage = workdir / "source.new"
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True)
+        unreadable: list[str] = []
+        try:
+            _check_unique_rels(story)
+            files = self._stage_scripts(stage, extracted_dir, story, unreadable)
+            if not files:
+                # An import that staged nothing would orphan every line the project has (apply_import treats a file
+                # missing from the result as gone), so a run that read no script at all is a failure, not a success.
+                if unreadable:
+                    raise ImportFailed(unreadable[0], 0, f"could not read any story script: {named(unreadable)}")
+                raise ImportFailed("", 0, NO_TEXT)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
+            raise
+        if unreadable:  # a warning, not info: this is the line that says the import is incomplete
+            logger.warning("Import could not read %d scripts: %s", len(unreadable), ", ".join(unreadable))
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, None, sorted(unreadable))
+
+    def _stage_scripts(
+        self, stage: Path, folder: Path, story: list[str], unreadable: list[str]
+    ) -> list[ExtractedFile]:
+        """Each readable script with its JSON. A stub keeps no file: there is nothing to translate and nothing to patch."""
+        files = []
+        for rel in story:
+            entries = read_entries(folder / f"{rel}.json")
+            if entries is None:
+                unreadable.append(rel)
+                continue
+            if not entries:
+                continue
+            try:
+                messages = _messages(entries)
+            except UnknownMarkup as e:
+                logger.warning("%s: %s", rel, e)
+                unreadable.append(rel)
+                continue
+            data = (folder / rel).read_bytes()
+            _stage_bytes(stage, rel, data)
+            # re-written rather than copied: the export reads this, so a BOM in the tool's own file must not reach it
+            (stage / f"{rel}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
+        return files
 
     def export_scripts(self, workdir, config, messages, out_dir):
         raise NotImplementedError
