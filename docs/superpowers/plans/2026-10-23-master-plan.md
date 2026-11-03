@@ -285,10 +285,10 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 
 ### X7 Yu-ris extraction as a job (2026-11-03)
 
-**Status: built on branch `feat/yuris-extract-job` (not merged to `main`); Windows field check outstanding.** Spec `specs/2026-11-03-yuris-extract-job-design.md`; plan `plans/2026-11-03-x7-yuris-extract-job.md`.
+**Status: field-checked 2026-11-03 on `amanee`; branch `feat/yuris-extract-job` pushed, not merged to `main`.** Spec `specs/2026-11-03-yuris-extract-job-design.md`; plan `plans/2026-11-03-x7-yuris-extract-job.md`.
 
 - **Built:** X6's model applied to Yu-ris. `app/engines/yuris/extract.py` reads the `.ypf` archives (each once, later archive wins by basename, our installed `updateN.ypf` skipped while ours) and runs VNTextPatch once per script with `ysc.ybn` beside it; `app/yuris_extract.py` runs it as a job (live log, Stop, no host actions), stages `<rel>`, `<rel>.json`, `ysbin/ysc.ybn`, `archives.json`, copies the tree into `dump/` keeping subfolders (line keys stay `ysbin/...`), then imports. `YurisAdapter.import_scripts` only reads that folder and answers `needs_extraction` when it is empty. UI: `extractsByJob` in `context.ts` gives Yu-ris the BGI panel, auto-start on a new project, and no host gate.
-- **Field check (`あまねぇ`):** see the spec's "Field check" section.
+- **Field check (`あまねぇ`, 2026-11-03), passed:** a new project started extraction by itself (36 s; 188 scripts read from `data.ypf`, 11,189 messages from 187, `ysbin/yst00193.ybn` unreadable: "Found invalid data while decoding"; 107 scripts hold no text); Stop ended the job `cancelled` in about 1 s with no import; a second full run (40 s) kept all 11,189 lines; Re-import took 0.85 s with no tool call; no file in the game folder changed. The Yu-ris engine check passed with it: build, install as `pac/update1.ypf`, re-install reused that slot, the game showed "Are you sure you want to quit the game?" (`yst00107`), so the engine loads `pac/update1.ypf` over `pac/data.ypf` **and** accepts a changed entry with an empty trailer; `pac/data.ypf`'s SHA-256 was unchanged and uninstall left no file. The first install answered 500: `YurisAdapter.install_patch` / `uninstall_patch` lacked the `installed_files` parameter `patching` passes since BGI (fixed in `8976e89`, pinned for every adapter by `tests/engines/test_adapter_signatures.py`).
 
 ### X6 BGI extraction as a job (2026-11-02)
 
