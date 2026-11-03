@@ -1,0 +1,161 @@
+import type { ProjectOut } from '../../types'
+
+export type ProjectStatus = 'running' | 'waiting' | 'progress' | 'new' | 'done'
+export type SortKey = 'recent' | 'title' | 'progress' | 'lines'
+export type StatusFilter = 'all' | ProjectStatus
+
+export const STATUS_TABS: { key: StatusFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'waiting', label: 'Waiting on you' },
+  { key: 'running', label: 'Running' },
+  { key: 'progress', label: 'In progress' },
+  { key: 'new', label: 'Not started' },
+  { key: 'done', label: 'Done' },
+]
+
+export const SORTS: { key: SortKey; label: string }[] = [
+  { key: 'recent', label: 'Last activity' },
+  { key: 'title', label: 'Title' },
+  { key: 'progress', label: 'Progress' },
+  { key: 'lines', label: 'Most lines' },
+]
+
+export const ENGINE_LABELS: Record<string, string> = {
+  kirikiri: 'Kirikiri',
+  bgi: 'BGI',
+  yuris: 'Yu-ris',
+}
+
+const RUNNING_STATUSES = ['running', 'queued', 'paused']
+
+export function doneLines(p: ProjectOut): number {
+  return p.progress.accepted + p.progress.reviewed + p.progress.approved
+}
+
+export function projectStatus(p: ProjectOut): ProjectStatus {
+  if (p.last_run && RUNNING_STATUSES.includes(p.last_run.status)) return 'running'
+  if (p.progress.needs_you > 0 || p.pending_proposals > 0) return 'waiting'
+  if (p.progress.translated === 0) return 'new'
+  if (doneLines(p) >= p.progress.total) return 'done'
+  return 'progress'
+}
+
+export function lastActivity(p: ProjectOut): number {
+  const times = [p.last_run?.finished_at, p.last_run?.created_at, p.updated_at]
+    .map((d) => (d ? Date.parse(d) : NaN))
+    .filter((t) => !Number.isNaN(t))
+  return times.length ? Math.max(...times) : 0
+}
+
+export function matchesSearch(p: ProjectOut, query: string): 'title' | 'developer' | 'folder' | null {
+  const q = query.trim().toLowerCase()
+  if (!q) return 'title'
+  if (p.title.toLowerCase().includes(q)) return 'title'
+  if (p.developer?.toLowerCase().includes(q)) return 'developer'
+  if (p.game_path.toLowerCase().includes(q)) return 'folder'
+  return null
+}
+
+export function filterProjects(
+  list: ProjectOut[],
+  f: { q: string; status: StatusFilter; engine: string },
+): ProjectOut[] {
+  return list.filter(
+    (p) =>
+      matchesSearch(p, f.q) !== null &&
+      (f.status === 'all' || projectStatus(p) === f.status) &&
+      (!f.engine || p.engine === f.engine),
+  )
+}
+
+export function statusCounts(list: ProjectOut[]): Record<StatusFilter, number> {
+  const counts: Record<StatusFilter, number> = { all: list.length, running: 0, waiting: 0, progress: 0, new: 0, done: 0 }
+  for (const p of list) counts[projectStatus(p)] += 1
+  return counts
+}
+
+function doneRatio(p: ProjectOut): number {
+  return p.progress.total > 0 ? doneLines(p) / p.progress.total : 0
+}
+
+export function sortProjects(list: ProjectOut[], key: SortKey): ProjectOut[] {
+  const out = [...list]
+  switch (key) {
+    case 'recent':
+      return out.sort((a, b) => lastActivity(b) - lastActivity(a))
+    case 'title':
+      return out.sort((a, b) => a.title.localeCompare(b.title, 'ja'))
+    case 'progress':
+      return out.sort((a, b) => doneRatio(b) - doneRatio(a))
+    case 'lines':
+      return out.sort((a, b) => b.progress.total - a.progress.total)
+  }
+}
+
+export function splitMatch(text: string, query: string): [before: string, match: string, after: string] | null {
+  const q = query.trim().toLowerCase()
+  if (!q) return null
+  const at = text.toLowerCase().indexOf(q)
+  if (at < 0) return null
+  return [text.slice(0, at), text.slice(at, at + q.length), text.slice(at + q.length)]
+}
+
+export type WaitingRow = {
+  project: ProjectOut
+  kind: 'running' | 'triage' | 'proposals'
+  label: string
+  detail: string
+  to: string
+  link: string
+}
+
+const RUN_LABELS: Record<string, string> = { running: 'Running', paused: 'Paused', queued: 'Queued' }
+
+function startedAt(iso: string): string {
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+export function waitingRows(list: ProjectOut[]): WaitingRow[] {
+  const running: WaitingRow[] = []
+  const triage: WaitingRow[] = []
+  const proposals: WaitingRow[] = []
+  for (const p of list) {
+    const run = p.last_run
+    if (run && RUNNING_STATUSES.includes(run.status)) {
+      running.push({
+        project: p,
+        kind: 'running',
+        label: RUN_LABELS[run.status],
+        detail: `Pipeline started ${startedAt(run.created_at)}`,
+        to: `/p/${p.id}/pipeline`,
+        link: 'Open Pipeline',
+      })
+    }
+    const n = p.progress.needs_you
+    if (n > 0) {
+      triage.push({
+        project: p,
+        kind: 'triage',
+        label: `${n} in Triage`,
+        detail: `${plural(n, 'line needs', 'lines need')} you`,
+        to: `/p/${p.id}/triage`,
+        link: 'Open Triage',
+      })
+    }
+    if (p.pending_proposals > 0) {
+      proposals.push({
+        project: p,
+        kind: 'proposals',
+        label: plural(p.pending_proposals, 'proposal', 'proposals'),
+        detail: 'Glossary, characters or style guide to review',
+        to: `/p/${p.id}/reference`,
+        link: 'Open Reference',
+      })
+    }
+  }
+  return [...running, ...triage, ...proposals]
+}
