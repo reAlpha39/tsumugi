@@ -104,3 +104,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Yu-ris: the YPF-level `ScriptKey` layer is **not implemented**. A game whose archive declares one would import mojibake. The test game declares none, so there was nothing to build or test against; the spec's section on it stands as the design for a later part.
 - Yu-ris (X7, 2026-11-03): a `.ybn` script VNTextPatch could not read is named in the extraction job's log and that run's import summary, but is not written into `dump/`, so a later plain Re-import no longer lists it (the same as BGI since X6). A `dump/` left with one script under two folders (only if a game's archive layout changed between runs) fails the import with "duplicate script name" until the stale copy is deleted by hand.
 - Yu-ris: the pipeline masks `Line.source_raw` with the **Kirikiri** parser, so a Yu-ris message containing `[` would be misread the same way a BGI one is. No message in the test game contains `[`, `]`, `%` or a backslash; masking per engine is the same deferred part BGI's entry names.
+
+## Artemis
+
+- Artemis: a speaker name holding `"` or `\` refuses the whole build (it names the slot). The `.ast` escape for a quote, a backslash, a line break or a control character was never measured, so guessing it would produce a script the game cannot read. Reachable only if a source's own name table holds an escape, or a character or glossary entry was named with one.
+- Artemis: slot 2 of a two-slot message (`鈴芽` / `少女`) takes its English from the glossary first, then the characters' names; a slot 2 that matches neither keeps its Japanese and the build log names the line. Add a glossary entry for it.
+- Artemis: on an engine whose name colour is on (`text_mwcolor`), the colour is looked up by the shown name, so an English slot 2 loses it. Off in Aibeya 3, so the test game does not show this.
+- Artemis: an older `pf2` archive is not detected (only `pf6` and `pf8`). No test game has one.
+- Artemis: the install is loose files, which Aibeya 3 was measured to read before the archived copy. A game that ignores loose files would need the `pf8` overlay writer the spec describes; it is not built, and the fallback is described in `specs/2026-11-03-artemis-engine-design.md`.
+- Artemis: a `《…》` that came from the source is dropped on export with its tags, as BGI does. A real Artemis line holding Japanese `《》` loses those two characters with no log.
+- Artemis: a message holding any `[...]` tag other than `[txruby]` or `[exfont]` makes the import report that script unreadable, naming the tag, rather than translating around it.

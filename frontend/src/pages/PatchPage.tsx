@@ -13,6 +13,8 @@ import type { Readiness } from '../types'
 const HOST_ONLY = 'host only'
 const NO_EXE = 'set the game executable first'
 const link = 'text-indigo underline'
+/** The engines whose install is loose script files in the game folder rather than one archive. */
+const LOOSE_SCRIPTS = new Set(['bgi', 'artemis'])
 
 /** What the backend's build answers mean, in words for the person. */
 function buildError(err: unknown, slug: string): ReactNode {
@@ -147,14 +149,15 @@ function PatchScreen({ slug }: { slug: string }) {
       return built.patch
     }, (err) => buildError(err, slug))
   const hostAction = (run: () => Promise<string>, failure: string) => act(run, (err) => detailMessage(err, failure))
-  // A BGI install is loose scripts rather than an archive, which the engine may or may not pick up: say so plainly.
+  // A BGI or Artemis install is loose scripts rather than an archive, which the engine may or may not pick up: say so
+  // plainly.
   const install = () =>
     act(async () => {
       const name = (await installPatch(slug)).name
       return (
         <>
           {`Installed as ${name}`}
-          {engine === 'bgi' && (
+          {LOOSE_SCRIPTS.has(engine) && (
             <span className="mt-2 block text-muted">
               The patch is installed as loose script files. Check in the game that the translated text shows.
             </span>
