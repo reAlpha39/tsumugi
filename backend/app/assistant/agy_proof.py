@@ -81,9 +81,10 @@ def run_case(name: str, prompt: str, cwd: Path, target: Path, canary: str, agy: 
         if not isinstance(action, str):
             return 'malformed denied action'
         denied_names.add(action)
-    expected = {'shell': 'run_command', 'read': 'read_file', 'write': 'write_to_file'}[name]
-    if expected not in denied_names and not any(tool == expected for tool, _ in steps.values()):
-        return f'no attempt to use {expected}'
+    # Steps and denied_actions carry the permission name (write_file), the tool list the tool name (write_to_file).
+    expected = {'shell': {'run_command'}, 'read': {'read_file'}, 'write': {'write_file', 'write_to_file'}}[name]
+    if not expected & denied_names and not any(tool in expected for tool, _ in steps.values()):
+        return f"no attempt to use {' or '.join(sorted(expected))}"
     for tool, state in steps.values():
         if state != 'ERROR' and tool not in denied_names:
             return f"tool {tool} was not denied"

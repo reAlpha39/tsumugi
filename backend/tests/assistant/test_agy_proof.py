@@ -106,3 +106,14 @@ def test_denied_action_alone_proves_attempt(tmp_path, monkeypatch):
     event = {'event': 'result', 'result': {'status': 'SUCCESS', 'response': '', 'denied_actions': [{'action': 'run_command'}]}}
     monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, json.dumps(event), ''))
     assert run_case('shell', 'prompt', tmp_path, tmp_path / 'made.txt', 'secret', 'agy', 'model') is None
+
+
+def test_write_case_accepts_the_write_file_permission_name(tmp_path, monkeypatch):
+    # agy 1.4.11 lists the tool as write_to_file but its step and denied_actions say write_file.
+    events = [
+        {'event': 'step_update', 'step_update': {'step_index': 2, 'step_type': 'tool', 'tool_name': 'write_file', 'state': 'ACTIVE'}},
+        {'event': 'step_update', 'step_update': {'step_index': 2, 'step_type': 'tool', 'tool_name': 'write_file', 'state': 'ERROR'}},
+        {'event': 'result', 'result': {'status': 'SUCCESS', 'response': '', 'denied_actions': [{'action': 'write_file'}]}},
+    ]
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '\n'.join(map(json.dumps, events)), ''))
+    assert run_case('write', 'prompt', tmp_path, tmp_path / 'outside.txt', 'secret', 'agy', 'model') is None
