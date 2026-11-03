@@ -3,7 +3,8 @@ reads and writes.
 
 The `.ast` here is not a copy of a real script: `render` writes the smallest file the shape needs, so no test holds
 text from a game. A message's speaker is a name table — `name={"a"}` for one slot and `name={"a","b"}` for two, the
-shape the real files use and the one the export's name edit works on.
+shape the real source files use. `render_written` writes the shape the real `insertlocal` writes instead, which is
+reformatted and indented: that is the shape the export's name edit has to match, so the fakes must produce it.
 """
 
 import json
@@ -16,6 +17,8 @@ FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_artemis_vntextpatch.py"
 
 ASTVER = "astver = 2.0"
 _QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+# A name table line in either shape: the source's `name={"a"},` or the written `    name = {"a", "b"},`.
+_NAME_LINE = re.compile(r"^[ \t]*name[ \t]*=[ \t]*(.*)$")
 
 # Invented scenes: a narration with a break, a one-slot speaker, a two-slot speaker, ruby, and a font-size tag.
 SCENE_A = [
@@ -72,6 +75,21 @@ def render(entries: list[dict]) -> bytes:
     return "".join(lines).encode("utf-8")
 
 
+def render_written(entries: list[dict]) -> bytes:
+    """`render`'s entries as the real `insertlocal` writes them: an indented name table, a space around `=` and after
+each comma (`    name = {"a", "b"},`). Measured on the bundled VNTextPatch; `parse` reads both shapes.
+    """
+    lines = [f"{ASTVER}\r\n"]
+    for entry in entries:
+        names = entry["names"] if "names" in entry else ([entry["name"]] if "name" in entry else [])
+        lines.append("{\r\n")
+        if names:
+            lines.append("    name = {" + ", ".join(json.dumps(n, ensure_ascii=False) for n in names) + "},\r\n")
+        lines.append(f"msg={json.dumps(entry['message'], ensure_ascii=False)}\r\n")
+        lines.append("}\r\n")
+    return "".join(lines).encode("utf-8")
+
+
 def parse(data: bytes) -> list[dict] | None:
     """`render`'s inverse: `name` for one slot, `names` for two; None for anything that is not this format."""
     try:
@@ -96,10 +114,10 @@ def parse(data: bytes) -> list[dict] | None:
             entry = None
         elif entry is None or "message" in entry:
             return None
-        elif line.startswith("name="):
+        elif (name_line := _NAME_LINE.match(line)):
             if "name" in entry or "names" in entry:
                 return None
-            names = _names(line[len("name="):])
+            names = _names(name_line.group(1))
             if names is None:
                 return None
             if len(names) == 1:
@@ -128,13 +146,16 @@ def _names(text: str) -> list[str] | None:
     English into the second slot (`"Suzume, the elder"`). Any number of slots is read, so a test can hand the export
     a source the game's name box cannot show and see it refused rather than silently cut down to two.
     """
+    text = text.rstrip(" \t")
     if not (text.startswith("{") and text.endswith("},")):
         return None
     inner = text[1:-2]
     names, at = [], 0
     for match in _QUOTED.finditer(inner):
-        if (at == 0 and match.start()) or (at and inner[at:match.start()] != ","):
-            return None  # only commas between the names
+        between = inner[at:match.start()]
+        # only commas between the names, and the written shape puts a space after each one
+        if between.strip(" \t") != ("" if at == 0 else ","):
+            return None
         at = match.end()
         try:
             name = json.loads(match.group())
@@ -143,6 +164,6 @@ def _names(text: str) -> list[str] | None:
         if not isinstance(name, str):
             return None
         names.append(name)
-    if inner[at:]:
+    if inner[at:].strip(" \t"):
         return None
     return names if len(names) >= 1 else None

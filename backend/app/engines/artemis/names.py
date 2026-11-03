@@ -7,17 +7,22 @@ slot one and takes slot two from the project's names.
 
 VNTextPatch's `insertlocal` refuses a change in the slot count by writing an empty file and exiting 0 (measured,
 `Translation type mismatch`), so the export hands it the source's names exactly as they were and sets slot two here,
-on the text it wrote. The `.ast` escape for a quote, a backslash, a line break or a control character is not
-measured, so a name holding one is refused rather than guessed: the wrong guess is a script the game cannot read. A
-table the edit would write exactly as it already stands is left byte for byte, so a source's own spelling (a `\\u`
-escape included) survives.
+on the text it wrote. The tool does not write the table back as the source spells it: measured against the bundled
+`VNTextPatch.exe` on a real script, it reformats and indents the line it writes (`    name = {"鈴芽", "少女"},`), so
+the pattern below matches that shape as well as the source's `name={"a"},`. It is spelled with `[ \t]`, not with the
+whitespace class: that class matches a newline, so a match would swallow the line ending and `set_names` would lose a
+CRLF per table (measured: 1337 CRLFs in, 1336 out).
+
+The `.ast` escape for a quote, a backslash, a line break or a control character is not measured, so a name holding one
+is refused rather than guessed: the wrong guess is a script the game cannot read. A table the edit would write
+exactly as it already stands is left byte for byte, so a source's own spelling (a `\\u` escape included) survives.
 """
 
 import json
 import re
 from collections.abc import Mapping
 
-NAME_LINE = re.compile(r'^name=\{((?:"[^"]*",?)+)\},\r?$', re.M)
+NAME_LINE = re.compile(r'^[ \t]*name[ \t]*=[ \t]*\{((?:"[^"]*",?[ \t]*)+)\},[ \t]*\r?$', re.M)
 # One quoted name. The line pattern allows no `"` inside one, but an escape such as `\u9234` is still possible.
 QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 
@@ -56,7 +61,9 @@ def shown_names(source: list[str], speaker: str | None, names: Mapping[str, str]
 def set_names(text: str, wanted: list[list[str]]) -> str:
     """`wanted[i]` is the slot list for the i-th name table, in the order the file holds them.
 
-    Every matched line becomes `name={"a","b"},` with its own line ending, and nothing else in the file changes. A
+    Every matched line becomes `name={"a","b"},` with its own line ending, and nothing else in the file changes.
+    The line is re-emitted without the indentation `insertlocal` gave it, which its reader does not care about: the
+    read-back proves the tool still reads the table. A
     line whose own names already decode to `wanted` is left as it is, so an untouched entry keeps its own spelling
     rather than being re-serialised. The count must match: a script holding fewer tables than the caller asked for
     would otherwise get fewer names, and the messages after the shortfall would keep Japanese with nothing saying so.
