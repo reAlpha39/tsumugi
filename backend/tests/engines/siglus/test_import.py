@@ -169,8 +169,19 @@ def test_needs_extraction(tmp_path, which):
         import_folder(folder, tmp_path)
 
 
+def over_the_field_limit():
+    """A text map the csv reader refuses: a field over its 128 KB limit, which is a `csv.Error` and not a
+    `ValueError`, so the import has to catch it by name."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["index", "kind", "original", "replacement"])
+    writer.writerow([0, 3, "x" * 200_000, ""])
+    return out.getvalue()
+
+
 BAD_SCENES = {
     "not cp932": (b'@T("\x81")R', SANA_ROWS),
+    "csv field too long": (SANA, over_the_field_limit()),
     "unreadable call": ('@T("abc)R', SANA_ROWS),
     "no csv": (SANA, None),
     "wrong header": (SANA, "id,kind,original,replacement\n0,3,【サナ】「さむっ…」,\n"),
@@ -211,6 +222,22 @@ def test_source_new_is_removed_on_failure(tmp_path):
     folder = scenes(tmp_path, {"bad": BAD_SCENES["no csv"]})
     with pytest.raises(ImportFailed):
         import_folder(folder, tmp_path)
+    assert not stage(tmp_path).exists()
+
+
+def test_duplicate_scene_names_fail_naming_both(tmp_path):
+    folder = scenes(tmp_path, {"sub/a": GOOD, "other/a": GOOD})
+    with pytest.raises(ImportFailed) as caught:
+        import_folder(folder, tmp_path)
+    assert "sub/a.ss" in caught.value.reason and "other/a.ss" in caught.value.reason
+    assert not stage(tmp_path).exists()
+
+
+def test_duplicate_scene_names_differing_only_in_case_fail(tmp_path):
+    folder = scenes(tmp_path, {"sub/a": GOOD, "other/A": GOOD})
+    with pytest.raises(ImportFailed) as caught:
+        import_folder(folder, tmp_path)
+    assert "sub/a.ss" in caught.value.reason and "other/A.ss" in caught.value.reason
     assert not stage(tmp_path).exists()
 
 

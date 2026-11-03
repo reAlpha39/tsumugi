@@ -10,6 +10,7 @@ answers 409, so the build's refusals are `RuntimeError`s (424, with the message)
 answer a `ValueError` with 422 and would turn a `RuntimeError` into a 500, so theirs are `ValueError`s.
 """
 
+import csv
 import hashlib
 import shutil
 from collections.abc import Iterable
@@ -93,6 +94,17 @@ def _stage_build_inputs(stage: Path, folder: Path, found: Iterable[str]) -> None
             _stage_bytes(stage, rel, (folder / rel).read_bytes())
 
 
+def _check_unique_basenames(rels: Iterable[str]) -> None:
+    """Two scenes of one basename (in any folder, in any case) would import as one file and lose a scene's lines:
+    `importer._file_key` keys a script by its lower-cased basename."""
+    seen: dict[str, str] = {}
+    for rel in rels:
+        key = rel.rsplit("/", 1)[-1].lower()
+        if key in seen:
+            raise ImportFailed(rel, 0, f"duplicate scene name: {seen[key]} and {rel} would import as one file")
+        seen[key] = rel
+
+
 def siglus_files(game_path: Path) -> tuple[Path, Path] | None:
     """The engine's exe and the `Scene.pck` it reads, or None when either is missing.
 
@@ -158,6 +170,7 @@ class SiglusAdapter(EngineAdapter):
         story = [rel for rel in found if rel.lower().endswith(SCENE_SUFFIX)]
         if not story:
             raise NeedsExtraction()
+        _check_unique_basenames(story)  # before staging: a refusal leaves no `source.new` behind
         stage = workdir / "source.new"
         shutil.rmtree(stage, ignore_errors=True)
         stage.mkdir(parents=True)
@@ -187,9 +200,9 @@ class SiglusAdapter(EngineAdapter):
         for rel in story:
             try:
                 data, text_map, messages = _scene(folder, rel)
-            except (ValueError, OSError) as e:  # a bad scene: SsParseError, CsvError, UnmatchedMessage, an
-                unreadable.append(rel)  # undecodable byte, or a text map that is missing or unreadable
-                reasons[rel] = str(e)
+            except (ValueError, OSError, csv.Error) as e:  # a bad scene: SsParseError, CsvError, UnmatchedMessage, an
+                unreadable.append(rel)  # undecodable byte, a text map missing or unreadable, or one the csv reader
+                reasons[rel] = str(e)  # refuses (a field over its limit: a csv.Error, not a ValueError)
                 continue
             if not messages:  # read fine, nothing to translate
                 continue
