@@ -1,9 +1,8 @@
 # Artemis as a fourth engine
 
 **Date:** 2026-11-03
-**Status:** design, reviewed and measured 2026-11-03 (speaker slots read from the game's Lua, loose-file precedence
-and the `pf8` format measured over ssh; one in-game check outstanding before the Part 2 plan, see "Measured over
-ssh"), awaiting approval
+**Status:** design, reviewed and measured 2026-11-03 (the `pf8` format and the game's Lua read over ssh, loose scripts
+and the speaker-slot rule checked in game; see "Measured over ssh and in game"), awaiting approval
 **Test game:** `E:\OFFICELOVE\[v61200] Aibeya 3\アイベヤ3` (`aibeya3.exe`, Artemis 4, `pf8` archive, 51 scripts)
 
 ## Intent and why
@@ -128,8 +127,8 @@ outside its scripts, which Tsumugi does not read. BGI's "nothing read" message w
 **Speaker.** A message is `dialogue` when the entry carries a name, `narration` otherwise. Artemis's name is a **list**:
 `name={"鈴芽","少女"}` is two character-name slots, most are one. VNTextPatch requires the slot count to match on write
 — measured: one slot where the source had two produces `Translation type mismatch` and an **empty output file**, exit 0.
-So the export preserves the count, and a build that cannot name a message's speaker (it resolved to nothing) leaves
-the original names alone. Which slot gets the English is below.
+So VNTextPatch is never asked to change the count, and a build that cannot name a message's speaker (it resolved to
+nothing) leaves the original names alone. Which slot gets the English, and how, is below.
 
 **The slots are alternative display names for one speaker, not two characters.** All 54 multi-slot messages in the two
 readable test games pair a name with a variant of the same person: `鈴芽` / `少女` and `鈴芽` / `幼い鈴芽` (Suzume, and
@@ -142,9 +141,10 @@ and that is the slot the character resolves on. No second character, no new colu
 identity. So the first line of the game shows 少女, not 鈴芽. Slot 1 is also what the game looks things up by:
 `system/table/list_windows.tbl` holds `voice={suz={"鈴芽",…}, name={["鈴芽"]={"suz",id=1}}}`, and with
 `game_backlogface="on"` (set in this game) the backlog face is found through `getNameChar(t, "blog")`, which reads
-slot 1. Writing English into slot 1 can therefore lose the face icons and other per-character lookups.
+slot 1. The sprite commands key the face by the same Japanese name (`{"fg",ch="鈴芽",…}`, 1,515 times across the
+scripts). Writing English into slot 1 loses the face: measured in game (see "Measured over ssh and in game", check 3).
 
-So the export writes the English into the **shown** slot and leaves slot 1 alone whenever it can:
+So the export **never changes slot 1** and writes the English into slot 2:
 
 - **Two slots.** Slot 1 stays as it is. Slot 2 is the variant the player reads (`少女`, `？？？`, `幼い鈴芽`), so it
   is not the character's English name: writing "Rena" there would reveal a name the scene hides. Slot 2 is resolved
@@ -152,11 +152,15 @@ So the export writes the English into the **shown** slot and leaves slot 1 alone
   tag): first against the glossary (`少女` → "Girl", `？？？` → "???", `幼い鈴芽` → "Young Suzume"), then against the
   characters' `name_jp` and aliases (`export_speaker`). A slot 2 that matches neither keeps its source text and the
   build log names it, so the owner adds a glossary entry. No new column.
-- **One slot.** It is both the identity and the shown name, and VNTextPatch refuses a change in the slot count, so the
-  export writes the English speaker into it. Whether that loses the face icon is the in-game check below. If it does,
-  the export adds slot 2 instead (`{"鈴芽","Suzume"}`) by editing the written `.ast`'s name table after
-  `insertlocal` (the file is UTF-8 text), and the read-back check expects two slots for those messages. That edit is
-  only built if the check shows it is needed.
+- **One slot.** It is both the identity and the shown name, so the export adds slot 2 with the English speaker:
+  `{"鈴芽"}` becomes `{"鈴芽","Suzume"}`. Measured in game: the name box reads "Suzume" and the face stays.
+
+VNTextPatch refuses a change in the slot count, so it never writes names: the export hands `insertlocal` every
+message's names as they were, then sets slot 2 itself by editing the written `.ast`'s name tables (the file is UTF-8
+text). One path covers both cases. The read-back check then expects, for each message with a speaker, slot 1 as the
+source had it and slot 2 as asked for. On an engine whose name colour is on (`text_mwcolor`, off in Aibeya 3), the
+colour is looked up by the shown name and an English slot 2 would lose it; the field check notes it if a game shows
+that.
 
 **Markup.** `[txruby text="reading"]base[txruby]` is ruby: 55 spans across 74 scripts. Ordinary furigana must not
 survive into English, but a reading sometimes carries a pun or a name — the rule BGI already applies. So
@@ -208,7 +212,7 @@ Yu-ris and the hash guard from BGI. The tree adds three things:
 `SAVEPATH` changed to a marker name, was put beside `aibeya3.pfs` and the game launched in the desktop session: it
 created its save folder under the marker name, so it read the loose file and not the archive's. The probe was a file
 the engine reads at start-up, not a `.ast`; a script goes through the same file layer, but only the in-game check
-below proves it. So the install is loose files, and the overlay archive is not planned.
+below confirmed it. So the install is loose files, and the overlay archive is not planned.
 
 **The `pf8` format, measured on both Aibeya 3 archives.** The header is `pf8`, a `u32` index size, then the index: a
 `u32` entry count; per entry a `u32` name length, the UTF-8 name (`script\aibeya03_01-1.ast`), a `u32` 0, a `u32`
@@ -220,17 +224,20 @@ engine opens numbered archives (`aibeya3.pfs.000` and up); in Aibeya 3 the `.000
 no name with `aibeya3.pfs`. If a game that ignores loose files turns up, an overlay archive with this writer is the
 fallback, and it needs no new binary.
 
-**Measured over ssh (2026-11-03), and the one check left.** Everything above was read or run on the owner's box over
-ssh; the game folder was left exactly as it was. Still to do, by hand in the game, before the Part 2 plan: a check copy
-of `script\aibeya03_01-1.ast` is staged at `E:\tl_project\artemis-check\script\`. Copy that `script` folder into the
-game folder, start a new game and read the first lines:
+**Measured over ssh and in game (2026-11-03).** The format, the Lua and the loose `system.ini` probe were read or run
+on the owner's box over ssh; the game folder was left exactly as it was. Then the owner played hand-edited copies of
+`script\aibeya03_01-1.ast` and `script\aibeya03_01-2.ast`, dropped loose into `script\` (staged at
+`E:\tl_project\artemis-check\script\`):
 
-1. "Tsumugi check 1": the name box should read `Girl (slot 2)` (slot 2 of `{"鈴芽",…}` changed). That proves a loose
-   script loads and confirms the slot rule.
-2. "Tsumugi check 2": the one slot changed to `Suzume`. Is her face shown with the line, and in the backlog? If it is,
-   the one-slot rule stands; if not, the slot-adding edit (see Speaker) is built.
+1. Slot 2 of `{"鈴芽","少女"}` changed: the name box read `Girl (slot 2)`. **A loose script loads**, and the box shows
+   slot 2.
+2. The one slot of `{"鈴芽"}` changed to `Suzume`, in a scene with no sprite: the name box read `Suzume`.
+3. The same, on a line with her sprite up: the name box read `Suzume` and **the face was gone**.
+4. `{"鈴芽"}` changed to `{"鈴芽","Suzume"}` on the next such line: the name box read `Suzume` and **the face
+   stayed**.
 
-Then delete the `script` folder from the game folder.
+So the install is loose files and the export leaves slot 1 alone (see Speaker). Nothing is left to measure before the
+Part 2 plan.
 
 **Engine plumbing.** `is_sidecar` is true for `.ast` (the export writes the whole script, no regions parsed);
 `writes_cp932` returns `False`; `extraction_refusal` answers with the same "this engine reads its archives at import"
@@ -277,7 +284,8 @@ games (none did in the 14,218 messages measured), and so how defensive `markup.t
 4. Stop during an extraction and during a build: the GARbro and VNTextPatch processes must die.
 5. A script `VNTextPatch` cannot read (`toshi_19.ast` on Toshiue Kanojo 2) is reported by name and costs only itself.
 6. A two-slot message (`玲那` / `？？？` or `鈴芽` / `幼い鈴芽`) shows the glossary's English for slot 2 ("???",
-   "Young Suzume"), not the character's name, and the face and backlog face still show.
+   "Young Suzume"), not the character's name, and a one-slot message shows the English name with her face still up
+   (slot 1 left as 鈴芽).
 7. Import Real Eroge Situation 2: the import fails with the "text outside its scripts" message and stages nothing.
 8. On a game folder with no loose `script\` before the install, uninstall leaves no `script\` behind.
 
