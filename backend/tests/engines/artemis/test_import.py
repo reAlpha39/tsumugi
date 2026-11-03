@@ -159,6 +159,7 @@ def test_an_unsafe_rel_is_refused(tmp_path, monkeypatch):
 
 
 def test_failure_leaves_source_alone(tmp_path, monkeypatch):
+    """A failure after one script is already staged removes the stage and leaves the live `source` byte-identical."""
     folder = extracted(tmp_path, {"script/scene_a.ast": SCENE_A, "script/scene_b.ast": SCENE_B})
     work = tmp_path / "w"
     (work / "source").mkdir(parents=True)
@@ -168,12 +169,15 @@ def test_failure_leaves_source_alone(tmp_path, monkeypatch):
     def boom(entries):
         calls.append(entries)
         if len(calls) == 2:
+            # the second script fails while the first is already on disk: what the stage cleanup has to undo
+            assert (work / "source.new/script/scene_a.ast").is_file()
             raise OSError("disk full")
         return real(entries)
 
     monkeypatch.setattr(artemis_adapter, "_messages", boom)
     with pytest.raises(OSError, match="disk full"):
-        import_folder(folder, work)
+        adapter().import_scripts(work / "game", folder, work, {}, frozenset(), None)
+    assert len(calls) == 2
     assert (work / "source/x").read_text(encoding="utf-8") == "kept"
     assert not (work / "source.new").exists()
 
