@@ -29,9 +29,10 @@ describe('engine-aware settings copy', () => {
     expect(screen.queryByRole('button', { name: /import raw scripts/i })).not.toBeInTheDocument()
   })
 
-  it('keeps the Re-import card for bgi', () => {
-    withEngine('bgi', true, <ReimportSection slug="s" onImported={() => {}} />)
-    expect(screen.getByRole('button', { name: /import raw scripts/i })).toBeInTheDocument()
+  it.each(['bgi', 'yuris'])('drops the Re-import card for %s, whose scripts only come from the extraction job', (engine) => {
+    withEngine(engine, true, <ReimportSection slug="s" onImported={() => {}} />)
+    expect(screen.queryByRole('heading', { name: 'Re-import' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /import raw scripts/i })).not.toBeInTheDocument()
   })
 
   it('keeps the Re-import card for kirikiri', () => {
