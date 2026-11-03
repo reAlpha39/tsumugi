@@ -18,8 +18,8 @@ brackets.
 
 import re
 
-RUBY = re.compile(r'\[txruby text="(?P<reading>[^"\]]*)"\](?P<base>.*?)\[txruby\]', re.S)
-EXFONT = re.compile(r"\[exfont[^\]]*\]")
+RUBY = re.compile(r'\[txruby text="(?P<reading>[^"\[\]]*)"\](?P<base>.*?)\[txruby\]', re.S)
+EXFONT = re.compile(r"\[exfont(?: [^\]]*)?\]")
 BRACKET = re.compile(r"[\[\]]")
 
 
