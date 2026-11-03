@@ -231,6 +231,70 @@ def test_a_name_it_cannot_write_fails(tmp_path, workdir, fake_insert, fake_read)
     assert not (out / REL).exists()
 
 
+def test_a_three_slot_table_is_refused_rather_than_cut_down_to_two(tmp_path, workdir, fake_insert, fake_read):
+    # the name box shows at most two slots, so a third would be dropped and the read-back could not tell
+    staged = [{**SCENE_A[2], "names": ["鈴芽", "幼い鈴芽", "鈴芽２"]}]
+    (workdir / "source" / REL).write_bytes(render(staged))
+    (workdir / "source" / f"{REL}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    out = tmp_path / "patch"
+    with pytest.raises(RuntimeError, match="name box holds at most two"):
+        export(workdir, out, {REL: [ExportMessage(0, hash_of(staged, 0), "Suzume", "Hey, wait!")]},
+               names={"幼い鈴芽": "Girl"})
+    assert not (out / REL).exists()
+
+
+def test_an_untouched_three_slot_table_is_carried_through_whole(tmp_path, workdir, fake_insert, fake_read):
+    # it is not ours to write, so the refusal must not reach a table the export was never asked to change
+    staged = [{"names": ["鈴芽", "少女", "鈴芽２"], "message": "「もう帰るの？」"}, *SCENE_A[1:]]
+    (workdir / "source" / REL).write_bytes(render(staged))
+    (workdir / "source" / f"{REL}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    out = tmp_path / "patch"
+    export(workdir, out, {REL: [ExportMessage(1, hash_of(staged, 1), "Suzume", "Going home already?")]})
+    assert slots(written(out)[0]) == ["鈴芽", "少女", "鈴芽２"]
+
+
+def test_a_script_written_short_fails_even_when_every_entry_it_kept_is_right(
+    tmp_path, workdir, fake_insert, fake_read
+):
+    # the entries that land are exactly as asked; what went missing is a narration, so only the count can see it
+    fake_insert["edit"] = lambda source, patched: render((parse(patched) or [])[:3])
+    out = tmp_path / "patch"
+    with pytest.raises(RuntimeError, match=r"wrote script/scene_a\.ast without line 3"):
+        export(workdir, out, {REL: [ExportMessage(1, hash_of(SCENE_A, 1), "Suzume", "Going home already?")]})
+    assert not (out / REL).exists()
+
+
+def test_a_name_table_that_reads_back_different_fails(tmp_path, workdir, fake_insert, fake_read, monkeypatch):
+    # the text lands as asked and every message matches, but the tool reads slot two back as something else: the
+    # slot half of the read-back is the only thing that can see this
+    from app.engines.artemis import extract
+
+    real = extract.read_one
+
+    def shifted(settings, rel, data, work, run):
+        entries, message = real(settings, rel, data, work, run)
+        if entries and len(slots(entries[2])) == 2:
+            entries[2] = {**entries[2], "names": [slots(entries[2])[0], "別名"]}
+        return entries, message
+
+    monkeypatch.setattr("app.engines.artemis.extract.read_one", shifted)
+    out = tmp_path / "patch"
+    msg = ExportMessage(2, hash_of(SCENE_A, 2), "Suzume", "Hey, wait!")
+    with pytest.raises(RuntimeError, match=r"wrote script/scene_a\.ast without line 2"):
+        export(workdir, out, {REL: [msg]}, names={"幼い鈴芽": "Girl"})
+    assert not (out / REL).exists()
+
+
+def test_an_untouched_entry_whose_name_holds_a_backslash_is_left_alone(tmp_path, workdir, fake_insert, fake_read):
+    # it is not ours to write, so a slot the export could not write must not fail a build it never had to touch
+    staged = [{"name": "a\\b", "message": "「静かに」"}, *SCENE_A[1:]]
+    (workdir / "source" / REL).write_bytes(render(staged))
+    (workdir / "source" / f"{REL}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
+    out = tmp_path / "patch"
+    export(workdir, out, {REL: [ExportMessage(1, hash_of(staged, 1), "Suzume", "Going home already?")]})
+    assert slots(written(out)[0]) == ["a\\b"]
+
+
 def test_a_failing_tool_is_a_runtime_error(tmp_path, workdir, fake_read, monkeypatch):
     def broken(settings, name, args, cwd=None):
         raise subprocess.CalledProcessError(1, "VNTextPatch", "", "boom")

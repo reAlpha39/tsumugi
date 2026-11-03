@@ -40,6 +40,12 @@ def test_a_padded_slot_two_is_found_by_its_stripped_key():
     assert shown_names(["鈴芽", "少女 "], "Suzume", {"少女": "Girl"}) == (["鈴芽", "Girl"], None)
 
 
+def test_a_table_with_three_slots_is_refused_rather_than_truncated():
+    # the game's name box shows two slots, so a third would be dropped with nothing saying so
+    with pytest.raises(RuntimeError, match="name box holds at most two"):
+        shown_names(["鈴芽", "少女", "鈴芽２"], "Suzume", {"少女": "Girl"})
+
+
 def test_a_message_with_no_speaker_keeps_its_slots():
     assert shown_names(["鈴芽"], None, {"鈴芽": "Suzume"}) == (["鈴芽"], None)
 
@@ -66,10 +72,16 @@ def test_set_names_refuses_a_count_that_does_not_match_the_name_tables(wanted):
         set_names(TEXT, wanted)
 
 
-@pytest.mark.parametrize("name", ['Su"zu', "Su\\zu", "Su\rzu", "Su\nzu"])
+@pytest.mark.parametrize("name", ['Su"zu', "Su\\zu", "Su\rzu", "Su\nzu", "Su\tzu", "Su\x07zu"])
 def test_set_names_refuses_a_name_it_cannot_write(name):
     with pytest.raises(RuntimeError, match="is not measured"):
         set_names(TEXT, [[name], ["a", "b"]])
+
+
+def test_set_names_leaves_a_table_it_already_holds_byte_for_byte():
+    # a source written with `\u` escapes: rewriting it would change bytes the export was told not to touch
+    escaped = 'name={"\\u9234\\u82bd"},\n'
+    assert set_names(escaped, [["鈴芽"]]) == escaped
 
 
 def test_the_name_line_matches_a_two_slot_table_and_leaves_msg_alone():
