@@ -7,9 +7,10 @@ from app.translation.agy_runner import MAX_PROMPT_CHARS
 from app.translation.chat import ChatRequest, ToolCall
 from app.translation.runners import RunnerError
 
+# args is a string holding a JSON object: agy's structured output empties a free-form object (field check 2026-11-03).
 REPLY_SCHEMA = json.dumps({'type': 'object', 'properties': {'kind': {'enum': ['tool', 'answer']},
-    'tool': {'type': 'string'}, 'args': {'type': 'object'}, 'text': {'type': 'string'}},
-    'required': ['kind']}, separators=(',', ':'))
+    'tool': {'type': 'string'}, 'args': {'type': 'string', 'description': 'the arguments as one JSON object, written as a string'},
+    'text': {'type': 'string'}}, 'required': ['kind']}, separators=(',', ':'))
 AGY_RESULT_CHARS = 3_000
 TOO_LONG_CHAT = 'the conversation is too long for agy; Clear the chat'
 
@@ -56,7 +57,7 @@ def render_prompt(req: ChatRequest, budget: int = MAX_PROMPT_CHARS) -> str:
     fixed = (req.system + '\n\n'
         'You have no tools of your own in this session: no shell, no files, no web. Do not call any tool. You only write one JSON object as your reply, and the app outside runs it.\n'
         'The app offers these actions, one per reply:\n' + render_tools(req.tools) + '\n'
-        'To use one, reply {"kind":"tool","tool":"<name>","args":{...}}. To answer the user, reply {"kind":"answer","text":"..."}.\n'
+        'To use one, reply {"kind":"tool","tool":"<name>","args":"{...}"} with args as a JSON object written as a string. To answer the user, reply {"kind":"answer","text":"..."}.\n'
         'After an action the app shows you its result and asks again.\n\n')
     messages = req.messages
     while True:
@@ -79,18 +80,31 @@ def _nested_reply(text: str) -> str | None:
     return text if isinstance(inner, dict) and inner.get('kind') in ('answer', 'tool') else None
 
 
+def _args(args) -> tuple[dict | None, str]:
+    """The call's arguments and their raw text. args is a JSON object written as a string; a plain object still works."""
+    if isinstance(args, str):
+        try:
+            decoded = json.loads(args)
+        except ValueError:
+            return None, args
+        return (decoded if isinstance(decoded, dict) else None), args
+    return (args if isinstance(args, dict) else None), json.dumps(args)
+
+
 def parse_agy_reply(text: str) -> tuple[str | None, ToolCall | None]:
     try:
         start = text.index('{')
         reply, _ = json.JSONDecoder().raw_decode(text[start:])
         if isinstance(reply, dict):
+            # Gemini sometimes puts the whole reply inside text, with the outer args emptied; the inner one is complete.
+            nested = _nested_reply(reply['text']) if isinstance(reply.get('text'), str) else None
+            if nested:
+                return parse_agy_reply(nested)
             if reply.get('kind') == 'answer' and isinstance(reply.get('text'), str) and reply['text'].strip():
-                nested = _nested_reply(reply['text'])
-                return parse_agy_reply(nested) if nested else (reply['text'], None)
+                return reply['text'], None
             if reply.get('kind') == 'tool' and isinstance(reply.get('tool'), str) and reply['tool'].strip():
-                args = reply.get('args')
-                return None, ToolCall('agy-' + uuid4().hex[:12], reply['tool'],
-                                      args if isinstance(args, dict) else None, json.dumps(args))
+                args, raw = _args(reply.get('args'))
+                return None, ToolCall('agy-' + uuid4().hex[:12], reply['tool'], args, raw)
     except (ValueError, TypeError):
         pass
     raise RunnerError('agy sent no usable answer')
