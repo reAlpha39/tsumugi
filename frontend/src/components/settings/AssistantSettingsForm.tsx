@@ -130,6 +130,7 @@ export function AssistantSettingsForm({
   }
 
   const known = runner === null || runners.some((r) => r.name === runner)
+  const sorted = [...runners].sort((a, b) => a.name.localeCompare(b.name))
 
   return (
     <div className="flex flex-col gap-4">
@@ -138,7 +139,7 @@ export function AssistantSettingsForm({
           <span className={fieldLabel}>Assistant runner</span>
           <select className={input} value={runner ?? ''} onChange={(e) => setRunner(e.target.value || null)}>
             <option value="">Off</option>
-            {runners.map(runnerOption)}
+            {sorted.map(runnerOption)}
             {!known && <option value={runner ?? ''} disabled>{runner}</option>}
           </select>
         </label>

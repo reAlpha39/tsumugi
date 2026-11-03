@@ -32,6 +32,7 @@ function StageRunnerSelect({
   defaultOption,
 }: StageRunnerSelectProps) {
   const missing = value !== '' && !runners.some((runner) => runner.name === value)
+  const sorted = [...runners].sort((a, b) => a.name.localeCompare(b.name))
   const missingId = useId()
 
   return (
@@ -50,7 +51,7 @@ function StageRunnerSelect({
           </option>
         )}
         {missing && <option value={value}>{value}</option>}
-        {runners.map((runner) => (
+        {sorted.map((runner) => (
           <option key={runner.name} value={runner.name}>
             {runner.name}
           </option>

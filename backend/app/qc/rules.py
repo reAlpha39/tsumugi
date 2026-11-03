@@ -145,7 +145,14 @@ def run_qc(
                     continue
                 if f"{GLOSSARY_CONSISTENCY}:{term.source}" in ignored:
                     continue
-                if term.source in source_plain and term.target.casefold() not in vis_lower:
+                if term.target.casefold() in vis_lower:
+                    continue
+                # A term inside a longer term (魔法 in 魔法使) is not a mention: only where the longer one is.
+                bare = source_plain
+                for other in env.glossary:
+                    if other.source != term.source and term.source in other.source:
+                        bare = bare.replace(other.source, "\0")
+                if term.source in bare:
                     issues.append(
                         Issue(
                             GLOSSARY_CONSISTENCY,
