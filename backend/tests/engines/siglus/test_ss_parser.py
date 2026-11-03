@@ -62,6 +62,14 @@ def test_nli_inside_an_ascii_word_is_left_alone():
     assert nli_to_newline("NLI") == "\n"
 
 
+def test_nli_converts_unless_ascii_letters_sit_on_both_sides():
+    assert nli_to_newline("NLINLI") == "\n\n"
+    assert nli_to_newline("abcNLI") == "abc\n"
+    assert nli_to_newline("NLIabc") == "\nabc"
+    assert nli_to_newline("ONLINE") == "ONLINE"
+    assert parse_ss('@T("【A】あNLINLIい")R')[0].text == "あ\n\nい"
+
+
 @pytest.mark.parametrize(
     ("source", "text"),
     [
@@ -109,6 +117,21 @@ def test_ordinals_follow_source_order_and_other_lines_are_skipped():
 @pytest.mark.parametrize("source", ["「3回」R", "「ok!」R", "abc R"])
 def test_native_text_with_ascii_is_not_a_message(source):
     assert parse_ss(source) == []
+
+
+def test_a_full_width_indent_before_the_call_is_ignored():
+    [message] = parse_ss('\u3000@T("【A】あ")R')
+    assert (message.shape, message.speaker, message.text) == ("macro", "A", "あ")
+
+
+@pytest.mark.parametrize("source", ['@T_GFX("x")R', '@T ("a")R', 'KOE(1,2,3)@T("a")R'])
+def test_a_t_call_that_cannot_be_read_raises(source):
+    with pytest.raises(SsParseError, match="line 2"):
+        parse_ss('@T("ok")R\n' + source)
+
+
+def test_a_commented_t_call_and_ordinary_code_are_skipped():
+    assert parse_ss('//@T("x")\nset_flag(1)\n#ラベル') == []
 
 
 def test_crlf_gives_the_same_messages():
