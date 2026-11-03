@@ -108,3 +108,17 @@ def test_prompt_hidden(make, monkeypatch):
     runner._popen = popen
     with pytest.raises(RunnerError) as exc: runner.chat(REQ)
     assert '<prompt>' in str(exc.value) and 'secret prompt' not in str(exc.value)
+
+
+def test_an_empty_response_falls_back_to_the_structured_output(make):
+    # Field check 2026-11-03: a step ended 'agy sent no usable answer' though agy had answered.
+    factory, _ = make
+    got = factory([result('', structured_output={'kind': 'answer', 'text': 'From the schema'})]).chat(REQ)
+    assert got.text == 'From the schema'
+
+
+def test_an_unusable_reply_is_logged_for_diagnosis(make, caplog):
+    factory, _ = make
+    with pytest.raises(RunnerError, match='agy sent no usable answer'):
+        factory([result('{"kind":"answer","text":""}', structured_output={'kind': 'answer'})]).chat(REQ)
+    assert 'agy reply not usable' in caplog.text and '"kind":"answer","text":""' in caplog.text
