@@ -5,6 +5,8 @@ The game folder is only read, so the tests hash it before and after.
 """
 
 import hashlib
+import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -34,6 +36,10 @@ BAD_SCENE = {"ss": f"{SANA}\n", "csv": [(0, 3, "【サナ】「さむっ…」",
 # What the import stages: every `.dat` and `.inc` (part 2 repacks from them), the game's own archive, and not
 # `Gameexe.ini`, which is the game's config.
 STAGED = [ORIGINAL_PCK, "a.dat", "a.dat.csv", "a.ss", "b.dat", "b.dat.csv", "b.ss", "x.inc", "暗号.dat"]
+# A second run's plan: other text and another profile, so a publish that overwrote the previous tree instead of
+# swapping it would be visible.
+NEW_SCENES = {"a": {"ss": '@T("別の場面")R\n', "csv": [(0, 3, "別の場面", "")]}}
+NEW_STAGED = [ORIGINAL_PCK, "a.dat", "a.dat.csv", "a.ss", "x.inc", "暗号.dat"]
 
 
 @pytest.fixture
@@ -271,7 +277,7 @@ def test_a_stop_during_the_publish_leaves_the_previous_dump_complete(make, run_j
     run_job(ctx)
     before, extracted = contents(dump_dir(ctx)), project_of(ctx).extracted_dir
     assert len(before) == len(STAGED) + 1
-    siglus_fake.plan(profile=2, scenes=SCENES)
+    siglus_fake.plan(profile=3, scenes=NEW_SCENES)  # different bytes: an overwrite would show
     job_id = queue_job(ctx)
     copy = siglus_extract._copy_tree
 
@@ -284,7 +290,45 @@ def test_a_stop_during_the_publish_leaves_the_previous_dump_complete(make, run_j
     assert job_of(ctx, job_id)[0].status == "cancelled"
     assert contents(dump_dir(ctx)) == before  # every file the previous run wrote, byte for byte
     assert project_of(ctx).extracted_dir == extracted
+    assert project_of(ctx).parser_config["siglus_const_profile"] == 2  # the tree in dump/ is still profile 2
+    assert not (ctx.dir / "dump.new").exists() and not (ctx.dir / "dump.old").exists()
     assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_re_extraction_swaps_the_new_tree_in(make, run_job):
+    """The swap itself, not only its cancel path: the second run's tree replaces the first one whole."""
+    ctx, _ = make()
+    run_job(ctx)
+    job, _ = job_of(ctx, run_job(ctx, profile=3, scenes=NEW_SCENES))
+    assert job.status == "done"
+    assert files_under(dump_dir(ctx)) == sorted(["Gameexe.ini", *NEW_STAGED])  # b.* is gone with the old tree
+    assert (dump_dir(ctx) / "a.ss").read_bytes() == NEW_SCENES["a"]["ss"].encode("cp932")
+    assert project_of(ctx).parser_config["siglus_const_profile"] == 3
+    assert not (ctx.dir / "dump.new").exists() and not (ctx.dir / "dump.old").exists()
+
+
+def test_a_dump_new_that_is_a_link_is_refused_and_nothing_is_written_outside(make, run_job, tmp_path):
+    """A junction or symlink at dump.new would survive the rmtree and send the tree outside the project."""
+    ctx, _ = make()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    fresh = ctx.dir / "dump.new"
+    if os.name == "nt":
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(fresh), str(elsewhere)], capture_output=True)
+        if made.returncode != 0:
+            pytest.skip("no junctions here")
+    else:
+        try:
+            fresh.symlink_to(elsewhere, target_is_directory=True)
+        except OSError:
+            pytest.skip("no symlinks here")
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    [failed] = [e for e in events if e.kind == "failed"]
+    assert "is a link; remove it so the scenes can be written there" in failed.message
+    assert list(elsewhere.iterdir()) == []  # nothing landed in the folder it pointed at
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
 
 
 def test_a_first_extraction_cancelled_during_the_publish_leaves_no_dump(make, queue_job, settings, siglus_fake,
