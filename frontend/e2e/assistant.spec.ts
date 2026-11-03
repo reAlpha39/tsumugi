@@ -3,11 +3,12 @@ import { expect, test } from '@playwright/test'
 for (const theme of ['light', 'dark']) {
   test(`assistant panel: ask, follow a line link, reload, switch mode, clear (${theme})`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('gt-theme', t), theme)
-    await page.goto('http://127.0.0.1:8765/?token=e2e-token')
+    await page.goto('http://127.0.0.1:8765/new?token=e2e-token')
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     await page.getByLabel(/title/i).fill(`Assistant ${theme}`)
     await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
-    await page.getByRole('button', { name: /create project and import/i }).click()
+    await page.getByRole('button', { name: 'Create project' }).click()
+    await page.getByRole('link', { name: 'Open project' }).click()
     await expect(page).toHaveURL(new RegExp(`/p/assistant-${theme}/overview$`))
 
     await page.getByRole('button', { name: 'Assistant' }).click()

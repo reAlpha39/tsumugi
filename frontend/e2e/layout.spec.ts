@@ -81,6 +81,7 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 
 export const PAGES: { path: string; name: string }[] = [
   { path: '/', name: 'projects' },
+  { path: '/new', name: 'new project' },
   ...['overview', 'pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
@@ -105,10 +106,11 @@ test.describe('layout sweep', () => {
       await page.close()
       return
     }
-    await page.goto('/?token=e2e-token')
+    await page.goto('/new')
     await page.getByLabel(/title/i).fill('Layout')
     await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
-    await page.getByRole('button', { name: /create project and import/i }).click()
+    await page.getByRole('button', { name: 'Create project' }).click()
+    await page.getByRole('link', { name: 'Open project' }).click()
     await expect(page).toHaveURL(/\/p\/layout\/overview$/)
     const boxSize = await page.request.patch('/api/projects/layout', { headers: { origin: 'http://127.0.0.1:8765' }, data: { chars_per_line: 46 } })
     expect(boxSize.ok()).toBeTruthy()
@@ -261,6 +263,16 @@ test.describe('layout sweep', () => {
     const state = approve.locator('xpath=ancestor::*[@data-index]').locator('div.flex-wrap').first()
     const [a, s] = [await approve.boundingBox(), await state.boundingBox()]
     expect(a!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1)
+  })
+
+  test('on a phone the row menu button shares the first line with the title', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/')
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Layout' }) })
+    const [menu, title] = [await row.getByRole('button', { name: /^More for/ }).boundingBox(), await row.getByRole('link', { name: 'Layout' }).boundingBox()]
+    expect(menu!.y).toBeLessThan(title!.y + title!.height)
+    expect(title!.y).toBeLessThan(menu!.y + menu!.height)
   })
 
   for (const width of INSPECTOR_WIDTHS) {

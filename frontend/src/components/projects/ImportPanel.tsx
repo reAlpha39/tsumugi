@@ -96,7 +96,7 @@ export function ImportPanel({
       )}
       {/* Stays after it reports an import, for the agent's notes and its result; a new import takes it away. */}
       {(hostActions || byJob) && (state.kind === 'error' ? state.needsScripts : state.kind === 'done' && state.viaScripts) && (
-        <GetScriptsPanel slug={slug} onImported={(summary) => imported(summary, true)} />
+        <GetScriptsPanel slug={slug} onImported={(summary) => imported(summary, true)} onFailed={onFailed} />
       )}
     </div>
   )

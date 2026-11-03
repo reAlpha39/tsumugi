@@ -41,6 +41,7 @@ function runningText({ started_at, scripts_seen }: DumpStatus): string {
 function DumpByPlaying({
   slug,
   onImported,
+  onFailed,
   locked,
   onRunningChange,
   onReady,
@@ -48,6 +49,7 @@ function DumpByPlaying({
 }: {
   slug: string
   onImported: (summary: ImportSummary) => void
+  onFailed?: () => void
   locked: boolean
   onRunningChange: (running: boolean) => void
   onReady: () => void
@@ -109,6 +111,7 @@ function DumpByPlaying({
     } catch (err) {
       setError(importErrorMessage(err))
       if (!(err instanceof ApiError && err.detail === GAME_STILL_OPEN)) {
+        onFailed?.()
         // The dump itself may be done while the import failed; a second Finish would answer "no dump is running".
         await getDump(slug).then(setStatus, () => {}) // if this fails too, the panel keeps what it showed
       }
@@ -186,9 +189,10 @@ function Outcome({ status, events, summary, failureText, showNotes }: { status: 
  * the panel when the other way has to wait; `locked` is for as long as the other way is going. `needsHost` false
  * leaves the button on whatever the host-actions switch says (a BGI or Yu-ris extraction reads files and starts no game or
  * download); `autoStart` starts the job once, on mount. */
-function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method, controls, controlsSaving = false, needsHost = true, autoStart = false }: {
+function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJobId, intro, buttonLabel, workingText, failureText, showNotes, startJob, method, controls, controlsSaving = false, needsHost = true, autoStart = false }: {
   slug: string
   onImported: (summary: ImportSummary) => void
+  onFailed?: () => void
   onBusyChange: (busy: boolean) => void
   locked: boolean
   followJobId: number | null
@@ -215,6 +219,7 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   const [stopping, setStopping] = useState(false) // stays set until the job ends, so a Stop is sent once
   const answered = useRef(new Set<string>())
   const reported = useRef<number | null>(null) // the job whose import onImported has been told
+  const reportedFailure = useRef<number | null>(null) // the job whose end without an import onFailed has been told
   const autoStarted = useRef(false) // React runs an effect twice in development; the job starts once
   const finishedAt = job?.finished_at
   const activeId = jobId ?? followJobId
@@ -264,6 +269,13 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
     reported.current = jobId
     onImported(summary)
   }, [summary, jobId, onImported])
+
+  // Once, when the job has ended and left no import (failed, stopped, or done with nothing imported).
+  useEffect(() => {
+    if (!finishedAt || summary || jobId === null || reportedFailure.current === jobId) return
+    reportedFailure.current = jobId
+    onFailed?.()
+  }, [finishedAt, summary, jobId, onFailed])
 
   const start = async () => {
     setBusy(true)
@@ -336,15 +348,16 @@ function ExtractJob({ slug, onImported, onBusyChange, locked, followJobId, intro
   )
 }
 
-/** The ways to get the raw scripts of a game. `onImported` gets the import the chosen way ended with. A Kirikiri
+/** The ways to get the raw scripts of a game. `onImported` gets the import the chosen way ended with; `onFailed`
+ * hears when a way ends without one (a failed or stopped job, a dump whose import failed). A Kirikiri
  * project has three; a BGI or Yu-ris project has Extract with bundled tools only, and `autoStart` begins it. Any other
  * engine gets no panel. */
-export function GetScriptsPanel({ slug, onImported, autoStart = false }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart?: boolean }) {
+export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart?: boolean; onFailed?: () => void }) {
   const engine = useContext(EngineContext)
-  if (engine === 'bgi') return <JobWays slug={slug} onImported={onImported} autoStart={autoStart} intro={BGI_INTRO} />
-  if (engine === 'yuris') return <JobWays slug={slug} onImported={onImported} autoStart={autoStart} intro={YURIS_INTRO} />
+  if (engine === 'bgi') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={BGI_INTRO} />
+  if (engine === 'yuris') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={YURIS_INTRO} />
   if (engine !== 'kirikiri') return null
-  return <KirikiriWays slug={slug} onImported={onImported} />
+  return <KirikiriWays slug={slug} onImported={onImported} onFailed={onFailed} />
 }
 
 const BGI_INTRO = "Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
@@ -352,7 +365,7 @@ const YURIS_INTRO = "Reads the game's .ypf archives and each story script with V
 
 /** A BGI or Yu-ris game's scripts are read out of its archives by the bundled tools as a job. It needs no host:
  * nothing runs the game, and the game folder is not changed. */
-function JobWays({ slug, onImported, autoStart, intro }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart: boolean; intro: string }) {
+function JobWays({ slug, onImported, onFailed, autoStart, intro }: { slug: string; onImported: (summary: ImportSummary) => void; onFailed?: () => void; autoStart: boolean; intro: string }) {
   const [loading, setLoading] = useState(true)
   const [follow, setFollow] = useState<number | null>(null)
   const [idle, setIdle] = useState(false) // decided once, from the answer: nothing was running, so autoStart may start
@@ -368,7 +381,7 @@ function JobWays({ slug, onImported, autoStart, intro }: { slug: string; onImpor
   const onBusyChange = useCallback((busy: boolean) => { if (busy) setFollow(null) }, []) // ExtractJob has taken the job up
   return (
     <div className="flex flex-col gap-4">
-      {!loading && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={onBusyChange} locked={false} followJobId={follow} startJob={(slug) => startCxdecExtract(slug)} needsHost={false} autoStart={autoStart && idle}
+      {!loading && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={onBusyChange} locked={false} followJobId={follow} startJob={(slug) => startCxdecExtract(slug)} needsHost={false} autoStart={autoStart && idle}
         intro={intro}
         buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No story script could be extracted." showNotes={false} />}
       {error && <p role="alert" className="text-crimson">{error}</p>}
@@ -377,7 +390,7 @@ function JobWays({ slug, onImported, autoStart, intro }: { slug: string; onImpor
 }
 
 /** Dump by playing, the bundled tools, and the agent: none of them reads another engine's archive. */
-function KirikiriWays({ slug, onImported }: { slug: string; onImported: (summary: ImportSummary) => void }) {
+function KirikiriWays({ slug, onImported, onFailed }: { slug: string; onImported: (summary: ImportSummary) => void; onFailed?: () => void }) {
   const kirikiri = true
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
   const [controlsSaving, setControlsSaving] = useState(false)
@@ -411,11 +424,11 @@ function KirikiriWays({ slug, onImported }: { slug: string; onImported: (summary
   if (!kirikiri) return null // the agent-extract path for another engine is a separate part, not a working button
   return (
     <div className="flex flex-col gap-4">
-      {kirikiri && <DumpByPlaying slug={slug} onImported={onImported} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />}
-      {!loading && (dumpReady || !kirikiri) && <>{kirikiri && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
+      {kirikiri && <DumpByPlaying slug={slug} onImported={onImported} onFailed={onFailed} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />}
+      {!loading && (dumpReady || !kirikiri) && <>{kirikiri && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
         intro="Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game."
         buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />}
-      <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
+      <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
         intro="An agent works out how to get the raw scripts out of the archives, without playing the game. It may download tools, and everything it downloads is logged."
         buttonLabel="Let an agent extract" workingText="The agent is working. Stop ends it without importing anything." failureText="The agent run failed." showNotes /></>}
       {error && <p role="alert" className="text-crimson">{error}</p>}
