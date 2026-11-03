@@ -24,5 +24,5 @@ def detect(settings: Settings, game_path: Path) -> EngineAdapter | None:
 
 def extraction_refusal(engine: str) -> str | None:
     """Why Kirikiri's ways of getting raw scripts (Dump by playing, Let an agent extract, its bundled-tool chain) do not
-    apply to this engine, or None for Kirikiri. BGI and Yu-ris each have their own Extract with bundled tools."""
+    apply to this engine, or None for Kirikiri. BGI, Artemis and Yu-ris each have their own Extract with bundled tools."""
     return BY_ENGINE.get(engine, KirikiriAdapter).nothing_to_extract()

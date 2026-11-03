@@ -24,6 +24,7 @@ from tests.engines.artemis.helpers import (
     SCENE_B,
     parse,
     render,
+    render_written,
 )
 
 REL = "script/scene_a.ast"
@@ -65,9 +66,9 @@ def fake_insert(monkeypatch):
                 target.write_bytes(b"")  # measured: `Translation type mismatch`, an empty file, exit 0
                 continue
             if state["edit"]:
-                target.write_bytes(state["edit"](script.read_bytes(), render(entries)))
+                target.write_bytes(state["edit"](script.read_bytes(), render_written(entries)))
                 continue
-            target.write_bytes(render(entries))
+            target.write_bytes(render_written(entries))
 
     monkeypatch.setattr("app.engines.kirikiri.scn.run_tool", fake)
     return state

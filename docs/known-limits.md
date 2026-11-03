@@ -108,7 +108,8 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 ## Artemis
 
 - Artemis: a speaker name holding `"` or `\` refuses the whole build (it names the slot). The `.ast` escape for a quote, a backslash, a line break or a control character was never measured, so guessing it would produce a script the game cannot read. Reachable only if a source's own name table holds an escape, or a character or glossary entry was named with one.
-- Artemis: slot 2 of a two-slot message (`鈴芽` / `少女`) takes its English from the glossary first, then the characters' names; a slot 2 that matches neither keeps its Japanese and the build log names the line. Add a glossary entry for it.
+- Artemis: slot 2 of a two-slot message (`鈴芽` / `少女`) takes its English from the glossary first, then the characters' names; a slot 2 that matches neither keeps its Japanese and the server console names the line (a warning in the log; the Patch screen shows no build log). Add a glossary entry for it.
+- Artemis: a build has no Stop. `POST /patch/build` is a synchronous request that creates no job, and `patching.build` → `scn.insert` → `run_tool` is a bare `subprocess.run` with no process owner, so a hung `insertlocal` or packer is waited out to the 600 s tool timeout with no way to cancel it. Stop cancels an extraction (that job has a runner and a deadline); a build does not.
 - Artemis: on an engine whose name colour is on (`text_mwcolor`), the colour is looked up by the shown name, so an English slot 2 loses it. Off in Aibeya 3, so the test game does not show this.
 - Artemis: an older `pf2` archive is not detected (only `pf6` and `pf8`). No test game has one.
 - Artemis: the install is loose files, which Aibeya 3 was measured to read before the archived copy. A game that ignores loose files would need the `pf8` overlay writer the spec describes; it is not built, and the fallback is described in `specs/2026-11-03-artemis-engine-design.md`.

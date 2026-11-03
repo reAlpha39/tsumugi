@@ -86,3 +86,35 @@ def test_set_names_leaves_a_table_it_already_holds_byte_for_byte():
 
 def test_the_name_line_matches_a_two_slot_table_and_leaves_msg_alone():
     assert [m.group(0) for m in NAME_LINE.finditer(TEXT)] == ['name={"鈴芽"},\r', 'name={"鈴芽","少女"},\r']
+
+
+# What the real `insertlocal` writes: reformatted, indented, a space around `=` and after each comma (measured on the
+# bundled VNTextPatch). A pattern that only knows the source shape matches none of these, and every real export fails.
+WRITTEN = (
+    'astver = 2.0\r\n'
+    '{\r\n'
+    '    name = {"鈴芽", "少女"},\r\n'
+    'msg="a"\r\n'
+    '}\r\n'
+)
+
+
+def test_set_names_matches_the_shape_vntextpatch_writes():
+    assert [m.group(0) for m in NAME_LINE.finditer(WRITTEN)] == ['    name = {"鈴芽", "少女"},\r']
+    assert set_names(WRITTEN, [["鈴芽", "Girl"]]) == (
+        'astver = 2.0\r\n{\r\nname={"鈴芽","Girl"},\r\nmsg="a"\r\n}\r\n'
+    )
+
+
+def test_the_whitespace_is_horizontal_so_the_crlf_count_survives():
+    # A name table that is the file's last line: a whitespace class in the pattern swallows the `\r\n` after it, the
+    # match no longer ends with `\r`, and `set_names` re-emits the line without one — the CRLF count drops by one per
+    # such table (measured on a real script: 1337 in, 1336 out).
+    last = '{\r\n    name = {"鈴芽"},\r\n'
+    assert set_names(last, [["鈴芽", "Suzume"]]) == '{\r\nname={"鈴芽","Suzume"},\r\n'
+    assert set_names(last, [["鈴芽", "Suzume"]]).count("\r\n") == last.count("\r\n")
+
+
+def test_a_line_that_is_not_a_name_table_is_not_matched():
+    # `astname = "ast"` is not a name table: the anchor is on the word `name`, not on a suffix of it
+    assert list(NAME_LINE.finditer('astname = "ast",\r\n')) == []

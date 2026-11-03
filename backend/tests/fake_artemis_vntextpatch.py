@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # `tests` lives under backend/
 
-from tests.engines.artemis.helpers import parse, render  # noqa: E402
+from tests.engines.artemis.helpers import parse, render_written  # noqa: E402
 
 NO_ATTRIBUTE = 'No "=" found after attribute name'
 MISMATCH = "Translation type mismatch"
@@ -52,7 +52,7 @@ def insertlocal(script_dir: Path, json_dir: Path, out_dir: Path) -> int:
             print(MISMATCH, flush=True)
             target.write_bytes(b"")
             continue
-        target.write_bytes(render(entries))
+        target.write_bytes(render_written(entries))
         print(f"Total lines: {len(entries)}", flush=True)
     return 0
 

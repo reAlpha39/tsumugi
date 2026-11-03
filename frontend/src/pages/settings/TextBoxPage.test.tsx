@@ -25,6 +25,12 @@ test('an artemis project is told the parser settings are Kirikiri\'s', async () 
   expect(screen.queryByLabelText('Parser settings')).not.toBeInTheDocument()
 })
 
+test('a bgi project is told the same: its scripts come from the bundled tools too', async () => {
+  renderPage('bgi')
+  expect(await screen.findByText(/The parser settings are Kirikiri's/)).toBeInTheDocument()
+  expect(screen.queryByLabelText('Parser settings')).not.toBeInTheDocument()
+})
+
 test('a kirikiri project keeps the parser fields', async () => {
   renderPage('kirikiri')
   expect(await screen.findByLabelText('Parser settings')).toBeInTheDocument()

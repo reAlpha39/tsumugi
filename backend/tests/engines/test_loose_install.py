@@ -6,6 +6,7 @@ it again, and a folder the game already had is never recorded and never removed.
 """
 
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
@@ -134,3 +135,20 @@ def test_two_entries_that_land_on_one_file_are_refused(tmp_path, game):
     # both entries stage `script/a.ast.tsumugi-new`, so the second rename would fail and leave the first file
     # behind untracked, where uninstall could never remove it
     assert sorted(p.name for p in game.iterdir()) == ["game.exe"]
+
+
+def test_a_folder_that_leads_out_of_the_game_folder_is_refused(tmp_path, game):
+    # A junction or symlink named `script/` makes every `script/...` entry resolve outside the game folder: the
+    # name-part rules all pass, so only the resolved-path guard stands between the install and the user's disk.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        os.symlink(outside, game / "script", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("this account cannot create a directory link (Windows needs a privilege)")
+    patch = files(("script/a.ast", SCENE_A), root=tmp_path / "build")
+    with pytest.raises(InstallConflict):
+        install_target(game, "script/a.ast")
+    with pytest.raises(InstallConflict):
+        install(patch, game, None)
+    assert list(outside.iterdir()) == []  # nothing written outside the game folder
