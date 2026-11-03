@@ -139,6 +139,41 @@ def test_earlier_row_choice_is_the_nearest_below_the_cursor():
     assert match_messages(messages, rows).rows == [(10,), (6,)]
 
 
+def test_two_identical_macro_messages_over_two_rows_take_both():
+    messages = parse_ss('@T("【A】「い」")R\n@T("【A】「あ」")R\n@T("【A】「あ」")R')
+    rows = [
+        CsvRow(0, 3, "【A】「あ」", ""),
+        CsvRow(1, 3, "【A】「あ」", ""),
+        CsvRow(2, 3, "【A】「い」", ""),
+    ]
+    result = match_messages(messages, rows)
+    assert result.rows == [(2,), (1,), (0,)]
+    assert result.unclaimed == []
+
+
+def test_a_repeat_after_a_forward_jump_takes_the_row_it_skipped():
+    messages = parse_ss("はいR\nふぁぁR\nふぁぁR")
+    rows = [CsvRow(0, 1, "ふぁぁ", ""), CsvRow(1, 1, "ふぁぁ", ""), CsvRow(2, 1, "はい", "")]
+    result = match_messages(messages, rows)
+    assert result.rows == [(2,), (1,), (0,)]
+    assert result.unclaimed == []
+
+
+def test_three_repeats_over_one_row_share_it():
+    messages = parse_ss("\n".join([SANA] * 3))
+    result = match_messages(messages, [CsvRow(3, 3, "【サナ】「さむっ…」", "")])
+    assert result.rows == [(3,), (3,), (3,)]
+    assert result.unclaimed == []
+
+
+def test_a_shared_name_row_is_reused_and_the_text_row_after_it_still_taken():
+    messages = parse_ss("【麦】「あ」R\n【麦】「い」R")
+    rows = [CsvRow(5, 2, "麦", ""), CsvRow(0, 1, "「あ」", ""), CsvRow(1, 1, "「い」", "")]
+    result = match_messages(messages, rows)
+    assert result.rows == [(5, 0), (5, 1)]
+    assert result.unclaimed == []
+
+
 def test_unmatched_message_raises_with_its_ordinal():
     messages = parse_ss('@T("【A】「あ」")R\n@T("【A】「い」")R')
     with pytest.raises(UnmatchedMessage) as caught:

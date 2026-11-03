@@ -8,8 +8,8 @@ A `kind 3` row is not counted when unused, because asset names live there too.
 
 The two measured layouts drive the matching. Sana-chan merges a repeated string into one `kind 3` row and lists its
 rows out of source order, so a key can be found above or below the cursor, and a repeat that finds nothing ahead
-reuses the nearest row behind it. anemoi writes one row per occurrence with identical texts, so identical keys take
-successive rows. `NLI` and a real newline are the same text on both sides, so every comparison goes through
+takes the nearest unused row behind it, sharing a row only when every earlier one is claimed. anemoi writes one row
+per occurrence with identical texts, so identical keys take successive rows. `NLI` and a real newline are the same text on both sides, so every comparison goes through
 `nli_to_newline`.
 """
 
@@ -124,9 +124,9 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
             if p < len(found):
                 cursor = found[p] + 1
             elif found:
-                # A repeat that shares an earlier row: take the nearest one below the cursor, which leaves the
-                # cursor alone so the next message can still take a row ahead of it.
-                p = len(found) - 1
+                # A repeat takes the nearest unused row below the cursor, walking down; only when every earlier row
+                # is claimed does it share one. The cursor stays put so the next message can still take a row ahead.
+                p = next((i for i in range(len(found) - 1, -1, -1) if found[i] not in used), len(found) - 1)
             else:
                 raise UnmatchedMessage(message.ordinal, message.text)
             used.add(found[p])
