@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test'
 
 test('create, import, run with live log, clear needs-you, build', async ({ page }) => {
-  await page.goto('http://127.0.0.1:8765/?token=e2e-token')
+  await page.goto('http://127.0.0.1:8765/new?token=e2e-token')
   await page.getByLabel(/title/i).fill('Smoke')
   await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
-  await page.getByRole('button', { name: /create project and import/i }).click()
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('link', { name: 'Open project' }).click()
   await expect(page).toHaveURL(/\/p\/smoke\/overview$/)
   await page.setViewportSize({ width: 1440, height: 800 })
   await page.getByRole('link', { name: 'Settings', exact: true }).click()

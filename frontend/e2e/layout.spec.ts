@@ -81,6 +81,7 @@ import { SECTION_GROUPS } from '../src/components/settings/sections.js'
 
 export const PAGES: { path: string; name: string }[] = [
   { path: '/', name: 'projects' },
+  { path: '/new', name: 'new project' },
   ...['overview', 'pipeline', 'triage', 'spot-check', 'reference', 'lines', 'patch', 'logs'].map(id => ({
     path: `/p/layout/${id}`, name: id,
   })),
@@ -105,10 +106,11 @@ test.describe('layout sweep', () => {
       await page.close()
       return
     }
-    await page.goto('/?token=e2e-token')
+    await page.goto('/new')
     await page.getByLabel(/title/i).fill('Layout')
     await page.getByLabel(/game folder/i).fill(process.env.GT_FIXTURE_GAME!)
-    await page.getByRole('button', { name: /create project and import/i }).click()
+    await page.getByRole('button', { name: 'Create project' }).click()
+    await page.getByRole('link', { name: 'Open project' }).click()
     await expect(page).toHaveURL(/\/p\/layout\/overview$/)
     const boxSize = await page.request.patch('/api/projects/layout', { headers: { origin: 'http://127.0.0.1:8765' }, data: { chars_per_line: 46 } })
     expect(boxSize.ok()).toBeTruthy()
