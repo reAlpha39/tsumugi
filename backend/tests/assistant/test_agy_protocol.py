@@ -134,3 +134,33 @@ def test_the_call_nested_in_text_wins_over_emptied_args():
 def test_prompt_shows_args_as_a_string():
     req = ChatRequest('SYS', [{'role': 'user', 'content': 'hi'}], [])
     assert '"args":"{...}"' in render_prompt(req)
+
+
+def _one_long_turn(results):
+    messages = [{'role': 'user', 'content': 'who says it most?'}]
+    for i in range(results):
+        messages += [{'role': 'assistant', 'content': None, 'tool_calls': [
+                         {'id': f'c{i}', 'type': 'function', 'function': {'name': 'search_lines', 'arguments': '{}'}}]},
+                     {'role': 'tool', 'tool_call_id': f'c{i}', 'content': f'result {i} ' + 'x' * 3_500}]
+    return messages
+
+
+def test_a_turn_too_long_on_its_own_keeps_its_last_two_results_whole():
+    # Field check 2026-11-03: seven search_lines results in one turn ran past the budget, and Clear cannot help.
+    from app.assistant.agy_protocol import AGY_OLD_RESULT_CHARS
+    prompt = render_prompt(request(_one_long_turn(7)), budget=16_000)
+    assert len(prompt) <= 16_000
+    assert prompt.count('x' * (AGY_RESULT_CHARS - 9)) == 2
+    assert 'result 0 ' + 'x' * (AGY_OLD_RESULT_CHARS - 9) + ' …(cut)' in prompt
+    assert 'result 6 ' in prompt and 'who says it most?' in prompt
+
+
+def test_results_stay_whole_while_the_turn_fits():
+    prompt = render_prompt(request(_one_long_turn(3)), budget=30_000)
+    assert prompt.count('x' * (AGY_RESULT_CHARS - 9)) == 3
+
+
+def test_a_turn_still_too_long_after_shortening_fails():
+    with pytest.raises(RunnerError) as exc:
+        render_prompt(request(_one_long_turn(7)), budget=7_000)
+    assert exc.value.reason == 'too_long'

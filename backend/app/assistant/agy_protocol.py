@@ -12,6 +12,9 @@ REPLY_SCHEMA = json.dumps({'type': 'object', 'properties': {'kind': {'enum': ['t
     'tool': {'type': 'string'}, 'args': {'type': 'string', 'description': 'the arguments as one JSON object, written as a string'},
     'text': {'type': 'string'}}, 'required': ['kind']}, separators=(',', ':'))
 AGY_RESULT_CHARS = 3_000
+# A turn too long on its own keeps its last AGY_FULL_RESULTS results whole and cuts the older ones to this.
+AGY_OLD_RESULT_CHARS = 500
+AGY_FULL_RESULTS = 2
 TOO_LONG_CHAT = 'the conversation is too long for agy; Clear the chat'
 
 
@@ -31,9 +34,11 @@ def render_tools(tools: list[dict]) -> str:
     return '\n'.join(lines)
 
 
-def _transcript(messages: list[dict]) -> str:
+def _transcript(messages: list[dict], full_results: int | None = None) -> str:
+    tools = [i for i, m in enumerate(messages) if m['role'] == 'tool']
+    whole = set(tools if full_results is None else tools[max(0, len(tools) - full_results):])
     lines, names = [], {}
-    for message in messages:
+    for index, message in enumerate(messages):
         role = message['role']
         if role == 'user':
             lines.append(f"user: {message.get('content') or ''}")
@@ -46,8 +51,9 @@ def _transcript(messages: list[dict]) -> str:
                 lines.append(f"you called {function['name']} {function['arguments']}")
         elif role == 'tool':
             content = message.get('content') or ''
-            if len(content) > AGY_RESULT_CHARS:
-                content = content[:AGY_RESULT_CHARS] + ' …(cut)'
+            limit = AGY_RESULT_CHARS if index in whole else AGY_OLD_RESULT_CHARS
+            if len(content) > limit:
+                content = content[:limit] + ' …(cut)'
             lines.append(f"result of {names.get(message['tool_call_id'], 'unknown')}: {content}")
     return '\n'.join(lines)
 
@@ -59,16 +65,22 @@ def render_prompt(req: ChatRequest, budget: int = MAX_PROMPT_CHARS) -> str:
         'The app offers these actions, one per reply:\n' + render_tools(req.tools) + '\n'
         'To use one, reply {"kind":"tool","tool":"<name>","args":"{...}"} with args as a JSON object written as a string. To answer the user, reply {"kind":"answer","text":"..."}.\n'
         'After an action the app shows you its result and asks again.\n\n')
+    end = '\n\nReply with one JSON object.'
     messages = req.messages
     while True:
-        prompt = fixed + _transcript(messages) + '\n\nReply with one JSON object.'
+        prompt = fixed + _transcript(messages) + end
         if len(prompt) <= budget:
             return prompt
         # Force the history helper to remove at least the oldest complete turn.
         trimmed = trim_history(messages, len(json.dumps(messages)) - 1)
         if len(trimmed) == len(messages):
-            raise RunnerError(TOO_LONG_CHAT, reason='too_long')
+            break
         messages = trimmed
+    # The latest turn is too long on its own (many lookups): Clear cannot help, so its older results get shorter.
+    prompt = fixed + _transcript(messages, AGY_FULL_RESULTS) + end
+    if len(prompt) <= budget:
+        return prompt
+    raise RunnerError(TOO_LONG_CHAT, reason='too_long')
 
 
 def _nested_reply(text: str) -> str | None:
