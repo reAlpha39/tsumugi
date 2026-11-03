@@ -90,6 +90,14 @@ test.each([
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
 })
 
+test.each(['bgi', 'yuris'])('a stale %s build links to Extract with bundled tools in Settings', async (engine) => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'buildPatch').mockRejectedValue(new api.ApiError(409, { detail: 'stale', file: 'data01000.arc' }))
+  renderPatch(false, false, engine)
+  await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+  expect(await screen.findByRole('link', { name: 'Extract again' })).toHaveAttribute('href', '/p/s/settings/game#get-scripts')
+})
+
 test('a stale build links to the re-import in Settings', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   vi.spyOn(api, 'buildPatch').mockRejectedValue(new api.ApiError(409, { detail: 'stale', file: 'scenario/first.ks' }))

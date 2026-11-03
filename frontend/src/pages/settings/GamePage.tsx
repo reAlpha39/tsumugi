@@ -104,8 +104,10 @@ function GameSection({
   )
 }
 
-/** The script import again, after the game folders or the parser settings changed. */
+/** The script import again, after the game folders or the parser settings changed. Kirikiri only: a BGI or Yu-ris
+ * game's scripts come only from the extraction job, which imports them itself, and no parser setting applies. */
 export function ReimportSection({ slug, onImported }: { slug: string; onImported: () => void }) {
+  if (extractsByJob(useContext(EngineContext))) return null
   return (
     <PartCard id="reimport" title="Re-import">
       <p className="mb-3 text-muted">Reads the game&apos;s raw scripts again with the folders and parser settings above.</p>

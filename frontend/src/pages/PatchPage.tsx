@@ -6,7 +6,7 @@ import { Card } from '../components/common/Card'
 import { primaryButton, secondaryButton } from '../components/common/buttons'
 import { detailMessage } from '../components/common/errors'
 import { LAN_HINT, LAUNCH_HOST_ONLY } from '../components/common/hostActions'
-import { EngineContext, HostActionsContext, IsHostContext } from '../context'
+import { EngineContext, HostActionsContext, IsHostContext, extractsByJob } from '../context'
 import { ApiError, buildPatch, getReadiness, installPatch, launchGame, uninstallPatch } from '../services/api'
 import type { Readiness } from '../types'
 
@@ -15,15 +15,17 @@ const NO_EXE = 'set the game executable first'
 const link = 'text-indigo underline'
 
 /** What the backend's build answers mean, in words for the person. */
-function buildError(err: unknown, slug: string): ReactNode {
+function buildError(err: unknown, slug: string, engine: string): ReactNode {
   if (err instanceof ApiError && err.detail === 'stale') {
     const file = (err.body as { file?: unknown }).file
     const where = typeof file === 'string' ? ` Changed file: ${file}.` : ''
+    // a BGI or Yu-ris game has no Re-import: its extraction job reads the scripts again and imports them
+    const byJob = extractsByJob(engine)
     return (
       <>
-        {`Settings changed since import: import again first.${where} `}
-        <Link to={`/p/${slug}/settings/game#reimport`} className={link}>
-          Import again
+        {`Settings changed since import: ${byJob ? 'extract' : 'import'} again first.${where} `}
+        <Link to={`/p/${slug}/settings/game#${byJob ? 'get-scripts' : 'reimport'}`} className={link}>
+          {byJob ? 'Extract again' : 'Import again'}
         </Link>
       </>
     )
@@ -145,7 +147,7 @@ function PatchScreen({ slug }: { slug: string }) {
       const built = await buildPatch(slug)
       setReadiness(built.readiness)
       return built.patch
-    }, (err) => buildError(err, slug))
+    }, (err) => buildError(err, slug, engine))
   const hostAction = (run: () => Promise<string>, failure: string) => act(run, (err) => detailMessage(err, failure))
   // A BGI install is loose scripts rather than an archive, which the engine may or may not pick up: say so plainly.
   const install = () =>
