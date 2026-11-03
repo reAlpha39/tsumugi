@@ -56,6 +56,38 @@ def entry_hash(entry: dict) -> str:
     ).hexdigest()
 
 
+def _valid_names(names: object) -> bool:
+    return isinstance(names, list) and bool(names) and all(isinstance(n, str) and n for n in names)
+
+
+def _valid(entry: object) -> bool:
+    """A message's shape: a string `message`, and at most one of `name` (one slot) or `names` (two or more)."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("message"), str):
+        return False
+    if "name" in entry and "names" in entry:
+        return False
+    if "name" in entry:
+        return isinstance(entry["name"], str) and bool(entry["name"])
+    if "names" in entry:
+        return _valid_names(entry["names"])
+    return True
+
+
+def read_entries(path: Path) -> list[dict] | None:
+    """A sidecar's entries, or None when it is missing, is not UTF-8 JSON, or holds an entry this engine cannot hold.
+
+    A malformed sidecar must not end a whole extraction, and the speaker shape decides how a message exports, so it
+    is checked here rather than at the first write.
+    """
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(entries, list) or not all(_valid(entry) for entry in entries):
+        return None
+    return entries
+
+
 class ArtemisAdapter(EngineAdapter):
     @classmethod
     def engine_name(cls) -> str:
