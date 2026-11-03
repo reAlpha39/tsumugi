@@ -8,7 +8,7 @@ import pytest
 
 from app.engines.base import ExportMessage
 from app.engines.bgi.adapter import wrap_bgi
-from app.engines.bgi.encoding import UnencodableText, unencodable
+from app.engines.bgi.encoding import UnencodableText, unencodable, with_lookalikes
 from tests.engines.bgi.test_export import bgi_vntextpatch, bgi_workdir, entries, export, hash_of
 
 
@@ -103,3 +103,18 @@ def test_a_single_offending_line_reads_grammatically():
     with pytest.raises(UnencodableText) as e:
         raise UnencodableText([("a.bgi", 3)])
     assert str(e.value) == "1 line holds text Shift-JIS cannot store: a.bgi:3"
+
+
+def test_an_em_dash_becomes_the_cp932_dash_in_body_and_speaker():
+    """Drafts write `—` U+2014 for the source's `――`, and Shift-JIS has no em dash; `―` U+2015 looks the same and is
+    what the Japanese text itself uses (4 of the first 30 drafted lines of Happy Weekend held one)."""
+    original = {"scene_a.bgi": [ExportMessage(1, "h", "A—B", "—Spring. And—")]}
+    swapped = with_lookalikes(original)
+    assert swapped == {"scene_a.bgi": [ExportMessage(1, "h", "A\u2015B", "\u2015Spring. And\u2015")]}
+    assert unencodable(swapped) == []
+    assert original["scene_a.bgi"][0].body == "—Spring. And—"  # a new mapping, the input untouched
+
+
+def test_text_without_a_lookalike_is_left_alone():
+    messages = {"scene_a.bgi": [ExportMessage(1, "h", None, "Wait – now. “Fine…”")]}
+    assert with_lookalikes(messages) == messages

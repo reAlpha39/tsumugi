@@ -153,7 +153,7 @@ Full list in `docs/known-limits.md`; read the section for the area you touch bef
 - Escalate is the last stage and nothing re-checks its rewrite.
 - `pipeline.py` is about 1,570 lines and the review, fluency and escalate save paths are near copies; a refactor is deferred.
 - A line agy's prompt filter blocks at every step fails and is retried every run (except in Escalate, which marks it `Blocked by prompt filter`).
-- BGI: the pipeline still masks `Line.source_raw` with the Kirikiri parser, so a BGI message holding `[` is skipped as unparseable or read as a phantom tag (no message in either test game has one). And a runner's em dash `—` cannot be stored in Shift-JIS, so the build refuses a BGI line holding one until it is edited (`―` U+2015 is the in-cp932 look-alike).
+- BGI: the pipeline still masks `Line.source_raw` with the Kirikiri parser, so a BGI message holding `[` is skipped as unparseable or read as a phantom tag (no message in either test game has one). A cp932 build exports a draft's em dash `—` as `―`; any other character Shift-JIS lacks still fails the build naming the line.
 
 ## Field-check access (owner's Windows box)
 

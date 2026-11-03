@@ -11,9 +11,14 @@ that bites in practice is `〜` U+301C, which Japanese text round-tripped throug
 So a character must both round-trip through cp932 *and* use only lead bytes VNTextPatch decodes.
 """
 
+from dataclasses import replace
+
 from app.engines.base import ExportMessage
 
 MAX_NAMED = 20  # enough to act on; a broken glossary can put hundreds of lines in one build
+# A character drafts use that Shift-JIS lacks, to the cp932 one that looks the same. A model writes `—` U+2014 for the
+# source's `――`; `―` U+2015 is the dash the Japanese text itself uses. Anything else unencodable still fails the build.
+LOOKALIKES = str.maketrans({"\u2014": "\u2015"})
 
 
 class UnencodableText(ValueError):
@@ -27,6 +32,18 @@ class UnencodableText(ValueError):
         plural = "line" if len(lines) == 1 else "lines"
         verb = "holds" if len(lines) == 1 else "hold"
         super().__init__(f"{len(lines)} {plural} {verb} text Shift-JIS cannot store: {shown}{more}")
+
+
+def with_lookalikes(messages: dict[str, list[ExportMessage]]) -> dict[str, list[ExportMessage]]:
+    """The messages with each `LOOKALIKES` character swapped in body and speaker, as a new mapping."""
+    return {
+        rel: [
+            replace(m, body=m.body.translate(LOOKALIKES),
+                    speaker=None if m.speaker is None else m.speaker.translate(LOOKALIKES))
+            for m in msgs
+        ]
+        for rel, msgs in messages.items()
+    }
 
 
 def unencodable(messages: dict[str, list[ExportMessage]]) -> list[tuple[str, int]]:

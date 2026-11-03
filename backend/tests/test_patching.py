@@ -193,7 +193,7 @@ def yuris_project(tmp_path, body):
 def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp_path, monkeypatch):
     """VNTextPatch writes the invalid byte pair `0x81 0x01` for such a character and exits 0, so a cp932 engine's
     build has to refuse it before the export runs."""
-    ctx = yuris_project(tmp_path, "An \u2014 em dash")
+    ctx = yuris_project(tmp_path, "An \u2013 en dash")
 
     def never(adapter_self, workdir, config, messages, out_dir):
         raise AssertionError("the export ran with text cp932 cannot hold")
@@ -201,6 +201,27 @@ def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp
     monkeypatch.setattr(YurisAdapter, "export_scripts", never)
     with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn:1"):
         build(ctx, load_settings())
+
+
+def test_a_build_writes_an_em_dash_as_the_cp932_dash(tmp_path, monkeypatch):
+    """A draft's `—` U+2014 would fail the check on every other line of a Japanese VN; the build exports `―` U+2015,
+    which looks the same and Shift-JIS stores, instead of refusing."""
+    ctx = yuris_project(tmp_path, "\u2014Spring.")
+    seen = {}
+
+    def export(adapter_self, workdir, config, messages, out_dir):
+        seen.update(messages)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return []
+
+    def pack(adapter_self, scripts_dir, out_dir, workdir):
+        (out_dir / "patch.ypf").write_bytes(b"YPF")
+        return out_dir / "patch.ypf"
+
+    monkeypatch.setattr(YurisAdapter, "export_scripts", export)
+    monkeypatch.setattr(YurisAdapter, "build_patch", pack)
+    build(ctx, load_settings())
+    assert [m.body for m in seen["ysbin/yst00001.ybn"]] == ["\u2015Spring."]
 
 
 def test_a_yuris_build_with_text_cp932_can_hold_succeeds(tmp_path, monkeypatch):
