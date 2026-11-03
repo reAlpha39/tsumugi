@@ -1,0 +1,126 @@
+"""The Siglus engine's plumbing: detection, the registry, the extraction refusal, the const-profile key and the
+part-2 refusals. The extraction, the import and the build arrive in later tasks."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from app.core.config import load_settings
+from app.core.tools import ToolMissing
+from app.engines import ADAPTERS, BY_ENGINE, detect, extraction_refusal
+from app.engines.bgi.adapter import NOTHING_TO_EXTRACT as BGI_NOTHING_TO_EXTRACT
+from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.siglus import tool
+from app.engines.siglus.adapter import NOTHING_TO_EXTRACT, SiglusAdapter, siglus_files
+from app.engines.yuris.adapter import NOTHING_TO_EXTRACT as YURIS_NOTHING_TO_EXTRACT
+from app.engines.yuris.adapter import YurisAdapter
+from tests.conftest import _kirikiri_game
+from tests.engines.siglus.helpers import siglus_game
+from tests.fixtures import SAMPLE_KS
+
+SETTINGS = load_settings()
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        ({"SiglusEngine.exe": b"MZ", "Scene.pck": b"PCK"}, True),  # exe and Scene.pck at the root
+        ({"StartData/GameData/SiglusEngine.exe": b"MZ", "StartData/GameData/Scene.pck": b"PCK"}, True),
+        ({"SiglusEngine.exe.org": b"MZ", "Scene.pck": b"PCK"}, True),  # a backed-up exe still names the engine
+        ({"siglusengine.EXE": b"MZ", "SCENE.PCK": b"PCK"}, True),  # names compare case-insensitively
+        ({"SiglusEngine.exe": b"MZ"}, False),  # the exe alone is not a Siglus game
+        ({"Scene.pck": b"PCK"}, False),
+        ({}, False),
+    ],
+    ids=["root", "subfolder", "exe.org", "case", "exe only", "pck only", "empty"],
+)
+def test_identify(tmp_path, files, expected):
+    game = tmp_path / "g"
+    for rel, data in files.items():
+        (game / rel).parent.mkdir(parents=True, exist_ok=True)
+        (game / rel).write_bytes(data)
+    game.mkdir(exist_ok=True)
+    assert SiglusAdapter(SETTINGS).identify(game) is expected
+
+
+def test_scene_pck_beside_the_exe_wins(tmp_path):
+    game = siglus_game(tmp_path / "g", sub="GameData")  # the exe and its own Scene.pck under GameData/
+    (game / "Scene.pck").write_bytes(b"PCK")  # a second one at the root, which the game does not read
+    assert siglus_files(game) == (game / "GameData/SiglusEngine.exe", game / "GameData/Scene.pck")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert siglus_files(empty) is None
+
+
+def test_adapter_facts():
+    adapter = SiglusAdapter(SETTINGS)
+    assert adapter.engine_name() == "siglus"
+    assert adapter.writes_cp932() is True  # a `.ss` script is cp932 text
+    assert adapter.patch_filename() == "Scene.pck"
+    assert adapter.is_sidecar("a.ss") is True
+    assert adapter.is_sidecar("A.SS") is True
+    assert adapter.is_sidecar("a.dat.csv") is False
+    assert adapter.is_sidecar("a.inc") is False
+
+
+def test_registered_after_yuris(tmp_path):
+    assert ADAPTERS[-1] is SiglusAdapter
+    assert ADAPTERS[-2] is YurisAdapter
+    assert BY_ENGINE["siglus"] is SiglusAdapter
+    # a folder holding both a .xp3 and a Siglus exe keeps the earlier engine
+    both = _kirikiri_game(tmp_path / "both", SAMPLE_KS)
+    (both / "SiglusEngine.exe").write_bytes(b"MZ")
+    (both / "Scene.pck").write_bytes(b"PCK")
+    assert isinstance(detect(SETTINGS, both), KirikiriAdapter)
+    assert isinstance(detect(SETTINGS, siglus_game(tmp_path / "siglus")), SiglusAdapter)
+
+
+def test_refusal():
+    assert extraction_refusal("siglus") == NOTHING_TO_EXTRACT
+    assert "Siglus" in NOTHING_TO_EXTRACT
+    assert "Extract with bundled tools" in NOTHING_TO_EXTRACT
+    assert extraction_refusal("kirikiri") is None
+    assert extraction_refusal("bgi") == BGI_NOTHING_TO_EXTRACT
+    assert extraction_refusal("yuris") == YURIS_NOTHING_TO_EXTRACT
+
+
+def test_part_two_methods_refuse(tmp_path):
+    adapter = SiglusAdapter(SETTINGS)
+    with pytest.raises(RuntimeError, match="part 2"):  # the build route answers a RuntimeError with 424
+        adapter.export_scripts(tmp_path, {}, {}, tmp_path / "o")
+    with pytest.raises(RuntimeError, match="part 2"):
+        adapter.build_patch(tmp_path, tmp_path, tmp_path)
+    with pytest.raises(ValueError, match="part 2"):  # `_host_action` answers a ValueError with 422
+        adapter.install_patch(tmp_path / "Scene.pck", tmp_path, False, None, None)
+    with pytest.raises(ValueError, match="part 2"):
+        adapter.uninstall_patch(tmp_path, None, None, False)
+
+
+def test_command_and_ensure_installed(monkeypatch):
+    assert tool.command("x") == [sys.executable, "-X", "utf8", "-m", "siglus_ssu", "x"]
+    monkeypatch.setattr(tool.importlib.util, "find_spec", lambda name: None)
+    with pytest.raises(ToolMissing, match="siglus-ssu is not installed"):
+        tool.ensure_installed()
+    monkeypatch.setattr(tool.importlib.util, "find_spec", lambda name: object())
+    assert tool.ensure_installed() is None
+    monkeypatch.setattr(tool.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(tool, "PREFIX", ["fake"])  # a test's fake CLI needs no installed package
+    assert tool.ensure_installed() is None
+
+
+def test_scrub_drops_the_key_lines():
+    assert tool.scrub(["a", "key source try: 00ff", "  Key Source accepted: 00ff", "b"]) == ["a", "b"]
+
+
+def test_parser_config_profile():
+    assert ParserConfig.from_dict({"siglus_const_profile": 2}).siglus_const_profile == 2
+    assert ParserConfig.from_dict({"siglus_const_profile": 0}).siglus_const_profile == 0
+    assert "siglus_const_profile" not in ParserConfig().to_dict()  # the default is omitted, not written as null
+    assert ParserConfig.from_dict({"siglus_const_profile": 2}).to_dict()["siglus_const_profile"] == 2
+    for bad in (True, "2", -1, 11):
+        with pytest.raises(ValueError, match="invalid value for parser_config key: siglus_const_profile"):
+            ParserConfig.from_dict({"siglus_const_profile": bad})
+    with pytest.raises(ValueError, match="unknown parser_config key"):
+        ParserConfig.from_dict({"nope": 1})
