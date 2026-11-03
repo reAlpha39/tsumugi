@@ -98,8 +98,24 @@ class AgyChatRunner:
                 raise RunnerError(OWN_TOOL.format(name=first.get('action') if isinstance(first, dict) else first))
             if result.get('status') != 'SUCCESS':
                 raise _error('agy did not succeed', f"status {result.get('status')!r}", prompt)
-            text, call = parse_agy_reply(result.get('response'))
+            text, call = _reply(result)
             usage = result.get('usage')
             usage = usage if isinstance(usage, dict) else {}
             return ChatResult(text, (call,) if call else (), usage.get('input_tokens'), usage.get('output_tokens'),
                               None, round((self._clock() - started) * 1000), self.model)
+
+
+def _reply(result: dict):
+    """The reply from the response text, else from the structured output; an unusable one is logged in full."""
+    try:
+        return parse_agy_reply(result.get('response') or '')
+    except RunnerError:
+        structured = result.get('structured_output')
+        if isinstance(structured, dict):
+            try:
+                return parse_agy_reply(json.dumps(structured))
+            except RunnerError:
+                pass
+        logger.warning('agy reply not usable: response %r, structured_output %r',
+                       str(result.get('response'))[:2000], json.dumps(structured)[:2000])
+        raise
