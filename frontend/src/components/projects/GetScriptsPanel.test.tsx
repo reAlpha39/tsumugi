@@ -449,6 +449,21 @@ test('autoStart starts the yu-ris extraction once', async () => {
   expect(start).toHaveBeenCalledTimes(1)
 })
 
+const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
+
+test('an artemis project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {
+  const dump = vi.spyOn(api, 'getDump')
+  const settings = vi.mocked(api.getSettings)
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'artemis', isHost: false, hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+  expect(screen.getByText(ARTEMIS_INTRO)).toBeInTheDocument()
+  expect(screen.queryByText(/Turn on Allow host actions from the LAN/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Dump by playing' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Let an agent extract' })).not.toBeInTheDocument()
+  expect(dump).not.toHaveBeenCalled()
+  expect(settings).not.toHaveBeenCalled()
+})
+
 test('lists Let an agent extract last', async () => {
   vi.spyOn(api, 'getDump').mockResolvedValue(idle)
   render(<GetScriptsPanel slug="s" onImported={vi.fn()} />)

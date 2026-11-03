@@ -148,6 +148,17 @@ test('a bgi install says the loose scripts must be checked in the game', async (
   ).toBeInTheDocument()
 })
 
+test('an artemis install says the loose scripts must be checked in the game', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: '12 files' })
+  renderPatch(true, true, 'artemis')
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(await screen.findByText('Installed as 12 files')).toBeInTheDocument()
+  expect(
+    screen.getByText('The patch is installed as loose script files. Check in the game that the translated text shows.'),
+  ).toBeInTheDocument()
+})
+
 test('a kirikiri install says nothing about loose scripts', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'patch.xp3' })
