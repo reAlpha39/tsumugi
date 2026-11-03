@@ -166,12 +166,15 @@ that.
 survive into English, but a reading sometimes carries a pun or a name — the rule BGI already applies. So
 `app/engines/artemis/markup.py` mirrors `bgi/markup.py`: on import a span becomes `base《reading》` (the prompt's
 existing "never output 《》" line applies), and on export a `《reading》` left in the text is dropped with its tags.
-There is no Artemis analogue of BGI's `FF 01` cue, so nothing needs a `[Tn]` placeholder.
+`[exfont size="f4"]…[exfont]` (a font-size change, 3 messages in Aibeya 3, found when all 51 scripts went through the
+real VNTextPatch over ssh) is kept, not dropped: each tag becomes a `[Tn]` placeholder carried through the pipeline,
+the way BGI carries its `FF 01` cue, and goes back verbatim on export. VNTextPatch's output for Aibeya 3 holds no other
+inline tag (47 `txruby` spans, 3 `exfont` pairs).
 
-Any other `[...]` tag left in a message once the ruby is masked would reach the pipeline, which masks
-`Line.source_raw` with the Kirikiri parser and would read it as a phantom tag (the BGI known limit). None appeared in
-the 14,218 messages measured, so `to_plain` does not try to handle one: the import reports that script as unreadable,
-naming the tag, so a new game with new markup fails loudly instead of being translated around it.
+Any other `[...]` tag left in a message once those are masked would reach the pipeline, which masks
+`Line.source_raw` with the Kirikiri parser and would read it as a phantom tag (the BGI known limit). So `to_plain`
+does not try to handle one: the import reports that script as unreadable, naming the tag, so a new game with new
+markup fails loudly instead of being translated around it.
 
 **Export.** For each translated script: rewrite the sidecar's entries, run `insertlocal`, then **prove it**. A written
 `.ast` is read back with `extractlocal` and its messages compared against what was asked for; an empty file, a
