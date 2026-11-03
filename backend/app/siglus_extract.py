@@ -3,10 +3,12 @@ text map beside each scene, and the tree lands in dump/ for the shared import: `
 the `.inc` global tables, `暗号.dat`, the game's own `Scene.pck` as `Scene.original.pck` (part 2's key source and
 comparison baseline), and `Gameexe.ini`, which the import leaves behind.
 
-Same shape as the BGI and Yu-ris jobs: stop-aware tool calls, the tree staged first and copied into dump/ only after the
-last Stop check, and a Stop that lands inside that copy removes what the job just wrote, so a Stop or a failure leaves
-dump/ and the extracted folder as they were. Nothing is written to the game folder. There is no job deadline: a call
-that hangs ends at its own 600 s.
+Same shape as the BGI and Yu-ris jobs: stop-aware tool calls, and the whole tree staged inside the work folder (the
+game's own `Scene.pck` included) so that dump/ is written only after the last Stop check and never needs undoing. A
+cancelled job therefore leaves dump/ exactly as it found it, and so does a failure: a first publish builds beside dump/
+and renames, an existing dump/ is only ever written over, never removed from. The one window left is a Stop that lands
+between the last status check and the first published byte, which no code can close. Nothing is written to the game
+folder. There is no job deadline: a call that hangs ends at its own 600 s.
 """
 
 import os
@@ -63,10 +65,11 @@ def _scene_pck(game_path: Path) -> Path:
     return found[1]
 
 
-def _copy_original(pck: Path, dump: Path) -> None:
-    """The game's own `Scene.pck`, byte for byte. Written beside then moved in, so a failure leaves no half copy, and a
-    link at the target is replaced rather than written through."""
-    target = dump / ORIGINAL_PCK
+def _copy_original(pck: Path, stage: Path) -> None:
+    """The game's own `Scene.pck`, byte for byte, into the staged tree so it publishes with the rest. Written beside
+    then moved in, so a failure leaves no half copy, and a link at the target is replaced rather than written
+    through."""
+    target = stage / ORIGINAL_PCK
     partial = target.with_name(f"{ORIGINAL_PCK}.part")
     for path in (partial, target):  # neither may be written through
         if cx._is_link(path):
@@ -85,42 +88,41 @@ def _store_profile(ctx: ProjectContext, profile: int) -> None:
         db.commit()
 
 
-def _publish(stage: Path, dump: Path) -> list[Path]:
-    """The staged tree into dump/, returning the files written so a Stop can undo them. dump/ itself may not be a link:
-    a junction there would send the tree into the game folder."""
+def _publish(stage: Path, dump: Path, ctx: ProjectContext, job_id: int) -> bool:
+    """The staged tree into dump/, the last write the job does. A dump/ that does not exist yet is built beside it and
+    renamed into place, so a Stop inside the copy leaves no half dump; an existing dump/ is written over in place, so
+    nothing the previous run left is removed. False when a Stop landed before the first published byte. dump/ itself
+    may not be a link: a junction there would send the tree into the game folder."""
     if cx._is_link(dump):
         raise OSError(f"{dump} is a link; remove it so the scenes can be written there")
-    dump.mkdir(parents=True, exist_ok=True)
-    written = [dump / p.relative_to(stage) for p in stage.rglob("*") if p.is_file()]  # what `_copy_tree` writes
-    _copy_tree(stage, dump)
-    return written
-
-
-def _unpublish(dump: Path, written: list[Path], made: bool) -> None:
-    """Undo what this job wrote into dump/ when a Stop lands mid-publish. A folder it did not create keeps the rest."""
-    for target in written:
-        target.unlink(missing_ok=True)
-    if made:
-        shutil.rmtree(dump, ignore_errors=True)
+    if dump.exists():
+        _copy_tree(stage, dump)
+        return True
+    fresh = dump.with_name(f"{dump.name}.new")
+    shutil.rmtree(fresh, ignore_errors=True)
+    try:
+        _copy_tree(stage, fresh)
+        if cx._status(ctx, job_id) == "cancelled":
+            return False
+        os.replace(fresh, dump)
+        return True
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
 
 
 def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> str:
-    """Runs the tools and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status."""
+    """Runs the tools and stages the whole tree in the work folder, then publishes it. Returns "import" (dump/ is
+    ready) or a final status, which leaves dump/ as it found it."""
     pck = _scene_pck(game_path)
     got = extract.extract_scenes(
         pck, work / "tmp", lambda message: _log(ctx, job_id, "info", message), job_runner(ctx, job_id)
     )
+    _copy_original(pck, got.folder)  # staged with the scenes, not written into dump/
     if cx._status(ctx, job_id) == "cancelled":
         return "cancelled"
-    dump, made = dump_dir(ctx), not dump_dir(ctx).exists()
-    written = _publish(got.folder, dump)
-    if cx._status(ctx, job_id) == "cancelled":
-        _unpublish(dump, written, made)
+    if not _publish(got.folder, dump_dir(ctx), ctx, job_id):
         return "cancelled"
-    _copy_original(pck, dump)
-    if cx._status(ctx, job_id) == "cancelled":
-        _unpublish(dump, [*written, dump / ORIGINAL_PCK], made)
-        return "cancelled"
+    # After the publish, so a refused or failed publish stores no profile for a dump/ that is not there.
     _store_profile(ctx, got.profile)
     return "import"
 
