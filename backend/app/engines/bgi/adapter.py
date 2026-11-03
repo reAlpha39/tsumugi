@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
 
@@ -142,7 +143,12 @@ class BgiAdapter(EngineAdapter):
         return files
 
     def export_scripts(
-        self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,  # unused: BGI's speaker travels in the message, not in the script
     ) -> list[Path]:
         """Each staged script's sidecar with its translated messages, then `insertlocal` writes the script.
 

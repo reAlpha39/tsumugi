@@ -27,7 +27,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -325,7 +325,12 @@ class YurisAdapter(EngineAdapter):
         return files, unreadable
 
     def export_scripts(
-        self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,  # unused: Yu-ris keeps the speaker in the message, not the script
     ) -> list[Path]:
         """Each sidecar gets its translated messages, then `insertlocal` writes them into the staged script. One call
         per script: a batch reports one result for the whole folder, so a script it could not write could not be

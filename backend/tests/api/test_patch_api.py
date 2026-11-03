@@ -314,7 +314,7 @@ def test_a_build_that_shift_jis_cannot_store_names_the_lines(client, project_slu
         db.get(Project, project_slug).engine = "bgi"
         db.commit()
 
-    def refuses(self, workdir, config, messages, out_dir):
+    def refuses(self, workdir, config, messages, out_dir, names=None):
         raise UnencodableText([("scene_a.bgi", 3)])
 
     monkeypatch.setattr(BgiAdapter, "export_scripts", refuses)
