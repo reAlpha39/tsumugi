@@ -110,6 +110,10 @@ def snapshot(folder: Path) -> dict:
     }
 
 
+def contents(folder: Path) -> dict:
+    return {rel: sha for rel, (sha, _, _) in snapshot(folder).items()}
+
+
 def wait_for_calls(siglus_fake, timeout=30) -> bool:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -228,19 +232,21 @@ def test_re_extraction_keeps_a_translation(make, run_job):
         assert db.get_one(Line, line_id).translation == "Brr..."
 
 
-def test_a_link_at_the_original_archive_is_replaced_not_written_through(make, run_job, tmp_path):
+def test_a_link_at_the_original_archive_is_replaced_not_written_through(make, tmp_path):
+    """The staged copy of `Scene.pck` may not follow a link planted in the tree the tool wrote."""
     ctx, game = make()
     victim = tmp_path / "victim.bin"
     victim.write_bytes(b"keep")
-    dump_dir(ctx).mkdir(parents=True)
+    stage = tmp_path / "stage"
+    stage.mkdir()
     try:
-        (dump_dir(ctx) / ORIGINAL_PCK).symlink_to(victim)
+        (stage / ORIGINAL_PCK).symlink_to(victim)
     except OSError:
         pytest.skip("no symlinks here")
-    assert run_job(ctx)
+    siglus_extract._copy_original(game / "Scene.pck", stage)
     assert victim.read_bytes() == b"keep"
-    assert not (dump_dir(ctx) / ORIGINAL_PCK).is_symlink()
-    assert (dump_dir(ctx) / ORIGINAL_PCK).read_bytes() == (game / "Scene.pck").read_bytes()
+    assert not (stage / ORIGINAL_PCK).is_symlink()
+    assert (stage / ORIGINAL_PCK).read_bytes() == (game / "Scene.pck").read_bytes()
 
 
 def test_a_failed_copy_ends_done_with_errors(make, run_job, monkeypatch):
@@ -258,45 +264,63 @@ def test_a_failed_copy_ends_done_with_errors(make, run_job, monkeypatch):
     assert not (ctx.dir / siglus_extract.WORK).exists()
 
 
-def test_a_stop_during_the_copy_leaves_dump_absent_and_no_profile(make, queue_job, settings, siglus_fake, monkeypatch):
-    """The copy is not atomic: a Stop landing inside it must undo what this job wrote into dump/."""
+def test_a_stop_during_the_publish_leaves_the_previous_dump_complete(make, run_job, queue_job, settings, siglus_fake,
+                                                                  monkeypatch):
+    """Re-extraction: a Stop landing inside the publish must not touch what the previous run left in dump/."""
     ctx, _ = make()
+    run_job(ctx)
+    before, extracted = contents(dump_dir(ctx)), project_of(ctx).extracted_dir
+    assert len(before) == len(STAGED) + 1
     siglus_fake.plan(profile=2, scenes=SCENES)
     job_id = queue_job(ctx)
-    copy, written = siglus_extract._copy_tree, []
+    copy = siglus_extract._copy_tree
 
     def stop_midway(stage, dump):  # the real copy, then a Stop that arrived while it ran
         copy(stage, dump)
-        written.append(1)
         set_status(ctx, job_id, "cancelled")
 
     monkeypatch.setattr(siglus_extract, "_copy_tree", stop_midway)
     run_siglus_extract(ctx, settings, job_id)
-    assert written  # the tree really did reach dump/ before the Stop was noticed
     assert job_of(ctx, job_id)[0].status == "cancelled"
-    assert not dump_dir(ctx).exists()  # no folder at all, and not an empty one
-    assert project_of(ctx).extracted_dir is None
-    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert contents(dump_dir(ctx)) == before  # every file the previous run wrote, byte for byte
+    assert project_of(ctx).extracted_dir == extracted
     assert not (ctx.dir / siglus_extract.WORK).exists()
 
 
-def test_a_stop_after_the_original_archive_is_copied_still_publishes_nothing(make, queue_job, settings, siglus_fake,
-                                                                           monkeypatch):
+def test_a_first_extraction_cancelled_during_the_publish_leaves_no_dump(make, queue_job, settings, siglus_fake,
+                                                                      monkeypatch):
+    ctx, _ = make()
+    siglus_fake.plan(profile=2, scenes=SCENES)
+    job_id = queue_job(ctx)
+    copy = siglus_extract._copy_tree
+
+    def stop_midway(stage, dump):
+        copy(stage, dump)
+        set_status(ctx, job_id, "cancelled")
+
+    monkeypatch.setattr(siglus_extract, "_copy_tree", stop_midway)
+    run_siglus_extract(ctx, settings, job_id)
+    assert job_of(ctx, job_id)[0].status == "cancelled"
+    assert not dump_dir(ctx).exists()
+    assert project_of(ctx).extracted_dir is None
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_cancelled_job_stores_no_profile(make, queue_job, settings, siglus_fake, monkeypatch):
     ctx, _ = make()
     siglus_fake.plan(profile=2, scenes=SCENES)
     job_id = queue_job(ctx)
     copy = siglus_extract._copy_original
 
-    def copied(pck, dump):
-        copy(pck, dump)
+    def copied(pck, stage):  # the Stop that reaches the last check before the publish
+        copy(pck, stage)
         set_status(ctx, job_id, "cancelled")
 
     monkeypatch.setattr(siglus_extract, "_copy_original", copied)
     run_siglus_extract(ctx, settings, job_id)
     assert job_of(ctx, job_id)[0].status == "cancelled"
-    assert not dump_dir(ctx).exists()
     assert "siglus_const_profile" not in project_of(ctx).parser_config
-    assert not (ctx.dir / siglus_extract.WORK).exists()
+    assert not dump_dir(ctx).exists()
 
 
 def test_a_dump_that_is_a_link_is_refused_and_nothing_is_written_outside(make, run_job, tmp_path):
@@ -325,7 +349,8 @@ def test_a_failed_replace_leaves_no_part_file(make, run_job, monkeypatch):
     monkeypatch.setattr(siglus_extract.os, "replace", broken)
     job, _ = job_of(ctx, run_job(ctx))
     assert job.status == "done_with_errors"
-    assert not list(dump_dir(ctx).glob("*.part"))  # no half copy beside the real name
+    assert list(ctx.dir.rglob("*.part")) == []  # no half copy left anywhere, the staged tree included
+    assert not dump_dir(ctx).exists()
 
 
 def test_a_leftover_work_folder_ends_failed_without_running_a_tool(make, queue_job, settings, siglus_fake, monkeypatch):
