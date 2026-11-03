@@ -27,13 +27,15 @@ _RESERVED_NAMES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in ra
 def install_target(game_path: Path, entry: str) -> Path:
     """Where the loose script for an archive entry goes. The entry name came out of an untrusted archive, so an
     absolute name, a drive or stream (`:`), a UNC or a `..`-like part is refused rather than written outside the game
-    folder. Every `/`-separated part is checked on its own, because a test on the whole name passes `script/CON.ast`.
-    A part ending in a dot or a space is refused too: Win32 strips it, so `evil.` and `evil` would write one file under
-    two names. The resolved path must still be inside the folder, which also catches a symlinked subfolder."""
+    folder. Every `/`-separated part is checked on its own, because a test on the whole name passes `script/CON.ast`;
+    a part holding a backslash is refused because Win32 reads it as a separator, so `script\\CON.ast` would hide
+    the part after it. A part ending in a dot or a space is refused too: Win32 strips it, so `evil.` and `evil` would
+    write one file under two names, and an empty part (`a//b`, `script/`) is refused rather than collapsed by `Path`.
+    The resolved path must still be inside the folder, which also catches a symlinked subfolder."""
     if garbro.unsafe_names([entry]):
         raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
     for part in entry.split("/"):
-        if not part or part != part.rstrip(" ."):
+        if not part or "\\" in part or part != part.rstrip(" ."):
             raise InstallConflict(f"unsafe entry name in the archive: {entry!r}")
         if part.upper().split(".")[0] in _RESERVED_NAMES:
             raise InstallConflict(f"reserved device name in the archive: {entry!r}")
@@ -54,8 +56,15 @@ def install(files: list[tuple[str, Path]], game_path: Path, installed_files: dic
     ours = installed_files or {}
     root = game_path.resolve()
     targets = []
+    # Two entries that resolve to one file would stage the same temporary twice: the second rename would fail and
+    # leave the first file behind untracked, where uninstall could never remove it. The filesystem is compared
+    # case-insensitively because the game folder on Windows is.
+    landed: set[str] = set()
     for entry, script in files:
         target = install_target(game_path, entry)
+        if str(target).casefold() in landed:
+            raise InstallConflict(f"two scripts in the patch land on one file: {entry!r}")
+        landed.add(str(target).casefold())
         # A file byte-for-byte this patch's script is ours too: an install that failed while renaming left it in
         # place and recorded nothing, and refusing it would wedge every later install.
         if target.exists() and not (_is_ours(target, ours.get(entry)) or _is_ours(target, _sha256(script))):

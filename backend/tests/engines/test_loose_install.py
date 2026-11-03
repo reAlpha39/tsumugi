@@ -26,6 +26,7 @@ def files(*pairs: tuple[str, bytes], root: Path) -> list[tuple[str, Path]]:
     written = []
     for entry, data in pairs:
         path = root / entry.replace("/", "-")
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         written.append((entry, path))
     return written
@@ -101,11 +102,35 @@ def test_a_reinstall_keeps_the_folder_mark(tmp_path, game):
     assert not (game / "script").exists()
 
 
-@pytest.mark.parametrize("entry", ["script/CON.ast", "script/aux.txt.ast", "script./a.ast", "script /a.ast", "../a.ast"])
-def test_reserved_and_dotted_parts_are_refused(tmp_path, game, entry):
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "script/CON.ast",
+        "script/aux.txt.ast",
+        "script./a.ast",
+        "script /a.ast",
+        "../a.ast",
+        # an empty part: `game / "script/"` resolves inside the folder, so only this rule refuses it
+        "a//b.ast",
+        "script/",
+        # a backslash is a separator to Win32 but not to `str.split("/")`, so it would hide the part after it
+        "script\\CON.ast",
+        "script\\aux.txt",
+    ],
+)
+def test_reserved_dotted_and_backslash_parts_are_refused(tmp_path, game, entry):
     with pytest.raises(InstallConflict):
         install_target(game, entry)
     patch = files((entry, SCENE_A), root=tmp_path / "build")
     with pytest.raises(InstallConflict):
         install(patch, game, None)
     assert sorted(p.name for p in game.iterdir()) == ["game.exe"]  # nothing written, no folder made
+
+
+def test_two_entries_that_land_on_one_file_are_refused(tmp_path, game):
+    patch = files(("script/a.ast", SCENE_A), ("SCRIPT/A.ast", b"two"), root=tmp_path / "build")
+    with pytest.raises(InstallConflict):
+        install(patch, game, None)
+    # both entries stage `script/a.ast.tsumugi-new`, so the second rename would fail and leave the first file
+    # behind untracked, where uninstall could never remove it
+    assert sorted(p.name for p in game.iterdir()) == ["game.exe"]
