@@ -87,6 +87,11 @@ def _check_tag_classes(v: Any) -> bool:
     return isinstance(v, dict) and all(k in _TAG_CLASS_KEYS and _is_str_list(x) for k, x in v.items())
 
 
+def _check_const_profile(v: Any) -> bool:
+    """Siglus's `--const-profile 0` to `10`. `isinstance(True, int)` is true, so a bool is rejected by name."""
+    return v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10)
+
+
 _CHECKS = {
     "boundary_tags": _is_str_list,
     "blank_line_ends_message": lambda v: isinstance(v, bool),
@@ -96,6 +101,7 @@ _CHECKS = {
     "speaker_pattern": _check_pattern,
     "speaker_tag": lambda v: v is None or isinstance(v, str),
     "tag_classes": _check_tag_classes,
+    "siglus_const_profile": _check_const_profile,
 }
 
 
@@ -111,6 +117,8 @@ class ParserConfig:
     text_attrs: list[str] = field(default_factory=list)
     tag_classes: dict[str, list[str]] = field(default_factory=_default_tag_classes)
     blank_line_ends_message: bool = False
+    # A Siglus game's const profile, found by its extraction; every `siglus-ssu` call passes it back.
+    siglus_const_profile: int | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
@@ -128,7 +136,7 @@ class ParserConfig:
         return cls(**values)
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "boundary_tags": list(self.boundary_tags),
             "blank_line_ends_message": self.blank_line_ends_message,
             "skip_blocks": [list(p) for p in self.skip_blocks],
@@ -138,6 +146,9 @@ class ParserConfig:
             "text_attrs": list(self.text_attrs),
             "tag_classes": {k: list(v) for k, v in self.tag_classes.items()},
         }
+        if self.siglus_const_profile is not None:  # written only when set: `0` is a real profile, None is not
+            out["siglus_const_profile"] = self.siglus_const_profile
+        return out
 
 
 # --- tokens -----------------------------------------------------------------

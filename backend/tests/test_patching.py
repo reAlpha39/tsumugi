@@ -11,6 +11,7 @@ from app.engines import ADAPTERS, BY_ENGINE
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
 from app.patching import _adapter, adapter_for, build, collect_exports, install, validate_encoding
 from app.projects import create_project
@@ -172,6 +173,7 @@ def test_every_adapter_declares_whether_its_scripts_are_cp932():
         assert "writes_cp932" in cls.__dict__, f"{cls.__name__} does not declare writes_cp932"
     assert KirikiriAdapter.writes_cp932() is False
     assert YurisAdapter.writes_cp932() is True
+    assert SiglusAdapter.writes_cp932() is True  # a `.ss` script is cp932 text
 
 
 def yuris_project(tmp_path, body):
