@@ -36,14 +36,15 @@ export function ProjectsPage() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || deleting) return
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (!searchRef.current) return
       e.preventDefault()
-      searchRef.current?.focus()
+      searchRef.current.focus()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  }, [deleting])
 
   const { q, status, engine, sort } = filters
   const { shown, counts } = useMemo(() => {
@@ -53,6 +54,7 @@ export function ProjectsPage() {
   const waiting = useMemo(() => waitingRows(projects ?? []), [projects])
 
   const total = projects?.length ?? 0
+  const noun = total === 1 ? 'project' : 'projects'
   const isFiltered = !!(q.trim() || status !== 'all' || engine)
 
   return (
@@ -89,7 +91,7 @@ export function ProjectsPage() {
                 </p>
               )}
               <p className="border-t border-rule px-5 py-2.5 text-meta text-muted">
-                {isFiltered ? `Showing ${shown.length} of ${total} projects` : `${total} projects`}
+                {isFiltered ? `Showing ${shown.length} of ${total} ${noun}` : `${total} ${noun}`}
               </p>
             </Card>
             {!hostActions && <p className="text-muted">{LAN_HINT}</p>}

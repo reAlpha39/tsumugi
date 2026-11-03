@@ -75,7 +75,7 @@ export function NewProjectForm({ onCreated }: { onCreated: (project: ProjectOut)
   }
 
   return (
-    <Card as="section" aria-label="New project" className="p-4">
+    <Card as="section" className="p-4">
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Field id="title" label="Title" value={title} required disabled={creating} onChange={setTitle} />
         <Field

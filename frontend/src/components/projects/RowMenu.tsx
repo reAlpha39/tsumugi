@@ -5,7 +5,7 @@ import type { ProjectOut } from '../../types'
 
 // Room the popover needs below the button; if there is less, it opens above.
 const MENU_HEIGHT = 120
-const ITEM = 'block w-full rounded px-2.5 py-1.5 text-left text-body hover:bg-paper focus:bg-paper focus:outline-none'
+const ITEM = 'block w-full rounded px-2.5 py-1.5 text-left text-body hover:bg-paper focus-visible:bg-indigo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo'
 
 interface RowMenuProps {
   project: ProjectOut

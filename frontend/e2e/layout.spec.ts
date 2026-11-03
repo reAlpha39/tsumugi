@@ -265,6 +265,16 @@ test.describe('layout sweep', () => {
     expect(a!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1)
   })
 
+  test('on a phone the row menu button shares the first line with the title', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/')
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Layout' }) })
+    const [menu, title] = [await row.getByRole('button', { name: /^More for/ }).boundingBox(), await row.getByRole('link', { name: 'Layout' }).boundingBox()]
+    expect(menu!.y).toBeLessThan(title!.y + title!.height)
+    expect(title!.y).toBeLessThan(menu!.y + menu!.height)
+  })
+
   for (const width of INSPECTOR_WIDTHS) {
     test(`pending extract approval fits at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })

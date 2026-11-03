@@ -71,7 +71,9 @@ function Progress({ project }: { project: ProjectOut }): JSX.Element {
   )
 }
 
-const CELL = 'border-b border-rule px-3 py-3 align-middle max-[720px]:col-span-full max-[720px]:border-0 max-[720px]:p-0.5'
+const CELL = 'border-b border-rule px-3 py-3 align-middle max-[720px]:border-0 max-[720px]:p-0.5'
+// The cells between the title and the menu take a full line each when the table stacks; the title and the menu share the first.
+const FULL = 'max-[720px]:col-span-full'
 // Shown only when the table stacks, where the column headings are gone.
 const Prefix = ({ children }: { children: string }) => <span className="text-muted min-[720px]:hidden">{children}: </span>
 
@@ -80,7 +82,7 @@ function Row({ project, query, canDelete, onDelete }: { project: ProjectOut; que
   const engine = ENGINE_LABELS[project.engine] ?? project.engine
   return (
     <tr className="max-[720px]:grid max-[720px]:grid-cols-[1fr_auto] max-[720px]:border-b max-[720px]:border-rule max-[720px]:px-4 max-[720px]:py-3 max-[720px]:last:border-b-0 min-[720px]:last:[&>td]:border-b-0">
-      <td className={`${CELL} pl-5 max-[720px]:col-span-1 max-[720px]:pl-0.5`}>
+      <td className={`${CELL} pl-5 max-[720px]:pl-0.5`}>
         <Link to={`/p/${project.id}/overview`} className="text-pane font-medium text-indigo hover:underline">
           <Highlight text={project.title} query={query} />
         </Link>
@@ -94,13 +96,13 @@ function Row({ project, query, canDelete, onDelete }: { project: ProjectOut; que
           <div className="break-all text-meta text-muted"><Highlight text={project.game_path} query={query} /></div>
         )}
       </td>
-      <td className={CELL}><Progress project={project} /></td>
-      <td className={`${CELL} ${needs > 0 ? 'font-semibold text-ochre-ink' : 'text-muted'}`}><Prefix>Triage</Prefix>{needs}</td>
-      <td className={`${CELL} ${project.installed_patch_name ? 'text-moss-ink' : 'text-muted'}`}>
+      <td className={`${CELL} ${FULL}`}><Progress project={project} /></td>
+      <td className={`${CELL} ${FULL} ${needs > 0 ? 'font-semibold text-ochre-ink' : 'text-muted'}`}><Prefix>Triage</Prefix>{needs}</td>
+      <td className={`${CELL} ${FULL} ${project.installed_patch_name ? 'text-moss-ink' : 'text-muted'}`}>
         <Prefix>Patch</Prefix>{project.installed_patch_name ? 'Installed' : 'Not installed'}
       </td>
-      <td className={CELL}><Prefix>Last run</Prefix><LastRun run={project.last_run} /></td>
-      <td className={`${CELL} pr-3 text-right max-[720px]:col-span-1 max-[720px]:col-start-2 max-[720px]:row-start-1`}>
+      <td className={`${CELL} ${FULL}`}><Prefix>Last run</Prefix><LastRun run={project.last_run} /></td>
+      <td className={`${CELL} pr-3 text-right max-[720px]:col-start-2 max-[720px]:row-start-1`}>
         <RowMenu project={project} canDelete={canDelete} onDelete={onDelete} />
       </td>
     </tr>

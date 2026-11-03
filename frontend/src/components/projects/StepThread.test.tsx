@@ -12,6 +12,7 @@ test('is an ordered list with one item per step', () => {
   render(<StepThread steps={steps} />)
   const list = screen.getByRole('list')
   expect(list.tagName).toBe('OL')
+  expect(list).toHaveAttribute('role', 'list')
   expect(within(list).getAllByRole('listitem')).toHaveLength(4)
   expect(screen.getByRole('heading', { name: 'First' })).toBeInTheDocument()
   expect(screen.getByText('three')).toBeInTheDocument()
