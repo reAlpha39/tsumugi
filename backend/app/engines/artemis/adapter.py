@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from app.core.config import Settings
+from app.engines import loose_install
 from app.engines.artemis.markup import UnknownMarkup, from_plain, to_plain
 from app.engines.artemis.names import set_names, shown_names
 from app.engines.base import (
@@ -26,6 +27,7 @@ from app.engines.base import (
     ExtractedMessage,
     ImportFailed,
     ImportResult,
+    InstallResult,
     NeedsExtraction,
     StaleExport,
 )
@@ -366,11 +368,40 @@ class ArtemisAdapter(EngineAdapter):
             written.append(out_dir / rel)
         return written
 
-    def build_patch(self, scripts_dir, out_dir, workdir):
-        raise NotImplementedError
+    def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path | None = None) -> Path:
+        """Nothing is packed: the engine reads a loose file in the game folder before the same entry in an archive, so the
+        patch *is* the folder of exported scripts, laid out as the archive tree. A folder with no script in it is a
+        failed build, not an empty patch."""
+        if not any(p.is_file() for p in scripts_dir.glob("**/*.ast")):
+            raise RuntimeError(f"no script to install in {scripts_dir}")
+        return scripts_dir
 
-    def install_patch(self, patch, game_path, needs_dll, installed_name, installed_sha, installed_files=None):
-        raise NotImplementedError
+    def install_patch(
+        self,
+        patch: Path,
+        game_path: Path,
+        needs_dll: bool,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_files: dict[str, str] | None = None,
+    ) -> InstallResult:
+        """Copy each `**/*.ast` into the game folder at its archive path, making the folders it needs. No DLL.
 
-    def uninstall_patch(self, game_path, installed_name, installed_sha, installed_dll, installed_files=None):
-        raise NotImplementedError
+        The build folder mirrors the archive tree, so `script/scene_a.ast` lands as `script/scene_a.ast`: the entry
+        names in `installed_files` are `/`-separated archive paths. A folder the install made is recorded so uninstall
+        can remove it again (`loose_install`). The game's `.pfs` is never touched: a loose file is read first.
+        """
+        return loose_install.install(
+            [(p.relative_to(patch).as_posix(), p) for p in sorted(patch.rglob("*.ast"))], game_path, installed_files
+        )
+
+    def uninstall_patch(
+        self,
+        game_path: Path,
+        installed_name: str | None,
+        installed_sha: str | None,
+        installed_dll: bool,
+        installed_files: dict[str, str] | None = None,
+    ) -> None:
+        """Delete only files whose hash is still the one we wrote, then the folders this install made and left empty."""
+        loose_install.uninstall(game_path, installed_files)
