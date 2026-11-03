@@ -4,8 +4,9 @@ the `.inc` global tables, `暗号.dat`, the game's own `Scene.pck` as `Scene.ori
 comparison baseline), and `Gameexe.ini`, which the import leaves behind.
 
 Same shape as the BGI and Yu-ris jobs: stop-aware tool calls, the tree staged first and copied into dump/ only after the
-last Stop check, so a Stop or a failure leaves dump/ and the extracted folder as they were. Nothing is written to the
-game folder. There is no job deadline: a call that hangs ends at its own 600 s.
+last Stop check, and a Stop that lands inside that copy removes what the job just wrote, so a Stop or a failure leaves
+dump/ and the extracted folder as they were. Nothing is written to the game folder. There is no job deadline: a call
+that hangs ends at its own 600 s.
 """
 
 import os
@@ -70,8 +71,11 @@ def _copy_original(pck: Path, dump: Path) -> None:
     for path in (partial, target):  # neither may be written through
         if cx._is_link(path):
             path.unlink()
-    shutil.copyfile(pck, partial)
-    os.replace(partial, target)
+    try:
+        shutil.copyfile(pck, partial)
+        os.replace(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)  # a failed copy leaves no half file beside the real name
 
 
 def _store_profile(ctx: ProjectContext, profile: int) -> None:
@@ -79,6 +83,25 @@ def _store_profile(ctx: ProjectContext, profile: int) -> None:
         project = db.get_one(Project, ctx.slug)
         project.parser_config = {**project.parser_config, "siglus_const_profile": profile}
         db.commit()
+
+
+def _publish(stage: Path, dump: Path) -> list[Path]:
+    """The staged tree into dump/, returning the files written so a Stop can undo them. dump/ itself may not be a link:
+    a junction there would send the tree into the game folder."""
+    if cx._is_link(dump):
+        raise OSError(f"{dump} is a link; remove it so the scenes can be written there")
+    dump.mkdir(parents=True, exist_ok=True)
+    written = [dump / p.relative_to(stage) for p in stage.rglob("*") if p.is_file()]  # what `_copy_tree` writes
+    _copy_tree(stage, dump)
+    return written
+
+
+def _unpublish(dump: Path, written: list[Path], made: bool) -> None:
+    """Undo what this job wrote into dump/ when a Stop lands mid-publish. A folder it did not create keeps the rest."""
+    for target in written:
+        target.unlink(missing_ok=True)
+    if made:
+        shutil.rmtree(dump, ignore_errors=True)
 
 
 def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> str:
@@ -89,9 +112,15 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> s
     )
     if cx._status(ctx, job_id) == "cancelled":
         return "cancelled"
-    dump = dump_dir(ctx)
-    _copy_tree(got.folder, dump)
+    dump, made = dump_dir(ctx), not dump_dir(ctx).exists()
+    written = _publish(got.folder, dump)
+    if cx._status(ctx, job_id) == "cancelled":
+        _unpublish(dump, written, made)
+        return "cancelled"
     _copy_original(pck, dump)
+    if cx._status(ctx, job_id) == "cancelled":
+        _unpublish(dump, [*written, dump / ORIGINAL_PCK], made)
+        return "cancelled"
     _store_profile(ctx, got.profile)
     return "import"
 

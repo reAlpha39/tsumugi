@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from app import cxdec_process, siglus_extract
+from app import cxdec_extract as cx, cxdec_process, siglus_extract
 from app.core.config import Settings
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
@@ -256,6 +256,89 @@ def test_a_failed_copy_ends_done_with_errors(make, run_job, monkeypatch):
     assert project_of(ctx).extracted_dir is None  # nothing was imported
     assert "siglus_const_profile" not in project_of(ctx).parser_config
     assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_stop_during_the_copy_leaves_dump_absent_and_no_profile(make, queue_job, settings, siglus_fake, monkeypatch):
+    """The copy is not atomic: a Stop landing inside it must undo what this job wrote into dump/."""
+    ctx, _ = make()
+    siglus_fake.plan(profile=2, scenes=SCENES)
+    job_id = queue_job(ctx)
+    copy, written = siglus_extract._copy_tree, []
+
+    def stop_midway(stage, dump):  # the real copy, then a Stop that arrived while it ran
+        copy(stage, dump)
+        written.append(1)
+        set_status(ctx, job_id, "cancelled")
+
+    monkeypatch.setattr(siglus_extract, "_copy_tree", stop_midway)
+    run_siglus_extract(ctx, settings, job_id)
+    assert written  # the tree really did reach dump/ before the Stop was noticed
+    assert job_of(ctx, job_id)[0].status == "cancelled"
+    assert not dump_dir(ctx).exists()  # no folder at all, and not an empty one
+    assert project_of(ctx).extracted_dir is None
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_stop_after_the_original_archive_is_copied_still_publishes_nothing(make, queue_job, settings, siglus_fake,
+                                                                           monkeypatch):
+    ctx, _ = make()
+    siglus_fake.plan(profile=2, scenes=SCENES)
+    job_id = queue_job(ctx)
+    copy = siglus_extract._copy_original
+
+    def copied(pck, dump):
+        copy(pck, dump)
+        set_status(ctx, job_id, "cancelled")
+
+    monkeypatch.setattr(siglus_extract, "_copy_original", copied)
+    run_siglus_extract(ctx, settings, job_id)
+    assert job_of(ctx, job_id)[0].status == "cancelled"
+    assert not dump_dir(ctx).exists()
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_dump_that_is_a_link_is_refused_and_nothing_is_written_outside(make, run_job, tmp_path):
+    ctx, _ = make()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    try:
+        dump_dir(ctx).symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlinks here")
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert any(e.kind == "failed" and "The bundled tools could not run" in e.message for e in events)
+    assert list(elsewhere.iterdir()) == []  # nothing landed in the folder it pointed at
+    assert project_of(ctx).extracted_dir is None
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_failed_replace_leaves_no_part_file(make, run_job, monkeypatch):
+    ctx, _ = make()
+
+    def broken(src, dst):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(siglus_extract.os, "replace", broken)
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert not list(dump_dir(ctx).glob("*.part"))  # no half copy beside the real name
+
+
+def test_a_leftover_work_folder_ends_failed_without_running_a_tool(make, queue_job, settings, siglus_fake, monkeypatch):
+    ctx, _ = make()
+    siglus_fake.plan(profile=2, scenes=SCENES)
+    monkeypatch.setattr(cx, "remove_leftover",
+                        lambda parent, name: ("guard", "could not remove the work folder", {"left": str(parent / name)}))
+    job_id = queue_job(ctx)
+    run_siglus_extract(ctx, settings, job_id)
+    job, events = job_of(ctx, job_id)
+    assert (job.status, siglus_fake.calls()) == ("failed", [])  # a stale tree is never read as this run's
+    assert "could not remove the work folder" in [e.message for e in events]
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
 
 
 def test_start_refuses_while_a_run_is_active(make, queue_job):
