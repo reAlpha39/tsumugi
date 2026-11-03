@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import export_speaker
 from app.core.config import Settings
-from app.db.models import Character, Line, Project, ScriptFile
+from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
 from app.engines import BY_ENGINE, FALLBACK_ENGINE
 from app.engines.base import EngineAdapter, ExportMessage, InstallResult, StaleExport
 from app.engines.bgi.adapter import is_bgi, wrap_bgi
@@ -93,6 +93,25 @@ def _region_kinds(workdir: Path, rel: str, config: ParserConfig) -> dict[int, st
         raise StaleExport(rel) from e
 
 
+def speaker_names(db: Session) -> dict[str, str]:
+    """Every Japanese name a script may hold, mapped to its English: each character's `name_jp` and aliases, then the
+    glossary over them. A character with no English is absent rather than blank (a blank would empty the name box),
+    and a glossary entry wins for the same key: it is the owner's explicit rendering of a variant like `少女`."""
+    names: dict[str, str] = {}
+    for name_jp, speaker_en, given_en, name_en, aliases in db.execute(
+        select(Character.name_jp, Character.speaker_en, Character.given_en, Character.name_en, Character.aliases)
+    ):
+        if english := export_speaker(speaker_en, given_en, name_en):  # a character with no English is left out
+            for key in [name_jp, *(aliases or [])]:
+                names[key] = english
+    names.update(
+        (source, target.strip())
+        for source, target in db.execute(select(GlossaryEntry.source_term, GlossaryEntry.target_term))
+        if target.strip()  # a blank target is not a rendering, so it must not blank out the character's own name
+    )
+    return names
+
+
 def readiness(db: Session) -> dict:
     return progress(db)
 
@@ -121,11 +140,12 @@ def build(ctx: ProjectContext, settings: Settings) -> Path:
         adapter = _adapter(settings, project.engine)
         messages = collect_exports(db, project, adapter)
         config = dict(project.parser_config)
+        names = speaker_names(db)  # an engine whose script carries the speaker name needs it; the rest ignore it
     if adapter.writes_cp932():  # the shared home, called once per build, for the engines whose scripts are cp932
         messages = with_lookalikes(messages)
         validate_encoding(messages)
     scripts = ctx.dir / "build" / "scripts"
-    written = adapter.export_scripts(ctx.dir, config, messages, scripts)
+    written = adapter.export_scripts(ctx.dir, config, messages, scripts, names=names)
     try:
         patch = adapter.build_patch(scripts, ctx.dir / "build", ctx.dir)
     except RuntimeError as e:

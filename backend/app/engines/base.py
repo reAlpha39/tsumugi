@@ -2,6 +2,7 @@
 
 import shutil
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -138,8 +139,16 @@ class EngineAdapter(ABC):
 
     @abstractmethod
     def export_scripts(
-        self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
-    ) -> list[Path]: ...
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,
+    ) -> list[Path]:
+        """Write the translated scripts into `out_dir`. `names` maps a Japanese name as it stands in a script to its
+        English, for an engine whose script carries the speaker name (Artemis); an engine that reads the speaker from
+        the DB's own line ignores it."""
 
     @abstractmethod
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:

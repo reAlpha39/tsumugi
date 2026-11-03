@@ -234,7 +234,7 @@ class ArtemisAdapter(EngineAdapter):
             files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
         return files
 
-    def export_scripts(self, workdir, config, messages, out_dir):
+    def export_scripts(self, workdir, config, messages, out_dir, names=None):
         raise NotImplementedError
 
     def build_patch(self, scripts_dir, out_dir, workdir):

@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from operator import itemgetter
 from pathlib import Path
@@ -289,7 +289,14 @@ class KirikiriAdapter(EngineAdapter):
                     files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _scn_messages(raw)))
         return files
 
-    def export_scripts(self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path) -> list[Path]:
+    def export_scripts(
+        self,
+        workdir: Path,
+        config: dict,
+        messages: dict[str, list[ExportMessage]],
+        out_dir: Path,
+        names: Mapping[str, str] | None = None,  # unused: a `.ks`/`.scn` speaker is the line's own, not in the script
+    ) -> list[Path]:
         parser_config = ParserConfig.from_dict(config)
         if out_dir.exists():
             shutil.rmtree(out_dir)
