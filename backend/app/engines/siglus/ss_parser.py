@@ -11,10 +11,19 @@ skip, because a silently dropped `@T` would lose a line of the game.
 
 Comments are read the way the compiler reads them: `//` and `;` run to the end of the line (the `;>>` style is a
 comment too, and one can trail a statement), and `/* ... */` spans lines, holding real-looking `@T` calls that are not
-messages.
+messages. A `/*` with no `*/` raises: silently swallowing the rest of a scene would import it as nothing.
 
 `text_raw` keeps the `NLI` line-break token because the text maps in the game's `.dat` files quote lines that way;
-`text` is the form the player reads. A macro body's leading `#Z` is a marker, not text: the CSV row never holds it.
+`text` is the form the player reads. A macro body's leading `#Z` is a marker, not text, and it is stripped from the
+message; the CSV row keeps it in 470 of Sana-chan's 471 `#Z` bodies, so the matcher normalises both sides rather than
+trusting either.
+
+An inline tag's name ends where text begins, and the two can be fused: `010_プロローグ0705.ss:257` writes
+`@大声なんかいた！`, whose tag name is `大声` and whose dialogue is `なんかいた！`. Stripping the whole token would eat
+that line. The rule is a vocabulary taken from the scene itself: a token the scene also writes before a space, a bracket
+or an opening quote is a tag name (`@大声「…」` is what says `大声` is one), a token that only ever appears fused is
+stripped whole, and a token starting with a known name keeps the rest as text. A scene that writes a tag name only in
+fused form loses the message, which its unclaimed CSV row then reports.
 """
 
 import re
@@ -34,10 +43,12 @@ _KOE = re.compile(r"^KOE\(\d+,\d+\)")
 # The speaker box, which may not itself hold a bracket.
 _SPEAKER = re.compile(r"^【([^【】]+)】")
 # An inline tag: `@大声`, `@声リセット`, `@nyef_dispchat(1)`. The name stops at whitespace, `@`, a bracket or a quote
-# character, because those are text, not part of the tag.
-_TAG = re.compile(r"@[^\s@()（）「」『』]+(?:\([^()]*\))?")
-# The arguments after a `@T_GF` literal: `,"CG_SN01_GF",1699,413,0` before the closing `)`, or nothing.
-_T_GF_TAIL = re.compile(r"(?:,.*)?\)R")
+# character, because those are text, not part of the tag; the optional group is the call's argument list.
+_TAG = re.compile(r"@([^\s@()（）「」『』]+)(\([^()]*\))?")
+# What ends a tag name rather than continuing it: a space, a bracket, or the opening of a quote. A closing quote does
+# not (`「ほんじゃま、@大声かー！！！」` ends a tag's *text*), and neither does `@` (`@大声なんかいた！@声リセット` fuses
+# a name to dialogue).
+_TAG_END = " \t()（）「『"
 # A `@T`/`@T_GF` call the macro branch could not read. `@T` must end its name there, so `@TIME_FADE(` and `@TRIAL(`
 # (123 lines, neither a text call) are not mistaken for one.
 _MACRO_ATTEMPT = re.compile(r"@T(?:_GF[A-Za-z0-9_]*)?\s*\(")
@@ -127,6 +138,16 @@ def _split_speaker(value: str) -> tuple[str | None, str]:
     return (match.group(1), value[match.end():]) if match else (None, value)
 
 
+def _t_gf_tail(tail: str) -> bool:
+    """Whether a `@T_GF` call's tail is `)R` or comma-separated arguments and then `)R` (measured:
+    `,"CG_SN01_GF",1699,413,0)R`). A bracket in the arguments means a group is unbalanced or text trails the call, so
+    the tail is not read."""
+    if not tail.endswith(")R"):
+        return False
+    arguments = tail[:-2]
+    return arguments == "" or (arguments.startswith(",") and not any(c in arguments for c in "()"))
+
+
 def _macro(rest: str, line_no: int) -> tuple[str | None, str]:
     """The speaker and raw text of a `@T` call, or a `SsParseError` when it is not a shape this engine writes."""
     prefix = next(p for p in _MACRO_PREFIXES if rest.startswith(p))
@@ -135,13 +156,47 @@ def _macro(rest: str, line_no: int) -> tuple[str | None, str]:
     value, end = _read_literal(rest, len(prefix), line_no)
     tail = rest[end:]
     # A `@T` call ends at `)R`; a `@T_GF` call carries four more arguments before it (measured shape).
-    readable = tail == ")R" if prefix == "@T(" else _T_GF_TAIL.fullmatch(tail) is not None
+    readable = tail == ")R" if prefix == "@T(" else _t_gf_tail(tail)
     if not readable:
         raise SsParseError(line_no, f"unexpected {tail!r} after the call")
     return _split_speaker(value.removeprefix("#Z"))
 
 
-def _native(body: str, voiced: bool) -> str | None:
+def _tag_names(text: str) -> frozenset[str]:
+    """Every tag name the scene writes on its own, which is what says a fused prefix is a name and not dialogue."""
+    names = set()
+    for line in text.split("\n"):
+        line = line.removesuffix("\r").strip(_STRIP).removesuffix("R")
+        for match in _TAG.finditer(line):
+            name_end = match.start(2) if match.group(2) else match.end()
+            if name_end == len(line) or line[name_end] in _TAG_END:
+                names.add(match.group(1))
+    return frozenset(names)
+
+
+def _strip_tags(body: str, names: frozenset[str]) -> str:
+    """The body without its inline tags, keeping any dialogue fused to a tag name.
+
+    `@大声なんかいた！` keeps `なんかいた！` when the scene writes `大声` as a name somewhere else: the name is the
+    longest known prefix of the token. A token that is a known name goes whole, and so does one the scene never writes
+    on its own, because there is nothing to tell its name from its text. A tag is removed with nothing left in its
+    place, because that is how the CSV rows join: `「ほんじゃま、` and `かー！！！」` are two rows with no separator.
+    """
+    out: list[str] = []
+    position = 0
+    for match in _TAG.finditer(body):
+        out.append(body[position:match.start()])
+        name = match.group(1)
+        split = len(name) if name in names else next(
+            (end for end in range(len(name) - 1, 0, -1) if name[:end] in names), len(name)
+        )
+        out.append(name[split:])
+        position = match.end()
+    out.append(body[position:])
+    return "".join(out).strip(_STRIP)
+
+
+def _native(body: str, voiced: bool, names: frozenset[str]) -> str | None:
     """The message's raw text when the statement is a bare string, else None."""
     if body.endswith("R"):
         text_raw = body[:-1]
@@ -150,7 +205,7 @@ def _native(body: str, voiced: bool) -> str | None:
         text_raw = body
     else:
         return None
-    text_raw = _TAG.sub("", text_raw)
+    text_raw = _strip_tags(text_raw, names)
     if not text_raw or any(c != "\n" and ord(c) <= 0x7F for c in nli_to_newline(text_raw)):
         return None
     return text_raw
@@ -158,10 +213,15 @@ def _native(body: str, voiced: bool) -> str | None:
 
 def parse_ss(text: str) -> list[SsMessage]:
     messages: list[SsMessage] = []
+    names = _tag_names(text)
     in_block = False
+    block_line = 0
     for line_no, line in enumerate(text.split("\n"), start=1):
         line = line.removesuffix("\r").strip(_STRIP)
+        opened_here = not in_block
         line, in_block = _without_block_comments(line, in_block)
+        if opened_here and in_block:
+            block_line = line_no
         line = line.strip(_STRIP)
         if not line or line.startswith("//") or line.startswith(";"):
             continue
@@ -175,11 +235,14 @@ def parse_ss(text: str) -> list[SsMessage]:
             speaker, text_raw = _macro(rest, line_no)
         else:
             speaker, after = _split_speaker(rest)
-            text_raw = _native(after, koe is not None)
+            text_raw = _native(after, koe is not None, names)
             if text_raw is None:
                 if _MACRO_ATTEMPT.search(line):
                     raise SsParseError(line_no, "a @T call of a shape this parser cannot read")
                 continue
             shape = "native"
         messages.append(SsMessage(len(messages), shape, speaker, nli_to_newline(text_raw), text_raw))
+    if in_block:
+        # An unclosed `/*` would swallow the rest of the scene and leave it importing as nothing, saying nothing.
+        raise SsParseError(block_line, "a /* block comment is never closed")
     return messages

@@ -266,3 +266,34 @@ def test_a_hash_z_row_does_not_match_a_message_with_other_text():
     message = parse_ss('@T("#Z【A】「あ」")R')[0]
     with pytest.raises(UnmatchedMessage):
         match_messages([message], [CsvRow(0, 3, "#Z【A】「い」", "")])
+
+
+def test_a_speaker_tag_with_a_voice_variant_suffix_matches_the_plain_name_row():
+    # Measured on anemoi: the source tag `【六花＿２】` has no kind 2 row holding the suffix anywhere in either game;
+    # the row holds `六花`. 31 messages in 5 names carry `＿N` or `＿回想`.
+    rows = [CsvRow(3, 2, "六花", ""), CsvRow(4, 1, "「おはよう」", "")]
+    assert match_messages([message("【六花＿２】「おはよう」R")], rows).rows == [(3, 4)]
+    rows = [CsvRow(3, 2, "小詠", ""), CsvRow(4, 1, "「あ」", "")]
+    assert match_messages([message("【小詠＿回想】「あ」R")], rows).rows == [(3, 4)]
+
+
+def test_a_suffixed_row_matches_an_unsuffixed_tag():
+    rows = [CsvRow(3, 2, "六花＿２", ""), CsvRow(4, 1, "「おはよう」", "")]
+    assert match_messages([message("【六花】「おはよう」R")], rows).rows == [(3, 4)]
+
+
+def test_a_suffix_is_not_removed_from_the_middle_of_a_name():
+    rows = [CsvRow(3, 2, "六花", ""), CsvRow(4, 1, "「あ」", "")]
+    with pytest.raises(UnmatchedMessage):
+        match_messages([message("【六＿花】「あ」R")], rows)
+
+
+def test_the_cursor_never_moves_backwards():
+    # `A,A,B,A,A,A` over rows A@0..A@4 and B@9 (the review's repro): the third message jumps forward to row 9, and the
+    # next two walk down from there. A cursor reset to `position + 1` on the backwards hit drags it back, so the last
+    # message re-claims row 4 while row 2 stays unused.
+    messages = parse_ss("\n".join([SANA, SANA, 'KOE(1,1)@T("【A】「い」")R'] + [SANA] * 3))
+    rows = [CsvRow(i, 3, "【サナ】「さむっ…」", "") for i in range(5)] + [CsvRow(9, 3, "【A】「い」", "")]
+    result = match_messages(messages, rows)
+    assert result.rows == [(0,), (1,), (9,), (4,), (3,), (2,)]
+    assert sorted(index for claim in result.rows for index in claim) == [0, 1, 2, 3, 4, 9]

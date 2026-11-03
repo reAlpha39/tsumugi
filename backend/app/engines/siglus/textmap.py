@@ -9,9 +9,14 @@ A `kind 3` row is not counted when unused, because asset names live there too.
 Rows are matched in **`index` order**, not file order: a scene's rows are listed out of source order and the index is
 what says where a string sits. A macro message owns the single `kind 3` row holding `【speaker】text`. A native message
 owns a **run** of consecutive `kind 1` rows whose texts join to its text, with `kind 3` rows (a ruby annotation) claimed
-inside the run, and the nearest `kind 2` row above the run that holds its speaker's name or one of its `/` parts. A run
-is taken at or after the cursor first, so a repeat never leaves an unused row behind while an unused one exists;
-`NLI` and a real newline are the same text on both sides, so every comparison goes through `nli_to_newline`.
+inside the run, and the nearest `kind 2` row above the run that holds its speaker's name or one of its `/` parts (a
+trailing `＿N`/`＿回想` voice-variant suffix is dropped on both sides). A run is taken at or after the cursor first, so a
+repeat never leaves an unused row behind while an unused one exists; the cursor never moves backwards, so a row is
+never claimed twice while another is free. `NLI` and a real newline are the same text on both sides, so every
+comparison goes through `nli_to_newline`.
+
+`MatchResult.rows` is a tuple of CSV indices per message, and its first element is the kind 2 speaker row only when the
+message has a speaker: read `SsMessage` alongside it, do not assume `claim[0]` is a name.
 """
 
 import csv
@@ -31,6 +36,9 @@ _UNESCAPE = re.compile(r"\\(\\|n|r|t|u([dD][89a-fA-F][0-9a-fA-F]{2}))")
 # A ruby annotation: `総羽愛乃（ふさばあいの）`. The CSV holds the annotation as its own kind 3 row inside the run.
 _RUBY = re.compile(r"（[^（）]*）")
 _NAME_SPLIT = re.compile(r"[／/]")
+# A voice variant suffix on a speaker tag: `【六花＿２】`, `【小詠＿回想】`. Measured on anemoi: 31 messages in 5 names
+# carry one, and no kind 2 row in either game holds the suffixed form, so both sides drop it before comparing.
+_NAME_SUFFIX = re.compile(r"[＿_][^＿_]*$")
 
 
 class CsvError(ValueError):
@@ -112,7 +120,8 @@ def _asset_keys(row: CsvRow) -> list[str]:
     both sides are normalised and the marker never decides a match.
     """
     text = nli_to_newline(row.original)
-    return [text, text.removeprefix("#Z")]
+    stripped = text.removeprefix("#Z")
+    return [text] if stripped == text else [text, stripped]
 
 
 def _native_keys(message: SsMessage) -> list[str]:
@@ -159,12 +168,18 @@ def _choose_run(runs: list[tuple[int, list[int]]], cursor: int, used: set[int]) 
     return max(spare or behind, key=lambda run: run[0])
 
 
+def _speaker_names(speaker: str) -> set[str]:
+    """The names a speaker answers to: its `/` parts, each with a trailing `＿N`/`＿回想` suffix dropped."""
+    names = {nli_to_newline(name) for name in _NAME_SPLIT.split(speaker)}
+    return names | {_NAME_SUFFIX.sub("", name) for name in names}
+
+
 def _speaker_position(rows: Sequence[CsvRow], ordered: Sequence[int], start: int, message: SsMessage) -> int | None:
-    """The nearest `kind 2` row above the run holding the message's speaker or one of its `/` parts."""
-    names = {nli_to_newline(name) for name in _NAME_SPLIT.split(message.speaker or "")}
+    """The nearest `kind 2` row above the run holding the message's speaker or one of its names."""
+    names = _speaker_names(message.speaker or "")
     for position in range(start - 1, -1, -1):
         row = rows[ordered[position]]
-        if row.kind == SPEAKER and nli_to_newline(row.original) in names:
+        if row.kind == SPEAKER and _speaker_names(nli_to_newline(row.original)) & names:
             return position
     return None
 
@@ -189,13 +204,13 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
             else:
                 behind = [p for p in found if p < cursor]
                 # A repeat takes the nearest unused row below the cursor, walking down; only when every earlier row
-                # is claimed does it share one. The cursor stays put so the next message can still take a row ahead.
+                # is claimed does it share one.
                 spare = [p for p in behind if p not in used]
                 if not spare and not behind:
                     raise UnmatchedMessage(message.ordinal, message.text)
                 position = max(spare or behind)
             used.add(position)
-            cursor = position + 1
+            cursor = max(cursor, position + 1)
             claimed.append((rows[ordered[position]].index,))
             continue
         run = _choose_run(_runs(rows, ordered, _native_keys(message)), cursor, used)
@@ -212,7 +227,8 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
         # Every row of the run is claimed, the kind 3 ruby rows between the dialogue rows included.
         used.update(range(start, dialogue[-1] + 1))
         indices.extend(rows[ordered[position]].index for position in dialogue)
-        # A run taken behind the cursor leaves it where it was, so the next message can still take a row ahead.
+        # A run taken behind the cursor leaves it where it was, so the next message can still take a row ahead; the
+        # cursor never moves back, or a later message could re-claim a row this one already used.
         cursor = max(cursor, dialogue[-1] + 1)
         claimed.append(tuple(indices))
     unclaimed = [

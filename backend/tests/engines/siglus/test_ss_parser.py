@@ -242,3 +242,59 @@ def test_decode_ss_is_strict_cp932():
     assert decode_ss(source.encode("cp932")) == source
     with pytest.raises(UnicodeDecodeError):
         decode_ss(b"\x81")
+
+
+# `010_プロローグ0705.ss:257` writes `@大声なんかいた！`: the tag name `大声` is fused to real dialogue, which a
+# whole-token strip would eat. The scene's own delimited `@大声「…」` (59 lines in anemoi) is what says `大声` is a name.
+FUSED_SCENE = '【麦】@大声「ぎゃー」@声リセットR\n@大声なんかいた！@声リセットR'
+
+
+def test_a_tag_fused_to_its_text_loses_only_the_tag_name():
+    first, fused = parse_ss(FUSED_SCENE)
+    assert (first.speaker, first.text) == ("麦", "「ぎゃー」")
+    assert (fused.shape, fused.speaker, fused.text) == ("native", None, "なんかいた！")
+
+
+@pytest.mark.parametrize(
+    ("source", "speaker", "text"),
+    [
+        ("【麦】@大声「うわあああああああ」@声リセットR", "麦", "「うわあああああああ」"),
+        ("KOE(999300003,050)【奇声１】@大声「くけー！！！」@声リセットR", "奇声１", "「くけー！！！」"),
+    ],
+)
+def test_a_tag_with_its_own_delimiter_loses_only_its_name(source, speaker, text):
+    assert parse_ss(source) == [SsMessage(0, "native", speaker, text, text)]
+
+
+def test_a_tag_fused_to_its_text_in_the_middle_of_a_line():
+    [message] = parse_ss(
+        "KOE(000301108,051)【祈祷ばーさん】@大声「あ」@声リセットR\n"
+        "KOE(000301108,051)【祈祷ばーさん】「ほんじゃま、@大声かー！！！」@delay(1428)@声リセットR"
+    )[1:]
+    assert (message.speaker, message.text) == ("祈祷ばーさん", "「ほんじゃま、かー！！！」")
+
+
+def test_a_fused_tag_whose_name_the_scene_never_writes_alone_is_stripped_whole():
+    # Nothing in the scene says `大声` is a tag name, so the whole token goes; the row then goes unclaimed and the
+    # scene is refused, which is loud, not silent.
+    assert parse_ss("【麦】@謎タグ「あ」@声リセットR\n【麦】「い」R")[1].text == "「い」"
+
+
+def test_an_unclosed_block_comment_raises_naming_the_line_it_opened_on():
+    with pytest.raises(SsParseError, match=r"line 2: a /\* block comment"):
+        parse_ss('@T("【A】「あ」")R\n/* ここから\n@T("【A】「い」")R')
+
+
+@pytest.mark.parametrize("source", ['@T_GF("a",1)X)R', '@T_GF("a",1))R'])
+def test_a_t_gf_tail_with_text_after_the_terminator_raises(source):
+    with pytest.raises(SsParseError, match="line 2"):
+        parse_ss('@T("ok")R\n' + source)
+
+
+def test_spaces_before_the_terminator_are_not_text():
+    # Measured on anemoi: `010_プロローグ0703.ss:603` writes `…速川麦（ティアーズブラッド） R`, and line 1004 ends
+    # `@bf(ch13_15)R` after a run of inline tags. A space is ASCII, so the narrow screen would read both as code.
+    [message] = parse_ss("愛に敗れてさすらう男、速川麦（ティアーズブラッド） R")
+    assert message.text == "愛に敗れてさすらう男、速川麦（ティアーズブラッド）"
+    [tagged] = parse_ss("KOE(1,1)【河瀬】「Ｇｏ！」@delay(1596) @千春法被メット @bf(ch13_15)R")
+    assert (tagged.speaker, tagged.text) == ("河瀬", "「Ｇｏ！」")
