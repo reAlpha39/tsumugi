@@ -229,6 +229,15 @@ def test_out_of_file_order_a_macro_and_a_native_message_keep_their_own_rows():
     assert result.unclaimed == []
 
 
+def test_out_of_file_order_unclaimed_reports_the_index_that_no_message_used():
+    # File order is the reverse of index order, so a file position is not a rank in the index-ordered list: the row
+    # at index 2 is unclaimed, and the row the message did claim (index 9) must not be reported.
+    rows = [CsvRow(9, 1, "「あ」", ""), CsvRow(2, 1, "「い」", "")]
+    result = match_messages(parse_ss("「あ」R"), rows)
+    assert result.rows == [(9,)]
+    assert result.unclaimed == [2]
+
+
 def test_a_ruby_split_message_claims_every_row_of_its_run_and_its_speaker():
     [ruby] = parse_ss("【愛乃】「総羽愛乃（ふさばあいの）です」R")
     rows = [

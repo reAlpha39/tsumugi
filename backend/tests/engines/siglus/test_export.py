@@ -199,6 +199,18 @@ def test_a_ruby_split_line_blanks_the_rows_it_does_not_use(tmp_path, caplog):
         "a.ss:0 spans 4 rows; 3 were blanked"]
 
 
+def test_a_ruby_split_line_with_no_english_name_keeps_the_name_row(tmp_path):
+    ruby = "【愛乃】「総羽愛乃（ふさばあいの）です」R"
+    rows = [(0, 2, "愛乃"), (1, 1, "「"), (2, 3, "ふさばあいの"), (3, 1, "総羽愛乃"), (4, 1, "です」")]
+    workdir = staged(tmp_path, {"a": (ruby, rows)})
+    out = tmp_path / "out"
+    line = message(0, "愛乃", "「総羽愛乃（ふさばあいの）です」", "Aino Fusabai's line.")
+    export(workdir, {"a.ss": [line]}, out)
+    # The kind 2 row is not part of the run, so it keeps its own text: only the run's own rows are blanked.
+    assert [(row.index, row.replacement) for row in rows_of(out / "a.dat.csv")] == [
+        (0, "愛乃"), (1, "Aino Fusabai's line."), (2, ""), (3, ""), (4, "")]
+
+
 def test_a_single_row_line_writes_no_warning(tmp_path):
     workdir = staged(tmp_path, {"a": (ANEMOI, ANEMOI_ROWS)})
     out = tmp_path / "out"
