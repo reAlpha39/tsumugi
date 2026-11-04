@@ -34,7 +34,7 @@ function Note({ event }: { event: EventOut }) {
   )
   if (!note && !change) return null
   return (
-    <div className={`mt-1 ml-36 @max-[480px]:ml-0 border-l-2 pl-3 ${stageOf(event.stage).bar}`}>
+    <div className={`mt-1 ml-36 @max-[480px]:ml-0 border-l-2 pl-3 ${event.kind === 'failed' ? 'border-crimson/40' : stageOf(event.stage).bar}`}>
       {note && <p>{note}</p>}
       {change && <HistoryDiff diff={change} />}
     </div>
