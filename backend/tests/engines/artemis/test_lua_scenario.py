@@ -1,12 +1,13 @@
-"""`artemis.lua_scenario`: the message blocks of a generated `scenario/*.lua`, read into entries.
+"""`artemis.lua_scenario`: the message blocks of a generated `scenario/*.lua`, read into entries and written back.
 
 Every message here is invented; the layout of the fixtures is the game's own (measured, see the module). A file the
-reader does not fully understand is refused with `None` rather than half-read.
+reader does not fully understand is refused with `None` rather than half-read, and the writer refuses it too rather
+than write part of it.
 """
 
 import pytest
 
-from app.engines.artemis.lua_scenario import is_scenario, read_entries
+from app.engines.artemis.lua_scenario import is_scenario, read_entries, write_script
 
 ANN = '{[1] = "name", ["0"] = [[Ann]], ["1"] = [[v1]]}'
 BOB = '{[1] = "name", ["0"] = [[Bob]], ["1"] = [[v2]]}'
@@ -97,12 +98,105 @@ def test_a_quoted_message_is_refused_like_any_other_shape():
         _file(_block(1, text="one", tags='{[1] = "name"}')),
         # a choice tag with no text
         _file(_block(1, text="one", tags='{[1] = "sel_text"}')),
+        # a choice text that is not a `[[…]]` string: it is read, but there is no body to write a translation into
+        _file(_block(1, text="one", tags='{[1] = "sel_text", ["text"] = "first line"}')),
         # bytes that are not UTF-8
         b'scenario["a"] = {\r\n[1] = \t{\r\n\t\t["text"] = {[[\xff]]},\r\n\t\t},\r\n\r\n}\r\n',
     ],
 )
 def test_a_file_outside_the_measured_grammar_is_refused(data):
     assert read_entries(data) is None
+
+
+def _messages(data: bytes) -> list[str]:
+    """The messages of a file, as a caller of `write_script` builds them: one per entry, unchanged."""
+    entries = read_entries(data)
+    assert entries is not None
+    return [entry["message"] for entry in entries]
+
+
+def test_writing_a_file_back_with_its_own_messages_is_byte_identical():
+    data = _file(_block(1, text="one", tags=_tags(ANN, CHOICE), prev=True), _block(2, text="two", tags=_tags(CHARSEL)))
+    assert b"\r\n" in data
+    assert write_script(data, _messages(data)) == data
+
+
+def test_one_replaced_message_changes_only_that_string():
+    data = _file(_block(1, text="one", tags=_tags(ANN)), _block(2, text="two"))
+    written = write_script(data, ["changed", "two"])
+    assert written == data.replace(b"[[one]]", b"[[changed]]")
+    assert read_entries(written) == [{"name": "Ann", "message": "changed"}, {"message": "two"}]
+
+
+def test_the_last_message_of_the_file_is_replaced():
+    # a message at the very end has nothing after it to keep the splice inside the file
+    data = _file(_block(1, text="one"), _block(2, text="two"))
+    assert write_script(data, ["one", "last"]) == data.replace(b"[[two]]", b"[[last]]")
+
+
+def test_a_choice_text_is_replaced_where_its_tag_holds_it():
+    data = _file(_block(1, text="one", tags=_tags(CHOICE, CHARSEL)))
+    written = write_script(data, ["one", "first choice", "second choice"])
+    assert written == data.replace(b"[[first line]]", b"[[first choice]]").replace(
+        b"[[second line]]", b"[[second choice]]"
+    )
+    assert read_entries(written) == [
+        {"message": "one"},
+        {"message": "first choice"},
+        {"message": "second choice"},
+    ]
+
+
+def test_two_scenario_tables_are_both_written():
+    data = _file(_block(1, text="one"), name="a") + _file(_block(1, text="two"), name="b")
+    written = write_script(data, ["first", "second"])
+    assert written == data.replace(b"[[one]]", b"[[first]]").replace(b"[[two]]", b"[[second]]")
+
+
+def test_a_scenario_table_with_no_blocks_is_written_back_unchanged():
+    data = _file()
+    assert read_entries(data) == []
+    assert write_script(data, []) == data
+
+
+def test_a_replacement_holding_a_quote_or_a_backslash_is_written_as_it_is():
+    # inside `[[…]]` neither character is special, so neither is escaped
+    data = _file(_block(1, text="one"))
+    message = 'say "hi" \\ bye'
+    written = write_script(data, [message])
+    assert written == data.replace(b"[[one]]", b'[[say "hi" \\ bye]]')
+    assert read_entries(written) == [{"message": message}]
+
+
+def test_an_identical_replacement_is_byte_identical():
+    data = _file(_block(1, text="one", tags=_tags(ANN)))
+    assert write_script(data, ["one"]) == data
+
+
+def test_an_empty_replacement_empties_the_string():
+    data = _file(_block(1, text="one"))
+    assert write_script(data, [""]) == data.replace(b"[[one]]", b"[[]]")
+
+
+@pytest.mark.parametrize("message", ["two]]three", "two]", "one\r\ntwo", "one\ntwo"])
+def test_a_replacement_that_would_break_the_long_string_is_refused(message):
+    data = _file(_block(1, text="one"), _block(2, text="two"))
+    with pytest.raises(ValueError, match="entry 2"):
+        write_script(data, ["one", message])
+
+
+@pytest.mark.parametrize("messages", [["one"], ["one", "two", "three"]])
+def test_a_message_count_that_does_not_match_the_entries_is_refused(messages):
+    data = _file(_block(1, text="one"), _block(2, text="two"))
+    with pytest.raises(ValueError):
+        write_script(data, messages)
+
+
+def test_a_file_the_reader_refuses_is_never_half_written():
+    data = _file(_block(1, text="one")) + _file('[1] = \t{\r\n\t\t["bogus"] = {[[two]]},  \r\n\t\t},\r\n', name="b")
+    assert read_entries(data) is None
+    with pytest.raises(ValueError):
+        write_script(data, ["one"])
 
 
 def test_is_scenario_takes_a_scenario_lua_entry():
