@@ -160,20 +160,24 @@ def cxdec_failure_message(tail: list[str]) -> str:
 def _run_tool(ctx: ProjectContext, job_id: int, command: list[str], *, label: str, cwd: Path | None = None,
               deadline: float, fails: Callable[[int, list[str], dict | None], bool] = nonzero_exit,
               listing: bool = False, timeout_s: float | None = None, quiet: bool = False,
-              decode: Callable[[bytes], str] | None = None) -> ToolRun:
+              decode: Callable[[bytes], str] | None = None,
+              scrub_tail: Callable[[list[str]], list[str]] = list) -> ToolRun:
     """Runs one tool; stops at the job deadline or the per-call timeout (default CXDEC_TIMEOUT_S).
     listing: archive listing lines are all kept in `lines` (no cap) and not logged as output.
     quiet: output fills `tail` and `lines` only; no output or "more lines not shown" event is logged.
-    decode: turns one raw output line into text (default UTF-8, undecodable bytes replaced)."""
+    decode: turns one raw output line into text (default UTF-8, undecodable bytes replaced).
+    scrub_tail: drops lines from `tail`, which a timeout writes to the job log (a tool that prints a key there)."""
     with cxdec_process.launched(command, cwd=cwd) as (proc, job):
-        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails, listing, timeout_s, quiet, decode)
+        return _follow_tool(ctx, job_id, proc, job, label, deadline, fails, listing, timeout_s, quiet, decode,
+                            scrub_tail)
 
 
 def _decode_utf8(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=False, timeout_s=None, quiet=False, decode=None):
+def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=False, timeout_s=None, quiet=False,
+                 decode=None, scrub_tail=list):
     decode = decode or _decode_utf8
     tail = deque(maxlen=TAIL_LINES)
     lines = []
@@ -284,6 +288,7 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
             kill_and_wait()
             raise
     flush()
+    tail = scrub_tail(list(tail))  # before it is logged: the timeout event carries it into project.db
     if omitted:
         _log(ctx, job_id, "info", f"{omitted} more lines not shown")
     if summary is not None:
@@ -294,7 +299,7 @@ def _follow_tool(ctx, job_id, proc, job, label, job_deadline, fails, listing=Fal
         outcome = "cancelled"
     if outcome is None and fails(proc.returncode, lines, summary):
         outcome = "failed"
-    return ToolRun(outcome, list(tail), summary, lines, proc.returncode)
+    return ToolRun(outcome, tail, summary, lines, proc.returncode)
 
 
 def _select_scripts(out: Path, archives: list[Path]) -> tuple[dict[str, Path], str, int]:

@@ -174,7 +174,7 @@ async function startBgi(engine = 'bgi') {
   return { start, imp, stream: () => stream }
 }
 
-test.each(['bgi', 'yuris'])('a new %s project starts Extract with bundled tools by itself', async (engine) => {
+test.each(['bgi', 'yuris', 'siglus'])('a new %s project starts Extract with bundled tools by itself', async (engine) => {
   const { start, imp } = await startBgi(engine)
   expect(start).toHaveBeenCalledTimes(1)
   expect(start).toHaveBeenCalledWith('b')

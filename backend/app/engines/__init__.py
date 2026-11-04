@@ -5,10 +5,11 @@ from app.engines.base import EngineAdapter
 from app.engines.artemis.adapter import ArtemisAdapter
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
 
 # Kirikiri first: a folder holding both a .xp3 and a BURIKO archive keeps detecting as Kirikiri.
-ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter]
+ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter]
 # Project.engine to the adapter that handles it. A new engine is one line here and one in ADAPTERS.
 BY_ENGINE: dict[str, type[EngineAdapter]] = {cls.engine_name(): cls for cls in ADAPTERS}
 FALLBACK_ENGINE = KirikiriAdapter.engine_name()  # an unknown or missing Project.engine reads as Kirikiri
@@ -24,5 +25,5 @@ def detect(settings: Settings, game_path: Path) -> EngineAdapter | None:
 
 def extraction_refusal(engine: str) -> str | None:
     """Why Kirikiri's ways of getting raw scripts (Dump by playing, Let an agent extract, its bundled-tool chain) do not
-    apply to this engine, or None for Kirikiri. BGI, Artemis and Yu-ris each have their own Extract with bundled tools."""
+    apply to this engine, or None for Kirikiri. Every other engine has its own Extract with bundled tools."""
     return BY_ENGINE.get(engine, KirikiriAdapter).nothing_to_extract()

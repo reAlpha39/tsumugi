@@ -7,12 +7,13 @@ import pytest
 
 from app.core.config import load_settings
 from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
-from app.engines import ADAPTERS, BY_ENGINE
+from app.engines import ADAPTERS, BY_ENGINE, extraction_refusal
 from app.engines.artemis.adapter import ArtemisAdapter
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
-from app.engines.base import ExportMessage, InstallResult
+from app.engines.base import ExportMessage, InstallResult, StaleExport
 from app.engines.kirikiri.adapter import KirikiriAdapter
+from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
 from app.patching import (
     _adapter,
@@ -25,6 +26,7 @@ from app.patching import (
 )
 from app.projects import create_project
 from tests.conftest import import_sample
+from tests.fixtures import SAMPLE_KS
 
 
 def test_adapter_for_picks_the_class_by_engine_name():
@@ -38,6 +40,13 @@ def test_an_unknown_or_missing_engine_falls_back_to_kirikiri(engine):
 
 def test_every_adapter_is_reachable_by_its_own_engine_name():  # a new engine that forgot to register is caught here
     assert {cls.engine_name() for cls in ADAPTERS} == set(BY_ENGINE)
+
+
+def test_every_engine_but_kirikiri_refuses_kirikiri_extraction():  # a missing entry would fail open, allowing dump
+    assert extraction_refusal("kirikiri") is None
+    for cls in ADAPTERS:
+        if cls is not KirikiriAdapter:
+            assert extraction_refusal(cls.engine_name()), cls.__name__
 
 
 def test_no_two_adapters_share_an_engine_name():  # the map would keep only the last of them, silently
@@ -183,6 +192,7 @@ def test_every_adapter_declares_whether_its_scripts_are_cp932():
     assert KirikiriAdapter.writes_cp932() is False
     assert YurisAdapter.writes_cp932() is True
     assert ArtemisAdapter.writes_cp932() is False
+    assert SiglusAdapter.writes_cp932() is True  # a `.ss` script is cp932 text
 
 
 def yuris_project(tmp_path, body):
@@ -212,6 +222,24 @@ def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp
     monkeypatch.setattr(YurisAdapter, "export_scripts", never)
     with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn:1"):
         build(ctx, load_settings())
+
+
+@pytest.mark.parametrize("failure", ["encoding", "export"])
+def test_a_refused_build_removes_the_previous_patch(tmp_path, monkeypatch, failure):
+    """A patch left in `build/` is what Install takes, so a build refused before it packs anything must not leave
+    the last good one there: Install would ship the previous translation with nothing saying so."""
+    ctx = yuris_project(tmp_path, "An \u2013 en dash" if failure == "encoding" else "Fine")
+    old = ctx.dir / "build" / "patch.ypf"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"OLD")
+
+    def stale(adapter_self, workdir, config, messages, out_dir, names=None):
+        raise StaleExport("ysbin/yst00001.ybn")
+
+    monkeypatch.setattr(YurisAdapter, "export_scripts", stale)
+    with pytest.raises(UnencodableText if failure == "encoding" else StaleExport):
+        build(ctx, load_settings())
+    assert not old.exists()
 
 
 def test_a_build_writes_an_em_dash_as_the_cp932_dash(tmp_path, monkeypatch):
@@ -270,6 +298,28 @@ def test_a_kirikiri_build_with_a_character_only_cp932_refuses_succeeds(db, proje
     assert build(project_ctx, load_settings()).read_bytes() == b"XP3"
 
 
+def test_collect_exports_does_not_wrap_siglus(db, project, project_ctx):
+    """A Siglus body is a `.dat` string, not markup: `[r]` would be drawn as four characters, `NLI` is this engine's
+    break and the export writes it, and the stored `[[` is undone here as it is for BGI (a `.dat` has no parser to
+    undo it later). `a.ss` is a sidecar, so no staged source is read; the BGI adapter needs one, and gets it."""
+    project.engine, project.chars_per_line = "siglus", 40
+    (project_ctx.dir / "source").mkdir(parents=True, exist_ok=True)
+    (project_ctx.dir / "source/a.ss").write_bytes(SAMPLE_KS.encode("cp932"))  # for the BGI adapter's own path
+    script = ScriptFile(relative_path="a.ss", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="dialogue", source_raw="あ", source_hash="h",
+                translation="He said [[x]", status="accepted"))
+    db.add(Line(file_id=script.id, ordinal=1, line_type="narration", source_raw="い", source_hash="i",
+                translation="word " * 40, status="accepted"))
+    db.flush()
+    first, second = collect_exports(db, project, SiglusAdapter(load_settings()))["a.ss"]
+    assert first.body == "He said [x]"
+    assert second.body == "word " * 40  # unwrapped: no `[r]`, no `\r\n`, nothing shortened
+    bgi = collect_exports(db, project, BgiAdapter(load_settings()))["a.ss"]
+    assert "\r\n" in bgi[1].body  # the BGI path still wraps, so the branch is Siglus's own
+
+
 def test_a_kirikiri_build_with_an_encodable_translation_still_succeeds(db, project_ctx, sample_game, monkeypatch):
     """Ellipsis, curly quotes and an honorific all encode, so an ordinary build must not start refusing them."""
     import_sample(project_ctx, sample_game)
@@ -293,9 +343,11 @@ def test_every_adapter_declares_plain_text_and_nothing_to_extract():
     for cls in ADAPTERS:
         assert "plain_text" in cls.__dict__, f"{cls.__name__} does not declare plain_text"
         assert "nothing_to_extract" in cls.__dict__, f"{cls.__name__} does not declare nothing_to_extract"
-    assert [cls.plain_text() for cls in (KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter)] == [
-        False, True, False, True
+    assert [cls.plain_text() for cls in (KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter)] == [
+        False, True, False, True, True
     ]
+    assert [cls.wraps_text() for cls in ADAPTERS if cls is not SiglusAdapter] == [True] * (len(ADAPTERS) - 1)
+    assert SiglusAdapter.wraps_text() is False  # the game wraps its own window
 
 
 def test_an_artemis_export_is_plain_text(tmp_path):

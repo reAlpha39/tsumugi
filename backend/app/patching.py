@@ -1,6 +1,7 @@
 """Export, build, install, uninstall and launch: what the patch routes run."""
 
 import logging
+import shutil
 import subprocess
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -72,7 +73,9 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
             # parser, so it is undone here, before wrapping, because `wrap_lines` counts `[[` as one character.
             text = line.translation.replace("[[", "[") if plain else line.translation
             body = (
-                wrap_bgi(text, project.chars_per_line)
+                text
+                if not adapter.wraps_text()
+                else wrap_bgi(text, project.chars_per_line)
                 if plain
                 else wrap_for_export(text, project.chars_per_line)
             )
@@ -133,11 +136,21 @@ def patch_path(build_dir: Path, engine: str | None, settings: Settings) -> Path:
     return build_dir / name if name else build_dir / "scripts"
 
 
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def build(ctx: ProjectContext, settings: Settings) -> Path:
     started = datetime.now(UTC)  # a revision made during the build is newer than it, so it shows as stale
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         adapter = _adapter(settings, project.engine)
+        # The last build's patch goes first: it is what Install takes, so a build refused before it packs anything
+        # (unencodable text, a stale export, a refused check) must not leave the previous translation looking current.
+        _remove(patch_path(ctx.dir / "build", project.engine, settings))
         messages = collect_exports(db, project, adapter)
         config = dict(project.parser_config)
         names = speaker_names(db)  # an engine whose script carries the speaker name needs it; the rest ignore it
