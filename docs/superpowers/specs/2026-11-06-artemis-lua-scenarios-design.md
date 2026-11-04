@@ -40,7 +40,7 @@ Read over ssh from `Input/root.pfs.002` (GARbro listing, all 303 `scenario\*.lua
 | Messages holding `]]` | 0 |
 | Longest message | 112 characters |
 | `[=[` levelled long brackets | 0 |
-| Markup inside a message | 1 (`[ruby text="・・・・・"]…[/ruby]`, one file) |
+| Markup inside a message | 1 (`[ruby text="・・・・・"]激し過ぎた[/ruby]`, one file) |
 
 Archive layout:
 
@@ -206,7 +206,8 @@ built and tested; the install half is what the answer decides.
 On `E:\OFFICELOVE\[v21894] Real Eroge Situation! Hx3\リアルエロゲシチュエーション！ H×3` (installed copy), the owner's
 steps:
 
-1. New project: detected as Artemis, the job runs, 303 scripts staged, 32,084 lines, speakers resolve onto characters.
+1. New project: detected as Artemis, the job runs, 302 scripts staged (303 listed; `scenario\label.lua` is a label
+   index), 298 files / 32,156 lines imported (the 4 stub scripts keep no file), speakers resolve onto characters.
 2. Translate one script, build, install, launch: the English text shows in the message window; the speaker plate is
    still Japanese (this part's decision, not a bug); choices show English.
 3. Uninstall: the game is Japanese again and no `scenario\` folder is left behind.
