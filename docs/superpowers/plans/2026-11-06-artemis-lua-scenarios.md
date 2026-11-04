@@ -125,12 +125,18 @@ No commit. Record the answer in the spec's "Open question" section and in the ma
   - a replacement holding `"` or `\` → unaffected, they are literal inside `[[…]]`;
   - a count that is too short or too long → `ValueError`.
 - [ ] **Step 2:** Run the tests. Expect RED.
-- [ ] **Step 3: Implement `write_script`.** The reader already recorded each message string's byte span; the writer
-  splices the new text into those spans from the end backwards, so no offset shifts.
+- [ ] **Step 3: Implement `write_script`.** The reader does not keep byte spans (Task 2 shipped `read_entries`
+  returning entries only), so the writer re-scans the same grammar and collects each message string's span itself. Both
+  functions then walk one shared scanner, so the spans cannot drift from what `read_entries` reports. Splice the new
+  text into the spans from the end backwards, so no offset shifts.
 - [ ] **Step 4:** Run the tests. Expect GREEN.
 - [ ] **Step 5:** Offline round trip on the real game: read + write all 303 scripts unchanged and compare hashes;
   every one must be identical. Record the result in the commit message.
 - [ ] **Step 6: Commit.** `git commit -m "feat: write translated Artemis scenario Lua"`.
+
+**Note for the implementer:** a replacement that ends in `]` would make `…]]` read as a closing bracket, so refuse it
+as the brief says. `read_entries` and `write_script` must agree on what a message is: a `write_script` given the
+entries of a file it cannot fully parse must raise rather than write a partial file.
 
 ---
 
