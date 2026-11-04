@@ -583,7 +583,7 @@ test('the Fallback row follows Escalate with the filter copy, a meta line and "O
   expect(screen.getByText('Fallback')).toBeInTheDocument()
   expect(
     screen.getByText(
-      'Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its retries. Put it on another provider, so the same block does not stop it too.'
+      'Takes over in two cases, in a run or on Reference: the runner was blocked by a prompt filter, or it failed after its retries. Put it on another provider, so the same block does not stop it too.'
     )
   ).toBeInTheDocument()
   const select = screen.getByLabelText('Fallback runner')
@@ -679,7 +679,7 @@ test('descriptions state what each stage does, and the honorifics box sits on it
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
   expect(screen.getByText('Translates every line from the Japanese.')).toBeInTheDocument()
   expect(screen.queryByText(/default for Auto-fix and Reference/)).not.toBeInTheDocument()
-  expect(screen.getByText(/Takes over a line in two cases/)).toBeInTheDocument()
+  expect(screen.getByText(/Takes over in two cases, in a run or on Reference/)).toBeInTheDocument()
   const box = screen.getByRole('checkbox', { name: /Protect standalone honorifics/ })
   expect(box.closest('label')?.parentElement).toHaveClass('text-muted')
 })
