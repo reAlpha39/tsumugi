@@ -47,6 +47,7 @@ from app.translation.prepare_characters import (
     parse_character_reply,
 )
 from app.translation.prepare_style import (
+    BASE_STYLE_GUIDE,
     STYLE_GUIDE_CUT,
     StyleAsk,
     parse_style_reply,
@@ -294,7 +295,7 @@ def _request_style_guide(
     env: _Env, ask: StyleAsk, *, blocked: bool
 ) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
     samples = style_samples(ask, env.by_id, env.config, blocked=blocked)
-    return style_guide_request(env.project, samples), samples
+    return style_guide_request(env.project, samples, BASE_STYLE_GUIDE), samples
 
 
 def _request_for(
