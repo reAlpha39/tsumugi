@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Search } from 'lucide-react'
 import { getFiles } from '../../services/api'
 import type { FileOut } from '../../types'
 import type { LineFilters } from './useLinePages'
+import { useSearchShortcut } from '../../hooks/useSearchShortcut'
 
 const DEBOUNCE_MS = 300
-const control = 'h-8 rounded-control border border-rule bg-input px-2 text-body placeholder:text-muted flex-1 basis-40 min-w-0'
+const control = 'h-8 rounded-control border border-rule bg-input px-2 text-body placeholder:text-muted text-ink flex-1 basis-40 min-w-0'
 
 const STATUSES = [
   ['untranslated', 'Untranslated'],
@@ -26,11 +28,13 @@ function DebouncedInput({
   placeholder = label,
   value,
   onCommit,
+  inputRef,
 }: {
   label: string
   placeholder?: string
   value: string
   onCommit: (text: string) => void
+  inputRef: RefObject<HTMLInputElement | null>
 }) {
   const [text, setText] = useState(value)
   const [seen, setSeen] = useState(value)
@@ -44,7 +48,13 @@ function DebouncedInput({
     const timer = setTimeout(() => onCommit(text), DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [text, value, onCommit])
-  return <input type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control}`} />
+  return (
+    <div className="relative flex min-w-0 flex-1 basis-40">
+      <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
+      <input ref={inputRef} type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control} pl-7 pr-8`} />
+      {!text && <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
+    </div>
+  )
 }
 
 interface FilterBarProps {
@@ -53,8 +63,10 @@ interface FilterBarProps {
   onChange: (patch: Partial<LineFilters>) => void
 }
 
-/** File, speaker, status, QC and text filters for the Scripts grid. */
+/** File, status, QC and unified text search filters for the Scripts grid. */
 export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
+  const searchRef = useRef<HTMLInputElement>(null)
+  useSearchShortcut(searchRef)
   const [files, setFiles] = useState<FileOut[]>([])
   const [filesFailed, setFilesFailed] = useState(false)
 
@@ -71,6 +83,7 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      <DebouncedInput inputRef={searchRef} label="Search" placeholder="Search speaker, text or #id" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
       <select
         aria-label="File"
         value={filters.file_id ?? ''}
@@ -84,7 +97,6 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
           </option>
         ))}
       </select>
-      <DebouncedInput label="Speaker" value={filters.speaker ?? ''} onCommit={(speaker) => onChange({ speaker: speaker || undefined })} />
       <select aria-label="Status" value={filters.status ?? ''} onChange={(e) => onChange({ status: e.target.value || undefined })} className={control}>
         <option value="">All statuses</option>
         {STATUSES.map(([value, label]) => (
@@ -101,7 +113,6 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
           </option>
         ))}
       </select>
-      <DebouncedInput label="Search" placeholder="Search text or #id" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
       {filesFailed && <span className="text-meta text-crimson">Could not load the file list.</span>}
     </div>
   )

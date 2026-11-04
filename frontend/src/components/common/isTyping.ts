@@ -2,6 +2,6 @@
 export function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    (target.isContentEditable || ['TEXTAREA', 'INPUT', 'SELECT'].includes(target.tagName))
+    (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null || ['TEXTAREA', 'INPUT', 'SELECT'].includes(target.tagName))
   )
 }

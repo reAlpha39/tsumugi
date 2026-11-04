@@ -52,7 +52,7 @@ export function TryCard({
           <span className={fieldLabel}>Runner</span>
           <select
             aria-label="Runner"
-            className={control}
+            className={`${control} w-48`}
             value={runner}
             onChange={(e) => onRunner(e.target.value)}
           >

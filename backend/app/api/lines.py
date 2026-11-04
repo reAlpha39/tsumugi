@@ -222,7 +222,11 @@ def window(
             query = query.filter(Line.id == int(by_id[1]))
         elif q:
             query = query.filter(
-                or_(Line.source_raw.icontains(q, autoescape=True), Line.translation.icontains(q, autoescape=True))
+                or_(
+                    Line.speaker_raw.icontains(q, autoescape=True),
+                    Line.source_raw.icontains(q, autoescape=True),
+                    Line.translation.icontains(q, autoescape=True),
+                )
             )
         page = query.order_by(ScriptFile.relative_path, Line.ordinal).offset(offset).limit(min(limit, MAX_LIMIT))
         return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
