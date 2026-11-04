@@ -447,29 +447,72 @@ def _error_text(error: Exception | None) -> str:
     return str(error) if error is not None else "empty reply"
 
 
+def _describe(batch: _Batch) -> str:
+    """What a batch asks about, for the log."""
+    n = len(batch.items)
+    if batch.kind == "glossary":
+        return f"{n} glossary term{'' if n == 1 else 's'}"
+    if batch.kind == "character":
+        return f"{n} character{'' if n == 1 else 's'}"
+    return "the style guide"
+
+
+def _record_fallback_event(env: _Env, batch: _Batch, kind: _FallbackKind, error: Exception | None) -> None:
+    what = _describe(batch)
+    if kind == "blocked":
+        text = f"{env.runner.name} blocked the prompt for {what}. Sending it to {env.fallback.name}"
+    else:
+        text = (
+            f"{env.runner.name} still failed on {what} ({_error_text(error)[:120]}). Sending it to {env.fallback.name}"
+        )
+    with env.ctx.Session() as db:
+        record(db, env.job_id, PREPARE_STAGE, "fallback", text, data={"kind": kind, "fallback": env.fallback.name})
+        db.commit()
+
+
+def _note_answered_by(env: _Env, harvest: _Harvest, kind: _FallbackKind) -> None:
+    """Says on each of the fallback's fresh proposals that it answered, and why. They are not stored yet."""
+    why = "blocked the prompt" if kind == "blocked" else "failed"
+    sentence = f"(Answered by {env.fallback.name}: {env.runner.name} {why}.)"
+    for proposal in harvest.proposals:
+        proposal.note = f"{proposal.note or ''} {sentence}".strip()
+
+
 def _log_failed_request(
     env: _Env, error: Exception | None, fallback_error: tuple[str, Exception | None] | None = None
 ) -> None:
     error_msg = _error_text(error)
+    fb_detail = None
     if fallback_error is not None:
         name, fb_error = fallback_error
         error_msg += f" (fallback {name} also failed: {_error_text(fb_error)})"
+        fb_detail = getattr(fb_error, "detail", None)
     with env.shared.lock, env.ctx.Session() as db:  # the log is read, extended and written back
         job = db.get(Job, env.job_id)
         job.log = [*job.log, {"line_ids": [], "error": error_msg}]
         data: dict[str, str] = {"note": error_msg}
         if getattr(error, "detail", None):
             data["detail"] = error.detail
+        if fb_detail:
+            data["fallback_detail"] = fb_detail
         record(db, env.job_id, PREPARE_STAGE, "failed", f"Request failed: {error_msg}", data=data)
         db.commit()
 
 
-def _record_reply_event(env: _Env, res: RunnerResult) -> None:
-    data = {"tokens_in": res.tokens_in, "tokens_out": res.tokens_out, "latency_ms": res.latency_ms}
+def _record_reply_event(env: _Env, res: RunnerResult, *, fallback: Runner | None = None) -> None:
+    data: dict[str, float | int | bool] = {
+        "tokens_in": res.tokens_in,
+        "tokens_out": res.tokens_out,
+        "latency_ms": res.latency_ms,
+    }
     if res.cost is not None:
         data["cost"] = res.cost
+    text = f"Reply in {res.latency_ms / 1000:.1f} s"
+    if fallback is not None:
+        data["fallback"] = True
+        text += f" from {fallback.name}"
     with env.ctx.Session() as db:
-        record(db, env.job_id, PREPARE_STAGE, "reply", f"Reply in {res.latency_ms / 1000:.1f} s", data=data)
+        record(db, env.job_id, PREPARE_STAGE, "reply", text, data=data)
         db.commit()
 
 
@@ -491,7 +534,7 @@ def _ask(
     harvest = _collect(env, batch, res, samples_map)
     if not harvest.usable:
         return None, error or Exception("unusable reply")
-    _record_reply_event(env, res)
+    _record_reply_event(env, res, fallback=runner)
     return harvest, None
 
 
@@ -503,8 +546,12 @@ def _retry(env: _Env, parts: Sequence[_Batch], *, blocked: bool) -> _Harvest:
         harvest, error = _ask(env, part, blocked=blocked)
         fallback_error = None
         if harvest is None and env.fallback is not None:
+            kind = _fallback_kind(error)
             with env.fallback_gate:
+                _record_fallback_event(env, part, kind, error)
                 harvest, fb_error = _ask(env, part, runner=env.fallback)
+            if harvest is not None:
+                _note_answered_by(env, harvest, kind)
             fallback_error = (env.fallback.name, fb_error)
         if harvest is None:
             _log_failed_request(env, error, fallback_error)
