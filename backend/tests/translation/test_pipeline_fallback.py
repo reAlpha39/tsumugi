@@ -665,3 +665,126 @@ def test_the_stage_runners_answer_is_not_marked_fallback(ctx_with_lines, make_jo
 
     replies = _reply_events(ctx, job_id)
     assert replies and all("fallback" not in r for r in replies)
+
+
+# --- lines the stage runner leaves out ----------------------------------------------------------------------------
+
+
+def test_a_line_left_out_after_its_retry_goes_to_the_fallback(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    left = lines[2].id
+    runner = FlakyRunner(fail=lambda req, n: None, drop={left})
+    fb = FB(fail=lambda req, n: None)
+
+    job_id, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    assert outcome == "done"
+    assert [list(req.line_ids) for req in runner.requests] == [[line.id for line in lines[1:7]], [left]]
+    assert [list(req.line_ids) for req in fb.requests] == [[left]]
+    (message,) = _events(ctx, job_id, "fallback")
+    assert message == f"fake still failed on line #{left} ({MISSING_ERROR}). Sending them to fb"
+    results, failures = _flatten(captured)
+    assert failures == []
+    assert [r.fallback for r in results] == [None, None, "failed"]
+    assert results[2].replies[left].answered_with == "(Answered by fb: fake failed.)"
+    assert results[2].replies[left].answered_by == "api:fb"
+
+
+def test_lines_left_out_of_one_chunk_go_to_the_fallback_together(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    left = [lines[2].id, lines[5].id]
+    runner = FlakyRunner(fail=lambda req, n: None, drop=set(left))
+    fb = FB(fail=lambda req, n: None)
+
+    _, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    assert outcome == "done"
+    assert [list(req.line_ids) for req in fb.requests] == [left]
+    _, failures = _flatten(captured)
+    assert failures == []
+
+
+def test_a_line_the_fallback_leaves_out_too_fails_as_missing(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    left = lines[2].id
+    runner = FlakyRunner(fail=lambda req, n: None, drop={left})
+    fb = FB(fail=lambda req, n: None, drop={left})
+
+    _, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    assert outcome == "done_with_errors"
+    assert len(fb.requests) == 1
+    _, failures = _flatten(captured)
+    assert [(f.line_ids, f.error) for f in failures] == [([left], f"{MISSING_ERROR} (fallback fb also failed: fb answered none of the asked lines)")]
+
+
+def test_a_failing_fallback_names_both_errors(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    left = lines[2].id
+    runner = FlakyRunner(fail=lambda req, n: None, drop={left})
+    fb = FB(fail=lambda req, n: "failed")
+
+    _, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    assert outcome == "done_with_errors"
+    _, failures = _flatten(captured)
+    assert [(f.line_ids, f.error) for f in failures] == [([left], f"{MISSING_ERROR} (fallback fb also failed: boom 1)")]
+    assert failures[0].diagnostics["runner"] is None  # both runners' attempts are kept
+    assert {a["runner"] for a in failures[0].diagnostics["attempts"]} == {"fake", "fb"}
+
+
+def test_a_split_parts_left_out_line_never_reaches_the_fallback(ctx_with_lines, make_job_ctx, monkeypatch):
+    monkeypatch.setattr(ladder, "FAILED_LIMIT", 10_000)
+    ctx, lines = ctx_with_lines
+    left = lines[2].id
+    runner = FlakyRunner(fail=lambda req, n: "failed" if len(req.line_ids) == 6 else None, drop={left})
+    fb = FB(fail=lambda req, n: "failed")
+
+    _, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    assert outcome == "done_with_errors"
+    assert [len(req.line_ids) for req in fb.requests] == [6]  # the whole piece once, never the split part's line
+    _, failures = _flatten(captured)
+    assert [(f.line_ids, f.error) for f in failures] == [([left], MISSING_ERROR)]
+
+
+def test_a_ladder_steps_left_out_line_does_not_ask_the_fallback_again(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    left = lines[2].id
+    runner = FlakyRunner(fail=lambda req, n: "blocked" if n == 1 else None, drop={left})
+    fb = FB(fail=lambda req, n: "failed")
+
+    _, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    assert outcome == "done_with_errors"
+    assert len(fb.requests) == 1  # asked once for the blocked piece, not again for the left-out line
+    _, failures = _flatten(captured)
+    assert [(f.line_ids, f.error) for f in failures] == [([left], MISSING_ERROR)]
+
+
+def test_a_left_out_line_without_a_fallback_is_unchanged(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    left = lines[2].id
+    runner = FlakyRunner(fail=lambda req, n: None, drop={left})
+
+    job_id, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, None)
+
+    assert outcome == "done_with_errors"
+    assert len(runner.requests) == 2
+    assert _events(ctx, job_id, "fallback") == []
+    _, failures = _flatten(captured)
+    assert [(f.line_ids, f.error) for f in failures] == [([left], MISSING_ERROR)]
+
+
+def test_a_line_left_out_after_a_failed_retry_goes_to_the_fallback_once(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    left = lines[2].id
+    runner = FlakyRunner(fail=lambda req, n: "failed" if n == 1 else None, drop={left})
+    fb = FB(fail=lambda req, n: "failed")
+
+    _, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+
+    assert outcome == "done_with_errors"
+    assert [list(req.line_ids) for req in fb.requests] == [[left]]  # not asked for the failed call, once for the line
+    _, failures = _flatten(captured)
+    assert [(f.line_ids, f.error) for f in failures] == [([left], f"{MISSING_ERROR} (fallback fb also failed: boom 1)")]
