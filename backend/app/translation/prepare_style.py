@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -15,11 +16,13 @@ from app.translation.speakers import is_placeholder
 STYLE_SAMPLES = 10
 STYLE_GUIDE_CUT = 8000
 STYLE_PREFIX = "You review the style guide"
+BASE_STYLE_GUIDE = (Path(__file__).with_name("base_style_guide.md")).read_text(encoding="utf-8").strip()
+BASE_CONTEXT_MARK = "<One or two sentences"
 
 SYSTEM = f"""{STYLE_PREFIX} of a visual novel translation.
 Propose a revised guide only when something important for consistent translation is missing (the default narration tense, how to render sound effects, how to write inner thoughts, and the like).
 Keep the owner's wording and every existing rule, add and do not rewrite.
-For an empty guide write a complete draft.
+For an empty guide you get a base guide: replace its Context placeholder (the text in < >) with one or two sentences about this game from the samples, keep every base rule, and add only what this game needs.
 Reply with only one JSON object:
 {{"1": {{"text": "<the complete revised guide>", "note": "<what you added, one sentence>"}}}}
 Or reply with "text": "-" when nothing is missing.
@@ -91,7 +94,7 @@ def style_guide_request(
     if guide_text:
         parts.append(f"Current style guide:\n{guide_text}")
     else:
-        parts.append("The style guide is empty: write a full draft.")
+        parts.append(f"The style guide is empty. Base style guide:\n{BASE_STYLE_GUIDE}")
 
     for kind, heading in (("dialogue", "Dialogue samples:"), ("narration", "Narration samples:")):
         kind_samples = samples.get(kind, ())
@@ -138,6 +141,8 @@ def parse_style_reply(
     ):
         text = None
     elif is_placeholder(raw_text):  # empty, no letter or digit, or n/a, none, null, tbd
+        return None
+    elif BASE_CONTEXT_MARK in raw_text:  # the base guide's Context left unfilled
         return None
     else:
         text = raw_text
