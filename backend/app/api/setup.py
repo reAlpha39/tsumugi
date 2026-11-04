@@ -138,13 +138,26 @@ def start_prepare(
                 raise HTTPException(status_code=409, detail=str(e)) from None
             except LookupError:
                 raise HTTPException(status_code=409, detail="no prepare runner") from None
+            fallback = None
+            if (project.stage_runners or {}).get("fallback"):
+                try:
+                    fallback = runner_for(request.app.state.settings, project, "fallback")
+                except AgyPathError as e:
+                    raise HTTPException(status_code=409, detail=str(e)) from None
+                except LookupError:
+                    raise HTTPException(status_code=409, detail="no fallback runner") from None
+            runners = {"prepare": runner_record(runner)} | ({"fallback": runner_record(fallback)} if fallback else {})
 
             job = Job(
                 stage="prepare",
                 runner={"name": getattr(runner, "name", "unknown"), "model": getattr(runner, "model", "unknown")},
                 scope={},
-                summary={"runners": {"prepare": runner_record(runner)}},
-                options={"prepare": True, "include_declined": body.include_declined if body else False},
+                summary={"runners": runners},
+                options={
+                    "prepare": True,
+                    "include_declined": body.include_declined if body else False,
+                    "fallback": fallback is not None,
+                },
                 log=[],
             )
             db.add(job)
@@ -153,7 +166,7 @@ def start_prepare(
     finally:
         lock.release()
 
-    threading.Thread(target=run_prepare, args=(ctx, job_id, runner), daemon=True).start()
+    threading.Thread(target=run_prepare, args=(ctx, job_id, runner, fallback), daemon=True).start()
     return {"id": job_id}
 
 
