@@ -22,7 +22,8 @@ from tests.fixtures import SAMPLE_KS
         ("game.pfs", b"pf8", "data/more", True, False),  # two levels down does not
         ("GAME.PFS", b"pf8", "", True, True),
         ("game.pfs", b"pf2", "", True, False),  # an older archive holds media, not scripts
-        ("game.pfs.000", b"pf8", "", True, False),  # only the exact `.pfs` name holds scripts
+        ("game.pfs.000", b"pf8", "", True, True),  # a numbered split holds scripts when the magic says so
+        ("game.pfs.000", b"pf2", "", True, False),  # a `pf2` media split stays undetected
         ("game.pfs", b"pf8", "", False, False),
     ],
 )
@@ -54,6 +55,35 @@ def test_pfs_archives_sorted_and_magic_checked(tmp_path):
     assert pfs_archives(tmp_path) == [tmp_path / "a.pfs", tmp_path / "b.pfs"]
 
 
+def test_a_split_archive_is_found(tmp_path):
+    # A 2018 build splits its archives: every scenario is in `root.pfs.002`, so the numeric suffix must not hide it.
+    (tmp_path / "root.pfs").write_bytes(b"pf6" + b"\x00" * 8)
+    (tmp_path / "root.pfs.000").write_bytes(b"pf6" + b"\x00" * 8)
+    (tmp_path / "root.pfs.002").write_bytes(b"pf6" + b"\x00" * 8)
+    assert pfs_archives(tmp_path) == [
+        tmp_path / "root.pfs",
+        tmp_path / "root.pfs.000",
+        tmp_path / "root.pfs.002",
+    ]
+
+
+def test_a_pf2_split_is_not_a_script_archive(tmp_path):
+    (tmp_path / "root.pfs.000").write_bytes(b"pf2" + b"\x00" * 8)
+    assert pfs_archives(tmp_path) == []
+
+
+def test_a_pfs_name_without_the_magic_is_not_returned(tmp_path):
+    (tmp_path / "notes.pfs").write_bytes(b"not an archive")
+    (tmp_path / "notes.pfs.000").write_bytes(b"not an archive")
+    assert pfs_archives(tmp_path) == []
+
+
+def test_a_single_pfs_game_is_unchanged(tmp_path):
+    # Aibeya 3 and Toshiue Kanojo 2: one archive named exactly `*.pfs`, which still answers as before.
+    game = artemis_game(tmp_path / "game", archive="aibeya3.pfs")
+    assert pfs_archives(game) == [game / "aibeya3.pfs"]
+
+
 def test_an_unreadable_pfs_is_not_evidence_of_artemis(tmp_path, monkeypatch):
     # A locked archive must read as "not this engine", not as a 500 out of POST /api/projects.
     game = artemis_game(tmp_path / "game")
@@ -79,6 +109,8 @@ def test_adapter_facts():
     assert adapter.is_sidecar("A.AST") is True
     assert adapter.is_sidecar("a.ast.json") is False
     assert adapter.is_sidecar("system/ui.asb") is False
+    assert adapter.is_sidecar("scenario/01/a.lua") is True
+    assert adapter.is_sidecar("system/csv.lua") is False  # the engine's own script is never one of ours
 
 
 def test_registered_last():

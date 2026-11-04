@@ -1,10 +1,11 @@
-"""Artemis: scripts read from `.pfs` archives with the bundled GARbro and VNTextPatch (later tasks).
+"""Artemis: scripts read from `.pfs` archives with the bundled GARbro, VNTextPatch and the Lua reader.
 
-A folder is this engine when it holds an `.exe` and a `*.pfs` whose first three bytes say `pf6` or `pf8`. The
-archive's name matters: `.pfs.000` and up are media, and an older `pf2` archive holds no scripts. The scripts are
-`.ast`, UTF-8, and the engine reads a loose file before the archived copy, so the patch is a folder of exported
-scripts laid over the game's own tree. Detection probes the magic only; whether an archive holds any `.ast` is the
-extraction's question.
+A folder is this engine when it holds an `.exe` and an archive whose first three bytes say `pf6` or `pf8`, named
+`*.pfs` or a split such as `*.pfs.002`; an older `pf2` archive holds no scripts. The scripts are either `.ast`, UTF-8,
+read by VNTextPatch, or `scenario/*.lua` Lua tables read in-process (`lua_scenario`); both arrive as a `<rel>` +
+`<rel>.json` pair and both install as loose files. The engine reads a loose file before the archived copy, so the
+patch is a folder of exported scripts laid over the game's own tree. Detection probes the magic only; whether an
+archive holds any script is the extraction's question.
 """
 
 import hashlib
@@ -18,6 +19,7 @@ from pathlib import Path
 
 from app.core.config import Settings
 from app.engines import loose_install
+from app.engines.artemis import lua_scenario
 from app.engines.artemis.markup import UnknownMarkup, from_plain, to_plain
 from app.engines.artemis.names import set_names, shown_names
 from app.engines.base import (
@@ -41,10 +43,11 @@ PFS_MAGICS = (b"pf6", b"pf8")
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an Artemis game's scripts come from Extract with bundled tools"
 )
-# Every script came back as a stub: the game keeps its story text outside its scripts, so BGI's "nothing read" would
-# be built from an empty `unreadable` list and explain nothing.
+# Every script came back as a stub: the text is in the scripts but in a layout nothing here can read, so BGI's
+# "nothing read" would be built from an empty `unreadable` list and explain nothing.
 NO_TEXT = (
-    "no .ast script holds Japanese text: this game keeps its story text outside its scripts, which Tsumugi does not read"
+    "no script in a layout Tsumugi reads: this game's .ast files hold their text in per-language tables (text[N].ja), "
+    "which VNTextPatch cannot read, and its .lua scripts hold no message"
 )
 
 logger = logging.getLogger(__name__)
@@ -59,14 +62,27 @@ def _has_magic(path: Path) -> bool:
 
 
 def pfs_archives(game_path: Path) -> list[Path]:
-    """Every script `.pfs` in the folder or one level down, sorted by path."""
-    found = (p for p in game_path.glob("*") if p.suffix.lower() == ".pfs")
-    below = (p for p in game_path.glob("*/*") if p.suffix.lower() == ".pfs")
+    """Every script `.pfs` in the folder or one level down, sorted by path.
+
+    A name counts when a `.pfs` part ends it or is followed only by `.` and digits, so a split archive such as
+    `root.pfs.002` is found; the magic decides, so a `pf2` media split still is not.
+    """
+    found = (p for p in game_path.glob("*") if _pfs_name(p.name))
+    below = (p for p in game_path.glob("*/*") if _pfs_name(p.name))
     return sorted(p for p in [*found, *below] if _has_magic(p))
+
+
+def _pfs_name(name: str) -> bool:
+    stem, dot, rest = name.lower().rpartition(".pfs")
+    return bool(dot) and (not rest or (rest.startswith(".") and rest[1:].isdigit()))
 
 
 def is_ast(rel: str) -> bool:
     return rel.lower().endswith(".ast")
+
+
+def is_lua(rel: str) -> bool:
+    return rel.lower().endswith(".lua")
 
 
 def slots(entry: dict) -> list[str]:
@@ -135,6 +151,46 @@ def _entries_for(source: list[dict], rel: str, msgs: list[ExportMessage]) -> lis
         _, tokens = to_plain(entry["message"])
         replaced[m.ordinal] = {**entry, "message": from_plain(m.body, tokens)}
     return [replaced.get(i, entry) for i, entry in enumerate(source)]
+
+
+def _write_lua(workdir: Path, rel: str, msgs: list[ExportMessage], out_dir: Path) -> None:
+    """A `scenario/*.lua` with the translated strings spliced in, then read back. No tool runs: the reader and the
+    writer are this app's own.
+
+    A name tag is never written: the game draws a speaker name from an image plate (`name_<speaker>.png`), so English
+    in `["0"]` would blank the plate. A `[[…]]` string cannot hold a line break, so a body the pipeline wrapped is
+    joined back into one line.
+    """
+    source = read_entries(workdir / "source" / f"{rel}.json")
+    if source is None:
+        raise RuntimeError(f"cannot read the {rel} sidecar; re-import the game")
+    asked = [{**entry, "message": " ".join(entry["message"].splitlines())} for entry in _entries_for(source, rel, msgs)]
+    try:
+        data = lua_scenario.write_script(
+            (workdir / "source" / rel).read_bytes(), [entry["message"] for entry in asked]
+        )
+    except ValueError as e:
+        raise RuntimeError(f"{rel}: {e}") from e
+    _check_lua(rel, data, asked)
+    target = out_dir / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)  # only now: a script that failed the read-back leaves no file for it
+
+
+def _check_lua(rel: str, data: bytes, asked: list[dict]) -> None:
+    """Prove what was written: the bytes parsed again, and every entry compared with the one handed to the writer.
+
+    Comparing every message, not just the one translated, is what catches a splice that landed on the wrong span: the
+    writer works by byte offset, so a block whose tag precedes its text can shift the rest of the file.
+    """
+    entries = lua_scenario.read_entries(data)
+    if entries is None:
+        raise RuntimeError(f"{rel}: the written script cannot be read back")
+    if len(entries) != len(asked):
+        raise RuntimeError(f"{rel}: the written script holds {len(entries)} messages, not {len(asked)}")
+    for i, (entry, want) in enumerate(zip(entries, asked)):
+        if entry["message"] != want["message"] or slots(entry) != slots(want):
+            raise RuntimeError(f"{rel}: the written script differs at entry {i + 1}")
 
 
 def _write_one(
@@ -216,6 +272,15 @@ def _check_written(
             raise RuntimeError(f"VNTextPatch wrote {rel} without line {i}")
 
 
+def _patch_files(patch: Path) -> list[tuple[str, Path]]:
+    """Every exported script under the patch, as `(archive path, file)`: `.ast` and `scenario/*.lua` both install
+    loose, and one folder of them is one patch. A `.lua` outside `scenario/` is the engine's own script and is not
+    installed over."""
+    found = [*patch.rglob("*.ast"), *patch.rglob("*.lua")]
+    rels = [p.relative_to(patch).as_posix() for p in sorted(found)]
+    return [(rel, patch / rel) for rel in rels if not rel.lower().endswith(".lua") or lua_scenario.is_scenario(rel)]
+
+
 def _check_unique_rels(rels: list[str]) -> None:
     """Two rels that differ only in case are one file on Windows, so each whole lower-cased rel must be unique."""
     seen: set[str] = set()
@@ -264,7 +329,9 @@ class ArtemisAdapter(EngineAdapter):
         return NOTHING_TO_EXTRACT
 
     def is_sidecar(self, rel: str) -> bool:
-        return is_ast(rel)  # a `.ast` is written whole; the export checks it against its sidecar
+        # both are written whole; the export checks each against its sidecar. A `.lua` only under `scenario/`: a
+        # `system/*.lua` is the engine's own and is never a script of ours
+        return is_ast(rel) or lua_scenario.is_scenario(rel)
 
     def patch_filename(self) -> str:
         """Empty: the patch is the folder of exported scripts, not a file (see `build_patch`)."""
@@ -289,12 +356,14 @@ class ArtemisAdapter(EngineAdapter):
         """Stage every readable script of the extracted folder with its JSON sidecar beside it.
 
         The folder is what the extraction job filled (`extract.py`); this only reads it, so no tool runs and no archive
-        is opened. A script whose JSON is missing or unusable is named in `unreadable` and skipped, because one bad
-        scene must not cost the whole import; a stub scene (`[]`) is skipped quietly, and every script coming back a
-        stub is `NO_TEXT`, since importing nothing would orphan every line the project has. `game_path`,
-        `exclude_archives` and `encrypted` do not apply: the job already chose the archives.
+        is opened. A `.ast` and a `scenario/*.lua` are both a `<rel>` + `<rel>.json` pair: VNTextPatch read the first,
+        the Lua reader the second, and the import cannot tell them apart. A script whose JSON is missing or unusable is
+        named in `unreadable` and skipped, because one bad scene must not cost the whole import; a stub scene (`[]`) is
+        skipped quietly, and every script coming back a stub is `NO_TEXT`, since importing nothing would orphan every
+        line the project has. `game_path`, `exclude_archives` and `encrypted` do not apply: the job already chose the
+        archives.
         """
-        story = [rel for rel in _folder_files(extracted_dir) if is_ast(rel)]  # sorted by rel, forward slashes
+        story = [rel for rel in _folder_files(extracted_dir) if is_ast(rel) or lua_scenario.is_scenario(rel)]
         if not story:
             raise NeedsExtraction()
         stage = workdir / "source.new"
@@ -352,11 +421,12 @@ class ArtemisAdapter(EngineAdapter):
     ) -> list[Path]:
         """Each script with its translated messages, the English in the shown name slot, and the result read back.
 
-        Slot one is the character's identity (the key the game looks faces and voices up by), so it is never written:
-        the names handed to `insertlocal` are the source's own, and slot two is set on the written text afterwards
-        (`artemis.names`). `insertlocal` refuses a change in slot count by writing an empty file and exiting 0, so
-        nothing it says can be trusted: the script it wrote is read back and compared, and only a script that holds
-        what was asked for reaches `out_dir`. One script per call in its own folders, because a batch reports one
+        A `.ast` goes through `insertlocal`, a `scenario/*.lua` through `lua_scenario.write_script`; both are read back
+        and compared entry by entry, and only a script that holds what was asked for reaches `out_dir`. Slot one of an
+        `.ast` name table is the character's identity (the key the game looks faces and voices up by), so it is never
+        written: the names handed to `insertlocal` are the source's own, and slot two is set on the written text
+        afterwards (`artemis.names`). `insertlocal` refuses a change in slot count by writing an empty file and exiting
+        0, so nothing it says can be trusted. One script per call in its own folders, because a batch reports one
         result for the whole folder and a script it refused could not be named.
         """
         if out_dir.exists():
@@ -364,7 +434,10 @@ class ArtemisAdapter(EngineAdapter):
         out_dir.mkdir(parents=True)
         written = []
         for rel in sorted(rel for rel, msgs in messages.items() if msgs):
-            _write_one(self.settings, workdir, rel, messages[rel], out_dir, names or {})
+            if is_lua(rel):
+                _write_lua(workdir, rel, messages[rel], out_dir)
+            else:
+                _write_one(self.settings, workdir, rel, messages[rel], out_dir, names or {})
             written.append(out_dir / rel)
         return written
 
@@ -372,7 +445,7 @@ class ArtemisAdapter(EngineAdapter):
         """Nothing is packed: the engine reads a loose file in the game folder before the same entry in an archive, so the
         patch *is* the folder of exported scripts, laid out as the archive tree. A folder with no script in it is a
         failed build, not an empty patch."""
-        if not any(p.is_file() for p in scripts_dir.glob("**/*.ast")):
+        if not _patch_files(scripts_dir):
             raise RuntimeError(f"no script to install in {scripts_dir}")
         return scripts_dir
 
@@ -385,15 +458,15 @@ class ArtemisAdapter(EngineAdapter):
         installed_sha: str | None,
         installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        """Copy each `**/*.ast` into the game folder at its archive path, making the folders it needs. No DLL.
+        """Copy each `**/*.ast` and `**/*.lua` into the game folder at its archive path, making the folders it needs.
+        No DLL.
 
-        The build folder mirrors the archive tree, so `script/scene_a.ast` lands as `script/scene_a.ast`: the entry
-        names in `installed_files` are `/`-separated archive paths. A folder the install made is recorded so uninstall
-        can remove it again (`loose_install`). The game's `.pfs` is never touched: a loose file is read first.
+        The build folder mirrors the archive tree, so `script/scene_a.ast` lands as `script/scene_a.ast` and
+        `scenario/01/a.lua` as `scenario/01/a.lua`: the entry names in `installed_files` are `/`-separated archive
+        paths. A folder the install made is recorded so uninstall can remove it again (`loose_install`). The game's
+        `.pfs` is never touched: a loose file is read first.
         """
-        return loose_install.install(
-            [(p.relative_to(patch).as_posix(), p) for p in sorted(patch.rglob("*.ast"))], game_path, installed_files
-        )
+        return loose_install.install(_patch_files(patch), game_path, installed_files)
 
     def uninstall_patch(
         self,
