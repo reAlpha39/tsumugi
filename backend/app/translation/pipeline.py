@@ -403,9 +403,11 @@ def _resend_missing(
     left: list[Line],
     runner: Runner,
     diagnostics: list[dict],
+    use_fallback: bool = False,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     results: list[RunnerResult] = []
     failures: list[Failure] = []
+    stubborn: list[Line] = []  # still left out when sent alone
 
     def send(part: list[Line], missing: list[Line]) -> None:
         ids = [line.id for line in part]
@@ -434,7 +436,7 @@ def _resend_missing(
         if not still:
             return
         if len(part) == 1:
-            failures.append(Failure(ids, MISSING_ERROR))
+            stubborn.extend(part)
         elif len(still) == 1:
             send(still, still)
         else:
@@ -446,7 +448,34 @@ def _resend_missing(
     elif left:
         for part in split(left):
             send(part, left)
+    if stubborn:
+        r, f = _hand_off_missing(db, run, job, project, config, stubborn, use_fallback, diagnostics)
+        results.extend(r)
+        failures.extend(f)
     return results, failures
+
+
+def _hand_off_missing(
+    db: Session,
+    run: _Run,
+    job: Job,
+    project: Project,
+    config: ParserConfig,
+    stubborn: list[Line],
+    use_fallback: bool,
+    diagnostics: list[dict],
+) -> tuple[list[RunnerResult], list[Failure]]:
+    """Lines still left out after their alone retry go to the fallback together, once; else each fails as
+    missing."""
+    if not (use_fallback and run.fallback):
+        return [], [Failure([line.id], MISSING_ERROR) for line in stubborn]
+    request = run.build_request(db, project, stubborn, config, None, True)
+    error = RunnerError(MISSING_ERROR)
+    handed = _hand_off(db, run, job, project, config, stubborn, request, "failed", error, diagnostics)
+    if isinstance(handed, tuple):
+        return handed
+    note = f"{MISSING_ERROR} (fallback {run.fallback.name} also failed: {handed})"
+    return [], [Failure([line.id], note, handed.detail) for line in stubborn]
 
 
 def _finish(
@@ -459,14 +488,16 @@ def _finish(
     result: RunnerResult,
     runner: Runner | None = None,
     diagnostics: list[dict] | None = None,
+    use_fallback: bool = False,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    """use_fallback: whether the piece's left-out lines may still go to the fallback (it has not been asked for it)."""
     runner = runner or run.runner
     diagnostics = diagnostics if diagnostics is not None else []
     left = [line for line in piece if line.id not in result.replies]
     _capture_diagnostic(diagnostics, [line.id for line in piece], result.diagnostic_response, runner=runner.name,
                         reason=result.diagnostic_reason,
                         missing={line.id for line in left})
-    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner, diagnostics)
+    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner, diagnostics, use_fallback)
     failures = [_with_diagnostics(failure, diagnostics) for failure in failures]
     return [result, *results], failures
 
@@ -574,7 +605,8 @@ def _solve(
     if run.streaks.halted.is_set():
         return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
     try:
-        return _finish(db, run, job, project, config, piece, _call(db, run, job, request), diagnostics=diagnostics)
+        return _finish(db, run, job, project, config, piece, _call(db, run, job, request), diagnostics=diagnostics,
+                       use_fallback=use_fallback)
     except RunnerError as first:
         error = first
         _capture_diagnostic(diagnostics, [line.id for line in piece], first.diagnostic_response,
@@ -626,7 +658,8 @@ def _solve(
             text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
             _note(db, run, ids, text, request, error.reason, 1)
             try:
-                return _finish(db, run, job, project, config, piece, _call(db, run, job, request), diagnostics=diagnostics)
+                return _finish(db, run, job, project, config, piece, _call(db, run, job, request),
+                               diagnostics=diagnostics, use_fallback=use_fallback)
             except RunnerError as e:
                 error = e
                 _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
