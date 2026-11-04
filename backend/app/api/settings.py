@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from app.core.config import AssistantSettings, RunnerConfig, Settings, load_settings, save_changes
 from app.core.secrets import delete_key, get_key, set_key
 from app.core.security import require_host
+from app.translation.prepare_style import BASE_GUIDE_CUT, BASE_STYLE_GUIDE, base_style_guide_text
 from app.translation.runners import is_openrouter
 
 router = APIRouter(prefix="/api/settings")
@@ -91,6 +92,36 @@ def put_assistant(body: AssistantSettings, request: Request) -> dict:
         save_changes(assistant=body)
         app.state.settings = app.state.settings.model_copy(update={"assistant": body})
         return _assistant_view(app.state.settings)
+
+
+class BaseStyleGuideBody(BaseModel):
+    text: str | None
+
+
+def _base_guide_view(settings: Settings) -> dict:
+    text = base_style_guide_text(settings)
+    return {"text": text, "default_text": BASE_STYLE_GUIDE, "is_default": settings.base_style_guide is None}
+
+
+@router.get("/base-style-guide")
+def get_base_style_guide(request: Request) -> dict:
+    with request.app.state.settings_lock:
+        return _base_guide_view(request.app.state.settings)
+
+
+@router.put("/base-style-guide")
+def put_base_style_guide(body: BaseStyleGuideBody, request: Request) -> dict:
+    app = request.app
+    text = body.text.strip() if body.text is not None else None
+    if text is not None and not text:
+        raise HTTPException(status_code=422, detail="the base style guide cannot be empty")
+    if text is not None and len(text) > BASE_GUIDE_CUT:
+        raise HTTPException(status_code=422, detail=f"the base style guide is over {BASE_GUIDE_CUT} characters")
+    stored = None if text in (None, BASE_STYLE_GUIDE) else text
+    with app.state.settings_lock:
+        save_changes(base_style_guide=stored)
+        app.state.settings = app.state.settings.model_copy(update={"base_style_guide": stored})
+        return _base_guide_view(app.state.settings)
 
 
 @router.get("")

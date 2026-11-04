@@ -86,6 +86,7 @@ class Settings(BaseModel):
     agy_path: str | None = None  # the agent CLI that Let an agent extract runs
     user_tools_dir: str | None = None  # extra extraction tools the user offers that agent
     lan_host_actions: bool = False  # lets a LAN session do the host actions that do not need the Windows screen
+    base_style_guide: str | None = None  # None: the shipped base guide (translation/base_style_guide.md)
 
 
 def save_settings(s: Settings) -> None:

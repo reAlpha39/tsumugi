@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.config import Settings
 from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
@@ -15,9 +16,15 @@ from app.translation.speakers import is_placeholder
 
 STYLE_SAMPLES = 10
 STYLE_GUIDE_CUT = 8000
+BASE_GUIDE_CUT = 6500  # leaves room under STYLE_GUIDE_CUT for what a game adds
 STYLE_PREFIX = "You review the style guide"
 BASE_STYLE_GUIDE = (Path(__file__).with_name("base_style_guide.md")).read_text(encoding="utf-8").strip()
 BASE_CONTEXT_MARK = "<One or two sentences"
+
+
+def base_style_guide_text(settings: Settings) -> str:
+    """The owner's base guide when set, else the shipped one."""
+    return settings.base_style_guide or BASE_STYLE_GUIDE
 
 SYSTEM = f"""{STYLE_PREFIX} of a visual novel translation.
 Propose a revised guide only when something important for consistent translation is missing (the default narration tense, how to render sound effects, how to write inner thoughts, and the like).
