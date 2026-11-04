@@ -3,7 +3,7 @@ import type { JSX, RefObject } from 'react'
 import { ENGINE_LABELS, SORTS, STATUS_TABS, type SortKey, type StatusFilter } from './projectList'
 import type { UseListFilters } from './useListFilters'
 
-const SELECT = 'h-8 rounded-control border border-rule bg-surface px-2 text-body text-ink'
+const SELECT = 'h-8 rounded-control border border-rule bg-input px-2 text-body text-ink disabled:cursor-not-allowed disabled:opacity-55'
 
 interface ProjectsToolbarProps {
   counts: Record<StatusFilter, number>
@@ -30,7 +30,7 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
               set({ q: '' })
             }
           }}
-          className="h-8 w-full rounded-control border border-rule bg-input pl-7.5 pr-13 text-body text-ink focus:border-indigo"
+          className="h-8 w-full rounded-control border border-rule bg-input pl-7.5 pr-13 text-body text-ink"
         />
         {!q && <kbd aria-hidden="true" className="absolute right-2 top-1.5 rounded border border-rule px-1.5 text-meta text-muted">/</kbd>}
       </div>
@@ -41,7 +41,7 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
             type="button"
             aria-pressed={status === t.key}
             onClick={() => set({ status: t.key })}
-            className={`rounded-full px-2.5 py-1 text-meta ${status === t.key ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:text-ink'}`}
+            className={`rounded-full px-2.5 py-1 text-meta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo ${status === t.key ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:bg-paper hover:text-ink'}`}
           >
             {t.label} <span className="opacity-75">{counts[t.key]}</span>
           </button>
