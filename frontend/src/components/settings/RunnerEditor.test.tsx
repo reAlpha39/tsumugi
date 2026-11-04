@@ -933,7 +933,7 @@ test('heads cards with the name and kind, including a new runner', async () => {
   render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
   expect(within(screen.getByRole('region', { name: 'Runner 1' })).getByText('local')).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Runner 1' })).getByText('API')).toBeInTheDocument()
-  expect(within(screen.getByRole('region', { name: 'Runner 2' })).getByText('agy')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Runner 2' })).getByText('AGY')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
   expect(screen.getByText('Untitled runner')).toBeInTheDocument()
 })
@@ -1034,8 +1034,8 @@ test('an invalid row still reports its position among all rows', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Runner 2: lines per call must be 1 to 100.')
 })
 
-test('a collapsed agy runner shows the lowercase agy kind', () => {
+test('a collapsed agy runner shows the AGY kind', () => {
   render(<RunnerEditor runners={[saved('agy-runner', 'agy')]} onSaved={vi.fn()} />)
-  expect(screen.getByText('agy')).toBeInTheDocument()
+  expect(screen.getByText('AGY')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
 })

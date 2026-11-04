@@ -296,7 +296,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                 <div className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="flex min-w-0 items-baseline gap-2">
                     <span className="truncate font-medium">{row.name || 'Untitled runner'}</span>
-                    <span className="shrink-0 text-meta text-muted">{isApi ? 'API' : 'agy'}</span>
+                    <span className="shrink-0 text-meta text-muted">{isApi ? 'API' : 'AGY'}</span>
                   </div>
                   <button type="button" className={secondaryButton} onClick={() => setOpenId(openId === row.id ? null : row.id)}>
                     {openId === row.id ? 'Close' : 'Edit'}
