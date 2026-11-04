@@ -265,6 +265,20 @@ def test_seed_dump_copies_a_yuris_script_with_its_json_when_it_has_one(tmp_path)
     assert (target / "a.ybn.json").read_bytes() == b"[1]"
 
 
+def test_a_siglus_scene_counts_as_a_script_but_its_csv_does_not(tmp_path):
+    _write(tmp_path, {"a.ss": b"a", "a.dat.csv": b"csv", "a.dat": b"dat", "Gameexe.ini": b"ini"})
+    assert count_scripts(tmp_path) == 1
+
+
+def test_seed_dump_copies_a_siglus_scene_with_its_csv(tmp_path):
+    previous, target = tmp_path / "old", tmp_path / "dump"
+    _write(previous, {"a.ss": b"a", "a.dat.csv": b"csv", "b.ss": b"b"})  # b has no csv: none is invented
+    target.mkdir()
+    assert seed_dump_from(previous, target) == 2
+    assert _tree(target) == ["a.dat.csv", "a.ss", "b.ss"]
+    assert (target / "a.dat.csv").read_bytes() == b"csv"
+
+
 def test_seed_dump_skips_without_another_folder(tmp_path):
     target = tmp_path / "dump"
     _write(target, {"a.ks.scn": b"a"})

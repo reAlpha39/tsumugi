@@ -8,6 +8,7 @@ from app import dumping
 from app.core.config import load_settings
 from app.engines import ADAPTERS, BY_ENGINE, detect
 from app.engines.artemis.adapter import ArtemisAdapter, entry_hash, pfs_archives, slots
+from app.engines.yuris.adapter import YurisAdapter
 from tests.conftest import _kirikiri_game
 from tests.engines.artemis.helpers import artemis_game
 from tests.fixtures import SAMPLE_KS
@@ -113,8 +114,8 @@ def test_adapter_facts():
     assert adapter.is_sidecar("system/csv.lua") is False  # the engine's own script is never one of ours
 
 
-def test_registered_last():
-    assert ADAPTERS[-1] is ArtemisAdapter  # appended, so no earlier engine's folder is claimed by this one
+def test_registered_after_yuris():
+    assert ADAPTERS.index(ArtemisAdapter) == ADAPTERS.index(YurisAdapter) + 1  # no earlier engine's folder is claimed
     assert BY_ENGINE["artemis"] is ArtemisAdapter
 
 

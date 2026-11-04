@@ -350,13 +350,14 @@ function ExtractJob({ slug, onImported, onFailed, onBusyChange, locked, followJo
 
 /** The ways to get the raw scripts of a game. `onImported` gets the import the chosen way ended with; `onFailed`
  * hears when a way ends without one (a failed or stopped job, a dump whose import failed). A Kirikiri
- * project has three; a BGI, Yu-ris or Artemis project has Extract with bundled tools only, and `autoStart` begins it. Any other
- * engine gets no panel. */
+ * project has three; a BGI, Yu-ris, Artemis or Siglus project has Extract with bundled tools only, and `autoStart`
+ * begins it. Any other engine gets no panel. */
 export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed }: { slug: string; onImported: (summary: ImportSummary) => void; autoStart?: boolean; onFailed?: () => void }) {
   const engine = useContext(EngineContext)
   if (engine === 'bgi') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={BGI_INTRO} />
   if (engine === 'yuris') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={YURIS_INTRO} />
   if (engine === 'artemis') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ARTEMIS_INTRO} />
+  if (engine === 'siglus') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={SIGLUS_INTRO} />
   if (engine !== 'kirikiri') return null
   return <KirikiriWays slug={slug} onImported={onImported} onFailed={onFailed} />
 }
@@ -364,9 +365,10 @@ export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed 
 const BGI_INTRO = "Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
 const YURIS_INTRO = "Reads the game's .ypf archives and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
 const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each story script for import, without running the game. Scripts are .ast scenes or scenario/*.lua; both come through this button. The game folder is not changed."
+const SIGLUS_INTRO = "Reads Scene.pck with siglus-ssu and saves each scene's source and text table for import, without running the game. The game folder is not changed."
 
-/** A BGI, Yu-ris or Artemis game's scripts are read out of its archives by the bundled tools as a job. It needs no host:
- * nothing runs the game, and the game folder is not changed. */
+/** A BGI, Yu-ris, Artemis or Siglus game's scripts are read out of its archives by the bundled tools as a job. It needs
+ * no host: nothing runs the game, and the game folder is not changed. */
 function JobWays({ slug, onImported, onFailed, autoStart, intro }: { slug: string; onImported: (summary: ImportSummary) => void; onFailed?: () => void; autoStart: boolean; intro: string }) {
   const [loading, setLoading] = useState(true)
   const [follow, setFollow] = useState<number | null>(null)

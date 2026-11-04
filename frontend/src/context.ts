@@ -7,14 +7,15 @@ export const IsHostContext = createContext<boolean>(false)
 /** True on the host, or on a LAN device while the host has turned on Allow host actions from the LAN. */
 export const HostActionsContext = createContext<boolean>(false)
 
-/** `Project.engine`: `kirikiri`, `bgi`, `yuris` or `artemis`. Kirikiri is the default, the only engine before BGI existed,
- * so a component rendered outside the shell (a test, a page without a project) keeps the copy it had. */
+/** `Project.engine`: `kirikiri`, `bgi`, `yuris`, `artemis` or `siglus`. Kirikiri is the default, the only engine
+ * before BGI existed, so a component rendered outside the shell (a test, a page without a project) keeps the copy it
+ * had. */
 export const EngineContext = createContext<string>('kirikiri')
 
-/** True for an engine whose raw scripts come from an extraction job that needs no host actions (BGI, Yu-ris and
- * Artemis), rather than the Kirikiri dump, bundled-tool chain or agent. */
+/** True for an engine whose raw scripts come from an extraction job that needs no host actions (BGI, Yu-ris, Artemis
+ * and Siglus), rather than the Kirikiri dump, bundled-tool chain or agent. */
 export function extractsByJob(engine: string): boolean {
-  return engine === 'bgi' || engine === 'yuris' || engine === 'artemis'
+  return engine === 'bgi' || engine === 'yuris' || engine === 'artemis' || engine === 'siglus'
 }
 
 /** What ProjectShell hands its pages through the Outlet. */

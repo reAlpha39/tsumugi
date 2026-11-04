@@ -14,7 +14,7 @@ from app.engines.kirikiri.adapter import DLL, DUMP_TRIGGER, OVERRIDE_DIR, dll_to
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 
-SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn", ".ast", ".lua")
+SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn", ".ast", ".lua", ".ss")
 
 
 class DumpRefused(Exception):
@@ -147,6 +147,9 @@ def seed_dump_from(previous: Path | None, target: Path) -> int:
             sidecar = path.with_name(path.name + ".json")  # a BGI, Yu-ris or Artemis script's strings, read once by the job
             if path.suffix.lower() in (".bgi", ".ybn", ".ast", ".lua") and sidecar.is_file():
                 shutil.copy2(sidecar, (target / rel).with_name(rel.name + ".json"))
+            text_map = path.with_suffix(".dat.csv")  # a Siglus scene's rows: `a.ss` reads `a.dat.csv`
+            if path.suffix.lower() == ".ss" and text_map.is_file():
+                shutil.copy2(text_map, target / text_map.name)
             present.add(key)
             copied += 1
     return copied

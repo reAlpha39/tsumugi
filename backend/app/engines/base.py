@@ -109,6 +109,12 @@ class EngineAdapter(ABC):
         return False
 
     @classmethod
+    def wraps_text(cls) -> bool:
+        """False when the engine wraps message text itself, so `collect_exports` hands the translation over as it is.
+        Siglus draws a `.dat` string inside its own window and `[r]` would show as four characters. Defaults to True."""
+        return True
+
+    @classmethod
     def nothing_to_extract(cls) -> str | None:
         """Why Kirikiri's ways of getting raw scripts (Dump by playing, Let an agent extract) do not apply to this
         engine, or None for Kirikiri itself. Defaults to None. Declare it in every adapter (a test pins that)."""

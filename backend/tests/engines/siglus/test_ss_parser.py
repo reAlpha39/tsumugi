@@ -1,0 +1,313 @@
+"""The Siglus `.ss` parser: which lines are messages, who speaks them and what the player reads.
+
+The fixtures are real lines from the two test games: Sana-chan calls a project macro (`@T("…")`), anemoi writes the
+text as a bare string statement.
+"""
+
+import pytest
+
+from app.engines.siglus.ss_parser import (
+    SsMessage,
+    SsParseError,
+    decode_ss,
+    nli_to_newline,
+    parse_ss,
+)
+
+
+def test_macro_with_speaker():
+    assert parse_ss('KOE(000100020,001)@T("【サナ】「さむっ…」")R') == [
+        SsMessage(0, "macro", "サナ", "「さむっ…」", "「さむっ…」")
+    ]
+
+
+def test_macro_without_koe_or_speaker_is_narration():
+    [message] = parse_ss('@T("見るとテーブルには焼きたてと思われるパンが並べられている。")R')
+    assert (message.shape, message.speaker) == ("macro", None)
+    assert message.text == "見るとテーブルには焼きたてと思われるパンが並べられている。"
+
+
+def test_t_gf_macro():
+    [message] = parse_ss('@T_GF("【麦】「うん」")R')
+    assert (message.shape, message.speaker, message.text) == ("macro", "麦", "「うん」")
+
+
+@pytest.mark.parametrize(
+    ("source", "speaker", "text"),
+    [
+        ('KOE(000400009,005)【六花】「おはようございます、兄さん」R', "六花", "「おはようございます、兄さん」"),
+        ("【麦】「ふぁぁ」R", "麦", "「ふぁぁ」"),
+        (
+            "見るとテーブルには焼きたてと思われるパンが並べられている。R",
+            None,
+            "見るとテーブルには焼きたてと思われるパンが並べられている。",
+        ),
+    ],
+)
+def test_native_shapes(source, speaker, text):
+    assert parse_ss(source) == [SsMessage(0, "native", speaker, text, text)]
+
+
+def test_nli_is_a_newline_in_text_and_kept_in_raw():
+    [native] = parse_ss("駅前でしゃがみ込んで、NLIブルッと震える。R")
+    assert native.text == "駅前でしゃがみ込んで、\nブルッと震える。"
+    assert native.text_raw == "駅前でしゃがみ込んで、NLIブルッと震える。"
+    [macro] = parse_ss('@T("【六花】駅前でしゃがみ込んで、NLIブルッと震える。")R')
+    assert macro.text == "駅前でしゃがみ込んで、\nブルッと震える。"
+    assert macro.text_raw == "駅前でしゃがみ込んで、NLIブルッと震える。"
+
+
+def test_nli_inside_an_ascii_word_is_left_alone():
+    assert parse_ss('@T("【A】ONLINEゲーム")R')[0].text == "ONLINEゲーム"
+    assert nli_to_newline("NLI") == "\n"
+
+
+def test_nli_converts_unless_ascii_letters_sit_on_both_sides():
+    assert nli_to_newline("NLINLI") == "\n\n"
+    assert nli_to_newline("abcNLI") == "abc\n"
+    assert nli_to_newline("NLIabc") == "\nabc"
+    assert nli_to_newline("ONLINE") == "ONLINE"
+    assert parse_ss('@T("【A】あNLINLIい")R')[0].text == "あ\n\nい"
+
+
+@pytest.mark.parametrize(
+    ("source", "text"),
+    [
+        ('@T("【A】「(笑)」")R', "「(笑)」"),
+        ('@T("【A】「\\"引用\\"」")R', '「"引用"」'),
+        ('@T("【A】「\\")R」")R', '「")R」'),
+        ('@T("【A】a\\\\b")R', "a\\b"),
+    ],
+)
+def test_literal_is_consumed_properly(source, text):
+    assert parse_ss(source)[0].text == text
+
+
+def test_a_newline_escape_is_a_newline_in_text_and_raw():
+    [message] = parse_ss('@T("【A】a\\nb")R')
+    assert message.text == "a\nb"
+    assert message.text_raw == "a\nb"
+
+
+def test_ordinals_follow_source_order_and_other_lines_are_skipped():
+    text = "\n".join(
+        [
+            "//ここは説明",
+            "#ラベル",
+            "set_flag(1)",
+            "R",
+            "KOE(000100020,001)R",
+            "【麦】R",
+            "",
+            'KOE(000100020,001)@T("【サナ】「さむっ…」")R',
+            "KOE(000100020,001)",
+            "【麦】「ふぁぁ」R",
+            "見るとテーブルには焼きたてと思われるパンが並べられている。R",
+        ]
+    )
+    messages = parse_ss(text)
+    assert [m.ordinal for m in messages] == [0, 1, 2]
+    assert [m.text for m in messages] == [
+        "「さむっ…」",
+        "「ふぁぁ」",
+        "見るとテーブルには焼きたてと思われるパンが並べられている。",
+    ]
+
+
+@pytest.mark.parametrize("source", ["「3回」R", "「ok!」R", "abc R"])
+def test_native_text_with_ascii_is_not_a_message(source):
+    assert parse_ss(source) == []
+
+
+def test_a_full_width_indent_before_the_call_is_ignored():
+    [message] = parse_ss('\u3000@T("【A】あ")R')
+    assert (message.shape, message.speaker, message.text) == ("macro", "A", "あ")
+
+
+def test_t_gf_takes_five_arguments_and_its_hash_z_is_stripped():
+    source = (
+        'KOE(000200202,002)@T_GF("#Z【ゆうか】「ンあああッ！？　きてるッ！　NLIきてるうぅぅッ！」",'
+        '"CG_SN01_GF",1699,413,0)R'
+    )
+    assert parse_ss(source) == [
+        SsMessage(
+            0,
+            "macro",
+            "ゆうか",
+            "「ンあああッ！？　きてるッ！　\nきてるうぅぅッ！」",
+            "「ンあああッ！？　きてるッ！　NLIきてるうぅぅッ！」",
+        )
+    ]
+
+
+def test_hash_z_is_stripped_from_a_plain_t_call():
+    [message] = parse_ss('@T("#Z【A】「あ」")R')
+    assert (message.speaker, message.text, message.text_raw) == ("A", "「あ」", "「あ」")
+
+
+@pytest.mark.parametrize("source", ['@T_GF("a",1)X', '@T_GF("a","x"', '@T_GF("a" ,1)R'])
+def test_a_t_gf_tail_that_cannot_be_read_raises(source):
+    with pytest.raises(SsParseError, match="line 2"):
+        parse_ss('@T("ok")R\n' + source)
+
+
+@pytest.mark.parametrize("source", ['@T_GFX("x")R', '@T ("a")R', 'KOE(1,2,3)@T("a")R'])
+def test_a_t_call_that_cannot_be_read_raises(source):
+    with pytest.raises(SsParseError, match="line 2"):
+        parse_ss('@T("ok")R\n' + source)
+
+
+def test_a_commented_t_call_and_ordinary_code_are_skipped():
+    assert parse_ss('//@T("x")\nset_flag(1)\n#ラベル') == []
+
+
+def test_a_block_comment_holding_a_t_call_yields_no_message():
+    text = '/*\n@T("【A】あ")R\n*/\n@T("【B】い")R'
+    assert [message.text for message in parse_ss(text)] == ["い"]
+
+
+def test_a_one_line_block_comment_does_not_swallow_what_follows_it():
+    assert [message.text for message in parse_ss('/*@T("x")R*/@T("【A】あ")R')] == ["あ"]
+
+
+def test_a_trailing_semicolon_comment_after_the_terminator_is_ignored():
+    [message] = parse_ss("KOE(000100001,001)【ツミレ】「オロォ！　オロロォ！　オロォ！」R\t;>>魚を食べている")
+    assert (message.speaker, message.text) == ("ツミレ", "「オロォ！　オロロォ！　オロォ！」")
+
+
+def test_a_trailing_slash_comment_hiding_a_t_call_is_not_a_message():
+    source = (
+        'L[0000]=@nyef_dispchat(@nyef_chatset01)R\t'
+        '//@T("ゆうか『おはよー！　ゆうかからモーニングコールだよ』")R'
+    )
+    assert parse_ss(source) == []
+
+
+def test_an_inline_tag_with_a_japanese_name_is_stripped():
+    [message] = parse_ss("【麦】@大声「うわあああああああ」@声リセットR")
+    assert (message.shape, message.speaker, message.text) == ("native", "麦", "「うわあああああああ」")
+
+
+def test_an_inline_tag_after_a_koe_speaker_is_stripped():
+    [message] = parse_ss("KOE(999300003,050)【奇声１】@大声「くけー！！！」@声リセットR")
+    assert (message.speaker, message.text) == ("奇声１", "「くけー！！！」")
+
+
+def test_a_koe_line_with_no_trailing_r_is_a_message():
+    [message] = parse_ss("KOE(099900005,001)【紗波】「フリル」")
+    assert (message.shape, message.speaker, message.text) == ("native", "紗波", "「フリル」")
+
+
+def test_a_choice_label_with_no_koe_and_no_terminator_is_not_a_message():
+    assert parse_ss("選択肢のテキスト") == []
+
+
+@pytest.mark.parametrize("source", ["@TIME_FADE(52)", "@TIME_FADE_W(3)", "@TIME(1)", "@TRIAL()"])
+def test_a_directive_starting_with_t_is_not_a_macro_call(source):
+    assert parse_ss(source) == []
+
+
+def test_crlf_gives_the_same_messages():
+    lf = 'KOE(000100020,001)@T("【サナ】「さむっ…」")R\n【麦】「ふぁぁ」R'
+    assert len(parse_ss(lf)) == 2
+    assert parse_ss(lf.replace("\n", "\r\n")) == parse_ss(lf)
+
+
+def test_unterminated_literal_names_the_line():
+    with pytest.raises(SsParseError, match="line 3"):
+        parse_ss('@T("a")R\n@T("b")R\n@T("abc)R')
+
+
+def test_unknown_escape_raises():
+    with pytest.raises(SsParseError):
+        parse_ss('@T("a\\q")R')
+
+
+def test_text_after_the_call_raises():
+    with pytest.raises(SsParseError):
+        parse_ss('@T("a")X')
+
+
+def test_second_argument_raises():
+    with pytest.raises(SsParseError):
+        parse_ss('@T("a", 1)R')
+
+
+def test_a_parse_error_is_a_value_error():
+    assert issubclass(SsParseError, ValueError)
+
+
+def test_decode_ss_is_strict_cp932():
+    source = 'KOE(000100020,001)@T("【サナ】「さむっ…」")R'
+    assert decode_ss(source.encode("cp932")) == source
+    with pytest.raises(UnicodeDecodeError):
+        decode_ss(b"\x81")
+
+
+# `010_プロローグ0705.ss:257` writes `@大声なんかいた！`: the tag name `大声` is fused to real dialogue, which a
+# whole-token strip would eat. The scene's own delimited `@大声「…」` (59 lines in anemoi) is what says `大声` is a name.
+FUSED_SCENE = '【麦】@大声「ぎゃー」@声リセットR\n@大声なんかいた！@声リセットR'
+
+
+def test_a_tag_fused_to_its_text_loses_only_the_tag_name():
+    first, fused = parse_ss(FUSED_SCENE)
+    assert (first.speaker, first.text) == ("麦", "「ぎゃー」")
+    assert (fused.shape, fused.speaker, fused.text) == ("native", None, "なんかいた！")
+
+
+@pytest.mark.parametrize(
+    ("source", "speaker", "text"),
+    [
+        ("【麦】@大声「うわあああああああ」@声リセットR", "麦", "「うわあああああああ」"),
+        ("KOE(999300003,050)【奇声１】@大声「くけー！！！」@声リセットR", "奇声１", "「くけー！！！」"),
+    ],
+)
+def test_a_tag_with_its_own_delimiter_loses_only_its_name(source, speaker, text):
+    assert parse_ss(source) == [SsMessage(0, "native", speaker, text, text)]
+
+
+def test_a_tag_fused_to_its_text_in_the_middle_of_a_line():
+    [message] = parse_ss(
+        "KOE(000301108,051)【祈祷ばーさん】@大声「あ」@声リセットR\n"
+        "KOE(000301108,051)【祈祷ばーさん】「ほんじゃま、@大声かー！！！」@delay(1428)@声リセットR"
+    )[1:]
+    assert (message.speaker, message.text) == ("祈祷ばーさん", "「ほんじゃま、かー！！！」")
+
+
+def test_a_fused_tag_whose_name_the_scene_never_writes_alone_is_stripped_whole():
+    # Nothing in the scene says `大声` is a tag name, so the whole token goes; the row then goes unclaimed and the
+    # scene is refused, which is loud, not silent.
+    assert parse_ss("【麦】@謎タグ「あ」@声リセットR\n【麦】「い」R")[1].text == "「い」"
+
+
+@pytest.mark.parametrize("opener", ['// see /* note', ';>> fix /* later', '@T("【A】「/*」")R'],
+                         ids=["slash_comment", "semicolon_comment", "string_literal"])
+def test_a_block_opener_inside_a_line_comment_or_a_string_opens_nothing(opener):
+    """`/*` only opens a block in code: inside a line comment or a string literal it is text, so the lines after it
+    are still read and the end of the scene does not report an unclosed block."""
+    texts = [message.text for message in parse_ss(f'{opener}\n@T("【B】「い」")R')]
+    assert texts[-1] == "「い」"
+
+
+def test_a_line_comment_marker_inside_a_block_comment_does_not_end_the_block():
+    assert [m.text for m in parse_ss('/* a // b\n@T("【A】「あ」")R\n*/\n@T("【B】「い」")R')] == ["「い」"]
+
+
+def test_an_unclosed_block_comment_raises_naming_the_line_it_opened_on():
+    with pytest.raises(SsParseError, match=r"line 2: a /\* block comment"):
+        parse_ss('@T("【A】「あ」")R\n/* ここから\n@T("【A】「い」")R')
+
+
+@pytest.mark.parametrize("source", ['@T_GF("a",1)X)R', '@T_GF("a",1))R'])
+def test_a_t_gf_tail_with_text_after_the_terminator_raises(source):
+    with pytest.raises(SsParseError, match="line 2"):
+        parse_ss('@T("ok")R\n' + source)
+
+
+def test_spaces_before_the_terminator_are_not_text():
+    # Measured on anemoi: `010_プロローグ0703.ss:603` writes `…速川麦（ティアーズブラッド） R`, and line 1004 ends
+    # `@bf(ch13_15)R` after a run of inline tags. A space is ASCII, so the narrow screen would read both as code.
+    [message] = parse_ss("愛に敗れてさすらう男、速川麦（ティアーズブラッド） R")
+    assert message.text == "愛に敗れてさすらう男、速川麦（ティアーズブラッド）"
+    [tagged] = parse_ss("KOE(1,1)【河瀬】「Ｇｏ！」@delay(1596) @千春法被メット @bf(ch13_15)R")
+    assert (tagged.speaker, tagged.text) == ("河瀬", "「Ｇｏ！」")
