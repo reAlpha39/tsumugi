@@ -350,6 +350,7 @@ test('the Escalate row renders with "Off (skip escalation)" selected when stageR
       'Re-reads each line that still holds a flag or a QC issue, with up to 150 lines of scene before it and 50 after.'
     )
   ).toBeInTheDocument()
+  expect(screen.getByText('Nothing re-checks its rewrite afterwards.')).toBeInTheDocument()
   const select = screen.getByLabelText('Escalate runner')
   expect(select).toHaveValue('')
   expect(within(select).getByRole('option', { name: 'Off, skip escalation' })).toBeInTheDocument()
@@ -571,6 +572,7 @@ test('the Fallback row follows Escalate with the filter copy, a meta line and "O
   const select = screen.getByLabelText('Fallback runner')
   expect(select).toHaveValue('')
   expect(within(select).getByRole('option', { name: 'Off, no fallback' })).toBeInTheDocument()
+  expect(screen.getByText('Lines it answers say so in their note and History.')).toBeInTheDocument()
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
   expect(names[names.length - 1]).toBe('Fallback')
   expect(names[names.length - 2]).toBe('Escalate')

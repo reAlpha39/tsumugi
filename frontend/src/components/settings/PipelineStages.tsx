@@ -223,7 +223,13 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
         </StageRow>
         <StageRow
           name="Fallback"
-          description="Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its retries. Put it on another provider, so the same block does not stop it too."
+          description={
+            <>
+              Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its
+              retries. Put it on another provider, so the same block does not stop it too.
+              <span className="mt-1 block">Lines it answers say so in their note and History.</span>
+            </>
+          }
         >
           <StageRunnerSelect
             label="Fallback runner"
