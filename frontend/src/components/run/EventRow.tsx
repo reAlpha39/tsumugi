@@ -3,10 +3,11 @@ import type { EventOut } from '../../types'
 import { LineLink } from '../common/LineLink'
 import { diffRows } from '../lines/diffRows'
 import { HistoryDiff } from '../lines/HistoryDiff'
+import { FailureDiagnostics } from '../logs/FailureDiagnostics'
 import { formatTime } from './figures'
 import { stageOf } from './stages'
 
-export type LogView = 'decisions' | 'verbose'
+export type LogView = 'decisions' | 'verbose' | 'errors'
 
 const MESSAGE_TEXT: Record<string, string> = {
   retry: 'text-ochre-ink',
@@ -100,7 +101,8 @@ export const EventRow = memo(function EventRow({
         </span>
       </div>
       {event.decision && <Note event={event} />}
-      {view === 'verbose' && event.kind === 'failed' && <Detail event={event} />}
+      {(view === 'verbose' || view === 'errors') && event.kind === 'failed' && <Detail event={event} />}
+      {(view === 'verbose' || view === 'errors') && event.kind === 'failed' && <FailureDiagnostics data={event.data.diagnostics} slug={slug} />}
       {view === 'verbose' && (event.kind === 'output' || event.kind === 'tool') && <Detail event={event} folded />}
     </li>
   )

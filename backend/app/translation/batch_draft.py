@@ -114,7 +114,8 @@ def save_batch(
             continue
         request = ChunkRequest("", "", tuple(line.id for line in chunk))  # only the ids are read to parse a reply
         result = result_from_completion(
-            completion, request, model=run.runner.model, latency_ms=None, openrouter=is_openrouter(run.runner.config.base_url)
+            completion, request, model=run.runner.model, latency_ms=None,
+            openrouter=is_openrouter(run.runner.config.base_url), api_key=key,
         )
         answers[cid] = replace(result, batch=True)
     guard = _guard(batch_id, state, len(problems), len(chunks_by_id))

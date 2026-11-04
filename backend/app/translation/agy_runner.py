@@ -19,6 +19,7 @@ from app.translation.runners import (
     RetryHook,
     RunnerError,
     RunnerResult,
+    DIAGNOSTIC_MAX,
     parse_reply,
 )
 
@@ -37,13 +38,15 @@ ERROR_TEXT_MAX = 300
 logger = logging.getLogger(__name__)
 
 
-def _error(what: str, text: str, prompt: str, reason: Reason = "failed") -> RunnerError:
+def _error(what: str, text: str, prompt: str, reason: Reason = "failed",
+           diagnostic_reason: str | None = None) -> RunnerError:
     """A RunnerError carrying agy's own text: cut, and with the prompt (the chunk's source lines) hidden."""
     cleaned = text.replace(prompt, "<prompt>").strip()
     msg_text = cleaned[:ERROR_TEXT_MAX]
     msg = f"{what}: {msg_text}" if msg_text else what
     detail = cleaned[:DETAIL_MAX] or None
-    return RunnerError(msg, reason=reason, detail=detail)
+    return RunnerError(msg, reason=reason, detail=detail, diagnostic_response=cleaned[:DIAGNOSTIC_MAX],
+                       diagnostic_reason=diagnostic_reason)
 
 
 def _command_units(argv: list[str]) -> int:
@@ -134,13 +137,16 @@ class AgyRunner:
             raise _error("agy returned an empty response", response if isinstance(response, str) else "", prompt, reason=reason)
         try:
             replies = parse_reply(response, req.line_ids, review=req.review, note_optional=req.note_optional, restore=req.restore)
-        except InvalidReply:
+        except InvalidReply as exc:
             replies = {}
+            diagnostic_reason = str(exc)
+        else:
+            diagnostic_reason = None
         if not replies:
             if BLOCKED in response.lower():
                 cleaned = response.replace(prompt, "<prompt>").strip()
                 raise RunnerError(BLOCKED_MESSAGE, reason="blocked", detail=cleaned[:DETAIL_MAX] or None)
-            raise _error(NO_USABLE_ENTRY, response, prompt, reason="failed")
+            raise _error(NO_USABLE_ENTRY, response, prompt, reason="failed", diagnostic_reason=diagnostic_reason)
         usage = data.get("usage")
         usage = usage if isinstance(usage, dict) else {}
         return RunnerResult(
@@ -149,4 +155,6 @@ class AgyRunner:
             tokens_out=usage.get("output_tokens"),
             latency_ms=round((finished - started) * 1000),
             model=self.model,
+            diagnostic_response=response[:DIAGNOSTIC_MAX],
+            diagnostic_reason=diagnostic_reason,
         )

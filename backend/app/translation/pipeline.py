@@ -88,6 +88,7 @@ class Failure(NamedTuple):
     error: str
     detail: str | None = None
     blocked: bool = False
+    diagnostics: dict | None = None
 
 
 FileChunks = list[tuple[int, list[Line]]]  # one file's chunks with their 1-based index in the job
@@ -401,6 +402,7 @@ def _resend_missing(
     lines: list[Line],
     left: list[Line],
     runner: Runner,
+    diagnostics: list[dict],
 ) -> tuple[list[RunnerResult], list[Failure]]:
     results: list[RunnerResult] = []
     failures: list[Failure] = []
@@ -420,8 +422,13 @@ def _resend_missing(
         try:
             result = _call(db, run, job, request, runner)
         except RunnerError as error:
+            _capture_diagnostic(diagnostics, ids, error.diagnostic_response, runner=runner.name,
+                                error=str(error), reason=error.diagnostic_reason)
             failures.append(_failure(part, error))
             return
+        _capture_diagnostic(diagnostics, ids, result.diagnostic_response, runner=runner.name,
+                            reason=result.diagnostic_reason,
+                            missing={line.id for line in part if line.id not in result.replies})
         results.append(result)
         still = [line for line in part if line.id not in result.replies]
         if not still:
@@ -451,11 +458,44 @@ def _finish(
     piece: list[Line],
     result: RunnerResult,
     runner: Runner | None = None,
+    diagnostics: list[dict] | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     runner = runner or run.runner
+    diagnostics = diagnostics if diagnostics is not None else []
     left = [line for line in piece if line.id not in result.replies]
-    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner)
+    _capture_diagnostic(diagnostics, [line.id for line in piece], result.diagnostic_response, runner=runner.name,
+                        reason=result.diagnostic_reason,
+                        missing={line.id for line in left})
+    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner, diagnostics)
+    failures = [_with_diagnostics(failure, diagnostics) for failure in failures]
     return [result, *results], failures
+
+
+def _capture_diagnostic(traces: list[dict], ids: list[int], response: str | None, *, runner: str,
+                        missing: set[int] | None = None, error: str | None = None,
+                        reason: str | None = None) -> None:
+    groups: dict[str | None, list[int]] = {}
+    for line_id in ids:
+        why = reason[:300] if reason else error[:300] if error else (
+            "No valid entry for this line" if missing is not None and line_id in missing else None
+        )
+        groups.setdefault(why, []).append(line_id)
+    for why, line_ids in groups.items():
+        attempt = {"line_ids": line_ids, "runner": runner, "response": response}
+        if why:
+            attempt["reason"] = why
+        traces.append(attempt)
+
+
+def _with_diagnostics(failure: Failure, traces: list[dict]) -> Failure:
+    failed = set(failure.line_ids)
+    attempts = [
+        {**attempt, "line_ids": [line_id for line_id in attempt["line_ids"] if line_id in failed]}
+        for attempt in traces if failed.intersection(attempt["line_ids"])
+    ]
+    runners = list(dict.fromkeys(attempt["runner"] for attempt in attempts))
+    diagnostics = {"runner": runners[0] if len(runners) == 1 else None, "attempts": attempts}
+    return Failure(failure.line_ids, failure.error, failure.detail, failure.blocked, diagnostics)
 
 
 def _hand_off(
@@ -468,6 +508,7 @@ def _hand_off(
     request: ChunkRequest,
     kind: Literal["blocked", "failed"],
     error: RunnerError,
+    diagnostics: list[dict],
 ) -> tuple[list[RunnerResult], list[Failure]] | RunnerError:
     """Sends the piece, unchanged, to the fallback runner once. Returns what the solver returns when the fallback
     answered (or the run halted), else the fallback's own error. Never splits, never walks a ladder."""
@@ -489,12 +530,17 @@ def _hand_off(
     db.commit()
     try:
         result = _call(db, run, job, request, fallback)
+        _capture_diagnostic(diagnostics, ids, result.diagnostic_response, runner=fallback.name,
+                            reason=result.diagnostic_reason,
+                            missing={line.id for line in piece if line.id not in result.replies})
         if not result.replies:
-            raise RunnerError(f"{fallback.name} answered none of the asked lines")
+            return RunnerError(f"{fallback.name} answered none of the asked lines")
         results = [result]
         left = [line.id for line in piece if line.id not in result.replies]
         failures = [Failure([lid], MISSING_ERROR) for lid in left]
     except RunnerError as e:
+        _capture_diagnostic(diagnostics, ids, e.diagnostic_response, runner=fallback.name,
+                            error=str(e), reason=e.diagnostic_reason)
         return e
     tagged = [
         replace(
@@ -520,22 +566,26 @@ def _solve(
     request: ChunkRequest,
     use_fallback: bool = True,
     fallback_error: tuple[str, RunnerError] | None = None,
+    diagnostics: list[dict] | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     """Solves one piece. The fallback runner is asked at most once per piece `_solve` is first given: split parts
     are solved with `use_fallback=False` and carry the fallback's error only for the failure text."""
+    diagnostics = diagnostics if diagnostics is not None else []
     if run.streaks.halted.is_set():
         return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
     try:
-        return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
+        return _finish(db, run, job, project, config, piece, _call(db, run, job, request), diagnostics=diagnostics)
     except RunnerError as first:
         error = first
+        _capture_diagnostic(diagnostics, [line.id for line in piece], first.diagnostic_response,
+                            runner=run.runner.name, error=str(first), reason=first.diagnostic_reason)
     fallback = run.fallback if use_fallback else None
     if error.reason is None and not fallback:
         return [], [_failure(piece, error)]
     ladder_exhausted = False
     if error.reason == "blocked":
         if fallback:
-            handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error)
+            handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error, diagnostics)
             if isinstance(handed, tuple):
                 return handed
         for attempt, step in enumerate(run.blocked_steps, 1):
@@ -554,9 +604,11 @@ def _solve(
                     result = replace(result, replies={
                         lid: replace(reply, answered_with=step.answered_with) for lid, reply in result.replies.items()
                     })
-                return _finish(db, run, job, project, config, piece, result)
+                return _finish(db, run, job, project, config, piece, result, diagnostics=diagnostics)
             except RunnerError as e:
                 error = e
+                _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
+                                    runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
                 if e.reason is None:
                     return [], [_failure(piece, e)]
                 if e.reason != "blocked":
@@ -574,11 +626,13 @@ def _solve(
             text = f"{run.runner.name} failed ({str(error)[:120]}). Retrying {describe_lines(ids)} unchanged"
             _note(db, run, ids, text, request, error.reason, 1)
             try:
-                return _finish(db, run, job, project, config, piece, _call(db, run, job, request))
+                return _finish(db, run, job, project, config, piece, _call(db, run, job, request), diagnostics=diagnostics)
             except RunnerError as e:
                 error = e
+                _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
+                                    runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
         if fallback:
-            handed = _hand_off(db, run, job, project, config, piece, request, "failed", error)
+            handed = _hand_off(db, run, job, project, config, piece, request, "failed", error, diagnostics)
             if isinstance(handed, tuple):
                 return handed
             fallback_error = (fallback.name, handed)
@@ -603,7 +657,7 @@ def _solve(
             f"sending {describe_lines(ids_part)}"
         )
         _note(db, run, ids_part, text, req, "split", 1)
-        r, f = _solve(db, run, job, project, config, part, req, False, fallback_error)
+        r, f = _solve(db, run, job, project, config, part, req, False, fallback_error, diagnostics)
         results.extend(r)
         failures.extend(f)
     return results, failures
@@ -618,8 +672,10 @@ def _translate(
     config: ParserConfig,
     request: ChunkRequest,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    diagnostics: list[dict] = []
     try:
-        return _solve(db, run, job, project, config, chunk, request)
+        results, failures = _solve(db, run, job, project, config, chunk, request, diagnostics=diagnostics)
+        return results, [_with_diagnostics(failure, diagnostics) if failure.diagnostics is None else failure for failure in failures]
     except _Stopped:
         return [], []
 
@@ -664,6 +720,8 @@ def _record_failures(db: Session, run: _Run, job: Job, failures: list[Failure]) 
         data = {"note": error}
         if failure.detail is not None:
             data["detail"] = failure.detail
+        if failure.diagnostics is not None:
+            data["diagnostics"] = failure.diagnostics
         record(
             db,
             run.job_id,

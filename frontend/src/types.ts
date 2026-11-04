@@ -306,6 +306,11 @@ export interface EventOut {
   data: Record<string, unknown>
 }
 
+export interface FailureDiagnostics {
+  runner?: string
+  attempts: { runner?: string; response: string | null; reason?: string; line_ids?: number[] }[]
+}
+
 export interface RunScope {
   file_ids?: number[]
 }
