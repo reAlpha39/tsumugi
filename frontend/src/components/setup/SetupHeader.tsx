@@ -21,6 +21,11 @@ function progressText(job: PrepareJob): string {
   return job.chunks_total === 0 ? 'Starting' : `Batch ${job.chunks_done} of ${job.chunks_total}`
 }
 
+/** The runner the job ran with, so a Reference scan says which model answered. */
+function runnerText(job: PrepareJob): string | null {
+  return job.runner?.name ? `with ${job.runner.name}` : null
+}
+
 function lastRunText(job: PrepareJob): string | null {
   const { proposed, declined, asked, candidates } = job.summary
   const counts = [
@@ -56,6 +61,8 @@ export function SetupHeader({
   const isRunning = job?.status === 'queued' || job?.status === 'running'
 
   const summaryText = job ? (isRunning ? progressText(job) : lastRunText(job)) : null
+  const summaryRunner = job ? runnerText(job) : null
+  const summaryLine = [summaryText, summaryRunner].filter(Boolean).join(' · ') || null
   const errorLine = errorText(job)
 
   return (
@@ -63,8 +70,8 @@ export function SetupHeader({
       <div className="flex flex-wrap items-center gap-4">
         <div>
           <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
-          {summaryText && (
-            <p className="text-meta text-muted">{summaryText}</p>
+          {summaryLine && (
+            <p className="text-meta text-muted">{summaryLine}</p>
           )}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">

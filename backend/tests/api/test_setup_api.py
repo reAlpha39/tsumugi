@@ -38,6 +38,19 @@ def test_prepare_with_an_empty_object_stores_include_declined_false(client, proj
     assert options == {"prepare": True, "include_declined": False}
 
 
+def test_get_proposals_reports_the_runner_the_job_used(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)
+    assert client.post(f"/api/projects/{project_slug}/prepare").status_code == 201
+    body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
+    assert body["job"]["runner"] == {"name": "fake", "model": "fake-model"}
+
+
+def test_get_proposals_has_no_runner_when_no_prepare_job_ran(client, project_slug, db_for):
+    body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
+    assert body["job"] is None
+
+
 def test_prepare_refuses_a_non_boolean_include_declined(client, project_slug, db_for, monkeypatch):
     monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
     monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)

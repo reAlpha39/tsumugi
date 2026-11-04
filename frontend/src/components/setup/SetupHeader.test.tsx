@@ -391,4 +391,15 @@ describe('SetupHeader', () => {
     expect(screen.getByRole('button', { name: 'Accept all 0' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Reject remaining' })).toBeDisabled()
   })
+
+  it('names the runner the job ran with', () => {
+    renderHeader(prepareJob({ runner: { name: 'agy-gemini-high', model: 'gemini-3.8-flash' } }))
+    expect(screen.getByText(/with agy-gemini-high/)).toBeInTheDocument()
+  })
+
+  it('shows the counts alone when the job recorded no runner', () => {
+    renderHeader(prepareJob({ runner: {} }))
+    expect(screen.queryByText(/^with /)).not.toBeInTheDocument()
+    expect(screen.getByText(/1 proposed/)).toBeInTheDocument()
+  })
 })

@@ -213,6 +213,7 @@ def get_proposals(
                 "started_at": job.started_at,
                 "finished_at": job.finished_at,
                 "summary": job.summary or {},
+                "runner": job.runner or {},
                 "errors": len(log),
                 "error": log[-1].get("error") if log else None,
             }
