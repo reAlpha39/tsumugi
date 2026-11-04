@@ -127,10 +127,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
   return (
     <div className="@container">
       <div className="flex flex-col">
-        <StageRow
-          name="Draft"
-          description="Translates every line from the Japanese. Also the default for Auto-fix and Reference."
-        >
+        <StageRow name="Draft" description="Translates every line from the Japanese.">
           <StageRunnerSelect
             label="Draft runner"
             value={draft}
@@ -142,7 +139,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
         </StageRow>
         <StageRow
           name="Review"
-          description="Checks each draft against the Japanese; keeps, rewrites or flags it"
+          description="Checks each draft against the Japanese and keeps, rewrites or flags it."
         >
           <StageRunnerSelect
             label="Review runner"
@@ -157,9 +154,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
           name="Fluency"
           description={
             <>
-              Polishes the English alone, without the Japanese. Works best with Review on, since nothing else checks a
-              rewrite against the source
-              <label className="mt-2 flex items-center gap-2 text-meta text-muted">
+              Polishes the English alone, without the Japanese.
+              <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
                 <input
                   type="checkbox"
                   className="accent-indigo-solid"
@@ -181,10 +177,14 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
             defaultOption={{ value: '', label: 'Off, skip fluency' }}
           />
         </StageRow>
-        <StageRow name="QC" sub="Always on" description="Flags lines that read like a translation, not an edit">
+        <StageRow
+          name="QC"
+          sub="Always on"
+          description="Checks each line against the text box and the glossary. Runs after every chunk, free and without a runner."
+        >
           <span className="text-meta text-muted">Automatic, no runner</span>
         </StageRow>
-        <StageRow name="Auto-fix" description="Repairs lines that QC flags, once per run">
+        <StageRow name="Auto-fix" description="Repairs the lines that QC flags. Runs once per pass.">
           <StageRunnerSelect
             label="Auto-fix runner"
             value={autofix}
@@ -193,13 +193,24 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
             onChange={(name) => void choose('autofix', name)}
             defaultOption={{ value: '', label: 'Same as Draft' }}
           />
+          <span className="text-meta text-muted">Uses the Draft runner</span>
         </StageRow>
-        <StageRow name="Re-review" sub="Runs with Review" description="Checks what Auto-fix changed with the same runner">
+        <StageRow
+          name="Re-review"
+          sub="Runs with Review"
+          description="Reviews again the lines Auto-fix repaired or Fluency rewrote, so neither can slip a change of meaning past Review. Only runs when there are such lines."
+        >
           <span className="text-meta text-muted">Uses the Review runner</span>
         </StageRow>
         <StageRow
           name="Escalate"
-          description="Re-reads each line that still holds a flag or a QC issue with up to 150 lines of the scene before it and 50 after, and settles what it can"
+          description={
+            <>
+              Re-reads each line that still holds a flag or a QC issue, with up to 150 lines of scene before it and 50
+              after.
+              <span className="mt-1 block">Nothing re-checks its rewrite afterwards.</span>
+            </>
+          }
         >
           <StageRunnerSelect
             label="Escalate runner"
@@ -212,13 +223,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
         </StageRow>
         <StageRow
           name="Fallback"
-          description={
-            <>
-              Answers a line any stage's runner gave up on: a prompt filter block goes here at once with the full
-              prompt, a failure after the usual retries. Pick a runner on another provider
-              <p className="mt-2 text-meta text-muted">Lines it answers say so in their note and History.</p>
-            </>
-          }
+          description="Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its retries. Put it on another provider, so the same block does not stop it too."
         >
           <StageRunnerSelect
             label="Fallback runner"
