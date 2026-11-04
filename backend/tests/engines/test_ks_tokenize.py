@@ -78,8 +78,8 @@ def kinds(text, **cfg):
 
 
 def test_line_kinds_and_escape():
-    assert kinds(';c\n*lab|t\n@voice storage="s"\n\t「[[x]」') == [
-        ("comment", ""), ("label", ""), ("cmd", "voice"), ("text", "「[x]」")]
+    assert kinds(';c\n//cpp comment\n*lab|t\n@voice storage="s"\n\t「[[x]」') == [
+        ("comment", ""), ("comment", ""), ("label", ""), ("cmd", "voice"), ("text", "「[x]」")]
 
 
 def test_tag_attrs_quotes_and_bracket_in_quotes():
