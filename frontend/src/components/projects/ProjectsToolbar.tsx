@@ -16,7 +16,7 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
       <div className="relative min-w-60 max-w-90 flex-1 max-[720px]:max-w-none">
-        <Search size={16} aria-hidden="true" className="absolute left-2 top-2 text-muted" />
+        <Search size={16} aria-hidden="true" className="absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
         <input
           ref={searchRef}
           type="search"
@@ -32,7 +32,7 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
           }}
           className="h-8 w-full rounded-control border border-rule bg-input pl-7.5 pr-13 text-body text-ink"
         />
-        {!q && <kbd aria-hidden="true" className="absolute right-2 top-1.5 rounded border border-rule px-1.5 text-meta text-muted">/</kbd>}
+        {!q && <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
       </div>
       <div role="group" aria-label="Status" className="inline-flex flex-wrap gap-1">
         {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || counts[t.key] > 0).map((t) => (
