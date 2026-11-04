@@ -16,7 +16,8 @@ never claimed twice while another is free. `NLI` and a real newline are the same
 comparison goes through `nli_to_newline`.
 
 `MatchResult.rows` is a tuple of CSV indices per message, and its first element is the kind 2 speaker row only when the
-message has a speaker: read `SsMessage` alongside it, do not assume `claim[0]` is a name.
+message has a speaker: read `SsMessage` alongside it, do not assume `claim[0]` is a name. A message claims every row of
+its run, the kind 3 ruby rows between the dialogue rows included, so the export can blank what it does not write.
 """
 
 import csv
@@ -225,13 +226,17 @@ def _speaker_position(rows: Sequence[CsvRow], ordered: Sequence[int], start: int
 
 
 def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> MatchResult:
-    """The CSV `index` values each message claims, and the text rows no message claimed."""
+    """The CSV `index` values each message claims, and the text rows no message claimed.
+
+    Every position here is a **rank**: an index into `ordered`, the file positions sorted by CSV `index`. Mixing the two
+    would claim a row by its file position and then read it back as a rank, writing a translation into the wrong row.
+    """
     ordered = sorted(range(len(rows)), key=lambda position: rows[position].index)
     assets: dict[str, list[int]] = {}
-    for position in ordered:
+    for rank, position in enumerate(ordered):
         if rows[position].kind == ASSET:
             for key in _asset_keys(rows[position]):
-                assets.setdefault(key, []).append(position)
+                assets.setdefault(key, []).append(rank)
     cursor = 0
     used: set[int] = set()
     claimed: list[tuple[int, ...]] = []
@@ -264,9 +269,10 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
                 raise UnmatchedMessage(message.ordinal, message.text)
             used.add(speaker)
             indices.append(rows[ordered[speaker]].index)
-        # Every row of the run is claimed, the kind 3 ruby rows between the dialogue rows included.
+        # Every row of the run is claimed, the kind 3 ruby rows between the dialogue rows included, so the export can
+        # blank the ones it does not write into.
         used.update(range(start, dialogue[-1] + 1))
-        indices.extend(rows[ordered[position]].index for position in dialogue)
+        indices.extend(rows[ordered[rank]].index for rank in range(start, dialogue[-1] + 1))
         # A run taken behind the cursor leaves it where it was, so the next message can still take a row ahead; the
         # cursor never moves back, or a later message could re-claim a row this one already used.
         cursor = max(cursor, dialogue[-1] + 1)

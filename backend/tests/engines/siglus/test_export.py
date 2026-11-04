@@ -37,7 +37,8 @@ def rows_text(rows) -> str:
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(["index", "kind", "original", "replacement"])
     for row in rows:
-        writer.writerow(row if len(row) == 4 else (*row, ""))
+        # An untouched row's `replacement` holds its own text, which is what `-m` writes; an empty one is a change.
+        writer.writerow(row if len(row) == 4 else (*row, row[2]))
     return out.getvalue()
 
 
@@ -71,11 +72,11 @@ def rows_of(path):
     return read_rows(path.read_text("utf-8-sig"))
 
 
-def raw_field(text, index):
-    """The row's `original` as the file spells it, escapes and all."""
+def raw_fields(text, index):
+    """The row's fields as the file spells them, escapes and all."""
     for fields in csv.reader(io.StringIO(text, newline="")):
         if fields and fields[0] == str(index):
-            return fields[2]
+            return fields
     raise AssertionError(f"no row {index}")
 
 
@@ -88,11 +89,11 @@ def test_macro_row_gets_the_speaker_and_body(tmp_path):
     rows = rows_of(out / "a.dat.csv")
     assert rows[1].replacement == '【Sana】"So cold..."'
     assert rows[1].original == "【サナ】「さむっ…」"
-    assert rows[0] == CsvRow(0, 3, "_00ef_ny", "")  # an asset row is never touched
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2}
+    assert rows[0] == CsvRow(0, 3, "_00ef_ny", "_00ef_ny")  # an asset row is never touched
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": []}
     export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out,
            {"siglus_const_profile": 0})
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 0}  # 0 is a profile
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 0, "warnings": []}  # 0 is a profile
 
 
 def test_macro_without_an_english_name_keeps_the_japanese_one(tmp_path):
@@ -176,7 +177,41 @@ def test_untouched_rows_and_scenes(tmp_path):
     written = export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")], "b.ss": []}, out)
     assert written == [out / "a.dat.csv"]  # a scene with nothing translated writes no CSV
     text = (out / "a.dat.csv").read_text("utf-8-sig")
-    assert raw_field(text, 1) == raw_field(rows_text(rows), 1) == "abc\\x41"  # an unknown escape survives verbatim
+    # An unknown escape survives verbatim, and an untouched row's every field comes back as it was read.
+    assert raw_fields(text, 1) == raw_fields(rows_text(rows), 1) == ["1", "3", "abc\\x41", "abc\\x41"]
+
+
+def test_a_ruby_split_line_blanks_the_rows_it_does_not_use(tmp_path, caplog):
+    ruby = "【愛乃】「総羽愛乃（ふさばあいの）です」R"
+    rows = [(0, 2, "愛乃"), (1, 1, "「"), (2, 3, "ふさばあいの"), (3, 1, "総羽愛乃"), (4, 1, "です」")]
+    workdir = staged(tmp_path, {"a": (ruby, rows)})
+    out = tmp_path / "out"
+    line = message(0, "愛乃", "「総羽愛乃（ふさばあいの）です」", "Aino Fusabai's line.", "Aino")
+    with caplog.at_level(logging.WARNING):
+        export(workdir, {"a.ss": [line]}, out)
+    written = rows_of(out / "a.dat.csv")
+    assert [(row.index, row.replacement) for row in written] == [
+        (0, "Aino"), (1, "Aino Fusabai's line."), (2, ""), (3, ""), (4, "")]
+    assert [row.original for row in written] == ["愛乃", "「", "ふさばあいの", "総羽愛乃", "です」"]
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {
+        "const_profile": 2, "warnings": ["a.ss:0 spans 4 rows; 3 were blanked"]}
+    assert [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING] == [
+        "a.ss:0 spans 4 rows; 3 were blanked"]
+
+
+def test_a_single_row_line_writes_no_warning(tmp_path):
+    workdir = staged(tmp_path, {"a": (ANEMOI, ANEMOI_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "六花", "「おはようございます、兄さん」", "Good morning")]}, out)
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": []}
+
+
+def test_a_csv_listed_out_of_index_order_writes_the_message_row_only(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, [(1, 3, "【サナ】「さむっ…」"), (0, 3, "_00ef_ny")])})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out)
+    assert [(row.index, row.replacement) for row in rows_of(out / "a.dat.csv")] == [
+        (1, "【Sana】So cold..."), (0, "_00ef_ny")]  # the asset row keeps its own text, not the translation
 
 
 def test_stale_hash_raises(tmp_path):
@@ -205,7 +240,7 @@ def test_a_csv_that_no_longer_matches_raises_stale(tmp_path):
         export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...")]}, tmp_path / "out")
 
 
-@pytest.mark.parametrize("config", [{}, {"siglus_const_profile": None}])
+@pytest.mark.parametrize("config", [{}, {"siglus_const_profile": None}, {"siglus_const_profile": True}])
 def test_no_profile_raises_runtime_error(tmp_path, config):
     workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS)})
     with pytest.raises(RuntimeError, match="Extract with bundled tools"):
