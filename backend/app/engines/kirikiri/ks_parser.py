@@ -262,10 +262,10 @@ def tokenize(text: str, config: ParserConfig, at_line_start: bool = True) -> lis
             i, line_start = end, True
             continue
         was_line_start, line_start = line_start, False
-        if was_line_start and c in ";*":
+        if was_line_start and (c in ";*" or text.startswith("//", i)):
             m = _LINE_BREAK.search(text, i)
             end = m.start() if m else n
-            tokens.append(Token("comment" if c == ";" else "label", i, end))
+            tokens.append(Token("label" if c == "*" else "comment", i, end))
             i = end
             continue
         if was_line_start and c == "@":
