@@ -3,8 +3,9 @@
 The import reads the folder Extract with bundled tools leaves: each scene's `.ss` gives the lines and its `.dat.csv`
 says which rows hold them. Everything the build reads is staged beside the scenes, so `source/` is self-contained.
 `export_scripts` writes each scene's `.dat.csv` back with its translated rows filled, which `-m --apply` turns into
-the `.dat`; `build_patch` repacks those, and `install_patch` and `uninstall_patch` swap the game's `Scene.pck`: part 2
-of this engine, so those three raise `PART_TWO` until their tasks land.
+the `.dat`; `build_patch` stages those, repacks them into a `Scene.pck` and checks the result three ways
+(`build.py`), and `install_patch` and `uninstall_patch` swap the game's `Scene.pck`: the last two still raise
+`PART_TWO` until their task lands.
 
 The refusals are not one exception type by accident. The build route reads a `ValueError` as "nothing to export" and
 answers 409, so the build's refusals are `RuntimeError`s (424, with the message); the install and uninstall routes
@@ -32,6 +33,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.kirikiri.adapter import _stage_bytes
+from app.engines.siglus.build import build_scene_pck
 from app.engines.siglus.ss_parser import decode_ss, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
 from app.engines.yuris.adapter import _folder_files, _hash
@@ -47,6 +49,7 @@ PART_TWO = (
 )
 NO_PROFILE = "this project has no Siglus const profile; run Extract with bundled tools and import again"
 EXPORT_MANIFEST = "siglus-export.json"  # the build reads the const profile back from here
+BUILD_WORK = "siglus-build-work"  # the build's scratch folder under the project, removed on every path
 
 logger = logging.getLogger(__name__)
 
@@ -344,7 +347,11 @@ class SiglusAdapter(EngineAdapter):
         return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
-        raise RuntimeError(PART_TWO)
+        """The translated `Scene.pck` in `out_dir`, from the compiled tables the import staged in `workdir/source`.
+
+        The three checks of the result live in `build.py`: an exit code from the tool proves nothing.
+        """
+        return build_scene_pck(workdir / "source", scripts_dir, out_dir, workdir / BUILD_WORK)
 
     def install_patch(
         self,
