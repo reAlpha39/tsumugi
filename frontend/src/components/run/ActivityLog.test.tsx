@@ -12,7 +12,8 @@ test('decisions view hides verbose events and shows notes', async () => {
   ]
   const { rerender } = render(<ActivityLog events={events} view="decisions" onViewChange={() => {}} />)
   expect(screen.queryByText(/Chunk 1 of 1 sent/)).toBeNull()
-  expect(screen.getByText(note)).toBeInTheDocument()
+  expect(screen.getByText(`Lines #3 failed: ${note}`)).toBeInTheDocument()
+  expect(screen.queryByText(note, { exact: true })).not.toBeInTheDocument()
   rerender(<ActivityLog events={events} view="verbose" onViewChange={() => {}} />)
   expect(screen.getByText(/Chunk 1 of 1 sent/)).toBeInTheDocument()
 })
@@ -143,10 +144,10 @@ test('decisions view hides the detail', () => {
   })
   render(<ActivityLog events={[event]} view="decisions" onViewChange={() => {}} />)
   expect(screen.queryByText('agy said: no')).toBeNull()
-  expect(screen.getByText('x')).toBeInTheDocument()
+  expect(screen.getByText('Lines #3 failed: x')).toBeInTheDocument()
 })
 
-test('a failed event without a detail renders as before', () => {
+test('a failed event without a detail does not repeat its note', () => {
   const event = ev({
     kind: 'failed',
     decision: true,
@@ -154,7 +155,7 @@ test('a failed event without a detail renders as before', () => {
     data: { note: 'x' },
   })
   render(<ActivityLog events={[event]} view="verbose" onViewChange={() => {}} />)
-  expect(screen.getByText('x')).toBeInTheDocument()
+  expect(screen.queryByText('x', { exact: true })).not.toBeInTheDocument()
   expect(screen.getByText('Lines #3 failed: x')).toBeInTheDocument()
 })
 

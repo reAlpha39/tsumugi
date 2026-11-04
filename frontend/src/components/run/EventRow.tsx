@@ -24,7 +24,8 @@ interface Sides {
 const sidesOf = (value: unknown): Sides => (typeof value === 'object' && value !== null ? (value as Sides) : {})
 
 function Note({ event }: { event: EventOut }) {
-  const note = typeof event.data.note === 'string' ? event.data.note : null
+  const rawNote = typeof event.data.note === 'string' ? event.data.note : null
+  const note = event.kind === 'failed' && rawNote && event.message.includes(rawNote) ? null : rawNote
   const { before, after } = sidesOf(event.data.diff)
   // The change of an auto-fix repair as the History pane shows one; odd data (a missing or non-text side) shows no diff.
   // Computed once per repair, so switching Decisions and Verbose does not diff every row again.
