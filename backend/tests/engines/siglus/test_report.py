@@ -14,18 +14,21 @@ from app.engines.siglus.report import (
     parse_counts,
     parse_payload,
     parse_payload_summary,
+    scene_rows,
 )
 
 from .real_output import APPLY_OUTPUT, COUNTS_OUTPUT, PAYLOAD_OUTPUT
 
-COUNTS = {"inc_prop": 356, "inc_cmd": 158, "scn_name": 86, "scn_data_index": 86, "scn_data_cnt": 86}
+COUNTS = {"inc_prop": 0, "inc_cmd": 455, "scn_name": 92, "scn_data_index": 92, "scn_data_cnt": 92}
 HEADER = "START1      LAST1       SIZE1       START2      LAST2       SIZE2       ID         PAYLOAD     NAME"
+UNDERLINE = ("----------  ----------  ----------  ----------  ----------  ----------  ---------  ----------  "
+             "----------------------------------------")
 COMPARE = ["==== Compare ====", "file1: a.pck", "file2: b.pck"]
 
 
 def table(*rows: str) -> list[str]:
-    """A comparison whose section table holds `rows`."""
-    return [*COMPARE, "", "Section differences:", HEADER, *rows]
+    """A comparison whose section table holds `rows`, with the underline 0.5.8 prints under the head."""
+    return [*COMPARE, "", "Section differences:", HEADER, UNDERLINE, *rows]
 
 
 def test_parse_counts_reads_the_measured_block():
@@ -57,6 +60,7 @@ def test_parse_applied_reads_the_measured_output():
 
 
 def test_parse_applied_sums_every_applied_line_and_ignores_the_others():
+    """A `no changes to apply` line holds "changes" too, and must not be read as one."""
     lines = ["textmap: applied 2 changes", "textmap: map file not found: C:\\tmp\\a03.dat.csv",
              "textmap: a02.dat: no changes to apply", "textmap: applied 3 changes"]
     assert parse_applied(lines) == 5
@@ -68,15 +72,41 @@ def test_parse_applied_without_an_applied_line_raises():
 
 
 def test_parse_payload_reads_the_measured_comparison():
+    """The head's dashed underline is not a row, and an embedded source row prints `0020/-` in the ID column."""
     assert parse_payload(PAYLOAD_OUTPUT.splitlines()) == [
-        PayloadRow("a01シーン０", "text_only"),
+        PayloadRow("_000_btn_test", "text_only"),
         PayloadRow("_000_btn_test.ss", "-"),
+        PayloadRow("a01シーン０.ss", "-"),
     ]
 
 
+def test_parse_payload_skips_the_head_underline():
+    """0.5.8 prints a dashed line under the head; read as a row it fails every real build."""
+    assert parse_payload(table()) == []
+    assert parse_payload(table(
+        "0x00005B4C  0x00006560        2581  0x00005B4C  0x00006572        2599  -          text_only   a01")) == [
+        PayloadRow("a01", "text_only")]
+
+
 def test_bad_scenes_ignores_an_embedded_source_row():
-    """The `.ss` row has no payload of its own, which is not a difference in a scene."""
+    """The `.ss` rows have no payload of their own, which is not a difference in a scene."""
     assert bad_scenes(parse_payload(PAYLOAD_OUTPUT.splitlines())) == []
+
+
+def test_bad_scenes_ignores_a_source_row_whatever_its_name():
+    """A real archive embeds `Gameexe.ini` beside its `.ss` chunks, so the name cannot say what a `-` row is."""
+    rows = parse_payload(table(
+        "0x001B2FD0  0x001B7A31       68904  -           -                    0  -          -           Gameexe.ini"))
+    assert bad_scenes(rows) == []
+
+
+def test_scene_rows_keeps_exactly_the_rows_the_summary_counts():
+    """`same + text_only` counts scenes, and only a `same`/`text_only` row is one: a `-` row is a source or an
+    unavailable scene, and the summary counts the second kind under `unavailable`."""
+    rows = parse_payload(PAYLOAD_OUTPUT.splitlines())
+    assert scene_rows(rows) == [PayloadRow("_000_btn_test", "text_only")]
+    summary = parse_payload_summary(PAYLOAD_OUTPUT.splitlines())
+    assert summary["same"] + summary["text_only"] == len(scene_rows(rows))
 
 
 def test_a_name_with_a_space_is_kept_whole():
@@ -99,7 +129,7 @@ def test_bad_scenes_names_every_row_that_is_not_same_or_text_only():
         "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          real_diff   x.inc",
         "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          real_diff   y.SS",
     ))
-    assert [row.name for row in bad_scenes(rows)] == ["a03", "a04", "a05"]
+    assert [row.name for row in bad_scenes(rows)] == ["a03", "a05", "x.inc", "y.SS"]
 
 
 def test_parse_payload_without_a_comparison_raises():
@@ -117,13 +147,13 @@ def test_parse_payload_without_a_table_is_empty():
 
 
 def test_parse_payload_with_a_head_and_no_rows_is_empty():
-    lines = [*COMPARE, "", "Section differences:", HEADER, "",
+    lines = [*COMPARE, "", "Section differences:", HEADER, UNDERLINE, "",
              "scene_data payload: same=0 text_only=0 real_diff=0 unavailable=0 INCOMPLETE=0"]
     assert parse_payload(lines) == []
 
 
 def test_parse_payload_reads_an_indented_head():
-    rows = parse_payload([*COMPARE, "", "Section differences:", f"  {HEADER}",
+    rows = parse_payload([*COMPARE, "", "Section differences:", f"  {HEADER}", f"  {UNDERLINE}",
                           "  0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  "
                           "-          real_diff   a01"])
     assert rows == [PayloadRow("a01", "real_diff")]

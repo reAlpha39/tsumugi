@@ -16,6 +16,7 @@ the "original" archive. A `.pck` that is not JSON (part 1's placeholder bytes) g
 """
 
 import csv
+import hashlib
 import json
 import os
 import sys
@@ -239,9 +240,13 @@ def _analyze(pck: str, plan: dict) -> int:
     return 0
 
 
-def _row(start: str, last: str, size: int, payload: str, name: str) -> str:
+def _sha256(path: str) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _row(start: str, last: str, size: int, payload: str, name: str, ident: str = "-") -> str:
     """One comparison row: `START1 LAST1 SIZE1 START2 LAST2 SIZE2 ID PAYLOAD NAME`."""
-    return f"{start}  {last}  {size:>10}  {start}  {last}  {size:>10}  -          {payload}  {name}"
+    return f"{start}  {last}  {size:>10}  {start}  {last}  {size:>10}  {ident:<9}  {payload:<10}  {name}"
 
 
 def _compare(orig: str, built: str, plan: dict) -> int:
@@ -260,6 +265,8 @@ def _compare(orig: str, built: str, plan: dict) -> int:
     print(f"file2: {built}", flush=True)
     print(f"type1: pck  size1={sizes[orig]} (0x{sizes[orig]:08X})", flush=True)
     print(f"type2: pck  size2={sizes[built]} (0x{sizes[built]:08X})", flush=True)
+    print(f"sha256_1: {_sha256(orig)}", flush=True)
+    print(f"sha256_2: {_sha256(built)}", flush=True)
     print("", flush=True)
     print("Header differences:", flush=True)
     print("  original_source_header_size: 614 -> 358", flush=True)
@@ -267,11 +274,16 @@ def _compare(orig: str, built: str, plan: dict) -> int:
     print("Section differences:", flush=True)
     print("START1      LAST1       SIZE1       START2      LAST2       SIZE2       ID         PAYLOAD     NAME",
           flush=True)
+    print(f"----------  ----------  ----------  ----------  ----------  ----------  ---------  ----------  {'-' * 40}",
+          flush=True)  # the underline 0.5.8 prints under the head
     for position, stem in enumerate(differing):
         print(_row("0x00094417", "0x00095488", 4210, payloads[stem], stem), flush=True)
         if plan.get("payload_blank_row") and position == 0:
             print("", flush=True)  # a blank line inside the table ends a reader that trusts it
-    print(_row("0x004A3D0E", "0x004A4379", 2862, plan.get("payload_source", "-"), "_000_btn_test.ss"), flush=True)
+    # The embedded source rows: no payload of their own, and the original's script id as `0020/-` in the ID column.
+    # Both print `-`, which is why a build counts scene rows by their `same`/`text_only` payload, not by name.
+    print(_row("0x004A3D0E", "0x004A4379", 2862, "-", "_000_btn_test.ss"), flush=True)
+    print(_row("0x004A437A", "0x004AA2DB", 58139, "-", "Gameexe.ini", "0020/-"), flush=True)
     print("", flush=True)
     totals = {state: sum(1 for payload in payloads.values() if payload == state) for state in PAYLOAD_STATES}
     print(f"scene_data payload: same=0 text_only={totals['text_only']} real_diff={totals['real_diff']} "
