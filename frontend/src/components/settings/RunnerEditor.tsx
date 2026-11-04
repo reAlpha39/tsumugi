@@ -1,4 +1,3 @@
-import { Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { deleteRunnerKey, putRunnerKey, putRunners } from '../../services/api'
 import type { Reasoning, RunnerConfig, RunnerUpdate, RunnerView } from '../../types'
@@ -155,6 +154,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [openId, setOpenId] = useState<number | null>(null)
 
   const { dirty, markSaved } = useBaseline(toSnapshots(rows))
   useReportDirty(dirty, onDirtyChange)
@@ -169,10 +169,12 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
   }
   const add = () => {
     setSaved(false)
+    const id = nextId.current++
     setRows((prev) => [
       ...prev,
-      { id: nextId.current++, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, chunk_size: LINES_PER_CALL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
+      { id, name: '', type: 'api', base_url: '', model: '', json_mode: true, max_concurrency: PARALLEL, chunk_size: LINES_PER_CALL, timeout_s: API_TIMEOUT, reasoning: 'default', batch: false, saved: null, key: '', replacing: false, keyError: null },
     ])
+    setOpenId(id)
   }
   const remove = (id: number) => {
     setSaved(false)
@@ -195,6 +197,9 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     // The typed keys are held only until this click: every field empties before any request goes out, and every key
     // error clears so an old one cannot linger on a keyless row for the length of the save.
     const typed = rows.map((row) => (row.type === 'api' ? row.key : ''))
+    // The open row follows the save: the saved rows get new ids, so keep the same card open by its old position,
+    // or open the card whose key failed so the owner can type it again.
+    const openIndex = rows.findIndex((row) => row.id === openId)
     setRows((prev) => prev.map((row) => (row.key === '' && row.keyError === null ? row : { ...row, key: '', keyError: null })))
     try {
       const views = await putRunners(configs)
@@ -221,6 +226,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
         keyError: keyError[i] ?? null,
       }))
       setRows(newRows)
+      setOpenId(newRows[openIndex]?.id ?? null)
       markSaved(toSnapshots(newRows))
       onSaved(savedViews)
       setSaved(true)
@@ -271,22 +277,25 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
             const isUsedByDraft = Boolean(usedByDraft && row.saved && row.saved.name === usedByDraft)
 
             return (
-              <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="@container flex flex-col gap-3 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-1">
-                    <span className="truncate font-semibold">{row.name || 'New runner'}</span>
-                    <span className="shrink-0 text-muted">· {isApi ? 'API' : 'AGY'}</span>
+              <Card as="section" key={row.id} aria-label={`Runner ${n}`} className="@container flex flex-col p-0">
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate font-medium">{row.name || 'Untitled runner'}</span>
+                    <span className="shrink-0 text-meta text-muted">{isApi ? 'API' : 'agy'}</span>
                   </div>
-                  <button type="button" className={dangerButton} aria-label={`Remove runner ${n}`} title="Remove runner" onClick={() => remove(row.id)}>
-                    <Trash2 size={16} aria-hidden="true" />
+                  <button type="button" className={secondaryButton} onClick={() => setOpenId(openId === row.id ? null : row.id)}>
+                    {openId === row.id ? 'Close' : 'Edit'}
                   </button>
                 </div>
-                <div className="grid grid-cols-[176px_96px_minmax(192px,1fr)_80px_96px_96px] gap-3 @max-[850px]:grid-cols-3">
+                {openId === row.id && (
+                <div className="redit flex flex-col gap-3 px-4 pb-4">
+                  <div className="grid grid-cols-[176px_96px_minmax(192px,1fr)_80px_96px_96px] gap-3 @max-[850px]:grid-cols-3">
                   <label className="flex min-w-0 flex-col gap-1 @max-[850px]:col-span-2">
                     <span className={fieldLabel}>Name</span>
                     <input
                       aria-label={`Runner ${n} name`}
                       className={input}
+                      autoFocus={openId === row.id && row.name === ''}
                       value={row.name}
                       onChange={(e) => edit(row.id, { name: e.target.value })}
                     />
@@ -430,6 +439,11 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                   <div>
                     <Pill tone="indigo">Used by Draft</Pill>
                   </div>
+                )}
+                <div className="flex items-center gap-3">
+                  <button type="button" className={dangerButton} onClick={() => remove(row.id)}>Remove runner</button>
+                </div>
+                </div>
                 )}
               </Card>
             )
