@@ -107,7 +107,7 @@ def extract_scripts(
             lua = [name for name in names if lua_scenario.is_scenario(name)]
             wanted = [*ast, *lua]
             if not wanted:
-                log(f"Skipped {archive.name}: no .ast scripts")
+                log(f"Skipped {archive.name}: no story scripts")
                 continue
             engine = sum(1 for name in names if name.lower().endswith(ENGINE_SCRIPTS))
             if engine:
@@ -146,7 +146,7 @@ def extract_scripts(
     if not taken:
         if reported:  # an archive that would not list or come out must be named, not called empty
             raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(reported)))}")
-        raise ImportFailed("", 0, "no .ast scripts in the game's .pfs archives")
+        raise ImportFailed("", 0, "no story scripts (.ast or scenario/*.lua) in the game's .pfs archives")
     scripts: dict[str, bytes] = {}
     entries: dict[str, list[dict]] = {}
     for key in sorted(taken):

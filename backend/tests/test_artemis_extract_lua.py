@@ -94,7 +94,7 @@ def test_an_archive_with_neither_ast_nor_lua_is_skipped_not_failed(tmp_path, too
     found, log = extract(tmp_path, tools, folder)
     assert list(found.scripts) == ["scenario/01/a.lua"]
     assert found.unreadable == []
-    assert "Skipped media.pfs: no .ast scripts" in log
+    assert "Skipped media.pfs: no story scripts" in log
 
 
 def test_a_game_with_both_kinds_stages_both(tmp_path, tools):

@@ -183,8 +183,8 @@ def test_no_ast_at_all_fails(tmp_path, tools):
     log: list[str] = []
     with pytest.raises(ImportFailed) as failed:
         extract_scripts(tools.settings, folder, tmp_path / "work", log.append, tools.run)
-    assert failed.value.reason == "no .ast scripts in the game's .pfs archives"
-    assert "Skipped game.pfs: no .ast scripts" in log
+    assert failed.value.reason == "no story scripts (.ast or scenario/*.lua) in the game's .pfs archives"
+    assert "Skipped game.pfs: no story scripts" in log
 
 
 def test_nothing_readable_fails(tmp_path, tools):
