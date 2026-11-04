@@ -25,16 +25,43 @@ def _lines_url(slug):
     return f"/api/projects/{slug}/lines"
 
 
-def _second_file_line(db_for, slug, translation=None) -> int:
+def _second_file_line(db_for, slug, translation=None, speaker_raw=None) -> int:
     with db_for(slug) as db:
         script = ScriptFile(relative_path="scenario/second.ks", source_sha256="x")
         db.add(script)
         db.flush()
-        line = Line(file_id=script.id, ordinal=0, line_type="narration", source_raw="別の行", source_hash="h",
-                    translation=translation)
+        line = Line(file_id=script.id, ordinal=0, line_type="narration", speaker_raw=speaker_raw,
+                    source_raw="別の行", source_hash="h", translation=translation)
         db.add(line)
         db.commit()
         return line.id
+
+
+def test_text_search_matches_speaker_source_and_translation(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.speaker_raw = "SearchSpeaker"
+        line.source_raw = "SearchSource"
+        line.translation = "SearchTranslation"
+        db.commit()
+        line_id = line.id
+
+    for term in ("searchspeaker", "searchsource", "searchtranslation"):
+        body = client.get(_lines_url(project_slug), params={"q": term}).json()
+        assert [item["id"] for item in body["items"]] == [line_id]
+    assert client.get(_lines_url(project_slug), params={"q": "absent"}).json() == {"total": 0, "items": []}
+
+
+def test_text_search_treats_sql_wildcards_literally(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.translation = "100% real_with_underscore"
+        db.commit()
+        line_id = line.id
+    percent = client.get(_lines_url(project_slug), params={"q": "%"}).json()
+    underscore = client.get(_lines_url(project_slug), params={"q": "_"}).json()
+    assert [item["id"] for item in percent["items"]] == [line_id]
+    assert [item["id"] for item in underscore["items"]] == [line_id]
 
 
 def test_hash_id_search_returns_exactly_that_line_across_files(client, project_slug, db_for):
@@ -47,7 +74,7 @@ def test_hash_id_search_returns_exactly_that_line_across_files(client, project_s
 
 def test_hash_id_search_ignores_text_that_mentions_the_id(client, project_slug, db_for):
     first = client.get(_lines_url(project_slug), params={"limit": 1}).json()["items"][0]
-    other_id = _second_file_line(db_for, project_slug, translation=f"see #{first['id']}")
+    other_id = _second_file_line(db_for, project_slug, translation=f"see #{first['id']}", speaker_raw=f"#{first['id']}")
     by_text = client.get(_lines_url(project_slug), params={"q": f"see #{first['id']}"}).json()
     assert [i["id"] for i in by_text["items"]] == [other_id]
     by_id = client.get(_lines_url(project_slug), params={"q": f"#{first['id']}"}).json()

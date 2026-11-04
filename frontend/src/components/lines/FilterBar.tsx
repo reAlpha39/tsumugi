@@ -53,7 +53,7 @@ interface FilterBarProps {
   onChange: (patch: Partial<LineFilters>) => void
 }
 
-/** File, speaker, status, QC and text filters for the Scripts grid. */
+/** File, status, QC and unified text search filters for the Scripts grid. */
 export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
   const [files, setFiles] = useState<FileOut[]>([])
   const [filesFailed, setFilesFailed] = useState(false)
@@ -84,7 +84,6 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
           </option>
         ))}
       </select>
-      <DebouncedInput label="Speaker" value={filters.speaker ?? ''} onCommit={(speaker) => onChange({ speaker: speaker || undefined })} />
       <select aria-label="Status" value={filters.status ?? ''} onChange={(e) => onChange({ status: e.target.value || undefined })} className={control}>
         <option value="">All statuses</option>
         {STATUSES.map(([value, label]) => (
@@ -101,7 +100,7 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
           </option>
         ))}
       </select>
-      <DebouncedInput label="Search" placeholder="Search text or #id" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
+      <DebouncedInput label="Search" placeholder="Search speaker, text or #id" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
       {filesFailed && <span className="text-meta text-crimson">Could not load the file list.</span>}
     </div>
   )

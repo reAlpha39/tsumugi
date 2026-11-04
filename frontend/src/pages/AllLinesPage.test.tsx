@@ -82,7 +82,7 @@ test('a search of #3366 reaches the lines route as q=%233366', async () => {
   })
 })
 
-test('the Search box hints that an id works too', () => {
+test('Scripts has one search for speakers, text and line ids alongside the other filters', () => {
   vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
   vi.spyOn(api, 'getFiles').mockResolvedValue([])
   render(
@@ -90,8 +90,14 @@ test('the Search box hints that an id works too', () => {
       <AllLinesPage slug="s" />
     </MemoryRouter>,
   )
-  const search = screen.getByRole('searchbox', { name: 'Search' })
-  expect(search).toHaveAttribute('placeholder', 'Search text or #id')
+  const searches = screen.getAllByRole('searchbox')
+  expect(searches).toHaveLength(1)
+  expect(searches[0]).toHaveAccessibleName('Search')
+  expect(searches[0]).toHaveAttribute('placeholder', 'Search speaker, text or #id')
+  expect(screen.queryByRole('searchbox', { name: 'Speaker' })).not.toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'File' })).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'QC' })).toBeInTheDocument()
 })
 
 test('status filter offers Edited and sends status=reviewed without showing Reviewed', async () => {
