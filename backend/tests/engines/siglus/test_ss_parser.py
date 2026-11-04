@@ -280,6 +280,19 @@ def test_a_fused_tag_whose_name_the_scene_never_writes_alone_is_stripped_whole()
     assert parse_ss("【麦】@謎タグ「あ」@声リセットR\n【麦】「い」R")[1].text == "「い」"
 
 
+@pytest.mark.parametrize("opener", ['// see /* note', ';>> fix /* later', '@T("【A】「/*」")R'],
+                         ids=["slash_comment", "semicolon_comment", "string_literal"])
+def test_a_block_opener_inside_a_line_comment_or_a_string_opens_nothing(opener):
+    """`/*` only opens a block in code: inside a line comment or a string literal it is text, so the lines after it
+    are still read and the end of the scene does not report an unclosed block."""
+    texts = [message.text for message in parse_ss(f'{opener}\n@T("【B】「い」")R')]
+    assert texts[-1] == "「い」"
+
+
+def test_a_line_comment_marker_inside_a_block_comment_does_not_end_the_block():
+    assert [m.text for m in parse_ss('/* a // b\n@T("【A】「あ」")R\n*/\n@T("【B】「い」")R')] == ["「い」"]
+
+
 def test_an_unclosed_block_comment_raises_naming_the_line_it_opened_on():
     with pytest.raises(SsParseError, match=r"line 2: a /\* block comment"):
         parse_ss('@T("【A】「あ」")R\n/* ここから\n@T("【A】「い」")R')

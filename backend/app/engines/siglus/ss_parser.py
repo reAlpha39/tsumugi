@@ -76,38 +76,37 @@ class SsMessage:
     text_raw: str
 
 
-def _strip_comment(line: str) -> str:
-    """The line up to its first `//` or `;` outside a string literal."""
+def _code(line: str, in_block: bool) -> tuple[str, bool]:
+    """The line without its comments, and whether a `/* ... */` block is still open at its end.
+
+    One pass, left to right, the way the compiler reads it: inside a string literal nothing is a comment; outside one,
+    `//` or `;` ends the line and `/*` opens a block. Removing the blocks first would let a `/*` inside a line comment
+    or a string swallow the lines after it.
+    """
+    out: list[str] = []
     i = 0
     while i < len(line):
+        if in_block:
+            end = line.find("*/", i)
+            if end < 0:
+                return "".join(out), True
+            in_block, i = False, end + 2
+            continue
         char = line[i]
         if char == '"':
-            i += 1
-            while i < len(line) and line[i] != '"':
-                i += 2 if line[i] == "\\" else 1
-            i += 1
+            close = i + 1
+            while close < len(line) and line[close] != '"':
+                close += 2 if line[close] == "\\" else 1
+            out.append(line[i:close + 1])
+            i = close + 1
         elif char == ";" or line.startswith("//", i):
-            return line[:i]
+            break
+        elif line.startswith("/*", i):
+            in_block, i = True, i + 2
         else:
+            out.append(char)
             i += 1
-    return line
-
-
-def _without_block_comments(line: str, in_block: bool) -> tuple[str, bool]:
-    """The line with every `/* ... */` removed, and whether a block is still open at its end."""
-    while True:
-        if in_block:
-            end = line.find("*/")
-            if end < 0:
-                return "", True
-            in_block, line = False, line[end + 2:]
-        start = line.find("/*")
-        if start < 0:
-            return line, False
-        end = line.find("*/", start + 2)
-        if end < 0:
-            return line[:start], True
-        line = line[:start] + line[end + 2:]
+    return "".join(out), in_block
 
 
 def _read_literal(line: str, start: int, line_no: int) -> tuple[str, int]:
@@ -219,13 +218,10 @@ def parse_ss(text: str) -> list[SsMessage]:
     for line_no, line in enumerate(text.split("\n"), start=1):
         line = line.removesuffix("\r").strip(_STRIP)
         opened_here = not in_block
-        line, in_block = _without_block_comments(line, in_block)
+        line, in_block = _code(line, in_block)
         if opened_here and in_block:
             block_line = line_no
         line = line.strip(_STRIP)
-        if not line or line.startswith("//") or line.startswith(";"):
-            continue
-        line = _strip_comment(line).strip(_STRIP)
         if not line:
             continue
         koe = _KOE.match(line)
