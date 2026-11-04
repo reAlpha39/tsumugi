@@ -34,19 +34,19 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
         />
         {!q && <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
       </div>
-      <div className="ml-auto flex flex-wrap gap-2 max-[720px]:ml-0 max-[720px]:w-full">
-        <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value as StatusFilter })} className={`${SELECT} w-48 max-[720px]:flex-1`}>
+      <div className="ml-auto grid w-[min(100%,34rem)] grid-cols-3 gap-2 max-[720px]:ml-0 max-[720px]:w-full">
+        <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value as StatusFilter })} className={`${SELECT} w-full min-w-0`}>
           {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || counts[t.key] > 0).map((t) => (
             <option key={t.key} value={t.key}>{t.label} {counts[t.key]}</option>
           ))}
         </select>
-        <select aria-label="Engine" value={engine} onChange={(e) => set({ engine: e.target.value })} className={`${SELECT} w-48 max-[720px]:flex-1`}>
+        <select aria-label="Engine" value={engine} onChange={(e) => set({ engine: e.target.value })} className={`${SELECT} w-full min-w-0`}>
           <option value="">All engines</option>
           {Object.entries(ENGINE_LABELS).map(([key, label]) => (
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
-        <select aria-label="Sort" value={sort} onChange={(e) => set({ sort: e.target.value as SortKey })} className={`${SELECT} w-48 max-[720px]:flex-1`}>
+        <select aria-label="Sort" value={sort} onChange={(e) => set({ sort: e.target.value as SortKey })} className={`${SELECT} w-full min-w-0`}>
           {SORTS.map((s) => (
             <option key={s.key} value={s.key}>{s.label}</option>
           ))}
