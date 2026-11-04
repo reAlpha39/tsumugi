@@ -531,10 +531,10 @@ def _ask(
         raise _Stopped
     if res is None or not res.replies:
         return None, error
+    _record_reply_event(env, res, fallback=runner)  # a reply that yielded nothing still cost tokens
     harvest = _collect(env, batch, res, samples_map)
     if not harvest.usable:
         return None, error or Exception("unusable reply")
-    _record_reply_event(env, res, fallback=runner)
     return harvest, None
 
 
@@ -548,6 +548,8 @@ def _retry(env: _Env, parts: Sequence[_Batch], *, blocked: bool) -> _Harvest:
         if harvest is None and env.fallback is not None:
             kind = _fallback_kind(error)
             with env.fallback_gate:
+                if env.shared.halted.is_set() or env.shared.crashed.is_set() or _is_stopped(env):
+                    raise _Stopped  # a worker that waited here must not start a call after Stop or a halt
                 _record_fallback_event(env, part, kind, error)
                 harvest, fb_error = _ask(env, part, runner=env.fallback)
             if harvest is not None:
