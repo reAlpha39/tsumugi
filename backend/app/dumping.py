@@ -135,19 +135,26 @@ def seed_dump_from(previous: Path | None, target: Path) -> int:
     """
     if previous is None or not previous.is_dir() or previous.resolve() == target.resolve():
         return 0
-    present = {p.name.lower() for p in _scripts(target)}
+    # a `.lua` is deduped by its whole path, because two `scenario/NN/a.lua` share a basename and only one would survive
+    present = {_seed_key(p, target) for p in _scripts(target)}
     copied = 0
     for path in _scripts(previous):
         rel = path.relative_to(previous) if path.suffix.lower() == ".lua" else Path(path.name)
-        if rel.name.lower() not in present:
+        key = rel.as_posix().lower() if path.suffix.lower() == ".lua" else rel.name.lower()
+        if key not in present:
             (target / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target / rel)
             sidecar = path.with_name(path.name + ".json")  # a BGI, Yu-ris or Artemis script's strings, read once by the job
             if path.suffix.lower() in (".bgi", ".ybn", ".ast", ".lua") and sidecar.is_file():
                 shutil.copy2(sidecar, (target / rel).with_name(rel.name + ".json"))
-            present.add(rel.name.lower())
+            present.add(key)
             copied += 1
     return copied
+
+
+def _seed_key(path: Path, root: Path) -> str:
+    """How `seed_dump_from` dedupes a script already in target: a `.lua` by its whole path, everything else by name."""
+    return path.relative_to(root).as_posix().lower() if path.suffix.lower() == ".lua" else path.name.lower()
 
 
 def _scripts(folder: Path) -> list[Path]:
