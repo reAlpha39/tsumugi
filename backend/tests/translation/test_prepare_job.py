@@ -52,6 +52,29 @@ def test_proposals_declines_and_unusable_replies_are_stored_apart(project_ctx):
     assert len(p.payload["sample_line_ids"]) == 5 and stored[term(1)].payload == {}
 
 
+def test_a_reply_where_no_candidate_parses_is_retried_as_halves(project_ctx):
+    calls = []
+
+    def answer(req):
+        calls.append(len(req.line_ids))
+        return {1: Reply("[]", "x")} if len(calls) == 1 else propose_all(req)  # cleans to nothing
+
+    job = run(rows_for(10), PrepareRunner(answer))
+    assert calls == [10, 5, 5] and job.status == "done" and len(proposals(project_ctx)) == 10
+
+
+def test_replies_where_nothing_parses_count_toward_the_failed_limit(project_ctx):
+    runner = PrepareRunner(lambda req: {1: Reply("[]", "x")})
+    job = run(rows_for(40), runner)
+    assert job.status == "failed" and len(runner.requests) == 9
+
+
+def test_a_reply_with_one_declined_candidate_is_not_retried(project_ctx):
+    runner = PrepareRunner(lambda req: {1: Reply("-", "ordinary")})
+    job = run(rows_for(10), runner)
+    assert len(runner.requests) == 1 and job.status == "done"
+
+
 def test_a_prepare_reply_carries_the_cost_when_reported(project_ctx):
     job = run(rows_for(12), PrepareRunner(propose_all, cost=0.01))
     with project_ctx.Session() as db:

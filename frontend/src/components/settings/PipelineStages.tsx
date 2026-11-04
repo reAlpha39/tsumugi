@@ -260,7 +260,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
           name="Fallback"
           description={
             <>
-              Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its
+              Takes over in two cases, in a run or on Reference: the runner was blocked by a prompt filter, or it failed after its
               retries. Put it on another provider, so the same block does not stop it too.
               <span className="mt-1 block">Lines it answers say so in their note and History.</span>
             </>

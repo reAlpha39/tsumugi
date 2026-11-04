@@ -1,5 +1,5 @@
 from app.api import projects as projects_api
-from app.db.models import Character, Job, Line, Proposal
+from app.db.models import Character, Job, Line, Project, Proposal
 from app.translation.name_job import run_name_speakers
 from tests.fakes import FakeRunner, PrepareRunner
 from tests.prepare_helpers import add_glossary_entry, seed, seed_character, seed_style_guide
@@ -26,16 +26,50 @@ def start_prepare_options(client, slug, db_for, monkeypatch, **post):
 
 def test_prepare_stores_include_declined_in_the_job_options(client, project_slug, db_for, monkeypatch):
     options = start_prepare_options(client, project_slug, db_for, monkeypatch, json={"include_declined": True})
-    assert options == {"prepare": True, "include_declined": True}
+    assert options == {"prepare": True, "include_declined": True, "fallback": False}
 
 
 def test_prepare_without_a_body_stores_include_declined_false(client, project_slug, db_for, monkeypatch):
-    assert start_prepare_options(client, project_slug, db_for, monkeypatch) == {"prepare": True, "include_declined": False}
+    assert start_prepare_options(client, project_slug, db_for, monkeypatch) == {"prepare": True, "include_declined": False, "fallback": False}
 
 
 def test_prepare_with_an_empty_object_stores_include_declined_false(client, project_slug, db_for, monkeypatch):
     options = start_prepare_options(client, project_slug, db_for, monkeypatch, json={})
-    assert options == {"prepare": True, "include_declined": False}
+    assert options == {"prepare": True, "include_declined": False, "fallback": False}
+
+
+def set_fallback(db_for, slug, name):
+    with db_for(slug) as db:
+        project = db.get(Project, slug)
+        project.stage_runners = {"fallback": name}
+        db.commit()
+
+
+def test_prepare_with_a_missing_fallback_runner_is_409(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)
+    set_fallback(db_for, project_slug, "gone")
+    res = client.post(f"/api/projects/{project_slug}/prepare")
+    assert res.status_code == 409 and res.json()["detail"] == "no fallback runner"
+    with db_for(project_slug) as db:
+        assert db.query(Job).count() == 0
+
+
+def test_prepare_passes_the_fallback_and_records_it(client, project_slug, db_for, monkeypatch):
+    fb = PrepareRunner(lambda r: {})
+    fb.name = "fb"
+    calls = []
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.runner_for", lambda settings, project, stage: fb)
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: calls.append(a))
+    set_fallback(db_for, project_slug, "fb")
+    res = client.post(f"/api/projects/{project_slug}/prepare")
+    assert res.status_code == 201
+    assert calls[0][3] is fb
+    with db_for(project_slug) as db:
+        job = db.get(Job, res.json()["id"])
+        assert job.summary["runners"]["fallback"] == {"name": "fb", "kind": "api"}
+        assert job.options["fallback"] is True
 
 
 def test_get_proposals_reports_the_runner_the_job_used(client, project_slug, db_for, monkeypatch):
