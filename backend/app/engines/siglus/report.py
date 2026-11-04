@@ -24,7 +24,8 @@ PAIR = re.compile(r"(\w+)=(-?\d+)")
 ROW = re.compile(r"(0x[0-9A-Fa-f]+|-)\s+(0x[0-9A-Fa-f]+|-)\s+(\d+)\s+(0x[0-9A-Fa-f]+|-)\s+(0x[0-9A-Fa-f]+|-)\s+(\d+)"
                  r"\s+(\S+)\s+(\S+)\s+(.+)")
 SAME_PAYLOADS = frozenset({"same", "text_only"})
-SOURCE_SUFFIXES = (".ss", ".inc")  # an embedded original source, whose payload belongs to the archive, not the scene
+UNAVAILABLE = "-"  # a scene whose payload could not be compared, or an embedded source row: the tool prints both
+UNDERLINE = "- "  # the head's underline is dashes and spaces, never a row
 
 
 class ReportError(ValueError):
@@ -80,6 +81,8 @@ def parse_payload(lines: Sequence[str]) -> list[PayloadRow]:
             if seen_head:
                 break  # the summary line follows a blank line
         elif seen_head:
+            if not stripped.strip(UNDERLINE):
+                continue  # the dashed line under the head, which 0.5.8 prints and the fake must too
             if not (match := ROW.fullmatch(stripped)):
                 raise ReportError(f"a comparison row does not fit: {stripped}")
             rows.append(PayloadRow(match[9].strip(), match[8]))
@@ -101,6 +104,21 @@ def parse_payload_summary(lines: Sequence[str]) -> dict[str, int]:
 
 
 def bad_scenes(rows: Sequence[PayloadRow]) -> list[PayloadRow]:
-    """The rows that say a scene's payload really changed: the build refuses an archive holding any of them."""
+    """The rows that say a scene's payload really changed: the build refuses an archive holding any of them.
+
+    A `-` row is left out on purpose. It is either an embedded source row (always `-`, and a real archive carries
+    `Gameexe.ini` beside its `.ss` chunks, so the name says nothing) or a scene the tool could not compare, and the
+    tool prints the same `-` for both. The summary line counts the second kind, and the build refuses on that count.
+    """
     return [row for row in rows
-            if not row.name.lower().endswith(SOURCE_SUFFIXES) and row.payload.lower() not in SAME_PAYLOADS]
+            if row.payload.lower() not in SAME_PAYLOADS and row.payload != UNAVAILABLE]
+
+
+def scene_rows(rows: Sequence[PayloadRow]) -> list[PayloadRow]:
+    """The rows the summary line counts as scenes: exactly the ones whose payload is `same` or `text_only`.
+
+    An embedded source row prints `-` and is never counted by the summary; a scene the tool could not compare also
+    prints `-`, and the summary counts that one as `unavailable`. So the table's `same`/`text_only` rows are what
+    `same + text_only` must equal, and a table cut short by a blank line falls under it.
+    """
+    return [row for row in rows if row.payload.lower() in SAME_PAYLOADS]

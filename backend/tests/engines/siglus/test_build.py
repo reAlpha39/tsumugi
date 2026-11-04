@@ -113,10 +113,11 @@ def test_a_payload_real_diff_names_the_scene(project, siglus_fake):
 
 
 def test_a_payload_dash_row_fails(project, siglus_fake):
+    """A scene the tool could not compare prints `-`; the summary counts it as `unavailable`, and the build refuses."""
     work = project(payload_overrides={"a": "-"})
     with pytest.raises(RuntimeError) as e:
         run_build(work, siglus_fake)
-    assert "a: -" in str(e.value)
+    assert "unavailable=1" in str(e.value)
 
 
 def test_a_payload_incomplete_row_fails(project, siglus_fake):
@@ -126,15 +127,27 @@ def test_a_payload_incomplete_row_fails(project, siglus_fake):
 
 
 def test_the_embedded_source_rows_are_ignored(project, siglus_fake):
-    """The `_000_btn_test.ss` row is an embedded source chunk: its `-` is expected and must not fail the build."""
+    """The `.ss` and `Gameexe.ini` rows are embedded sources: their `-` is expected and must not fail the build."""
     work = project()
     assert run_build(work, siglus_fake).name == "Scene.pck"
 
 
-def test_a_source_row_with_real_diff_is_ignored(project, siglus_fake):
-    """A `.ss` or `.inc` chunk is the original source, not a scene: its payload is expected to differ."""
-    work = project(payload_source="real_diff")
+def test_a_source_row_is_counted_as_no_scene(project, siglus_fake):
+    """The summary counts scenes only, so the source rows must not enter the cross-check either.
+
+    Measured: one `text_only` scene row plus two source rows still print `text_only=1`. A cross-check counting every
+    table row would refuse every real archive.
+    """
+    work = project()
     assert run_build(work, siglus_fake).name == "Scene.pck"
+
+
+def test_a_scene_row_missing_from_the_table_fails_the_cross_check(project, siglus_fake):
+    """A table cut short (a blank line ends the reader) lists fewer scenes than the summary counted."""
+    work = project({"a": [[0, 1, "一"]], "b": [[0, 1, "三"]]}, {"a": {0: "One"}, "b": {0: "Three"}},
+                   payload_blank_row=True)
+    with pytest.raises(RuntimeError, match="counts 2 scenes and its table lists 1"):
+        run_build(work, siglus_fake)
 
 
 def test_no_comparison_in_the_output_fails(project, siglus_fake):
@@ -158,6 +171,13 @@ def test_a_map_file_not_found_line_fails_even_at_exit_zero(project, siglus_fake)
     work = project(apply_map_missing_zero=True)
     with pytest.raises(RuntimeError, match="map file not found"):
         run_build(work, siglus_fake)
+
+
+def test_a_no_changes_line_is_not_a_refusal(project, siglus_fake):
+    """`textmap: <scene>.dat: no changes to apply` holds "changes" and is printed for every untouched scene, so a
+    problem check that matched on that word would refuse every real build (measured: 91 such lines for 92 scenes)."""
+    work = project()
+    assert run_build(work, siglus_fake).name == "Scene.pck"
 
 
 def test_a_short_applied_count_fails(project, siglus_fake):

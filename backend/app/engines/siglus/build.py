@@ -228,7 +228,7 @@ def _check_payload(profile: int, built: Path, original: Path, run: Run, work: Pa
     if bad := report.bad_scenes(rows):
         named = ", ".join(f"{row.name}: {row.payload}" for row in bad)
         raise RuntimeError(f"the built archive's payload differs from the original's: {named}")
-    scenes = [row for row in rows if not row.name.lower().endswith(report.SOURCE_SUFFIXES)]
+    scenes = report.scene_rows(rows)
     summary = _parsed(report.parse_payload_summary, lines)
     counted = summary["same"] + summary["text_only"]
     if summary["real_diff"] or summary["unavailable"] or summary["INCOMPLETE"]:
