@@ -238,18 +238,28 @@ def original_scene_pck(game_path: Path, installed_name: str | None, installed_sh
     over one. A record that does not match the file in place is a game the owner restored by hand, or an official
     update: then the file is the game's again and is read as it is. `installed_name` is not read: the target is the
     `Scene.pck` the game loads now.
+
+    A backup beside a file that is neither the recorded patch nor the backup's own bytes means the folder holds a
+    patch this project has no record of (a second project on one game folder, a restored `project.db`): reading the
+    file would extract our English and orphan every Japanese line, so the job refuses instead. The owner who put the
+    original back by hand has a file equal to the backup, and that is read as it is.
     """
     found = siglus_files(game_path)
     if found is None:  # the folder changed since detection
         raise ImportFailed("", 0, "no SiglusEngine.exe and Scene.pck in the game folder")
     pck = found[1]
-    if not _is_ours(pck, installed_sha256):
-        return pck
+    if _is_ours(pck, installed_sha256):
+        backup = pck.with_name(pck.name + BACKUP_SUFFIX)
+        if not backup.is_file():
+            raise ImportFailed("", 0, "the game's Scene.pck is our patch and its backup is missing; "
+                                      "uninstall or restore the original first")
+        return backup
     backup = pck.with_name(pck.name + BACKUP_SUFFIX)
-    if not backup.is_file():
-        raise ImportFailed("", 0, "the game's Scene.pck is our patch and its backup is missing; "
-                                  "uninstall or restore the original first")
-    return backup
+    if backup.is_file() and not _is_ours(pck, _sha256(backup)):  # a patch nothing in the record explains
+        raise ImportFailed("", 0, f"the game folder holds a Scene.pck this project has no record of, with "
+                                  f"{backup.name} beside it; uninstall the patch, or restore the original "
+                                  "Scene.pck, first")
+    return pck
 
 
 class SiglusAdapter(EngineAdapter):

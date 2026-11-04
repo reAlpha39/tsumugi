@@ -290,6 +290,53 @@ def test_an_installed_patch_without_its_backup_fails(make, run_job, siglus_fake)
     assert not (ctx.dir / siglus_extract.WORK).exists()
 
 
+def test_a_stale_record_with_a_backup_is_refused(make, run_job, siglus_fake):
+    """A project whose record is gone (a second project on one game folder, a restored `project.db`) would read our
+    English as the game's own. The backup beside the file says the folder holds a patch, so refuse instead."""
+    ctx, game = make()
+    install_our_patch(ctx, game)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.installed_patch_name = project.installed_patch_sha256 = project.installed_files = None
+        db.commit()
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    [failed] = [e for e in events if e.kind == "failed"]
+    assert BACKUP in failed.message and "restore the original Scene.pck" in failed.message
+    assert siglus_fake.calls() == []  # neither archive is read
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+
+
+def test_a_hand_restored_original_is_read_even_with_a_backup_beside_it(make, run_job, siglus_fake):
+    """The record still names our patch while the file in place is the game's own: that is not a stale record."""
+    ctx, game = make()
+    original = (game / "Scene.pck").read_bytes()
+    install_our_patch(ctx, game)
+    (game / "Scene.pck").write_bytes(original)  # the owner put the game's own archive back, record untouched
+    assert run_job(ctx)
+    assert verified(siglus_fake) == [str(game / "Scene.pck")]
+    assert (dump_dir(ctx) / ORIGINAL_PCK).read_bytes() == original
+
+
+def test_a_game_folder_changed_during_extraction_fails_the_job(make, run_job, monkeypatch):
+    """An install or uninstall landing mid-job: the tools read one archive and the baseline would be another."""
+    ctx, game = make()
+    real = siglus_extract.extract.extract_scenes
+
+    def changed(pck, work, log, run):
+        got = real(pck, work, log, run)
+        pck.write_bytes(b"another archive, installed mid-run")
+        return got
+
+    monkeypatch.setattr(siglus_extract.extract, "extract_scenes", changed)
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    [failed] = [e for e in events if e.kind == "failed"]
+    assert failed.message == "the game folder changed during extraction; run it again"
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
+
+
 def test_a_project_with_nothing_installed_reads_the_scene_pck(make, run_job, siglus_fake):
     """The rule is "unless it hashes to the recorded patch": nothing recorded, or the original put back by hand."""
     ctx, game = make()
@@ -336,7 +383,7 @@ def test_a_link_at_the_original_archive_is_replaced_not_written_through(make, tm
         (stage / ORIGINAL_PCK).symlink_to(victim)
     except OSError:
         pytest.skip("no symlinks here")
-    siglus_extract._copy_original(game / "Scene.pck", stage)
+    siglus_extract._copy_original(game / "Scene.pck", stage, hashlib.sha256((game / "Scene.pck").read_bytes()).hexdigest())
     assert victim.read_bytes() == b"keep"
     assert not (stage / ORIGINAL_PCK).is_symlink()
     assert (stage / ORIGINAL_PCK).read_bytes() == (game / "Scene.pck").read_bytes()
@@ -345,7 +392,7 @@ def test_a_link_at_the_original_archive_is_replaced_not_written_through(make, tm
 def test_a_failed_copy_ends_done_with_errors(make, run_job, monkeypatch):
     ctx, _ = make()
 
-    def full(pck, dump):
+    def full(pck, dump, expected):
         raise OSError("the disk is full")
 
     monkeypatch.setattr(siglus_extract, "_copy_original", full)
@@ -443,8 +490,8 @@ def test_a_cancelled_job_stores_no_profile(make, queue_job, settings, siglus_fak
     job_id = queue_job(ctx)
     copy = siglus_extract._copy_original
 
-    def copied(pck, stage):  # the Stop that reaches the last check before the publish
-        copy(pck, stage)
+    def copied(pck, stage, expected):  # the Stop that reaches the last check before the publish
+        copy(pck, stage, expected)
         set_status(ctx, job_id, "cancelled")
 
     monkeypatch.setattr(siglus_extract, "_copy_original", copied)
