@@ -68,22 +68,20 @@ test('the automatic acceptance sentence is no longer inside the component', () =
 test('Draft, Auto-fix, and Review rows render', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   expect(screen.getByText('Draft')).toBeInTheDocument()
-  expect(
-    screen.getByText('Translates every line from the Japanese. Also the default for Auto-fix and Reference.')
-  ).toBeInTheDocument()
+  expect(screen.getByText('Translates every line from the Japanese.')).toBeInTheDocument()
   expect(screen.getByLabelText('Draft runner')).toBeInTheDocument()
 
   expect(screen.getByText('Auto-fix')).toBeInTheDocument()
-  expect(screen.getByText('Repairs lines that QC flags, once per run')).toBeInTheDocument()
+  expect(screen.getByText('Repairs the lines that QC flags. Runs once per pass.')).toBeInTheDocument()
   expect(screen.getByLabelText('Auto-fix runner')).toBeInTheDocument()
 
   expect(screen.getByText('Review')).toBeInTheDocument()
   expect(
-    screen.getByText('Checks each draft against the Japanese; keeps, rewrites or flags it')
+    screen.getByText('Checks each draft against the Japanese and keeps, rewrites or flags it.')
   ).toBeInTheDocument()
   const reviewSelect = screen.getByLabelText('Review runner')
   expect(reviewSelect).toBeInTheDocument()
-  expect(within(reviewSelect).getByRole('option', { name: 'Off (skip review)' })).toBeInTheDocument()
+  expect(within(reviewSelect).getByRole('option', { name: 'Off, skip review' })).toBeInTheDocument()
 })
 
 test('the review row renders with "Off (skip review)" selected when stageRunners.review is absent', () => {
@@ -115,7 +113,7 @@ test('choosing Off (skip review) for Review saves review as empty string', async
       runners={[local, { ...local, name: 'reviewer' }]}
     />
   )
-  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'Off (skip review)')
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'Off, skip review')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', review: '' } })
 })
 
@@ -129,7 +127,7 @@ test("saving one stage keeps every other stage's runner, prepare included", asyn
       runners={[local, { ...local, name: 'fixer' }, { ...local, name: 'reviewer' }]}
     />
   )
-  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'Off (skip review)')
+  await userEvent.selectOptions(screen.getByLabelText('Review runner'), 'Off, skip review')
   expect(upd).toHaveBeenCalledWith('s', {
     stage_runners: { draft: 'local', autofix: 'fixer', prepare: 'p', review: '' },
   })
@@ -234,7 +232,7 @@ test('choosing a runner for Auto-fix calls updateProject with current draft and 
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', autofix: 'fixer' } })
 })
 
-test('choosing Same as draft for Auto-fix saves autofix as empty string', async () => {
+test('choosing Same as Draft for Auto-fix saves autofix as empty string', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
   render(
     <PipelineStages
@@ -244,7 +242,7 @@ test('choosing Same as draft for Auto-fix saves autofix as empty string', async 
       runners={[local, { ...local, name: 'fixer' }]}
     />
   )
-  await userEvent.selectOptions(screen.getByLabelText('Auto-fix runner'), 'Same as draft')
+  await userEvent.selectOptions(screen.getByLabelText('Auto-fix runner'), 'Same as Draft')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', autofix: '' } })
 })
 
@@ -280,14 +278,10 @@ test('a failed save on Auto-fix shows the error and keeps the old value', async 
 test('the Fluency row renders with "Off (skip fluency)" selected when stageRunners.fluency is absent', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   expect(screen.getByText('Fluency')).toBeInTheDocument()
-  expect(
-    screen.getByText(
-      'Polishes the English alone, without the Japanese. Works best with Review on, since nothing else checks a rewrite against the source'
-    )
-  ).toBeInTheDocument()
+  expect(screen.getByText('Polishes the English alone, without the Japanese.')).toBeInTheDocument()
   const select = screen.getByLabelText('Fluency runner')
   expect(select).toHaveValue('')
-  expect(within(select).getByRole('option', { name: 'Off (skip fluency)' })).toBeInTheDocument()
+  expect(within(select).getByRole('option', { name: 'Off, skip fluency' })).toBeInTheDocument()
   expect(within(select).getByRole('option', { name: 'local' })).toBeInTheDocument()
 })
 
@@ -315,7 +309,7 @@ test('choosing Off (skip fluency) saves fluency as empty string', async () => {
       runners={[local, { ...local, name: 'polisher' }]}
     />
   )
-  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'Off (skip fluency)')
+  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'Off, skip fluency')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', fluency: '' } })
 })
 
@@ -353,19 +347,21 @@ test('the Escalate row renders with "Off (skip escalation)" selected when stageR
   expect(screen.getByText('Escalate')).toBeInTheDocument()
   expect(
     screen.getByText(
-      'Re-reads each line that still holds a flag or a QC issue with up to 150 lines of the scene before it and 50 after, and settles what it can'
+      'Re-reads each line that still holds a flag or a QC issue, with up to 150 lines of scene before it and 50 after.'
     )
   ).toBeInTheDocument()
+  expect(screen.getByText('Nothing re-checks its rewrite afterwards.')).toBeInTheDocument()
   const select = screen.getByLabelText('Escalate runner')
   expect(select).toHaveValue('')
-  expect(within(select).getByRole('option', { name: 'Off (skip escalation)' })).toBeInTheDocument()
+  expect(within(select).getByRole('option', { name: 'Off, skip escalation' })).toBeInTheDocument()
   expect(within(select).getByRole('option', { name: 'local' })).toBeInTheDocument()
 })
 
 test('the Escalate row has no checkbox of its own', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ escalate: 'local' }} runners={[local]} />)
-  const escalateRow = screen.getByLabelText('Escalate runner').closest('tr') as HTMLElement
-  const fluencyRow = screen.getByLabelText('Fluency runner').closest('tr') as HTMLElement
+  const rowOf = (label: string) => screen.getByLabelText(label).closest('.grid') as HTMLElement
+  const escalateRow = rowOf('Escalate runner')
+  const fluencyRow = rowOf('Fluency runner')
   expect(within(escalateRow).queryByRole('checkbox')).not.toBeInTheDocument()
   expect(within(fluencyRow).getAllByRole('checkbox')).toHaveLength(1) // control: the query does find a checkbox
 })
@@ -396,7 +392,7 @@ test('choosing Off (skip escalation) saves escalate as empty string', async () =
       runners={[local, { ...local, name: 'senior' }]}
     />
   )
-  await userEvent.selectOptions(screen.getByLabelText('Escalate runner'), 'Off (skip escalation)')
+  await userEvent.selectOptions(screen.getByLabelText('Escalate runner'), 'Off, skip escalation')
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', escalate: '' } })
 })
 
@@ -481,7 +477,7 @@ test('the honorific box is disabled again when Fluency is turned off', async () 
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
   expect(screen.getByLabelText(HONORIFICS)).toBeEnabled()
 
-  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'Off (skip fluency)')
+  await userEvent.selectOptions(screen.getByLabelText('Fluency runner'), 'Off, skip fluency')
   await waitFor(() => expect(screen.getByLabelText(HONORIFICS)).toBeDisabled())
 })
 
@@ -556,32 +552,30 @@ test('a later successful save clears the honorific box error', async () => {
 
 test('stage rows stack inside a narrow container', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
-  const table = screen.getByRole('table')
-  expect(table.parentElement).toHaveClass('@container')
-  expect(table).toHaveClass('@max-[720px]:block')
-  expect(table.querySelector('thead')).toHaveClass('@max-[720px]:hidden')
-  for (const label of ['Draft', 'Auto-fix', 'Review', 'Fluency', 'Escalate']) {
-    const row = screen.getByLabelText(`${label} runner`).closest('tr')!
-    expect(row).toHaveClass('@max-[720px]:grid')
-    expect(row.cells[0]).toHaveClass('@max-[720px]:col-span-full')
-    expect(row.cells[1]).toHaveClass('@max-[720px]:col-span-full')
-    expect(row.cells[2]).toHaveClass('@max-[720px]:block')
+  const rows = screen.getAllByTestId('stage-name').map((el) => el.closest('.grid'))
+  const container = rows[0]!.parentElement!.parentElement
+  expect(container).toHaveClass('@container')
+  for (const row of rows) {
+    expect(row).toHaveClass('@max-[720px]:grid-cols-1')
   }
-  expect(screen.getByLabelText(HONORIFICS).closest('tr')).toBe(screen.getByLabelText('Fluency runner').closest('tr'))
+  expect(screen.getByLabelText(HONORIFICS).closest('.grid')).toBe(screen.getByLabelText('Fluency runner').closest('.grid'))
 })
 
 test('the Fallback row follows Escalate with the filter copy, a meta line and "Off (no fallback)" by default', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   expect(screen.getByText('Fallback')).toBeInTheDocument()
-  expect(screen.getByText(/a prompt filter block goes here at once with the full prompt/)).toBeInTheDocument()
-  const meta = screen.getByText('Lines it answers say so in their note and History.')
-  expect(meta).toHaveClass('text-meta', 'text-muted')
+  expect(
+    screen.getByText(
+      'Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its retries. Put it on another provider, so the same block does not stop it too.'
+    )
+  ).toBeInTheDocument()
   const select = screen.getByLabelText('Fallback runner')
   expect(select).toHaveValue('')
-  expect(within(select).getByRole('option', { name: 'Off (no fallback)' })).toBeInTheDocument()
-  const rows = screen.getAllByRole('row')
-  expect(rows[rows.length - 1]).toContainElement(select)
-  expect(rows[rows.length - 2]).toContainElement(screen.getByLabelText('Escalate runner'))
+  expect(within(select).getByRole('option', { name: 'Off, no fallback' })).toBeInTheDocument()
+  expect(screen.getByText('Lines it answers say so in their note and History.')).toBeInTheDocument()
+  const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
+  expect(names[names.length - 2]).toBe('Fallback')
+  expect(names[names.length - 3]).toBe('Escalate')
 })
 
 test('choosing a runner for Fallback saves stage_runners.fallback, and Off saves an empty string', async () => {
@@ -602,4 +596,99 @@ test('a saved fallback runner missing from the runners list warns', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fallback: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Fallback runner')).toHaveValue('gone')
   expect(screen.getByText('Missing runner')).toBeInTheDocument()
+})
+
+test('stage rows read in pipeline order', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
+  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Re-review', 'Escalate', 'Fallback', 'Reference'])
+})
+
+test('a stage row carries no number and no on or off label', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.queryByText(/^\d\d$/)).not.toBeInTheDocument()
+  expect(screen.queryByText('On')).not.toBeInTheDocument()
+  expect(screen.queryByText('Off')).not.toBeInTheDocument()
+})
+
+test('a stage row has no status rule down its left edge', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  const row = screen.getAllByTestId('stage-name')[0].closest('.grid') as HTMLElement
+  expect(row.className).not.toMatch(/border-l-/)
+})
+
+test('the banner appears only while Fluency is set and Review is not', () => {
+  const { rerender } = render(
+    <PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />
+  )
+  expect(screen.getByRole('status')).toHaveTextContent(/Review is off while Fluency is on/)
+  rerender(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ fluency: 'local', review: 'local' }}
+      runners={[local]}
+    />
+  )
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  rerender(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('the banner link focuses the Review select', async () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  const link = within(screen.getByRole('status')).getByRole('button', { name: 'Choose a Review runner' })
+  await userEvent.click(link)
+  expect(screen.getByLabelText('Review runner')).toHaveFocus()
+})
+
+test('the Review select is marked while the banner is up and not after', () => {
+  const { rerender } = render(
+    <PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />
+  )
+  expect(screen.getByLabelText('Review runner')).toHaveClass('border-ochre')
+  rerender(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ fluency: 'local', review: 'local' }}
+      runners={[local]}
+    />
+  )
+  expect(screen.getByLabelText('Review runner')).toHaveClass('border-rule')
+})
+
+test('descriptions state what each stage does, and the honorifics box sits on its own line', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  expect(screen.getByText('Translates every line from the Japanese.')).toBeInTheDocument()
+  expect(screen.queryByText(/default for Auto-fix and Reference/)).not.toBeInTheDocument()
+  expect(screen.getByText(/Takes over a line in two cases/)).toBeInTheDocument()
+  const box = screen.getByRole('checkbox', { name: /Protect standalone honorifics/ })
+  expect(box.closest('label')?.parentElement).toHaveClass('text-muted')
+})
+
+test('the Reference select defaults to Same as Draft when prepare is unset', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText('Reference runner')).toHaveValue('')
+  expect(within(screen.getByLabelText('Reference runner')).getByRole('option', { name: 'Same as Draft' })).toBeInTheDocument()
+})
+
+test('the Reference section is a card titled Reference holding its one row', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  const card = screen.getByRole('region', { name: 'Reference' })
+  expect(within(card).getByRole('heading', { level: 3, name: 'Reference' })).toBeInTheDocument()
+  expect(within(card).getByLabelText('Reference runner')).toBeInTheDocument()
+})
+
+test('choosing a Reference runner writes stage_runners.prepare', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'careful' }]} />)
+  await userEvent.selectOptions(screen.getByLabelText('Reference runner'), 'careful')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', prepare: 'careful' } })
+})
+
+test('a prepare runner missing from the runners list is flagged like any other', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ prepare: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Reference runner')).toHaveValue('gone')
+  expect(screen.getAllByText('Missing runner').length).toBeGreaterThan(0)
 })

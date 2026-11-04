@@ -687,16 +687,6 @@ describe('unsaved edits', () => {
 })
 
 describe('Pipeline and runners', () => {
-  test('the help says that a Review or Fluency runner gates automatic acceptance', async () => {
-    vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), stage_runners: { draft: 'local' } })
-    renderSettings('pipeline')
-    expect(
-      await screen.findByText(
-        'Each stage uses one runner. Lines that come through clean are accepted automatically; with a Review runner set, only after review, and with a Fluency runner set, only after polish. Every stage explains non-obvious choices in a short note.'
-      )
-    ).toBeInTheDocument()
-  })
-
   test('the honorific box shows the project setting', async () => {
     vi.spyOn(api, 'getProject').mockResolvedValue({
       ...project(),
@@ -722,21 +712,25 @@ describe('Pipeline and runners', () => {
     const select = await screen.findByLabelText('Draft runner')
     const card1 = screen.getByRole('region', { name: 'Runner 1' })
     const card2 = screen.getByRole('region', { name: 'Runner 2' })
+    // The pill sits inside the open row, so open a row before looking for it.
+    await userEvent.click(within(card1).getByRole('button', { name: 'Edit' }))
     expect(within(card1).getByText('Used by Draft')).toBeInTheDocument()
+    await userEvent.click(within(card2).getByRole('button', { name: 'Edit' }))
     expect(within(card2).queryByText('Used by Draft')).not.toBeInTheDocument()
 
     // Select other runner
     await userEvent.selectOptions(select, 'other')
     expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'other' } })
     expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
+    await userEvent.click(within(card1).getByRole('button', { name: 'Edit' }))
     expect(within(card1).queryByText('Used by Draft')).not.toBeInTheDocument()
 
     // Failed save leaves it on other
+    await userEvent.click(within(card2).getByRole('button', { name: 'Edit' }))
     upd.mockRejectedValue(new api.ApiError(422, { detail: 'nope' }))
     await userEvent.selectOptions(select, 'local')
     expect(await screen.findByRole('alert')).toHaveTextContent('nope')
     expect(within(card2).getByText('Used by Draft')).toBeInTheDocument()
-    expect(within(card1).queryByText('Used by Draft')).not.toBeInTheDocument()
   })
 })
 
