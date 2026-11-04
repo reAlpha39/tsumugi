@@ -272,6 +272,25 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
           />
         </StageRow>
       </div>
+      <section aria-labelledby="reference-heading" className="mt-6 rounded-card border border-rule bg-surface">
+        <h3 id="reference-heading" className="px-5 pt-4 text-pane font-semibold">Reference</h3>
+        <div className="mt-3">
+          <StageRow
+            name="Reference"
+            sub="Also names speakers"
+            description="Reads the scripts and proposes glossary terms, characters and a style guide for you to check on the Reference page, and names the speaker tags no character matched. One careful pass, not the throughput of a whole run."
+          >
+            <StageRunnerSelect
+              label="Reference runner"
+              value={current.prepare ?? ''}
+              disabled={busy}
+              runners={runners}
+              onChange={(name) => void choose('prepare', name)}
+              defaultOption={{ value: '', label: 'Same as Draft' }}
+            />
+          </StageRow>
+        </div>
+      </section>
       {error && (
         <p role="alert" className="mt-2 text-crimson">
           {error}

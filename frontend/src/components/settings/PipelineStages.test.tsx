@@ -574,8 +574,8 @@ test('the Fallback row follows Escalate with the filter copy, a meta line and "O
   expect(within(select).getByRole('option', { name: 'Off, no fallback' })).toBeInTheDocument()
   expect(screen.getByText('Lines it answers say so in their note and History.')).toBeInTheDocument()
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
-  expect(names[names.length - 1]).toBe('Fallback')
-  expect(names[names.length - 2]).toBe('Escalate')
+  expect(names[names.length - 2]).toBe('Fallback')
+  expect(names[names.length - 3]).toBe('Escalate')
 })
 
 test('choosing a runner for Fallback saves stage_runners.fallback, and Off saves an empty string', async () => {
@@ -601,7 +601,7 @@ test('a saved fallback runner missing from the runners list warns', () => {
 test('stage rows read in pipeline order', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
-  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Re-review', 'Escalate', 'Fallback'])
+  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Re-review', 'Escalate', 'Fallback', 'Reference'])
 })
 
 test('a stage row carries no number and no on or off label', () => {
@@ -665,4 +665,23 @@ test('descriptions state what each stage does, and the honorifics box sits on it
   expect(screen.getByText(/Takes over a line in two cases/)).toBeInTheDocument()
   const box = screen.getByRole('checkbox', { name: /Protect standalone honorifics/ })
   expect(box.closest('label')?.parentElement).toHaveClass('text-muted')
+})
+
+test('the Reference select defaults to Same as Draft when prepare is unset', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
+  expect(screen.getByLabelText('Reference runner')).toHaveValue('')
+  expect(within(screen.getByLabelText('Reference runner')).getByRole('option', { name: 'Same as Draft' })).toBeInTheDocument()
+})
+
+test('choosing a Reference runner writes stage_runners.prepare', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'careful' }]} />)
+  await userEvent.selectOptions(screen.getByLabelText('Reference runner'), 'careful')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', prepare: 'careful' } })
+})
+
+test('a prepare runner missing from the runners list is flagged like any other', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ prepare: 'gone' }} runners={[local]} />)
+  expect(screen.getByLabelText('Reference runner')).toHaveValue('gone')
+  expect(screen.getAllByText('Missing runner').length).toBeGreaterThan(0)
 })

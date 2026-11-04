@@ -22,7 +22,7 @@ function PipelineSection({
 
   return (
     <div className="flex flex-col gap-6">
-      <PartCard title="Pipeline">
+      <PartCard title="Stages">
         <PipelineStages
           slug={slug}
           stageRunners={data.project.stage_runners}
