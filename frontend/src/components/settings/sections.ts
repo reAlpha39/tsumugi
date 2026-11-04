@@ -8,6 +8,7 @@ export type SectionId =
   | 'glossary'
   | 'speakers'
   | 'assistant'
+  | 'base-style-guide'
   | 'access'
 
 export type CountKey = 'characters' | 'glossary'
@@ -51,6 +52,7 @@ export const SECTION_GROUPS: SectionGroup[] = [
     name: 'App',
     items: [
       { id: 'assistant', label: 'Assistant' },
+      { id: 'base-style-guide', label: 'Base style guide' },
       { id: 'access', label: 'Host and access' },
     ],
   },

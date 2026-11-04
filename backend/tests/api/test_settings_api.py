@@ -616,3 +616,47 @@ def test_put_runners_preserves_or_updates_chunk_size(client):
     client.put("/api/settings/runners", json=[RUNNER])
     body = client.get("/api/settings").json()
     assert body["runners"][0]["chunk_size"] == 10
+
+
+def test_base_style_guide_defaults_to_the_shipped_text(client):
+    from app.translation.prepare_style import BASE_STYLE_GUIDE
+
+    body = client.get("/api/settings/base-style-guide").json()
+    assert body == {"text": BASE_STYLE_GUIDE, "default_text": BASE_STYLE_GUIDE, "is_default": True}
+
+
+def test_put_base_style_guide_saves_and_applies_live(client, app):
+    response = client.put("/api/settings/base-style-guide", json={"text": "Context: <x>\nMine."})
+    assert response.status_code == 200
+    assert response.json()["text"] == "Context: <x>\nMine." and response.json()["is_default"] is False
+    assert load_settings().base_style_guide == "Context: <x>\nMine."
+    assert app.state.settings.base_style_guide == "Context: <x>\nMine."
+    assert client.get("/api/settings/base-style-guide").json() == response.json()
+
+
+def test_base_style_guide_null_or_default_text_restores_the_default(client):
+    from app.translation.prepare_style import BASE_STYLE_GUIDE
+
+    client.put("/api/settings/base-style-guide", json={"text": "Mine."})
+    assert client.put("/api/settings/base-style-guide", json={"text": None}).json()["is_default"] is True
+    assert load_settings().base_style_guide is None
+    client.put("/api/settings/base-style-guide", json={"text": "Mine."})
+    assert client.put("/api/settings/base-style-guide", json={"text": BASE_STYLE_GUIDE}).json()["is_default"] is True
+    assert load_settings().base_style_guide is None
+
+
+def test_base_style_guide_empty_or_too_long_is_422(client):
+    from app.translation.prepare_style import BASE_GUIDE_CUT
+
+    assert client.put("/api/settings/base-style-guide", json={"text": "  \n "}).status_code == 422
+    assert client.put("/api/settings/base-style-guide", json={"text": "x" * (BASE_GUIDE_CUT + 1)}).status_code == 422
+    assert client.put("/api/settings/base-style-guide", json={"text": "x" * BASE_GUIDE_CUT}).status_code == 200
+    assert load_settings().base_style_guide == "x" * BASE_GUIDE_CUT
+
+
+def test_base_style_guide_text_resolver():
+    from app.core.config import Settings
+    from app.translation.prepare_style import BASE_STYLE_GUIDE, base_style_guide_text
+
+    assert base_style_guide_text(Settings()) == BASE_STYLE_GUIDE
+    assert base_style_guide_text(Settings(base_style_guide="Mine.")) == "Mine."

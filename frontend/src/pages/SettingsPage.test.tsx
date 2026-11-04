@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getCharacters').mockResolvedValue([])
   vi.spyOn(api, 'getSpeakers').mockResolvedValue([])
   vi.spyOn(api, 'getGlossary').mockResolvedValue([])
+  vi.spyOn(api, 'getBaseStyleGuide').mockResolvedValue({ text: 'Context: <x>', default_text: 'Context: <x>', is_default: true })
   vi.spyOn(api, 'getAssistantSettings').mockResolvedValue({ runner: null, default_mode: 'approval', max_tool_calls: 12, runner_ok: true, groups: { run_control: true, setup_names: true, line_repair: true, line_edit: true, try_prompt: true, spot_check: true } })
 })
 
@@ -85,17 +86,18 @@ test('the sub-navigation lists the groups and sections in order', async () => {
     'Glossary 0',
     'Speaker names',
     'Assistant',
+    'Base style guide',
     'Host and access',
   ])
 })
 
-test('the last group is App with Assistant and Host and access', async () => {
+test('the last group is App with Assistant, Base style guide and Host and access', async () => {
   renderSettings('game')
   const nav = await screen.findByRole('navigation', { name: 'Settings sections' })
   const groups = Array.from(nav.querySelector('.xl\\:flex')!.children)
   const last = groups[groups.length - 1] as HTMLElement
   expect(last.firstElementChild).toHaveTextContent('App')
-  expect(within(last).getAllByRole('link').map((link) => link.textContent)).toEqual(['Assistant', 'Host and access'])
+  expect(within(last).getAllByRole('link').map((link) => link.textContent)).toEqual(['Assistant', 'Base style guide', 'Host and access'])
 })
 
 const SECTIONS: [id: SectionId, title: string][] = [
@@ -107,6 +109,7 @@ const SECTIONS: [id: SectionId, title: string][] = [
   ['glossary', 'Glossary'],
   ['speakers', 'Speaker names'],
   ['assistant', 'Assistant'],
+  ['base-style-guide', 'Base style guide'],
   ['access', 'Host and access'],
 ]
 
