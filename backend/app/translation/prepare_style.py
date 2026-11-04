@@ -1,8 +1,11 @@
 """Style guide preparation request and reply parsing (spec 2.2)."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
+from app.core.config import Settings
 from app.db.models import Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
@@ -14,12 +17,26 @@ from app.translation.speakers import is_placeholder
 
 STYLE_SAMPLES = 10
 STYLE_GUIDE_CUT = 8000
+BASE_GUIDE_CUT = 6500  # leaves room under STYLE_GUIDE_CUT for what a game adds
 STYLE_PREFIX = "You review the style guide"
+BASE_STYLE_GUIDE = (Path(__file__).with_name("base_style_guide.md")).read_text(encoding="utf-8").strip()
+BASE_CONTEXT_MARK = "<One or two sentences"
+_CONTEXT_PLACEHOLDER = re.compile(r"Context:\s*" + re.escape(BASE_CONTEXT_MARK) + r"[^>]*>\s*")
+
+
+def base_style_guide_text(settings: Settings) -> str:
+    """The owner's base guide when set, else the shipped one."""
+    return settings.base_style_guide or BASE_STYLE_GUIDE
+
+
+def without_context_placeholder(base: str) -> str:
+    """The base guide with its unfilled `Context: <...>` placeholder cut out, for prompts that carry it as the guide."""
+    return _CONTEXT_PLACEHOLDER.sub("", base, count=1).strip()
 
 SYSTEM = f"""{STYLE_PREFIX} of a visual novel translation.
 Propose a revised guide only when something important for consistent translation is missing (the default narration tense, how to render sound effects, how to write inner thoughts, and the like).
 Keep the owner's wording and every existing rule, add and do not rewrite.
-For an empty guide write a complete draft.
+For an empty guide you get a base guide: replace its Context placeholder (the text in < >) with one or two sentences about this game from the samples, keep every base rule, and add only what this game needs.
 Reply with only one JSON object:
 {{"1": {{"text": "<the complete revised guide>", "note": "<what you added, one sentence>"}}}}
 Or reply with "text": "-" when nothing is missing.
@@ -30,13 +47,9 @@ Write no other text."""
 class StyleAsk:
     dialogue: Candidate
     narration: Candidate
-    rejected_text: str | None = None
 
 
-def style_ask(
-    lines: Sequence[Line],
-    rejected_text: str | None = None,
-) -> StyleAsk | None:
+def style_ask(lines: Sequence[Line]) -> StyleAsk | None:
     """Groups non-orphaned dialogue and narration lines for style guide review."""
     dialogue_ids: list[int] = []
     narration_ids: list[int] = []
@@ -58,7 +71,6 @@ def style_ask(
     return StyleAsk(
         dialogue=Candidate("dialogue", ("style",), tuple(dialogue_ids)),
         narration=Candidate("narration", ("style",), tuple(narration_ids)),
-        rejected_text=rejected_text,
     )
 
 
@@ -80,6 +92,7 @@ def style_samples(
 def style_guide_request(
     project: Project,
     samples: Mapping[str, Sequence[Sample]],
+    base_text: str,
 ) -> ChunkRequest:
     """Builds the prompt asking the runner to review and improve the style guide."""
     parts: list[str] = [
@@ -91,7 +104,7 @@ def style_guide_request(
     if guide_text:
         parts.append(f"Current style guide:\n{guide_text}")
     else:
-        parts.append("The style guide is empty: write a full draft.")
+        parts.append(f"The style guide is empty. Base style guide:\n{base_text}")
 
     for kind, heading in (("dialogue", "Dialogue samples:"), ("narration", "Narration samples:")):
         kind_samples = samples.get(kind, ())
@@ -121,7 +134,6 @@ def parse_style_reply(
     reply: Reply | None,
     *,
     current: str,
-    rejected_text: str | None,
 ) -> StyleReply | None:
     """Parses a runner reply for style guide review. None means unusable."""
     if reply is None:
@@ -131,13 +143,11 @@ def parse_style_reply(
     if len(raw_text) > STYLE_GUIDE_CUT:
         return None
 
-    if (
-        raw_text == "-"
-        or raw_text == current.strip()
-        or (rejected_text is not None and raw_text == rejected_text.strip())
-    ):
+    if raw_text == "-" or raw_text == current.strip():
         text = None
     elif is_placeholder(raw_text):  # empty, no letter or digit, or n/a, none, null, tbd
+        return None
+    elif BASE_CONTEXT_MARK in raw_text:  # the base guide's Context left unfilled
         return None
     else:
         text = raw_text

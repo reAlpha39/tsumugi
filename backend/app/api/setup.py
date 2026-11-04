@@ -32,6 +32,7 @@ from app.translation.events import runner_record
 from app.translation.name_job import run_name_speakers, speaker_lines
 from app.translation.pipeline import runner_for
 from app.translation.prepare import prepare_runner_for, run_prepare
+from app.translation.prepare_style import base_style_guide_text
 from app.translation.speakers import unnamed_tags
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -166,7 +167,8 @@ def start_prepare(
     finally:
         lock.release()
 
-    threading.Thread(target=run_prepare, args=(ctx, job_id, runner, fallback), daemon=True).start()
+    base_style = base_style_guide_text(request.app.state.settings)
+    threading.Thread(target=run_prepare, args=(ctx, job_id, runner, fallback, base_style), daemon=True).start()
     return {"id": job_id}
 
 

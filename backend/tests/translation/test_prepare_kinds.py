@@ -24,10 +24,10 @@ from tests.prepare_helpers import (
 )
 
 
-def test_a_run_asks_glossary_then_characters_then_style_guide(project_ctx):
+def test_a_run_asks_the_style_guide_first_then_glossary_then_characters(project_ctx):
     runner = PrepareRunner(by_kind())
     job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True, setup=seed_speakers)
-    assert request_kinds(runner) == ["glossary", "character", "style_guide"]
+    assert request_kinds(runner) == ["style_guide", "glossary", "character"]
     assert (job.status, job.chunks_total, job.chunks_done, job.summary["proposed"]) == ("done", 3, 3, 4)
     chars = proposals(project_ctx, "character")
     assert chars["愛乃亜"].payload == {
@@ -46,7 +46,7 @@ def test_a_run_asks_glossary_then_characters_then_style_guide(project_ctx):
     ) == ("Name2", True, "")
     guide = proposals(project_ctx, "style_guide")["style_guide"]
     assert (guide.status, guide.payload, guide.note) == (
-        "pending",
+        "accepted",  # an empty guide is accepted at once (base guide spec 2.2)
         {"text": "Revised guide.", "based_on": "", "sample_line_ids": []},
         "added a tense rule",
     )
@@ -113,29 +113,10 @@ def test_no_style_guide_is_asked_without_lines_or_while_one_is_pending(project_c
 
 
 def test_nothing_to_add_stores_no_row_and_is_asked_again(project_ctx):
-    set_style_guide(project_ctx, "Keep honorifics.")
-    for reply in (Reply("-", "all covered"), Reply("Keep honorifics.\n", "same")):
+    for reply in (Reply("-", "all covered"), Reply("", "empty")):
         runner = PrepareRunner(by_kind(style=lambda req, r=reply: {1: r}))
         run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
-        assert request_kinds(runner)[-1] == "style_guide" and proposals(project_ctx, "style_guide") == {}
-
-
-def test_a_rejected_text_is_dropped_and_a_new_text_replaces_an_old_accepted_or_rejected_row(project_ctx):
-    def guide(text):
-        return PrepareRunner(by_kind(style=lambda req: {1: Reply(text, "n", {})}))
-
-    run_prepare_job(project_ctx, rows_for(1), guide("Guide A"), ask_style=True)
-    set_status(project_ctx, "style_guide", "rejected")
-    run_prepare_job(project_ctx, rows_for(1), guide("Guide A"), ask_style=True)
-    assert proposals(project_ctx, "style_guide")["style_guide"].status == "rejected"  # identical text dropped
-    run_prepare_job(project_ctx, rows_for(1), guide("Guide B"), ask_style=True)
-    row = proposals(project_ctx, "style_guide")["style_guide"]
-    assert (row.status, row.payload["text"]) == ("pending", "Guide B")  # replaced, one row
-    set_status(project_ctx, "style_guide", "accepted")
-    set_style_guide(project_ctx, "Guide B")
-    run_prepare_job(project_ctx, rows_for(1), guide("Guide C"), ask_style=True)
-    row = proposals(project_ctx, "style_guide")["style_guide"]
-    assert (row.status, row.payload["text"], row.payload["based_on"]) == ("pending", "Guide C", "Guide B")
+        assert request_kinds(runner)[0] == "style_guide" and proposals(project_ctx, "style_guide") == {}
 
 
 def test_a_failed_style_guide_batch_is_retried_once_logged_and_the_rest_kept(project_ctx):
@@ -154,7 +135,7 @@ def test_a_blocked_style_guide_batch_is_retried_with_three_samples_of_each_kind(
     seen = []
 
     def style(req):
-        seen.append(req.user.count("\n- "))
+        seen.append(req.user.split("Dialogue samples:", 1)[1].count("\n- "))
         return RunnerError("blocked", reason="blocked") if len(seen) == 1 else propose_style(req)
 
     setup = lambda db: (add_speaker_lines(db, "少女", 12), add_speaker_lines(db, None, 12), resolve_speakers(db))
@@ -181,21 +162,24 @@ def info_messages(ctx, job_id):
         return [e.message for e in db.query(JobEvent).filter_by(job_id=job_id, kind="info").order_by(JobEvent.id)]
 
 
-def test_a_guide_over_the_cut_is_not_asked_and_one_info_event_says_so(project_ctx):
+def test_a_guide_of_any_length_is_not_asked_about_and_nothing_says_so(project_ctx):
     set_style_guide(project_ctx, "あ" * (STYLE_GUIDE_CUT + 1))
     runner = PrepareRunner(by_kind())
     job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
-    note = "Style guide not asked: it is longer than 8,000 characters."
     assert (request_kinds(runner), job.status, job.chunks_total) == (["glossary"], "done", 1)
-    assert info_messages(project_ctx, job.id).count(note) == 1
-
-
-def test_a_guide_of_exactly_the_cut_is_still_asked(project_ctx):
-    set_style_guide(project_ctx, "あ" * STYLE_GUIDE_CUT)
-    runner = PrepareRunner(by_kind())
-    job = run_prepare_job(project_ctx, rows_for(1), runner, ask_style=True)
-    assert request_kinds(runner) == ["glossary", "style_guide"] and job.status == "done"
     assert not any("not asked" in m for m in info_messages(project_ctx, job.id))
+
+
+def test_an_older_rejected_proposal_is_replaced_by_the_new_accepted_guide(project_ctx):
+    def guide(text):
+        return PrepareRunner(by_kind(style=lambda req: {1: Reply(text, "n", {})}))
+
+    run_prepare_job(project_ctx, rows_for(1), guide("Guide A"), ask_style=True)
+    set_status(project_ctx, "style_guide", "rejected")
+    set_style_guide(project_ctx, "")  # the owner emptied the guide again
+    run_prepare_job(project_ctx, rows_for(1), guide("Guide A"), ask_style=True)
+    row = proposals(project_ctx, "style_guide")["style_guide"]
+    assert (row.status, row.payload["text"]) == ("accepted", "Guide A")  # one row; the old rejected text is no veto
 
 
 def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted(project_ctx):
@@ -203,6 +187,7 @@ def test_a_style_guide_the_owner_restored_during_the_run_is_kept_and_not_counted
         project_ctx, rows_for(1), PrepareRunner(by_kind(style=lambda req: {1: Reply("Guide A", "n", {})})), ask_style=True
     )
     set_status(project_ctx, "style_guide", "rejected")
+    set_style_guide(project_ctx, "")
 
     def restored_meanwhile(req):
         set_status(project_ctx, "style_guide", "pending")

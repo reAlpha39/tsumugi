@@ -16,7 +16,7 @@ from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.proposals import CATEGORIES, STYLE_GUIDE_KEY
+from app.proposals import CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, accept
 from app.translation.candidates import (
     Candidate,
     SAMPLES_BLOCKED,
@@ -47,12 +47,13 @@ from app.translation.prepare_characters import (
     parse_character_reply,
 )
 from app.translation.prepare_style import (
-    STYLE_GUIDE_CUT,
+    BASE_STYLE_GUIDE,
     StyleAsk,
     parse_style_reply,
     style_ask,
     style_guide_request,
     style_samples,
+    without_context_placeholder,
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
@@ -95,13 +96,17 @@ def glossary_request(
     entries: Sequence[GlossaryEntry],
     batch: Sequence[Candidate],
     samples: Mapping[str, Sequence[Sample]],
+    *,
+    style_guide: str | None = None,
 ) -> ChunkRequest:
+    """`style_guide` stands in for the project's own, so a run can show the model a guide that is not stored."""
     parts: list[str] = [
         f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
         f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
     ]
-    if (project.style_guide or "").strip():
-        parts.append(f"Style guide:\n{project.style_guide.strip()}")
+    guide = (project.style_guide if style_guide is None else style_guide) or ""
+    if guide.strip():
+        parts.append(f"Style guide:\n{guide.strip()}")
 
     char_lines = [
         f"{c.name_jp} = {c.name_en.strip()}"
@@ -223,6 +228,8 @@ class _Env:
     shared: _Shared = field(default_factory=_Shared)
     fallback: Runner | None = None  # asked once for a part the Reference runner failed twice
     fallback_gate: threading.Semaphore | None = None  # the fallback's max_concurrency, for the whole run
+    base_style: str = BASE_STYLE_GUIDE  # what an empty guide is written from
+    guide: str = ""  # the guide the glossary and character prompts carry: the project's, else the base, never stored
 
 
 _Item = TypeVar("_Item")
@@ -279,7 +286,7 @@ def _request_glossary(
     for cand in items:
         limit = sample_limit(cand, env.by_id, blocked=blocked)
         samples[cand.term] = pick_samples(cand, env.by_id, env.config, limit)
-    return glossary_request(env.project, env.characters, env.entries, items, samples), samples
+    return glossary_request(env.project, env.characters, env.entries, items, samples, style_guide=env.guide), samples
 
 
 def _request_characters(
@@ -287,14 +294,14 @@ def _request_characters(
 ) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
     limit = SAMPLES_BLOCKED if blocked else SPEAKER_SAMPLES
     samples = {cand.term: pick_samples(cand, env.by_id, env.config, limit) for cand in items}
-    return character_request(env.project, items, samples), samples
+    return character_request(env.project, items, samples, style_guide=env.guide), samples
 
 
 def _request_style_guide(
     env: _Env, ask: StyleAsk, *, blocked: bool
 ) -> tuple[ChunkRequest, Mapping[str, Sequence[Sample]]]:
     samples = style_samples(ask, env.by_id, env.config, blocked=blocked)
-    return style_guide_request(env.project, samples), samples
+    return style_guide_request(env.project, samples, env.base_style), samples
 
 
 def _request_for(
@@ -401,7 +408,6 @@ def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult) -> _Harves
     parsed = parse_style_reply(
         res.replies.get(1),
         current=env.project.style_guide or "",
-        rejected_text=ask.rejected_text,
     )
     if parsed is None:
         return _Harvest(usable=False)
@@ -655,10 +661,12 @@ def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry], *, include_dec
     )
 
 
-def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[_Batch]]:
+def _plan(
+    ctx: ProjectContext, job_id: int, runner: Runner, base_style: str
+) -> tuple[_Env, list[_Batch], list[_Batch]]:
     """Reads the project, drops the declined proposals when they are asked again, finds the glossary terms and the
-    speakers to ask about, adds the style guide unless one is pending or it is over STYLE_GUIDE_CUT, and sets the
-    job's counts."""
+    speakers to ask about, plans the style guide batch (phase 1) when the guide is empty and none is pending, and
+    sets the job's counts. Returns the env, the style batches and the glossary and character batches (phase 2)."""
     with ctx.Session() as db:
         project = db.get(Project, ctx.slug)
         config = parser_config(project)
@@ -688,7 +696,8 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
             for i in range(0, len(speaker_cands), CHARACTER_BATCH)
         ]
 
-        # Style guide batch
+        # Style guide batch: only for an empty guide, and not while an older proposal waits for the owner
+        guide = (project.style_guide or "").strip()
         style_batches: list[_Batch] = []
         has_pending_guide = (
             db.query(Proposal.id)
@@ -696,31 +705,19 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
             .first()
             is not None
         )
-        if not has_pending_guide and len(project.style_guide or "") > STYLE_GUIDE_CUT:
-            # a reply is never shorter than the guide it extends, and parse_style_reply drops one over the cut
+        ask = style_ask(lines) if not guide and not has_pending_guide else None
+        if not guide and has_pending_guide:
             record(
                 db, job_id, PREPARE_STAGE, "info",
-                f"Style guide not asked: it is longer than {STYLE_GUIDE_CUT:,} characters.",
+                "Style guide not written from the base guide: an earlier style proposal is waiting on Reference.",
             )
-        elif not has_pending_guide:
-            rejected_prop = (
-                db.query(Proposal)
-                .filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.status == "rejected")
-                .first()
-            )
-            rejected_text = (
-                (rejected_prop.payload or {}).get("text")
-                if rejected_prop
-                else None
-            )
-            ask = style_ask(lines, rejected_text)
-            if ask is not None:
-                style_batches.append(_Batch(STYLE_GUIDE_KEY, (ask,)))
+        if ask is not None:
+            style_batches.append(_Batch(STYLE_GUIDE_KEY, (ask,)))
 
-        batches = [*glossary_batches, *char_batches, *style_batches]
+        batches = [*glossary_batches, *char_batches]
 
         job.started_at = job.started_at or datetime.now(UTC)
-        job.chunks_total = len(batches)
+        job.chunks_total = len(style_batches) + len(batches)
         job.chunks_done = 0
         job.summary = {
             **job.summary,
@@ -733,7 +730,8 @@ def _plan(ctx: ProjectContext, job_id: int, runner: Runner) -> tuple[_Env, list[
         db.commit()
 
     by_id = {line.id: line for line in lines}
-    return _Env(ctx, job_id, runner, project, characters, entries, by_id, config), batches
+    env = _Env(ctx, job_id, runner, project, characters, entries, by_id, config, base_style=base_style, guide=guide or without_context_placeholder(base_style))
+    return env, style_batches, batches
 
 
 def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
@@ -748,13 +746,66 @@ def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
         _finish_job(db, job, outcome)
 
 
-def run_prepare(ctx: ProjectContext, job_id: int, runner: Runner, fallback: Runner | None = None) -> None:
-    """Runs a prepare job: its glossary, character and style guide batches (spec 2.1-2.3)."""
+def _accept_written_guide(env: _Env) -> str | None:
+    """Accepts the guide this run's style batch stored, writing it to the project. Returns its text, or None when
+    the batch stored nothing or the owner wrote a guide meanwhile (the proposal then stays pending)."""
+    if _is_stopped(env):  # a Stop that came after the style batch: the guide is not written
+        return None
+    with env.ctx.Session() as db:
+        proposal = (
+            db.query(Proposal)
+            .filter(Proposal.kind == STYLE_GUIDE_KEY, Proposal.job_id == env.job_id, Proposal.status == "pending")
+            .first()
+        )
+        if proposal is None:
+            return None
+        try:
+            accept(db, proposal)
+        except ProposalConflict:
+            return None
+        record(
+            db, env.job_id, PREPARE_STAGE, "info",
+            "Style guide written from the base guide and accepted. Roll it back on Reference.",
+        )
+        db.commit()
+        return proposal.payload["text"]
+
+
+def _warn_guide_not_written(env: _Env) -> None:
+    with env.ctx.Session() as db:
+        record(
+            db, env.job_id, PREPARE_STAGE, "warning",
+            "Style guide not written from the base guide (no usable reply, or the guide changed meanwhile). "
+            "The glossary and characters use the base guide.",
+        )
+        db.commit()
+
+
+def run_prepare(
+    ctx: ProjectContext,
+    job_id: int,
+    runner: Runner,
+    fallback: Runner | None = None,
+    base_style: str = BASE_STYLE_GUIDE,
+) -> None:
+    """Runs a prepare job. Phase 1: the style guide batch alone, for an empty guide, accepted when it is usable.
+    Phase 2: the glossary and character batches, which carry that guide (spec 2.1-2.3)."""
     with _fails_job_on_error(ctx, job_id):
         if not _claim(ctx, job_id):
             return
-        env, batches = _plan(ctx, job_id, runner)
+        env, style_batches, batches = _plan(ctx, job_id, runner, base_style)
         if chosen := _fallback_for(runner, fallback):
             env = replace(env, fallback=chosen, fallback_gate=threading.Semaphore(chosen.max_concurrency))
+        hit_failed_limit = False
+        if style_batches:
+            hit_failed_limit = _run_batches(env, style_batches)
+            if hit_failed_limit or _is_stopped(env):
+                return _finish(ctx, job_id, hit_failed_limit)
+            if (written := _accept_written_guide(env)) is None:
+                if _is_stopped(env):
+                    return _finish(ctx, job_id, False)
+                _warn_guide_not_written(env)
+            else:
+                env = replace(env, guide=written)
         hit_failed_limit = _run_batches(env, batches)
         _finish(ctx, job_id, hit_failed_limit)
