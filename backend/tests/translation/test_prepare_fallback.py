@@ -221,3 +221,56 @@ def test_the_fallbacks_error_detail_is_kept_in_the_failed_event(project_ctx, run
     run(rows_for(1), PrepareRunner(lambda req: RunnerError("boom", reason="failed", detail="why boom")), fb)
     [(_, _, data)] = events(project_ctx, "failed")
     assert data["detail"] == "why boom" and data["fallback_detail"] == "why bang"
+
+
+def test_a_worker_parked_on_the_fallback_gate_makes_no_call_after_stop(project_ctx, run, monkeypatch):
+    import app.translation.prepare as prepare
+
+    waiting, started, release, seen = [], threading.Event(), threading.Event(), {}
+
+    class CountingGate(threading.Semaphore):
+        def __enter__(self):  # `with gate:`; the thread pool's own semaphores never use it
+            waiting.append(1)
+            return super().acquire()
+
+    def answer(req):
+        started.set()
+        release.wait(5)
+        return propose_all(req)
+
+    def stopper():
+        try:
+            seen["started"] = started.wait(5)
+            deadline = time.monotonic() + 5
+            while len(waiting) < 3 and time.monotonic() < deadline:
+                time.sleep(0.005)  # polling for a parked worker; the asserts below carry the verdict
+            seen["parked"] = len(waiting) >= 3
+            stop_running(project_ctx)
+        finally:
+            release.set()
+
+    monkeypatch.setattr(prepare.threading, "Semaphore", CountingGate)
+    fb = named(answer)
+    thread = threading.Thread(target=stopper, daemon=True)
+    thread.start()
+    job = run(rows_for(30), PrepareRunner(lambda req: RunnerError("boom", reason="failed"), max_concurrency=3), fb)
+    thread.join(5)
+    assert seen == {"started": True, "parked": True}
+    assert job.status == "cancelled"
+    assert len(fb.requests) == 1 and len(events(project_ctx, "fallback")) == 1
+
+
+def test_a_reference_reply_that_parses_to_nothing_still_books_its_tokens(project_ctx, run):
+    runner = PrepareRunner(lambda req: {1: Reply("[]", "x")})
+    run(rows_for(1), runner)
+    replies = events(project_ctx, "reply")
+    assert runner.requests and len(replies) == len(runner.requests)
+    assert all(d["tokens_in"] == 100 and "fallback" not in d for _, _, d in replies)
+
+
+def test_a_fallback_reply_that_parses_to_nothing_is_booked_under_fallback(project_ctx, run):
+    fb = named(lambda req: {1: Reply("[]", "x")})
+    run(rows_for(1), failing(), fb)
+    replies = events(project_ctx, "reply")
+    assert fb.requests and len(replies) == len(fb.requests)
+    assert all(d["fallback"] is True for _, _, d in replies)
