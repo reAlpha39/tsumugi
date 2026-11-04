@@ -15,7 +15,7 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
   const { q, status, engine, sort, set } = filters
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
-      <div className="relative min-w-60 max-w-90 flex-1 max-[720px]:max-w-none">
+      <div className="relative min-w-60 flex-1">
         <Search size={16} aria-hidden="true" className="absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
         <input
           ref={searchRef}
@@ -34,19 +34,19 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
         />
         {!q && <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
       </div>
-      <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value as StatusFilter })} className={`${SELECT} min-w-48`}>
-        {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || counts[t.key] > 0).map((t) => (
-          <option key={t.key} value={t.key}>{t.label} {counts[t.key]}</option>
-        ))}
-      </select>
-      <div className="flex gap-2 min-[720px]:ml-auto max-[720px]:w-full">
-        <select aria-label="Engine" value={engine} onChange={(e) => set({ engine: e.target.value })} className={`${SELECT} max-[720px]:flex-1`}>
+      <div className="ml-auto flex flex-wrap gap-2 max-[720px]:ml-0 max-[720px]:w-full">
+        <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value as StatusFilter })} className={`${SELECT} w-48 max-[720px]:flex-1`}>
+          {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || counts[t.key] > 0).map((t) => (
+            <option key={t.key} value={t.key}>{t.label} {counts[t.key]}</option>
+          ))}
+        </select>
+        <select aria-label="Engine" value={engine} onChange={(e) => set({ engine: e.target.value })} className={`${SELECT} w-48 max-[720px]:flex-1`}>
           <option value="">All engines</option>
           {Object.entries(ENGINE_LABELS).map(([key, label]) => (
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
-        <select aria-label="Sort" value={sort} onChange={(e) => set({ sort: e.target.value as SortKey })} className={`${SELECT} max-[720px]:flex-1`}>
+        <select aria-label="Sort" value={sort} onChange={(e) => set({ sort: e.target.value as SortKey })} className={`${SELECT} w-48 max-[720px]:flex-1`}>
           {SORTS.map((s) => (
             <option key={s.key} value={s.key}>{s.label}</option>
           ))}
