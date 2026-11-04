@@ -392,7 +392,7 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 
 ### Base style guide (2026-11-04)
 
-**Status: built, field check outstanding.** Branch `feat/base-style-guide`, not merged. Spec `specs/2026-11-04-base-style-guide-design.md`; plan `plans/2026-11-04-base-style-guide.md`.
+**Status: built, field check outstanding.** Merged to local `main` (`e21d76d`), not pushed. Spec `specs/2026-11-04-base-style-guide-design.md`; plan `plans/2026-11-04-base-style-guide.md`.
 
 - **Why:** a project with an empty style guide got glossary and character proposals with no guidance on tense, names or tone.
 - **Built:** an app-wide base guide (`Settings.base_style_guide`, default `app/translation/base_style_guide.md`, edited in Settings > Base style guide with Restore default). A Reference run on a project with an empty guide first sends one style batch asking the runner to fill the base guide's `Context: <...>` placeholder, accepts the reply at once (Rollback on Reference empties it again), then runs the glossary and character batches carrying that guide. If nothing usable comes back, nothing is stored, a `warning` event says so, and phase 2 carries the base without its Context placeholder. A project with a guide gets no style batch; a pending older style proposal skips phase 1 and the log says why. A Stop after the style batch writes no guide. `FAILED_LIMIT` counts across both phases.
