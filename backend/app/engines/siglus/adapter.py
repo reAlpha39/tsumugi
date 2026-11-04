@@ -157,11 +157,9 @@ def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], warning
     logger.warning("%s:%d spans %d rows; %d were blanked", rel, m.ordinal, len(text_rows), len(text_rows) - 1)
     # The build has no log of its own, so the manifest carries this one to the build log.
     warnings.append(f"{rel}:{m.ordinal} spans {len(text_rows)} rows; {len(text_rows) - 1} were blanked")
-    # Every row of the run the body did not go into is blanked, the kind 3 ruby row between the dialogue rows included,
-    # or the game joins its Japanese onto the English.
-    written = values + [(text_rows[0], body)]
-    taken = {index for index, _ in written}
-    return written + [(index, "") for index in rows if index not in taken]
+    # Every other row of the run is blanked, the kind 3 ruby row between the dialogue rows included, or the game joins
+    # its Japanese onto the English. Only the run's own rows are touched: the speaker row is not one of them.
+    return values + [(text_rows[0], body)] + [(index, "") for index in text_rows[1:]]
 
 
 def _collect(rel: str, ordinal: int, index: int, text: str, collected: dict[int, tuple[str, str]],

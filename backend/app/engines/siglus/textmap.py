@@ -279,9 +279,9 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
         claimed.append(tuple(indices))
     unclaimed = [
         rows[position].index
-        for position in ordered
+        for rank, position in enumerate(ordered)
         if rows[position].kind in (DIALOGUE, SPEAKER)
-        and position not in used
+        and rank not in used
         and rows[position].original.strip()
     ]
     return MatchResult(claimed, unclaimed)
