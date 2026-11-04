@@ -320,18 +320,15 @@ test.describe('layout sweep', () => {
     ])
     const review = page.getByLabel('Review runner')
     await expect(page.getByRole('status')).toContainText('Review is off while Fluency is on.')
-    const [background, tint] = await Promise.all([
-      review.evaluate(el => getComputedStyle(el).backgroundColor),
-      review.evaluate(() => {
-        const marker = document.createElement('div')
-        marker.className = 'bg-ochre-tint'
-        document.body.append(marker)
-        const color = getComputedStyle(marker).backgroundColor
-        marker.remove()
-        return color
-      }),
-    ])
-    expect(background).toBe(tint.trim())
+    const tint = await review.evaluate(() => {
+      const marker = document.createElement('div')
+      marker.className = 'bg-ochre-tint'
+      document.body.append(marker)
+      const color = getComputedStyle(marker).backgroundColor
+      marker.remove()
+      return color
+    })
+    await expect.poll(() => review.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(tint)
   })
 
   for (const width of INSPECTOR_WIDTHS) {
