@@ -53,6 +53,7 @@ from app.translation.prepare_style import (
     style_ask,
     style_guide_request,
     style_samples,
+    without_context_placeholder,
 )
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
@@ -407,7 +408,6 @@ def _collect_style_guide(env: _Env, ask: StyleAsk, res: RunnerResult) -> _Harves
     parsed = parse_style_reply(
         res.replies.get(1),
         current=env.project.style_guide or "",
-        rejected_text=ask.rejected_text,
     )
     if parsed is None:
         return _Harvest(usable=False)
@@ -706,6 +706,11 @@ def _plan(
             is not None
         )
         ask = style_ask(lines) if not guide and not has_pending_guide else None
+        if not guide and has_pending_guide:
+            record(
+                db, job_id, PREPARE_STAGE, "info",
+                "Style guide not written from the base guide: an earlier style proposal is waiting on Reference.",
+            )
         if ask is not None:
             style_batches.append(_Batch(STYLE_GUIDE_KEY, (ask,)))
 
@@ -725,7 +730,7 @@ def _plan(
         db.commit()
 
     by_id = {line.id: line for line in lines}
-    env = _Env(ctx, job_id, runner, project, characters, entries, by_id, config, base_style=base_style, guide=guide or base_style)
+    env = _Env(ctx, job_id, runner, project, characters, entries, by_id, config, base_style=base_style, guide=guide or without_context_placeholder(base_style))
     return env, style_batches, batches
 
 
@@ -744,6 +749,8 @@ def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
 def _accept_written_guide(env: _Env) -> str | None:
     """Accepts the guide this run's style batch stored, writing it to the project. Returns its text, or None when
     the batch stored nothing or the owner wrote a guide meanwhile (the proposal then stays pending)."""
+    if _is_stopped(env):  # a Stop that came after the style batch: the guide is not written
+        return None
     with env.ctx.Session() as db:
         proposal = (
             db.query(Proposal)
@@ -795,6 +802,8 @@ def run_prepare(
             if hit_failed_limit or _is_stopped(env):
                 return _finish(ctx, job_id, hit_failed_limit)
             if (written := _accept_written_guide(env)) is None:
+                if _is_stopped(env):
+                    return _finish(ctx, job_id, False)
                 _warn_guide_not_written(env)
             else:
                 env = replace(env, guide=written)

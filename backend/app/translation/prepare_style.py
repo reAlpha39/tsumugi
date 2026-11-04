@@ -1,5 +1,6 @@
 """Style guide preparation request and reply parsing (spec 2.2)."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,11 +21,17 @@ BASE_GUIDE_CUT = 6500  # leaves room under STYLE_GUIDE_CUT for what a game adds
 STYLE_PREFIX = "You review the style guide"
 BASE_STYLE_GUIDE = (Path(__file__).with_name("base_style_guide.md")).read_text(encoding="utf-8").strip()
 BASE_CONTEXT_MARK = "<One or two sentences"
+_CONTEXT_PLACEHOLDER = re.compile(r"Context:\s*" + re.escape(BASE_CONTEXT_MARK) + r"[^>]*>\s*")
 
 
 def base_style_guide_text(settings: Settings) -> str:
     """The owner's base guide when set, else the shipped one."""
     return settings.base_style_guide or BASE_STYLE_GUIDE
+
+
+def without_context_placeholder(base: str) -> str:
+    """The base guide with its unfilled `Context: <...>` placeholder cut out, for prompts that carry it as the guide."""
+    return _CONTEXT_PLACEHOLDER.sub("", base, count=1).strip()
 
 SYSTEM = f"""{STYLE_PREFIX} of a visual novel translation.
 Propose a revised guide only when something important for consistent translation is missing (the default narration tense, how to render sound effects, how to write inner thoughts, and the like).
@@ -40,13 +47,9 @@ Write no other text."""
 class StyleAsk:
     dialogue: Candidate
     narration: Candidate
-    rejected_text: str | None = None
 
 
-def style_ask(
-    lines: Sequence[Line],
-    rejected_text: str | None = None,
-) -> StyleAsk | None:
+def style_ask(lines: Sequence[Line]) -> StyleAsk | None:
     """Groups non-orphaned dialogue and narration lines for style guide review."""
     dialogue_ids: list[int] = []
     narration_ids: list[int] = []
@@ -68,7 +71,6 @@ def style_ask(
     return StyleAsk(
         dialogue=Candidate("dialogue", ("style",), tuple(dialogue_ids)),
         narration=Candidate("narration", ("style",), tuple(narration_ids)),
-        rejected_text=rejected_text,
     )
 
 
@@ -132,7 +134,6 @@ def parse_style_reply(
     reply: Reply | None,
     *,
     current: str,
-    rejected_text: str | None,
 ) -> StyleReply | None:
     """Parses a runner reply for style guide review. None means unusable."""
     if reply is None:
@@ -142,11 +143,7 @@ def parse_style_reply(
     if len(raw_text) > STYLE_GUIDE_CUT:
         return None
 
-    if (
-        raw_text == "-"
-        or raw_text == current.strip()
-        or (rejected_text is not None and raw_text == rejected_text.strip())
-    ):
+    if raw_text == "-" or raw_text == current.strip():
         text = None
     elif is_placeholder(raw_text):  # empty, no letter or digit, or n/a, none, null, tbd
         return None

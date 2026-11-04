@@ -10,6 +10,7 @@ export type LogView = 'decisions' | 'verbose'
 
 const MESSAGE_TEXT: Record<string, string> = {
   retry: 'text-ochre-ink',
+  warning: 'text-ochre-ink',
   failed: 'text-crimson',
   fallback: 'text-indigo',
 }

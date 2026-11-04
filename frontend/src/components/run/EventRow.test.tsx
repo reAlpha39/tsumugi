@@ -36,6 +36,12 @@ describe('EventRow', () => {
     expect(screen.getByText('Fallback answered #7')).toHaveClass('text-indigo')
   })
 
+  test("a warning event's message has class text-ochre-ink, like a retry", () => {
+    renderRow(ev({ kind: 'warning', message: 'Style guide not written' }))
+
+    expect(screen.getByText('Style guide not written')).toHaveClass('text-ochre-ink')
+  })
+
   test("a failed event's message has class text-crimson", () => {
     const event = ev({ kind: 'failed', message: 'Failed chunk' })
     renderRow(event)
