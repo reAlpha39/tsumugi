@@ -1,24 +1,30 @@
 """Artemis inline markup: the `[txruby …]` ruby span, the `[exfont]` font change, and any other bracket refused.
 
 Measured on the real game (one Artemis title): 47 ruby spans, 3 `[exfont]` pairs, and nothing else inside square
-brackets.
+brackets; the other Artemis title that keeps its story in `scenario/*.lua` writes ruby once, in a second form.
 
-- `[txruby text="reading"]base[txruby]` is ruby. Ordinary furigana should not survive into English (the reading is
-  only how to say the kanji), but some readings carry a name or a joke. So the reading is handed over the way Kirikiri
-  and BGI already hand one over, as `base《reading》`, and the prompt's existing "Text in 《》 is a ruby reading hint;
-  never output it" line applies. Export drops it, because the engine would draw it as furigana over English.
+- Ruby has two spellings, both handled the same: `[txruby text="reading"]base[txruby]` in an `.ast`, and
+  `[ruby text="reading"]base[/ruby]` in a `.lua` scene. Ordinary furigana should not survive into English (the reading
+  is only how to say the kanji), but some readings carry a name or a joke. So the reading is handed over the way
+  Kirikiri and BGI already hand one over, as `base《reading》`, and the prompt's existing "Text in 《》 is a ruby reading
+  hint; never output it" line applies. Export drops it, because the engine would draw it as furigana over English.
+  Each form is closed by its own tag: `[ruby …]` ended by `[txruby]` is refused, not guessed at.
 - `[exfont size="…"]…[exfont]` changes the font size around a stretch of text. It is kept, not dropped: the view
   carries `[Tn]` per tag and export writes the tag back verbatim. `[Tn]`, not `[[Tn]]`, for the reason in
   `bgi/markup.py`'s module note: the pipeline reads this source with the Kirikiri parser, which masks `[Tn]` into a
   kept tag that QC checks, while a stored `[[` would reach the model as text.
 - Nothing else is known, and guessing is worse than stopping: the same parser reads a stray `[...]` as a phantom tag,
-  so an unknown tag, an unclosed `[txruby …]`, an orphan `[txruby]` or a bare bracket raises `UnknownMarkup` naming
-  the text, rather than being translated around and written back over the game's markup.
+  so an unknown tag, an unclosed `[txruby …]` or `[ruby …]`, an orphan `[txruby]` or `[/ruby]`, or a bare bracket
+  raises `UnknownMarkup` naming the text, rather than being translated around and written back over the game's markup.
 """
 
 import re
 
-RUBY = re.compile(r'\[txruby text="(?P<reading>[^"\[\]]*)"\](?P<base>.*?)\[txruby\]', re.S)
+RUBY = re.compile(
+    r'\[(?P<open>txruby|ruby) text="(?P<reading>[^"\[\]]*)"\](?P<base>.*?)\[(?P<close>txruby|/ruby)\]', re.S
+)
+# the close tag each open tag takes: an `.ast` closes `[txruby …]` with `[txruby]`, a `.lua` closes `[ruby …]` with `[/ruby]`
+RUBY_CLOSE = {"txruby": "txruby", "ruby": "/ruby"}
 EXFONT = re.compile(r"\[exfont(?: [^\]]*)?\]")
 BRACKET = re.compile(r"[\[\]]")
 
@@ -57,6 +63,8 @@ def from_plain(view: str, tokens: tuple[str, ...]) -> str:
 
 
 def _ruby(m: re.Match[str]) -> str:
+    if RUBY_CLOSE[m["open"]] != m["close"]:  # a span is closed by its own tag, never the other form's
+        raise UnknownMarkup(f"unknown Artemis markup: [{m['open']} …] closed by [{m['close']}]")
     reading = m["reading"].strip()
     return f"{m['base']}《{reading}》" if reading else m["base"]
 

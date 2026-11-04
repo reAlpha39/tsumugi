@@ -109,6 +109,8 @@ def test_adapter_facts():
     assert adapter.is_sidecar("A.AST") is True
     assert adapter.is_sidecar("a.ast.json") is False
     assert adapter.is_sidecar("system/ui.asb") is False
+    assert adapter.is_sidecar("scenario/01/a.lua") is True
+    assert adapter.is_sidecar("system/csv.lua") is False  # the engine's own script is never one of ours
 
 
 def test_registered_last():

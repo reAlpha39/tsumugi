@@ -43,11 +43,11 @@ PFS_MAGICS = (b"pf6", b"pf8")
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an Artemis game's scripts come from Extract with bundled tools"
 )
-# Every script came back as a stub: the text is in the scripts but in a layout VNTextPatch cannot read, so BGI's
+# Every script came back as a stub: the text is in the scripts but in a layout nothing here can read, so BGI's
 # "nothing read" would be built from an empty `unreadable` list and explain nothing.
 NO_TEXT = (
-    "no .ast script in a layout Tsumugi reads: this game's .ast files hold their text in per-language tables (text[N].ja), "
-    "which VNTextPatch cannot read"
+    "no script in a layout Tsumugi reads: this game's .ast files hold their text in per-language tables (text[N].ja), "
+    "which VNTextPatch cannot read, and its .lua scripts hold no message"
 )
 
 logger = logging.getLogger(__name__)
@@ -274,8 +274,9 @@ def _check_written(
 
 def _patch_files(patch: Path) -> list[tuple[str, Path]]:
     """Every exported script under the patch, as `(archive path, file)`: `.ast` and `scenario/*.lua` both install
-    loose, and one folder of them is one patch."""
-    found = [*patch.rglob("*.ast"), *patch.rglob("*.lua")]
+    loose, and one folder of them is one patch. A `.lua` outside `scenario/` is the engine's own script and is not
+    installed over."""
+    found = [*patch.rglob("*.ast"), *(p for p in patch.rglob("*.lua") if lua_scenario.is_scenario(p.relative_to(patch).as_posix()))]
     return [(p.relative_to(patch).as_posix(), p) for p in sorted(found)]
 
 
@@ -327,7 +328,9 @@ class ArtemisAdapter(EngineAdapter):
         return NOTHING_TO_EXTRACT
 
     def is_sidecar(self, rel: str) -> bool:
-        return is_ast(rel) or is_lua(rel)  # both are written whole; the export checks each against its sidecar
+        # both are written whole; the export checks each against its sidecar. A `.lua` only under `scenario/`: a
+        # `system/*.lua` is the engine's own and is never a script of ours
+        return is_ast(rel) or lua_scenario.is_scenario(rel)
 
     def patch_filename(self) -> str:
         """Empty: the patch is the folder of exported scripts, not a file (see `build_patch`)."""

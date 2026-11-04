@@ -127,19 +127,25 @@ def _collect(folder: Path, state: dict, target: Path) -> dict:
 
 def seed_dump_from(previous: Path | None, target: Path) -> int:
     """Before the project's extracted folder becomes target (dump/), copies in the scripts of the folder it was (a
-    partial extraction, say) whose names target lacks, flattened to their basenames as a dump is, so the next import
-    does not orphan their lines. What target holds is newer and wins. Reads previous only; returns the count."""
+    partial extraction, say) whose names target lacks, so the next import does not orphan their lines. What target
+    holds is newer and wins. Reads previous only; returns the count.
+
+    A `.lua` keeps its path: it is a scenario only under `scenario/`, so flattening it to its basename would orphan
+    every line it holds. Every other script flattens, as a dump is.
+    """
     if previous is None or not previous.is_dir() or previous.resolve() == target.resolve():
         return 0
     present = {p.name.lower() for p in _scripts(target)}
     copied = 0
     for path in _scripts(previous):
-        if path.name.lower() not in present:
-            shutil.copy2(path, target / path.name)
+        rel = path.relative_to(previous) if path.suffix.lower() == ".lua" else Path(path.name)
+        if rel.name.lower() not in present:
+            (target / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target / rel)
             sidecar = path.with_name(path.name + ".json")  # a BGI, Yu-ris or Artemis script's strings, read once by the job
             if path.suffix.lower() in (".bgi", ".ybn", ".ast", ".lua") and sidecar.is_file():
-                shutil.copy2(sidecar, target / sidecar.name)
-            present.add(path.name.lower())
+                shutil.copy2(sidecar, (target / rel).with_name(rel.name + ".json"))
+            present.add(rel.name.lower())
             copied += 1
     return copied
 
