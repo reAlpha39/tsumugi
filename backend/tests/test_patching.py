@@ -10,7 +10,7 @@ from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE, extraction_refusal
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
-from app.engines.base import ExportMessage, InstallResult
+from app.engines.base import ExportMessage, InstallResult, StaleExport
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.yuris.adapter import YurisAdapter
@@ -212,6 +212,24 @@ def test_a_yuris_build_with_an_unencodable_translation_fails_naming_the_line(tmp
     monkeypatch.setattr(YurisAdapter, "export_scripts", never)
     with pytest.raises(UnencodableText, match=r"ysbin/yst00001\.ybn:1"):
         build(ctx, load_settings())
+
+
+@pytest.mark.parametrize("failure", ["encoding", "export"])
+def test_a_refused_build_removes_the_previous_patch(tmp_path, monkeypatch, failure):
+    """A patch left in `build/` is what Install takes, so a build refused before it packs anything must not leave
+    the last good one there: Install would ship the previous translation with nothing saying so."""
+    ctx = yuris_project(tmp_path, "An \u2013 en dash" if failure == "encoding" else "Fine")
+    old = ctx.dir / "build" / "patch.ypf"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"OLD")
+
+    def stale(adapter_self, workdir, config, messages, out_dir):
+        raise StaleExport("ysbin/yst00001.ybn")
+
+    monkeypatch.setattr(YurisAdapter, "export_scripts", stale)
+    with pytest.raises(UnencodableText if failure == "encoding" else StaleExport):
+        build(ctx, load_settings())
+    assert not old.exists()
 
 
 def test_a_build_writes_an_em_dash_as_the_cp932_dash(tmp_path, monkeypatch):
