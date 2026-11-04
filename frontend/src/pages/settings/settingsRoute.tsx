@@ -2,6 +2,7 @@ import { Route } from 'react-router'
 import { SettingsPage } from '../SettingsPage'
 import { AccessPage } from './AccessPage'
 import { AssistantPage } from './AssistantPage'
+import { BaseStyleGuidePage } from './BaseStyleGuidePage'
 import { CharactersPage } from './CharactersPage'
 import { GamePage } from './GamePage'
 import { GlossaryPage } from './GlossaryPage'
@@ -24,6 +25,7 @@ export const settingsRoute = (
     <Route path="glossary" element={<GlossaryPage />} />
     <Route path="speakers" element={<SpeakersPage />} />
     <Route path="assistant" element={<AssistantPage />} />
+    <Route path="base-style-guide" element={<BaseStyleGuidePage />} />
     <Route path="access" element={<AccessPage />} />
     <Route path="*" element={<SettingsIndex />} />
   </Route>

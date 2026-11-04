@@ -611,6 +611,9 @@ export interface AssistantSettings {
 }
 export type AssistantSettingsOut = AssistantSettings & { runner_ok: boolean }
 
+// The base style guide an empty project guide starts from (GET /settings/base-style-guide)
+export interface BaseStyleGuideOut { text: string; default_text: string; is_default: boolean }
+
 // Project overview (GET /projects/{slug}/overview)
 export interface OverviewProgress { total: number; done: number; accepted: number; approved: number; edited: number; triage: number; drafted: number; untranslated: number }
 export interface UsageRow { id: string; label: string; detail: string | null; kind: 'api' | 'agy' | null; stages: string[]; calls: number | null; tokens_in: number; tokens_out: number; cost: number | null; cost_label: 'subscription' | 'not_reported' | null }

@@ -1,5 +1,5 @@
 import type {
-  AssistantMode, AssistantSettings, AssistantSettingsOut, ChatState, PageContext,
+  AssistantMode, AssistantSettings, AssistantSettingsOut, BaseStyleGuideOut, ChatState, PageContext,
   AutofixResult,
   PromptStage, PromptStageOut, TemplateText, RenderOut, TryOut,
   CharacterBody,
@@ -269,4 +269,8 @@ export const putAssistantMode = (slug: string, mode: AssistantMode) =>
 export const clearChat = (slug: string) => request<void>('DELETE', assistant(slug))
 export const getAssistantSettings = () => request<AssistantSettingsOut>('GET', '/api/settings/assistant')
 export const putAssistantSettings = (body: AssistantSettings) => request<AssistantSettingsOut>('PUT', '/api/settings/assistant', body)
+export const getBaseStyleGuide = () => request<BaseStyleGuideOut>('GET', '/api/settings/base-style-guide')
+/** `null` restores the shipped default. */
+export const putBaseStyleGuide = (text: string | null) =>
+  request<BaseStyleGuideOut>('PUT', '/api/settings/base-style-guide', { text })
 export const clearAllChats = () => request<{ cleared: number }>('DELETE', '/api/assistant/chats')
