@@ -173,7 +173,7 @@
     background-color: var(--input);
   }
 
-  :where(input:not([type='checkbox']):not([type='radio']), select, textarea):not(:disabled) {
+  :where(input:not([type='checkbox']):not([type='radio']), select, textarea):where(:not(:disabled)) {
     background-color: color-mix(in srgb, var(--input) 88%, var(--paper));
   }
 
