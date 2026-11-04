@@ -295,6 +295,25 @@ def test_unasked_ids_and_empty_replies_are_missing(ctx_with_lines, make_job_ctx,
     assert all(r.answered_by is None for result in results for r in result.replies.values())
 
 
+def test_empty_fallback_response_is_one_diagnostic_attempt(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "failed")
+
+    class EmptyFB(FB):
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            return RunnerResult({}, 1, 1, 1, self.model, diagnostic_response="")
+
+    fb = EmptyFB(fail=lambda req, n: None)
+    _, _, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb, chunk_size=1)
+    _, failures = _flatten(captured)
+    assert failures
+    for failure in failures:
+        fallback_attempts = [a for a in failure.diagnostics["attempts"] if a["runner"] == fb.name]
+        assert len(fallback_attempts) == 1
+        assert fallback_attempts[0]["response"] == ""
+
+
 def test_stop_during_the_fallback_call_saves_nothing(ctx_with_lines, make_job_ctx, monkeypatch):
     ctx, _ = ctx_with_lines
     runner = FlakyRunner(fail=lambda req, n: "blocked" if n == 1 else None)

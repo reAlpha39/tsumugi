@@ -331,5 +331,25 @@ def test_result_from_completion_reads_the_recorded_openrouter_reply():
     assert (result.tokens_in, result.tokens_out, result.latency_ms) == (1041, 8, None)
 
 
+def test_api_result_keeps_a_bounded_scrubbed_diagnostic_without_changing_parsed_replies():
+    secret = "sk-private"
+    content = '{"1":"hello","2":"partial"} ' + secret + "x" * 2500
+    result = _runner(lambda req: _ok(content), key=secret).translate(ChunkRequest("s", "u", (1, 2)))
+    assert set(result.replies) == {1, 2}
+    assert result.diagnostic_response is not None
+    assert secret not in result.diagnostic_response
+    assert len(result.diagnostic_response) <= 2000
+
+
+def test_api_result_keeps_empty_diagnostic_text_as_empty_string():
+    result = _runner(lambda req: _ok("")).translate(ChunkRequest("s", "u", (1,)))
+    assert result.diagnostic_response == ""
+
+
+def test_api_result_preserves_the_parser_rejection_reason():
+    result = _runner(lambda req: _ok("not json")).translate(ChunkRequest("s", "u", (1,)))
+    assert result.diagnostic_reason == "reply is not JSON"
+
+
 def test_api_runner_carries_chunk_size():
     assert ApiRunner(RunnerConfig(name="x", base_url="http://h", model="m", chunk_size=8), None).chunk_size == 8

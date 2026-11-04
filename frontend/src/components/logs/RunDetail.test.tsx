@@ -188,7 +188,7 @@ describe('RunDetail', () => {
         kind: 'failed',
         line_ids: [5, 6],
         message: 'Runner error: x',
-        data: { chunk_index: 3 },
+        data: { chunk_index: 3, diagnostics: { runner: 'runner-a', attempts: [{ response: '{bad}', reason: 'Invalid reply' }] } },
       }),
       ev({ id: 2, kind: 'retry', data: { chunk_index: 3 }, message: 'Retry 1' }),
       ev({ id: 3, kind: 'retry', data: { chunk_index: 3 }, message: 'Retry 2' }),
@@ -206,6 +206,9 @@ describe('RunDetail', () => {
 
     expect(screen.getByText('1 of 132 chunks failed, 1 recovered')).toBeInTheDocument()
     expect(screen.getByText('Runner error: x')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Diagnostic details'))
+    expect(screen.getByText('Runner: runner-a')).toBeInTheDocument()
+    expect(screen.getByText('{bad}')).toBeInTheDocument()
     expect(screen.getByText(/Chunk 3/)).toBeInTheDocument()
     expect(screen.getByText('Recovered')).toBeInTheDocument()
     expect(screen.getByText(/Chunk 9/)).toBeInTheDocument()

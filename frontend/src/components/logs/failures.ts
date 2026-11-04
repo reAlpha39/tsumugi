@@ -1,4 +1,4 @@
-import type { EventOut, JobLogEntry } from '../../types'
+import type { EventOut, FailureDiagnostics, JobLogEntry } from '../../types'
 
 export type FailureKind = 'failed' | 'run' | 'recovered'
 
@@ -12,6 +12,7 @@ export interface FailureEntry {
   detail: string | null
   at: string | null
   steps: EventOut[]
+  diagnostics?: FailureDiagnostics
 }
 
 function arraysEqual(a: number[], b: number[]): boolean {
@@ -107,6 +108,7 @@ export function buildFailures(log: JobLogEntry[], events: EventOut[]): FailureEn
           lineIds,
           error,
           detail,
+          diagnostics: pairedEvent.data?.diagnostics as FailureDiagnostics | undefined,
           at,
           steps,
         },

@@ -28,7 +28,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
 
   const stages = [...new Set(events.map((event) => event.stage))]
   const shown = events.filter(
-    (event) => (view === 'verbose' || event.decision) && (stage === 'all' || event.stage === stage),
+    (event) => (view === 'verbose' || (view === 'errors' ? event.kind === 'failed' : event.decision)) && (stage === 'all' || event.stage === stage),
   )
 
   useEffect(() => {
@@ -69,6 +69,14 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
             onClick={() => onViewChange('decisions')}
           >
             Decisions
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'errors'}
+            className={`rounded px-2.5 py-0.5 transition-colors ${view === 'errors' ? 'bg-surface font-medium text-ink' : 'text-muted hover:text-ink'}`}
+            onClick={() => onViewChange('errors')}
+          >
+            Errors
           </button>
           <button
             type="button"
@@ -121,7 +129,7 @@ export function ActivityLog({ events, view, onViewChange, running = false, slug,
       >
         {shown.length === 0 && (
           <p className="text-muted">
-            {view === 'decisions' ? 'No decisions yet. Switch to Verbose to see every step.' : 'No activity yet.'}
+            {view === 'decisions' ? 'No decisions yet. Switch to Verbose to see every step.' : view === 'errors' ? 'No errors yet.' : 'No activity yet.'}
           </p>
         )}
         <EventList events={shown} view={view} slug={slug}>

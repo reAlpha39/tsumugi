@@ -116,6 +116,7 @@ def test_translate_parses_a_fenced_reply_and_usage(agy):
     assert result.replies == {1: Reply("Hello", "a greeting"), 2: Reply("Bye", None)}
     assert (result.tokens_in, result.tokens_out) == (24426, 762)
     assert (result.model, result.latency_ms) == (MODEL, 500)
+    assert result.diagnostic_response == reply
 
 
 def test_translate_starts_the_joined_prompt_in_its_own_group_and_reads_with_a_hard_timeout(agy):
@@ -137,6 +138,8 @@ def test_a_reply_with_no_usable_entry_is_a_failed_error_with_the_raw_text(agy):
     assert err.reason == "failed"
     assert str(err).startswith("agy reply had no usable entry")
     assert err.detail == "I cannot help with that."
+    assert err.diagnostic_response == "I cannot help with that."
+    assert err.diagnostic_reason == "reply is not JSON"
 
 
 def test_a_review_request_parses_the_reply_in_review_mode(agy):

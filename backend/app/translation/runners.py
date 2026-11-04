@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 MAX_ATTEMPTS = 5
 MAX_RETRY_AFTER_S = 60
 USER_AGENT = "Tsumugi/1.0"  # bilibili's Index-Translate WAF answers 412 to httpx's python-httpx default
+DIAGNOSTIC_MAX = 2_000
 
 Reason = Literal["failed", "timeout", "too_long", "blocked"]
 
@@ -58,6 +59,8 @@ class RunnerResult:
     cost: float | None = None  # USD, as OpenRouter reports it in usage.cost
     batch: bool = False  # answered by an OpenRouter batch: no latency of its own
     fallback: Literal["blocked", "failed"] | None = None  # set by the pipeline when the fallback runner answered
+    diagnostic_response: str | None = None
+    diagnostic_reason: str | None = None
 
 
 def with_answered(note: str | None, reply: Reply) -> str | None:
@@ -68,10 +71,13 @@ def with_answered(note: str | None, reply: Reply) -> str | None:
 
 
 class RunnerError(Exception):
-    def __init__(self, message: str = "", *, reason: Reason | None = None, detail: str | None = None) -> None:
+    def __init__(self, message: str = "", *, reason: Reason | None = None, detail: str | None = None,
+                 diagnostic_response: str | None = None, diagnostic_reason: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
         self.detail = detail
+        self.diagnostic_response = diagnostic_response
+        self.diagnostic_reason = diagnostic_reason
 
 
 
@@ -194,7 +200,8 @@ def _valid_cost(value: object) -> float | None:
 
 
 def result_from_completion(
-    data: dict, req: ChunkRequest, *, model: str, latency_ms: int | None, openrouter: bool
+    data: dict, req: ChunkRequest, *, model: str, latency_ms: int | None, openrouter: bool,
+    api_key: str | None = None,
 ) -> RunnerResult:
     """The parse half of an OpenAI-style chat completion: replies, token counts and (OpenRouter only) cost."""
     try:
@@ -209,8 +216,11 @@ def result_from_completion(
             note_optional=req.note_optional,
             restore=req.restore,
         )
-    except InvalidReply:  # the pipeline treats every id as missing and retries once
+    except InvalidReply as exc:  # the pipeline treats every id as missing and retries once
         replies = {}
+        diagnostic_reason = str(exc)
+    else:
+        diagnostic_reason = None
     usage = data.get("usage") if isinstance(data, dict) else None
     usage = usage if isinstance(usage, dict) else {}
     return RunnerResult(
@@ -220,6 +230,8 @@ def result_from_completion(
         latency_ms=latency_ms,
         model=model,
         cost=_valid_cost(usage.get("cost")) if openrouter else None,
+        diagnostic_response=redact(content if isinstance(content, str) else "", api_key, DIAGNOSTIC_MAX),
+        diagnostic_reason=diagnostic_reason,
     )
 
 
@@ -405,6 +417,7 @@ class ApiRunner:
             model=self.model,
             latency_ms=round((finished - started) * 1000),
             openrouter=is_openrouter(self._config.base_url),
+            api_key=self._api_key,
         )
 
     def chat(self, req: "ChatRequest", on_retry: RetryHook | None = None,

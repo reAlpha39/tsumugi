@@ -25,6 +25,62 @@ test('stage chip filters rows', async () => {
   expect(screen.getByText('b')).toBeInTheDocument()
 })
 
+test('Errors filters failures and shows newly appended failures', async () => {
+  const first = [
+    ev({ id: 1, kind: 'failed', stage: 'draft', message: 'draft failed' }),
+    ev({ id: 2, kind: 'failed', stage: 'qc', message: 'qc failed' }),
+    ev({ id: 3, kind: 'retry', message: 'retry' }),
+  ]
+  const { rerender } = render(<ActivityLog events={first} view="errors" onViewChange={() => {}} />)
+  expect(screen.getByRole('button', { name: 'Errors', exact: true })).toBeInTheDocument()
+  expect(screen.getByText('draft failed')).toBeInTheDocument()
+  expect(screen.queryByText('retry')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'QC' }))
+  expect(screen.queryByText('draft failed')).toBeNull()
+  expect(screen.getByText('qc failed')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'All' }))
+  rerender(<ActivityLog events={[...first, ev({ id: 4, kind: 'failed', message: 'new failure' })]} view="errors" onViewChange={() => {}} />)
+  expect(screen.getByText('new failure')).toBeInTheDocument()
+})
+
+test('Verbose shows diagnostic details for failures', async () => {
+  const event = ev({ kind: 'failed', data: { diagnostics: { attempts: [{ response: '{bad json}', reason: 'reply is not JSON' }] } } })
+  render(<ActivityLog events={[event]} view="verbose" onViewChange={() => {}} />)
+  await userEvent.click(screen.getByText('Diagnostic details'))
+  expect(screen.getByText('{bad json}')).toBeInTheDocument()
+  expect(screen.getByText('Rejection reason: reply is not JSON')).toBeInTheDocument()
+})
+
+test('Errors has a clear empty state', () => {
+  render(<ActivityLog events={[]} view="errors" onViewChange={() => {}} />)
+  expect(screen.getByText('No errors yet.')).toBeInTheDocument()
+})
+
+test('Errors links line ids and expands captured response diagnostics', async () => {
+  const event = ev({
+    kind: 'failed', message: 'Lines #3366 failed: invalid reply', line_ids: [3366],
+    data: { diagnostics: { runner: 'runner-a', attempts: [
+      { runner: 'runner-a', response: '{bad json}', reason: 'Invalid reply', line_ids: [3366] },
+      { runner: 'fallback-runner', response: null, reason: 'No response' },
+    ] } },
+  })
+  render(<MemoryRouter><ActivityLog events={[event]} view="errors" onViewChange={() => {}} slug="s" /></MemoryRouter>)
+  expect(screen.getAllByRole('link', { name: 'Open line #3366' })[0]).toHaveAttribute('href', '/p/s/lines?line=3366')
+  await userEvent.click(screen.getByText('Diagnostic details'))
+  expect(screen.getByText('Runner: runner-a')).toBeInTheDocument()
+  expect(screen.getByText('Runner: fallback-runner')).toBeInTheDocument()
+  expect(screen.getByText('{bad json}')).toBeInTheDocument()
+  expect(screen.getByText('Response unavailable.')).toBeInTheDocument()
+  expect(screen.getAllByRole('link', { name: 'Open line #3366' })).toHaveLength(2)
+})
+
+test('Errors shows an existing failure detail when no diagnostic trace was captured', () => {
+  const event = ev({ kind: 'failed', message: 'Line failed', data: { detail: 'Runner returned an empty reply' } })
+  render(<ActivityLog events={[event]} view="errors" onViewChange={() => {}} />)
+  expect(screen.getByText('Runner returned an empty reply')).toBeInTheDocument()
+  expect(screen.getByText('Diagnostic details are unavailable for this failure.')).toBeInTheDocument()
+})
+
 test('empty decisions view points to Verbose', () => {
   render(<ActivityLog events={[ev({ id: 1 })]} view="decisions" onViewChange={() => {}} />)
   expect(screen.getByText('No decisions yet. Switch to Verbose to see every step.')).toBeInTheDocument()

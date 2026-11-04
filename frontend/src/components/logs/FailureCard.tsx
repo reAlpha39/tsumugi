@@ -3,6 +3,7 @@ import { LineLink } from '../common/LineLink'
 import { Pill } from '../common/Pill'
 import { formatTime } from '../run/figures'
 import { type FailureEntry, LINE_IDS_SHOWN, lineIdsText } from './failures'
+import { FailureDiagnostics } from './FailureDiagnostics'
 
 /** "Lines #1, #2 and 5 more", each listed id a link to its line when the slug is known. */
 function LineIds({ ids, slug }: { ids: number[]; slug?: string }) {
@@ -68,6 +69,8 @@ export function FailureCard({ entry, slug }: { entry: FailureEntry; slug?: strin
       {entry.detail && (
         <p className="mt-1 whitespace-pre-wrap break-words text-meta text-muted">{entry.detail}</p>
       )}
+
+      {entry.kind === 'failed' && <FailureDiagnostics data={entry.diagnostics} slug={slug} />}
 
       {entry.steps.length > 0 && (
         <ul className="mt-2 space-y-1">
