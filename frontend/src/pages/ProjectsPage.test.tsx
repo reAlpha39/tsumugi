@@ -214,6 +214,12 @@ test('filters alone with no match say No project here', async () => {
   expect(screen.getByRole('button', { name: 'Clear the search and filters' })).toBeInTheDocument()
 })
 
+test('shows the slash shortcut hint', async () => {
+  mount([named('a', 'Alpha')])
+  await screen.findByRole('searchbox', { name: 'Search projects' })
+  expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument()
+})
+
 test('slash focuses the search, Escape clears it', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha')])

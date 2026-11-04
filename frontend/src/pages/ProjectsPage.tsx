@@ -10,6 +10,7 @@ import { ProjectsToolbar } from '../components/projects/ProjectsToolbar'
 import { WaitingCard } from '../components/projects/WaitingCard'
 import { filterProjects, sortProjects, statusCounts, waitingRows } from '../components/projects/projectList'
 import { useListFilters } from '../components/projects/useListFilters'
+import { useSearchShortcut } from '../hooks/useSearchShortcut'
 import { HostActionsContext } from '../context'
 import { listProjects } from '../services/api'
 import type { ProjectOut } from '../types'
@@ -33,18 +34,7 @@ export function ProjectsPage() {
     }
   }, [])
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || deleting) return
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
-      if (!searchRef.current) return
-      e.preventDefault()
-      searchRef.current.focus()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [deleting])
+  useSearchShortcut(searchRef, !deleting)
 
   const { q, status, engine, sort } = filters
   const { shown, counts } = useMemo(() => {

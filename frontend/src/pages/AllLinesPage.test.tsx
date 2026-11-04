@@ -94,10 +94,20 @@ test('Scripts has one search for speakers, text and line ids alongside the other
   expect(searches).toHaveLength(1)
   expect(searches[0]).toHaveAccessibleName('Search')
   expect(searches[0]).toHaveAttribute('placeholder', 'Search speaker, text or #id')
+  expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument()
   expect(screen.queryByRole('searchbox', { name: 'Speaker' })).not.toBeInTheDocument()
   expect(screen.getByRole('combobox', { name: 'File' })).toBeInTheDocument()
   expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument()
   expect(screen.getByRole('combobox', { name: 'QC' })).toBeInTheDocument()
+})
+
+test('slash focuses the Scripts search from outside editable controls', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
+  vi.spyOn(api, 'getFiles').mockResolvedValue([])
+  render(<MemoryRouter><AllLinesPage slug="s" /></MemoryRouter>)
+  const search = screen.getByRole('searchbox', { name: 'Search' })
+  await userEvent.keyboard('/')
+  expect(search).toHaveFocus()
 })
 
 test('status filter offers Edited and sends status=reviewed without showing Reviewed', async () => {
