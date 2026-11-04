@@ -422,7 +422,10 @@ class SiglusAdapter(EngineAdapter):
             return  # nothing recorded, or a name this adapter did not write: never act on it
         backup = target.with_name(target.name + BACKUP_SUFFIX)
         # The same key install wrote, from the file found rather than the recorded name, which may differ in case
-        rel = target.resolve().relative_to(game_path.resolve()).as_posix()
+        try:
+            rel = target.resolve().relative_to(game_path.resolve()).as_posix()
+        except ValueError:  # a link out of the game folder: install never wrote a key for it
+            return
         original = (installed_files or {}).get(rel + BACKUP_SUFFIX)
         current = _sha256(target)
         if current == installed_sha:  # still our patch: the original goes back
