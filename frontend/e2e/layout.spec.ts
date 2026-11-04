@@ -212,6 +212,10 @@ test.describe('layout sweep', () => {
     await page.setViewportSize({ width: 680, height: 900 })
     const narrow = await search.evaluate(input => ({ search: input.getBoundingClientRect(), filter: document.querySelector('select[aria-label="Status"]')!.getBoundingClientRect() }))
     expect(narrow.filter.y).toBeGreaterThan(narrow.search.y)
+
+    await search.focus()
+    await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineStyle)).toBe('solid')
+    await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineWidth)).toBe('2px')
   })
 
   test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {

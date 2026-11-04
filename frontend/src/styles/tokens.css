@@ -166,10 +166,13 @@
     border-color: var(--indigo-line);
   }
 
-  :where(input:not([type='checkbox']):not([type='radio']):not(:disabled):focus-visible:not([class*='bg-']), select:not(:disabled):focus-visible:not([class*='bg-']), textarea:not(:disabled):focus-visible:not([class*='bg-'])) {
+  :where(input:not([type='checkbox']):not([type='radio']), select, textarea):not(:disabled):focus-visible {
     border-color: var(--indigo);
     outline: 2px solid color-mix(in srgb, var(--indigo) 32%, transparent);
     outline-offset: 1px;
+  }
+
+  :where(input:not([type='checkbox']):not([type='radio']):not(:disabled):focus-visible:not([class*='bg-']), select:not(:disabled):focus-visible:not([class*='bg-']), textarea:not(:disabled):focus-visible:not([class*='bg-'])) {
     background-color: var(--input);
   }
 
