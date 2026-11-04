@@ -109,14 +109,18 @@ def character_request(
     project: Project,
     batch: Sequence[SpeakerCandidate],
     samples: Mapping[str, Sequence[Sample]],
+    *,
+    style_guide: str | None = None,
 ) -> ChunkRequest:
-    """Builds the character prompt for a batch of speaker candidates (candidate k is id k)."""
+    """Builds the character prompt for a batch of speaker candidates (candidate k is id k).
+    `style_guide` stands in for the project's own when given."""
     parts: list[str] = [
         f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
         f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
     ]
-    if (project.style_guide or "").strip():
-        parts.append(f"Style guide:\n{project.style_guide.strip()}")
+    guide = (project.style_guide if style_guide is None else style_guide) or ""
+    if guide.strip():
+        parts.append(f"Style guide:\n{guide.strip()}")
 
     cand_sections: list[str] = []
     for number, cand in enumerate(batch, start=1):
