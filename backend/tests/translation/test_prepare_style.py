@@ -34,7 +34,7 @@ def test_request_carries_the_guide_the_languages_and_both_kinds_of_samples():
         "dialogue": [Sample(1, "はい", "Yes")],
         "narration": [Sample(2, "夜だった", None)],
     }
-    req = style_guide_request(project, samples)
+    req = style_guide_request(project, samples, BASE_STYLE_GUIDE)
     assert req.system.startswith(STYLE_PREFIX) and req.line_ids == (1,)
     for part in (
         "Japanese",
@@ -51,8 +51,10 @@ def test_an_empty_guide_starts_from_the_base_guide_and_a_missing_kind_has_no_hea
     req = style_guide_request(
         Project(id="p", title="t", game_path="g", style_guide=""),
         {"dialogue": [Sample(1, "はい", None)], "narration": []},
+        "Context: <x>\nOwner base.",
     )
-    assert f"Base style guide:\n{BASE_STYLE_GUIDE}" in req.user
+    assert "The style guide is empty. Base style guide:\nContext: <x>\nOwner base." in req.user
+    assert BASE_STYLE_GUIDE not in req.user
     assert "Current style guide:" not in req.user
     assert "Narration samples:" not in req.user
     assert "base guide" in req.system
@@ -62,6 +64,7 @@ def test_a_guide_the_owner_wrote_is_sent_without_the_base():
     req = style_guide_request(
         Project(id="p", title="t", game_path="g", style_guide="Keep honorifics."),
         {"dialogue": [], "narration": []},
+        BASE_STYLE_GUIDE,
     )
     assert "Base style guide:" not in req.user
 
@@ -85,7 +88,7 @@ def test_the_largest_request_fits_the_agy_limit():
         k: [Sample(1, "あ" * 70, "x" * 70)] * STYLE_SAMPLES
         for k in ("dialogue", "narration")
     }
-    assert style_guide_request(project, samples).prompt_chars < 30_000
+    assert style_guide_request(project, samples, BASE_STYLE_GUIDE).prompt_chars < 30_000
 
 
 def test_the_ask_splits_lines_by_type_and_skips_orphaned_and_choice_lines(db):

@@ -90,6 +90,7 @@ def style_samples(
 def style_guide_request(
     project: Project,
     samples: Mapping[str, Sequence[Sample]],
+    base_text: str,
 ) -> ChunkRequest:
     """Builds the prompt asking the runner to review and improve the style guide."""
     parts: list[str] = [
@@ -101,7 +102,7 @@ def style_guide_request(
     if guide_text:
         parts.append(f"Current style guide:\n{guide_text}")
     else:
-        parts.append(f"The style guide is empty. Base style guide:\n{BASE_STYLE_GUIDE}")
+        parts.append(f"The style guide is empty. Base style guide:\n{base_text}")
 
     for kind, heading in (("dialogue", "Dialogue samples:"), ("narration", "Narration samples:")):
         kind_samples = samples.get(kind, ())
