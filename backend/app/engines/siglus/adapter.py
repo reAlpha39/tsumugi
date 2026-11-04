@@ -2,8 +2,9 @@
 
 The import reads the folder Extract with bundled tools leaves: each scene's `.ss` gives the lines and its `.dat.csv`
 says which rows hold them. Everything the build reads is staged beside the scenes, so `source/` is self-contained.
-`export_scripts` and `build_patch` are part 2 of this engine, and `install_patch` and `uninstall_patch` with them:
-until then they raise `PART_TWO`, which the routes already answer with a message the owner can read.
+`export_scripts` writes each scene's `.dat.csv` back with its translated rows filled, which `-m --apply` turns into
+the `.dat`; `build_patch` repacks those, and `install_patch` and `uninstall_patch` swap the game's `Scene.pck`: part 2
+of this engine, so those three raise `PART_TWO` until their tasks land.
 
 The refusals are not one exception type by accident. The build route reads a `ValueError` as "nothing to export" and
 answers 409, so the build's refusals are `RuntimeError`s (424, with the message); the install and uninstall routes
@@ -12,6 +13,8 @@ answer a `ValueError` with 422 and would turn a `RuntimeError` into a 500, so th
 
 import csv
 import hashlib
+import json
+import logging
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
@@ -26,10 +29,11 @@ from app.engines.base import (
     ImportResult,
     InstallResult,
     NeedsExtraction,
+    StaleExport,
 )
 from app.engines.kirikiri.adapter import _stage_bytes
 from app.engines.siglus.ss_parser import decode_ss, parse_ss
-from app.engines.siglus.textmap import match_messages, read_rows
+from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
 from app.engines.yuris.adapter import _folder_files, _hash
 
 # Kirikiri's dump and agent extraction refuse a Siglus project with this.
@@ -41,6 +45,10 @@ PART_TWO = (
     "Siglus builds arrive in part 2 of the Siglus engine; this version imports and translates a Siglus game but cannot "
     "build a patch yet"
 )
+NO_PROFILE = "this project has no Siglus const profile; run Extract with bundled tools and import again"
+EXPORT_MANIFEST = "siglus-export.json"  # the build reads the const profile back from here
+
+logger = logging.getLogger(__name__)
 
 _EXE_NAMES = frozenset({"siglusengine.exe", "siglusengine.exe.org"})
 _PCK_NAME = "scene.pck"
@@ -114,6 +122,71 @@ def _check_unique_basenames(rels: Iterable[str]) -> None:
         if key in seen:
             raise ImportFailed(rel, 0, f"duplicate scene name: {seen[key]} and {rel} would import as one file")
         seen[key] = rel
+
+
+def _export_basename(rel: str, taken: dict[str, str]) -> str:
+    """The CSV's name in the flat export folder, refusing two scenes that would take one name: the build pairs a
+    `.dat.csv` with its `.dat` by exact name, so one of the two scenes would silently get the other's text."""
+    name = _text_map_rel(rel).rsplit("/", 1)[-1]
+    other = taken.setdefault(name.lower(), rel)
+    if other != rel:
+        raise RuntimeError(f"{other} and {rel} would export as one {name}; rename one scene")
+    return name
+
+
+def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...]) -> list[tuple[int, str]]:
+    """The row values a message writes, as `(index, replacement)` in the order its rows are listed: a macro message
+    owns one row holding `【name】text`, a native one its speaker row (only when it has a speaker) and its text row.
+
+    A macro row keeps `NLI` because that is how the game's own text maps spell a break there; a native row takes a
+    real newline, which the CSV writer escapes. A speaker on a narration line is ignored: it has no speaker row.
+
+    A ruby-annotated message is split over several kind 1 rows that the game joins, and a CSV cannot drop the extra
+    Japanese: the body goes into the first one and the rest keep their own text, which is warned about, not hidden.
+    """
+    if msg.shape == "macro":
+        name = m.speaker if (msg.speaker is not None and m.speaker) else msg.speaker
+        prefix = f"【{name}】" if name else ""
+        return [(rows[0], prefix + m.body.replace("\r\n", "NLI").replace("\n", "NLI"))]
+    values = [(rows[0], m.speaker)] if msg.speaker is not None and m.speaker else []
+    text_rows = rows[1:] if msg.speaker is not None else rows
+    if len(text_rows) > 1:
+        logger.warning("%s:%d is split over %d rows; the translation goes into the first and the rest stay Japanese",
+                       rel, m.ordinal, len(text_rows))
+    return values + [(text_rows[0], m.body.replace("\r\n", "\n"))]
+
+
+def _collect(rel: str, ordinal: int, index: int, text: str, collected: dict[int, tuple[str, str]]) -> None:
+    """Collect a row's replacement, the first winning: the game merges a repeated string into one row, so two lines
+    can share it, and the build must not fail over text it cannot represent twice."""
+    if index not in collected:
+        collected[index] = (text, f"{rel}:{ordinal}")
+    elif collected[index][0] != text:
+        logger.warning("row %d of %s is shared: %s and %s translated it differently; the first one ships",
+                       index, rel, collected[index][1], f"{rel}:{ordinal}")
+
+
+def _text_map_text(source: Path, rel: str, names: dict[str, str]) -> str:
+    """The scene's text map as text, found by case-insensitive stem as the import found it (`_00_GION.ss` has
+    `_00_gion.dat.csv`); a missing one is a `StaleExport`."""
+    found = names.get(_text_map_rel(rel).lower())
+    if found is None:
+        raise StaleExport(rel)
+    return (source / found).read_text("utf-8-sig")
+
+
+def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched) -> dict[int, str]:
+    """The row values a scene's translated lines write, or a `StaleExport` when the staged scene or its text map no
+    longer says what the import read: a hash mismatch means the game's text changed, so its rows cannot be trusted.
+    """
+    collected: dict[int, tuple[str, str]] = {}
+    for m in msgs:
+        msg = parsed[m.ordinal] if 0 <= m.ordinal < len(parsed) else None
+        if msg is None or _hash(msg.speaker, msg.text) != m.source_hash:
+            raise StaleExport(rel)
+        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal]):
+            _collect(rel, m.ordinal, index, text, collected)
+    return {index: text for index, (text, _) in collected.items()}
 
 
 def siglus_files(game_path: Path) -> tuple[Path, Path] | None:
@@ -226,7 +299,37 @@ class SiglusAdapter(EngineAdapter):
     def export_scripts(
         self, workdir: Path, config: dict, messages: dict[str, list[ExportMessage]], out_dir: Path
     ) -> list[Path]:
-        raise RuntimeError(PART_TWO)
+        """Each scene's `.dat.csv` with its translated rows filled, flat in `out_dir`, plus the const profile the build
+        passes back to the tool.
+
+        Nothing else is written and `source/` is never touched: `-m --apply` writes the CSV's `replacement` column into
+        the `.dat`, and it refuses a whole `.dat` when a row's `original` no longer matches, so an untouched row is
+        handed back exactly as it was read and a scene that changed since the import is a `StaleExport` instead.
+        """
+        profile = config.get("siglus_const_profile")
+        if not isinstance(profile, int) or isinstance(profile, bool):  # `0` is a real profile, None is not
+            raise RuntimeError(NO_PROFILE)
+        shutil.rmtree(out_dir, ignore_errors=True)
+        out_dir.mkdir(parents=True)
+        source = workdir / "source"
+        names, taken, written = _by_case(_folder_files(source)), {}, []
+        for rel, msgs in messages.items():
+            if not msgs:
+                continue
+            text = _text_map_text(source, rel, names)
+            try:
+                parsed = parse_ss(decode_ss((source / rel).read_bytes()))
+                rows = read_rows(text)
+                matched = match_messages(parsed, rows)
+            except (OSError, ValueError, csv.Error):  # a scene or text map that changed since the import
+                raise StaleExport(rel) from None
+            target = out_dir / _export_basename(rel, taken)
+            target.write_bytes(fill_csv(text, _replacements(rel, msgs, parsed, matched)).encode("utf-8-sig"))
+            written.append(target)
+        if not written:
+            raise ValueError("nothing to export")
+        (out_dir / EXPORT_MANIFEST).write_text(json.dumps({"const_profile": profile}), "utf-8")
+        return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
         raise RuntimeError(PART_TWO)

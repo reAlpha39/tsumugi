@@ -8,6 +8,7 @@ import pytest
 from app.core.config import load_settings
 from app.db.models import Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE, extraction_refusal
+from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult
 from app.engines.kirikiri.adapter import KirikiriAdapter
@@ -16,6 +17,7 @@ from app.engines.yuris.adapter import YurisAdapter
 from app.patching import _adapter, adapter_for, build, collect_exports, install, validate_encoding
 from app.projects import create_project
 from tests.conftest import import_sample
+from tests.fixtures import SAMPLE_KS
 
 
 def test_adapter_for_picks_the_class_by_engine_name():
@@ -266,6 +268,28 @@ def test_a_kirikiri_build_with_a_character_only_cp932_refuses_succeeds(db, proje
 
     monkeypatch.setattr(KirikiriAdapter, "build_patch", pack)
     assert build(project_ctx, load_settings()).read_bytes() == b"XP3"
+
+
+def test_collect_exports_does_not_wrap_siglus(db, project, project_ctx):
+    """A Siglus body is a `.dat` string, not markup: `[r]` would be drawn as four characters, `NLI` is this engine's
+    break and the export writes it, and the stored `[[` is undone here as it is for BGI (a `.dat` has no parser to
+    undo it later). `a.ss` is a sidecar, so no staged source is read; the BGI adapter needs one, and gets it."""
+    project.engine, project.chars_per_line = "siglus", 40
+    (project_ctx.dir / "source").mkdir(parents=True, exist_ok=True)
+    (project_ctx.dir / "source/a.ss").write_bytes(SAMPLE_KS.encode("cp932"))  # for the BGI adapter's own path
+    script = ScriptFile(relative_path="a.ss", source_sha256="x")
+    db.add(script)
+    db.flush()
+    db.add(Line(file_id=script.id, ordinal=0, line_type="dialogue", source_raw="あ", source_hash="h",
+                translation="He said [[x]", status="accepted"))
+    db.add(Line(file_id=script.id, ordinal=1, line_type="narration", source_raw="い", source_hash="i",
+                translation="word " * 40, status="accepted"))
+    db.flush()
+    first, second = collect_exports(db, project, SiglusAdapter(load_settings()))["a.ss"]
+    assert first.body == "He said [x]"
+    assert second.body == "word " * 40  # unwrapped: no `[r]`, no `\r\n`, nothing shortened
+    bgi = collect_exports(db, project, BgiAdapter(load_settings()))["a.ss"]
+    assert "\r\n" in bgi[1].body  # the BGI path still wraps, so the branch is Siglus's own
 
 
 def test_a_kirikiri_build_with_an_encodable_translation_still_succeeds(db, project_ctx, sample_game, monkeypatch):
