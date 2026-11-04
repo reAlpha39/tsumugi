@@ -531,6 +531,8 @@ export interface PrepareJob {
   chunks_total: number
   started_at: string | null
   finished_at: string | null
+  /** The runner the job ran with: the `prepare` slot, or Draft when that slot is empty. */
+  runner?: { name?: string; model?: string }
   summary: {
     candidates?: number
     asked?: number
