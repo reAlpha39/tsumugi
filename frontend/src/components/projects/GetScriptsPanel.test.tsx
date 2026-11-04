@@ -449,7 +449,7 @@ test('autoStart starts the yu-ris extraction once', async () => {
   expect(start).toHaveBeenCalledTimes(1)
 })
 
-const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
+const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each story script for import, without running the game. Scripts are .ast scenes or scenario/*.lua; both come through this button. The game folder is not changed."
 
 test('an artemis project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {
   const dump = vi.spyOn(api, 'getDump')
