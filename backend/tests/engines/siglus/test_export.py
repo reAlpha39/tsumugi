@@ -120,6 +120,18 @@ def test_a_newline_becomes_nli_in_a_macro_row(tmp_path):
     assert rows_of(out / "a.dat.csv")[1].replacement == "【サナ】aNLIb"
 
 
+def test_a_macro_row_keeps_its_z_marker(tmp_path):
+    """The game's own row keeps `#Z` in 470 of Sana-chan's 471 `#Z` bodies; the replacement keeps it wherever the
+    row's `original` has it, so the `@T` macro gets the marker it was written with."""
+    ss = '@T("#Z【サナ】「さむっ…」")R'
+    workdir = staged(tmp_path, {"a": (ss, [(0, 3, "#Z【サナ】「さむっ…」")]), "b": (ss, [(0, 3, "【サナ】「さむっ…」")])})
+    out = tmp_path / "out"
+    line = [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]
+    export(workdir, {"a.ss": line, "b.ss": line}, out)
+    assert rows_of(out / "a.dat.csv")[0].replacement == "#Z【Sana】So cold..."
+    assert rows_of(out / "b.dat.csv")[0].replacement == "【Sana】So cold..."  # the one row that dropped it
+
+
 def test_native_rows(tmp_path):
     workdir = staged(tmp_path, {"a": (ANEMOI, ANEMOI_ROWS)})
     out = tmp_path / "out"

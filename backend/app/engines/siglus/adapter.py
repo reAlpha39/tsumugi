@@ -144,12 +144,14 @@ def _export_basename(rel: str, taken: dict[str, str]) -> str:
     return name
 
 
-def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], warnings: list[str]) -> list[tuple[int, str]]:
+def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], originals: dict[int, str],
+                 warnings: list[str]) -> list[tuple[int, str]]:
     """The row values a message writes, as `(index, replacement)` in the order its rows are listed: a macro message
     owns one row holding `【name】text`, a native one its speaker row (only when it has a speaker) and its text row.
 
     A macro row keeps `NLI` because that is how the game's own text maps spell a break there; a native row takes a
-    real newline, which the CSV writer escapes. A speaker on a narration line is ignored: it has no speaker row.
+    real newline, which the CSV writer escapes. A macro row keeps a leading `#Z` when its `original` has one (470 of
+    Sana-chan's 471 `#Z` bodies): the parser strips it from the message, so only the row says it was there. A speaker on a narration line is ignored: it has no speaker row.
 
     A message split over several rows (a ruby annotation, a line break) cannot be dropped from the CSV, and the game
     joins the run: the body goes into the first kind 1 row and every other row of the run is blanked, so the player
@@ -157,7 +159,8 @@ def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], warning
     """
     if msg.shape == "macro":
         name = m.speaker if (msg.speaker is not None and m.speaker) else msg.speaker
-        prefix = f"【{name}】" if name else ""
+        marker = "#Z" if originals[rows[0]].startswith("#Z") else ""
+        prefix = marker + (f"【{name}】" if name else "")
         return [(rows[0], prefix + m.body.replace("\r\n", "NLI").replace("\n", "NLI"))]
     values = [(rows[0], m.speaker)] if msg.speaker is not None and m.speaker else []
     text_rows = rows[1:] if msg.speaker is not None else rows
@@ -194,7 +197,7 @@ def _text_map_text(source: Path, rel: str, names: dict[str, str]) -> str:
     return (source / found).read_text("utf-8-sig")
 
 
-def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched,
+def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched, originals: dict[int, str],
                   warnings: list[str]) -> dict[int, str]:
     """The row values a scene's translated lines write, or a `StaleExport` when the staged scene or its text map no
     longer says what the import read: a hash mismatch means the game's text changed, so its rows cannot be trusted.
@@ -204,7 +207,7 @@ def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched,
         msg = parsed[m.ordinal] if 0 <= m.ordinal < len(parsed) else None
         if msg is None or _hash(msg.speaker, msg.text) != m.source_hash:
             raise StaleExport(rel)
-        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal], warnings):
+        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal], originals, warnings):
             _collect(rel, m.ordinal, index, text, collected, warnings)
     return {index: text for index, (text, _) in collected.items()}
 
@@ -379,7 +382,8 @@ class SiglusAdapter(EngineAdapter):
             except (OSError, ValueError, csv.Error):  # a scene or text map that changed since the import
                 raise StaleExport(rel) from None
             target = out_dir / _export_basename(rel, taken)
-            values = _replacements(rel, msgs, parsed, matched, warnings)
+            originals = {row.index: row.original for row in rows}
+            values = _replacements(rel, msgs, parsed, matched, originals, warnings)
             target.write_bytes(fill_csv(text, values).encode("utf-8-sig"))
             written.append(target)
         if not written:
