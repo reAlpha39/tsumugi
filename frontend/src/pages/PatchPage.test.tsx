@@ -148,6 +148,19 @@ test('a bgi install says the loose scripts must be checked in the game', async (
   ).toBeInTheDocument()
 })
 
+test('a siglus install says Scene.pck was replaced and where the original is', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'Scene.pck' })
+  renderPatch(true, true, 'siglus')
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(await screen.findByText('Installed as Scene.pck')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      "The game's Scene.pck was replaced. The original is kept beside it as Scene.pck.tsumugi-orig; Uninstall puts it back.",
+    ),
+  ).toBeInTheDocument()
+})
+
 test('a kirikiri install says nothing about loose scripts', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'patch.xp3' })

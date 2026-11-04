@@ -148,6 +148,7 @@ function PatchScreen({ slug }: { slug: string }) {
     }, (err) => buildError(err, slug))
   const hostAction = (run: () => Promise<string>, failure: string) => act(run, (err) => detailMessage(err, failure))
   // A BGI install is loose scripts rather than an archive, which the engine may or may not pick up: say so plainly.
+  // A Siglus install replaces the game's own Scene.pck, so say where the original went.
   const install = () =>
     act(async () => {
       const name = (await installPatch(slug)).name
@@ -157,6 +158,11 @@ function PatchScreen({ slug }: { slug: string }) {
           {engine === 'bgi' && (
             <span className="mt-2 block text-muted">
               The patch is installed as loose script files. Check in the game that the translated text shows.
+            </span>
+          )}
+          {engine === 'siglus' && (
+            <span className="mt-2 block text-muted">
+              {"The game's Scene.pck was replaced. The original is kept beside it as Scene.pck.tsumugi-orig; Uninstall puts it back."}
             </span>
           )}
         </>
