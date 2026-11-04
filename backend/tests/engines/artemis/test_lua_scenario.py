@@ -75,7 +75,7 @@ def test_two_scenario_tables_in_one_file_are_read_in_file_order():
 
 def test_a_quoted_message_is_refused_like_any_other_shape():
     # the game writes every message as `{[[…]]}`, and only that shape is understood
-    assert read_entries(_file('[1] = \t{\r\n\t\t["text"] = {["0"] = [[one]]},  \r\n\t\t},\r\n')) is None
+    assert read_entries(_file('[1] = \t{\r\n\t\t["text"] = {"one"},  \r\n\t\t},\r\n')) is None
 
 
 @pytest.mark.parametrize(
@@ -109,6 +109,10 @@ def test_is_scenario_takes_a_scenario_lua_entry():
     assert is_scenario("scenario/01/a.lua", b'scenario["a"] = {\r\n}\r\n')
     # GARbro names entries with backslashes
     assert is_scenario("scenario\\01\\a.lua", b'scenario["a"] = {\r\n}\r\n')
+    # the name alone is deliberately a superset: the listing filter has no bytes yet, so `label.lua` is admitted here
+    # and only the bytes-mode call below rejects it
+    assert is_scenario("scenario/label.lua")
+    assert is_scenario("Scenario/01/a.lua")
 
 
 def test_is_scenario_rejects_everything_else():
