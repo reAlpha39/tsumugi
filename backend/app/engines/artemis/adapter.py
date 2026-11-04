@@ -276,8 +276,9 @@ def _patch_files(patch: Path) -> list[tuple[str, Path]]:
     """Every exported script under the patch, as `(archive path, file)`: `.ast` and `scenario/*.lua` both install
     loose, and one folder of them is one patch. A `.lua` outside `scenario/` is the engine's own script and is not
     installed over."""
-    found = [*patch.rglob("*.ast"), *(p for p in patch.rglob("*.lua") if lua_scenario.is_scenario(p.relative_to(patch).as_posix()))]
-    return [(p.relative_to(patch).as_posix(), p) for p in sorted(found)]
+    found = [*patch.rglob("*.ast"), *patch.rglob("*.lua")]
+    rels = [p.relative_to(patch).as_posix() for p in sorted(found)]
+    return [(rel, patch / rel) for rel in rels if not rel.lower().endswith(".lua") or lua_scenario.is_scenario(rel)]
 
 
 def _check_unique_rels(rels: list[str]) -> None:
