@@ -1,4 +1,4 @@
-# AdvHD as a fourth engine
+# AdvHD as a fifth engine
 
 **Date:** 2026-11-04
 **Status:** design, awaiting approval
@@ -42,7 +42,7 @@ task in this part (see "The two odd scripts"), not a deferred question.
 
 ## Intent and why
 
-Tsumugi handles Kirikiri, BGI/Ethornell and Yu-ris. AdvHD (WillPlus, the engine behind the Ero Manga Onee-chan,
+Tsumugi handles Kirikiri, BGI/Ethornell, Yu-ris and Artemis. AdvHD (WillPlus, the engine behind the Ero Manga Onee-chan,
 Toriko no Shirabe, Ore no Ue de Agaku and 虜ノ桜 games the owner has) is the largest engine still missing, and the owner
 has four of them to translate. Unlike BGI and Yu-ris, **no new binary is added**: the bundled VNTextPatch already
 reads and writes `.ws2` scripts, and the container is small enough to own. The tool does need a small change (below),
@@ -110,9 +110,10 @@ Three findings drive the design.
 
 - `.json`, `.lua`, `.dat` and media entries. Only `.ws2` is read or written. (Same line as dropping `main/*.ks` for
   Kirikiri.) The engine's own `.lua` menus and its `ED.dat`/`MessageFlag.dat` are not touched.
-- The `.pfs` variants (`root.pfs`, `*.pfs.000`, a newer container). Detection requires the `.arc` header; a `.pfs`
-  game is not detected until it has its own part.
-- A new bundled tool. GARbro reads, VNTextPatch reads and writes the scripts, and the container is ours.
+- Any container but `.arc`. Detection requires the `.arc` header. A `.pfs` game is Artemis's (its adapter detects
+  `pf6`/`pf8`), and AdvHD is registered after it, so such a folder never reaches this engine.
+- A new bundled tool. VNTextPatch reads and writes the scripts, and the container is ours: our reader both lists
+  and unpacks it, so the job never runs GARbro (GARbro was only the measuring tool).
 - Wrapping to the game's own box width for the first version. The export wraps at the project's `chars_per_line`,
   as every engine does; whether the box is 3 lines is a field-check question.
 - An exe patch. The archive is replaced; the exe is untouched.
@@ -172,9 +173,10 @@ measured. The tool change goes into the existing fork (branch `tsumugi/advhd-wid
 patch is `build/scripts/`), registered in `ADAPTERS` **after** BGI and Yu-ris: a folder holding a `.xp3`, a BURIKO
 archive or a `.ypf` keeps its earlier engine.
 
-`identify()`: an `.exe` in the folder root **and** an `*.arc` at the root or one level down whose first 8 bytes parse
-as this container (count and index size both non-zero, and `8 + index_size` within the file). The header is read
-from the first bytes only, so a 500 MB `Chip5.arc` is never read whole. A game folder whose archives are all media is
+`identify()`: an `.exe` in the folder root **and** an `*.arc` at the root or one level down whose header parses
+as this container (a non-zero count, an index of at least 12 bytes per entry that ends within the file, and a first
+entry name that ends inside the index). At most 536 bytes are read, so a 500 MB `Chip5.arc` is never read whole; telling
+script archives from media ones reads each archive's index only (`list_names`). A game folder whose archives are all media is
 still detected: the *game* is AdvHD, whether or not a script archive sits at the root.
 
 ### The two odd scripts (`T26_s1_15`, `T26_s4_05`)
@@ -195,27 +197,29 @@ opcode template — not guess at it. Until that lands, they are named as unreada
 
 `read_arc(path)` → `(entries, order)` where an entry carries its name, its stored bytes and its decoded bytes;
 `write_arc(target, entries)` writes the header, index and payloads in the same order, re-encrypting the `.ws2`/`.json`
-ones. A read validates every size and offset against the file's real length before using it, as `ypf.py` does: the
+ones. `list_names(path)` reads the header and index only. A repeated entry name is a format error. A read validates every size and offset against the file's real length before using it, as `ypf.py` does: the
 archive comes from the user's game folder. `is_arc(path)` reads 8 bytes and says whether the header parses.
 
 ### Extraction (`app/engines/advhd/extract.py`, job `app/advhd_extract.py`)
 
-The job lists each `*.arc` at the root and one level down, keeps the ones holding `.ws2` entries, extracts them with
-GARbro, then reads each script with **one `extractlocal` call per script**, never batched. Measured: a batch call
+The job lists each `*.arc` at the root and one level down, keeps the ones whose index names a `.ws2` entry, unpacks
+those with our own reader, then reads each script with **one `extractlocal` call per script**, never batched. Measured: a batch call
 is all-or-nothing — one script it cannot read aborts the rest. Over 虜ノ桜's 151 scripts a single batch returned 81
 JSON files and 1,236 messages, while one call per script returned **149 files and 15,770 messages**. The cost is real
-but small: 23 s for 151 scripts. This is the same reason `bgi/extract.py` already calls `extractlocal` once per file. The output lands in `dump/` as `<name>.ws2` + `<name>.ws2.json` — the BGI pair shape — staged first
+but small: 23 s for 151 scripts. This is the same reason `bgi/extract.py` already calls `extractlocal` once per file. The output lands in `dump/` as `<archive stem>/<name>.ws2` + `.json` — the BGI pair shape, one folder per archive, as Yu-ris and Artemis keep their archive paths — staged first
 and copied in only after the last call, so a Stop or a failure leaves `dump/` as it was. Nothing is written to the game
 folder. Same stop-aware `run` callback and `Stopped` shape as `bgi_extract`/`yuris_extract`.
 
-One difference from BGI: the extraction must also record **which archive each script came from**, because the build
-repacks per archive and the import only sees `dump/`. `archives.json` beside the pairs holds
-`{"archives": [{"path": …, "scripts": [...]}, …]}`, the Yu-ris manifest shape extended by the script list.
+The folder records **which archive each script came from**, because the build repacks per archive and the import
+only sees `dump/`: a file's `relative_path` is `Rio1/01_00.ws2`. `archives.json` beside the folders holds
+`{"archives": [{"path": …, "folder": "Rio1"}, …]}`. The same entry name in two archives is kept twice and logged
+(whether the later archive overrides the earlier in game is a field-check question); two script archives with one
+stem would share a folder, so they fail the run.
 
 ### Import and export
 
-`import_scripts` reads `dump/`'s `.ws2` + `.ws2.json` pairs only, as BGI's does: no archive, no tool call. A pair whose
-JSON is missing or unusable is named in `unreadable`; a script that parsed with no text is skipped (it has nothing to
+`import_scripts` reads `dump/`'s `<archive>/<name>.ws2` + `.json` pairs only, as BGI's does: no archive, no tool call.
+A pair whose JSON is missing or unusable, or a `.ws2` outside an archive folder, is named in `unreadable`; a script that parsed with no text is skipped (it has nothing to
 translate and nothing to patch). Every script failing is an import failure.
 
 `export_scripts` writes each sidecar with its translated messages, then one `insertlocal` call per archive with that
@@ -251,11 +255,13 @@ and deletes the `.tsumugi-orig` it restored.
 - **Speaker macros.** 1,059 of eromanga's 4,636 messages carry `<@FIRNAME>` (and siblings) as the `name`, and 1,983
   have no name at all. Writing an English name over a macro works (verified through `insertlocal`), but whether it
   should is the owner's call: the macro is the game's own "the player's first name" substitution, so replacing it
-  loses a feature the game has. Default: leave a `<@…>` name untouched and log it, as Artemis leaves an unmatched
-  slot 2. The owner can override after the field check.
-- The exact GARbro listing/extract call shape for these archives (it lists them; whether one extract call per archive
-  or one per name is cheaper is a measurement, and the BGI module already has both). VNTextPatch is settled: one call
-  per script.
+  loses a feature the game has. Decided for part 1: a `<@…>` name imports as a dialogue line with no speaker, so
+  auto speaker naming never invents a character for it, and the sidecar keeps the macro so the export writes it back
+  untouched. The owner can override after the field check.
+- What a message holds besides text (`[`, `<`, `%`, `\`): part 1's first task measures it on every script of one
+  game of each generation, and masking is added before the import if any appear. VNTextPatch is settled: one call per
+  script.
+- Whether a script name in two archives (`Rio.arc`, `Rio1.arc`) means the later one overrides in game.
 - Whether an AdvHD script's `%K%P`-style trailing codes must survive a translation (VNTextPatch re-appends them
   itself, which the field check confirms or denies).
 - Whether the game's box holds the wrapped English, and at what width.

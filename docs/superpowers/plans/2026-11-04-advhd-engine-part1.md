@@ -4,44 +4,49 @@
 
 **Goal:** An AdvHD game detects as its own engine, its `*.arc` archives are read by an Extract with bundled tools job that leaves `<name>.ws2` + `<name>.ws2.json` pairs in `dump/`, and the import turns those pairs into `Line` rows — so a 1.9.x or 2.1.x game becomes a project with lines, ready to translate.
 
-**Architecture:** A new `app/engines/advhd/` package holds a pure container reader/writer (`arc.py`), the extraction (`extract.py`, one VNTextPatch call per script behind a `run(command, cwd)` callback) and the adapter (`adapter.py`, detection and import; export/build/install are part 2). `app/advhd_extract.py` is the job, the shape of `app/yuris_extract.py`. The bundled VNTextPatch is rebuilt from the `tsumugi/advhd-wide-strings` branch so 2.1.x scripts read at all.
+**Architecture:** A new `app/engines/advhd/` package holds a pure container reader/writer (`arc.py`, which also unpacks the scripts: no GARbro call is made), the extraction (`extract.py`, one VNTextPatch call per script behind a `run(command, cwd)` callback) and the adapter (`adapter.py`, detection and import; export/build/install are part 2). `app/advhd_extract.py` is the job, the shape of `app/yuris_extract.py`. The bundled VNTextPatch is rebuilt from the `tsumugi/advhd-wide-strings` branch so 2.1.x scripts read at all.
 
-**Tech Stack:** Python 3.12, FastAPI, SQLAlchemy, pytest; the bundled GARbro console and VNTextPatch (tests use fakes); React/TypeScript, Vitest.
+**Tech Stack:** Python 3.12, FastAPI, SQLAlchemy, pytest; the bundled VNTextPatch (tests use a fake; GARbro appears only in Task 1's manual checks on Windows); React/TypeScript, Vitest.
 
 **Spec:** `docs/superpowers/specs/2026-11-04-advhd-engine-design.md`. Read it with this plan: it holds every measurement these decisions rest on. Part 2 (export, build, install, the two odd scripts, the patch screen) is a separate plan.
 
 ## Global Constraints
 
-- `AdvhdAdapter`: `engine_name()` `"advhd"`, `writes_cp932()` True, `is_sidecar(rel)` True for `.ws2` (case-insensitive), `patch_filename()` `""`, registered in `ADAPTERS` **last** (a folder holding a `.xp3`, a BURIKO archive or a `.ypf` keeps its earlier engine).
-- Detection: an `.exe` in the folder root **and** an `*.arc` at the root or one level down whose first 8 bytes parse as this container (non-zero count and index size, and `8 + index_size` within the file). Only the first 8 bytes are read, so a 500 MB media archive is never read whole.
+- `AdvhdAdapter`: `engine_name()` `"advhd"`, `writes_cp932()` True, `plain_text()` True (a `.ws2` break is a real CR LF, as in BGI and Artemis), `nothing_to_extract()` `NOTHING_TO_EXTRACT`, `is_sidecar(rel)` True for `.ws2` (case-insensitive), `patch_filename()` `""`. `plain_text` and `nothing_to_extract` must be declared on the class itself (`tests/test_patching.py::test_every_adapter_declares_plain_text_and_nothing_to_extract`). Registered in `ADAPTERS` **last, after `ArtemisAdapter`** (a folder holding a `.xp3`, a BURIKO archive, a `.ypf` or an Artemis `.pfs` keeps its earlier engine).
+- Detection: an `.exe` in the folder root **and** an `*.arc` at the root or one level down whose header parses as this container: a non-zero count, an index of at least 12 bytes per entry that ends within the file, and a first entry name that ends in `NUL NUL` inside the index. `is_arc` reads at most 536 bytes, so a 500 MB media archive is never read whole. Finding the *script* archives reads only each archive's index (`list_names`), never its payloads.
+- **Appending, not retyping.** `ADAPTERS`, `SCRIPT_SUFFIXES` and the sidecar tuple in `dumping.py`, `extractsByJob`, and the adapter list in `test_patching.py` all already hold Artemis on `main`. Every edit to them appends `advhd` / `.ws2` to what is there; never copy the old list out of this plan.
 - The container is `[uint32 count][uint32 index_size]`, then per entry `[uint32 size][uint32 offset][UTF-16LE name][NUL NUL]`, payloads from `8 + index_size`. `.ws2` and `.json` payloads are byte-rotated (`b >> 2 | b << 6` to read, `b << 2 | b >> 6` to write); everything else is stored raw. **A rebuild of an unmodified archive is byte-identical** (measured on `Scn.arc` 151 entries and `Rio.arc` 97).
 - `extractlocal` is called **once per script, never batched**: a batch is all-or-nothing (measured: 151 scripts batched gave 81 files and 1,236 messages; per script gave 149 files and 15,770).
 - Only `.ws2` entries are read. `.json`, `.lua`, `.dat` and media entries are never extracted. The game's `.arc` files are never written in this part.
+- **dump/ layout.** Each script lands at `dump/<archive stem>/<entry name>` with its JSON beside it (`dump/Rio1/01_00.ws2`, `dump/Rio1/01_00.ws2.json`), plus `dump/archives.json`. So a script's `relative_path` names its archive (part 2 repacks per archive), and the same entry name in two archives never collides: both copies are kept and the second is logged. Whether a later archive overrides an earlier one in game is a field-check question, not something this part guesses. Two script archives with the same stem (`Rio.arc` and `data/Rio.arc`) would share a folder, so they fail the run naming both.
+- **Speaker macros.** An entry whose `name` starts with `<@` (`<@FIRNAME>`, the game's own "the player's name" substitution) imports as a `dialogue` line with `speaker_raw` None, so the pipeline's auto speaker naming (`speakers.name_speakers`) never invents a character for it. The sidecar keeps the macro and `source_hash` is over the raw entry, so part 2's export writes it back untouched.
 - Every subprocess is an argument list, never a shell; the job's calls go through `bgi_extract.job_runner` so Stop kills them.
 - Owner's rules: tests first (RED, GREEN), each new rule or branch gets a passing and a failing test; immutable updates; small files; commit messages `<type>: <description>`; `git add` explicit paths, never `git add .` or `git commit -a`; never commit `tools/VNTextPatch/names.xml`.
-- Kirikiri, BGI and Yu-ris behaviour must not change: their existing tests pass unchanged after every task.
+- Kirikiri, BGI, Yu-ris and Artemis behaviour must not change: their existing tests pass unchanged after every task (the one deliberate edit to a shared test is Task 5's addition to the adapter pin list).
 - Test fixtures are invented text, never lines copied from a real game.
 
 ## Review Focus
 
 1. **The container read against a hostile archive.** A count or index size that overruns the file, an entry whose `offset + size` passes the end, a truncated UTF-16 name, a name with no terminator, a duplicate name, an empty archive. Expected: `ArcFormatError` naming the reason, never an `IndexError`, a huge allocation or a silent empty read. (Task 2)
-2. **Detection that must not misfire.** A folder with `.xp3` + `AdvHD.exe`, a folder with a `.ypf` + an `.arc`, an `.arc` that is a media archive only, an `AdvHD.exe` with no archive, an archive whose header is 8 bytes of a 4-byte file. Expected: the earlier engine wins, or no engine at all; `advhd` only when both facts hold. (Tasks 1, 5)
-3. **Extraction that loses or invents scripts.** A script VNTextPatch cannot read (2.1.x before the rebuild, the odd preamble), a script that parses with no text, two archives holding the same script name, an entry name with a backslash or `..`, an archive GARbro cannot list. Expected: unreadable names reported and never written; a silent script yields a `[]` sidecar; the later archive wins with a log line; unsafe names refused; a failed archive logged, not fatal. (Tasks 3, 4)
-4. **Stop and failure in the job.** Stop mid-GARbro and mid-VNTextPatch; a failure after some pairs are staged. Expected: the tool dies, `dump/` and `extracted_dir` are unchanged, and no partial tree is published. (Tasks 4, 6)
-5. **Import against a broken folder.** A pair whose JSON is missing, not JSON, not a list, or an entry with no `message`; every pair broken; a `.ws2` with no JSON beside it. Expected: the bad ones named in `unreadable`; all of them failing is an import failure, not an empty success. (Task 5)
+2. **Detection that must not misfire.** A folder with `.xp3` + `AdvHD.exe`, a folder with a `.ypf` + an `.arc`, an `.arc` that is a media archive only, an `AdvHD.exe` with no archive, an archive whose header is 8 bytes of a 4-byte file, a header whose first name never ends. Expected: the earlier engine wins, or no engine at all; `advhd` only when both facts hold. Finding the script archives never reads a payload. (Tasks 2, 3, 5)
+3. **Extraction that loses or invents scripts.** A script VNTextPatch cannot read (2.1.x before the rebuild, the odd preamble), a script that parses with no text, two archives holding the same script name, two archives with the same stem, an entry name with a backslash or `..`, an archive whose index does not parse. Expected: unreadable names reported and never written; a silent script yields a `[]` sidecar; the same name in two archives is kept twice, under each archive's folder, with a log line; the same stem fails the run; unsafe names refused; a failed archive logged, not fatal. (Tasks 3, 4)
+4. **Stop and failure in the job.** Stop mid-VNTextPatch (there is no GARbro call: our reader unpacks the archive in-process); a failure after some pairs are staged. Expected: the tool dies, `dump/` and `extracted_dir` are unchanged, and no partial tree is published. (Tasks 4, 6)
+5. **Import against a broken folder.** A pair whose JSON is missing, not JSON, not a list, or an entry with no `message`; every pair broken; a `.ws2` with no JSON beside it; a `.ws2` at the dump root, outside any archive folder. Expected: the bad ones named in `unreadable`; all of them failing is an import failure, not an empty success. (Task 5)
+6. **A macro speaker.** `<@FIRNAME>` as an entry's `name`: a dialogue line with no speaker, its `source_hash` still over the macro, the sidecar unchanged. (Task 5)
 
 ---
 
 ## File Structure
 
 - `backend/app/engines/advhd/__init__.py` — empty, marks the package.
-- `backend/app/engines/advhd/arc.py` — the container: `is_arc`, `read_arc`, `write_arc`, `ArcFormatError`, `encrypt`, `decrypt`, `is_script_file`.
+- `backend/app/engines/advhd/arc.py` — the container: `is_arc`, `list_names`, `read_arc`, `write_arc`, `ArcFormatError`, `encrypt`, `decrypt`, `is_script_file`.
 - `backend/app/engines/advhd/adapter.py` — `AdvhdAdapter` (detection, import; export/build/install raise `PART_TWO`), `advhd_archives`, `NOTHING_TO_EXTRACT`, the `.ws2`/JSON helpers.
-- `backend/app/engines/advhd/extract.py` — `extract_scripts(settings, game_path, work, log, run) -> Extracted`: GARbro listing/extract, then one `extractlocal` per script.
+- `backend/app/engines/advhd/extract.py` — `extract_scripts(settings, game_path, work, log, run) -> Extracted`: our reader unpacks each script archive, then one `extractlocal` per script.
 - `backend/app/advhd_extract.py` — `start_advhd_extract`, `run_advhd_extract`: the job, the shape of `yuris_extract.py`.
 - `backend/tests/engines/advhd/` — `conftest.py`, `helpers.py`, `test_arc.py`, `test_detect.py`, `test_extract.py`, `test_import.py`, `test_extract_job.py`.
 - `backend/tests/fixtures/advhd/` — invented `.ws2` fixtures and their `.json`, built by a helper rather than copied from a game.
 - `tools/VNTextPatch/VNTextPatch.Shared.dll` — rebuilt from the fork branch (Task 1).
+- `backend/tests/test_patching.py` — the adapter pin list gains `AdvhdAdapter` (Task 5).
 
 ---
 
@@ -51,8 +56,9 @@ The tool change is already committed (`7718cb4`, branch `tsumugi/advhd-wide-stri
 
 **Files:**
 - Modify: `tools/VNTextPatch/VNTextPatch.Shared.dll` (replaced by a build)
-- Modify: `tools/README.md` (the "Our change" section gains a second entry)
-- Test: `backend/tests/test_bundled_tools.py` (the recorded hash)
+- Modify: `tools/README.md` (the "Our change" section gains a second entry; the recorded hash moves to it)
+
+No test pins this DLL's hash (`test_bundled_tools.py` pins GARbro and xp3-brute only); the README is the record.
 
 **Interfaces:**
 - Produces: a bundled `VNTextPatch.Shared.dll` whose `Scripts/AdvHd/` reads and writes both cp932 (1.9.x) and UTF-16LE (2.1.x) script strings. Every later task uses it through `scn.VNTEXTPATCH`; none of them knows about the encoding.
@@ -108,7 +114,50 @@ cmd //c check_tool.bat && rm -f check_tool.bat
 Expected: two `Total lines:` lines, `74` for the 1.9.x script and `142` for the 2.1.x one. A `Failed to read file`
 on the second means the old DLL is still in place — rebuild and copy again.
 
-- [ ] **Step 4: Record the new hash and the change**
+- [ ] **Step 4: Measure what the messages hold (gates Task 5)**
+
+Task 5 imports a message's text as it is, and the pipeline masks every source with the Kirikiri parser. So a `[` would
+be read as a tag, and a `<…>` or `%…` control code would reach the model as text. Nobody has looked; this step does,
+on every script of one game of each generation. It goes through Python with argument lists, because a Japanese path
+breaks through cmd.
+
+```bash
+cd /d/Code/oss/game-translator && backend/.venv/Scripts/python.exe - <<'EOF'
+import json, subprocess, tempfile
+from collections import Counter
+from pathlib import Path
+TOOLS = Path(r"D:\Code\oss\game-translator\tools")
+GAMES = {
+    "eromanga": Path(r"E:\OFFICELOVE\[v53124] Ero Manga Onee-chan!! ~Damedame na Ane to no Amaama Cosplay Ecchi na Hibi~\eromanga\Rio1.arc"),
+    "sakura": Path(r"E:\OFFICELOVE\虜ノ桜 美しく咲き、淫らに散らされる処女たち ifエロパッチ対応版\Scn.arc"),
+}
+for label, arc in GAMES.items():
+    with tempfile.TemporaryDirectory() as tmp:
+        scripts, out = Path(tmp, "s"), Path(tmp, "j")
+        scripts.mkdir(); out.mkdir()
+        subprocess.run([str(TOOLS / "GARbro/GARbro.Console.exe"), "-x", str(arc)], cwd=scripts, capture_output=True, check=True)
+        for p in sorted(scripts.glob("*.ws2")):  # one call per script: a batch is all-or-nothing
+            one = Path(tmp, "one", p.stem); one.mkdir(parents=True); p.rename(one / p.name)
+            subprocess.run([str(TOOLS / "VNTextPatch/VNTextPatch.exe"), "extractlocal", str(one), str(out)], capture_output=True)
+        entries = [e for f in out.glob("*.json") for e in json.loads(f.read_text(encoding="utf-8-sig"))]
+        messages = [e["message"] for e in entries]
+        names = Counter(e["name"] for e in entries if e.get("name"))
+        print(f"{label}: {len(list(out.glob('*.json')))} scripts, {len(messages)} messages")
+        for mark in ("[", "<", "%", "\\", "{"):
+            hits = [m for m in messages if mark in m]
+            print(f"  message holds {mark!r}: {len(hits)}", [h[:40] for h in hits[:3]])
+        print("  macro names:", {n: c for n, c in names.items() if n.startswith("<@")})
+        print("  other names with < % or [:", [n for n in names if not n.startswith("<@") and any(c in n for c in "<%[")])
+EOF
+```
+
+Expected: eromanga 26 scripts and 4,636 messages, sakura 149 and 15,770 (the spec's numbers). **If any message holds
+`[`, `<` or `%`, or a name other than a `<@…>` macro holds markup, stop and report the counts and examples to the
+controller before Task 5**: Task 5 then gains a masking step the way `bgi/markup.py` masks BGI's ruby and cue (a
+`to_plain` on import, its tokens kept for part 2's export), and the plan is amended first. Zero hits means Task 5 runs as
+written. Record the result in the commit message of Step 6.
+
+- [ ] **Step 5: Record the new hash and the change**
 
 Run: `shasum -a 256 tools/VNTextPatch/VNTextPatch.Shared.dll`
 
@@ -132,18 +181,18 @@ SHA-256:
 ```
 ```
 
-- [ ] **Step 5: Update the pinned hash test**
-
-In `backend/tests/test_bundled_tools.py`, find the assertion that pins `VNTextPatch.Shared.dll`'s sha256 and replace the recorded value with the one from Step 4.
+The BGI section's own `SHA-256` block names the DLL this build replaces: change its line to
+`superseded by the AdvHD build below (the BGI opcodes are in it: the branch sits on tsumugi/bgi-opcodes)`, so the
+README records one current hash, not two.
 
 Run: `cd backend && .venv/bin/python -m pytest tests/test_bundled_tools.py -v`
-Expected: PASS.
+Expected: PASS (unchanged: it reads the README for GARbro and xp3-brute only).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add tools/VNTextPatch/VNTextPatch.Shared.dll tools/README.md backend/tests/test_bundled_tools.py
-git commit -m "chore: rebuild the bundled VNTextPatch for AdvHD 2.x UTF-16LE scripts"
+git add tools/VNTextPatch/VNTextPatch.Shared.dll tools/README.md
+git commit -m "chore: rebuild the bundled VNTextPatch for AdvHD 2.x UTF-16LE scripts" -m "<Step 4's counts: messages holding [ < % \\ {, and the macro names>"
 ```
 
 ---
@@ -159,10 +208,11 @@ git commit -m "chore: rebuild the bundled VNTextPatch for AdvHD 2.x UTF-16LE scr
 - Produces:
   - `class ArcFormatError(Exception)` — the file is not a readable ARC archive.
   - `@dataclass(frozen=True) class ArcEntry: name: str; data: bytes` — `name` is the entry name as stored; `data` is the **decoded** payload (rotation undone for `.ws2`/`.json`).
-  - `is_arc(path: Path) -> bool` — reads 8 bytes; True when the header parses and `8 + index_size <= file size`.
-  - `read_arc(path: Path) -> list[ArcEntry]` — every entry in archive order.
+  - `is_arc(path: Path) -> bool` — reads at most 536 bytes; True when the count is non-zero, the index holds at least 12 bytes per entry and ends within the file, and the first entry's name ends in `NUL NUL` inside the index.
+  - `list_names(path: Path) -> list[str]` — entry names in archive order, reading only the header and the index; the same checks as `read_arc`.
+  - `read_arc(path: Path) -> list[ArcEntry]` — every entry in archive order. A name that repeats (case-insensitive) is an `ArcFormatError`.
   - `write_arc(target: Path, entries: Sequence[ArcEntry]) -> None` — header, index, payloads; re-encrypts `.ws2`/`.json`.
-  - `encrypt(data: bytes) -> bytes`, `decrypt(data: bytes) -> bytes` — the byte-rotate.
+  - `encrypt(data: bytes) -> bytes`, `decrypt(data: bytes) -> bytes` — the byte-rotate, through a 256-byte `bytes.translate` table.
   - `is_script_file(name: str) -> bool` — True for `.ws2` and `.json`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -173,10 +223,13 @@ git commit -m "chore: rebuild the bundled VNTextPatch for AdvHD 2.x UTF-16LE scr
 """The AdvHD ARC container: header, UTF-16LE index, byte-rotated script payloads."""
 
 import struct
+from pathlib import Path
 
 import pytest
 
-from app.engines.advhd.arc import ArcEntry, ArcFormatError, decrypt, encrypt, is_arc, is_script_file, read_arc, write_arc
+from app.engines.advhd.arc import (
+    ArcEntry, ArcFormatError, decrypt, encrypt, is_arc, is_script_file, list_names, read_arc, write_arc,
+)
 
 
 def build(entries, count=None, index_size=None):
@@ -195,6 +248,7 @@ def test_a_script_entry_is_decrypted_and_a_media_entry_is_not(tmp_path):
     script, media = b"\x00\x01script bytes", b"PNGDATA"
     path = tmp_path / "Rio.arc"
     path.write_bytes(build([("a.ws2", script), ("pic.png", media)]))
+    assert is_arc(path) is True
     assert read_arc(path) == [ArcEntry("a.ws2", script), ArcEntry("pic.png", media)]
 
 
@@ -257,6 +311,35 @@ def test_the_rotation_is_its_own_inverse():
     data = bytes(range(256))
     assert decrypt(encrypt(data)) == data
     assert encrypt(b"\x62") == b"\x89"  # 'b' -> 0x89, the rotate left by two
+
+
+def test_a_header_whose_first_name_never_ends_is_not_an_arc(tmp_path):
+    """A file that only happens to end in .arc: the header numbers fit, but no name ends inside the index."""
+    path = tmp_path / "x.arc"
+    path.write_bytes(struct.pack("<IIII", 1, 12, 0, 0) + b"A\x00A\x00" + b"\x00" * 16)
+    assert is_arc(path) is False
+
+
+def test_a_duplicate_name_is_refused(tmp_path):
+    path = tmp_path / "dup.arc"
+    path.write_bytes(build([("a.ws2", b"1"), ("A.WS2", b"2")]))
+    with pytest.raises(ArcFormatError, match="twice"):
+        read_arc(path)
+
+
+def test_list_names_reads_only_the_index(tmp_path, monkeypatch):
+    path = tmp_path / "Chip0.arc"
+    path.write_bytes(build([("a.png", b"x" * 1000), ("b.ws2", b"s")]))
+    assert list_names(path) == [e.name for e in read_arc(path)] == ["a.png", "b.ws2"]
+    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail(f"list_names read all of {self.name}"))
+    assert list_names(path) == ["a.png", "b.ws2"]
+
+
+def test_list_names_refuses_what_read_arc_refuses(tmp_path):
+    path = tmp_path / "bad.arc"
+    path.write_bytes(struct.pack("<II", 2, 10_000) + b"\x00" * 4)
+    with pytest.raises(ArcFormatError, match="index size"):
+        list_names(path)
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -265,6 +348,8 @@ Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_arc.py -
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.engines.advhd'`.
 
 - [ ] **Step 3: Implement `backend/app/engines/advhd/arc.py`**
+
+The two readers share `_index`, so `list_names` and `read_arc` refuse exactly the same archives.
 
 ```python
 """AdvHD (WillPlus) ARC archives: a flat container with a UTF-16LE index and byte-rotated script payloads.
@@ -279,13 +364,17 @@ before it is used: a wrong guess here reads a gigabyte into memory or walks off 
 """
 
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Sequence
 
 _HEADER = struct.Struct("<II")
 _ENTRY = struct.Struct("<II")
+_MIN_ENTRY = _ENTRY.size + 4  # size, offset, a one-character name and its NUL NUL
+_NAME_PROBE = 2 * 260  # bytes of the first name `is_arc` looks at: a Windows path is at most 260 characters
 _SCRIPTS = frozenset({".ws2", ".json"})
+_READ = bytes(((b >> 2) | (b << 6)) & 0xFF for b in range(256))
+_WRITE = bytes(((b << 2) | (b >> 6)) & 0xFF for b in range(256))
 
 
 class ArcFormatError(Exception):
@@ -303,24 +392,81 @@ def is_script_file(name: str) -> bool:
 
 
 def decrypt(data: bytes) -> bytes:
-    return bytes(((b >> 2) | (b << 6)) & 0xFF for b in data)
+    return data.translate(_READ)
 
 
 def encrypt(data: bytes) -> bytes:
-    return bytes(((b << 2) | (b >> 6)) & 0xFF for b in data)
+    return data.translate(_WRITE)
 
 
 def is_arc(path: Path) -> bool:
-    """True when the first 8 bytes parse as this container, so a 500 MB media archive is never read whole."""
+    """True when the header parses and the first entry's name ends inside the index. At most 536 bytes are read, so a
+    500 MB media archive is never read whole, and an unrelated file that only ends in `.arc` almost never passes."""
     try:
+        size = path.stat().st_size
         with path.open("rb") as f:
-            head = f.read(_HEADER.size)
-        if len(head) < _HEADER.size:
-            return False
-        count, index_size = _HEADER.unpack(head)
-        return count > 0 and 8 + index_size <= path.stat().st_size
+            head = f.read(_HEADER.size + _ENTRY.size + _NAME_PROBE)
     except OSError:
         return False
+    if len(head) < _HEADER.size + _MIN_ENTRY:
+        return False
+    count, index_size = _HEADER.unpack_from(head)
+    if count == 0 or index_size < count * _MIN_ENTRY or _HEADER.size + index_size > size:
+        return False
+    name = head[_HEADER.size + _ENTRY.size:_HEADER.size + min(index_size, _ENTRY.size + _NAME_PROBE)]
+    return any(name[i:i + 2] == b"\x00\x00" for i in range(2, len(name) - 1, 2))
+
+
+def _index(head: bytes, file_size: int, label: str) -> tuple[int, list[tuple[str, int, int]]]:
+    """The payload base and `(name, size, offset)` per entry. `head` holds the header and the whole index; every entry
+    is checked against `file_size` before anyone reads it, and a name may not repeat (case-insensitive, as Windows)."""
+    if len(head) < _HEADER.size:
+        raise ArcFormatError(f"{label} is too small to be an ARC archive")
+    count, index_size = _HEADER.unpack_from(head, 0)
+    base = _HEADER.size + index_size
+    if base > file_size or base > len(head):
+        raise ArcFormatError(f"{label}: index size {index_size} runs past the end of the file")
+    found: list[tuple[str, int, int]] = []
+    seen: set[str] = set()
+    pos = _HEADER.size
+    for _ in range(count):
+        if pos + _ENTRY.size > base:
+            raise ArcFormatError(f"{label}: the index ends before its {count} entries")
+        size, offset = _ENTRY.unpack_from(head, pos)
+        pos += _ENTRY.size
+        end = pos
+        while end + 1 < base and head[end:end + 2] != b"\x00\x00":
+            end += 2
+        if end + 1 >= base:
+            raise ArcFormatError(f"{label}: an entry name has no terminator")
+        try:
+            name = head[pos:end].decode("utf-16-le")
+        except UnicodeDecodeError as e:
+            raise ArcFormatError(f"{label}: an entry name is not UTF-16") from e
+        pos = end + 2
+        if base + offset + size > file_size:
+            raise ArcFormatError(f"{label}: entry {name!r} runs past the end of the file")
+        if name.lower() in seen:
+            raise ArcFormatError(f"{label}: entry {name!r} appears twice")
+        seen.add(name.lower())
+        found.append((name, size, offset))
+    if pos != base:
+        raise ArcFormatError(f"{label}: the index size does not match its entries")
+    return base, found
+
+
+def list_names(path: Path) -> list[str]:
+    """Entry names in archive order. Only the header and the index are read, never a payload, so asking a 500 MB media
+    archive what it holds costs its index."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as f:
+            head = f.read(_HEADER.size)
+            if len(head) == _HEADER.size:
+                head += f.read(min(_HEADER.unpack(head)[1], size))  # never more than the file holds
+    except OSError as e:
+        raise ArcFormatError(f"cannot read {path.name}: {e}") from e
+    return [name for name, _, _ in _index(head, size, path.name)[1]]
 
 
 def read_arc(path: Path) -> list[ArcEntry]:
@@ -329,36 +475,11 @@ def read_arc(path: Path) -> list[ArcEntry]:
         raw = path.read_bytes()
     except OSError as e:
         raise ArcFormatError(f"cannot read {path.name}: {e}") from e
-    if len(raw) < _HEADER.size:
-        raise ArcFormatError(f"{path.name} is too small to be an ARC archive")
-    count, index_size = _HEADER.unpack_from(raw, 0)
-    base = _HEADER.size + index_size
-    if base > len(raw):
-        raise ArcFormatError(f"{path.name}: index size {index_size} runs past the end of the file")
-    entries: list[ArcEntry] = []
-    pos = _HEADER.size
-    for _ in range(count):
-        if pos + _ENTRY.size > base:
-            raise ArcFormatError(f"{path.name}: the index ends before its {count} entries")
-        size, offset = _ENTRY.unpack_from(raw, pos)
-        pos += _ENTRY.size
-        end = pos
-        while end + 1 < base and raw[end:end + 2] != b"\x00\x00":
-            end += 2
-        if end + 1 >= base:
-            raise ArcFormatError(f"{path.name}: an entry name has no terminator")
-        try:
-            name = raw[pos:end].decode("utf-16-le")
-        except UnicodeDecodeError as e:
-            raise ArcFormatError(f"{path.name}: an entry name is not UTF-16") from e
-        pos = end + 2
-        start, stop = base + offset, base + offset + size
-        if stop > len(raw):
-            raise ArcFormatError(f"{path.name}: entry {name!r} runs past the end of the file")
-        data = raw[start:stop]
+    base, found = _index(raw, len(raw), path.name)
+    entries = []
+    for name, size, offset in found:
+        data = raw[base + offset:base + offset + size]
         entries.append(ArcEntry(name, decrypt(data) if is_script_file(name) else data))
-    if pos != base:
-        raise ArcFormatError(f"{path.name}: the index size does not match its entries")
     return entries
 
 
@@ -377,28 +498,50 @@ def write_arc(target: Path, entries: Sequence[ArcEntry]) -> None:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_arc.py -v`
-Expected: PASS, 9 tests.
+Expected: PASS, 13 tests.
 
 - [ ] **Step 5: Prove it against a real archive**
 
 ```bash
 cd /d/Code/oss/game-translator && backend/.venv/Scripts/python.exe - <<'EOF'
 import sys, os
+from collections import defaultdict
 sys.path.insert(0, "backend")
 from pathlib import Path
-from app.engines.advhd.arc import read_arc, write_arc, is_arc
-base = Path(r"E:\OFFICELOVE\虜ノ桜 美しく咲き、淫らに散らされる処女たち ifエロパッチ対応版")
-for name in ("Scn.arc", "Rio.arc"):
-    p = base / name
-    assert is_arc(p), name
-    original = p.read_bytes()
-    out = Path(os.environ["TEMP"], "rt.arc")
-    write_arc(out, read_arc(p))
-    print(f"{name:9} {len(read_arc(p)):4} entries  byte-identical={out.read_bytes() == original}")
+from app.engines.advhd.arc import read_arc, write_arc, is_arc, list_names
+GAMES = {
+    r"E:\OFFICELOVE\虜ノ桜 美しく咲き、淫らに散らされる処女たち ifエロパッチ対応版": ("Scn.arc", "Rio.arc"),
+    r"E:\OFFICELOVE\[v53124] Ero Manga Onee-chan!! ~Damedame na Ane to no Amaama Cosplay Ecchi na Hibi~\eromanga": ("Rio.arc", "Rio1.arc", "Script.arc"),
+}
+for folder, names in GAMES.items():
+    base = Path(folder)
+    for name in names:
+        p = base / name
+        assert is_arc(p), name
+        original = p.read_bytes()
+        out = Path(os.environ["TEMP"], "rt.arc")
+        entries = read_arc(p)
+        write_arc(out, entries)
+        assert list_names(p) == [e.name for e in entries], name
+        print(f"{name:10} {len(entries):4} entries  byte-identical={out.read_bytes() == original}")
+    arcs = sorted([*base.glob("*.arc"), *base.glob("*/*.arc")])
+    print(f"  {len(arcs)} .arc files, rejected by is_arc: {[p.name for p in arcs if not is_arc(p)]}")
+    owners = defaultdict(list)
+    for p in arcs:
+        if is_arc(p):
+            for n in list_names(p):
+                if n.lower().endswith(".ws2"):
+                    owners[n.lower()].append(p.name)
+    shared = {n: a for n, a in owners.items() if len(a) > 1}
+    print(f"  {len(owners)} script names, {len(shared)} in more than one archive: {sorted(shared.items())[:10]}")
 EOF
 ```
 
-Expected: both lines print `byte-identical=True`. This is the measured claim from the spec, reproduced through the real module.
+Expected: every archive line prints `byte-identical=True`, and `rejected by is_arc` is `[]` on both games (the spec
+measured every `*.arc` of all four games as this container, so the tightened check must reject none of them). Report
+the "in more than one archive" count to the controller. It changes nothing in this plan, because both copies are kept
+under their own archive folder, but a non-zero count is the field-check question of whether a later archive overrides
+an earlier one in game.
 
 - [ ] **Step 6: Commit**
 
@@ -416,10 +559,10 @@ git commit -m "feat: read and write AdvHD ARC archives"
 - Test: `backend/tests/engines/advhd/test_detect.py`, `backend/tests/engines/advhd/helpers.py`
 
 **Interfaces:**
-- Consumes: `is_arc`, `read_arc`, `ArcEntry` from Task 2.
+- Consumes: `is_arc`, `list_names`, `ArcFormatError` from Task 2.
 - Produces:
   - `advhd_archives(game_path: Path) -> list[Path]` — every `*.arc` at the root or one level down whose header parses, sorted by path.
-  - `script_archives(game_path: Path) -> list[Path]` — those whose entries include at least one `.ws2`.
+  - `script_archives(game_path: Path) -> list[Path]` — those whose index names at least one `.ws2`. Reads indexes only, so the job's start can call it inside the request.
   - `has_exe(game_path: Path) -> bool` — an `.exe` in the folder root.
   - `NOTHING_TO_EXTRACT: str` — the refusal message for Dump by playing / Let an agent extract.
 
@@ -436,7 +579,6 @@ from pathlib import Path
 from app.engines.advhd.arc import encrypt, is_script_file
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
-FAKE_GARBRO = Path(__file__).parents[2] / "fake_garbro.py"
 
 
 def build_arc(entries: dict[str, bytes]) -> bytes:
@@ -469,6 +611,8 @@ def advhd_game(tmp_path: Path, archives: dict[str, dict[str, bytes]], *, exe: bo
 """Detection: an .exe at the root plus an ARC archive that parses, and the script archives among them."""
 
 from pathlib import Path
+
+import pytest
 
 from app.engines.advhd.adapter import advhd_archives, has_exe, script_archives
 from tests.engines.advhd.helpers import advhd_game, build_arc
@@ -511,6 +655,13 @@ def test_has_exe_looks_only_at_the_root(tmp_path):
 def test_archives_come_back_sorted(tmp_path):
     game = advhd_game(tmp_path, {"Rio1.arc": {"b.ws2": b"s"}, "Rio.arc": {"a.ws2": b"s"}})
     assert [p.name for p in script_archives(game)] == ["Rio.arc", "Rio1.arc"]
+
+
+def test_finding_script_archives_never_reads_a_whole_archive(tmp_path, monkeypatch):
+    """A real game's Voice.arc is hundreds of MB; asking what it holds must cost its index only."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": b"script"}, "Voice.arc": {"v.ogg": b"o" * 10_000}})
+    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail(f"read all of {self.name}"))
+    assert [p.name for p in script_archives(game)] == ["Rio1.arc"]
 ```
 
 - [ ] **Step 3: Run the tests to verify they fail**
@@ -530,7 +681,7 @@ until it lands, so a project cannot quietly build a patch that does nothing.
 import logging
 from pathlib import Path
 
-from app.engines.advhd.arc import ArcEntry, ArcFormatError, is_arc, read_arc
+from app.engines.advhd.arc import ArcFormatError, is_arc, list_names
 
 # Kirikiri's dump and agent extraction refuse an AdvHD project with this.
 NOTHING_TO_EXTRACT = (
@@ -555,12 +706,12 @@ def advhd_archives(game_path: Path) -> list[Path]:
 
 
 def script_archives(game_path: Path) -> list[Path]:
-    """The archives holding at least one `.ws2`. Media archives are read whole to answer this, so the caller
-    keeps the result rather than asking twice."""
+    """The archives holding at least one `.ws2`. Only each archive's index is read (`list_names`), never a payload, so
+    this is cheap enough to run inside a request."""
     found = []
     for path in advhd_archives(game_path):
         try:
-            if any(entry.name.lower().endswith(".ws2") for entry in read_arc(path)):
+            if any(name.lower().endswith(".ws2") for name in list_names(path)):
                 found.append(path)
         except ArcFormatError as e:  # a header that parses but an index that does not: not ours to guess at
             logger.warning("cannot read %s: %s", path.name, e)
@@ -578,7 +729,7 @@ def has_exe(game_path: Path) -> bool:
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_detect.py -v`
-Expected: PASS, 6 tests.
+Expected: PASS, 7 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -597,9 +748,9 @@ git commit -m "feat: find an AdvHD game's script archives"
 - Test: `backend/tests/engines/advhd/test_extract.py`, `backend/tests/fake_advhd_vntextpatch.py`
 
 **Interfaces:**
-- Consumes: `script_archives`, `ArcEntry` from Tasks 2 and 3; `subprocess_run` from `app.engines.bgi.extract`; `TOOL_TIMEOUT_S` from `app.core.tools`.
+- Consumes: `script_archives` from Task 3; `read_arc`, `ArcFormatError` from Task 2; `subprocess_run` from `app.engines.bgi.extract`; `garbro.unsafe_names` (a name check only: GARbro itself is never run).
 - Produces:
-  - `@dataclass(frozen=True) class Extracted: scripts: dict[str, bytes]; entries: dict[str, list[dict]]; archives: list[Path]; unreadable: list[str]` — keyed by `<archive stem>/<entry name>` (e.g. `Rio1/01_00.ws2`), so two archives holding the same name cannot collide.
+  - `@dataclass(frozen=True) class Extracted: scripts: dict[str, bytes]; entries: dict[str, list[dict]]; archives: list[Path]; unreadable: list[str]` — keyed by `<archive stem>/<entry name>` (e.g. `Rio1/01_00.ws2`), which is also the script's path under `dump/`, so two archives holding the same name cannot collide.
   - `extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run) -> Extracted`
   - `Run = Callable[[list[str], Path], tuple[int, list[str]]]`, `Log = Callable[[str], None]`
 
@@ -648,11 +799,13 @@ d = pathlib.Path("backend/tests/fixtures/advhd"); d.mkdir(parents=True, exist_ok
 A `.ws2` whose bytes equal one of the `*.ws2` files in `FAKE_VNTEXTPATCH_KNOWN` gets that file's committed `.json`.
 `MAGIC + b"EMPTY"` prints `Total lines: 0` and writes no JSON: read fine, no strings. Anything else prints the real
 tool's failure line and writes no JSON, and the tool still exits 0 — VNTextPatch reports a failure that way, so a
-caller cannot go by the exit code alone.
+caller cannot go by the exit code alone. FAKE_VNTEXTPATCH_SLEEP makes it sleep first, so the job's Stop test has a
+live process to kill.
 """
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 EMPTY = b"\x16\x00\x00\x64EMPTY"
@@ -660,6 +813,7 @@ FAILED = "Failed to read file"
 
 
 def main() -> int:
+    time.sleep(float(os.environ.get("FAKE_VNTEXTPATCH_SLEEP", "0")))
     command, script_dir, json_dir = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
     if command != "extractlocal":
         print(f"unknown command {command}", file=sys.stderr)
@@ -691,15 +845,14 @@ if __name__ == "__main__":
 `backend/tests/engines/advhd/test_extract.py`:
 
 ```python
-"""AdvHD extraction: GARbro lists and unpacks the archives, then one VNTextPatch call per script."""
+"""AdvHD extraction: our reader unpacks the script archives, then one VNTextPatch call per script."""
 
 from pathlib import Path
 
 import pytest
 
-from app.core.config import load_settings
 from app.engines.advhd.extract import extract_scripts
-from tests.engines.advhd.helpers import advhd_game
+from tests.engines.advhd.helpers import advhd_game, build_arc
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
 SCENE_A = (FIXTURES / "scene_a.ws2").read_bytes()
@@ -732,10 +885,23 @@ def test_a_script_with_no_text_keeps_its_bytes_and_gets_no_entries(tools, tmp_pa
     assert got.scripts["Rio1/CG_PAGE.ws2"] == EMPTY
 
 
-def test_the_same_name_in_two_archives_does_not_collide(tools, tmp_path):
+def test_the_same_name_in_two_archives_is_kept_twice_and_logged(tools, tmp_path):
+    """Whether the later archive overrides the earlier in game is unmeasured, so neither copy is dropped."""
+    logged = []
     game = advhd_game(tmp_path, {"Rio.arc": {"CG_PAGE.ws2": SCENE_A}, "Rio1.arc": {"CG_PAGE.ws2": SCENE_B}})
-    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, tools.run)
     assert sorted(got.scripts) == ["Rio/CG_PAGE.ws2", "Rio1/CG_PAGE.ws2"]
+    assert [m for m in logged if "CG_PAGE.ws2" in m and "Rio.arc" in m and "Rio1.arc" in m]
+
+
+def test_two_script_archives_with_one_stem_fail_the_run(tools, tmp_path):
+    """Both would land in dump/Rio/, so one would silently overwrite the other."""
+    from app.engines.base import ImportFailed
+    game = advhd_game(tmp_path, {"Rio.arc": {"a.ws2": SCENE_A}})
+    (game / "data").mkdir()
+    (game / "data" / "Rio.arc").write_bytes(build_arc({"b.ws2": SCENE_B}))
+    with pytest.raises(ImportFailed, match="two script archives named Rio"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
 
 
 def test_each_script_is_its_own_tool_call(tools, tmp_path):
@@ -765,7 +931,7 @@ def test_an_archive_with_no_script_fails_the_run(tmp_path, tools):
         extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
 ```
 
-`backend/tests/engines/advhd/conftest.py` (the `tools` fixture, the shape of the BGI one):
+`backend/tests/engines/advhd/conftest.py` (the `tools` fixture; there is no GARbro fake, because GARbro is never run):
 
 ```python
 import subprocess
@@ -776,35 +942,29 @@ from types import SimpleNamespace
 import pytest
 
 from app.core.config import Settings
-from tests.engines.advhd.helpers import FAKE_GARBRO, FIXTURES
+from tests.engines.advhd.helpers import FIXTURES
 
 FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_advhd_vntextpatch.py"
 
 
 @pytest.fixture
 def tools(tmp_path, monkeypatch):
-    """GARbro and VNTextPatch replaced by fakes through the `run` callback; `calls` records each command."""
-    plan = tmp_path / "garbro-plan.json"
-    plan.write_text("{}")
-    monkeypatch.setenv("FAKE_GARBRO_PLAN", str(plan))
+    """VNTextPatch replaced by its fake through the `run` callback; `calls` records each command."""
     monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(FIXTURES))
     calls = []
 
     def run(command, cwd):
         calls.append(command)
-        script = FAKE_VNTEXTPATCH if "extractlocal" in command else FAKE_GARBRO
         done = subprocess.run(
-            [sys.executable, str(script), *command[1:]], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace",
+            [sys.executable, str(FAKE_VNTEXTPATCH), *command[1:]], cwd=cwd, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
         )
         return done.returncode, done.stdout.splitlines()
 
     tool_dir = tmp_path / "tools"
-    (tool_dir / "GARbro").mkdir(parents=True)
     (tool_dir / "VNTextPatch").mkdir(parents=True)
-    (tool_dir / "GARbro" / "GARbro.Console.exe").write_bytes(b"")
     (tool_dir / "VNTextPatch" / "VNTextPatch.exe").write_bytes(b"")
-    return SimpleNamespace(plan=plan, calls=calls, run=run, settings=Settings(tool_dir=tool_dir))
+    return SimpleNamespace(calls=calls, run=run, settings=Settings(tool_dir=tool_dir))
 ```
 
 - [ ] **Step 4: Run the tests to verify they fail**
@@ -814,10 +974,12 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'app.engines.advhd.ext
 
 - [ ] **Step 5: Implement `backend/app/engines/advhd/extract.py`**
 
-The module follows `app/engines/bgi/extract.py` for the GARbro calls (`garbro.list_command`, `garbro.parse_listing`, `garbro.unsafe_names`, `garbro.extract_commands`) and `app/engines/yuris/extract.py` for the per-script VNTextPatch call. Write:
+The module follows `app/engines/yuris/extract.py`: our own reader unpacks the archive in-process, and VNTextPatch is called once per script. Write:
 
 ```python
-"""AdvHD extraction: our own reader lists each archive, GARbro unpacks the scripts, VNTextPatch reads each one.
+"""AdvHD extraction: our own reader unpacks each script archive (`arc.read_arc`), VNTextPatch reads each script.
+
+No GARbro call: the container is ours, so the script bytes come straight out of the archive.
 
 One `extractlocal` call per script, never a batch: a batch is all-or-nothing, so one script the tool cannot read
 costs every script in it (measured on a real game: 151 scripts batched gave 81 JSON files and 1,236 messages,
@@ -835,11 +997,11 @@ from pathlib import Path
 
 from app import garbro
 from app.core.config import Settings
-from app.core.tools import TOOL_TIMEOUT_S, tool_path
+from app.core.tools import tool_path
 from app.engines.advhd.adapter import script_archives
-from app.engines.advhd.arc import ArcEntry, ArcFormatError, read_arc
+from app.engines.advhd.arc import ArcFormatError, read_arc
 from app.engines.base import ImportFailed
-from app.engines.bgi.extract import _decode, subprocess_run
+from app.engines.bgi.extract import subprocess_run
 from app.engines.kirikiri.adapter import _safe_relative
 from app.engines.kirikiri.scn import VNTEXTPATCH
 
@@ -851,8 +1013,8 @@ Log = Callable[[str], None]
 
 @dataclass(frozen=True)
 class Extracted:
-    """What an extraction read, keyed `<archive stem>/<entry name>` so two archives cannot collide.
-    `entries` is `[]` for a script that parsed with no text; `unreadable` is sorted."""
+    """What an extraction read, keyed `<archive stem>/<entry name>`: the script's path under dump/, so two archives
+    cannot collide. `entries` is `[]` for a script that parsed with no text; `unreadable` is sorted."""
     scripts: dict[str, bytes]
     entries: dict[str, list[dict]]
     archives: list[Path]
@@ -861,6 +1023,15 @@ class Extracted:
 
 def _key(archive: Path, name: str) -> str:
     return f"{archive.stem}/{name}"
+
+
+def _check_unique_stems(archives: list[Path]) -> None:
+    """A script's dump/ folder is its archive's stem, so two script archives of one stem would share a folder."""
+    seen: dict[str, Path] = {}
+    for path in archives:
+        other = seen.setdefault(path.stem.lower(), path)
+        if other != path:
+            raise ImportFailed(path.name, 0, f"two script archives named {path.stem}: {other} and {path}")
 
 
 def _read_one(settings: Settings, rel: str, data: bytes, work: Path, run: Run) -> tuple[list[dict] | None, str]:
@@ -909,10 +1080,12 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
     archives = script_archives(game_path)
     if not archives:
         raise ImportFailed("", 0, "no .ws2 scripts found in any .arc archive")
+    _check_unique_stems(archives)
     work.mkdir(parents=True, exist_ok=True)
     scripts: dict[str, bytes] = {}
     entries: dict[str, list[dict]] = {}
     unreadable: list[str] = []
+    first_seen: dict[str, str] = {}  # entry name -> the archive it was first read from
     for archive in archives:
         try:
             found = [e for e in read_arc(archive) if e.name.lower().endswith(".ws2")]
@@ -929,6 +1102,9 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
         for entry in found:
             rel = _safe_relative(entry.name.replace("\\", "/"))
             key = _key(archive, rel)
+            earlier = first_seen.setdefault(rel.lower(), archive.name)
+            if earlier != archive.name:
+                log(f"{rel} is in both {earlier} and {archive.name}; both are kept")
             got, message = _read_one(settings, rel, entry.data, work, run)
             if got is None:
                 log(f"{rel} could not be read: {message}")
@@ -944,7 +1120,7 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
 - [ ] **Step 6: Run the tests to verify they pass**
 
 Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_extract.py -v`
-Expected: PASS, 8 tests.
+Expected: PASS, 9 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -960,14 +1136,19 @@ git commit -m "feat: extract AdvHD scripts one VNTextPatch call at a time"
 **Files:**
 - Modify: `backend/app/engines/advhd/adapter.py` (add the class below the discovery functions)
 - Modify: `backend/app/engines/__init__.py` (register it, add its refusal)
-- Modify: `backend/app/dumping.py:17` (`SCRIPT_SUFFIXES`)
+- Modify: `backend/app/dumping.py:17` (`SCRIPT_SUFFIXES`) and `:148` (the sidecar tuple)
+- Modify: `backend/tests/test_patching.py` (`test_every_adapter_declares_plain_text_and_nothing_to_extract`: the list gains `AdvhdAdapter`)
 - Test: `backend/tests/engines/advhd/test_import.py`
+
+**Gate:** read Task 1 Step 4's result (its commit message) first. If it found `[`, `<` or `%` in messages, stop: the
+plan is amended with a masking step before this task runs.
 
 **Interfaces:**
 - Consumes: `advhd_archives`, `script_archives`, `has_exe`, `NOTHING_TO_EXTRACT`, `PART_TWO` from Task 3.
 - Produces:
-  - `class AdvhdAdapter(EngineAdapter)` with `engine_name() -> "advhd"`, `writes_cp932() -> True`, `is_sidecar(rel) -> rel.lower().endswith(".ws2")`, `patch_filename() -> ""`, `identify(game_path) -> bool`, `import_scripts(...)` implemented; `export_scripts`, `build_patch`, `install_patch`, `uninstall_patch` raising `ValueError(PART_TWO)`.
-  - `extraction_refusal("advhd") == NOTHING_TO_EXTRACT`.
+  - `class AdvhdAdapter(EngineAdapter)` with `engine_name() -> "advhd"`, `writes_cp932() -> True`, `plain_text() -> True`, `nothing_to_extract() -> NOTHING_TO_EXTRACT`, `is_sidecar(rel) -> rel.lower().endswith(".ws2")`, `patch_filename() -> ""`, `identify(game_path) -> bool`, `import_scripts(...)` implemented; `export_scripts`, `build_patch`, `install_patch`, `uninstall_patch` raising `ValueError(PART_TWO)`.
+  - `extraction_refusal("advhd") == NOTHING_TO_EXTRACT`, through the adapter's own `nothing_to_extract()` (the function needs no change).
+  - A file's `relative_path` is `<archive stem>/<entry name>` (`Rio1/01_00.ws2`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -982,8 +1163,9 @@ from pathlib import Path
 import pytest
 
 from app.core.config import load_settings
-from app.engines.advhd.adapter import AdvhdAdapter
+from app.engines.advhd.adapter import NOTHING_TO_EXTRACT, AdvhdAdapter
 from app.engines.base import ImportFailed, NeedsExtraction
+from app.engines.kirikiri import scn
 from tests.engines.advhd.helpers import advhd_game
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
@@ -992,13 +1174,14 @@ ENTRIES_A = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
 
 
 def dump(tmp_path, pairs):
-    """An extracted folder: `<name>.ws2` and its `<name>.ws2.json`."""
+    """An extracted folder as the job writes it: `<archive stem>/<name>.ws2` and its `.json` beside it."""
     folder = tmp_path / "dump"
     folder.mkdir(exist_ok=True)
-    for name, (data, entries) in pairs.items():
-        (folder / name).write_bytes(data)
+    for rel, (data, entries) in pairs.items():
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_bytes(data)
         if entries is not None:
-            (folder / f"{name}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            (folder / f"{rel}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
     return folder
 
 
@@ -1008,9 +1191,9 @@ def run(game, folder, work):
 
 def test_a_pair_becomes_one_file_with_its_messages(tmp_path):
     game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
-    got = run(game, dump(tmp_path, {"01_00.ws2": (SCENE_A, ENTRIES_A)}), tmp_path / "w")
+    got = run(game, dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, ENTRIES_A)}), tmp_path / "w")
     (file,) = got.files
-    assert file.relative_path == "01_00.ws2"
+    assert file.relative_path == "Rio1/01_00.ws2"
     assert [(m.ordinal, m.line_type, m.speaker_raw, m.source_raw) for m in file.messages] == [
         (0, "dialogue", "少女", "「おはよう」"),
         (1, "narration", None, "朝の光が窓から差し込んでいた。"),
@@ -1022,28 +1205,51 @@ def test_a_pair_becomes_one_file_with_its_messages(tmp_path):
 def test_a_missing_json_is_named_and_skipped(tmp_path):
     """One bad pair costs only itself: the good one still imports, and the bad one is named."""
     game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
-    got = run(game, dump(tmp_path, {"01_00.ws2": (SCENE_A, ENTRIES_A), "02_00.ws2": (b"\x16\x00\x00\x64B", None)}),
+    got = run(game, dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, ENTRIES_A), "Rio1/02_00.ws2": (b"\x16\x00\x00\x64B", None)}),
               tmp_path / "w")
-    assert [f.relative_path for f in got.files] == ["01_00.ws2"]
-    assert got.unreadable == ["02_00.ws2"]
+    assert [f.relative_path for f in got.files] == ["Rio1/01_00.ws2"]
+    assert got.unreadable == ["Rio1/02_00.ws2"]
 
 
 def test_a_json_that_is_not_a_list_of_entries_is_unreadable(tmp_path):
-    folder = tmp_path / "dump"
-    folder.mkdir()
-    (folder / "01_00.ws2").write_bytes(SCENE_A)
-    (folder / "01_00.ws2.json").write_text('{"not": "a list"}', encoding="utf-8")
+    folder = dump(tmp_path, {"Rio1/00_ok.ws2": (SCENE_A, ENTRIES_A), "Rio1/01_00.ws2": (SCENE_A, None)})
+    (folder / "Rio1/01_00.ws2.json").write_text('{"not": "a list"}', encoding="utf-8")
     got = run(advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}}), folder, tmp_path / "w")
-    assert got.unreadable == ["01_00.ws2"]
+    assert got.unreadable == ["Rio1/01_00.ws2"]
 
 
 def test_an_entry_with_no_message_is_unreadable(tmp_path):
-    folder = tmp_path / "dump"
-    folder.mkdir()
-    (folder / "01_00.ws2").write_bytes(SCENE_A)
-    (folder / "01_00.ws2.json").write_text('[{"name": "x"}]', encoding="utf-8")
+    folder = dump(tmp_path, {"Rio1/00_ok.ws2": (SCENE_A, ENTRIES_A), "Rio1/01_00.ws2": (SCENE_A, None)})
+    (folder / "Rio1/01_00.ws2.json").write_text('[{"name": "x"}]', encoding="utf-8")
     got = run(advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}}), folder, tmp_path / "w")
-    assert got.unreadable == ["01_00.ws2"]
+    assert got.unreadable == ["Rio1/01_00.ws2"]
+
+
+def test_a_macro_name_is_dialogue_with_no_speaker(tmp_path):
+    """`<@FIRNAME>` is the game's own player-name substitution: no character to name, so auto naming must not see it."""
+    entries = [{"name": "<@FIRNAME>", "message": "「行こう」"}, {"name": "少女", "message": "「うん」"}]
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    (file,) = run(game, dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, entries)}), tmp_path / "w").files
+    assert [(m.line_type, m.speaker_raw) for m in file.messages] == [("dialogue", None), ("dialogue", "少女")]
+    assert file.messages[0].source_hash == scn.entry_hash("<@FIRNAME>", "「行こう」")  # the export still sees the macro
+    staged = json.loads((tmp_path / "w/source.new/Rio1/01_00.ws2.json").read_text(encoding="utf-8"))
+    assert staged[0]["name"] == "<@FIRNAME>"
+
+
+def test_the_same_name_in_two_archive_folders_imports_twice(tmp_path):
+    game = advhd_game(tmp_path, {"Rio.arc": {"CG.ws2": SCENE_A}, "Rio1.arc": {"CG.ws2": SCENE_A}})
+    got = run(game, dump(tmp_path, {"Rio/CG.ws2": (SCENE_A, ENTRIES_A), "Rio1/CG.ws2": (SCENE_A, ENTRIES_A)}),
+              tmp_path / "w")
+    assert [f.relative_path for f in got.files] == ["Rio/CG.ws2", "Rio1/CG.ws2"]
+
+
+def test_a_script_outside_an_archive_folder_is_unreadable(tmp_path):
+    """Part 2 repacks by archive, so a script whose archive is unknown cannot be patched."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    got = run(game, dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, ENTRIES_A), "loose.ws2": (SCENE_A, ENTRIES_A)}),
+              tmp_path / "w")
+    assert [f.relative_path for f in got.files] == ["Rio1/01_00.ws2"]
+    assert got.unreadable == ["loose.ws2"]
 
 
 def test_a_folder_with_no_ws2_needs_extraction(tmp_path):
@@ -1056,7 +1262,7 @@ def test_a_folder_with_no_ws2_needs_extraction(tmp_path):
 def test_every_pair_failing_is_an_import_failure(tmp_path):
     game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
     with pytest.raises(ImportFailed, match="could not read"):
-        run(game, dump(tmp_path, {"01_00.ws2": (SCENE_A, None)}), tmp_path / "w")
+        run(game, dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, None)}), tmp_path / "w")
 
 
 def test_identify_needs_an_exe_and_an_arc(tmp_path):
@@ -1074,11 +1280,13 @@ def test_a_kirikiri_folder_is_not_advhd(tmp_path):
     assert AdvhdAdapter(load_settings()).identify(game) is False
 
 
-def test_a_ws2_script_is_a_sidecar_and_the_engine_writes_cp932():
+def test_a_ws2_script_is_a_plain_text_sidecar_and_the_engine_writes_cp932():
     adapter = AdvhdAdapter(load_settings())
     assert adapter.is_sidecar("01_00.WS2") is True
     assert adapter.is_sidecar("01_00.ks") is False
     assert adapter.writes_cp932() is True
+    assert adapter.plain_text() is True
+    assert adapter.nothing_to_extract() == NOTHING_TO_EXTRACT
     assert adapter.patch_filename() == ""
 ```
 
@@ -1105,6 +1313,14 @@ class AdvhdAdapter(EngineAdapter):
     def writes_cp932(cls) -> bool:
         return True  # a `.ws2` message is cp932 (1.9.x) or UTF-16LE (2.1.x); both are checked against cp932
 
+    @classmethod
+    def plain_text(cls) -> bool:
+        return True  # a `.ws2` message is plain: a break is a real CR LF, as in BGI and Artemis
+
+    @classmethod
+    def nothing_to_extract(cls) -> str | None:
+        return NOTHING_TO_EXTRACT
+
     def is_sidecar(self, rel: str) -> bool:
         return rel.lower().endswith(".ws2")  # no regions to parse: the export writes it whole
 
@@ -1124,14 +1340,11 @@ class AdvhdAdapter(EngineAdapter):
         encrypted: bool | None,
         first_import: bool = False,
     ) -> ImportResult:
-        """Stage every readable pair of the extracted folder. The folder is what the extraction job filled; this only
-        reads it, so no tool runs and no archive is opened. A pair whose JSON is missing or unusable is named in
-        `unreadable`; every pair failing is an import failure, since importing nothing would orphan every line."""
-        found = sorted(
-            (p for p in (extracted_dir.iterdir() if extracted_dir and extracted_dir.is_dir() else ())
-             if p.suffix.lower() == ".ws2" and p.is_file()),
-            key=lambda p: p.name.lower(),
-        )
+        """Stage every readable pair of the extracted folder, `<archive stem>/<name>.ws2` + `.json`. The folder is what
+        the extraction job filled; this only reads it, so no tool runs and no archive is opened. A pair whose JSON is
+        missing or unusable is named in `unreadable`; every pair failing is an import failure, since importing nothing
+        would orphan every line."""
+        found = _scripts_in(extracted_dir)
         if not found:
             raise NeedsExtraction()
         stage = workdir / "source.new"
@@ -1139,8 +1352,7 @@ class AdvhdAdapter(EngineAdapter):
         stage.mkdir(parents=True)
         unreadable: list[str] = []
         try:
-            _check_unique_basenames([p.name for p in found])
-            files = self._stage(stage, found, unreadable)
+            files = self._stage(stage, extracted_dir, found, unreadable)
             if not files:
                 raise ImportFailed("", 0, _nothing_read(unreadable))
         except BaseException:
@@ -1150,20 +1362,23 @@ class AdvhdAdapter(EngineAdapter):
             logger.warning("Import could not read %d scripts: %s", len(unreadable), ", ".join(unreadable))
         return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=unreadable)
 
-    def _stage(self, stage: Path, scripts: list[Path], unreadable: list[str]) -> list[ExtractedFile]:
-        """Write each script and its sidecar; a script with no usable JSON is reported, not dropped."""
+    def _stage(self, stage: Path, folder: Path, scripts: list[str], unreadable: list[str]) -> list[ExtractedFile]:
+        """Write each script and its sidecar at its own path. A script with no usable JSON, or one outside an archive
+        folder (part 2 could not tell which archive to repack), is reported, not dropped."""
         files = []
-        for script in scripts:
-            entries = _read_entries(script.with_name(script.name + ".json"))
+        for rel in scripts:
+            entries = _read_entries(folder / f"{rel}.json") if "/" in rel else None
             if entries is None:
-                unreadable.append(script.name)
+                unreadable.append(rel)
                 continue
             if not entries:  # read fine, no text: nothing to translate and nothing to patch
                 continue
-            data = script.read_bytes()
-            (stage / script.name).write_bytes(data)
-            (stage / f"{script.name}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-            files.append(ExtractedFile(script.name, hashlib.sha256(data).hexdigest(), _messages(entries, script.name)))
+            data = (folder / rel).read_bytes()
+            target = stage / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            (stage / f"{rel}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _messages(entries)))
         return files
 
     def export_scripts(self, workdir, config, messages, out_dir, names=None):
@@ -1179,6 +1394,16 @@ class AdvhdAdapter(EngineAdapter):
         raise ValueError(PART_TWO)
 
 
+def _scripts_in(folder: Path | None) -> list[str]:
+    """Every `.ws2` under the extracted folder, as `/`-separated paths relative to it, sorted."""
+    if folder is None or not folder.is_dir():
+        return []
+    return sorted(
+        (p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".ws2"),
+        key=str.lower,
+    )
+
+
 def _read_entries(path: Path) -> list[dict] | None:
     """The sidecar's entries, or None when the file is missing, is not JSON, or is not a list of dicts that each
     carry a string `message` (the job's output is a file on disk, so it is checked, not trusted)."""
@@ -1191,14 +1416,21 @@ def _read_entries(path: Path) -> list[dict] | None:
     return entries
 
 
-def _messages(entries: list[dict], rel: str) -> list[ExtractedMessage]:
-    """One message per entry, `ordinal` being its index. A `.ws2` message is plain text, so it is kept verbatim; the
-    speaker is the entry's `name`, and a `<@…>` macro is kept as the game wrote it (part 2 decides what to export)."""
+def _speaker(name: str | None) -> str | None:
+    """The entry's name as a speaker tag, or None for a `<@…>` macro: the game substitutes the player's own name
+    there, so it is no character, and auto speaker naming would otherwise invent one for it."""
+    return None if not name or name.startswith("<@") else name
+
+
+def _messages(entries: list[dict]) -> list[ExtractedMessage]:
+    """One message per entry, `ordinal` being its index. A `.ws2` message is plain text, so it is kept verbatim (Task 1
+    Step 4 measured what it holds). A macro speaker is still dialogue; `source_hash` is over the raw entry, macro
+    included, so part 2's stale check compares like with like and its export writes the macro back."""
     return [
         ExtractedMessage(
             i,
             "dialogue" if e.get("name") else "narration",
-            e.get("name"),
+            _speaker(e.get("name")),
             e["message"],
             scn.entry_hash(e.get("name"), e["message"]),
         )
@@ -1212,42 +1444,45 @@ def _nothing_read(unreadable: list[str]) -> str:
     return f"could not read any story script: {', '.join(unreadable[:5])}"
 ```
 
-Add the imports the class needs at the top of the file (`hashlib`, `json`, `shutil`, `Settings`, the base types, `scn`, `_check_unique_basenames`).
+Add the imports the class needs at the top of the file (`hashlib`, `json`, `shutil`, `Settings`, `EngineAdapter`, `ExtractedFile`, `ExtractedMessage`, `ImportFailed`, `ImportResult`, `NeedsExtraction`, and `scn` from `app.engines.kirikiri`).
 
-- [ ] **Step 4: Register the adapter and its refusal**
+- [ ] **Step 4: Register the adapter**
 
-In `backend/app/engines/__init__.py`, add `AdvhdAdapter` to `ADAPTERS` **last** and give `extraction_refusal` its branch:
+In `backend/app/engines/__init__.py`, import `AdvhdAdapter` and **append** it to the `ADAPTERS` list on `main`, after `ArtemisAdapter`:
 
 ```python
-from app.engines.advhd.adapter import NOTHING_TO_EXTRACT as ADVHD_NOTHING_TO_EXTRACT, AdvhdAdapter
+from app.engines.advhd.adapter import AdvhdAdapter
 ...
-ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter, BgiAdapter, YurisAdapter, AdvhdAdapter]
-...
-    if adapter is BgiAdapter:
-        return NOTHING_TO_EXTRACT
-    if adapter is YurisAdapter:
-        return YURIS_NOTHING_TO_EXTRACT
-    return ADVHD_NOTHING_TO_EXTRACT
+ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, AdvhdAdapter]
+```
+
+`extraction_refusal` needs no change: it calls the adapter's own `nothing_to_extract()`. Update the comment above
+`ADAPTERS` so it says AdvHD is last because its `.arc` check is the loosest detection.
+
+In `backend/tests/test_patching.py`, `test_every_adapter_declares_plain_text_and_nothing_to_extract` pins each adapter's
+`plain_text`; append AdvHD (and import `AdvhdAdapter`):
+
+```python
+    assert [cls.plain_text() for cls in (KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, AdvhdAdapter)] == [
+        False, True, False, True, True
+    ]
 ```
 
 - [ ] **Step 5: Let dump/ counting see a `.ws2`**
 
-In `backend/app/dumping.py:17`, change `SCRIPT_SUFFIXES` to include `.ws2`:
+In `backend/app/dumping.py`, **append** `.ws2` to both tuples as they stand on `main` (both already carry `.ast` and
+`.lua` for Artemis; do not drop them):
 
 ```python
-SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn", ".ws2")
-```
-
-and at `dumping.py:140` add `.ws2` to the sidecar-copying tuple so a re-import keeps its JSON:
-
-```python
-if path.suffix.lower() in (".bgi", ".ybn", ".ws2") and sidecar.is_file():
+SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn", ".ast", ".lua", ".ws2")  # line 17
+...
+            if path.suffix.lower() in (".bgi", ".ybn", ".ast", ".lua", ".ws2") and sidecar.is_file():  # line 148
 ```
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
-Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/ -v`
-Expected: PASS, all of Tasks 2–5.
+Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/ tests/test_patching.py -v`
+Expected: PASS, all of Tasks 2–5 and the adapter pins.
 
 - [ ] **Step 7: Run the whole backend suite for regressions**
 
@@ -1257,7 +1492,7 @@ Expected: PASS. The only failures allowed are the two documented flakes in `docs
 - [ ] **Step 8: Commit**
 
 ```bash
-git add backend/app/engines/advhd/adapter.py backend/app/engines/__init__.py backend/app/dumping.py backend/tests/engines/advhd/test_import.py
+git add backend/app/engines/advhd/adapter.py backend/app/engines/__init__.py backend/app/dumping.py backend/tests/engines/advhd/test_import.py backend/tests/test_patching.py
 git commit -m "feat: import an AdvHD project's scripts"
 ```
 
@@ -1271,7 +1506,7 @@ git commit -m "feat: import an AdvHD project's scripts"
 - Test: `backend/tests/engines/advhd/test_extract_job.py`
 
 **Interfaces:**
-- Consumes: `extract_scripts`, `Extracted` from Task 4; `AdvhdAdapter` from Task 5; `bgi_extract.Stopped`, `bgi_extract.job_runner`; `extracting._import_dump`, `extracting._log`; `cxdec_extract._cleanup`, `_status`.
+- Consumes: `extract_scripts`, `Extracted` from Task 4; `script_archives` from Task 3; `bgi_extract.Stopped`, `bgi_extract.job_runner`; `bgi.adapter.named`; `yuris_extract._copy_tree` (Artemis reuses it the same way); `extracting._import_dump`, `extracting._log`; `cxdec_extract._cleanup`, `_status`.
 - Produces:
   - `start_advhd_extract(ctx: ProjectContext, settings: Settings) -> int` — the job id; 409 when a run is active, 409 when the folder has no script archive, 409 when VNTextPatch is missing.
   - `run_advhd_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None`
@@ -1279,22 +1514,141 @@ git commit -m "feat: import an AdvHD project's scripts"
 
 - [ ] **Step 1: Write the failing tests**
 
-Copy the shape of `backend/tests/engines/yuris/test_yuris_extract_job.py`, adapting the names. The eight tests this task must have:
+`backend/tests/engines/advhd/test_extract_job.py`. The fixtures `faked_tools`, `queue_job`, `run_job` and the helpers
+`job_of`, `extracted_dir`, `set_status`, `files_under`, `snapshot` are copied **unchanged** from
+`backend/tests/engines/yuris/test_yuris_extract_job.py` except for the job names (`start_advhd_extract`,
+`run_advhd_extract`). The module's own `tools` fixture shadows the conftest one and must set `FAKE_VNTEXTPATCH_KNOWN`,
+because this fake matches scripts by their bytes.
 
 ```python
-"""The AdvHD extraction job: a staged tree published only after the last tool call."""
+"""The AdvHD extraction job: our own archive reader and VNTextPatch (a fake, run through the real `_run_tool`) feed a
+staged tree that moves into dump/ after the last call, and the shared import follows."""
 
-# test_a_run_writes_the_tree_sets_extracted_dir_and_imports
-# test_a_script_with_no_text_keeps_an_empty_sidecar
-# test_an_unreadable_script_is_logged_and_reported_and_not_written
-# test_nothing_readable_ends_done_with_errors_without_importing
-# test_stop_kills_the_tool_and_leaves_dump_and_extracted_dir
-# test_a_cancelled_job_spawns_no_further_tool
-# test_the_game_folder_is_unchanged
-# test_start_needs_a_script_archive
+import hashlib
+import json
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app import advhd_extract, cxdec_extract as cx, cxdec_process
+from app.advhd_extract import run_advhd_extract, start_advhd_extract
+from app.bgi_extract import Stopped
+from app.core.config import Settings
+from app.core.tools import ToolMissing
+from app.db.models import Job, JobEvent, Line, Project, ScriptFile
+from app.dumping import dump_dir
+from app.projects import create_project
+from tests.engines.advhd.helpers import FIXTURES, advhd_game
+
+FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_advhd_vntextpatch.py"
+SCENE_A = (FIXTURES / "scene_a.ws2").read_bytes()
+SCENE_B = (FIXTURES / "scene_b.ws2").read_bytes()
+ENTRIES_A = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
+EMPTY = b"\x16\x00\x00\x64EMPTY"
+BROKEN = b"\x00\x01not a script"
+STORY = {"Rio1.arc": {"01_00.ws2": SCENE_A}, "Chip0.arc": {"a.png": b"png"}}
+
+
+@pytest.fixture
+def tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(FIXTURES))
+    tool_dir = tmp_path / "tools"
+    (tool_dir / "VNTextPatch").mkdir(parents=True)
+    (tool_dir / "VNTextPatch" / "VNTextPatch.exe").write_bytes(b"")
+    return SimpleNamespace(settings=Settings(tool_dir=tool_dir))
+
+
+# faked_tools, queue_job, run_job, job_of, extracted_dir, set_status, files_under, snapshot: copied from the Yu-ris file
+
+
+@pytest.fixture
+def make(tmp_path, tools, faked_tools):
+    def make(archives):
+        game = advhd_game(tmp_path, archives)
+        ctx = create_project(tools.settings, title="advhd", game_path=game, extracted_dir=None, game_exe="AdvHD.exe")
+        return ctx, game
+
+    return make
+
+
+def test_a_run_writes_the_tree_sets_extracted_dir_and_imports(make, run_job):
+    ctx, game = make(STORY)
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert files_under(dump_dir(ctx)) == ["Rio1/01_00.ws2", "Rio1/01_00.ws2.json", "archives.json"]
+    assert json.loads((dump_dir(ctx) / "archives.json").read_text()) == {
+        "archives": [{"path": str((game / "Rio1.arc").resolve()), "folder": "Rio1"}]
+    }
+    assert extracted_dir(ctx) == str(dump_dir(ctx))
+    with ctx.Session() as db:
+        assert {f.relative_path for f in db.query(ScriptFile).all()} == {"Rio1/01_00.ws2"}
+        assert db.query(Line).count() == len(ENTRIES_A)
+    assert not (ctx.dir / advhd_extract.WORK).exists()
+
+
+def test_the_same_name_in_two_archives_lands_in_both_folders(make, run_job):
+    ctx, _ = make({"Rio.arc": {"CG.ws2": SCENE_A}, "Rio1.arc": {"CG.ws2": SCENE_B}})
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert (dump_dir(ctx) / "Rio/CG.ws2").read_bytes() == SCENE_A
+    assert (dump_dir(ctx) / "Rio1/CG.ws2").read_bytes() == SCENE_B
+
+
+def test_stop_kills_the_tool_and_leaves_dump_and_extracted_dir(make, queue_job, tools, faked_tools, monkeypatch):
+    ctx, _ = make(STORY)
+    monkeypatch.setenv("FAKE_VNTEXTPATCH_SLEEP", "30")
+    killed, original = [], cxdec_process.kill
+
+    def kill(proc, job):
+        killed.append(proc)
+        original(proc, job)
+
+    monkeypatch.setattr(cxdec_process, "kill", kill)
+    started = threading.Event()
+    faked_tools.before = lambda command: started.set()
+    job_id = queue_job(ctx)
+    thread = threading.Thread(target=run_advhd_extract, args=(ctx, tools.settings, job_id))
+    thread.start()
+    assert started.wait(10)
+    set_status(ctx, job_id, "cancelled")
+    thread.join(10)
+    assert not thread.is_alive() and killed and killed[0].poll() is not None
+    job, events = job_of(ctx, job_id)
+    assert job.status == "cancelled"
+    assert not [e for e in events if "Internal error" in e.message]  # a Stop is not an error
+    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
+    assert not (ctx.dir / advhd_extract.WORK).exists()
+
+
+def test_the_game_folder_is_unchanged(make, run_job):
+    ctx, game = make({"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": BROKEN}, "Chip0.arc": {"a.png": b"png"}})
+    before = snapshot(game)
+    assert run_job(ctx)
+    assert snapshot(game) == before
+
+
+def test_start_needs_a_script_archive(make, queue_job):
+    ctx, game = make(STORY)
+    (game / "Rio1.arc").unlink()  # Chip0.arc is left: an AdvHD game whose archives are all media
+    with pytest.raises(HTTPException) as refused:
+        queue_job(ctx)
+    assert (refused.value.status_code, refused.value.detail) == (409, "no .ws2 script in any .arc archive")
 ```
 
-Each is written against the `make` / `run_job` fixtures in that file; read it first and copy its fixture bodies, changing `data.ypf` for an `.arc` built with `tests.engines.advhd.helpers.build_arc` and `yst00001.ybn` for `01_00.ws2`.
+The remaining five are the Yu-ris file's tests of the same name, with `STORY` above:
+
+- `test_a_script_with_no_text_keeps_an_empty_sidecar`: an `EMPTY` script gets `Rio1/<name>.ws2.json` holding `[]`.
+- `test_an_unreadable_script_is_logged_and_reported_by_the_import_and_not_written`: a `BROKEN` script is named in a `guard` event and is not in `dump/`.
+- `test_nothing_readable_ends_done_with_errors_without_importing`: only `BROKEN` scripts; `done_with_errors`, `extracted_dir` None.
+- `test_a_cancelled_job_spawns_no_further_tool`: as in the Yu-ris file.
+- `test_start_needs_the_bundled_vntextpatch`: `ToolMissing` when `VNTextPatch.exe` is gone.
+
+Yu-ris's `_excluded` tests (`test_our_installed_slot_is_not_read` and its pair) have no counterpart: part 1 installs
+nothing. Part 2 adds the equivalent (see "Notes for part 2").
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
@@ -1306,9 +1660,9 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'app.advhd_extract'`.
 The module is `app/yuris_extract.py` with AdvHD's names and its archive record. Write:
 
 ```python
-"""Extract with bundled tools for an AdvHD game: GARbro unpacks each script archive, VNTextPatch reads each script,
-and the pairs `<name>.ws2` + `<name>.ws2.json` land in dump/ for the shared import, with `archives.json` naming the
-archives the build will repack.
+"""Extract with bundled tools for an AdvHD game: our own reader unpacks each script archive, VNTextPatch reads each
+script, and the pairs land in dump/ for the shared import at `<archive stem>/<name>.ws2` + `.json`, with
+`archives.json` naming the archives the build will repack and the folder each one's scripts sit in.
 
 Same shape as the BGI and Yu-ris jobs: stop-aware tool calls, the tree staged first and copied into dump/ only after
 the last call, so a Stop or a failure leaves dump/ and the extracted folder as they were. Nothing is written to the
@@ -1332,33 +1686,43 @@ from app.db.models import Job, Project
 from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
 from app.engines.advhd import extract
-from app.engines.advhd.adapter import AdvhdAdapter
+from app.engines.advhd.adapter import script_archives
+from app.engines.base import ImportFailed
+from app.engines.bgi.adapter import named
 from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
+from app.yuris_extract import _copy_tree
 
 WORK = "advhd-work"
 MANIFEST = "archives.json"
 ```
 
-`start_advhd_extract` mirrors `start_yuris_extract`, raising `409 "no .ws2 script in any .arc archive"` when
-`script_archives(game_path)` is empty. `run_advhd_extract` mirrors `run_yuris_extract`. `_write_stage` writes
-`<key's basename>.ws2`, its `.json`, and the manifest:
+`start_advhd_extract` is `start_yuris_extract` with the archive check replaced:
+
+```python
+        if not script_archives(game_path):  # reads each archive's index only, so it is cheap inside the request
+            raise HTTPException(status_code=409, detail="no .ws2 script in any .arc archive")
+```
+
+`_extract` is Yu-ris's without `_excluded` (part 1 installs nothing, so there is no slot of ours to skip):
+`extract.extract_scripts(settings, game_path, work / "tmp", <log>, job_runner(ctx, job_id))`, the same `Read N
+messages from M scripts` info line and `guard` event for `unreadable`, then `_write_stage`, the cancelled check, and
+`_copy_tree(stage, dump_dir(ctx))`. `run_advhd_extract` is `run_yuris_extract` with the names changed. `_write_stage`:
 
 ```python
 def _write_stage(stage: Path, got: extract.Extracted) -> None:
-    """The job's folder layout: flat pairs, as the import reads a flat folder, plus the archive record."""
+    """The job's folder layout: each script at `<archive stem>/<entry name>` with its JSON beside it (`[]` for a script
+    with no text, which the import reads as parsed), and the archive record."""
     stage.mkdir(parents=True, exist_ok=True)
     for key, data in got.scripts.items():
-        name = key.rsplit("/", 1)[-1]
-        (stage / name).write_bytes(data)
-        entries = got.entries.get(key, [])
-        (stage / f"{name}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-    record = {"archives": [{"path": str(p.resolve()),
-                            "scripts": sorted(k.rsplit("/", 1)[-1] for k in got.scripts if k.startswith(f"{p.stem}/"))}
-                           for p in got.archives]}
+        target = stage / key
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        (stage / f"{key}.json").write_text(json.dumps(got.entries.get(key, []), ensure_ascii=False), encoding="utf-8")
+    record = {"archives": [{"path": str(p.resolve()), "folder": p.stem} for p in got.archives]}
     (stage / MANIFEST).write_text(json.dumps(record), encoding="utf-8")
 ```
 
@@ -1374,7 +1738,7 @@ In `backend/app/api/extract.py`, `start_cxdec` gains the branch beside the other
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_extract_job.py -v`
-Expected: PASS, 8 tests.
+Expected: PASS, 10 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -1425,7 +1789,7 @@ Expected: FAIL — no such button, because `GetScriptsPanel` returns `null` for 
 
 `projectList.ts`: `advhd: 'AdvHD',` in `ENGINE_LABELS`.
 
-`context.ts`: `extractsByJob` becomes `return engine === 'bgi' || engine === 'yuris' || engine === 'advhd'`, and the doc comments on `EngineContext` and `extractsByJob` name `advhd`.
+`context.ts`: **append** to `extractsByJob` as it stands on `main`, so it becomes `return engine === 'bgi' || engine === 'yuris' || engine === 'artemis' || engine === 'advhd'`, and the doc comments on `EngineContext` and `extractsByJob` name `advhd`. Add an `extractsByJob('advhd')` case beside the existing ones in its test, if `context` has one.
 
 `GetScriptsPanel.tsx`: add the branch and the intro beside the others:
 
@@ -1434,7 +1798,7 @@ if (engine === 'advhd') return <JobWays slug={slug} onImported={onImported} onFa
 ```
 
 ```tsx
-const ADVHD_INTRO = "Reads the game's .arc archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
+const ADVHD_INTRO = "Reads the story scripts out of the game's .arc archives with VNTextPatch and saves each one for import, without running the game. The game folder is not changed."
 ```
 
 - [ ] **Step 4: Run the tests to verify they pass**
@@ -1466,15 +1830,17 @@ git commit -m "feat: show AdvHD as an engine and offer its extraction"
 
 - [ ] **Step 1: Record what was built**
 
-In `AGENTS.md`, update the engine layer paragraph and the data-model table so `Project.engine` reads `kirikiri`, `bgi`, `yuris` or `advhd`, and the extraction route section names the AdvHD job. State plainly that **export, build and install are part 2 and raise `PART_TWO`**, so nobody thinks the engine is finished.
+In `AGENTS.md`, update the engine layer paragraph and the data-model table so `Project.engine` reads `kirikiri`, `bgi`, `yuris`, `artemis` or `advhd`, and the extraction route section names the AdvHD job and the `dump/<archive stem>/<name>.ws2` layout. State plainly that **export, build and install are part 2 and raise `PART_TWO`**, so nobody thinks the engine is finished.
 
 In `docs/known-limits.md`, add:
 
 - Two of 虜ノ桜's 151 scripts (`T26_s1_15`, `T26_s4_05`) are a third script preamble VNTextPatch's three disassemblers reject; they hold 35 and 80 dialogue lines and are reported unreadable. Part 2 adds the preamble.
 - A `.ws2` message is cp932 on 1.9.x and UTF-16LE on 2.1.x; the tool change makes both readable, and the cp932 build check in part 2 applies to both.
-- `.pfs` containers (`root.pfs`, `*.pfs.000`) are not detected: only the `.arc` header is.
+- A `<@…>` speaker name (`<@FIRNAME>`, the player's own name) imports with no speaker: the line is dialogue, auto speaker naming skips it, and the sidecar keeps the macro for part 2's export.
+- The same script name in two archives (`Rio.arc` and `Rio1.arc`) is imported twice, once under each archive's folder; whether the game uses only the later one is unmeasured.
+- Only the `.arc` container is detected. A `.pfs` game is Artemis's, not this engine's.
 
-In `docs/handoff-detail.md`, add a section: what the container is, the byte-rotation, the measured round-trip, the per-script extraction rule and why (the batch measurement), and the tool fork branch and commit.
+In `docs/handoff-detail.md`, add a section: what the container is, the byte-rotation, the measured round-trip, the per-script extraction rule and why (the batch measurement), the `dump/` layout and `archives.json`, Task 1 Step 4's message-content counts and Task 2 Step 5's archive-overlap count, and the tool fork branch and commit.
 
 - [ ] **Step 2: Set the part's status**
 
@@ -1494,7 +1860,19 @@ git commit -m "docs: AdvHD part 1 built"
 On the owner's Windows box, with the real server started from `start.bat`:
 
 1. Create a project on `E:\OFFICELOVE\[v53124] Ero Manga Onee-chan…\eromanga`. Expect engine `AdvHD`, and the Get Scripts panel showing only Extract with bundled tools.
-2. Run it. Expect `Rio.arc` and `Rio1.arc` logged, 4,636 messages from 26 scripts in `Rio1.arc`, and the import landing lines.
-3. Check Scripts: speakers show (`林田`, `<@FIRNAME>`), narration has no speaker, breaks are real line breaks.
+2. Run it. Expect `Rio.arc` and `Rio1.arc` logged, 4,636 messages from 26 scripts in `Rio1.arc`, and the import landing lines. `dump/` holds a `Rio/` and a `Rio1/` folder and `archives.json`; Scripts lists files as `Rio1/01_00.ws2`.
+3. Check Scripts: speakers show (`林田`), a `<@FIRNAME>` line is dialogue with no speaker, narration has no speaker, breaks are real line breaks. Note any "is in both" log lines.
 4. Repeat on 虜ノ桜 and confirm 149 of 151 scripts read and the two odd ones are named in the log.
-5. Run a small draft on one file and confirm translated lines appear — the pipeline is engine-neutral, so this is the proof that import fed it correctly.
+5. Run a small draft on one file and confirm translated lines appear — the pipeline is engine-neutral, so this is the proof that import fed it correctly. Settings > Characters gains no `<@FIRNAME>` character.
+
+## Notes for part 2
+
+- **Re-extracting after an install.** Install replaces the game's archive with ours, so a later Extract would read our
+  translated scripts as source. The part 2 job reads `<name>.tsumugi-orig` in place of `<name>` whenever the archive in
+  place is still the hash we wrote, the way Yu-ris's `_excluded` skips its own installed slot.
+- **Build per archive.** A file's `relative_path` starts with its archive's folder, and `archives.json` maps each folder
+  back to the archive's path, so the build groups exported scripts by that folder.
+- **The macro.** The export writes a `<@…>` name back as it stands (the sidecar has it); only the owner's call after
+  the field check changes that.
+- **Duplicate names.** If the field check shows the game reads only the later archive's copy of a shared name, part 2
+  either skips the earlier copy on import or marks it, and says so in known-limits.
