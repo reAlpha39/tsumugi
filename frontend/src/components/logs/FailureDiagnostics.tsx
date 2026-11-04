@@ -25,9 +25,9 @@ export function FailureDiagnostics({ data, slug }: { data: unknown; slug?: strin
   const diagnostics = parseDiagnostics(data)
   return (
     <details className="mt-2 ml-36 @max-[480px]:ml-0 border-l-2 border-crimson/40 pl-3">
-      <summary className="cursor-pointer text-meta text-muted hover:text-ink">Diagnostic details</summary>
+      <summary className="cursor-pointer text-meta text-muted hover:text-ink">Error details</summary>
       {!diagnostics ? (
-        <p className="mt-1 text-meta text-muted">Diagnostic details are unavailable for this failure.</p>
+        <p className="mt-1 text-meta text-muted">Error details are unavailable for this failure.</p>
       ) : (
         <div className="mt-1 space-y-2 text-meta">
           {diagnostics.attempts.length === 0 ? (
