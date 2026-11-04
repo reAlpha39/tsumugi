@@ -97,14 +97,6 @@ def test_refusal():
     assert extraction_refusal("nope") is None  # an unknown engine reads as Kirikiri, as the registry does
 
 
-def test_part_two_methods_refuse(tmp_path):
-    adapter = SiglusAdapter(SETTINGS)
-    with pytest.raises(ValueError, match="part 2"):  # `_host_action` answers a ValueError with 422
-        adapter.install_patch(tmp_path / "Scene.pck", tmp_path, False, None, None)
-    with pytest.raises(ValueError, match="part 2"):
-        adapter.uninstall_patch(tmp_path, None, None, False)
-
-
 def test_command_and_ensure_installed(monkeypatch):
     assert tool.command("x") == [sys.executable, "-X", "utf8", "-m", "siglus_ssu", "x"]
     monkeypatch.setattr(tool.importlib.util, "find_spec", lambda name: None)

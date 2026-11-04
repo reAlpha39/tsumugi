@@ -4,18 +4,20 @@ The import reads the folder Extract with bundled tools leaves: each scene's `.ss
 says which rows hold them. Everything the build reads is staged beside the scenes, so `source/` is self-contained.
 `export_scripts` writes each scene's `.dat.csv` back with its translated rows filled, which `-m --apply` turns into
 the `.dat`; `build_patch` stages those, repacks them into a `Scene.pck` and checks the result three ways
-(`build.py`), and `install_patch` and `uninstall_patch` swap the game's `Scene.pck`: the last two still raise
-`PART_TWO` until their task lands.
+(`build.py`), and `install_patch` and `uninstall_patch` swap the game's `Scene.pck`, keeping the game's own archive
+beside it as `Scene.pck.tsumugi-orig`.
 
 The refusals are not one exception type by accident. The build route reads a `ValueError` as "nothing to export" and
 answers 409, so the build's refusals are `RuntimeError`s (424, with the message); the install and uninstall routes
-answer a `ValueError` with 422 and would turn a `RuntimeError` into a 500, so theirs are `ValueError`s.
+answer a `ValueError` with 422 and would turn a `RuntimeError` into a 500, so a stale project is a `ValueError` there
+and a file we cannot account for is an `InstallConflict` (409).
 """
 
 import csv
 import hashlib
 import json
 import logging
+import os
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
@@ -28,25 +30,25 @@ from app.engines.base import (
     ExtractedMessage,
     ImportFailed,
     ImportResult,
+    InstallConflict,
     InstallResult,
     NeedsExtraction,
     StaleExport,
 )
 from app.engines.kirikiri.adapter import _stage_bytes
-from app.engines.siglus.build import build_scene_pck
+from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
 from app.engines.siglus.ss_parser import decode_ss, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
-from app.engines.yuris.adapter import _folder_files, _hash
+from app.engines.yuris.adapter import _copy_in_place, _folder_files, _hash, _inside, _is_ours, _sha256
 
 # Kirikiri's dump and agent extraction refuse a Siglus project with this.
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a Siglus game's scripts come from Extract with bundled tools"
 )
-# What the build, install and uninstall say until part 2 replaces them.
-PART_TWO = (
-    "Siglus builds arrive in part 2 of the Siglus engine; this version imports and translates a Siglus game but cannot "
-    "build a patch yet"
-)
+STALE_PATCH = "build the patch again: the build record is missing"
+NO_SCENE_PCK = "the game folder has no Scene.pck any more; re-import the game folder"
+# The original is the one file that cannot be got back, so it is kept beside the archive it replaced.
+BACKUP_SUFFIX = ".tsumugi-orig"
 NO_PROFILE = "this project has no Siglus const profile; run Extract with bundled tools and import again"
 EXPORT_MANIFEST = "siglus-export.json"  # the build reads the const profile back from here
 BUILD_WORK = "siglus-build-work"  # the build's scratch folder under the project, removed on every path
@@ -367,7 +369,41 @@ class SiglusAdapter(EngineAdapter):
         installed_sha: str | None,
         installed_files: dict[str, str] | None = None,
     ) -> InstallResult:
-        raise ValueError(PART_TWO)
+        """Replace the game's `Scene.pck` with the patch, keeping the game's own archive beside it.
+
+        The build's record says which archive the patch was built from; the game's `Scene.pck` must be that one, or
+        the patch we installed last time, and nothing else. The backup is made once and never overwritten: a reinstall
+        swaps only the patch, and the owner can restore the original by hand at any time. `installed_name` is not
+        read: the target is the `Scene.pck` the game loads now.
+        """
+        original = _built_from(patch)
+        found = siglus_files(game_path)
+        if found is None:
+            raise ValueError(NO_SCENE_PCK)
+        target = found[1]
+        rel = target.relative_to(game_path).as_posix()
+        backup = target.with_name(target.name + BACKUP_SUFFIX)
+        recorded = (installed_files or {}).get(rel + BACKUP_SUFFIX)
+        current = _sha256(target)
+        if installed_sha is not None and current == installed_sha:  # ours: only the patch changes
+            if original != recorded:
+                raise InstallConflict("this patch was built from a different Scene.pck than the one this project "
+                                      "backed up; extract and build again")
+            _require_backup(backup, recorded, "restore it by hand before installing again")
+        elif current == original:  # the first install, or the original put back by hand
+            if backup.exists() and not _is_ours(backup, original):  # never overwritten
+                raise InstallConflict(f"the game folder already has a {backup.name} that is not this game's "
+                                      "Scene.pck; move it out first")
+            if not backup.exists():
+                _copy_in_place(target, backup)
+                if not _is_ours(backup, original):  # a full disk, a scanner: the copy is not what we asked for
+                    raise InstallConflict(f"could not back up {target.name} as {backup.name}; nothing was changed")
+        else:
+            raise InstallConflict("the Scene.pck in the game folder is neither the one this patch was built from nor "
+                                  "our last patch; the game may have been updated: extract and build again")
+        _copy_in_place(patch, target)
+        digest = _sha256(target)
+        return InstallResult(rel, digest, False, {rel: digest, rel + BACKUP_SUFFIX: original})
 
     def uninstall_patch(
         self,
@@ -377,4 +413,56 @@ class SiglusAdapter(EngineAdapter):
         installed_dll: bool,
         installed_files: dict[str, str] | None = None,
     ) -> None:
-        raise ValueError(PART_TWO)
+        """Put the game's own `Scene.pck` back and delete the backup, only while the file in place is still ours."""
+        target = _recorded_target(game_path, installed_name)
+        if target is None or installed_sha is None:
+            return  # nothing recorded, or a name this adapter did not write: never act on it
+        backup = target.with_name(target.name + BACKUP_SUFFIX)
+        original = (installed_files or {}).get(installed_name.replace("\\", "/") + BACKUP_SUFFIX)
+        current = _sha256(target)
+        if current == installed_sha:  # still our patch: the original goes back
+            _require_backup(backup, original, "nothing was changed")
+            os.replace(backup, target)  # restore and delete the backup in one step
+        elif original is not None and current == original:  # the owner put the original back by hand
+            if _is_ours(backup, original):
+                backup.unlink()  # ours to clear, so the project can forget the install
+        else:
+            raise InstallConflict("the Scene.pck in the game folder is not the patch we installed; nothing was changed")
+
+
+def _built_from(patch: Path) -> str:
+    """The hash of the archive the patch was built from, from the record beside it.
+
+    A build that failed after repacking can leave a record with no archive, or an older archive beside a newer record,
+    so the record is never trusted on its own: the archive must exist, and only a real file's hash counts.
+    """
+    if _sha256(patch) is None:
+        raise ValueError(STALE_PATCH)
+    try:
+        record = json.loads(patch.with_name(BUILD_MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(STALE_PATCH) from None
+    original = record.get("original_sha256") if isinstance(record, dict) else None
+    if not isinstance(original, str) or not original:
+        raise ValueError(STALE_PATCH)
+    return original
+
+
+def _require_backup(backup: Path, original: str | None, reason: str) -> None:
+    """The backup must be the original this project recorded, or nothing is touched."""
+    if original is None or not _is_ours(backup, original):
+        raise InstallConflict(f"{backup.name} is missing or is not the original this project backed up; {reason}")
+
+
+def _recorded_target(game_path: Path, name: str | None) -> Path | None:
+    """The file a recorded name refers to, or None when it is not a `Scene.pck` inside the game folder.
+
+    The name comes out of the database, which a hand edit or an older bug could have filled with anything, and
+    Windows stores a path with either separator, so both are accepted.
+    """
+    if not name:
+        return None
+    target = game_path / name.replace("\\", "/")
+    if target.name.lower() != _PCK_NAME or not _inside(target, game_path):
+        return None
+    return target

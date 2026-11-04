@@ -1,0 +1,261 @@
+"""`SiglusAdapter.install_patch` / `uninstall_patch`: the game's `Scene.pck` is replaced, its own copy kept beside it
+as `Scene.pck.tsumugi-orig`.
+
+The original is the one thing that cannot be got back, so every path here is written to keep it: the backup is made
+once and never overwritten, install refuses a `Scene.pck` it cannot account for, and uninstall restores only while the
+file in place is still ours. A build that failed can leave `siglus-build.json` with no archive beside it (or an older
+archive beside a newer record), so install never trusts the record alone.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from app.core.config import load_settings
+from app.engines.base import InstallConflict
+from app.engines.siglus.adapter import SiglusAdapter
+from tests.engines.siglus.helpers import siglus_game
+
+ORIG = b"the game's own Scene.pck, 5.7 MB of it"
+PATCH = b"our first translated Scene.pck"
+PATCH2 = b"our second translated Scene.pck"
+SUB = "StartData/GameData"
+REL = f"{SUB}/Scene.pck"
+BACKUP = f"{REL}.tsumugi-orig"
+EXE = f"{SUB}/SiglusEngine.exe"
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@pytest.fixture
+def adapter():
+    return SiglusAdapter(load_settings())
+
+
+def game_with(tmp_path, data: bytes = ORIG) -> Path:
+    """A game folder of the shape both test games have, its `Scene.pck` holding `data`."""
+    game = siglus_game(tmp_path / "game", sub=SUB)
+    (game / REL).write_bytes(data)
+    return game
+
+
+def built(tmp_path, patch_bytes: bytes, original_bytes: bytes) -> Path:
+    """What a real build leaves: `build/Scene.pck` and the record of the archive it read, beside it."""
+    build = tmp_path / "build"
+    build.mkdir(parents=True, exist_ok=True)
+    (build / "Scene.pck").write_bytes(patch_bytes)
+    (build / "siglus-build.json").write_text(
+        json.dumps({"original_sha256": sha(original_bytes), "const_profile": 2}), encoding="utf-8")
+    return build / "Scene.pck"
+
+
+def install(adapter, patch: Path, game: Path, files: dict[str, str] | None = None, digest: str | None = None):
+    return adapter.install_patch(patch, game, False, REL, digest, files or {})
+
+
+def folder(game: Path) -> dict[str, bytes]:
+    """Every file under the game folder, as `{relative path: bytes}`."""
+    return {p.relative_to(game).as_posix(): p.read_bytes() for p in game.rglob("*") if p.is_file()}
+
+
+def test_first_install(adapter, tmp_path):
+    game = game_with(tmp_path)
+    result = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    assert (game / REL).read_bytes() == PATCH
+    assert (game / BACKUP).read_bytes() == ORIG
+    assert (result.name, result.sha256, result.dll_installed) == (REL, sha(PATCH), False)
+    assert result.files == {REL: sha(PATCH), BACKUP: sha(ORIG)}
+    # nothing else: no `.part` left over, and the exe is the one the game shipped
+    assert folder(game) == {EXE: b"MZ", REL: PATCH, BACKUP: ORIG}
+
+
+def test_reinstall_swaps_only_the_patch(adapter, tmp_path):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    written = (game / BACKUP).stat().st_mtime_ns
+    second = install(adapter, built(tmp_path, PATCH2, ORIG), game, first.files, first.sha256)
+    assert (game / REL).read_bytes() == PATCH2
+    assert (game / BACKUP).read_bytes() == ORIG and (game / BACKUP).stat().st_mtime_ns == written
+    assert second.files == {REL: sha(PATCH2), BACKUP: sha(ORIG)}
+
+
+def test_an_unknown_scene_pck_is_refused(adapter, tmp_path):
+    game = game_with(tmp_path, b"an official update replaced it")
+    before = folder(game)
+    with pytest.raises(InstallConflict) as e:
+        install(adapter, built(tmp_path, PATCH, ORIG), game)
+    assert e.value.message == ("the Scene.pck in the game folder is neither the one this patch was built from nor "
+                              "our last patch; the game may have been updated: extract and build again")
+    assert folder(game) == before  # and no backup was made of a file we cannot vouch for
+
+
+def test_a_leftover_backup_with_other_bytes_is_refused(adapter, tmp_path):
+    game = game_with(tmp_path)
+    (game / BACKUP).write_bytes(b"somebody else's backup")
+    before = folder(game)
+    with pytest.raises(InstallConflict):
+        install(adapter, built(tmp_path, PATCH, ORIG), game)
+    assert folder(game) == before  # never overwritten
+
+
+def test_a_leftover_matching_backup_is_not_rewritten(adapter, tmp_path):
+    game = game_with(tmp_path)
+    (game / BACKUP).write_bytes(ORIG)  # an install that failed before its swap, or a restore by hand
+    written = (game / BACKUP).stat().st_mtime_ns
+    result = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    assert (game / BACKUP).stat().st_mtime_ns == written
+    assert (game / REL).read_bytes() == PATCH
+    assert result.files == {REL: sha(PATCH), BACKUP: sha(ORIG)}
+
+
+@pytest.mark.parametrize("damage", ["missing", "changed"])
+def test_a_reinstall_with_the_backup_missing_or_changed_is_refused(adapter, tmp_path, damage):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    if damage == "missing":
+        (game / BACKUP).unlink()
+    else:
+        (game / BACKUP).write_bytes(b"not the game's original")
+    before = folder(game)
+    with pytest.raises(InstallConflict):
+        install(adapter, built(tmp_path, PATCH2, ORIG), game, first.files, first.sha256)
+    assert folder(game) == before  # the working install stays whole
+
+
+def test_a_reinstall_whose_manifest_original_differs_is_refused(adapter, tmp_path):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    before = folder(game)
+    with pytest.raises(InstallConflict):
+        # the patch was built from a different game: its record and the backup we hold disagree
+        install(adapter, built(tmp_path, PATCH2, b"another copy of the game"), game, first.files, first.sha256)
+    assert folder(game) == before
+
+
+def test_missing_manifest_is_a_value_error(adapter, tmp_path):
+    game = game_with(tmp_path)
+    patch = built(tmp_path, PATCH, ORIG)
+    record = tmp_path / "build" / "siglus-build.json"
+    record.unlink()
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(adapter, patch, game)
+    record.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(adapter, patch, game)
+    record.write_text(json.dumps({"const_profile": 2}), encoding="utf-8")  # no original to compare against
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(adapter, patch, game)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}  # nothing was touched
+
+
+def test_a_manifest_with_no_archive_is_a_value_error(adapter, tmp_path):
+    # a build that failed while repacking leaves the record behind with no archive to install
+    game = game_with(tmp_path)
+    patch = built(tmp_path, PATCH, ORIG)
+    patch.unlink()
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(adapter, patch, game)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}
+
+
+def test_a_game_folder_with_no_scene_pck_is_a_value_error(adapter, tmp_path):
+    game = game_with(tmp_path)
+    patch = built(tmp_path, PATCH, ORIG)
+    (game / REL).unlink()
+    with pytest.raises(ValueError, match="Scene.pck"):
+        install(adapter, patch, game)
+
+
+def test_a_failed_swap_leaves_the_game_untouched(adapter, tmp_path, monkeypatch):
+    game = game_with(tmp_path)
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "Scene.pck":  # the swap itself; the backup's own rename is not it
+            raise OSError("no space left on device")
+        real(src, dst)
+
+    monkeypatch.setattr("app.engines.yuris.adapter.os.replace", replace)
+    with pytest.raises(OSError):
+        install(adapter, built(tmp_path, PATCH, ORIG), game)
+    assert (game / REL).read_bytes() == ORIG  # the game still runs
+    assert not [rel for rel in folder(game) if rel.endswith(".part")]
+    # the backup a failed install did make is the original's own copy, so nothing was lost
+    assert (game / BACKUP).read_bytes() == ORIG
+
+
+def test_uninstall_restores_and_removes_the_backup(adapter, tmp_path):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    adapter.uninstall_patch(game, first.name, first.sha256, first.dll_installed, first.files)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}
+
+
+def test_uninstall_after_a_hand_replacement_refuses(adapter, tmp_path):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    (game / REL).write_bytes(b"the owner's own Scene.pck")
+    before = folder(game)
+    with pytest.raises(InstallConflict) as e:
+        adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
+    assert e.value.message == "the Scene.pck in the game folder is not the patch we installed; nothing was changed"
+    assert folder(game) == before  # the backup is still there to be restored by hand
+
+
+@pytest.mark.parametrize("damage", ["missing", "changed"])
+def test_uninstall_with_the_backup_missing_or_changed_refuses(adapter, tmp_path, damage):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    if damage == "missing":
+        (game / BACKUP).unlink()
+    else:
+        (game / BACKUP).write_bytes(b"not the game's original")
+    before = folder(game)
+    with pytest.raises(InstallConflict):
+        adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
+    assert folder(game) == before  # our patch stays: deleting it would leave the game with no archive at all
+
+
+def test_uninstall_when_the_original_was_put_back_deletes_the_backup(adapter, tmp_path):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    (game / REL).write_bytes(ORIG)  # the owner restored the backup by hand
+    adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}
+
+
+def test_nothing_recorded_is_a_noop(adapter, tmp_path):
+    game = game_with(tmp_path)
+    before = folder(game)
+    adapter.uninstall_patch(game, None, None, False)
+    adapter.uninstall_patch(game, REL, None, False)
+    adapter.uninstall_patch(game, None, sha(PATCH), False)
+    assert folder(game) == before
+
+
+def test_a_recorded_name_outside_the_game_folder_is_ignored(adapter, tmp_path):
+    # the recorded name comes out of the database, which a hand edit or an older bug could have filled
+    game = game_with(tmp_path)
+    install(adapter, built(tmp_path, PATCH, ORIG), game)
+    elsewhere = tmp_path / "elsewhere" / "Scene.pck"
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes(PATCH)  # the same bytes as our patch, so only the guard can stop it
+    for name in ("../elsewhere/Scene.pck", str(elsewhere), "StartData/../../elsewhere/Scene.pck"):
+        adapter.uninstall_patch(game, name, sha(PATCH), False, {name: sha(PATCH)})
+        assert elsewhere.read_bytes() == PATCH
+    assert (game / REL).read_bytes() == PATCH  # and our own install was not touched either
+
+
+def test_a_recorded_name_that_is_not_scene_pck_is_ignored(adapter, tmp_path):
+    game = game_with(tmp_path)
+    install(adapter, built(tmp_path, PATCH, ORIG), game)
+    for name in (f"{SUB}/Scene.pck.bak", f"{SUB}/Gameexe.dat", f"{SUB}/otherscene.pck"):
+        (game / name).write_bytes(PATCH)  # the same bytes, so only the name keeps it safe
+        adapter.uninstall_patch(game, name, sha(PATCH), False, {name: sha(PATCH)})
+        assert (game / name).read_bytes() == PATCH
+    assert (game / REL).read_bytes() == PATCH and (game / BACKUP).read_bytes() == ORIG
