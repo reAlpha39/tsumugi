@@ -100,8 +100,6 @@ def test_refusal():
 def test_part_two_methods_refuse(tmp_path):
     adapter = SiglusAdapter(SETTINGS)
     with pytest.raises(RuntimeError, match="part 2"):  # the build route answers a RuntimeError with 424
-        adapter.export_scripts(tmp_path, {}, {}, tmp_path / "o")
-    with pytest.raises(RuntimeError, match="part 2"):
         adapter.build_patch(tmp_path, tmp_path, tmp_path)
     with pytest.raises(ValueError, match="part 2"):  # `_host_action` answers a ValueError with 422
         adapter.install_patch(tmp_path / "Scene.pck", tmp_path, False, None, None)

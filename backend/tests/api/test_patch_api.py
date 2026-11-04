@@ -405,11 +405,12 @@ def test_a_failed_build_keeps_the_old_build_time(client, project_slug, db_for, m
 
 
 def test_build_on_a_siglus_project_says_part_two(client, tmp_path):
-    """A Siglus build arrives in part 2, so the route must say so. A `ValueError` there would read as
-    "nothing_to_export" and tell the owner nothing is translated while the real cause is the missing build."""
+    """A Siglus build is a real build now, so this project is refused for what it is missing: the export cannot write a
+    text map without the const profile, and the owner has to be told to extract and import again. A `ValueError`
+    there would read as "nothing_to_export" and tell the owner nothing is translated."""
     slug = client.post("/api/projects", json={
         "title": "Siglus", "game_path": str(siglus_game(tmp_path / "siglus")), "game_exe": "SiglusEngine.exe",
     }).json()["id"]
     r = client.post(f"/api/projects/{slug}/patch/build")
     assert r.status_code == 424
-    assert "part 2" in r.json()["detail"] and r.json()["detail"] != "nothing_to_export"
+    assert "Extract with bundled tools" in r.json()["detail"] and r.json()["detail"] != "nothing_to_export"
