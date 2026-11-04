@@ -429,7 +429,7 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 
 ## Order
 
-(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, U2 and O1 are done and field-checked; R2 is merged and waits for its D.C.5 field check.) A1a, A1b and A1c are done and field-checked. Next: the owner picks (X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). BGI (with X6) is built on its own branch and waits for its field check. Artemis is merged and field-checked (2026-11-04). Artemis scenario Lua is merged to local `main` and waits for its field check, which starts with the loose-file spike. F1, M2g and M4b are parked (2026-10-28).
+(M2a, G1, H1, M2b, U1 M2c, M2d1, M2d2, M2e, M2f, M3a, M3b, M3c, M3c2, P1, M3d, R1, L1, X1, X2, U2 and O1 are done and field-checked; R2 is merged and waits for its D.C.5 field check.) A1a, A1b and A1c are done and field-checked. Next: the owner picks (X1 part 2 when a game needs the running-game fallback, the deferred "Name these speakers" button, or a parked part). BGI (with X6) is built on its own branch and waits for its field check. Artemis is merged and field-checked (2026-11-04). Artemis scenario Lua is merged to local `main` and waits for its field check, which starts with the loose-file spike. Control refresh is merged to local `main`; its Windows layout and search were checked, with both themes at both widths and the final warning and focus states still to check. F1, M2g and M4b are parked (2026-10-28).
 
 **Dependencies:** M2a leads to M2d, M2e (glossary rule), M3b and the character card in M2b. M2b leads to M2c. M2e leads to M2f. M3a leads to M3b and M3c. M3c leads to M4b.
 
