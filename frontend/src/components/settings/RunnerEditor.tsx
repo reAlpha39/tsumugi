@@ -264,7 +264,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-pane font-semibold">Runners</h3>
-        <span className="text-meta text-muted">{rows.length}</span>
+        <span className="text-meta text-muted">{runners.length}</span>
         <div className="ml-auto flex items-center gap-3">
           {changedCount > 0 && (
             <span className="text-meta text-ochre-ink">
@@ -456,7 +456,11 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
                   </div>
                 )}
                 <div className="flex items-center gap-3">
-                  <button type="button" className={dangerButton} onClick={() => remove(row.id)}>Remove runner</button>
+                  {row.saved ? (
+                    <button type="button" className={dangerButton} onClick={() => remove(row.id)}>Remove runner</button>
+                  ) : (
+                    <button type="button" className={secondaryButton} onClick={() => remove(row.id)}>Cancel</button>
+                  )}
                 </div>
                 </div>
                 )}
