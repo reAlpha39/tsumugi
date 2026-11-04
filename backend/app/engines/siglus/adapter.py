@@ -256,9 +256,11 @@ def original_scene_pck(game_path: Path, installed_name: str | None, installed_sh
         return backup
     backup = pck.with_name(pck.name + BACKUP_SUFFIX)
     if backup.is_file() and not _is_ours(pck, _sha256(backup)):  # a patch nothing in the record explains
+        # Three ways out, because a leftover backup can sit beside a legitimately different Scene.pck (an official
+        # update after an old project, a copy the owner made): restoring it then would put a stale archive back.
         raise ImportFailed("", 0, f"the game folder holds a Scene.pck this project has no record of, with "
-                                  f"{backup.name} beside it; uninstall the patch, or restore the original "
-                                  "Scene.pck, first")
+                                  f"{backup.name} beside it; uninstall the patch, restore the original "
+                                  "Scene.pck, or delete the backup, first")
     return pck
 
 

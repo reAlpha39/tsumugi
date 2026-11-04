@@ -302,7 +302,12 @@ def test_a_stale_record_with_a_backup_is_refused(make, run_job, siglus_fake):
     job, events = job_of(ctx, run_job(ctx))
     assert job.status == "done_with_errors"
     [failed] = [e for e in events if e.kind == "failed"]
-    assert BACKUP in failed.message and "restore the original Scene.pck" in failed.message
+    # Every way out is named: a leftover backup can sit beside a legitimately different Scene.pck, so restoring it
+    # is not always the right advice.
+    assert BACKUP in failed.message
+    assert "uninstall the patch" in failed.message
+    assert "restore the original Scene.pck" in failed.message
+    assert "delete the backup" in failed.message
     assert siglus_fake.calls() == []  # neither archive is read
     assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
     assert "siglus_const_profile" not in project_of(ctx).parser_config
