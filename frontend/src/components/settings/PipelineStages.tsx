@@ -77,14 +77,16 @@ function StageRunnerSelect({
   )
 }
 
-function StageRow({ name, sub, description, children }: {
+function StageRow({ name, sub, description, topRule = true, children }: {
   name: string
   sub?: string
   description: ReactNode
+  /** A rule above the row, separating it from the row before. Off for a row that stands alone under its card's heading. */
+  topRule?: boolean
   children: ReactNode
 }) {
   return (
-    <div className="grid grid-cols-[150px_minmax(0,1fr)_216px] items-start gap-5 border-t border-rule px-5 py-3.5 first:border-t-0 @max-[720px]:grid-cols-1 @max-[720px]:gap-2">
+    <div className={`grid grid-cols-[150px_minmax(0,1fr)_216px] items-start gap-5 px-5 py-3.5 @max-[720px]:grid-cols-1 @max-[720px]:gap-2 ${topRule ? 'border-t border-rule first:border-t-0' : ''}`}>
       <div className="pt-1 font-medium">
         <span data-testid="stage-name">{name}</span>
         {sub && <span className="mt-0.5 block text-meta font-normal text-muted">{sub}</span>}
@@ -156,8 +158,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
           </p>
         </div>
       )}
-      <div className="flex flex-col">
-        <StageRow name="Draft" description="Translates every line from the Japanese.">
+      <PartCard title="Stages">
+        <div className="flex flex-col">
+          <StageRow name="Draft" description="Translates every line from the Japanese.">
           <StageRunnerSelect
             label="Draft runner"
             value={draft}
@@ -272,12 +275,14 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
             defaultOption={{ value: '', label: 'Off, no fallback' }}
           />
         </StageRow>
-      </div>
+        </div>
+      </PartCard>
       <div className="mt-6">
         <PartCard title="Reference">
           <StageRow
             name="Reference"
             sub="Also names speakers"
+            topRule={false}
             description="Reads the scripts and proposes glossary terms, characters and a style guide for you to check on the Reference page, and names the speaker tags no character matched. One careful pass, not the throughput of a whole run."
           >
             <StageRunnerSelect

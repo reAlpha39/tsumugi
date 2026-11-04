@@ -1,6 +1,5 @@
 import { useState, type JSX } from 'react'
 import { useParams } from 'react-router'
-import { PartCard } from '../../components/settings/PartCard'
 import { PipelineStages } from '../../components/settings/PipelineStages'
 import { RunnerEditor } from '../../components/settings/RunnerEditor'
 import { SectionPage } from '../../components/settings/SectionPage'
@@ -22,15 +21,13 @@ function PipelineSection({
 
   return (
     <div className="flex flex-col gap-6">
-      <PartCard title="Stages">
-        <PipelineStages
-          slug={slug}
-          stageRunners={data.project.stage_runners}
-          standaloneHonorifics={data.project.fluency_guard_standalone_honorifics}
-          runners={runners}
-          onChanged={(stageRunners) => setDraftRunner(stageRunners.draft)}
-        />
-      </PartCard>
+      <PipelineStages
+        slug={slug}
+        stageRunners={data.project.stage_runners}
+        standaloneHonorifics={data.project.fluency_guard_standalone_honorifics}
+        runners={runners}
+        onChanged={(stageRunners) => setDraftRunner(stageRunners.draft)}
+      />
       <RunnerEditor
         runners={runners}
         onSaved={setRunners}

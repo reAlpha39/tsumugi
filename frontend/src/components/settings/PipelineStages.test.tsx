@@ -553,12 +553,29 @@ test('a later successful save clears the honorific box error', async () => {
 test('stage rows stack inside a narrow container', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   const rows = screen.getAllByTestId('stage-name').map((el) => el.closest('.grid'))
-  const container = rows[0]!.parentElement!.parentElement
+  const container = rows[0]!.closest('[class*="@container"]')
+  expect(container).not.toBeNull()
   expect(container).toHaveClass('@container')
   for (const row of rows) {
     expect(row).toHaveClass('@max-[720px]:grid-cols-1')
   }
   expect(screen.getByLabelText(HONORIFICS).closest('.grid')).toBe(screen.getByLabelText('Fluency runner').closest('.grid'))
+})
+
+test('the Reference card is not nested inside the Stages card', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  const stagesCard = screen.getByRole('heading', { name: 'Stages' }).closest('section')
+  const referenceCard = screen.getByRole('heading', { name: 'Reference' }).closest('section')
+  expect(stagesCard).not.toBeNull()
+  expect(referenceCard).not.toBeNull()
+  expect(stagesCard!.contains(referenceCard!)).toBe(false)
+  expect(referenceCard!.contains(stagesCard!)).toBe(false)
+})
+
+test('the Reference row draws no rule under its heading', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  expect(screen.getByLabelText('Reference runner').closest('.grid')).not.toHaveClass('border-t')
+  expect(screen.getByLabelText('Fallback runner').closest('.grid')).toHaveClass('border-t')
 })
 
 test('the Fallback row follows Escalate with the filter copy, a meta line and "Off (no fallback)" by default', () => {
