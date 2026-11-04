@@ -38,6 +38,7 @@ def scrub(lines: Iterable[str]) -> list[str]:
 def run_sync(command: list[str], cwd: Path, timeout: float = TOOL_TIMEOUT_S) -> tuple[int, list[str]]:
     """A `Run` for the build, which is a synchronous route with no job to stop it: the tool is tracked anyway, so a
     server exit kills it, and a call that outlives `timeout` has its process tree killed rather than left running."""
+    ensure_installed()  # the build's only way to the tool, so a missing package must not read as a refusal
     proc = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **procs.NEW_GROUP)
     with procs.tracked(proc):
         try:
