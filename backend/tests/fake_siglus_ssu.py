@@ -194,6 +194,9 @@ def _apply(stage: str, pck: str, plan: dict) -> int:
             print(f"textmap: {dat.name}: {failed} mapping errors; .dat was not modified", flush=True)
             errors += failed
             continue
+        # Measured: a row written with an empty replacement (a ruby run's extra rows) is dropped from the compiled
+        # table, so `-m` never emits it and the built archive holds no such row.
+        rows = [row for row in rows if row[2]]
         dat.write_text(json.dumps({"rows": rows}, ensure_ascii=False), encoding="utf-8")
         applied += changed
         if not changed:

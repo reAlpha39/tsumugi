@@ -20,11 +20,13 @@ NARRATION = '@T("地の文")R'
 # What the game's `Scene.pck` holds: one string table per scene, and the counts `-a` prints.
 ROWS = {"a": [[0, 3, "_00ef_ny"], [1, 3, "【サナ】「さむっ…」"], [2, 3, "地の文"]], "b": [[0, 3, "地の文"]]}
 ARCHIVE = {"counts": {**INCOUNTS, "scn_name": 2, "scn_data_index": 2, "scn_data_cnt": 2}, "scenes": ROWS}
-# What the tool unpacks and what its text maps hold; the Sana line is the one the flow translates.
+# What the tool unpacks and what its text maps hold; the Sana line is the one the flow translates. An untouched row's
+# replacement is its own text, as the tool writes it (an empty one means the export blanked the row).
 SCENES = {
     "a": {"ss": f"{SANA}\n",
-          "csv": [(0, 3, "_00ef_ny", ""), (1, 3, "【サナ】「さむっ…」", ""), (2, 3, "地の文", "")]},
-    "b": {"ss": f"{NARRATION}\n", "csv": [(0, 3, "地の文", "")]},
+          "csv": [(0, 3, "_00ef_ny", "_00ef_ny"), (1, 3, "【サナ】「さむっ…」", "【サナ】「さむっ…」"),
+                  (2, 3, "地の文", "地の文")]},
+    "b": {"ss": f"{NARRATION}\n", "csv": [(0, 3, "地の文", "地の文")]},
 }
 TRANSLATED = "【サナ】So cold..."
 BACKUP = "Scene.pck.tsumugi-orig"
