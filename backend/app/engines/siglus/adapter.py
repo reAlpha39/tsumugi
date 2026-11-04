@@ -230,6 +230,28 @@ def siglus_files(game_path: Path) -> tuple[Path, Path] | None:
     return exe, next((p for p in pcks if p.parent == exe.parent), pcks[0])
 
 
+def original_scene_pck(game_path: Path, installed_name: str | None, installed_sha256: str | None) -> Path:
+    """The archive an extraction reads: the game's own `Scene.pck`, or the backup of it while our patch is installed.
+
+    With a patch installed the game's `Scene.pck` is ours, so reading it would extract our English (and the const
+    profile of a repack, not the game's). The backup beside it is the game's own archive, and install never writes
+    over one. A record that does not match the file in place is a game the owner restored by hand, or an official
+    update: then the file is the game's again and is read as it is. `installed_name` is not read: the target is the
+    `Scene.pck` the game loads now.
+    """
+    found = siglus_files(game_path)
+    if found is None:  # the folder changed since detection
+        raise ImportFailed("", 0, "no SiglusEngine.exe and Scene.pck in the game folder")
+    pck = found[1]
+    if not _is_ours(pck, installed_sha256):
+        return pck
+    backup = pck.with_name(pck.name + BACKUP_SUFFIX)
+    if not backup.is_file():
+        raise ImportFailed("", 0, "the game's Scene.pck is our patch and its backup is missing; "
+                                  "uninstall or restore the original first")
+    return backup
+
+
 class SiglusAdapter(EngineAdapter):
     def __init__(self, settings: Settings):
         self.settings = settings

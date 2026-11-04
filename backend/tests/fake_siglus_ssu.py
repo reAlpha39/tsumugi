@@ -104,14 +104,21 @@ def _placeholder_tree(base: str, plan: dict) -> int:
     return 0
 
 
-def _built_tree(pck: str, base: str, archive: dict) -> int:
-    """The build's `-x`: the archive's own scenes as `.dat` files, in one `output_*` folder."""
+def _built_tree(pck: str, base: str, archive: dict, plan: dict) -> int:
+    """The build's `-x`: the archive's own scenes as `.dat` files, in one `output_*` folder.
+
+    When the plan names scenes, their `.ss` is written beside them: the extraction reads a game whose `Scene.pck` is a
+    JSON archive (its `counts:` and its scenes), and that archive carries no source text of its own.
+    """
     folder = Path(base, f"output_{STAMP}_000000000")
     folder.mkdir(parents=True, exist_ok=True)
     scenes = archive.get("scenes", {})
     for stem, rows in scenes.items():
         (folder / f"{stem}.dat").write_text(json.dumps({"rows": rows}, ensure_ascii=False), encoding="utf-8")
+    for stem, scene in plan.get("scenes", {}).items():
+        (folder / f"{stem}.ss").write_bytes(scene.get("ss", "").encode("cp932"))
     (folder / "暗号.dat").write_bytes(b"KEY")
+    (folder / "x.inc").write_text("// inc\n", encoding="cp932")  # the global tables a repack must keep
     print(f"Output: {folder}", flush=True)
     print(f"Extracted original sources: {len(archive.get('counts', {}))}", flush=True)
     print(f"Extracted scenes: {len(scenes)}", flush=True)
@@ -123,7 +130,7 @@ def _unpack(pck: str, base: str, plan: dict) -> int:
         return _fail("cannot unpack", pck)
     archive = _archive(pck)
     if archive.get("scenes") is not None and archive:
-        return _built_tree(pck, base, archive)
+        return _built_tree(pck, base, archive, plan)
     return _placeholder_tree(base, plan)
 
 

@@ -6,6 +6,7 @@ The game folder is only read, so the tests hash it before and after.
 
 import hashlib
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -20,7 +21,7 @@ from app.core.config import Settings
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.engines.siglus.adapter import ORIGINAL_PCK
+from app.engines.siglus.adapter import BACKUP_SUFFIX, ORIGINAL_PCK
 from app.projects import create_project, parser_config
 from app.siglus_extract import run_siglus_extract, start_siglus_extract
 from tests.engines.siglus.helpers import siglus_game
@@ -239,6 +240,66 @@ def test_the_game_folder_is_unchanged(make, run_job):
     before = snapshot(game)
     assert run_job(ctx)
     assert snapshot(game) == before
+
+
+PATCH = b"our translated Scene.pck, 4.8 MB of it"
+BACKUP = f"Scene.pck{BACKUP_SUFFIX}"
+
+
+def install_our_patch(ctx, game) -> None:
+    """The game's `Scene.pck` replaced by our patch, its own archive beside it as the backup, as install leaves it."""
+    shutil.copyfile(game / "Scene.pck", game / BACKUP)
+    (game / "Scene.pck").write_bytes(PATCH)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.installed_patch_name = "Scene.pck"
+        project.installed_patch_sha256 = hashlib.sha256(PATCH).hexdigest()
+        project.installed_files = {"Scene.pck": project.installed_patch_sha256,
+                                   BACKUP: hashlib.sha256((game / BACKUP).read_bytes()).hexdigest()}
+        db.commit()
+
+
+def verified(siglus_fake) -> list[str]:
+    """The archive each `test` call was given, in call order: the file the job chose to read."""
+    return [call[-1] for call in siglus_fake.calls() if call[:1] == ["test"]]
+
+
+def test_an_installed_patch_is_not_read(make, run_job, siglus_fake):
+    """With our patch in place the game's `Scene.pck` is English: reading it would extract our own text."""
+    ctx, game = make()
+    install_our_patch(ctx, game)
+    original = (game / BACKUP).read_bytes()
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert verified(siglus_fake) == [str(game / BACKUP)]
+    assert (dump_dir(ctx) / ORIGINAL_PCK).read_bytes() == original  # the baseline is the original, not our patch
+
+
+def test_an_installed_patch_without_its_backup_fails(make, run_job, siglus_fake):
+    ctx, game = make()
+    install_our_patch(ctx, game)
+    (game / BACKUP).unlink()
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    [failed] = [e for e in events if e.kind == "failed"]
+    assert failed.message == ("the game's Scene.pck is our patch and its backup is missing; "
+                             "uninstall or restore the original first")
+    assert siglus_fake.calls() == []  # our patch is never read
+    assert not dump_dir(ctx).exists() and project_of(ctx).extracted_dir is None
+    assert "siglus_const_profile" not in project_of(ctx).parser_config
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_project_with_nothing_installed_reads_the_scene_pck(make, run_job, siglus_fake):
+    """The rule is "unless it hashes to the recorded patch": nothing recorded, or the original put back by hand."""
+    ctx, game = make()
+    assert run_job(ctx)
+    assert verified(siglus_fake) == [str(game / "Scene.pck")]
+    with ctx.Session() as db:  # a record the file no longer matches: the owner restored the original by hand
+        db.get_one(Project, ctx.slug).installed_patch_sha256 = hashlib.sha256(b"our old patch").hexdigest()
+        db.commit()
+    assert run_job(ctx)
+    assert verified(siglus_fake) == [str(game / "Scene.pck")] * 2
 
 
 def test_a_path_with_a_space_and_japanese_reaches_the_tool(make, run_job, siglus_fake):
