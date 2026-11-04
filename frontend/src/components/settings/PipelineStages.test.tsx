@@ -68,18 +68,16 @@ test('the automatic acceptance sentence is no longer inside the component', () =
 test('Draft, Auto-fix, and Review rows render', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
   expect(screen.getByText('Draft')).toBeInTheDocument()
-  expect(
-    screen.getByText('Translates every line from the Japanese. Also the default for Auto-fix and Reference.')
-  ).toBeInTheDocument()
+  expect(screen.getByText('Translates every line from the Japanese.')).toBeInTheDocument()
   expect(screen.getByLabelText('Draft runner')).toBeInTheDocument()
 
   expect(screen.getByText('Auto-fix')).toBeInTheDocument()
-  expect(screen.getByText('Repairs lines that QC flags, once per run')).toBeInTheDocument()
+  expect(screen.getByText('Repairs the lines that QC flags. Runs once per pass.')).toBeInTheDocument()
   expect(screen.getByLabelText('Auto-fix runner')).toBeInTheDocument()
 
   expect(screen.getByText('Review')).toBeInTheDocument()
   expect(
-    screen.getByText('Checks each draft against the Japanese; keeps, rewrites or flags it')
+    screen.getByText('Checks each draft against the Japanese and keeps, rewrites or flags it.')
   ).toBeInTheDocument()
   const reviewSelect = screen.getByLabelText('Review runner')
   expect(reviewSelect).toBeInTheDocument()
@@ -280,11 +278,7 @@ test('a failed save on Auto-fix shows the error and keeps the old value', async 
 test('the Fluency row renders with "Off (skip fluency)" selected when stageRunners.fluency is absent', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   expect(screen.getByText('Fluency')).toBeInTheDocument()
-  expect(
-    screen.getByText(
-      'Polishes the English alone, without the Japanese. Works best with Review on, since nothing else checks a rewrite against the source'
-    )
-  ).toBeInTheDocument()
+  expect(screen.getByText('Polishes the English alone, without the Japanese.')).toBeInTheDocument()
   const select = screen.getByLabelText('Fluency runner')
   expect(select).toHaveValue('')
   expect(within(select).getByRole('option', { name: 'Off, skip fluency' })).toBeInTheDocument()
@@ -353,7 +347,7 @@ test('the Escalate row renders with "Off (skip escalation)" selected when stageR
   expect(screen.getByText('Escalate')).toBeInTheDocument()
   expect(
     screen.getByText(
-      'Re-reads each line that still holds a flag or a QC issue with up to 150 lines of the scene before it and 50 after, and settles what it can'
+      'Re-reads each line that still holds a flag or a QC issue, with up to 150 lines of scene before it and 50 after.'
     )
   ).toBeInTheDocument()
   const select = screen.getByLabelText('Escalate runner')
@@ -569,9 +563,11 @@ test('stage rows stack inside a narrow container', () => {
 test('the Fallback row follows Escalate with the filter copy, a meta line and "Off (no fallback)" by default', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   expect(screen.getByText('Fallback')).toBeInTheDocument()
-  expect(screen.getByText(/a prompt filter block goes here at once with the full prompt/)).toBeInTheDocument()
-  const meta = screen.getByText('Lines it answers say so in their note and History.')
-  expect(meta).toHaveClass('text-meta', 'text-muted')
+  expect(
+    screen.getByText(
+      'Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its retries. Put it on another provider, so the same block does not stop it too.'
+    )
+  ).toBeInTheDocument()
   const select = screen.getByLabelText('Fallback runner')
   expect(select).toHaveValue('')
   expect(within(select).getByRole('option', { name: 'Off, no fallback' })).toBeInTheDocument()
@@ -615,6 +611,15 @@ test('a stage row carries no number and no on or off label', () => {
 
 test('a stage row has no status rule down its left edge', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
-  const row = screen.getAllByTestId('stage-name')[0].parentElement as HTMLElement
+  const row = screen.getAllByTestId('stage-name')[0].closest('.grid') as HTMLElement
   expect(row.className).not.toMatch(/border-l-/)
+})
+
+test('descriptions state what each stage does, and the honorifics box sits on its own line', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  expect(screen.getByText('Translates every line from the Japanese.')).toBeInTheDocument()
+  expect(screen.queryByText(/default for Auto-fix and Reference/)).not.toBeInTheDocument()
+  expect(screen.getByText(/Takes over a line in two cases/)).toBeInTheDocument()
+  const box = screen.getByRole('checkbox', { name: /Protect standalone honorifics/ })
+  expect(box.closest('label')?.parentElement).toHaveClass('text-muted')
 })
