@@ -419,8 +419,8 @@ class StaleRegion(Exception):
         self.ordinal = ordinal
 
 
-_FULL_WIDTH = {"*": "＊", ";": "；", "@": "＠", "&": "＆"}
-_LINE_MARK = re.compile(r"\t*[*;@]")
+_FULL_WIDTH = {"*": "＊", ";": "；", "@": "＠", "&": "＆", "/": "／"}
+_LINE_MARK = re.compile(r"\t*(?:[*;@]|/(?=/))")
 
 
 def _at_line_start(text: str, pos: int) -> bool:
@@ -430,7 +430,7 @@ def _at_line_start(text: str, pos: int) -> bool:
 
 
 def _guard_line_start(text: str, pos: int, new: str) -> str:
-    """At a line start a leading `*`, `;` or `@` would re-parse as a label, comment or command."""
+    """At a line start a leading `*`, `;`, `//` or `@` would re-parse as a label, comment or command."""
     m = _LINE_MARK.match(new)
     if m is None or not _at_line_start(text, pos):
         return new
