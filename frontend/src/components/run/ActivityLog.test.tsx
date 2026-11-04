@@ -47,7 +47,7 @@ test('Errors filters failures and shows newly appended failures', async () => {
 test('Verbose shows diagnostic details for failures', async () => {
   const event = ev({ kind: 'failed', data: { diagnostics: { attempts: [{ response: '{bad json}', reason: 'reply is not JSON' }] } } })
   render(<ActivityLog events={[event]} view="verbose" onViewChange={() => {}} />)
-  await userEvent.click(screen.getByText('Diagnostic details'))
+  await userEvent.click(screen.getByText('Error details'))
   expect(screen.getByText('{bad json}')).toBeInTheDocument()
   expect(screen.getByText('Rejection reason: reply is not JSON')).toBeInTheDocument()
 })
@@ -67,7 +67,7 @@ test('Errors links line ids and expands captured response diagnostics', async ()
   })
   render(<MemoryRouter><ActivityLog events={[event]} view="errors" onViewChange={() => {}} slug="s" /></MemoryRouter>)
   expect(screen.getAllByRole('link', { name: 'Open line #3366' })[0]).toHaveAttribute('href', '/p/s/lines?line=3366')
-  await userEvent.click(screen.getByText('Diagnostic details'))
+  await userEvent.click(screen.getByText('Error details'))
   expect(screen.getByText('Runner: runner-a')).toBeInTheDocument()
   expect(screen.getByText('Runner: fallback-runner')).toBeInTheDocument()
   expect(screen.getByText('{bad json}')).toBeInTheDocument()
@@ -79,7 +79,7 @@ test('Errors shows an existing failure detail when no diagnostic trace was captu
   const event = ev({ kind: 'failed', message: 'Line failed', data: { detail: 'Runner returned an empty reply' } })
   render(<ActivityLog events={[event]} view="errors" onViewChange={() => {}} />)
   expect(screen.getByText('Runner returned an empty reply')).toBeInTheDocument()
-  expect(screen.getByText('Diagnostic details are unavailable for this failure.')).toBeInTheDocument()
+  expect(screen.getByText('Error details are unavailable for this failure.')).toBeInTheDocument()
 })
 
 test('empty decisions view points to Verbose', () => {

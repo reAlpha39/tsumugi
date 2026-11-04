@@ -206,7 +206,7 @@ describe('RunDetail', () => {
 
     expect(screen.getByText('1 of 132 chunks failed, 1 recovered')).toBeInTheDocument()
     expect(screen.getByText('Runner error: x')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Diagnostic details'))
+    fireEvent.click(screen.getByText('Error details'))
     expect(screen.getByText('Runner: runner-a')).toBeInTheDocument()
     expect(screen.getByText('{bad}')).toBeInTheDocument()
     expect(screen.getByText(/Chunk 3/)).toBeInTheDocument()
