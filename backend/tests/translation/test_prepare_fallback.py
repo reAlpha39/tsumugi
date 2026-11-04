@@ -4,10 +4,19 @@ import time
 import pytest
 
 import app.core.proc as procs
-from app.db.models import JobEvent
+from app.db.models import Job, JobEvent
+from app.translation.events import stage_figures
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
-from tests.prepare_helpers import proposals, propose_all, rows_for, run_prepare_job, stop_running, term
+from tests.prepare_helpers import (
+    by_kind,
+    proposals,
+    propose_all,
+    rows_for,
+    run_prepare_job,
+    stop_running,
+    term,
+)
 
 
 @pytest.fixture
@@ -144,3 +153,71 @@ def test_fallback_calls_never_overlap_beyond_its_concurrency(project_ctx, run):
     runner = PrepareRunner(lambda req: RunnerError("boom", reason="failed"), max_concurrency=3)
     run(rows_for(30), runner, named(answer, max_concurrency=1))
     assert state["max"] == 1
+
+
+def events(ctx, kind):
+    with ctx.Session() as db:
+        rows = db.query(JobEvent).filter_by(kind=kind).order_by(JobEvent.id).all()
+        return [(row.stage, row.message, row.data) for row in rows]
+
+
+def test_a_blocked_part_logs_a_fallback_event_and_notes_the_proposals(project_ctx, run):
+    run(rows_for(2), PrepareRunner(lambda req: RunnerError("blocked", reason="blocked")), named(propose_all))
+    assert events(project_ctx, "fallback") == [
+        (
+            "prepare",
+            "fake blocked the prompt for 2 glossary terms. Sending it to fb",
+            {"kind": "blocked", "fallback": "fb"},
+        )
+    ]
+    assert {p.note for p in proposals(project_ctx).values()} == {
+        f"why {k} (Answered by fb: fake blocked the prompt.)" for k in (1, 2)
+    }
+
+
+def test_a_failed_part_logs_the_error_in_the_fallback_event(project_ctx, run):
+    def answer(req):
+        replies = propose_all(req)
+        replies[1] = Reply("-", "skip")
+        return replies
+
+    run(rows_for(10), failing(), named(answer))
+    found = events(project_ctx, "fallback")
+    assert [(m, d) for _, m, d in found] == [
+        ("fake still failed on 5 glossary terms (boom). Sending it to fb", {"kind": "failed", "fallback": "fb"})
+    ] * 2
+    notes = {p.status: p.note for p in proposals(project_ctx).values()}
+    assert notes["declined"] == "skip (Answered by fb: fake failed.)"
+
+
+def test_an_unusable_reply_reads_as_unusable_in_the_fallback_event(project_ctx, run):
+    run(rows_for(5), PrepareRunner(lambda req: {1: Reply("[]", "x")}), named(propose_all))
+    assert "(unusable reply)" in events(project_ctx, "fallback")[0][1]
+
+
+def test_a_fallback_reply_is_booked_under_fallback(project_ctx, run):
+    fb = PrepareRunner(propose_all, cost=0.02)
+    fb.name = "fb"
+    job = run(rows_for(10), failing(), fb)
+    replies = [(m, d) for _, m, d in events(project_ctx, "reply")]
+    assert len(replies) == len(fb.requests) and all(d["fallback"] is True and m.endswith("from fb") for m, d in replies)
+    with project_ctx.Session() as db:
+        assert stage_figures(db, job.id)["fallback"]["cost"] == pytest.approx(0.02 * len(fb.requests))
+
+
+def test_a_failing_style_guide_goes_to_the_fallback_and_says_so(project_ctx, run):
+    def style(req):
+        return RunnerError("boom", reason="failed")
+
+    fb = named(by_kind())
+    run_prepare_job(project_ctx, rows_for(2), PrepareRunner(by_kind(style=style)), ask_style=True, fallback=fb)
+    assert any("the style guide" in m for _, m, _ in events(project_ctx, "fallback"))
+    stored = proposals(project_ctx, "style_guide")
+    assert stored["style_guide"].note.endswith("(Answered by fb: fake failed.)")
+
+
+def test_the_fallbacks_error_detail_is_kept_in_the_failed_event(project_ctx, run):
+    fb = named(lambda req: RunnerError("bang", reason="failed", detail="why bang"))
+    run(rows_for(1), PrepareRunner(lambda req: RunnerError("boom", reason="failed", detail="why boom")), fb)
+    [(_, _, data)] = events(project_ctx, "failed")
+    assert data["detail"] == "why boom" and data["fallback_detail"] == "why bang"
