@@ -137,11 +137,13 @@ def test_nli_is_a_newline_in_source_raw(tmp_path):
 
 
 def test_an_unclaimed_dialogue_row_makes_the_scene_unreadable(tmp_path):
+    """Its `.ss` is not staged (that would import lines no row maps), but its text map is: the build needs one beside
+    every `.dat` it repacks, and a map is not line data."""
     extra = SANA_ROWS + [(3, 1, "「これは読めない」", "")]
     res = import_folder(scenes(tmp_path, {"good": GOOD, "bad": (SANA + "\n", extra)}), tmp_path)
     assert [f.relative_path for f in res.files] == ["good.ss"]
     assert res.unreadable == ["bad.ss"]
-    assert not (stage(tmp_path) / "bad.ss").exists() and not (stage(tmp_path) / "bad.dat.csv").exists()
+    assert not (stage(tmp_path) / "bad.ss").exists() and (stage(tmp_path) / "bad.dat.csv").is_file()
 
 
 def test_an_unclaimed_asset_row_is_ignored(tmp_path):
@@ -150,10 +152,16 @@ def test_an_unclaimed_asset_row_is_ignored(tmp_path):
     assert [len(f.messages) for f in res.files] == [2] and res.unreadable == []
 
 
-def test_a_scene_with_no_messages_is_skipped(tmp_path):
-    res = import_folder(scenes(tmp_path, {"good": GOOD, "empty": ("//c\n//d\n", [(0, 3, "_00ef_ny", "")])}), tmp_path)
+def test_a_scene_with_no_messages_is_staged_but_adds_no_lines(tmp_path):
+    """Its `.dat` is a build input, and the build needs a text map beside every `.dat`: staging only the scenes with
+    messages left 41 of Sana-chan's 86 `.dat` files without one, so no real project could build."""
+    folder = scenes(tmp_path, {"good": GOOD, "empty": ("//c\n//d\n", [(0, 3, "_00ef_ny", "")])})
+    res = import_folder(folder, tmp_path)
     assert [f.relative_path for f in res.files] == ["good.ss"]
     assert res.unreadable == []
+    staged = stage(tmp_path)
+    for rel in ("empty.ss", "empty.dat.csv"):
+        assert (staged / rel).read_bytes() == (folder / rel).read_bytes(), rel
 
 
 @pytest.mark.parametrize("which", ["none", "missing", "empty", "no scenes"])
@@ -197,7 +205,28 @@ def test_a_bad_scene_is_unreadable_and_the_rest_import(tmp_path, bad):
     assert res.unreadable == ["bad.ss"]
     assert [f.relative_path for f in res.files] == ["good.ss"]
     assert not (stage(tmp_path) / "bad.ss").exists()
-    assert not (stage(tmp_path) / "bad.dat.csv").exists()
+
+
+def test_an_unreadable_scene_still_gets_its_text_map_staged(tmp_path):
+    """The build repacks every `.dat` and `-m --apply` needs a `.dat.csv` beside each, so an unreadable scene's map is
+    still a build input: measured, 1 of Sana-chan's 86 and 4 of anemoi's 104 scenes are unreadable, and without their
+    maps the build refuses the whole project. The scene itself adds no lines and no `.ss`."""
+    res = import_folder(scenes(tmp_path, {"good": GOOD, "bad": BAD_SCENES["unmatched message"]}), tmp_path)
+    assert res.unreadable == ["bad.ss"] and [f.relative_path for f in res.files] == ["good.ss"]
+    staged = stage(tmp_path)
+    assert not (staged / "bad.ss").exists() and (staged / "bad.dat.csv").is_file()
+
+
+@pytest.mark.parametrize("bad", ["no csv", "wrong header", "csv field too long"])
+def test_a_scene_whose_text_map_cannot_be_read_stages_no_ss_and_keeps_its_map(tmp_path, bad):
+    """The scene is refused (its lines cannot be trusted), so its `.ss` is not staged; its `.dat.csv` is, because the
+    build repacks its `.dat` and `-m --apply` refuses the whole stage over one `.dat` with no map. `no csv` writes
+    none, so the build is the one that names that scene."""
+    res = import_folder(scenes(tmp_path, {"good": GOOD, "bad": BAD_SCENES[bad]}), tmp_path)
+    assert res.unreadable == ["bad.ss"] and [f.relative_path for f in res.files] == ["good.ss"]
+    staged = stage(tmp_path)
+    assert not (staged / "bad.ss").exists()
+    assert (staged / "bad.dat.csv").is_file() is (bad != "no csv")
 
 
 def test_every_scene_unreadable_fails_naming_the_first(tmp_path):

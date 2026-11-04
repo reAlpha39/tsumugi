@@ -33,8 +33,8 @@ SCENES = {
 }
 # One `kind 1` row no message claims: the scene is refused whole, the rest import.
 BAD_SCENE = {"ss": f"{SANA}\n", "csv": [(0, 3, "【サナ】「さむっ…」", ""), (1, 1, "どこにも無い行", "")]}
-# What the import stages: every `.dat` and `.inc` (part 2 repacks from them), the game's own archive, and not
-# `Gameexe.ini`, which is the game's config.
+# What the import stages: every `.dat`, its text map and every `.inc` (part 2 repacks from them, and needs a map
+# beside each `.dat`), the game's own archive, and not `Gameexe.ini`, which is the game's config.
 STAGED = [ORIGINAL_PCK, "a.dat", "a.dat.csv", "a.ss", "b.dat", "b.dat.csv", "b.ss", "x.inc", "暗号.dat"]
 # A second run's plan: other text and another profile, so a publish that overwrote the previous tree instead of
 # swapping it would be visible.
@@ -195,7 +195,8 @@ def test_a_bad_scene_is_in_the_summary_and_the_rest_import(make, run_job):
     job, events = job_of(ctx, run_job(ctx, scenes={**SCENES, "c": BAD_SCENE}))
     assert job.status == "done"
     assert imported(events).data["unreadable"] == ["c.ss"]
-    assert files_under(ctx.dir / "source") == sorted([*STAGED, "c.dat"])  # the refused scene, and not its text map
+    assert files_under(ctx.dir / "source") == sorted([*STAGED, "c.dat", "c.dat.csv"])  # the refused scene's build
+    # inputs, since `-m --apply` needs a map beside every `.dat`; not its `.ss`, which would import its lines
 
 
 def test_stop_kills_the_tool_and_leaves_everything_as_it_was(make, queue_job, settings, siglus_fake, monkeypatch):

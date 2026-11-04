@@ -10,9 +10,10 @@ So every report it prints is parsed (`report.py`) and the build refuses what it 
 - one translated row reads back from the built archive exactly as it was written (`-x` then `-m`), which a comparison
   cannot catch: a wrong key or string XOR still compares structurally.
 
-Everything is staged in a scratch folder under the project and removed on every path, success and failure. A missing
-input is a `RuntimeError` saying to extract and import again, because the build route answers 424 with the message and
-`patching.build` re-raises it (the export already wrote files, so "nothing to export" would be a lie).
+Everything is staged in a scratch folder under the project and removed on every path, success and failure, and a
+refused check takes the archive and the record with it: `build/` never holds a `Scene.pck` nothing vouches for. A
+missing input is a `RuntimeError` saying to extract and import again, because the build route answers 424 with the
+message and `patching.build` re-raises it (the export already wrote files, so "nothing to export" would be a lie).
 
 Measured on `siglus-ssu` 0.5.8 (Sana-chan, profile 2) and encoded here:
 
@@ -232,7 +233,8 @@ def _check_payload(profile: int, built: Path, original: Path, run: Run, work: Pa
     summary = _parsed(report.parse_payload_summary, lines)
     counted = summary["same"] + summary["text_only"]
     if summary["real_diff"] or summary["unavailable"] or summary["INCOMPLETE"]:
-        raise RuntimeError(f"the payload comparison is incomplete: {_summary(summary)}")
+        raise RuntimeError(f"the payload comparison is incomplete (a `-` row is a scene the tool could not compare): "
+                           f"{_summary(summary)}")
     if counted != len(scenes):
         # A blank line inside the table ends the parse early, so the summary is what catches a table cut short.
         raise RuntimeError(f"the payload comparison counts {counted} scenes and its table lists {len(scenes)}; "
@@ -299,9 +301,14 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     baseline = _counts(profile, original, original, run, work)
     _apply(profile, stage, original, run, work, len(changed))
     _repack(profile, stage, built, run, work)
-    _check_counts(profile, built, original, baseline, run, work)
-    _check_payload(profile, built, original, run, work)
-    _read_back(profile, built, original, run, work, changed[0])
+    try:  # a refused archive is deleted with the record: a `Scene.pck` in `build/` is what Install takes
+        _check_counts(profile, built, original, baseline, run, work)
+        _check_payload(profile, built, original, run, work)
+        _read_back(profile, built, original, run, work, changed[0])
+    except BaseException:
+        built.unlink(missing_ok=True)
+        (out_dir / BUILD_MANIFEST).unlink(missing_ok=True)
+        raise
     _write_manifest(out_dir, original, profile)
     logger.info("Siglus build: wrote %s", built)
     return built

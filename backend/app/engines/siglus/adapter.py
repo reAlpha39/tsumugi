@@ -59,9 +59,11 @@ _PCK_NAME = "scene.pck"
 # A scene `a.ss` has its text map `a.dat.csv` beside it. `Gameexe.ini` is the game's config, not a scene.
 SCENE_SUFFIX = ".ss"
 TEXT_MAP_SUFFIX = ".dat.csv"
-# Part 2 repacks from these alone: the scenes' `.dat` (and `暗号.dat`), the `.inc` global tables, and the original
-# archive, which is the `--angou` key source and the comparison baseline.
-BUILD_INPUT_SUFFIXES = (".dat", ".inc")
+# Part 2 repacks from these alone: the scenes' `.dat` (and `暗号.dat`), their text maps, the `.inc` global tables, and
+# the original archive, which is the `--angou` key source and the comparison baseline. A `.dat.csv` is a build input
+# like its `.dat`: `-m --apply` refuses the whole stage over one `.dat` with no map, so every `.dat` here takes the map
+# the extraction wrote, whatever the import made of the scene's lines.
+BUILD_INPUT_SUFFIXES = (".dat", ".dat.csv", ".inc")
 ORIGINAL_PCK = "Scene.original.pck"
 
 
@@ -80,8 +82,8 @@ def _by_case(found: Iterable[str]) -> dict[str, str]:
     return {rel.lower(): rel for rel in found}
 
 
-def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, bytes, list[ExtractedMessage]]:
-    """The scene's bytes, its text map's bytes and its messages, or a `ValueError` when the two do not agree.
+def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[ExtractedMessage]]:
+    """The scene's bytes and its messages, or a `ValueError` when the scene and its text map do not agree.
 
     Everything is read here, so staging only writes: a scene is never left half-copied.
 
@@ -99,7 +101,7 @@ def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, bytes,
     matched = match_messages(parsed, read_rows(raw.decode("utf-8-sig")))
     if matched.unclaimed:
         raise ValueError(f"rows no message claims: {', '.join(str(i) for i in matched.unclaimed)}")
-    return data, raw, [
+    return data, [
         ExtractedMessage(m.ordinal, "dialogue" if m.speaker else "narration", m.speaker, m.text,
                          _hash(m.speaker, m.text))
         for m in parsed
@@ -107,10 +109,12 @@ def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, bytes,
 
 
 def _stage_build_inputs(stage: Path, folder: Path, found: Iterable[str], story: Iterable[str]) -> None:
-    """Copy what part 2's build repacks from: every `.dat` (the scenes and `暗号.dat`) and `.inc`, and the original
-    archive. A missing one is not an import error; the build says so. A scene's `.dat` is written under the scene's
-    own name, whatever case the game spells it in, so part 2's `<stem>.dat` + `<stem>.dat.csv` pairing is exact."""
+    """Copy what part 2's build repacks from: every `.dat` (the scenes and `暗号.dat`), every `.dat.csv`, every `.inc`,
+    and the original archive. A missing one is not an import error; the build says so. A scene's `.dat` and its text map
+    are written under the scene's own name, whatever case the game spells them in, so part 2's `<stem>.dat` +
+    `<stem>.dat.csv` pairing is exact."""
     scenes = {_scene_dat(rel).lower(): _scene_dat(rel) for rel in story}
+    scenes |= {_text_map_rel(rel).lower(): _text_map_rel(rel) for rel in story}
     for rel in found:
         if rel.lower().endswith(BUILD_INPUT_SUFFIXES) or rel == ORIGINAL_PCK:
             _stage_bytes(stage, scenes.get(rel.lower(), rel), (folder / rel).read_bytes())
@@ -259,9 +263,9 @@ class SiglusAdapter(EngineAdapter):
         The folder is what the extraction job filled; this only reads it, so no tool runs and no archive is opened. A
         scene whose text map does not hold every message, or holds a dialogue or speaker row no message claims, is
         named in `unreadable` and skipped whole: half a scene would ship Japanese lines with nothing saying so. A
-        scene with no messages is skipped silently, and every scene failing is an import failure, since importing
-        nothing would orphan every line the project has. `game_path`, `exclude_archives` and `encrypted` do not
-        apply: the job already read the archive.
+        scene with no messages adds no lines but is staged all the same, since its `.dat` needs its text map in the
+        build's stage; every scene failing is an import failure, since importing nothing would orphan every line the
+        project has. `game_path`, `exclude_archives` and `encrypted` do not apply: the job already read the archive.
         """
         found = _folder_files(extracted_dir)
         story = [rel for rel in found if rel.lower().endswith(SCENE_SUFFIX)]
@@ -289,23 +293,24 @@ class SiglusAdapter(EngineAdapter):
     def _stage_scenes(
         self, stage: Path, folder: Path, story: list[str]
     ) -> tuple[list[ExtractedFile], list[str], dict[str, str]]:
-        """Each scene with its text map, the scenes that could not be read whole, and why. A scene with no message is
-        staged nowhere: it has nothing to translate and part 2 writes nothing back into it."""
+        """Each scene's `.ss` that could be read, the scenes that could not be read whole, and why. A scene with no
+        messages is staged all the same but contributes no lines: the build repacks its `.dat`, and its text map comes
+        from `_stage_build_inputs`, which stages every map the extraction wrote.
+        """
         files: list[ExtractedFile] = []
         unreadable: list[str] = []
         reasons: dict[str, str] = {}
         names = _by_case(_folder_files(folder))
         for rel in story:
             try:
-                data, text_map, messages = _scene(folder, rel, names)
+                data, messages = _scene(folder, rel, names)
             except (ValueError, OSError, csv.Error) as e:  # a bad scene: SsParseError, CsvError, UnmatchedMessage, an
                 unreadable.append(rel)  # undecodable byte, a text map missing or unreadable, or one the csv reader
                 reasons[rel] = str(e)  # refuses (a field over its limit: a csv.Error, not a ValueError)
                 continue
+            _stage_bytes(stage, rel, data)
             if not messages:  # read fine, nothing to translate
                 continue
-            _stage_bytes(stage, rel, data)
-            _stage_bytes(stage, _text_map_rel(rel), text_map)
             files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
         return files, unreadable, reasons
 

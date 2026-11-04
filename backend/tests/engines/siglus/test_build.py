@@ -250,6 +250,28 @@ def test_duplicate_basenames_fail(project, siglus_fake):
     assert "x.dat" in str(e.value) and "rename" in str(e.value)
 
 
+@pytest.mark.parametrize("plan", [{"payload_overrides": {"a": "real_diff"}}, {"readback": "Garbage"}],
+                         ids=["payload", "read_back"])
+def test_a_refused_check_leaves_no_archive_and_no_record(project, siglus_fake, plan):
+    """A check that refuses the archive must take it away: a `Scene.pck` left in `build/` is what Install takes."""
+    work = project(**plan)
+    with pytest.raises(RuntimeError):
+        run_build(work, siglus_fake)
+    assert not (work / "build" / "Scene.pck").exists()
+    assert not (work / "build" / "siglus-build.json").exists()
+
+
+def test_a_refused_check_after_a_good_build_leaves_no_archive(project, siglus_fake):
+    """The previous manifest's `original_sha256` still matches the game, so a refused archive beside it would pass
+    Install's first check; only deleting the archive keeps it out."""
+    work = project()
+    run_build(work, siglus_fake)
+    siglus_fake.plan(profile=2, payload_overrides={"a": "real_diff"})
+    with pytest.raises(RuntimeError):
+        run_build(work, siglus_fake)
+    assert not (work / "build" / "Scene.pck").exists()
+
+
 @pytest.mark.parametrize("case", ["apply_refusal", "short_applied", "payload", "counts", "read_back", "repack"])
 def test_key_bytes_never_reach_a_message(project, siglus_fake, case):
     plans = {"apply_refusal": {"apply_mismatch": {"a": 0}}, "short_applied": {"applied": 0},
