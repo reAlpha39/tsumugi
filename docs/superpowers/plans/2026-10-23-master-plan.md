@@ -379,6 +379,16 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 - **Against the v1 spec:** its section 1.2 lists "Engines other than Kirikiri" as a v1 non-goal. That line is already stale from BGI, Yu-ris and Siglus; this part's spec is the amendment and the v1 spec stays as the dated record.
 - Backend 3,642 passed, 10 failed, 5 skipped on a Windows checkout under `-n auto` (the 10 are the pre-existing Windows failures, unchanged); frontend 1,705 passed, build passed, lint passed with the same three warnings as `main`, e2e 101 passed.
 
+### Reference fallback runner (added by the owner, 2026-11-04)
+
+**Status: built, field check outstanding.** Branch `feat/reference-fallback`. Spec `specs/2026-11-04-reference-fallback-design.md`; plan `plans/2026-11-04-reference-fallback.md`; built subagent-driven in four tasks, each reviewed clean, then one final fix wave.
+
+- **Why:** a Reference run on agy could hit Google's prompt filter and drop terms, with no way out but changing its runner.
+- **Built:** `run_prepare(ctx, job_id, runner, fallback=None)` sends a part that still yields nothing after the Reference runner's own retry once to the project's Fallback runner (`stage_runners.fallback`, the same slot the Pipeline uses), with the full sample count, inside a semaphore of the fallback's `max_concurrency`; `_fallback_for` rules it out when it is the Reference runner itself or a batch runner. The log gets a `fallback` event before the call, a proposal it answered gets `(Answered by <fallback>: <runner> blocked the prompt.)` or `... failed.)` on its note, and its reply event carries `fallback: true` so Overview books its usage under Fallback. A part it also fails is logged once with both errors. `start_prepare` builds the fallback and answers 409 `no fallback runner` when it cannot; the job records it in `summary.runners.fallback` and `options.fallback`. The Fallback description in Settings names Reference.
+- **Rule change:** a glossary or character reply in which no candidate parses now counts as failed (retried, then the fallback, and counted toward `FAILED_LIMIT`), with or without a fallback. Its reply event is still written, so its tokens stay booked.
+- **Field check:** spec section 5, on `dc5`: Reference runner `agy-gemini-low`, Fallback an API runner; a blocked or failed request shows the fallback event and the Answered-by note on Reference; Stop once during a fallback call; Fallback Off behaves as before.
+- Backend 3,747 passed, 3 skipped under `-n auto` (macOS); frontend 1,820 passed, build passed, lint with the three known warnings.
+
 ## Later, after the last part
 - **A "Name these speakers" button in Settings.** One button above "Speakers without a character" that runs the same naming step as a draft run (spec 2.9) over every unplaced tag in the live lines, with the draft runner, and refreshes both lists. Any session may use it; the call is synchronous with a busy state, as the VNDB import is; a runner error shows its reason and creates nothing. About two tasks: a route with tests, and the button with the refresh. Asked for by the owner on 2026-10-23, put off until every part above is done.
 

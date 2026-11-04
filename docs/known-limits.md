@@ -9,6 +9,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A character the owner deleted comes back on the next VNDB update. Import from VNDB before drafting, or a VNDB key equal to an auto-named tag is refused.
 - A katakana Western name with a space is split family-first until edited.
 - The "Let an agent extract" trial (PK Task 10 step 6) was never run: it needs the desktop-started server and a signed-in agy.
+- Reference: a reply in which only some candidates parse keeps those and drops the rest; the unparsed ones are not resent (the Pipeline's `_resend_missing` has no Reference counterpart). A Reference run's failure message on the Reference page shows the raw detail (`no fallback runner`, as `no prepare runner` already does).
 - The cause of the two chunks that stalled to the timeout in G1 was never found; the ladder rescues them.
 - The textbox preview (`MessageWindow`) never re-wraps the game-wrapped rows. Since U2 its font shrinks to fit its column down to 9 px; only a box still too wide at 9 px (a 60-character box in the inspector) scrolls sideways.
 - Approvals are not in the history (`approve` writes no row).

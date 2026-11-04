@@ -169,7 +169,7 @@ def test_start_prepare_and_409_without_runner(setup, monkeypatch):
     assert ok is None
     with ctx.Session() as db:
         job = db.get(Job, result['job_id'])
-        assert job.stage == 'prepare' and job.options == {'prepare': True, 'include_declined': True}
+        assert job.stage == 'prepare' and job.options == {'prepare': True, 'include_declined': True, 'fallback': False}
         assert db.query(JobEvent).filter(JobEvent.job_id == job.id, JobEvent.kind == 'assistant').count() == 1
     for bad in ('yes', 1, None):
         assert invoke(app, ctx, 'start_prepare', {'reason': 'x', 'include_declined': bad})[2] is False

@@ -97,10 +97,10 @@ def test_a_dash_for_a_label_with_no_name_is_declined_and_not_asked_again(project
     assert request_kinds(second) == []
 
 
-def test_a_label_reply_without_a_name_is_dropped_and_the_run_goes_on(project_ctx):
+def test_a_label_reply_without_a_name_is_dropped_and_counts_as_a_failed_reply(project_ctx):
     answer = by_kind(character=lambda req: {2: Reply("Calm.", "x", {})})
     job = run_prepare_job(project_ctx, [], PrepareRunner(answer), setup=seed_speakers)
-    assert proposals(project_ctx, "character") == {} and job.status == "done"
+    assert proposals(project_ctx, "character") == {} and job.status == "done_with_errors"
 
 
 def test_no_style_guide_is_asked_without_lines_or_while_one_is_pending(project_ctx):

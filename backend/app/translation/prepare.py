@@ -3,9 +3,9 @@
 import threading
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ from app.translation.events import record
 from app.translation.names import _flat
 from app.translation.pipeline import (
     _fails_job_on_error,
+    _fallback_for,
     _finish_job,
     _locked_job,
     _retry_hook,
@@ -220,6 +221,8 @@ class _Env:
     by_id: Mapping[int, Line]
     config: ParserConfig
     shared: _Shared = field(default_factory=_Shared)
+    fallback: Runner | None = None  # asked once for a part the Reference runner failed twice
+    fallback_gate: threading.Semaphore | None = None  # the fallback's max_concurrency, for the whole run
 
 
 _Item = TypeVar("_Item")
@@ -313,14 +316,15 @@ def _request_for(
 def _execute_subbatch(
     env: _Env,
     batch: _Batch,
+    runner: Runner,
     *,
     blocked: bool,
 ) -> tuple[RunnerResult | None, Exception | None, Mapping[str, Sequence[Sample]]]:
     req, samples_map = _request_for(env, batch, blocked=blocked)
     with env.ctx.Session() as db:
-        hook = _retry_hook(db, env.job_id, PREPARE_STAGE, env.runner)
+        hook = _retry_hook(db, env.job_id, PREPARE_STAGE, runner)
         try:
-            return env.runner.translate(req, on_retry=hook), None, samples_map
+            return runner.translate(req, on_retry=hook), None, samples_map
         except RunnerError as e:
             return None, e, samples_map
 
@@ -362,9 +366,9 @@ def _character_proposal(
 
 
 def _harvest_of(proposals: Sequence[Proposal]) -> _Harvest:
-    """The harvest of a batch that answered, however many of its candidates had a usable reply."""
+    """The harvest of a batch. It is usable when at least one candidate parsed; a declined one counts as parsed."""
     declined = sum(p.status == "declined" for p in proposals)
-    return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
+    return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=bool(proposals))
 
 
 def _collect_glossary(
@@ -431,56 +435,128 @@ def _collect(
     raise ValueError(f"unknown batch kind: {batch.kind}")
 
 
-def _log_failed_request(env: _Env, error: Exception | None) -> None:
-    error_msg = str(error) if error is not None else "empty reply"
+_FallbackKind = Literal["blocked", "failed"]
+
+
+def _fallback_kind(error: Exception | None) -> _FallbackKind:
+    """Why a part goes to the fallback: `blocked` only when the retry's prompt was blocked."""
+    return "blocked" if isinstance(error, RunnerError) and error.reason == "blocked" else "failed"
+
+
+def _error_text(error: Exception | None) -> str:
+    return str(error) if error is not None else "empty reply"
+
+
+def _describe(batch: _Batch) -> str:
+    """What a batch asks about, for the log."""
+    n = len(batch.items)
+    if batch.kind == "glossary":
+        return f"{n} glossary term{'' if n == 1 else 's'}"
+    if batch.kind == "character":
+        return f"{n} character{'' if n == 1 else 's'}"
+    return "the style guide"
+
+
+def _record_fallback_event(env: _Env, batch: _Batch, kind: _FallbackKind, error: Exception | None) -> None:
+    what = _describe(batch)
+    if kind == "blocked":
+        text = f"{env.runner.name} blocked the prompt for {what}. Sending it to {env.fallback.name}"
+    else:
+        text = (
+            f"{env.runner.name} still failed on {what} ({_error_text(error)[:120]}). Sending it to {env.fallback.name}"
+        )
+    with env.ctx.Session() as db:
+        record(db, env.job_id, PREPARE_STAGE, "fallback", text, data={"kind": kind, "fallback": env.fallback.name})
+        db.commit()
+
+
+def _note_answered_by(env: _Env, harvest: _Harvest, kind: _FallbackKind) -> None:
+    """Says on each of the fallback's fresh proposals that it answered, and why. They are not stored yet."""
+    why = "blocked the prompt" if kind == "blocked" else "failed"
+    sentence = f"(Answered by {env.fallback.name}: {env.runner.name} {why}.)"
+    for proposal in harvest.proposals:
+        proposal.note = f"{proposal.note or ''} {sentence}".strip()
+
+
+def _log_failed_request(
+    env: _Env, error: Exception | None, fallback_error: tuple[str, Exception | None] | None = None
+) -> None:
+    error_msg = _error_text(error)
+    fb_detail = None
+    if fallback_error is not None:
+        name, fb_error = fallback_error
+        error_msg += f" (fallback {name} also failed: {_error_text(fb_error)})"
+        fb_detail = getattr(fb_error, "detail", None)
     with env.shared.lock, env.ctx.Session() as db:  # the log is read, extended and written back
         job = db.get(Job, env.job_id)
         job.log = [*job.log, {"line_ids": [], "error": error_msg}]
         data: dict[str, str] = {"note": error_msg}
         if getattr(error, "detail", None):
             data["detail"] = error.detail
+        if fb_detail:
+            data["fallback_detail"] = fb_detail
         record(db, env.job_id, PREPARE_STAGE, "failed", f"Request failed: {error_msg}", data=data)
         db.commit()
 
 
-def _record_reply_event(env: _Env, res: RunnerResult) -> None:
-    data = {"tokens_in": res.tokens_in, "tokens_out": res.tokens_out, "latency_ms": res.latency_ms}
+def _record_reply_event(env: _Env, res: RunnerResult, *, fallback: Runner | None = None) -> None:
+    data: dict[str, float | int | bool] = {
+        "tokens_in": res.tokens_in,
+        "tokens_out": res.tokens_out,
+        "latency_ms": res.latency_ms,
+    }
     if res.cost is not None:
         data["cost"] = res.cost
+    text = f"Reply in {res.latency_ms / 1000:.1f} s"
+    if fallback is not None:
+        data["fallback"] = True
+        text += f" from {fallback.name}"
     with env.ctx.Session() as db:
-        record(db, env.job_id, PREPARE_STAGE, "reply", f"Reply in {res.latency_ms / 1000:.1f} s", data=data)
+        record(db, env.job_id, PREPARE_STAGE, "reply", text, data=data)
         db.commit()
 
 
 def _ask(
-    env: _Env, batch: _Batch, *, blocked: bool = False
+    env: _Env, batch: _Batch, *, blocked: bool = False, runner: Runner | None = None
 ) -> tuple[_Harvest | None, Exception | None]:
-    """One runner request. (harvest, None) when it answered, (None, error) when it failed or came back empty.
+    """One request, to `runner` (default the Reference runner). (harvest, None) when it answered, (None, error) when it failed or came back empty.
 
     Raises _Stopped, writing nothing, when the run is halted or another worker crashed before the call, or
     when the job was stopped while it ran.
     """
     if env.shared.halted.is_set() or env.shared.crashed.is_set():
         raise _Stopped
-    res, error, samples_map = _execute_subbatch(env, batch, blocked=blocked)
+    res, error, samples_map = _execute_subbatch(env, batch, runner or env.runner, blocked=blocked)
     if _is_stopped(env):
         raise _Stopped
     if res is None or not res.replies:
         return None, error
+    _record_reply_event(env, res, fallback=runner)  # a reply that yielded nothing still cost tokens
     harvest = _collect(env, batch, res, samples_map)
     if not harvest.usable:
         return None, error or Exception("unusable reply")
-    _record_reply_event(env, res)
     return harvest, None
 
 
 def _retry(env: _Env, parts: Sequence[_Batch], *, blocked: bool) -> _Harvest:
-    """The retry of a failed batch: each request that fails last is logged."""
+    """The retry of a failed batch. A part that fails again goes once to the fallback runner, when there is one;
+    each part that fails last is logged."""
     total = _Harvest()
     for part in parts:
         harvest, error = _ask(env, part, blocked=blocked)
+        fallback_error = None
+        if harvest is None and env.fallback is not None:
+            kind = _fallback_kind(error)
+            with env.fallback_gate:
+                if env.shared.halted.is_set() or env.shared.crashed.is_set() or _is_stopped(env):
+                    raise _Stopped  # a worker that waited here must not start a call after Stop or a halt
+                _record_fallback_event(env, part, kind, error)
+                harvest, fb_error = _ask(env, part, runner=env.fallback)
+            if harvest is not None:
+                _note_answered_by(env, harvest, kind)
+            fallback_error = (env.fallback.name, fb_error)
         if harvest is None:
-            _log_failed_request(env, error)
+            _log_failed_request(env, error, fallback_error)
         else:
             total = total + harvest
     return total
@@ -672,11 +748,13 @@ def _finish(ctx: ProjectContext, job_id: int, hit_failed_limit: bool) -> None:
         _finish_job(db, job, outcome)
 
 
-def run_prepare(ctx: ProjectContext, job_id: int, runner: Runner) -> None:
+def run_prepare(ctx: ProjectContext, job_id: int, runner: Runner, fallback: Runner | None = None) -> None:
     """Runs a prepare job: its glossary, character and style guide batches (spec 2.1-2.3)."""
     with _fails_job_on_error(ctx, job_id):
         if not _claim(ctx, job_id):
             return
         env, batches = _plan(ctx, job_id, runner)
+        if chosen := _fallback_for(runner, fallback):
+            env = replace(env, fallback=chosen, fallback_gate=threading.Semaphore(chosen.max_concurrency))
         hit_failed_limit = _run_batches(env, batches)
         _finish(ctx, job_id, hit_failed_limit)
