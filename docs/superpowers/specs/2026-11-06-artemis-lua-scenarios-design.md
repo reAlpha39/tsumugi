@@ -1,7 +1,7 @@
 # Artemis Lua scenarios as a fifth script format
 
 **Date:** 2026-11-06
-**Status:** design, measured 2026-11-06 over ssh on the owner's box; awaiting approval
+**Status:** built 2026-11-06 on `feat/artemis-lua-scenarios`; the field check is outstanding (its first step is the open question below)
 **Test game:** `E:\OFFICELOVE\[v21894] Real Eroge Situation! Hx3\リアルエロゲシチュエーション！ H×3` (disc image;
 `Input\Reaeroh3.exe`, Artemis 2018, `pf6` archives, 303 `scenario\*.lua`)
 
@@ -185,6 +185,10 @@ tables (`text[N].ja`), which VNTextPatch cannot read". The Lua path does not use
 `script/*.ast` wins), and this game's `scefile_load()` calls `e:include(csv.scepath[scr.nowfile])` through the same
 resolver, but it is a 2018 build. The plan's task 1 is a spike: extract one script, translate one line by hand, drop it
 in `scenario/`, launch, look. If the answer is no, the install needs a `.pfs` writer and this part splits.
+
+**Still unanswered after the build (2026-11-06).** The spike needs the game installed (`Input\setup.exe`, default
+`Documents\自宅すたじお\リアルエロゲシチュエーション！ H×3`), so it waits for the owner. Everything else in the part is
+built and tested; the install half is what the answer decides.
 
 ## Test plan
 
