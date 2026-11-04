@@ -154,7 +154,7 @@ def test_a_blocked_style_guide_batch_is_retried_with_three_samples_of_each_kind(
     seen = []
 
     def style(req):
-        seen.append(req.user.count("\n- "))
+        seen.append(req.user.split("Dialogue samples:", 1)[1].count("\n- "))
         return RunnerError("blocked", reason="blocked") if len(seen) == 1 else propose_style(req)
 
     setup = lambda db: (add_speaker_lines(db, "少女", 12), add_speaker_lines(db, None, 12), resolve_speakers(db))
