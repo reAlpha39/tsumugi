@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import load_settings
-from app.engines.siglus import report
+from app.engines.siglus import build, report
 from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.siglus.build import build_scene_pck
 
@@ -195,6 +195,43 @@ def test_a_wrong_read_back_fails(project, siglus_fake):
     assert "does not read back a" in str(e.value) and "row 0" in str(e.value)
 
 
+# A ruby-split message: the body goes into the run's first row, the extra rows are blanked, and the tool drops them.
+RUBY = {"a": [[0, 1, "「"], [1, 1, "あ"], [2, 1, "」"]]}
+
+
+def test_a_blanked_row_first_in_index_order_still_reads_back(project, siglus_fake):
+    """Measured: a blanked row is dropped from the built table, so the read-back must pick a row that survives.
+
+    Row 0 keeps its own text (so it is not changed), rows 1 and 2 are blanked, and only row 2 holds the body: the
+    lowest-index changed row is gone from the built archive, which used to fail a perfectly good build.
+    """
+    work = project(RUBY, {"a": {1: "", 2: "Good morning"}})
+    assert run_build(work, siglus_fake).is_file()
+    assert siglus_fake.calls()[-1][3].endswith("a.dat")  # the read-back still ran, on the surviving row
+    assert json.loads((work / "build" / "Scene.pck").read_text(encoding="utf-8"))["scenes"]["a"] == [
+        [0, 1, "「"], [2, 1, "Good morning"]]
+
+
+def test_the_read_back_probes_the_first_row_that_survives(project, siglus_fake, monkeypatch):
+    """The first non-empty changed row is the probe; the blanked rows before it are never demanded."""
+    probed = []
+    real = build._read_back
+    monkeypatch.setattr(build, "_read_back", lambda *args: probed.append(args[-1]) or real(*args))
+    work = project(RUBY, {"a": {1: "", 2: "Good morning"}})
+    run_build(work, siglus_fake)
+    assert probed == [build.Changed("a", 2, "Good morning")]
+
+
+def test_a_change_set_of_blanks_skips_the_read_back(project, siglus_fake, caplog):
+    """Every changed row is blank, so the tool drops them all: there is nothing to prove and no failure."""
+    work = project(RUBY, {"a": {1: "", 2: ""}})
+    with caplog.at_level("WARNING"):
+        assert run_build(work, siglus_fake).is_file()
+    assert not any(call[2:4] == ["-x", str(work / "siglus-build-work" / "readback")]
+                   for call in siglus_fake.calls())
+    assert "skipping the read-back" in caplog.text
+
+
 def test_a_repack_that_writes_nothing_fails(project, siglus_fake):
     work = project(repack_empty=True)
     with pytest.raises(RuntimeError, match="Scene.pck"):
@@ -216,8 +253,18 @@ def test_missing_inputs_fail(project, siglus_fake, missing):
         run_build(work, siglus_fake)
 
 
+def test_a_text_map_beside_its_dat_is_found_whatever_its_case(project, siglus_fake):
+    """The staged map is matched by folder and case-folded name, which is what the one scan of the source builds."""
+    work = project()
+    (work / "source" / "b.dat.csv").rename(work / "source" / "B.DAT.CSV")
+    assert run_build(work, siglus_fake).is_file()
+
+
 def test_a_scene_with_no_text_map_anywhere_fails(project, siglus_fake):
-    """Measured: `-m --apply` refuses the whole stage over one `.dat` with no CSV, so the build refuses first."""
+    """Measured: `-m --apply` refuses the whole stage over one `.dat` with no CSV, so the build refuses first.
+
+    The staged map is looked up in one scan of the source now, so this is the failure a missing map must still get.
+    """
     work = project()
     (work / "source" / "b.dat.csv").unlink()
     (work / "scripts" / "b.dat.csv").unlink()

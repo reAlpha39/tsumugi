@@ -108,11 +108,9 @@ def _copy(path: Path, stage: Path, taken: dict[str, Path]) -> None:
     shutil.copy2(path, stage / path.name)
 
 
-def _beside(dat: Path) -> Path | None:
-    """The text map the import staged beside the `.dat`, found whatever its case: `a.dat` has `a.dat.csv`."""
-    name = f"{dat.name}.csv".lower()
-    return next((path for path in sorted(dat.parent.iterdir())
-                 if path.is_file() and path.name.lower() == name), None)
+def _maps(files: Sequence[Path]) -> dict[tuple[Path, str], Path]:
+    """Every file by its folder and case-folded name: a `.dat`'s text map is the one beside it, whatever its case."""
+    return {(path.parent, path.name.lower()): path for path in files}
 
 
 def _stage(source: Path, scripts: Path, stage: Path) -> tuple[Changed, ...]:
@@ -125,8 +123,9 @@ def _stage(source: Path, scripts: Path, stage: Path) -> tuple[Changed, ...]:
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     taken: dict[str, Path] = {}
-    inputs = [path for path in sorted(source.rglob("*"))
-              if path.is_file() and path.suffix.lower() in BUILD_INPUT_SUFFIXES]
+    files = [path for path in sorted(source.rglob("*")) if path.is_file()]
+    maps = _maps(files)  # one scan: a listing per `.dat` costs about 45 s at 1,200 scenes
+    inputs = [path for path in files if path.suffix.lower() in BUILD_INPUT_SUFFIXES]
     dats = [path for path in inputs if path.suffix.lower() == ".dat" and path.name != KEY_TABLE]
     if not dats:
         raise _missing("compiled scene (.dat)")
@@ -137,7 +136,8 @@ def _stage(source: Path, scripts: Path, stage: Path) -> tuple[Changed, ...]:
     filled = {path.name.lower(): path for path in sorted(scripts.glob(f"*{TEXT_MAP_SUFFIX}")) if path.is_file()}
     rows: list[Changed] = []
     for dat in dats:
-        text_map = filled.pop(f"{dat.name}.csv".lower(), None) or _beside(dat)
+        text_map = (filled.pop(f"{dat.name}.csv".lower(), None)
+                    or maps.get((dat.parent, f"{dat.name}.csv".lower())))
         if text_map is None:
             raise _missing(f"text map for {dat.name}")
         changed = [row for row in _rows(text_map) if row.replacement != row.original]
@@ -259,6 +259,15 @@ def _unpack(profile: int, built: Path, run: Run, work: Path) -> Path:
     return folders[0]
 
 
+def _probe(changed: Sequence[Changed]) -> Changed | None:
+    """The row the read-back must find: the first changed row whose replacement is non-empty.
+
+    The export blanks every row of a ruby-split run but the first (`adapter.py`), and the tool drops a blanked row from
+    the compiled table, so a blanked row is never in the read-back. Nothing to prove when every row is blank.
+    """
+    return next((row for row in changed if row.text), None)
+
+
 def _read_back(profile: int, built: Path, original: Path, run: Run, work: Path, changed: Changed) -> None:
     """Step 8: a translated row must read back out of the built archive exactly as it was written.
 
@@ -305,13 +314,17 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     if not changed:
         raise RuntimeError("the translations equal the source; nothing to apply")
     stage, built = work / "stage", out_dir / "Scene.pck"
+    probe = _probe(changed)
     baseline = _counts(profile, original, original, run, work)
     _apply(profile, stage, original, run, work, len(changed))
     try:  # an archive nothing vouches for is deleted with the record: a `Scene.pck` in `build/` is what Install takes
         _repack(profile, stage, built, run, work)
         _check_counts(profile, built, original, baseline, run, work)
         _check_payload(profile, built, original, run, work)
-        _read_back(profile, built, original, run, work, changed[0])
+        if probe is None:  # every change is blank: the tool dropped the rows, so there is nothing to read back
+            logger.warning("Siglus build: every changed row is blank; skipping the read-back check")
+        else:
+            _read_back(profile, built, original, run, work, probe)
     except BaseException:
         built.unlink(missing_ok=True)
         (out_dir / BUILD_MANIFEST).unlink(missing_ok=True)
