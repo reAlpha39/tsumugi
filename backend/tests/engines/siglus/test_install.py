@@ -344,6 +344,24 @@ def test_a_recorded_name_outside_the_game_folder_is_ignored(adapter, tmp_path):
     assert (game / REL).read_bytes() == PATCH  # and our own install was not touched either
 
 
+def test_a_scene_pck_that_is_a_link_out_of_the_game_folder_is_ignored(adapter, tmp_path):
+    """The name is inside the game folder but the file it resolves to is not, so the key install wrote cannot be
+    derived: nothing recorded is the only safe reading, and the link and the file it points at are both left alone."""
+    game = game_with(tmp_path)
+    outside = tmp_path / "outside.pck"
+    outside.write_bytes(PATCH)  # the same bytes as our patch, so only the guard can stop it
+    (game / REL).unlink()
+    try:
+        (game / REL).symlink_to(outside, target_is_directory=False)
+    except OSError:
+        pytest.skip("this host cannot link a file: Windows needs Developer Mode or an elevated shell")
+    before = folder(game)
+    adapter.uninstall_patch(game, REL, sha(PATCH), False, {BACKUP: sha(ORIG)})
+    assert (game / REL).is_symlink()  # neither the link nor what it points at was restored over
+    assert outside.read_bytes() == PATCH
+    assert folder(game) == before
+
+
 def test_a_recorded_name_that_is_not_scene_pck_is_ignored(adapter, tmp_path):
     game = game_with(tmp_path)
     install(adapter, built(tmp_path, PATCH, ORIG), game)
