@@ -46,7 +46,8 @@ NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; a Siglus game's scripts come from Extract with bundled tools"
 )
 STALE_PATCH = "build the patch again: the build record is missing"
-NO_SCENE_PCK = "the game folder has no Scene.pck any more; re-import the game folder"
+STALE_PATCH_UNRECORDED = "build the patch again: the build record does not match the patch"
+NO_SCENE_PCK = "the game folder has no SiglusEngine.exe or Scene.pck any more; re-import the game folder"
 # The original is the one file that cannot be got back, so it is kept beside the archive it replaced.
 BACKUP_SUFFIX = ".tsumugi-orig"
 NO_PROFILE = "this project has no Siglus const profile; run Extract with bundled tools and import again"
@@ -371,10 +372,11 @@ class SiglusAdapter(EngineAdapter):
     ) -> InstallResult:
         """Replace the game's `Scene.pck` with the patch, keeping the game's own archive beside it.
 
-        The build's record says which archive the patch was built from; the game's `Scene.pck` must be that one, or
-        the patch we installed last time, and nothing else. The backup is made once and never overwritten: a reinstall
-        swaps only the patch, and the owner can restore the original by hand at any time. `installed_name` is not
-        read: the target is the `Scene.pck` the game loads now.
+        The build's record says which archive the patch was built from and which archive the build wrote; the game's
+        `Scene.pck` must be the first, or the patch we installed last time, and nothing else. The backup is made once
+        and never overwritten: a reinstall swaps only the patch, and the owner can restore the original by hand at any
+        time. `installed_name` is not read: the target is the `Scene.pck` the game loads now. `needs_dll` is ignored:
+        the patch is one archive and the exe is untouched.
         """
         original = _built_from(patch)
         found = siglus_files(game_path)
@@ -397,6 +399,7 @@ class SiglusAdapter(EngineAdapter):
             if not backup.exists():
                 _copy_in_place(target, backup)
                 if not _is_ours(backup, original):  # a full disk, a scanner: the copy is not what we asked for
+                    backup.unlink(missing_ok=True)  # or every later install refuses a backup it cannot explain
                     raise InstallConflict(f"could not back up {target.name} as {backup.name}; nothing was changed")
         else:
             raise InstallConflict("the Scene.pck in the game folder is neither the one this patch was built from nor "
@@ -418,7 +421,9 @@ class SiglusAdapter(EngineAdapter):
         if target is None or installed_sha is None:
             return  # nothing recorded, or a name this adapter did not write: never act on it
         backup = target.with_name(target.name + BACKUP_SUFFIX)
-        original = (installed_files or {}).get(installed_name.replace("\\", "/") + BACKUP_SUFFIX)
+        # The same key install wrote, from the file found rather than the recorded name, which may differ in case
+        rel = target.resolve().relative_to(game_path.resolve()).as_posix()
+        original = (installed_files or {}).get(rel + BACKUP_SUFFIX)
         current = _sha256(target)
         if current == installed_sha:  # still our patch: the original goes back
             _require_backup(backup, original, "nothing was changed")
@@ -433,10 +438,11 @@ class SiglusAdapter(EngineAdapter):
 def _built_from(patch: Path) -> str:
     """The hash of the archive the patch was built from, from the record beside it.
 
-    A build that failed after repacking can leave a record with no archive, or an older archive beside a newer record,
-    so the record is never trusted on its own: the archive must exist, and only a real file's hash counts.
+    A build that failed after repacking can leave a record with no archive, or a truncated archive beside an older
+    record, so the record is never trusted on its own: the archive must exist and hash to the one the record names.
     """
-    if _sha256(patch) is None:
+    digest = _sha256(patch)
+    if digest is None:
         raise ValueError(STALE_PATCH)
     try:
         record = json.loads(patch.with_name(BUILD_MANIFEST).read_text(encoding="utf-8"))
@@ -445,6 +451,8 @@ def _built_from(patch: Path) -> str:
     original = record.get("original_sha256") if isinstance(record, dict) else None
     if not isinstance(original, str) or not original:
         raise ValueError(STALE_PATCH)
+    if record.get("patch_sha256") != digest:  # an older build recorded none, so nothing vouches for this archive
+        raise ValueError(STALE_PATCH_UNRECORDED)
     return original
 
 
