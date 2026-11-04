@@ -639,7 +639,20 @@ test('switching to agy and back resets reasoning to Default', async () => {
   expect(screen.getByLabelText('Runner 1 reasoning')).toHaveValue('default')
 })
 
-test('a saved agy runner renders as agy without an endpoint or key and saves unchanged', async () => {
+test('saving with no config edit sends each stored config unchanged and no previous name', async () => {
+  const put = vi.spyOn(api, 'putRunners').mockImplementation(async (configs) => echoRunners(configs))
+  vi.spyOn(api, 'putRunnerKey').mockResolvedValue(undefined)
+  render(<RunnerEditor runners={[local, agy]} onSaved={() => {}} />)
+  // A typed key is what makes the section dirty without changing any config field.
+  await userEvent.click(within(screen.getByRole('region', { name: 'Runner 1' })).getByRole('button', { name: 'Edit' }))
+  await userEvent.type(screen.getByLabelText(/api key for local/i), 'k-1')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  const { has_key: _localKey, ...localConfig } = local
+  const { has_key: _agyKey, ...agyConfig } = agy
+  expect(put).toHaveBeenCalledWith([localConfig, agyConfig])
+})
+
+test('a saved agy runner renders as agy without an endpoint or key and saves an edited model', async () => {
   const put = vi.spyOn(api, 'putRunners').mockResolvedValue([agy])
   render(<RunnerEditor runners={[agy]} onSaved={() => {}} />)
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
@@ -654,7 +667,7 @@ test('a saved agy runner renders as agy without an endpoint or key and saves unc
   expect(put).toHaveBeenCalledWith([{ ...config, model: 'm2' }])
 })
 
-test('a saved API runner renders and saves unchanged', async () => {
+test('a saved API runner renders and saves an edited model', async () => {
   const put = vi.spyOn(api, 'putRunners').mockResolvedValue([local])
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
@@ -979,6 +992,15 @@ test('Save runners sits in the header, is disabled with no changes and states th
   await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
   expect(screen.getByText('1 unsaved change')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save runners' })).toBeEnabled()
+})
+
+test('removing a saved runner counts as one unsaved change', async () => {
+  render(<RunnerEditor runners={[saved('first', 'api'), saved('second', 'api')]} onSaved={vi.fn()} />)
+  const second = screen.getByRole('region', { name: 'Runner 2' })
+  await userEvent.click(within(second).getByRole('button', { name: 'Edit' }))
+  await userEvent.click(within(second).getByRole('button', { name: 'Remove runner' }))
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument()
+  expect(screen.queryByText('0 unsaved changes')).not.toBeInTheDocument()
 })
 
 test('an invalid row still reports its position among all rows', async () => {

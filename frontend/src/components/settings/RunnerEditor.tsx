@@ -159,7 +159,9 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
   const { dirty, markSaved } = useBaseline(toSnapshots(rows))
   useReportDirty(dirty, onDirtyChange)
 
-  const changedCount = rows.filter((row) => !row.saved || JSON.stringify(toSnapshots([row])) !== JSON.stringify(toSnapshots([toRow(0, row.saved)]))).length
+  // A removed saved runner is a change too, or deleting one would read "0 unsaved changes".
+  const removed = runners.filter((saved) => !rows.some((row) => row.saved?.name === saved.name)).length
+  const changedCount = removed + rows.filter((row) => !row.saved || JSON.stringify(toSnapshots([row])) !== JSON.stringify(toSnapshots([toRow(0, row.saved)]))).length
 
   const edit = (id: number, patch: Partial<Row>) => {
     setSaved(false)
@@ -264,7 +266,7 @@ export function RunnerEditor({ runners, onSaved, usedByDraft, onDirtyChange }: R
         <h3 className="text-pane font-semibold">Runners</h3>
         <span className="text-meta text-muted">{rows.length}</span>
         <div className="ml-auto flex items-center gap-3">
-          {dirty && (
+          {changedCount > 0 && (
             <span className="text-meta text-ochre-ink">
               {changedCount === 1 ? '1 unsaved change' : `${changedCount} unsaved changes`}
             </span>
