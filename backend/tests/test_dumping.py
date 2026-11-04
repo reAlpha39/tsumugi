@@ -239,7 +239,7 @@ def test_seed_dump_copies_an_artemis_lua_with_its_json(tmp_path):
     _write(previous, {"scenario/a.lua": b"a", "scenario/a.lua.json": b"[1]", "scenario/b.lua": b"b"})
     target.mkdir()
     assert seed_dump_from(previous, target) == 2
-    assert [p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()] == [
+    assert sorted(p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()) == [
         "scenario/a.lua", "scenario/a.lua.json", "scenario/b.lua"
     ]  # keeps `scenario/`
 
