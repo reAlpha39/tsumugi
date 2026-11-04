@@ -84,8 +84,9 @@ def write_script(data: bytes, messages: list[str]) -> bytes:
     for number, message in enumerate(messages, 1):
         if "]]" in message or message.endswith("]") or "\n" in message or "\r" in message:
             raise ValueError(f"entry {number}: {message!r} cannot sit inside [[…]]")
-    for number in range(len(reader.spans) - 1, -1, -1):  # backwards, so no later span shifts
-        start, end = reader.spans[number]
+    # the spans are in entry order, not file order: a block's `["tag"]` can precede its `["text"]`, so splice by
+    # offset, latest first, and no earlier span shifts
+    for number, (start, end) in sorted(enumerate(reader.spans), key=lambda span: span[1][0], reverse=True):
         text = text[:start] + messages[number] + text[end:]
     return text.encode("utf-8")
 
