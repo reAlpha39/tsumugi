@@ -10,6 +10,7 @@ archive beside a newer record), so install never trusts the record alone.
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -50,8 +51,17 @@ def built(tmp_path, patch_bytes: bytes, original_bytes: bytes) -> Path:
     build.mkdir(parents=True, exist_ok=True)
     (build / "Scene.pck").write_bytes(patch_bytes)
     (build / "siglus-build.json").write_text(
-        json.dumps({"original_sha256": sha(original_bytes), "const_profile": 2}), encoding="utf-8")
+        json.dumps({"original_sha256": sha(original_bytes), "patch_sha256": sha(patch_bytes), "const_profile": 2}),
+        encoding="utf-8")
     return build / "Scene.pck"
+
+
+def record(patch: Path, **keys) -> Path:
+    """Rewrite the record beside a built patch, keeping the two hashes unless `keys` replaces them."""
+    path = patch.with_name("siglus-build.json")
+    data = json.loads(path.read_text(encoding="utf-8")) | keys
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
 
 
 def install(adapter, patch: Path, game: Path, files: dict[str, str] | None = None, digest: str | None = None):
@@ -61,6 +71,11 @@ def install(adapter, patch: Path, game: Path, files: dict[str, str] | None = Non
 def folder(game: Path) -> dict[str, bytes]:
     """Every file under the game folder, as `{relative path: bytes}`."""
     return {p.relative_to(game).as_posix(): p.read_bytes() for p in game.rglob("*") if p.is_file()}
+
+
+def lowered(game: Path) -> dict[str, bytes]:
+    """`folder`, with the names lowercased: a restore through a lowercase record renames the file on Windows."""
+    return {rel.lower(): data for rel, data in folder(game).items()}
 
 
 def test_first_install(adapter, tmp_path):
@@ -140,17 +155,48 @@ def test_a_reinstall_whose_manifest_original_differs_is_refused(adapter, tmp_pat
 def test_missing_manifest_is_a_value_error(adapter, tmp_path):
     game = game_with(tmp_path)
     patch = built(tmp_path, PATCH, ORIG)
-    record = tmp_path / "build" / "siglus-build.json"
-    record.unlink()
+    path = record(patch)
+    path.unlink()
     with pytest.raises(ValueError, match="build the patch again"):
         install(adapter, patch, game)
-    record.write_text("{not json", encoding="utf-8")
+    path.write_text("{not json", encoding="utf-8")
     with pytest.raises(ValueError, match="build the patch again"):
         install(adapter, patch, game)
-    record.write_text(json.dumps({"const_profile": 2}), encoding="utf-8")  # no original to compare against
+    path.write_text(json.dumps({"const_profile": 2}), encoding="utf-8")  # no original to compare against
     with pytest.raises(ValueError, match="build the patch again"):
         install(adapter, patch, game)
     assert folder(game) == {EXE: b"MZ", REL: ORIG}  # nothing was touched
+
+
+@pytest.mark.parametrize("original", ["", 12], ids=["empty", "not-a-string"])
+def test_a_manifest_whose_original_is_not_a_hash_is_a_value_error(adapter, tmp_path, original):
+    game = game_with(tmp_path)
+    patch = built(tmp_path, PATCH, ORIG)
+    record(patch, original_sha256=original)
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(adapter, patch, game)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}
+
+
+def test_a_truncated_archive_beside_a_valid_manifest_is_refused(adapter, tmp_path):
+    """A repack that was killed leaves part of a `Scene.pck`; the record still names the game's own archive."""
+    game = game_with(tmp_path)
+    patch = built(tmp_path, PATCH, ORIG)
+    patch.write_bytes(b"PK\x03\x04 truncated")
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(adapter, patch, game)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}  # the game still runs
+
+
+def test_a_manifest_with_no_patch_hash_is_refused(adapter, tmp_path):
+    # an older build recorded only the original, so nothing vouches for the archive: the safe direction is to refuse
+    game = game_with(tmp_path)
+    patch = built(tmp_path, PATCH, ORIG)
+    path = record(patch)
+    path.write_text(json.dumps({"original_sha256": sha(ORIG), "const_profile": 2}), encoding="utf-8")
+    with pytest.raises(ValueError, match="build the patch again"):
+        install(adapter, patch, game)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}
 
 
 def test_a_manifest_with_no_archive_is_a_value_error(adapter, tmp_path):
@@ -221,12 +267,59 @@ def test_uninstall_with_the_backup_missing_or_changed_refuses(adapter, tmp_path,
     assert folder(game) == before  # our patch stays: deleting it would leave the game with no archive at all
 
 
+def test_a_corrupt_backup_copy_is_refused_and_leaves_the_folder_as_it_was(adapter, tmp_path, monkeypatch):
+    """A full disk or a scanner can write wrong bytes; a backup left behind would refuse every later install."""
+    game = game_with(tmp_path)
+    patch = built(tmp_path, PATCH, ORIG)
+    real = shutil.copyfile
+
+    def copyfile(src, dst, **kwargs):
+        real(src, dst, **kwargs)
+        if Path(dst).name == "Scene.pck.tsumugi-orig.part":  # the backup's own staging file, not the patch's
+            Path(dst).write_bytes(b"not what was asked for")
+
+    monkeypatch.setattr("app.engines.yuris.adapter.shutil.copyfile", copyfile)
+    with pytest.raises(InstallConflict) as e:
+        install(adapter, patch, game)
+    assert e.value.message == "could not back up Scene.pck as Scene.pck.tsumugi-orig; nothing was changed"
+    assert folder(game) == {EXE: b"MZ", REL: ORIG}  # no bad backup to wedge the next install
+
+
+def test_uninstall_restores_the_original_through_a_differently_spelled_record(adapter, tmp_path):
+    """The recorded name may differ in case or separator; the original is looked up by the path found, as install keys
+    it, or a hand-restored original would leave the backup orphaned when `patching` clears the record."""
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    for name in (REL.lower(), REL.replace("/", "\\")):
+        adapter.uninstall_patch(game, name, first.sha256, False, first.files)
+        assert lowered(game) == {EXE.lower(): b"MZ", REL.lower(): ORIG}
+        first = install(adapter, built(tmp_path, PATCH, ORIG), game)  # back to our patch for the next spelling
+
+
+def test_uninstall_after_a_hand_restore_deletes_the_backup_through_a_differently_spelled_record(adapter, tmp_path):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    (game / REL).write_bytes(ORIG)  # the owner restored the backup by hand
+    adapter.uninstall_patch(game, REL.upper(), first.sha256, False, first.files)
+    assert lowered(game) == {EXE.lower(): b"MZ", REL.lower(): ORIG}  # the backup is gone, so the record orphans nothing
+
+
 def test_uninstall_when_the_original_was_put_back_deletes_the_backup(adapter, tmp_path):
     game = game_with(tmp_path)
     first = install(adapter, built(tmp_path, PATCH, ORIG), game)
     (game / REL).write_bytes(ORIG)  # the owner restored the backup by hand
     adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
     assert folder(game) == {EXE: b"MZ", REL: ORIG}
+
+
+def test_uninstall_after_a_hand_restore_with_a_corrupt_backup_leaves_it(adapter, tmp_path):
+    game = game_with(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG), game)
+    (game / REL).write_bytes(ORIG)  # restored by hand
+    (game / BACKUP).write_bytes(b"not the game's original")
+    before = folder(game)
+    adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
+    assert folder(game) == before  # not ours to delete: a backup we cannot vouch for is left for the owner
 
 
 def test_nothing_recorded_is_a_noop(adapter, tmp_path):

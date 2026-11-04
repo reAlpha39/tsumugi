@@ -70,6 +70,7 @@ def test_happy_path(project, siglus_fake):
     assert sorted(p.name for p in out.iterdir()) == ["Scene.pck", "siglus-build.json"]  # no Gameexe.dat
     manifest = json.loads((out / "siglus-build.json").read_text(encoding="utf-8"))
     assert manifest["original_sha256"] == hashlib.sha256(orig.read_bytes()).hexdigest()
+    assert manifest["patch_sha256"] == hashlib.sha256(built_pck.read_bytes()).hexdigest()  # what Install checks
     assert manifest["const_profile"] == 2
     assert not build_work.exists()
     assert sorted(p.name for p in scripts.iterdir()) == ["a.dat.csv", "b.dat.csv", "siglus-export.json"]
@@ -306,6 +307,29 @@ def test_a_failed_repack_removes_an_old_built_archive(project, siglus_fake):
     with pytest.raises(RuntimeError):
         run_build(work, siglus_fake)
     assert not (out / "Scene.pck").exists()
+
+
+def test_a_repack_that_fails_after_writing_part_of_the_archive_leaves_neither_archive_nor_record(project,
+                                                                                                  siglus_fake,
+                                                                                                  monkeypatch):
+    """A killed repack can leave a truncated `Scene.pck`; beside a previous manifest it would install as a success."""
+    work = project()
+    out = work / "build"
+    out.mkdir(parents=True)
+    (out / "Scene.pck").write_bytes(b"OLD")
+    (out / "siglus-build.json").write_text(json.dumps({"original_sha256": "old", "const_profile": 2}),
+                                            encoding="utf-8")
+    real = siglus_fake.run
+
+    def run(argv, cwd):
+        if "--dat-repack" in argv:
+            Path(argv[-1]).write_bytes(b"PK\x03\x04 truncated")  # the tool died part-way through the archive
+            raise RuntimeError("the tool was killed")
+        return real(argv, cwd)
+
+    with pytest.raises(RuntimeError):
+        build_scene_pck(work / "source", work / "scripts", out, work / "siglus-build-work", run)
+    assert not (out / "Scene.pck").exists() and not (out / "siglus-build.json").exists()
 
 
 def test_an_old_built_archive_is_replaced(project, siglus_fake):

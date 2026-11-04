@@ -198,7 +198,8 @@ def _repack(profile: int, stage: Path, built: Path, run: Run, work: Path) -> Non
     """Steps 4 and 5: drop the text maps, then repack the stage into the archive.
 
     The CSVs never reach the repack, and an old archive is deleted first: a repack that fails must not leave the
-    previous translation where Install would pick it up as this build's result.
+    previous translation where Install would pick it up as this build's result. A repack that dies part-way through
+    leaves part of the archive; `_build`'s failure path takes that with it.
     """
     for text_map in stage.glob(f"*{TEXT_MAP_SUFFIX}"):
         text_map.unlink()
@@ -277,11 +278,17 @@ def _read_back(profile: int, built: Path, original: Path, run: Run, work: Path, 
                            "its key or string table is wrong")
 
 
-def _write_manifest(out_dir: Path, original: Path, profile: int) -> None:
-    """Step 9: what Install compares the game's `Scene.pck` against, so a game update is never overwritten."""
-    with original.open("rb") as f:
-        sha256 = hashlib.file_digest(f, "sha256").hexdigest()
-    (out_dir / BUILD_MANIFEST).write_text(json.dumps({"original_sha256": sha256, "const_profile": profile}), "utf-8")
+def _write_manifest(out_dir: Path, original: Path, built: Path, profile: int) -> None:
+    """Step 9: what Install compares against, so a game update is never overwritten and a truncated archive that a
+    killed repack left behind is never installed."""
+    (out_dir / BUILD_MANIFEST).write_text(json.dumps({"original_sha256": _sha256(original),
+                                                     "patch_sha256": _sha256(built), "const_profile": profile}),
+                                          "utf-8")
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> Path:
@@ -300,8 +307,8 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     stage, built = work / "stage", out_dir / "Scene.pck"
     baseline = _counts(profile, original, original, run, work)
     _apply(profile, stage, original, run, work, len(changed))
-    _repack(profile, stage, built, run, work)
-    try:  # a refused archive is deleted with the record: a `Scene.pck` in `build/` is what Install takes
+    try:  # an archive nothing vouches for is deleted with the record: a `Scene.pck` in `build/` is what Install takes
+        _repack(profile, stage, built, run, work)
         _check_counts(profile, built, original, baseline, run, work)
         _check_payload(profile, built, original, run, work)
         _read_back(profile, built, original, run, work, changed[0])
@@ -309,7 +316,7 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
         built.unlink(missing_ok=True)
         (out_dir / BUILD_MANIFEST).unlink(missing_ok=True)
         raise
-    _write_manifest(out_dir, original, profile)
+    _write_manifest(out_dir, original, built, profile)
     logger.info("Siglus build: wrote %s", built)
     return built
 
