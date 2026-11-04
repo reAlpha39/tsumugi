@@ -5,7 +5,15 @@ The fixtures in `real_output.py` are 0.5.8's measured output on a real `Scene.pc
 
 import pytest
 
-from app.engines.siglus.report import COUNT_KEYS, PayloadRow, ReportError, bad_scenes, parse_applied, parse_counts, parse_payload
+from app.engines.siglus.report import (
+    COUNT_KEYS,
+    PayloadRow,
+    ReportError,
+    bad_scenes,
+    parse_applied,
+    parse_counts,
+    parse_payload,
+)
 
 from .real_output import APPLY_OUTPUT, COUNTS_OUTPUT, PAYLOAD_OUTPUT
 
@@ -71,7 +79,8 @@ def test_bad_scenes_ignores_an_embedded_source_row():
 
 
 def test_a_name_with_a_space_is_kept_whole():
-    rows = parse_payload(table("0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -  real_diff  a 02"))
+    rows = parse_payload(table(
+        "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -  real_diff  a 02"))
     assert rows == [PayloadRow("a 02", "real_diff")]
 
 
