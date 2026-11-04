@@ -1,8 +1,11 @@
-"""Artemis script extraction: the `.ast` entries of the game's `.pfs` archives, read one script per VNTextPatch call.
+"""Artemis script extraction: the `.ast` and `scenario/*.lua` entries of the game's `.pfs` archives.
 
-GARbro lists and extracts an archive's entries; only `.ast` is read, and `system\\*.asb` and the media entries are
-never written. There is no decompress-and-sniff probe as BGI needs: a `.pfs` is a script archive when its listing
-holds `.ast` entries, and the archive name alone says nothing.
+GARbro lists and extracts an archive's entries; only `.ast` and `scenario/*.lua` are read, and `system\\*.asb`, the
+media entries and `system\\*.lua` are never written. There is no decompress-and-sniff probe as BGI needs: a `.pfs` is
+a script archive when its listing holds `.ast` or `scenario/*.lua` entries, and the archive name alone says nothing.
+
+An `.ast` is read one script per VNTextPatch call. A `.lua` is parsed in-process (`lua_scenario`), so the Lua path runs
+no subprocess for text and a Stop has nothing to kill there.
 
 `extractlocal` is all-or-nothing: one script it cannot read aborts the call and writes no JSON for any file in it
 (measured: `toshi_19.ast` on Toshiue Kanojo 2). So it is always called on exactly one file.
@@ -20,6 +23,7 @@ from pathlib import Path
 from app import garbro
 from app.core.config import Settings
 from app.core.tools import tool_path
+from app.engines.artemis import lua_scenario
 from app.engines.artemis.adapter import is_ast, pfs_archives, read_entries
 from app.engines.base import ImportFailed
 from app.engines.bgi.adapter import named
@@ -78,17 +82,18 @@ def _message(lines: list[str]) -> str:
 def extract_scripts(
     settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run
 ) -> Extracted:
-    """Every readable `.ast` script of the game's `.pfs` archives, and what could not be read.
+    """Every readable `.ast` and `scenario/*.lua` script of the game's `.pfs` archives, and what could not be read.
 
-    A script the tool could not read is skipped and named in `unreadable`, because one bad scene must not cost the
-    whole run. Nothing readable at all is an `ImportFailed`: a game whose scripts are all unreadable must say so
-    rather than import an empty project.
+    A script neither the tool nor the Lua reader could read is skipped and named in `unreadable`, because one bad
+    scene must not cost the whole run. Nothing readable at all is an `ImportFailed`: a game whose scripts are all
+    unreadable must say so rather than import an empty project.
     """
     work.mkdir(parents=True, exist_ok=True)
     taken: dict[str, bytes] = {}  # lower-cased rel -> the bytes that won it
     rels: dict[str, str] = {}  # lower-cased rel -> the rel as the winning entry spells it
     failed: list[str] = []  # an archive that would not list or come out, or a name GARbro would not write
-    unreadable: list[str] = []  # a rel VNTextPatch refused (nothing can supersede it: the loop above is done)
+    unreadable: list[str] = []  # a rel VNTextPatch or the Lua reader refused (nothing supersedes it: the loop is done)
+    not_scripts: list[str] = []  # a `.lua` that is not a scenario table; named only when nothing at all was read
     for archive in pfs_archives(game_path):
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             folder = Path(tmp)
@@ -98,22 +103,25 @@ def extract_scripts(
                 failed.append(archive.name)
                 continue
             ast = [name for name in names if is_ast(name)]
-            if not ast:
+            # by name only: `scenario/label.lua` passes here and is refused below, once its bytes are at hand
+            lua = [name for name in names if lua_scenario.is_scenario(name)]
+            wanted = [*ast, *lua]
+            if not wanted:
                 log(f"Skipped {archive.name}: no .ast scripts")
                 continue
             engine = sum(1 for name in names if name.lower().endswith(ENGINE_SCRIPTS))
             if engine:
                 log(f"Skipped {engine} engine scripts (.asb) in {archive.name}")
-            if unsafe := garbro.unsafe_names(ast):
+            if unsafe := garbro.unsafe_names(wanted):
                 log(f"Skipped {archive.name}: unsafe entry name {unsafe[0]}")
                 failed.extend(unsafe)
                 continue
-            if not _extract(settings, archive, ast, folder, run):
-                log(f"Could not extract {archive.name}; its {len(ast)} scripts are reported unread")
-                failed.extend(name.replace("\\", "/") for name in ast)
+            if not _extract(settings, archive, wanted, folder, run):
+                log(f"Could not extract {archive.name}; its {len(wanted)} scripts are reported unread")
+                failed.extend(name.replace("\\", "/") for name in wanted)
                 continue
             count = 0
-            for name in ast:
+            for name in wanted:
                 rel = name.replace("\\", "/")
                 path = folder / _local(name)
                 if path.is_symlink():
@@ -143,16 +151,25 @@ def extract_scripts(
     entries: dict[str, list[dict]] = {}
     for key in sorted(taken):
         rel = rels[key]
-        entries_or_none, message = read_one(settings, rel, taken[key], work, run)
+        if rel.lower().endswith(".lua"):
+            reader = "The Lua reader"
+            if not lua_scenario.is_scenario(rel, taken[key]):  # `scenario/label.lua` is a label index, not a script
+                log(f"Skipped {rel}: not a scenario table")
+                not_scripts.append(rel)
+                continue
+            entries_or_none, message = lua_scenario.read_entries(taken[key]), "not a scenario this reader understands"
+        else:
+            reader = "VNTextPatch"
+            entries_or_none, message = read_one(settings, rel, taken[key], work, run)
         if entries_or_none is None:
             unreadable.append(rel)
-            log(f"VNTextPatch could not read {rel}: {message}")
+            log(f"{reader} could not read {rel}: {message}")
             continue
         scripts[rel] = taken[key]
         entries[rel] = entries_or_none
     unreadable.extend(reported)
     if not scripts:  # nothing readable at all: say so rather than import an empty project
-        raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(unreadable)))}")
+        raise ImportFailed("", 0, f"could not read any story script: {named(sorted(set(unreadable) or not_scripts))}")
     return Extracted(scripts, entries, sorted(set(unreadable)))
 
 

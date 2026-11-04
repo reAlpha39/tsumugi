@@ -1,6 +1,6 @@
 """Extract with bundled tools for an Artemis game: GARbro lists and unpacks each `.pfs` archive, VNTextPatch reads each
-script, and the tree lands in dump/ for the shared import: `<rel>` and `<rel>.json` at the entry's own path
-(`script/scene_a.ast`).
+`.ast` and the Lua reader parses each `scenario/*.lua` in-process, and the tree lands in dump/ for the shared import:
+`<rel>` and `<rel>.json` at the entry's own path (`script/scene_a.ast`, `scenario/01/a.lua`).
 
 Same shape as the Yu-ris job (`yuris_extract`): stop-aware tool calls, the tree staged first and copied into dump/ only
 after the last call, so a Stop or a failure leaves dump/ and the extracted folder as they were. Nothing is written to
@@ -59,7 +59,8 @@ def start_artemis_extract(ctx: ProjectContext, settings: Settings) -> int:
 
 
 def _write_stage(stage: Path, got: Extracted) -> None:
-    """The job's folder layout, entry names being already validated and `/`-separated."""
+    """The job's folder layout, entry names being already validated and `/`-separated; a `.lua` is written exactly as
+    an `.ast` is, its sidecar holding the entries the Lua reader parsed."""
     for rel, data in got.scripts.items():
         target = stage / rel
         target.parent.mkdir(parents=True, exist_ok=True)
