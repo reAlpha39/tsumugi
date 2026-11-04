@@ -1,4 +1,4 @@
-"""Reading a generated Artemis `scenario/*.lua` into message entries.
+"""Reading and writing a generated Artemis `scenario/*.lua`.
 
 The older Artemis build (`リアルエロゲシチュエーション！ H×3`) keeps its story in Lua tables instead of `.ast`:
 
@@ -22,6 +22,10 @@ them — is refused too. `["prev"]` is skipped whole, never read.
 
 A choice is a tag of its own (`sel_text`, `charsel_text`) inside the block's `["tag"]` table, not a block, so its text
 becomes an entry of its own after the block's message, in tag order.
+
+`write_script` walks that same scanner, so the byte span it splices each message into is the span `read_entries` read the
+message from and the two cannot drift apart. Decoding and re-encoding UTF-8 is exact for the bytes this grammar admits,
+so every byte outside a message string survives unchanged.
 """
 
 WHITESPACE = " \t\r\n"
@@ -59,6 +63,33 @@ def read_entries(data: bytes) -> list[dict] | None:
         return None
 
 
+def write_script(data: bytes, messages: list[str]) -> bytes:
+    """`data` with the i-th entry's message replaced by `messages[i]`, everything else byte-identical.
+
+    Raises `ValueError` when `messages` does not line up with the file's entries, when the file is not one this module
+    fully understands, and for a message that cannot sit inside `[[…]]` (it holds `]]`, ends in `]`, or holds a line
+    break), naming the entry: a script is written whole or not at all.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"not a UTF-8 script: {exc}") from exc
+    reader = _Reader(text)
+    try:
+        entries = reader.entries()
+    except _Refused as exc:
+        raise ValueError(f"not a scenario this writer understands: {exc}") from exc
+    if len(messages) != len(entries) or len(reader.spans) != len(entries):
+        raise ValueError(f"{len(entries)} messages expected, {len(messages)} given")
+    for number, message in enumerate(messages, 1):
+        if "]]" in message or message.endswith("]") or "\n" in message or "\r" in message:
+            raise ValueError(f"entry {number}: {message!r} cannot sit inside [[…]]")
+    for number in range(len(reader.spans) - 1, -1, -1):  # backwards, so no later span shifts
+        start, end = reader.spans[number]
+        text = text[:start] + messages[number] + text[end:]
+    return text.encode("utf-8")
+
+
 class _Refused(Exception):
     """A byte outside the measured grammar. Carries what was expected, for a probe's eyes only."""
 
@@ -67,6 +98,9 @@ class _Reader:
     def __init__(self, text: str) -> None:
         self.text = text
         self.at = 0
+        # the body span of every message, in entry order, as `write_script` splices them
+        self.spans: list[tuple[int, int]] = []
+        self.span: tuple[int, int] | None = None  # set by `_long`, cleared by `_string`
 
     def entries(self) -> list[dict]:
         """Every scenario table in the file, refusing a file that holds none."""
@@ -103,8 +137,10 @@ class _Reader:
         self._equals()
         self._literal("{")
         message: str | None = None
+        own_span: tuple[int, int] | None = None
         name: str | None = None
         choices: list[str] = []
+        choice_spans: list[tuple[int, int]] = []
         while True:
             self._skip()
             if self._close():
@@ -114,46 +150,56 @@ class _Reader:
                 if message is not None:
                     raise _Refused("two text keys in one block")
                 message = self._text()
+                own_span = self.span
             elif key == "tag":
-                found, chosen = self._tags()
+                found, chosen, chosen_spans = self._tags()
                 name = found if name is None else name  # a character-select block names two; the first shows
                 choices.extend(chosen)
+                choice_spans.extend(chosen_spans)
             elif key == "prev":
                 self._skip_table()
             else:
                 raise _Refused(f"unknown block key {key!r}")
             self._comma()
         if message is None:
+            self.spans.extend(choice_spans)
             return [{"message": choice} for choice in choices]
         own = {"name": name, "message": message} if name is not None else {"message": message}
+        self.spans.append(own_span)  # the block's own message comes before its choices, as its entry does
+        self.spans.extend(choice_spans)
         return [own] + [{"message": choice} for choice in choices]
 
-    def _tags(self) -> tuple[str | None, list[str]]:
-        """The speaker a block's `["tag"]` table names, and the choice texts it holds in order."""
+    def _tags(self) -> tuple[str | None, list[str], list[tuple[int, int]]]:
+        """The speaker a block's `["tag"]` table names, and the choice texts it holds in order, with their spans."""
         self._literal("{")
         name: str | None = None
         choices: list[str] = []
+        choice_spans: list[tuple[int, int]] = []
         while True:
             self._skip()
             if self._close():
-                return name, choices
+                return name, choices, choice_spans
             self._index()  # the tag's own position in the block's tag table; the order is all that matters
             self._equals()
             self._literal("{")
-            tag, slots = self._tag_table()
+            tag, slots, spans = self._tag_table()
             if tag == "name":
                 if name is None:
                     name = self._speaker(slots)
             elif tag in CHOICE_TAGS:
                 if "text" not in slots:
                     raise _Refused(f"a {tag} tag with no text")
+                if "text" not in spans:
+                    raise _Refused(f"a {tag} tag whose text is not a [[…]] string")
                 choices.append(slots["text"])
+                choice_spans.append(spans["text"])
             self._comma()
 
-    def _tag_table(self) -> tuple[str, dict[str, str]]:
+    def _tag_table(self) -> tuple[str, dict[str, str], dict[str, tuple[int, int]]]:
         """One tag's own table, already open: `[1] = "<tag>"` then `["<slot>"] = <string>` pairs.
 
-        The tag's name and its string slots are returned; nothing else in the grammar reads a slot.
+        The tag's name, its string slots and the body span of every slot written as `[[…]]` are returned; nothing else
+        in the grammar reads a slot.
         """
         if self._index() != 1:
             raise _Refused("a tag with no name in slot 1")
@@ -161,12 +207,15 @@ class _Reader:
         tag = self._string()
         self._comma()
         slots: dict[str, str] = {}
+        spans: dict[str, tuple[int, int]] = {}
         while True:
             self._skip()
             if self._close():
-                return tag, slots
+                return tag, slots, spans
             slot = self._key()
             slots[slot] = self._string()
+            if self.span is not None:
+                spans[slot] = self.span
             self._comma()
 
     def _speaker(self, slots: dict[str, str]) -> str:
@@ -176,7 +225,7 @@ class _Reader:
         return slots["0"]
 
     def _text(self) -> str:
-        """A block's own message: `{[[…]]}`, and nothing else."""
+        """A block's own message: `{[[…]]}`, and nothing else. Its body span is left in `self.span`."""
         self._literal("{")
         self._skip()
         message = self._long()
@@ -234,18 +283,21 @@ class _Reader:
 
     def _string(self) -> str:
         """Either form of string: `[[…]]` or `"…"` with backslash escapes."""
+        self.span = None
         return self._long() if self._at("[[") else self._quoted()
 
     def _long(self) -> str:
-        """`[[…]]`, whose body never holds a line break in this grammar."""
+        """`[[…]]`, whose body never holds a line break in this grammar. Leaves the body's span in `self.span`."""
         self._literal("[[")
+        start = self.at
         end = self.text.find("]]", self.at)
         if end < 0:
             raise _Refused("unclosed [[")
-        body = self.text[self.at : end]
+        body = self.text[start:end]
         if "\n" in body or "\r" in body:
             raise _Refused("a line break inside [[…]]")
         self.at = end + 2
+        self.span = (start, end)
         return body
 
     def _quoted(self) -> str:
