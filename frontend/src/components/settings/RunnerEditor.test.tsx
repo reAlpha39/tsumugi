@@ -549,6 +549,8 @@ test('shows a Reasoning select on API cards only', async () => {
     ['High', 'high'],
   ])
   expect(select).toHaveValue('default')
+  // Open Runner 2 so the negative is about an open agy card, not a collapsed one.
+  await userEvent.click(within(screen.getByRole('region', { name: 'Runner 2' })).getByRole('button', { name: 'Edit' }))
   expect(screen.queryByLabelText('Runner 2 reasoning')).not.toBeInTheDocument()
 })
 
@@ -693,6 +695,8 @@ test('usedByDraft puts Used by Draft pill on the matching saved runner only, and
   const r2 = screen.getByRole('region', { name: 'Runner 2' })
   await userEvent.click(within(r1).getByRole('button', { name: 'Edit' }))
   expect(within(r1).getByText('Used by Draft')).toBeInTheDocument()
+  // Open Runner 2 so the negative is about an open non-matching card, not a collapsed one.
+  await userEvent.click(within(r2).getByRole('button', { name: 'Edit' }))
   expect(within(r2).queryByText('Used by Draft')).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
@@ -882,10 +886,12 @@ test('shows the JSON mode hint on an API card only', async () => {
   await userEvent.click(within(screen.getByRole('region', { name: 'Runner 1' })).getByRole('button', { name: 'Edit' }))
   const hint = 'Asks for a JSON reply. Turn it off if replies fail or come back short.'
   expect(within(screen.getByRole('region', { name: 'Runner 1' })).getByText(hint)).toBeInTheDocument()
+  // Open Runner 2 so the negative is about an open agy card, not a collapsed one.
+  await userEvent.click(within(screen.getByRole('region', { name: 'Runner 2' })).getByRole('button', { name: 'Edit' }))
   expect(within(screen.getByRole('region', { name: 'Runner 2' })).queryByText(hint)).not.toBeInTheDocument()
 })
 
-test('removes a runner from the header button', async () => {
+test('removes a runner after opening it', async () => {
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
   await userEvent.click(screen.getByRole('button', { name: 'Remove runner' }))
@@ -905,6 +911,14 @@ test('Edit opens the row and Close collapses it', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
   expect(screen.getByLabelText('Runner 1 model')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByLabelText('Runner 1 model')).not.toBeInTheDocument()
+})
+
+test('opening a second runner collapses the first', async () => {
+  render(<RunnerEditor runners={[saved('first', 'api'), saved('second', 'api')]} onSaved={vi.fn()} />)
+  await userEvent.click(within(screen.getByRole('region', { name: 'Runner 1' })).getByRole('button', { name: 'Edit' }))
+  expect(screen.getByLabelText('Runner 1 model')).toBeInTheDocument()
+  await userEvent.click(within(screen.getByRole('region', { name: 'Runner 2' })).getByRole('button', { name: 'Edit' }))
   expect(screen.queryByLabelText('Runner 1 model')).not.toBeInTheDocument()
 })
 
