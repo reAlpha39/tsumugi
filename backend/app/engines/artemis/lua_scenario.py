@@ -36,7 +36,7 @@ def is_scenario(rel: str, data: bytes | None = None) -> bool:
     bytes passes them and gets a `False` for it instead of a script reported unreadable. Whether the file is
     *fully* understood is still `read_entries`' answer, and its `None` is what the extraction reports.
     """
-    parts = rel.replace("\\", "/").split("/")
+    parts = rel.replace("\\", "/").lower().split("/")
     if not (len(parts) > 1 and parts[0] == "scenario" and parts[-1].endswith(".lua")):
         return False
     return data is None or b'scenario["' in data
@@ -46,7 +46,8 @@ def read_entries(data: bytes) -> list[dict] | None:
     """Every block of every `scenario["<name>"] = { … }` table, in file order.
 
     A block gives `{"name": <speaker>, "message": <text>}` (`{"message": …}` for narration), then one
-    `{"message": …}` per choice tag in that block. `None` for a file this reader does not fully understand.
+    `{"message": …}` per choice tag in that block. `[]` when the tables are understood and hold no blocks (four of
+    the game's scripts are like that); `None` for a file this reader does not fully understand.
     """
     try:
         text = data.decode("utf-8")
@@ -73,7 +74,7 @@ class _Reader:
         tables = 0
         while True:
             self._skip()
-            if self.at == len(self.text):
+            if self.at >= len(self.text):
                 break
             self._literal("scenario[")
             self._string()
@@ -184,7 +185,11 @@ class _Reader:
         return message
 
     def _skip_table(self) -> None:
-        """`["prev"]` is not read at all: skip its balanced table, strings and all."""
+        """`["prev"]` is not read at all: skip its balanced table, strings and all.
+
+        Only `[[…]]` and `"…"` are recognised as strings here, so a `prev` holding a Lua comment or a single-quoted
+        string would refuse the whole file; every measured `prev` is numbers and long brackets.
+        """
         self._literal("{")
         depth = 1
         while depth:
