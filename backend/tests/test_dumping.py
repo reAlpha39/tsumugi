@@ -228,6 +228,20 @@ def test_a_yuris_script_counts_as_a_script_but_its_json_does_not(tmp_path):
     assert count_scripts(tmp_path) == 2
 
 
+def test_an_artemis_lua_counts_as_a_script_but_its_json_does_not(tmp_path):
+    # the Artemis extraction job imports dump/ only when `count_scripts` finds something there
+    _write(tmp_path, {"scenario/01/a.lua": b"a", "scenario/01/a.lua.json": b"[]", "scenario/01/B.LUA": b"b"})
+    assert count_scripts(tmp_path) == 2
+
+
+def test_seed_dump_copies_an_artemis_lua_with_its_json(tmp_path):
+    previous, target = tmp_path / "old", tmp_path / "dump"
+    _write(previous, {"scenario/a.lua": b"a", "scenario/a.lua.json": b"[1]", "scenario/b.lua": b"b"})
+    target.mkdir()
+    assert seed_dump_from(previous, target) == 2
+    assert _tree(target) == ["a.lua", "a.lua.json", "b.lua"]  # flattened, as a dump is
+
+
 def test_seed_dump_copies_a_yuris_script_with_its_json_when_it_has_one(tmp_path):
     previous, target = tmp_path / "old", tmp_path / "dump"
     _write(previous, {"a.ybn": b"a", "a.ybn.json": b"[1]", "b.ybn": b"b"})  # b has no JSON: none is invented
