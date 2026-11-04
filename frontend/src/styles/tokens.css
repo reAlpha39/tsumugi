@@ -140,20 +140,28 @@
     line-height: 20px;
     font-variant-numeric: tabular-nums;
   }
+}
 
+@layer utilities {
   :where(input:not([type='checkbox']):not([type='radio']), select, textarea) {
     color: var(--ink);
-    transition: border-color 120ms ease;
+    border-color: var(--rule);
+    transition: border-color 120ms ease, background-color 120ms ease;
   }
 
   :where(input:not([type='checkbox']):not([type='radio']), select, textarea):hover:not(:disabled):not(:read-only) {
     border-color: var(--indigo-line);
   }
 
-  :where(input:not([type='checkbox']):not([type='radio']), select, textarea):focus-visible {
+  :where(input:not([type='checkbox']):not([type='radio']), select, textarea):not(:disabled):focus-visible {
     border-color: var(--indigo);
-    outline: 2px solid var(--indigo);
-    outline-offset: 2px;
+    outline: 2px solid color-mix(in srgb, var(--indigo) 32%, transparent);
+    outline-offset: 1px;
+    background-color: var(--input);
+  }
+
+  :where(input:not([type='checkbox']):not([type='radio']), select, textarea):not(:disabled) {
+    background-color: color-mix(in srgb, var(--input) 88%, var(--paper));
   }
 
   :where(input:not([type='checkbox']):not([type='radio']), select, textarea):disabled {
