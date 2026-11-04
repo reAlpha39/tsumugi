@@ -147,6 +147,23 @@ def test_a_choice_text_is_replaced_where_its_tag_holds_it():
     ]
 
 
+def test_a_tag_written_before_its_blocks_text_is_still_spliced_by_offset():
+    # the generator writes a block's keys in whatever order it emitted, so a choice's bytes can come first in the
+    # file while its entry comes second; splicing by entry order then shifts the wrong bytes and breaks the script
+    data = _file(
+        "[1] = \t{\r\n"
+        f'\t\t["tag"] = {{{_tags(CHOICE)}}},  \r\n'
+        '\t\t["text"] = {[[one]]},  \r\n'
+        "\t\t},\r\n"
+    )
+    assert read_entries(data) == [{"message": "one"}, {"message": "first line"}]
+    written = write_script(data, ["own message", "choice message"])
+    assert written == data.replace(b"[[first line]]", b"[[choice message]]").replace(
+        b"[[one]]", b"[[own message]]"
+    )
+    assert read_entries(written) == [{"message": "own message"}, {"message": "choice message"}]
+
+
 def test_two_scenario_tables_are_both_written():
     data = _file(_block(1, text="one"), name="a") + _file(_block(1, text="two"), name="b")
     written = write_script(data, ["first", "second"])
