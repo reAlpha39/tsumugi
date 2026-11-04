@@ -673,6 +673,13 @@ test('the Reference select defaults to Same as Draft when prepare is unset', () 
   expect(within(screen.getByLabelText('Reference runner')).getByRole('option', { name: 'Same as Draft' })).toBeInTheDocument()
 })
 
+test('the Reference section is a card titled Reference holding its one row', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  const card = screen.getByRole('region', { name: 'Reference' })
+  expect(within(card).getByRole('heading', { level: 3, name: 'Reference' })).toBeInTheDocument()
+  expect(within(card).getByLabelText('Reference runner')).toBeInTheDocument()
+})
+
 test('choosing a Reference runner writes stage_runners.prepare', async () => {
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'careful' }]} />)

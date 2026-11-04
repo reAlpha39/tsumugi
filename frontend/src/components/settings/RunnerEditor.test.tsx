@@ -711,6 +711,27 @@ test('an API runner shows visible labels for all fields; an agy runner omits End
   expect(within(r2).queryByText('JSON mode')).not.toBeInTheDocument()
 })
 
+test('an unsaved row offers Cancel instead of Remove runner, and Cancel drops it', async () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  const header = screen.getByRole('heading', { level: 3, name: 'Runners' }).parentElement!
+  // The count is the server's list, so a row that was never saved does not raise it.
+  expect(within(header).getByText('1')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  const row = screen.getByRole('region', { name: 'Runner 2' })
+  expect(within(row).queryByRole('button', { name: 'Remove runner' })).not.toBeInTheDocument()
+  await userEvent.click(within(row).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('region', { name: 'Runner 2' })).not.toBeInTheDocument()
+  expect(within(header).getByText('1')).toBeInTheDocument()
+  expect(screen.queryByText('1 unsaved change')).not.toBeInTheDocument()
+})
+
+test('a saved row keeps Remove runner and has no Cancel', async () => {
+  render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(screen.getByRole('button', { name: 'Remove runner' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+})
+
 test('the heading, runner count, Save runners and Add runner are in the header row, and status and key footnote are below cards', () => {
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   const heading = screen.getByRole('heading', { level: 3, name: 'Runners' })
@@ -773,7 +794,7 @@ test('onDirtyChange reports dirty state for edits, adds, removes, restores, and 
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 
   // Remove added row
-  await userEvent.click(within(screen.getByRole('region', { name: 'Runner 2' })).getByRole('button', { name: 'Remove runner' }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'Runner 2' })).getByRole('button', { name: 'Cancel' }))
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 
   // Remove row 1

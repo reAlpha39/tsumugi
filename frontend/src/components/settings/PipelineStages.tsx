@@ -3,6 +3,7 @@ import { useId, useRef, useState, type ReactNode } from 'react'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
+import { PartCard } from './PartCard'
 
 interface PipelineStagesProps {
   slug: string
@@ -272,9 +273,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
           />
         </StageRow>
       </div>
-      <section aria-labelledby="reference-heading" className="mt-6 rounded-card border border-rule bg-surface">
-        <h3 id="reference-heading" className="px-5 pt-4 text-pane font-semibold">Reference</h3>
-        <div className="mt-3">
+      <div className="mt-6">
+        <PartCard title="Reference">
           <StageRow
             name="Reference"
             sub="Also names speakers"
@@ -289,8 +289,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
               defaultOption={{ value: '', label: 'Same as Draft' }}
             />
           </StageRow>
-        </div>
-      </section>
+        </PartCard>
+      </div>
       {error && (
         <p role="alert" className="mt-2 text-crimson">
           {error}
