@@ -286,8 +286,8 @@ def test_install_refuses_a_lua_that_is_not_ours(lua_patch, game):
     assert (game / "scenario" / "01" / "a.lua").read_bytes() == b"an official loose script"
 
 
-def test_an_artemis_lua_project_builds_installs_and_uninstalls(project_ctx, db, monkeypatch):
-    """The whole path through `patching`: `patch_path` is the folder of loose scripts for this engine too."""
+def test_an_artemis_lua_project_builds_a_patch_of_loose_scripts(project_ctx, db, monkeypatch):
+    """`patch_path` is the folder of loose scripts for this engine too. (Install and uninstall are the `.ast` tests'.)"""
     db.get_one(Project, project_ctx.slug).engine = "artemis"
     db.commit()
 
