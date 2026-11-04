@@ -1,5 +1,5 @@
-import { CircleAlert } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { CircleAlert, TriangleAlert } from 'lucide-react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
@@ -21,6 +21,9 @@ interface StageRunnerSelectProps {
   runners: RunnerView[]
   onChange: (value: string) => void
   defaultOption?: { value: string; label: string; disabled?: boolean }
+  /** Ref forwarded to the underlying select, so a link elsewhere can move focus to it. */
+  selectRef?: React.Ref<HTMLSelectElement>
+  marked?: boolean
 }
 
 function StageRunnerSelect({
@@ -30,6 +33,8 @@ function StageRunnerSelect({
   runners,
   onChange,
   defaultOption,
+  selectRef,
+  marked = false,
 }: StageRunnerSelectProps) {
   const missing = value !== '' && !runners.some((runner) => runner.name === value)
   const sorted = [...runners].sort((a, b) => a.name.localeCompare(b.name))
@@ -38,12 +43,16 @@ function StageRunnerSelect({
   return (
     <div className="flex items-center gap-2">
       <select
+        ref={selectRef}
         aria-label={label}
         aria-describedby={missing ? missingId : undefined}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="h-8 rounded-control border border-rule bg-surface px-2 text-body disabled:opacity-50"
+        className={[
+          'h-8 rounded-control border bg-surface px-2 text-body disabled:opacity-50',
+          marked ? 'border-ochre bg-ochre-tint' : 'border-rule',
+        ].join(' ')}
       >
         {defaultOption && (
           <option value={defaultOption.value} disabled={defaultOption.disabled}>
@@ -88,15 +97,22 @@ function StageRow({ name, sub, description, children }: {
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
 export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
+  const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
+  if (seenStageRunners !== stageRunners) {
+    setSeenStageRunners(stageRunners)
+    setCurrent(stageRunners)
+  }
   const [honorifics, setHonorifics] = useState(standaloneHonorifics)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const reviewRef = useRef<HTMLSelectElement>(null)
   const draft = current.draft ?? ''
   const autofix = current.autofix ?? ''
   const review = current.review ?? ''
   const fluency = current.fluency ?? ''
   const escalate = current.escalate ?? ''
   const fallback = current.fallback ?? ''
+  const needsReview = fluency !== '' && review === ''
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -126,6 +142,19 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
 
   return (
     <div className="@container">
+      {needsReview && (
+        <div role="status" className="mb-3 flex items-start gap-2.5 rounded-card border border-need-line bg-need-bg px-4 py-2.5">
+          <TriangleAlert size={16} className="mt-0.5 shrink-0 text-ochre-ink" aria-hidden="true" />
+          <p>
+            <strong className="font-semibold">Review is off while Fluency is on.</strong>{' '}
+            Fluency polishes the English without the Japanese, so nothing checks a rewrite against the source.{' '}
+            <button type="button" className="text-indigo underline underline-offset-2" onClick={() => reviewRef.current?.focus()}>
+              Choose a Review runner
+            </button>
+            , or turn Fluency off.
+          </p>
+        </div>
+      )}
       <div className="flex flex-col">
         <StageRow name="Draft" description="Translates every line from the Japanese.">
           <StageRunnerSelect
@@ -148,6 +177,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
             runners={runners}
             onChange={(name) => void choose('review', name)}
             defaultOption={{ value: '', label: 'Off, skip review' }}
+            selectRef={reviewRef}
+            marked={needsReview}
           />
         </StageRow>
         <StageRow

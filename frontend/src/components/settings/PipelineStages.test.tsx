@@ -617,6 +617,47 @@ test('a stage row has no status rule down its left edge', () => {
   expect(row.className).not.toMatch(/border-l-/)
 })
 
+test('the banner appears only while Fluency is set and Review is not', () => {
+  const { rerender } = render(
+    <PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />
+  )
+  expect(screen.getByRole('status')).toHaveTextContent(/Review is off while Fluency is on/)
+  rerender(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ fluency: 'local', review: 'local' }}
+      runners={[local]}
+    />
+  )
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  rerender(<PipelineStages slug="s" standaloneHonorifics stageRunners={{}} runners={[local]} />)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('the banner link focuses the Review select', async () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
+  const link = within(screen.getByRole('status')).getByRole('button', { name: 'Choose a Review runner' })
+  await userEvent.click(link)
+  expect(screen.getByLabelText('Review runner')).toHaveFocus()
+})
+
+test('the Review select is marked while the banner is up and not after', () => {
+  const { rerender } = render(
+    <PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />
+  )
+  expect(screen.getByLabelText('Review runner')).toHaveClass('border-ochre')
+  rerender(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ fluency: 'local', review: 'local' }}
+      runners={[local]}
+    />
+  )
+  expect(screen.getByLabelText('Review runner')).toHaveClass('border-rule')
+})
+
 test('descriptions state what each stage does, and the honorifics box sits on its own line', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fluency: 'local' }} runners={[local]} />)
   expect(screen.getByText('Translates every line from the Japanese.')).toBeInTheDocument()
