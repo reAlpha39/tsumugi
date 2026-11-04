@@ -22,7 +22,7 @@ message has a speaker: read `SsMessage` alongside it, do not assume `claim[0]` i
 import csv
 import io
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from app.engines.siglus.ss_parser import SsMessage, nli_to_newline
@@ -33,6 +33,8 @@ SPEAKER = 2
 ASSET = 3
 
 _UNESCAPE = re.compile(r"\\(\\|n|r|t|u([dD][89a-fA-F][0-9a-fA-F]{2}))")
+# A lone surrogate cannot be encoded as UTF-8, so it travels as `\uD800`; the tool writes the hex uppercase.
+_SURROGATE = re.compile("[\ud800-\udfff]")
 # A ruby annotation: `総羽愛乃（ふさばあいの）`. The CSV holds the annotation as its own kind 3 row inside the run.
 _RUBY = re.compile(r"（[^（）]*）")
 _NAME_SPLIT = re.compile(r"[／/]")
@@ -83,6 +85,13 @@ def unescape(s: str) -> str:
     return _UNESCAPE.sub(_unescaped, s)
 
 
+def escape(s: str) -> str:
+    """The row field for a value: `unescape`'s inverse, the backslash first so it is escaped once."""
+    s = s.replace("\\", "\\\\")
+    s = s.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    return _SURROGATE.sub(lambda match: f"\\u{ord(match.group()):04X}", s)
+
+
 def _int(field: str, row_no: int, name: str) -> int:
     try:
         return int(field)
@@ -90,12 +99,15 @@ def _int(field: str, row_no: int, name: str) -> int:
         raise CsvError(row_no, f"{name} {field!r} is not a number") from None
 
 
+def _check_header(header: list[str] | None) -> None:
+    if tuple(header or ()) != HEADER:
+        raise CsvError(1, f"the header is not {','.join(HEADER)}")
+
+
 def read_rows(text: str) -> list[CsvRow]:
     """The CSV's rows in file order. The caller decodes the bytes, with `utf-8-sig`."""
     reader = csv.reader(io.StringIO(text, newline=""))
-    header = next(reader, None)
-    if tuple(header or ()) != HEADER:
-        raise CsvError(1, f"the header is not {','.join(HEADER)}")
+    _check_header(next(reader, None))
     rows: list[CsvRow] = []
     for row_no, fields in enumerate(reader, start=2):
         if not fields:
@@ -106,6 +118,34 @@ def read_rows(text: str) -> list[CsvRow]:
         index, kind = _int(fields[0], row_no, "index"), _int(fields[1], row_no, "kind")
         rows.append(CsvRow(index, kind, unescape(fields[2]), unescape(fields[3])))
     return rows
+
+
+def fill_csv(csv_text: str, replacements: Mapping[int, str]) -> str:
+    """The CSV with each named row's `replacement` set, for the caller to encode with `utf-8-sig`.
+
+    Every other field is written back exactly as read, `original` included: the tool compares it with the `.dat` and
+    refuses the whole file on a mismatch, so it must never be unescaped and re-escaped.
+    """
+    reader = csv.reader(io.StringIO(csv_text, newline=""))
+    _check_header(next(reader, None))
+    out = io.StringIO(newline="")
+    writer = csv.writer(out)
+    writer.writerow(HEADER)
+    seen: set[int] = set()
+    for row_no, fields in enumerate(reader, start=2):
+        if not fields:
+            continue
+        if len(fields) != len(HEADER):
+            raise CsvError(row_no, f"{len(fields)} fields, expected {len(HEADER)}")
+        index = _int(fields[0], row_no, "index")
+        if index in replacements:
+            fields[3] = escape(replacements[index])
+            seen.add(index)
+        writer.writerow(fields)
+    missing = [index for index in replacements if index not in seen]
+    if missing:
+        raise ValueError(f"row {missing[0]} is not in the csv")
+    return out.getvalue()
 
 
 def _macro_key(message: SsMessage) -> str:
