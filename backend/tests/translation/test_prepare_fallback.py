@@ -1,0 +1,146 @@
+import threading
+import time
+
+import pytest
+
+import app.core.proc as procs
+from app.db.models import JobEvent
+from app.translation.runners import Reply, RunnerError
+from tests.fakes import PrepareRunner
+from tests.prepare_helpers import proposals, propose_all, rows_for, run_prepare_job, stop_running, term
+
+
+@pytest.fixture
+def run(project_ctx):
+    def go(rows, runner, fallback=None):
+        return run_prepare_job(project_ctx, rows, runner, fallback=fallback)
+
+    return go
+
+
+def failing(msg="boom", reason="failed"):
+    return PrepareRunner(lambda req: RunnerError(msg, reason=reason))
+
+
+def named(answer, name="fb", max_concurrency=1):
+    fb = PrepareRunner(answer, max_concurrency=max_concurrency)
+    fb.name = name
+    return fb
+
+
+def errors(job):
+    return [entry["error"] for entry in job.log]
+
+
+def test_without_a_fallback_a_part_that_fails_twice_is_only_logged(project_ctx, run):
+    runner = failing()
+    job = run(rows_for(10), runner)
+    assert len(runner.requests) == 3 and any("boom" in e for e in errors(job))
+    with project_ctx.Session() as db:
+        assert db.query(JobEvent).filter_by(kind="fallback").count() == 0
+
+
+def test_a_blocked_batch_goes_to_the_fallback_with_full_samples_after_its_retry(project_ctx, run):
+    counts = []
+
+    def blocked(req):
+        counts.append(req.user.count("\n   - "))
+        return RunnerError("blocked", reason="blocked")
+
+    fb = named(propose_all)
+    job = run(rows_for(2), PrepareRunner(blocked), fb)
+    assert counts == [10, 6]
+    assert len(fb.requests) == 1 and fb.requests[0].user.count("\n   - ") == 10
+    assert len(proposals(project_ctx)) == 2 and job.status == "done"
+
+
+def test_only_the_failing_half_goes_to_the_fallback(project_ctx, run):
+    calls = []
+
+    def answer(req):
+        calls.append(req)
+        if len(calls) == 1 or term(0) in req.user:
+            return RunnerError("boom", reason="failed")
+        return propose_all(req)
+
+    fb = named(propose_all)
+    run(rows_for(10), PrepareRunner(answer), fb)
+    assert len(fb.requests) == 1 and len(fb.requests[0].line_ids) == 5 and term(0) in fb.requests[0].user
+    assert len(proposals(project_ctx)) == 10
+
+
+def test_the_fallback_also_failing_is_logged_with_both_errors(project_ctx, run):
+    fb = named(lambda req: RunnerError("bang", reason="failed"))
+    job = run(rows_for(10), failing(), fb)
+    assert len(job.log) == 2
+    for error in errors(job):
+        assert "boom" in error and "(fallback fb also failed: bang)" in error
+
+
+def test_a_fallback_reply_where_nothing_parses_is_a_failure(project_ctx, run):
+    fb = named(lambda req: {1: Reply("[]", "x")})
+    job = run(rows_for(10), failing(), fb)
+    assert all("(fallback fb also failed: unusable reply)" in e for e in errors(job))
+
+
+def test_a_fallback_with_no_replies_is_logged_as_an_empty_reply(project_ctx, run):
+    fb = named(lambda req: {})
+    job = run(rows_for(10), failing(), fb)
+    assert all("(fallback fb also failed: empty reply)" in e for e in errors(job))
+
+
+def test_a_fallback_answer_resets_the_failed_streak(project_ctx, run):
+    def answer(req):
+        return propose_all(req) if term(20) in req.user else RunnerError("bang", reason="failed")
+
+    job = run(rows_for(50), failing(), named(answer))
+    assert job.status == "done_with_errors" and job.chunks_done == 5
+
+
+def test_every_batch_failing_on_both_still_halts_after_three(project_ctx, run):
+    runner, fb = failing(), named(lambda req: RunnerError("bang", reason="failed"))
+    job = run(rows_for(40), runner, fb)
+    assert job.status == "failed" and len(runner.requests) == 9 and len(fb.requests) == 6
+
+
+def test_a_fallback_named_like_the_reference_runner_is_not_used(project_ctx, run):
+    fb = named(propose_all, name="fake")
+    run(rows_for(10), failing(), fb)
+    assert fb.requests == []
+
+
+def test_stop_during_the_fallback_call_writes_nothing_of_that_batch(project_ctx, run):
+    def answer(req):
+        stop_running(project_ctx)
+        return propose_all(req)
+
+    job = run(rows_for(10), failing(), named(answer))
+    assert job.status == "cancelled" and proposals(project_ctx) == {}
+
+
+def test_the_fallback_call_runs_owned_by_the_job(project_ctx, run):
+    owners = []
+
+    def answer(req):
+        owners.append(procs.current_owner.get())
+        return propose_all(req)
+
+    job = run(rows_for(10), failing(), named(answer))
+    assert owners and all(owner == (project_ctx.slug, job.id) for owner in owners)
+
+
+def test_fallback_calls_never_overlap_beyond_its_concurrency(project_ctx, run):
+    lock, state = threading.Lock(), {"now": 0, "max": 0}
+
+    def answer(req):
+        with lock:
+            state["now"] += 1
+            state["max"] = max(state["max"], state["now"])
+        time.sleep(0.05)
+        with lock:
+            state["now"] -= 1
+        return propose_all(req)
+
+    runner = PrepareRunner(lambda req: RunnerError("boom", reason="failed"), max_concurrency=3)
+    run(rows_for(30), runner, named(answer, max_concurrency=1))
+    assert state["max"] == 1

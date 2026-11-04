@@ -175,6 +175,7 @@ def run_prepare_job(
     *,
     ask_style: bool = False,
     setup: Any = None,
+    fallback: Any = None,
 ) -> Job:
     """Sets parser_config to SAMPLE_CONFIG.to_dict(), adds lines and commits only when the project has no lines yet,
     creates a queued job with `options` (default {"prepare": True}), calls run_prepare, returns the reloaded job."""
@@ -205,7 +206,7 @@ def run_prepare_job(
 
     from app.translation.prepare import run_prepare
 
-    run_prepare(ctx, job_id, runner)
+    run_prepare(ctx, job_id, runner, fallback)
 
     with ctx.Session() as db:
         reloaded = db.get(Job, job_id)
