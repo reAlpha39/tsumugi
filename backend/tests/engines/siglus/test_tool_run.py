@@ -10,9 +10,17 @@ from pathlib import Path
 import pytest
 
 from app.core import proc as procs
+from app.core.tools import ToolMissing
 from app.engines.siglus import tool
 
 FAKE = Path(__file__).parents[2] / "fake_siglus_ssu.py"
+
+
+@pytest.fixture
+def no_siglus_ssu(monkeypatch):
+    """The real prefix with the package missing, as on a machine that skipped requirements.txt."""
+    monkeypatch.setattr(tool, "PREFIX", list(tool.DEFAULT_PREFIX))
+    monkeypatch.setattr(tool.importlib.util, "find_spec", lambda name: None)
 
 
 @pytest.fixture
@@ -27,6 +35,21 @@ def tracked(monkeypatch):
 
     monkeypatch.setattr(procs, "tracked", spy)
     return entered
+
+
+def test_run_sync_refuses_a_missing_tool_without_spawning_anything(no_siglus_ssu, monkeypatch, tmp_path):
+    spawned = []
+    monkeypatch.setattr(tool.subprocess, "Popen", lambda *a, **k: spawned.append(a))
+    with pytest.raises(ToolMissing, match="pip install -r backend/requirements.txt"):
+        tool.run_sync(tool.command("-x", "Scene.pck", str(tmp_path)), tmp_path)
+    assert spawned == []
+
+
+def test_run_sync_runs_a_replaced_prefix(siglus_fake, tmp_path):
+    """A fake CLI needs no package: the install check is a no-op once `PREFIX` is replaced."""
+    siglus_fake.plan(profile=2)
+    returncode, _ = tool.run_sync(tool.command("--const-profile", "2", "-x", "Scene.pck", str(tmp_path)), tmp_path)
+    assert returncode == 0
 
 
 def test_run_sync_returns_the_exit_code_and_scrubbed_lines(siglus_fake, tracked, tmp_path):

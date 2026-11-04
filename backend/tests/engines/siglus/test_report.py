@@ -13,6 +13,7 @@ from app.engines.siglus.report import (
     parse_applied,
     parse_counts,
     parse_payload,
+    parse_payload_summary,
 )
 
 from .real_output import APPLY_OUTPUT, COUNTS_OUTPUT, PAYLOAD_OUTPUT
@@ -84,6 +85,10 @@ def test_a_name_with_a_space_is_kept_whole():
     assert rows == [PayloadRow("a 02", "real_diff")]
 
 
+def test_bad_scenes_compares_the_payload_without_case():
+    assert bad_scenes([PayloadRow("a06", "SAME"), PayloadRow("a07", "Text_Only")]) == []
+
+
 def test_bad_scenes_names_every_row_that_is_not_same_or_text_only():
     rows = parse_payload(table(
         "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          same        a01",
@@ -109,3 +114,34 @@ def test_parse_payload_quotes_a_malformed_table_line():
 
 def test_parse_payload_without_a_table_is_empty():
     assert parse_payload(COMPARE) == []
+
+
+def test_parse_payload_with_a_head_and_no_rows_is_empty():
+    lines = [*COMPARE, "", "Section differences:", HEADER, "",
+             "scene_data payload: same=0 text_only=0 real_diff=0 unavailable=0 INCOMPLETE=0"]
+    assert parse_payload(lines) == []
+
+
+def test_parse_payload_reads_an_indented_head():
+    rows = parse_payload([*COMPARE, "", "Section differences:", f"  {HEADER}",
+                          "  0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  "
+                          "-          real_diff   a01"])
+    assert rows == [PayloadRow("a01", "real_diff")]
+
+
+def test_parse_payload_refuses_rows_without_a_head():
+    """Rows with no head is the table not parsing, not an archive with nothing to compare."""
+    with pytest.raises(ReportError, match="START1"):
+        parse_payload([*COMPARE, "", "Section differences:",
+                       "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  "
+                       "-          real_diff   a01"])
+
+
+def test_parse_payload_summary_reads_the_measured_line():
+    assert parse_payload_summary(PAYLOAD_OUTPUT.splitlines()) == {
+        "same": 0, "text_only": 1, "real_diff": 0, "unavailable": 0, "INCOMPLETE": 0}
+
+
+def test_parse_payload_summary_without_the_line_raises():
+    with pytest.raises(ReportError, match="scene_data payload"):
+        parse_payload_summary(COMPARE)

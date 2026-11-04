@@ -15,6 +15,8 @@ from dataclasses import dataclass
 COUNT_KEYS = ("inc_prop", "inc_cmd", "scn_name", "scn_data_index", "scn_data_cnt")
 COMPARE_HEADING = "==== Compare ===="
 TABLE_HEAD = "START1"
+SUMMARY = "scene_data payload:"
+SUMMARY_KEYS = ("same", "text_only", "real_diff", "unavailable", "INCOMPLETE")
 APPLIED = re.compile(r"textmap: applied (\d+) changes")
 PAIR = re.compile(r"(\w+)=(-?\d+)")
 # `START1 LAST1 SIZE1 START2 LAST2 SIZE2 ID PAYLOAD NAME`: the starts and lasts are hex or `-`, the sizes ints, ID and
@@ -65,20 +67,40 @@ def parse_applied(lines: Sequence[str]) -> int:
 
 def parse_payload(lines: Sequence[str]) -> list[PayloadRow]:
     """The comparison's table rows: an empty list when nothing differs, since unchanged scenes are not printed."""
-    if not any(line.strip() == COMPARE_HEADING for line in lines):
+    head = next((i for i, line in enumerate(lines) if line.strip() == COMPARE_HEADING), None)
+    if head is None:
         raise ReportError("no comparison in the output")
-    after_head = lines[next((i for i, line in enumerate(lines) if line.startswith(TABLE_HEAD)), len(lines)) + 1:]
-    rows = []
-    for line in after_head:
-        if not line.strip():
-            break  # the summary line follows a blank line
-        if not (match := ROW.fullmatch(line.strip())):
-            raise ReportError(f"a comparison row does not fit: {line.strip()}")
-        rows.append(PayloadRow(match[9].strip(), match[8]))
+    rows: list[PayloadRow] = []
+    seen_head = False
+    for line in lines[head + 1:]:
+        stripped = line.strip()
+        if stripped.startswith(TABLE_HEAD):
+            seen_head = True
+        elif not stripped:
+            if seen_head:
+                break  # the summary line follows a blank line
+        elif seen_head:
+            if not (match := ROW.fullmatch(stripped)):
+                raise ReportError(f"a comparison row does not fit: {stripped}")
+            rows.append(PayloadRow(match[9].strip(), match[8]))
+        elif ROW.fullmatch(stripped):
+            raise ReportError(f"a comparison table has rows but no {TABLE_HEAD} head line")
     return rows
+
+
+def parse_payload_summary(lines: Sequence[str]) -> dict[str, int]:
+    """The line the tool prints under the table: how many scenes fell into each payload state, printed even when the
+    table is empty, so a build can cross-check the rows it read against the tool's own totals."""
+    for line in lines:
+        if line.strip().lower().startswith(SUMMARY):
+            values = {key: int(value) for key, value in PAIR.findall(line)}
+            if missing := [key for key in SUMMARY_KEYS if key not in values]:
+                raise ReportError(f"the {SUMMARY} line has no {missing[0]}")
+            return {key: values[key] for key in SUMMARY_KEYS}
+    raise ReportError(f"no {SUMMARY} line in the output")
 
 
 def bad_scenes(rows: Sequence[PayloadRow]) -> list[PayloadRow]:
     """The rows that say a scene's payload really changed: the build refuses an archive holding any of them."""
     return [row for row in rows
-            if not row.name.lower().endswith(SOURCE_SUFFIXES) and row.payload not in SAME_PAYLOADS]
+            if not row.name.lower().endswith(SOURCE_SUFFIXES) and row.payload.lower() not in SAME_PAYLOADS]
