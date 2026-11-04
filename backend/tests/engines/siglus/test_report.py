@@ -1,0 +1,102 @@
+"""Reading what `siglus-ssu` prints, so a build checks its own archive instead of trusting an exit code.
+
+The fixtures in `real_output.py` are 0.5.8's measured output on a real `Scene.pck`.
+"""
+
+import pytest
+
+from app.engines.siglus.report import COUNT_KEYS, PayloadRow, ReportError, bad_scenes, parse_applied, parse_counts, parse_payload
+
+from .real_output import APPLY_OUTPUT, COUNTS_OUTPUT, PAYLOAD_OUTPUT
+
+COUNTS = {"inc_prop": 356, "inc_cmd": 158, "scn_name": 86, "scn_data_index": 86, "scn_data_cnt": 86}
+HEADER = "START1      LAST1       SIZE1       START2      LAST2       SIZE2       ID         PAYLOAD     NAME"
+COMPARE = ["==== Compare ====", "file1: a.pck", "file2: b.pck"]
+
+
+def table(*rows: str) -> list[str]:
+    """A comparison whose section table holds `rows`."""
+    return [*COMPARE, "", "Section differences:", HEADER, *rows]
+
+
+def test_parse_counts_reads_the_measured_block():
+    assert COUNT_KEYS == ("inc_prop", "inc_cmd", "scn_name", "scn_data_index", "scn_data_cnt")
+    assert parse_counts(COUNTS_OUTPUT.splitlines()) == COUNTS
+
+
+def test_parse_counts_stops_at_the_first_line_that_is_not_indented():
+    """The structure rows below the counts block hold names like `inc_prop_list`; nothing past the block is read."""
+    lines = ["counts:", "  inc_prop=1  inc_cmd=2", "  scn_name=3  scn_data_index=4  scn_data_cnt=5",
+             "0x00000010  0x000943FF      4210  inc_prop_list",
+             "inc_prop=999 inc_cmd=999 scn_name=999 scn_data_index=999 scn_data_cnt=999"]
+    assert parse_counts(lines) == {"inc_prop": 1, "inc_cmd": 2, "scn_name": 3, "scn_data_index": 4, "scn_data_cnt": 5}
+
+
+def test_parse_counts_without_a_counts_line_raises():
+    with pytest.raises(ReportError, match="counts"):
+        parse_counts(["==== Analyze ====", "type: pck"])
+
+
+def test_parse_counts_names_a_missing_key():
+    lines = ["counts:", "  inc_prop=356  inc_cmd=158", "  scn_name=86  scn_data_index=86"]
+    with pytest.raises(ReportError, match="scn_data_cnt"):
+        parse_counts(lines)
+
+
+def test_parse_applied_reads_the_measured_output():
+    assert parse_applied(APPLY_OUTPUT.splitlines()) == 1
+
+
+def test_parse_applied_sums_every_applied_line_and_ignores_the_others():
+    lines = ["textmap: applied 2 changes", "textmap: map file not found: C:\\tmp\\a03.dat.csv",
+             "textmap: a02.dat: no changes to apply", "textmap: applied 3 changes"]
+    assert parse_applied(lines) == 5
+
+
+def test_parse_applied_without_an_applied_line_raises():
+    with pytest.raises(ReportError, match="applied"):
+        parse_applied(["textmap: a02.dat: no changes to apply"])
+
+
+def test_parse_payload_reads_the_measured_comparison():
+    assert parse_payload(PAYLOAD_OUTPUT.splitlines()) == [
+        PayloadRow("a01シーン０", "text_only"),
+        PayloadRow("_000_btn_test.ss", "-"),
+    ]
+
+
+def test_bad_scenes_ignores_an_embedded_source_row():
+    """The `.ss` row has no payload of its own, which is not a difference in a scene."""
+    assert bad_scenes(parse_payload(PAYLOAD_OUTPUT.splitlines())) == []
+
+
+def test_a_name_with_a_space_is_kept_whole():
+    rows = parse_payload(table("0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -  real_diff  a 02"))
+    assert rows == [PayloadRow("a 02", "real_diff")]
+
+
+def test_bad_scenes_names_every_row_that_is_not_same_or_text_only():
+    rows = parse_payload(table(
+        "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          same        a01",
+        "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          text_only   a02",
+        "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          real_diff   a03",
+        "0x00094417  0x00095488        4210  -           -                    0  -          -           a04",
+        "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          INCOMPLETE  a05",
+        "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          real_diff   x.inc",
+        "0x00094417  0x00095488        4210  0x00094417  0x00095495        4223  -          real_diff   y.SS",
+    ))
+    assert [row.name for row in bad_scenes(rows)] == ["a03", "a04", "a05"]
+
+
+def test_parse_payload_without_a_comparison_raises():
+    with pytest.raises(ReportError, match="no comparison in the output"):
+        parse_payload(["==== Analyze ====", "type: pck"])
+
+
+def test_parse_payload_quotes_a_malformed_table_line():
+    with pytest.raises(ReportError, match="0x00094417  oops"):
+        parse_payload(table("0x00094417  oops"))
+
+
+def test_parse_payload_without_a_table_is_empty():
+    assert parse_payload(COMPARE) == []
