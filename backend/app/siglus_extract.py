@@ -29,7 +29,7 @@ from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
 from app.engines.base import ImportFailed
 from app.engines.siglus import extract, tool
-from app.engines.siglus.adapter import ORIGINAL_PCK, SiglusAdapter, siglus_files
+from app.engines.siglus.adapter import ORIGINAL_PCK, SiglusAdapter, original_scene_pck
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
@@ -64,12 +64,12 @@ def start_siglus_extract(ctx: ProjectContext, settings: Settings) -> int:
     return job_id
 
 
-def _scene_pck(game_path: Path) -> Path:
-    """The archive the game reads. Detection already said there is one."""
-    found = siglus_files(game_path)
-    if found is None:  # the folder changed since detection
-        raise ImportFailed("", 0, "no SiglusEngine.exe and Scene.pck in the game folder")
-    return found[1]
+def _scene_pck(ctx: ProjectContext, game_path: Path) -> Path:
+    """The archive to read: the game's own `Scene.pck`, or the backup of it while our patch is installed."""
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        installed_name, installed_sha = project.installed_patch_name, project.installed_patch_sha256
+    return original_scene_pck(game_path, installed_name, installed_sha)
 
 
 def _copy_original(pck: Path, stage: Path) -> None:
@@ -129,7 +129,7 @@ def _publish(stage: Path, dump: Path, ctx: ProjectContext, job_id: int) -> bool:
 def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> str:
     """Runs the tools and stages the whole tree in the work folder, then publishes it. Returns "import" (dump/ is
     ready) or a final status, which leaves dump/ as it found it."""
-    pck = _scene_pck(game_path)
+    pck = _scene_pck(ctx, game_path)
     got = extract.extract_scenes(
         pck, work / "tmp", lambda message: _log(ctx, job_id, "info", message), siglus_runner(ctx, job_id)
     )
