@@ -83,6 +83,7 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      <DebouncedInput inputRef={searchRef} label="Search" placeholder="Search speaker, text or #id" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
       <select
         aria-label="File"
         value={filters.file_id ?? ''}
@@ -112,7 +113,6 @@ export function FilterBar({ slug, filters, onChange }: FilterBarProps) {
           </option>
         ))}
       </select>
-      <DebouncedInput inputRef={searchRef} label="Search" placeholder="Search speaker, text or #id" value={filters.q ?? ''} onCommit={(q) => onChange({ q: q || undefined })} />
       {filesFailed && <span className="text-meta text-crimson">Could not load the file list.</span>}
     </div>
   )

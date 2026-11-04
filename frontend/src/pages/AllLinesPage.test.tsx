@@ -94,6 +94,7 @@ test('Scripts has one search for speakers, text and line ids alongside the other
   expect(searches).toHaveLength(1)
   expect(searches[0]).toHaveAccessibleName('Search')
   expect(searches[0]).toHaveAttribute('placeholder', 'Search speaker, text or #id')
+  expect(searches[0].compareDocumentPosition(screen.getByRole('combobox', { name: 'File' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument()
   expect(screen.queryByRole('searchbox', { name: 'Speaker' })).not.toBeInTheDocument()
   expect(screen.getByRole('combobox', { name: 'File' })).toBeInTheDocument()
