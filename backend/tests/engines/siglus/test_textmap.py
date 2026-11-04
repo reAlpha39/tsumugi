@@ -213,7 +213,23 @@ def test_rows_are_matched_in_index_order_not_file_order():
     assert match_messages(messages, rows).rows == [(2,), (9,)]
 
 
-def test_a_ruby_split_message_claims_all_four_rows_and_its_speaker():
+def test_a_macro_row_out_of_file_order_claims_the_message_row_not_the_asset_row():
+    # File order is the reverse of index order, so a file position is not a rank in the index-ordered list.
+    rows = [CsvRow(1, 3, "【サナ】「さむっ…」", ""), CsvRow(0, 3, "_00ef_ny", "")]
+    result = match_messages(parse_ss(SANA), rows)
+    assert result.rows == [(1,)]
+    assert result.unclaimed == []
+
+
+def test_out_of_file_order_a_macro_and_a_native_message_keep_their_own_rows():
+    rows = [CsvRow(5, 1, "「あ」", ""), CsvRow(3, 3, "【A】「い」", "")]
+    messages = parse_ss('「あ」R\n@T("【A】「い」")R')
+    result = match_messages(messages, rows)
+    assert result.rows == [(5,), (3,)]
+    assert result.unclaimed == []
+
+
+def test_a_ruby_split_message_claims_every_row_of_its_run_and_its_speaker():
     [ruby] = parse_ss("【愛乃】「総羽愛乃（ふさばあいの）です」R")
     rows = [
         CsvRow(0, 2, "愛乃", ""),
@@ -223,7 +239,7 @@ def test_a_ruby_split_message_claims_all_four_rows_and_its_speaker():
         CsvRow(4, 1, "です」", ""),
     ]
     result = match_messages([ruby], rows)
-    assert result.rows == [(0, 1, 3, 4)]
+    assert result.rows == [(0, 1, 2, 3, 4)]  # the kind 3 ruby row between the dialogue rows is claimed too
     assert result.unclaimed == []
 
 

@@ -134,15 +134,16 @@ def _export_basename(rel: str, taken: dict[str, str]) -> str:
     return name
 
 
-def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...]) -> list[tuple[int, str]]:
+def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], warnings: list[str]) -> list[tuple[int, str]]:
     """The row values a message writes, as `(index, replacement)` in the order its rows are listed: a macro message
     owns one row holding `【name】text`, a native one its speaker row (only when it has a speaker) and its text row.
 
     A macro row keeps `NLI` because that is how the game's own text maps spell a break there; a native row takes a
     real newline, which the CSV writer escapes. A speaker on a narration line is ignored: it has no speaker row.
 
-    A ruby-annotated message is split over several kind 1 rows that the game joins, and a CSV cannot drop the extra
-    Japanese: the body goes into the first one and the rest keep their own text, which is warned about, not hidden.
+    A message split over several rows (a ruby annotation, a line break) cannot be dropped from the CSV, and the game
+    joins the run: the body goes into the first kind 1 row and every other row of the run is blanked, so the player
+    reads the English alone. Measured on anemoi: the tool accepts it, and the blanked rows leave the compiled table.
     """
     if msg.shape == "macro":
         name = m.speaker if (msg.speaker is not None and m.speaker) else msg.speaker
@@ -150,20 +151,30 @@ def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...]) -> list
         return [(rows[0], prefix + m.body.replace("\r\n", "NLI").replace("\n", "NLI"))]
     values = [(rows[0], m.speaker)] if msg.speaker is not None and m.speaker else []
     text_rows = rows[1:] if msg.speaker is not None else rows
-    if len(text_rows) > 1:
-        logger.warning("%s:%d is split over %d rows; the translation goes into the first and the rest stay Japanese",
-                       rel, m.ordinal, len(text_rows))
-    return values + [(text_rows[0], m.body.replace("\r\n", "\n"))]
+    body = m.body.replace("\r\n", "\n")
+    if len(text_rows) == 1:
+        return values + [(text_rows[0], body)]
+    logger.warning("%s:%d spans %d rows; %d were blanked", rel, m.ordinal, len(text_rows), len(text_rows) - 1)
+    # The build has no log of its own, so the manifest carries this one to the build log.
+    warnings.append(f"{rel}:{m.ordinal} spans {len(text_rows)} rows; {len(text_rows) - 1} were blanked")
+    # Every row of the run the body did not go into is blanked, the kind 3 ruby row between the dialogue rows included,
+    # or the game joins its Japanese onto the English.
+    written = values + [(text_rows[0], body)]
+    taken = {index for index, _ in written}
+    return written + [(index, "") for index in rows if index not in taken]
 
 
-def _collect(rel: str, ordinal: int, index: int, text: str, collected: dict[int, tuple[str, str]]) -> None:
+def _collect(rel: str, ordinal: int, index: int, text: str, collected: dict[int, tuple[str, str]],
+             warnings: list[str]) -> None:
     """Collect a row's replacement, the first winning: the game merges a repeated string into one row, so two lines
     can share it, and the build must not fail over text it cannot represent twice."""
     if index not in collected:
         collected[index] = (text, f"{rel}:{ordinal}")
     elif collected[index][0] != text:
-        logger.warning("row %d of %s is shared: %s and %s translated it differently; the first one ships",
-                       index, rel, collected[index][1], f"{rel}:{ordinal}")
+        message = (f"row {index} of {rel} is shared: {collected[index][1]} and {rel}:{ordinal} translated it "
+                   f"differently; the first one ships")
+        logger.warning("%s", message)
+        warnings.append(message)
 
 
 def _text_map_text(source: Path, rel: str, names: dict[str, str]) -> str:
@@ -175,7 +186,8 @@ def _text_map_text(source: Path, rel: str, names: dict[str, str]) -> str:
     return (source / found).read_text("utf-8-sig")
 
 
-def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched) -> dict[int, str]:
+def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched,
+                  warnings: list[str]) -> dict[int, str]:
     """The row values a scene's translated lines write, or a `StaleExport` when the staged scene or its text map no
     longer says what the import read: a hash mismatch means the game's text changed, so its rows cannot be trusted.
     """
@@ -184,8 +196,8 @@ def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched) -> dict[
         msg = parsed[m.ordinal] if 0 <= m.ordinal < len(parsed) else None
         if msg is None or _hash(msg.speaker, msg.text) != m.source_hash:
             raise StaleExport(rel)
-        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal]):
-            _collect(rel, m.ordinal, index, text, collected)
+        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal], warnings):
+            _collect(rel, m.ordinal, index, text, collected, warnings)
     return {index: text for index, (text, _) in collected.items()}
 
 
@@ -312,7 +324,7 @@ class SiglusAdapter(EngineAdapter):
         shutil.rmtree(out_dir, ignore_errors=True)
         out_dir.mkdir(parents=True)
         source = workdir / "source"
-        names, taken, written = _by_case(_folder_files(source)), {}, []
+        names, taken, written, warnings = _by_case(_folder_files(source)), {}, [], []
         for rel, msgs in messages.items():
             if not msgs:
                 continue
@@ -324,11 +336,13 @@ class SiglusAdapter(EngineAdapter):
             except (OSError, ValueError, csv.Error):  # a scene or text map that changed since the import
                 raise StaleExport(rel) from None
             target = out_dir / _export_basename(rel, taken)
-            target.write_bytes(fill_csv(text, _replacements(rel, msgs, parsed, matched)).encode("utf-8-sig"))
+            values = _replacements(rel, msgs, parsed, matched, warnings)
+            target.write_bytes(fill_csv(text, values).encode("utf-8-sig"))
             written.append(target)
         if not written:
             raise ValueError("nothing to export")
-        (out_dir / EXPORT_MANIFEST).write_text(json.dumps({"const_profile": profile}), "utf-8")
+        # The build has no log of its own, so it appends these to its own.
+        (out_dir / EXPORT_MANIFEST).write_text(json.dumps({"const_profile": profile, "warnings": warnings}), "utf-8")
         return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
