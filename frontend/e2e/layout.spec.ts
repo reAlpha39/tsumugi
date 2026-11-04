@@ -275,6 +275,27 @@ test.describe('layout sweep', () => {
     expect(title!.y).toBeLessThan(menu!.y + menu!.height)
   })
 
+  for (const width of [896, 1440]) {
+    test(`Projects toolbar fills the row at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      await page.goto('/')
+      const [search, ...filters] = await Promise.all([
+        page.getByRole('searchbox', { name: 'Search projects' }).boundingBox(),
+        ...['Status', 'Engine', 'Sort'].map(name => page.getByRole('combobox', { name }).boundingBox()),
+      ])
+      expect(search).not.toBeNull()
+      expect(filters.every(box => box !== null)).toBe(true)
+      expect(filters.map(box => box!.width)).toEqual([192, 192, 192])
+      expect(filters[0]!.x).toBeGreaterThan(search!.x + search!.width)
+      expect(filters[0]!.y).toBe(search!.y)
+      expect(filters[0]!.x).toBeLessThan(filters[1]!.x)
+      expect(filters[1]!.x).toBeLessThan(filters[2]!.x)
+      expect(filters[2]!.x + filters[2]!.width).toBeLessThanOrEqual(width)
+      if (width === 1440) expect(search!.width).toBeGreaterThan(400)
+    })
+  }
+
   for (const width of INSPECTOR_WIDTHS) {
     test(`pending extract approval fits at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
