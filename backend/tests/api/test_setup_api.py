@@ -72,6 +72,15 @@ def test_prepare_passes_the_fallback_and_records_it(client, project_slug, db_for
         assert job.options["fallback"] is True
 
 
+def test_prepare_hands_the_run_the_base_style_guide_as_the_settings_hold_it(client, project_slug, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: calls.append(a))
+    client.put("/api/settings/base-style-guide", json={"text": "Context: <x>\nOwner base."})
+    assert client.post(f"/api/projects/{project_slug}/prepare").status_code == 201
+    assert calls[0][4] == "Context: <x>\nOwner base."
+
+
 def test_get_proposals_reports_the_runner_the_job_used(client, project_slug, db_for, monkeypatch):
     monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
     monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)
