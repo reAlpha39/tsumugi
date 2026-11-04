@@ -1,7 +1,7 @@
 """Artemis: scripts read from `.pfs` archives with the bundled GARbro and VNTextPatch (later tasks).
 
-A folder is this engine when it holds an `.exe` and a `*.pfs` whose first three bytes say `pf6` or `pf8`. The
-archive's name matters: `.pfs.000` and up are media, and an older `pf2` archive holds no scripts. The scripts are
+A folder is this engine when it holds an `.exe` and an archive whose first three bytes say `pf6` or `pf8`, named
+`*.pfs` or a split such as `*.pfs.002`; an older `pf2` archive holds no scripts. The scripts are
 `.ast`, UTF-8, and the engine reads a loose file before the archived copy, so the patch is a folder of exported
 scripts laid over the game's own tree. Detection probes the magic only; whether an archive holds any `.ast` is the
 extraction's question.
@@ -41,10 +41,11 @@ PFS_MAGICS = (b"pf6", b"pf8")
 NOTHING_TO_EXTRACT = (
     "Dump by playing and Let an agent extract are Kirikiri's; an Artemis game's scripts come from Extract with bundled tools"
 )
-# Every script came back as a stub: the game keeps its story text outside its scripts, so BGI's "nothing read" would
-# be built from an empty `unreadable` list and explain nothing.
+# Every script came back as a stub: the text is in the scripts but in a layout VNTextPatch cannot read, so BGI's
+# "nothing read" would be built from an empty `unreadable` list and explain nothing.
 NO_TEXT = (
-    "no .ast script holds Japanese text: this game keeps its story text outside its scripts, which Tsumugi does not read"
+    "no .ast script in a layout Tsumugi reads: this game's .ast files hold their text in per-language tables (text[N].ja), "
+    "which VNTextPatch cannot read"
 )
 
 logger = logging.getLogger(__name__)
@@ -59,10 +60,19 @@ def _has_magic(path: Path) -> bool:
 
 
 def pfs_archives(game_path: Path) -> list[Path]:
-    """Every script `.pfs` in the folder or one level down, sorted by path."""
-    found = (p for p in game_path.glob("*") if p.suffix.lower() == ".pfs")
-    below = (p for p in game_path.glob("*/*") if p.suffix.lower() == ".pfs")
+    """Every script `.pfs` in the folder or one level down, sorted by path.
+
+    A name counts when a `.pfs` part ends it or is followed only by `.` and digits, so a split archive such as
+    `root.pfs.002` is found; the magic decides, so a `pf2` media split still is not.
+    """
+    found = (p for p in game_path.glob("*") if _pfs_name(p.name))
+    below = (p for p in game_path.glob("*/*") if _pfs_name(p.name))
     return sorted(p for p in [*found, *below] if _has_magic(p))
+
+
+def _pfs_name(name: str) -> bool:
+    stem, dot, rest = name.lower().rpartition(".pfs")
+    return bool(dot) and (not rest or (rest.startswith(".") and rest[1:].isdigit()))
 
 
 def is_ast(rel: str) -> bool:
