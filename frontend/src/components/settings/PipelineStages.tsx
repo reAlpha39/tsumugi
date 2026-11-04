@@ -51,8 +51,8 @@ function StageRunnerSelect({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         className={[
-          'h-8 rounded-control border bg-surface px-2 text-body disabled:opacity-50',
-          marked ? 'border-ochre bg-ochre-tint' : 'border-rule',
+          'h-8 w-full rounded-control border px-2 text-body disabled:opacity-50',
+          marked ? 'border-ochre bg-ochre-tint' : 'border-rule bg-surface',
         ].join(' ')}
       >
         {defaultOption && (

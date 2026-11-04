@@ -178,6 +178,46 @@ test.describe('layout sweep', () => {
     expect(await sweep(page)).toEqual([])
   })
 
+  test('Projects toolbar keeps search and equal filters on one row at 896 and 1440', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/')
+    const search = page.getByRole('searchbox', { name: 'Search projects' })
+    await expect(search).toBeVisible()
+
+    for (const width of [896, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      const measured = await search.evaluate(input => {
+        const box = (el: Element) => {
+          const { x, y, width, height, right } = el.getBoundingClientRect()
+          return { x, y, width, height, right }
+        }
+        const toolbar = input.parentElement!.parentElement!
+        const selects = [...toolbar.querySelectorAll('select')]
+        const items = selects.map(box)
+        const style = getComputedStyle(selects[0])
+        return {
+          search: box(input), filters: items,
+          paddingRight: parseFloat(style.paddingRight),
+          toolbar: box(toolbar),
+        }
+      })
+      expect(measured.filters.every(item => Math.abs(item.y - measured.search.y) <= 1), `filter row at ${width}px`).toBe(true)
+      expect(Math.max(...measured.filters.map(item => item.width)) - Math.min(...measured.filters.map(item => item.width))).toBeLessThanOrEqual(1)
+      expect(measured.search.width).toBeGreaterThan(measured.filters[0].width)
+      expect(measured.filters[0].x).toBeGreaterThanOrEqual(measured.search.right + 8)
+      expect(measured.toolbar.right - measured.filters[2].right).toBeLessThanOrEqual(18)
+      expect(measured.paddingRight).toBeGreaterThanOrEqual(24)
+    }
+
+    await page.setViewportSize({ width: 680, height: 900 })
+    const narrow = await search.evaluate(input => ({ search: input.getBoundingClientRect(), filter: document.querySelector('select[aria-label="Status"]')!.getBoundingClientRect() }))
+    expect(narrow.filter.y).toBeGreaterThan(narrow.search.y)
+
+    await search.focus()
+    await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineStyle)).toBe('solid')
+    await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineWidth)).toBe('2px')
+  })
+
   test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {
     let rowLength = 52
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
@@ -273,6 +313,26 @@ test.describe('layout sweep', () => {
     const [menu, title] = [await row.getByRole('button', { name: /^More for/ }).boundingBox(), await row.getByRole('link', { name: 'Layout' }).boundingBox()]
     expect(menu!.y).toBeLessThan(title!.y + title!.height)
     expect(title!.y).toBeLessThan(menu!.y + menu!.height)
+  })
+
+  test('the Review warning tint remains visible on its select', async ({ page }) => {
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.goto('/p/layout/settings/pipeline')
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/projects/layout') && r.request().method() === 'PATCH' && r.ok()),
+      page.getByLabel('Fluency runner').selectOption('fake'),
+    ])
+    const review = page.getByLabel('Review runner')
+    await expect(page.getByRole('status')).toContainText('Review is off while Fluency is on.')
+    const tint = await review.evaluate(() => {
+      const marker = document.createElement('div')
+      marker.className = 'bg-ochre-tint'
+      document.body.append(marker)
+      const color = getComputedStyle(marker).backgroundColor
+      marker.remove()
+      return color
+    })
+    await expect.poll(() => review.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(tint)
   })
 
   for (const width of INSPECTOR_WIDTHS) {
