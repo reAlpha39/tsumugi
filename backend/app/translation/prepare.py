@@ -362,9 +362,9 @@ def _character_proposal(
 
 
 def _harvest_of(proposals: Sequence[Proposal]) -> _Harvest:
-    """The harvest of a batch that answered, however many of its candidates had a usable reply."""
+    """The harvest of a batch. It is usable when at least one candidate parsed; a declined one counts as parsed."""
     declined = sum(p.status == "declined" for p in proposals)
-    return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=True)
+    return _Harvest(tuple(proposals), len(proposals) - declined, declined, usable=bool(proposals))
 
 
 def _collect_glossary(
