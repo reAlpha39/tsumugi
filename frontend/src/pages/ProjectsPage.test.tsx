@@ -150,24 +150,24 @@ test('search matches the folder and shows it under the title', async () => {
   expect(screen.getByText('Showing 1 of 2 projects')).toBeInTheDocument()
 })
 
-test('status pills count after the search and hide empty ones', async () => {
+test('status dropdown counts after the search, hides empty options, and filters projects', async () => {
   const user = userEvent.setup()
   mount([
     named('a', 'Alpha one', {}, { translated: 0, accepted: 0 }),
     named('b', 'Alpha two', {}, { needs_you: 1 }),
     named('c', 'Beta', {}, { translated: 0, accepted: 0 }),
   ])
-  const tabs = await screen.findByRole('group', { name: 'Status' })
-  expect(within(tabs).getByRole('button', { name: 'All 3' })).toBeInTheDocument()
-  expect(within(tabs).getByRole('button', { name: 'Not started 2' })).toBeInTheDocument()
-  expect(within(tabs).queryByRole('button', { name: /^Done/ })).not.toBeInTheDocument()
+  const status = await screen.findByRole('combobox', { name: 'Status' })
+  expect(within(status).getByRole('option', { name: 'All 3' })).toBeInTheDocument()
+  expect(within(status).getByRole('option', { name: 'Not started 2' })).toBeInTheDocument()
+  expect(within(status).queryByRole('option', { name: /^Done/ })).not.toBeInTheDocument()
   await user.type(screen.getByRole('searchbox', { name: 'Search projects' }), 'alpha')
-  expect(within(tabs).getByRole('button', { name: 'All 2' })).toBeInTheDocument()
-  expect(within(tabs).getByRole('button', { name: 'Not started 1' })).toBeInTheDocument()
-  expect(within(tabs).getByRole('button', { name: 'Waiting on you 1' })).toBeInTheDocument()
-  await user.click(within(tabs).getByRole('button', { name: 'Waiting on you 1' }))
+  expect(within(status).getByRole('option', { name: 'All 2' })).toBeInTheDocument()
+  expect(within(status).getByRole('option', { name: 'Not started 1' })).toBeInTheDocument()
+  expect(within(status).getByRole('option', { name: 'Waiting on you 1' })).toBeInTheDocument()
+  await user.selectOptions(status, 'waiting')
   expect(rowTitles()).toEqual(['Alpha two'])
-  expect(within(tabs).getByRole('button', { name: 'Waiting on you 1' })).toHaveAttribute('aria-pressed', 'true')
+  expect(status).toHaveValue('waiting')
 })
 
 test('engine and sort read from the URL, and an unknown value falls back', async () => {
@@ -184,7 +184,7 @@ test('engine and sort read from the URL, and an unknown value falls back', async
   mount(list, { url: '/?status=bogus&sort=bogus' })
   await screen.findByRole('link', { name: 'Kirikiri' })
   expect(rowTitles()).toEqual(['Kirikiri', 'Small BGI', 'Big BGI', 'Older'])
-  expect(screen.getByRole('button', { name: /^All 4/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('all')
   expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveValue('recent')
 })
 
@@ -244,7 +244,7 @@ test('no projects shows only No projects yet and New project', async () => {
 test('a project with no lines reads 0 of 0 lines and Not started', async () => {
   mount([project()])
   expect(await screen.findByText('0 of 0 lines')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Not started 1' })).toBeInTheDocument()
+  expect(within(screen.getByRole('combobox', { name: 'Status' })).getByRole('option', { name: 'Not started 1' })).toBeInTheDocument()
 })
 
 test('New project links to /new', async () => {

@@ -34,19 +34,11 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
         />
         {!q && <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
       </div>
-      <div role="group" aria-label="Status" className="inline-flex flex-wrap gap-1">
+      <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value as StatusFilter })} className={`${SELECT} min-w-48`}>
         {STATUS_TABS.filter((t) => t.key === 'all' || t.key === status || counts[t.key] > 0).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            aria-pressed={status === t.key}
-            onClick={() => set({ status: t.key })}
-            className={`rounded-full px-2.5 py-1 text-meta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo ${status === t.key ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:bg-paper hover:text-ink'}`}
-          >
-            {t.label} <span className="opacity-75">{counts[t.key]}</span>
-          </button>
+          <option key={t.key} value={t.key}>{t.label} {counts[t.key]}</option>
         ))}
-      </div>
+      </select>
       <div className="flex gap-2 min-[720px]:ml-auto max-[720px]:w-full">
         <select aria-label="Engine" value={engine} onChange={(e) => set({ engine: e.target.value })} className={`${SELECT} max-[720px]:flex-1`}>
           <option value="">All engines</option>
