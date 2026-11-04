@@ -1,0 +1,304 @@
+"""The build: stage, apply, repack, then check the archive three ways, because an exit code proves nothing.
+
+The tool exits 0 for an archive that dropped its `.inc` tables, for a comparison it could not finish and for a
+read-back of garbage. So every output is parsed (`report.py`) and the build refuses what it cannot vouch for: the
+counts must equal the original's, every scene row of the payload comparison must be `same` or `text_only` with the
+summary line agreeing, the applied count must equal the rows the CSVs changed, and one translated row must read back
+from the built archive exactly as it was written.
+
+Measured on 0.5.8 (Sana-chan, profile 2), and encoded here: `-m --apply` needs a `.dat.csv` beside **every** `.dat` in
+the stage (a missing one prints `textmap: map file not found` and exits 1), `applied N changes` counts rows whose
+replacement differs, and `-a` prints a `counts:` block and a `==== Compare ====` report. Every call prints the key in
+`key source` lines, which never reach a message.
+"""
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from app.core.config import load_settings
+from app.engines.siglus import report
+from app.engines.siglus.adapter import SiglusAdapter
+from app.engines.siglus.build import build_scene_pck
+
+SCENES = {"a": [[0, 1, "一"], [1, 1, "二"]], "b": [[0, 1, "三"]]}
+FILLED = {"a": {0: "One"}}
+PROFILE = "2"
+NO_INPUTS = "run Extract with bundled tools and import again"
+
+
+@pytest.fixture
+def project(tmp_path, make_source, make_scripts, siglus_fake):
+    """A `source/`, a `scripts/` and a `build/`, with the fake planned for a successful build."""
+
+    def make(scenes=None, filled=None, *, inc=True, warnings=None, profile=2, **plan) -> Path:
+        work = make_source(scenes if scenes is not None else SCENES, inc=inc)
+        make_scripts(FILLED if filled is None else filled, warnings=warnings, profile=profile)
+        siglus_fake.plan(profile=profile, **plan)
+        return work
+
+    return make
+
+
+def run_build(work, fake) -> Path:
+    return build_scene_pck(work / "source", work / "scripts", work / "build", work / "siglus-build-work", fake.run)
+
+
+def test_happy_path(project, siglus_fake):
+    work = project()
+    patch = run_build(work, siglus_fake)
+    source, scripts, out = work / "source", work / "scripts", work / "build"
+    build_work = work / "siglus-build-work"
+    orig, stage, built_pck = source / "Scene.original.pck", build_work / "stage", out / "Scene.pck"
+    assert patch == built_pck
+    assert siglus_fake.calls() == [
+        ["--const-profile", PROFILE, "-a", str(orig), "--angou", str(orig)],
+        ["--const-profile", PROFILE, "-m", "--apply", str(stage), "--angou", str(orig)],
+        ["--const-profile", PROFILE, "-c", "--dat-repack", str(stage), str(built_pck)],
+        ["--const-profile", PROFILE, "-a", str(built_pck), "--angou", str(orig)],
+        ["--const-profile", PROFILE, "-a", "--payload", str(orig), str(built_pck), "--angou", str(orig)],
+        ["--const-profile", PROFILE, "-x", str(built_pck), str(build_work / "readback")],
+        ["--const-profile", PROFILE, "-m", str(build_work / "readback" / "output_20261103_120000_000000000"
+                                         / "a.dat"), "--angou", str(orig)],
+    ]
+    applied, repacked = siglus_fake.stages()
+    assert "a.dat.csv" in applied and "x.inc" in applied and "暗号.dat" in applied and "a.dat" in applied
+    assert not any(name.endswith(".dat.csv") for name in repacked)  # the CSVs never reach the repack
+    assert built_pck.is_file()
+    assert sorted(p.name for p in out.iterdir()) == ["Scene.pck", "siglus-build.json"]  # no Gameexe.dat
+    manifest = json.loads((out / "siglus-build.json").read_text(encoding="utf-8"))
+    assert manifest["original_sha256"] == hashlib.sha256(orig.read_bytes()).hexdigest()
+    assert manifest["const_profile"] == 2
+    assert not build_work.exists()
+    assert sorted(p.name for p in scripts.iterdir()) == ["a.dat.csv", "b.dat.csv", "siglus-export.json"]
+
+
+def test_profile_zero_is_passed(project, siglus_fake):
+    work = project(profile=0)
+    run_build(work, siglus_fake)
+    assert all(call[:2] == ["--const-profile", "0"] for call in siglus_fake.calls())
+
+
+def test_the_export_warnings_reach_the_log(project, siglus_fake, caplog):
+    """A ruby-split line is blanked by the export; the owner only sees it if the build says so."""
+    work = project(warnings=["a.ss:0 spans 3 rows; 2 were blanked"])
+    with caplog.at_level("INFO"):
+        run_build(work, siglus_fake)
+    assert "a.ss:0 spans 3 rows; 2 were blanked" in caplog.text
+
+
+def test_a_blank_row_inside_the_payload_table_fails(project, siglus_fake):
+    """A blank line ends the table reader, so only the summary line catches a table that was cut short."""
+    work = project({"a": [[0, 1, "一"]], "b": [[0, 1, "三"]]}, {"a": {0: "One"}, "b": {0: "Three"}},
+                   payload_blank_row=True)
+    with pytest.raises(RuntimeError, match="payload"):
+        run_build(work, siglus_fake)
+
+
+def test_missing_inc_tables_fail_the_counts(project, siglus_fake):
+    work = project(inc=False)
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "inc_prop" in str(e.value) and "356" in str(e.value) and "0" in str(e.value)
+    assert ".inc" in str(e.value)
+
+
+def test_a_payload_real_diff_names_the_scene(project, siglus_fake):
+    work = project(payload_overrides={"a": "real_diff"})
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "a: real_diff" in str(e.value)
+
+
+def test_a_payload_dash_row_fails(project, siglus_fake):
+    work = project(payload_overrides={"a": "-"})
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "a: -" in str(e.value)
+
+
+def test_a_payload_incomplete_row_fails(project, siglus_fake):
+    work = project(payload_incomplete=1)
+    with pytest.raises(RuntimeError, match="INCOMPLETE"):
+        run_build(work, siglus_fake)
+
+
+def test_the_embedded_source_rows_are_ignored(project, siglus_fake):
+    """The `_000_btn_test.ss` row is an embedded source chunk: its `-` is expected and must not fail the build."""
+    work = project()
+    assert run_build(work, siglus_fake).name == "Scene.pck"
+
+
+def test_a_source_row_with_real_diff_is_ignored(project, siglus_fake):
+    """A `.ss` or `.inc` chunk is the original source, not a scene: its payload is expected to differ."""
+    work = project(payload_source="real_diff")
+    assert run_build(work, siglus_fake).name == "Scene.pck"
+
+
+def test_no_comparison_in_the_output_fails(project, siglus_fake):
+    work = project(payload_no_compare=True)
+    with pytest.raises(RuntimeError, match="no comparison"):
+        run_build(work, siglus_fake)
+
+
+def test_apply_refusal_names_the_scene(project, siglus_fake):
+    """A `.dat.csv` whose `original` no longer matches: the tool's own line reaches the message, without the key."""
+    work = project(apply_mismatch={"a": 0})
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    message = str(e.value)
+    assert "a.dat" in message and "text mismatch" in message
+    assert "00112233" not in message and "key source" not in message.lower()
+
+
+def test_a_map_file_not_found_line_fails_even_at_exit_zero(project, siglus_fake):
+    """Measured: a `.dat` with no CSV beside it prints this and exits 1; a build must refuse the line itself."""
+    work = project(apply_map_missing_zero=True)
+    with pytest.raises(RuntimeError, match="map file not found"):
+        run_build(work, siglus_fake)
+
+
+def test_a_short_applied_count_fails(project, siglus_fake):
+    work = project(applied=0)
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "applied 0" in str(e.value) and "1" in str(e.value)
+
+
+def test_a_wrong_read_back_fails(project, siglus_fake):
+    work = project(readback="Garbage")
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "does not read back a" in str(e.value) and "row 0" in str(e.value)
+
+
+def test_a_repack_that_writes_nothing_fails(project, siglus_fake):
+    work = project(repack_empty=True)
+    with pytest.raises(RuntimeError, match="Scene.pck"):
+        run_build(work, siglus_fake)
+
+
+def test_a_repack_that_never_wrote_the_archive_fails(project, siglus_fake):
+    work = project(fail="c")
+    with pytest.raises(RuntimeError, match="repack"):
+        run_build(work, siglus_fake)
+
+
+@pytest.mark.parametrize("missing", ["source/暗号.dat", "source/Scene.original.pck", "source/a.dat",
+                                    "scripts/siglus-export.json"])
+def test_missing_inputs_fail(project, siglus_fake, missing):
+    work = project()
+    (work / missing).unlink()
+    with pytest.raises(RuntimeError, match=NO_INPUTS):
+        run_build(work, siglus_fake)
+
+
+def test_a_scene_with_no_text_map_anywhere_fails(project, siglus_fake):
+    """Measured: `-m --apply` refuses the whole stage over one `.dat` with no CSV, so the build refuses first."""
+    work = project()
+    (work / "source" / "b.dat.csv").unlink()
+    (work / "scripts" / "b.dat.csv").unlink()
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "b.dat" in str(e.value) and NO_INPUTS in str(e.value)
+
+
+def test_a_csv_with_no_dat_fails(project, siglus_fake):
+    work = project()
+    (work / "source" / "a.dat").unlink()
+    with pytest.raises(RuntimeError, match=NO_INPUTS):
+        run_build(work, siglus_fake)
+
+
+def test_zero_changes_fail(project, siglus_fake):
+    work = project(filled={})
+    with pytest.raises(RuntimeError, match="nothing to apply"):
+        run_build(work, siglus_fake)
+
+
+def test_duplicate_basenames_fail(project, siglus_fake):
+    """The stage is flat, so two scenes of one basename would overwrite one another and lose a scene's text."""
+    work = project()
+    for folder in (work / "source", work / "source" / "sub"):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "x.dat").write_text(json.dumps({"rows": [[0, 1, "四"]]}), encoding="utf-8")
+        (folder / "x.dat.csv").write_text("index,kind,original,replacement\n0,1,四,四\n", encoding="utf-8-sig")
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "x.dat" in str(e.value) and "rename" in str(e.value)
+
+
+@pytest.mark.parametrize("case", ["apply_refusal", "short_applied", "payload", "counts", "read_back", "repack"])
+def test_key_bytes_never_reach_a_message(project, siglus_fake, case):
+    plans = {"apply_refusal": {"apply_mismatch": {"a": 0}}, "short_applied": {"applied": 0},
+             "payload": {"payload_overrides": {"a": "real_diff"}}, "counts": {"inc": False},
+             "read_back": {"readback": "Garbage"}, "repack": {"fail": "c"}}
+    inc = plans[case].pop("inc", True)
+    work = project(inc=inc, **plans[case])
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    message = str(e.value)
+    assert "00112233" not in message and "key source" not in message.lower()
+
+
+@pytest.mark.parametrize("case", ["apply_refusal", "payload", "counts", "read_back", "repack", "no_comparison"])
+def test_the_work_folder_is_removed_on_failure(project, siglus_fake, case):
+    plans = {"apply_refusal": {"apply_mismatch": {"a": 0}}, "payload": {"payload_overrides": {"a": "real_diff"}},
+             "counts": {"inc": False}, "read_back": {"readback": "Garbage"}, "repack": {"fail": "c"},
+             "no_comparison": {"payload_no_compare": True}}
+    inc = plans[case].pop("inc", True)
+    work = project(inc=inc, **plans[case])
+    with pytest.raises(RuntimeError):
+        run_build(work, siglus_fake)
+    assert not (work / "siglus-build-work").exists()
+
+
+def test_a_failed_repack_removes_an_old_built_archive(project, siglus_fake):
+    """An old `Scene.pck` must not survive a failed build: installing it would ship the previous translation."""
+    work = project(fail="c")
+    out = work / "build"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "Scene.pck").write_bytes(b"OLD")
+    with pytest.raises(RuntimeError):
+        run_build(work, siglus_fake)
+    assert not (out / "Scene.pck").exists()
+
+
+def test_an_old_built_archive_is_replaced(project, siglus_fake):
+    """Step 5 deletes an old `Scene.pck` first: a repack that fails later must not leave the previous one to install."""
+    work = project()
+    out = work / "build"
+    out.mkdir(parents=True)
+    (out / "Scene.pck").write_bytes(b"OLD")
+    patch = run_build(work, siglus_fake)
+    assert patch.read_bytes() != b"OLD"
+    assert json.loads(patch.read_text(encoding="utf-8"))["scenes"]["a"][0][2] == "One"
+
+
+def test_the_adapter_builds_into_the_projects_build_folder(project, siglus_fake):
+    work = project()
+    adapter = SiglusAdapter(load_settings())
+    patch = adapter.build_patch(work / "scripts", work / "build", work)
+    assert patch == work / "build" / "Scene.pck" and patch.is_file()
+    assert siglus_fake.calls()[0][2:4] == ["-a", str(work / "source" / "Scene.original.pck")]
+
+
+def test_a_manifest_without_a_profile_is_a_missing_input(project, siglus_fake):
+    work = project()
+    (work / "scripts" / "siglus-export.json").write_text(json.dumps({"warnings": []}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match=NO_INPUTS):
+        run_build(work, siglus_fake)
+
+
+def test_report_errors_are_runtime_errors(project, siglus_fake, monkeypatch):
+    """A tool output the parsers refuse is the tool not doing what the build asked, never a value to guess."""
+    work = project()
+
+    def broken(lines):
+        raise report.ReportError("no counts in the output")
+
+    monkeypatch.setattr("app.engines.siglus.build.report.parse_counts", broken)
+    with pytest.raises(RuntimeError, match="no counts"):
+        run_build(work, siglus_fake)

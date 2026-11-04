@@ -1,5 +1,5 @@
 """The Siglus engine's plumbing: detection, the registry, the extraction refusal, the const-profile key and the
-part-2 refusals. The extraction, the import and the build arrive in later tasks."""
+part-2 refusals. Install and uninstall arrive in a later task."""
 
 import sys
 
@@ -99,8 +99,6 @@ def test_refusal():
 
 def test_part_two_methods_refuse(tmp_path):
     adapter = SiglusAdapter(SETTINGS)
-    with pytest.raises(RuntimeError, match="part 2"):  # the build route answers a RuntimeError with 424
-        adapter.build_patch(tmp_path, tmp_path, tmp_path)
     with pytest.raises(ValueError, match="part 2"):  # `_host_action` answers a ValueError with 422
         adapter.install_patch(tmp_path / "Scene.pck", tmp_path, False, None, None)
     with pytest.raises(ValueError, match="part 2"):
