@@ -93,6 +93,9 @@ test('Replace with nothing typed sends no key', async () => {
   render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
   await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
+  // The save is gated on a change, so the edited model field is what makes the row dirty.
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(putKey).not.toHaveBeenCalled()
   expect(await screen.findByLabelText(/api key for local/i)).toHaveValue('••••••••')
@@ -164,6 +167,10 @@ test('a failed runners request sends no key and asks to type it again', async ()
 test('a failed runners request with no key typed does not ask to type keys again', async () => {
   vi.spyOn(api, 'putRunners').mockRejectedValue(new api.ApiError(500, { detail: 'server said no' }))
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  // The save is gated on a change, so an edited field is what lets the click through.
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent('server said no')
@@ -175,6 +182,8 @@ test('key fields are disabled while a save is in flight', async () => {
   vi.spyOn(api, 'putRunners').mockReturnValue(new Promise<RunnerView[]>((resolve) => (finish = resolve)))
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  // An edited field makes the row dirty, so the save is enabled.
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   // A key typed now would be dropped when the saved rows replace these, so it cannot be typed at all.
   expect(screen.getByLabelText(/api key for local/i)).toBeDisabled()
@@ -285,13 +294,16 @@ test('controls are disabled while a save is in flight', async () => {
   render(<RunnerEditor runners={[{ ...local, has_key: true }]} onSaved={() => {}} />)
   const save = screen.getByRole('button', { name: 'Save runners' })
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  // An edited field makes the row dirty, so the save is enabled.
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
   await userEvent.click(save)
   expect(save).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Replace' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
   finish([{ ...local, has_key: true }])
   expect(await screen.findByText('Saved')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save runners' })).not.toBeDisabled()
+  // The saved rows are the baseline, so Save waits for a change again.
+  expect(screen.getByRole('button', { name: 'Save runners' })).toBeDisabled()
 })
 
 test('controls stay disabled while a key request is in flight and the card locks when it resolves', async () => {
@@ -326,6 +338,9 @@ test('controls stay disabled while a key request is in flight and the card locks
 test('a second Save in the same tick sends no second runners request', async () => {
   const put = vi.spyOn(api, 'putRunners').mockReturnValue(new Promise<RunnerView[]>(() => {}))
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  // An edited field makes the row dirty, so the save is enabled.
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
   const save = screen.getByRole('button', { name: 'Save runners' })
   // Both clicks land before React re-renders the disabled button, so only the in-flight guard can stop the second.
   fireEvent.click(save)
@@ -425,9 +440,14 @@ test('renaming a saved runner sends its previous name so its key follows it', as
 test('a rejected save shows the backend detail, including a validation list', async () => {
   const put = vi.spyOn(api, 'putRunners').mockRejectedValue(new api.ApiError(422, { detail: 'runner names must be unique' }))
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  // An edited field makes the row dirty, so the save is enabled; the save fails, so the row stays dirty.
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('runner names must be unique')
   put.mockRejectedValue(new api.ApiError(422, { detail: [{ loc: ['body', 0, 'base_url'], msg: 'Value error, base_url must be an http(s) URL' }] }))
+  // A touched field is needed again only if a save re-marked the rows saved; here the save failed, so it is still dirty.
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(await screen.findByText(/base_url must be an http\(s\) URL/)).toBeInTheDocument()
 })
@@ -566,6 +586,10 @@ test('sends the chosen reasoning on save', async () => {
 test('sends default for an agy card', async () => {
   const put = vi.spyOn(api, 'putRunners').mockResolvedValue([agy])
   render(<RunnerEditor runners={[agy]} onSaved={() => {}} />)
+  // An edited field makes the row dirty, so the save is enabled.
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   expect(put).toHaveBeenCalledWith([expect.objectContaining({ name: 'gemini', type: 'agy', reasoning: 'default' })])
 })
@@ -622,9 +646,12 @@ test('a saved agy runner renders as agy without an endpoint or key and saves unc
   expect(screen.getByLabelText('Runner 1 kind')).toHaveValue('agy')
   expect(screen.queryByLabelText('Runner 1 endpoint')).not.toBeInTheDocument()
   expect(screen.queryByLabelText(/api key for/i)).not.toBeInTheDocument()
+  // An edited field makes the row dirty, so the save is enabled.
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   const { has_key: _hasKey, ...config } = agy
-  expect(put).toHaveBeenCalledWith([config])
+  expect(put).toHaveBeenCalledWith([{ ...config, model: 'm2' }])
 })
 
 test('a saved API runner renders and saves unchanged', async () => {
@@ -634,9 +661,12 @@ test('a saved API runner renders and saves unchanged', async () => {
   expect(screen.getByLabelText('Runner 1 kind')).toHaveValue('api')
   expect(screen.getByLabelText('Runner 1 endpoint')).toHaveValue('http://x/v1')
   expect(screen.getByLabelText('Runner 1 JSON mode')).toBeChecked()
+  // An edited field makes the row dirty, so the save is enabled.
+  await userEvent.clear(screen.getByLabelText('Runner 1 model'))
+  await userEvent.type(screen.getByLabelText('Runner 1 model'), 'm2')
   await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
   const { has_key: _hasKey, ...config } = local
-  expect(put).toHaveBeenCalledWith([config])
+  expect(put).toHaveBeenCalledWith([{ ...config, model: 'm2' }])
 })
 
 test('each runner is a region named Runner 1, Runner 2 holding its fields', async () => {
@@ -668,13 +698,16 @@ test('an API runner shows visible labels for all fields; an agy runner omits End
   expect(within(r2).queryByText('JSON mode')).not.toBeInTheDocument()
 })
 
-test('the heading Runners (level 3) and Add runner button are in the header row, and Save runners, status, and key footnote are below cards', () => {
+test('the heading, runner count, Save runners and Add runner are in the header row, and status and key footnote are below cards', () => {
   render(<RunnerEditor runners={[local]} onSaved={() => {}} />)
   const heading = screen.getByRole('heading', { level: 3, name: 'Runners' })
+  const header = heading.parentElement!
   const addBtn = screen.getByRole('button', { name: 'Add runner' })
-  expect(heading.parentElement).toBe(addBtn.parentElement)
+  const saveBtn = screen.getByRole('button', { name: 'Save runners' })
+  expect(within(header).getByText('1')).toBeInTheDocument()
+  expect(header).toContainElement(addBtn)
+  expect(header).toContainElement(saveBtn)
 
-  expect(screen.getByRole('button', { name: 'Save runners' })).toBeInTheDocument()
   expect(screen.getByText("Changing a runner's endpoint or kind, or removing it, deletes its stored key.")).toBeInTheDocument()
 })
 
@@ -937,6 +970,25 @@ test('an open row has no divider between its header and its form', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
   const form = screen.getByLabelText('Runner 1 model').closest('.redit')
   expect(form).not.toHaveClass('border-t')
+})
+
+test('Save runners sits in the header, is disabled with no changes and states the count', async () => {
+  render(<RunnerEditor runners={[saved('my-runner', 'api')]} onSaved={vi.fn()} />)
+  const save = screen.getByRole('button', { name: 'Save runners' })
+  expect(save).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save runners' })).toBeEnabled()
+})
+
+test('an invalid row still reports its position among all rows', async () => {
+  render(<RunnerEditor runners={[saved('my-runner', 'api')]} onSaved={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add runner' }))
+  await userEvent.type(screen.getByLabelText('Runner 2 name'), 'second')
+  await userEvent.clear(screen.getByLabelText('Runner 2 lines per call'))
+  await userEvent.type(screen.getByLabelText('Runner 2 lines per call'), '0')
+  await userEvent.click(screen.getByRole('button', { name: 'Save runners' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Runner 2: lines per call must be 1 to 100.')
 })
 
 test('a collapsed agy runner shows the lowercase agy kind', () => {
