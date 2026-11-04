@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Search } from 'lucide-react'
 import { getFiles } from '../../services/api'
 import type { FileOut } from '../../types'
 import type { LineFilters } from './useLinePages'
 import { useSearchShortcut } from '../../hooks/useSearchShortcut'
 
 const DEBOUNCE_MS = 300
-const control = 'h-8 rounded-control border border-rule bg-input px-2 text-body placeholder:text-muted flex-1 basis-40 min-w-0'
+const control = 'h-8 rounded-control border border-rule bg-input px-2 text-body placeholder:text-muted text-ink flex-1 basis-40 min-w-0'
 
 const STATUSES = [
   ['untranslated', 'Untranslated'],
@@ -49,7 +50,8 @@ function DebouncedInput({
   }, [text, value, onCommit])
   return (
     <div className="relative flex min-w-0 flex-1 basis-40">
-      <input ref={inputRef} type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control} pr-8`} />
+      <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-2 top-2 text-muted" />
+      <input ref={inputRef} type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control} pl-7 pr-8`} />
       {!text && <kbd aria-hidden="true" className="absolute right-2 top-1 rounded border border-rule px-1.5 text-meta text-muted">/</kbd>}
     </div>
   )
