@@ -1,8 +1,9 @@
-import { CircleAlert } from 'lucide-react'
-import { useId, useState } from 'react'
+import { CircleAlert, TriangleAlert } from 'lucide-react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { updateProject } from '../../services/api'
 import type { RunnerView } from '../../types'
 import { detailMessage } from '../common/errors'
+import { PartCard } from './PartCard'
 
 interface PipelineStagesProps {
   slug: string
@@ -21,6 +22,9 @@ interface StageRunnerSelectProps {
   runners: RunnerView[]
   onChange: (value: string) => void
   defaultOption?: { value: string; label: string; disabled?: boolean }
+  /** Ref forwarded to the underlying select, so a link elsewhere can move focus to it. */
+  selectRef?: React.Ref<HTMLSelectElement>
+  marked?: boolean
 }
 
 function StageRunnerSelect({
@@ -30,6 +34,8 @@ function StageRunnerSelect({
   runners,
   onChange,
   defaultOption,
+  selectRef,
+  marked = false,
 }: StageRunnerSelectProps) {
   const missing = value !== '' && !runners.some((runner) => runner.name === value)
   const sorted = [...runners].sort((a, b) => a.name.localeCompare(b.name))
@@ -38,12 +44,16 @@ function StageRunnerSelect({
   return (
     <div className="flex items-center gap-2">
       <select
+        ref={selectRef}
         aria-label={label}
         aria-describedby={missing ? missingId : undefined}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="h-8 rounded-control border border-rule bg-surface px-2 text-body disabled:opacity-50"
+        className={[
+          'h-8 rounded-control border bg-surface px-2 text-body disabled:opacity-50',
+          marked ? 'border-ochre bg-ochre-tint' : 'border-rule',
+        ].join(' ')}
       >
         {defaultOption && (
           <option value={defaultOption.value} disabled={defaultOption.disabled}>
@@ -67,18 +77,43 @@ function StageRunnerSelect({
   )
 }
 
+function StageRow({ name, sub, description, children }: {
+  name: string
+  sub?: string
+  description: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <div className="grid grid-cols-[150px_minmax(0,1fr)_216px] items-start gap-5 border-t border-rule px-5 py-3.5 first:border-t-0 @max-[720px]:grid-cols-1 @max-[720px]:gap-2">
+      <div className="pt-1 font-medium">
+        <span data-testid="stage-name">{name}</span>
+        {sub && <span className="mt-0.5 block text-meta font-normal text-muted">{sub}</span>}
+      </div>
+      <div className="pt-0.5 text-muted">{description}</div>
+      <div className="flex flex-col gap-1">{children}</div>
+    </div>
+  )
+}
+
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
 export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
+  const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
+  if (seenStageRunners !== stageRunners) {
+    setSeenStageRunners(stageRunners)
+    setCurrent(stageRunners)
+  }
   const [honorifics, setHonorifics] = useState(standaloneHonorifics)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const reviewRef = useRef<HTMLSelectElement>(null)
   const draft = current.draft ?? ''
   const autofix = current.autofix ?? ''
   const review = current.review ?? ''
   const fluency = current.fluency ?? ''
   const escalate = current.escalate ?? ''
   const fallback = current.fallback ?? ''
+  const needsReview = fluency !== '' && review === ''
 
   const choose = async (stage: string, name: string) => {
     setBusy(true)
@@ -108,63 +143,51 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
 
   return (
     <div className="@container">
-      <table className="w-full text-left @max-[720px]:block">
-        <thead className="text-meta text-muted @max-[720px]:hidden">
-          <tr>
-            <th className="py-1 pr-4 font-medium">Stage</th>
-            <th className="py-1 pr-4 font-medium">What it does</th>
-            <th className="py-1 font-medium">Runner</th>
-          </tr>
-        </thead>
-        <tbody className="@max-[720px]:block">
-          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Draft</td>
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Translates every line from the Japanese. Also the default for Auto-fix and Reference.</td>
-            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
-              <StageRunnerSelect
-                label="Draft runner"
-                value={draft}
-                disabled={busy}
-                runners={runners}
-                onChange={(name) => void choose('draft', name)}
-                defaultOption={draft === '' ? { value: '', label: 'Choose a runner', disabled: true } : undefined}
-              />
-            </td>
-          </tr>
-          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Auto-fix</td>
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Repairs lines that QC flags, once per run</td>
-            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
-              <StageRunnerSelect
-                label="Auto-fix runner"
-                value={autofix}
-                disabled={busy}
-                runners={runners}
-                onChange={(name) => void choose('autofix', name)}
-                defaultOption={{ value: '', label: 'Same as draft' }}
-              />
-            </td>
-          </tr>
-          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Review</td>
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Checks each draft against the Japanese; keeps, rewrites or flags it</td>
-            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
-              <StageRunnerSelect
-                label="Review runner"
-                value={review}
-                disabled={busy}
-                runners={runners}
-                onChange={(name) => void choose('review', name)}
-                defaultOption={{ value: '', label: 'Off (skip review)' }}
-              />
-            </td>
-          </tr>
-          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Fluency</td>
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">
-              Polishes the English alone, without the Japanese. Works best with Review on, since nothing else checks a
-              rewrite against the source
-              <label className="mt-2 flex items-center gap-2 text-meta text-muted">
+      {needsReview && (
+        <div role="status" className="mb-3 flex items-start gap-2.5 rounded-card border border-need-line bg-need-bg px-4 py-2.5">
+          <TriangleAlert size={16} className="mt-0.5 shrink-0 text-ochre-ink" aria-hidden="true" />
+          <p>
+            <strong className="font-semibold">Review is off while Fluency is on.</strong>{' '}
+            Fluency polishes the English without the Japanese, so nothing checks a rewrite against the source.{' '}
+            <button type="button" className="text-indigo underline underline-offset-2" onClick={() => reviewRef.current?.focus()}>
+              Choose a Review runner
+            </button>
+            , or turn Fluency off.
+          </p>
+        </div>
+      )}
+      <div className="flex flex-col">
+        <StageRow name="Draft" description="Translates every line from the Japanese.">
+          <StageRunnerSelect
+            label="Draft runner"
+            value={draft}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('draft', name)}
+            defaultOption={draft === '' ? { value: '', label: 'Choose a runner', disabled: true } : undefined}
+          />
+        </StageRow>
+        <StageRow
+          name="Review"
+          description="Checks each draft against the Japanese and keeps, rewrites or flags it."
+        >
+          <StageRunnerSelect
+            label="Review runner"
+            value={review}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('review', name)}
+            defaultOption={{ value: '', label: 'Off, skip review' }}
+            selectRef={reviewRef}
+            marked={needsReview}
+          />
+        </StageRow>
+        <StageRow
+          name="Fluency"
+          description={
+            <>
+              Polishes the English alone, without the Japanese.
+              <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
                 <input
                   type="checkbox"
                   className="accent-indigo-solid"
@@ -174,55 +197,100 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
                 />
                 Protect standalone honorifics (Senpai, Sensei)
               </label>
-            </td>
-            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
-              <StageRunnerSelect
-                label="Fluency runner"
-                value={fluency}
-                disabled={busy}
-                runners={runners}
-                onChange={(name) => void choose('fluency', name)}
-                defaultOption={{ value: '', label: 'Off (skip fluency)' }}
-              />
-            </td>
-          </tr>
-          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Escalate</td>
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">
-              Re-reads each line that still holds a flag or a QC issue with up to 150 lines of the scene before it and
-              50 after, and settles what it can
-            </td>
-            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
-              <StageRunnerSelect
-                label="Escalate runner"
-                value={escalate}
-                disabled={busy}
-                runners={runners}
-                onChange={(name) => void choose('escalate', name)}
-                defaultOption={{ value: '', label: 'Off (skip escalation)' }}
-              />
-            </td>
-          </tr>
-          <tr className="border-t border-rule @max-[720px]:grid @max-[720px]:py-2">
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">Fallback</td>
-            <td className="py-2 pr-4 @max-[720px]:col-span-full @max-[720px]:block @max-[720px]:py-0">
-              Answers a line any stage's runner gave up on: a prompt filter block goes here at once with the full
-              prompt, a failure after the usual retries. Pick a runner on another provider
-              <p className="mt-2 text-meta text-muted">Lines it answers say so in their note and History.</p>
-            </td>
-            <td className="py-2 @max-[720px]:block @max-[720px]:pb-0">
-              <StageRunnerSelect
-                label="Fallback runner"
-                value={fallback}
-                disabled={busy}
-                runners={runners}
-                onChange={(name) => void choose('fallback', name)}
-                defaultOption={{ value: '', label: 'Off (no fallback)' }}
-              />
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            </>
+          }
+        >
+          <StageRunnerSelect
+            label="Fluency runner"
+            value={fluency}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('fluency', name)}
+            defaultOption={{ value: '', label: 'Off, skip fluency' }}
+          />
+        </StageRow>
+        <StageRow
+          name="QC"
+          sub="Always on"
+          description="Checks each line against the text box and the glossary. Runs after every chunk, free and without a runner."
+        >
+          <span className="text-meta text-muted">Automatic, no runner</span>
+        </StageRow>
+        <StageRow name="Auto-fix" description="Repairs the lines that QC flags. Runs once per pass.">
+          <StageRunnerSelect
+            label="Auto-fix runner"
+            value={autofix}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('autofix', name)}
+            defaultOption={{ value: '', label: 'Same as Draft' }}
+          />
+          <span className="text-meta text-muted">Uses the Draft runner</span>
+        </StageRow>
+        <StageRow
+          name="Re-review"
+          sub="Runs with Review"
+          description="Reviews again the lines Auto-fix repaired or Fluency rewrote, so neither can slip a change of meaning past Review. Only runs when there are such lines."
+        >
+          <span className="text-meta text-muted">Uses the Review runner</span>
+        </StageRow>
+        <StageRow
+          name="Escalate"
+          description={
+            <>
+              Re-reads each line that still holds a flag or a QC issue, with up to 150 lines of scene before it and 50
+              after.
+              <span className="mt-1 block">Nothing re-checks its rewrite afterwards.</span>
+            </>
+          }
+        >
+          <StageRunnerSelect
+            label="Escalate runner"
+            value={escalate}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('escalate', name)}
+            defaultOption={{ value: '', label: 'Off, skip escalation' }}
+          />
+        </StageRow>
+        <StageRow
+          name="Fallback"
+          description={
+            <>
+              Takes over a line in two cases: the runner was blocked by a prompt filter, or it failed after its
+              retries. Put it on another provider, so the same block does not stop it too.
+              <span className="mt-1 block">Lines it answers say so in their note and History.</span>
+            </>
+          }
+        >
+          <StageRunnerSelect
+            label="Fallback runner"
+            value={fallback}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('fallback', name)}
+            defaultOption={{ value: '', label: 'Off, no fallback' }}
+          />
+        </StageRow>
+      </div>
+      <div className="mt-6">
+        <PartCard title="Reference">
+          <StageRow
+            name="Reference"
+            sub="Also names speakers"
+            description="Reads the scripts and proposes glossary terms, characters and a style guide for you to check on the Reference page, and names the speaker tags no character matched. One careful pass, not the throughput of a whole run."
+          >
+            <StageRunnerSelect
+              label="Reference runner"
+              value={current.prepare ?? ''}
+              disabled={busy}
+              runners={runners}
+              onChange={(name) => void choose('prepare', name)}
+              defaultOption={{ value: '', label: 'Same as Draft' }}
+            />
+          </StageRow>
+        </PartCard>
+      </div>
       {error && (
         <p role="alert" className="mt-2 text-crimson">
           {error}
