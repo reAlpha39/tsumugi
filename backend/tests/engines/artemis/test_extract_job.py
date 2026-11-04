@@ -245,7 +245,7 @@ def test_no_ast_fails_the_job(make, run_job):
     ctx, _ = make({r"system\ui.asb": b"\x00asb"})
     job, events = job_of(ctx, run_job(ctx))
     assert job.status == "done_with_errors"
-    assert "no .ast scripts" in [e for e in events if e.kind == "failed"][-1].message
+    assert "no story scripts" in [e for e in events if e.kind == "failed"][-1].message
     assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
 
 

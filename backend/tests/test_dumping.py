@@ -228,6 +228,34 @@ def test_a_yuris_script_counts_as_a_script_but_its_json_does_not(tmp_path):
     assert count_scripts(tmp_path) == 2
 
 
+def test_an_artemis_lua_counts_as_a_script_but_its_json_does_not(tmp_path):
+    # the Artemis extraction job imports dump/ only when `count_scripts` finds something there
+    _write(tmp_path, {"scenario/01/a.lua": b"a", "scenario/01/a.lua.json": b"[]", "scenario/01/B.LUA": b"b"})
+    assert count_scripts(tmp_path) == 2
+
+
+def test_seed_dump_copies_an_artemis_lua_with_its_json(tmp_path):
+    previous, target = tmp_path / "old", tmp_path / "dump"
+    _write(previous, {"scenario/a.lua": b"a", "scenario/a.lua.json": b"[1]", "scenario/b.lua": b"b"})
+    target.mkdir()
+    assert seed_dump_from(previous, target) == 2
+    assert [p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()] == [
+        "scenario/a.lua", "scenario/a.lua.json", "scenario/b.lua"
+    ]  # keeps `scenario/`
+
+
+def test_seed_dump_keeps_a_lua_scripts_path(tmp_path):
+    # a `.lua` is a scenario only under `scenario/`, so a flattened `dump/a.lua` would be refused and its lines orphaned
+    previous, target = tmp_path / "old", tmp_path / "dump"
+    _write(previous, {"scenario/01/a.lua": b"a", "scenario/01/a.lua.json": b"[1]", "scenario/b.lua": b"b"})
+    target.mkdir()
+    assert seed_dump_from(previous, target) == 2
+    assert [p for p in _tree(target) if p.endswith(".lua") or p.endswith(".json")] == [
+        "scenario/01/a.lua", "scenario/01/a.lua.json", "scenario/b.lua"
+    ]
+    assert (target / "scenario/01/a.lua.json").read_bytes() == b"[1]"
+
+
 def test_seed_dump_copies_a_yuris_script_with_its_json_when_it_has_one(tmp_path):
     previous, target = tmp_path / "old", tmp_path / "dump"
     _write(previous, {"a.ybn": b"a", "a.ybn.json": b"[1]", "b.ybn": b"b"})  # b has no JSON: none is invented
