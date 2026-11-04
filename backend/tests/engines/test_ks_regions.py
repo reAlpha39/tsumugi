@@ -132,7 +132,7 @@ def test_whitespace_only_text_stays_outside_regions():
     assert parse("[cm]\t\r\n*x\r\n", ParserConfig()) == []
 
 
-@pytest.mark.parametrize("mark, full", [("*", "＊"), (";", "；"), ("@", "＠")])
+@pytest.mark.parametrize("mark, full", [("*", "＊"), (";", "；"), ("@", "＠"), ("//", "／/")])
 def test_changed_body_at_line_start_never_reads_as_label_comment_or_command(mark, full):
     r = regions()  # r[0] body and r[1] start a line; r[2] sits after [link ...] mid-line
     edits = {i: Edit(r[i].source_hash, None, f"{mark}sigh") for i in (0, 1, 2)}
