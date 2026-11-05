@@ -442,3 +442,41 @@ def test_an_empty_font_a_name_is_no_call(tmp_path):
     assert not (out / "_config_text.dat.csv").exists()
     record = record_of(out)
     assert record["warnings"] == [NO_CALL] and record["font_scene"] is None
+
+
+def test_a_font_equal_to_the_old_name_renames_nothing(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS), "_config_text": (FONT_CALLS, FONT_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": OLD_A})
+    assert not (out / "_config_text.dat.csv").exists()
+    record = record_of(out)
+    assert record["warnings"] == [NO_CALL] and record["font_scene"] is None
+
+
+def test_a_call_with_no_matching_row_renames_nothing(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS), "_config_text": (FONT_CALLS, [(0, 3, "other"), (1, 3, OLD_B)])})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    assert not (out / "_config_text.dat.csv").exists()
+    record = record_of(out)
+    assert record["warnings"] == [NO_CALL] and record["font_scene"] is None
+
+
+def test_a_font_scene_without_its_text_map_is_stale(tmp_path):
+    workdir = staged(tmp_path, {"_config_text": (FONT_CALLS, None)})
+    with pytest.raises(StaleExport) as raised:
+        export(workdir, {}, tmp_path / "out", {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    assert raised.value.relative_path == "_config_text.ss"
+
+
+def test_a_differently_cased_key_does_not_visit_the_font_scene_twice(tmp_path):
+    ss = FONT_CALLS + SANA
+    rows = [*FONT_ROWS, (2, 3, "【サナ】「さむっ…」")]
+    workdir = staged(tmp_path, {"_config_text": (ss, rows)})
+    out = tmp_path / "out"
+    written = export(workdir, {"_CONFIG_TEXT.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out,
+                     {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    assert written == [out / "_config_text.dat.csv"]
+    assert [r.replacement for r in rows_of(written[0])] == [NEW_A, OLD_B, "【Sana】So cold..."]

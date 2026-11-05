@@ -204,6 +204,15 @@ def _text_map_text(source: Path, rel: str, names: dict[str, str]) -> str:
     return (source / found).read_text("utf-8-sig")
 
 
+def _font_rows(source: Path, font_a: tuple[str, str], names: dict[str, str]) -> set[int]:
+    """The indexes of the kind 3 rows of the font scene that hold the game's old font A name."""
+    rel, old = font_a
+    try:
+        return {row.index for row in read_rows(_text_map_text(source, rel, names)) if row.kind == 3 and row.original == old}
+    except (OSError, ValueError, csv.Error):  # a text map that changed since the import
+        raise StaleExport(rel) from None
+
+
 def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched, originals: dict[int, str],
                   warnings: list[str]) -> dict[int, str]:
     """The row values a scene's translated lines write, or a `StaleExport` when the staged scene or its text map no
@@ -410,13 +419,19 @@ class SiglusAdapter(EngineAdapter):
         routine = find_routine(source)
         patched = routine is not None and patched_routine(routine) is not None  # the known routine reads `nli` as a break
         font = config.get("siglus_font")
-        font_a = find_font_a(source, [rel for rel in names.values() if rel.lower().endswith(".ss")]) if font else None
-        if font and font_a is None:
+        font_a = find_font_a(source, [rel for rel in names.values() if rel.lower().endswith(SCENE_SUFFIX)]) if font else None
+        font_rows: set[int] = set()
+        if font_a is not None and font != font_a[1]:
+            font_rows = _font_rows(source, font_a, names)
+        if font and not font_rows:  # no call, the font is the old name already, or no row holds the old name
             warnings.append(NO_FONT_A)
-        # The font's scene is written even with no translated line, so it is visited whatever `messages` holds.
-        scenes = {rel: msgs for rel, msgs in messages.items() if msgs}
-        if font_a is not None:
-            scenes.setdefault(font_a[0], [])
+        # The font's scene is written even with no translated line, so it is visited whatever `messages` holds. Its
+        # own spelling wins over a differently cased key, so one scene is never visited twice.
+        font_rel = font_a[0] if font_rows else None
+        scenes = {(font_rel if rel.lower() == (font_rel or "").lower() else rel): msgs
+                  for rel, msgs in messages.items() if msgs}
+        if font_rel is not None:
+            scenes.setdefault(font_rel, [])
         for rel, msgs in scenes.items():
             text = _text_map_text(source, rel, names)
             try:
@@ -428,8 +443,8 @@ class SiglusAdapter(EngineAdapter):
             target = out_dir / _export_basename(rel, taken)
             originals = {row.index: row.original for row in rows}
             values = _replacements(rel, msgs, parsed, matched, originals, warnings)
-            if font_a is not None and rel == font_a[0]:  # a translated value for the same row wins
-                values = {row.index: font for row in rows if row.kind == 3 and row.original == font_a[1]} | values
+            if rel == font_rel:  # a translated value for the same row wins
+                values = dict.fromkeys(font_rows, font) | values
             if patched:
                 warnings.extend(w for m in msgs if parsed[m.ordinal].shape == "macro"
                                 if (w := nli_warning(rel, m.ordinal, m.body)))
@@ -439,7 +454,7 @@ class SiglusAdapter(EngineAdapter):
             raise ValueError("nothing to export")
         # The build has no log of its own, so it appends these to its own.
         record = {"const_profile": profile, "warnings": warnings, "font": config.get("siglus_font"),
-                  "font_scene": font_a[0] if font_a else None}
+                  "font_scene": font_rel}
         (out_dir / EXPORT_MANIFEST).write_text(json.dumps(record, ensure_ascii=False), "utf-8")
         return written
 
