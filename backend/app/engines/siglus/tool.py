@@ -5,6 +5,7 @@ UTF-8 to the pipe (a game path holds Japanese). `PREFIX` is the seam: a test rep
 """
 
 import importlib.util
+import re
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -16,8 +17,11 @@ from app.core.tools import TOOL_TIMEOUT_S, ToolMissing
 DEFAULT_PREFIX: tuple[str, ...] = (sys.executable, "-X", "utf8", "-m", "siglus_ssu")
 PREFIX: list[str] = list(DEFAULT_PREFIX)  # monkeypatchable: a test points this at its fake CLI
 
-# `siglus-ssu` prints the game's encryption key on every call, in lines like `key source try: 00ff`.
+# `siglus-ssu` prints the game's encryption key on every call, in lines like `key source try: 00ff`; a `--gei` call also
+# prints `path=... inner=暗号.dat angou=<key> exe_el=0x...`, and the rest of that key follows as lines of `0x..` bytes.
 _KEY_LINE = "key source"
+_ANGOU = "angou="
+_KEY_BYTES = re.compile(r"(0x[0-9a-f]{1,2}[\s,]*)+", re.IGNORECASE)  # not a payload row, whose offsets have 8 digits
 
 
 def command(*args: str) -> list[str]:
@@ -32,7 +36,19 @@ def ensure_installed() -> None:
 
 def scrub(lines: Iterable[str]) -> list[str]:
     """The tool's output without its key lines: no output of it reaches a log or an error message otherwise."""
-    return [line for line in lines if not line.strip().lower().startswith(_KEY_LINE)]
+    kept, in_key = [], False
+    for line in lines:
+        text = line.strip().lower()
+        if text.startswith(_KEY_LINE):
+            continue
+        if _ANGOU in text:
+            in_key = True
+            continue
+        if in_key and _KEY_BYTES.fullmatch(text):
+            continue
+        in_key = False
+        kept.append(line)
+    return kept
 
 
 def run_sync(command: list[str], cwd: Path, timeout: float = TOOL_TIMEOUT_S) -> tuple[int, list[str]]:
