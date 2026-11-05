@@ -169,6 +169,11 @@ function PatchScreen({ slug }: { slug: string }) {
               {"The game's Scene.pck was replaced. The original is kept beside it as Scene.pck.tsumugi-orig; Uninstall puts it back."}
             </span>
           )}
+          {engine === 'advhd' && (
+            <span className="mt-2 block text-muted">
+              {"The game's script archives were replaced. Each original is kept beside it as <name>.tsumugi-orig; Uninstall puts them back."}
+            </span>
+          )}
         </>
       )
     }, (err) => detailMessage(err, 'The install failed.'))
