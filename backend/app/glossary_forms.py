@@ -24,8 +24,6 @@ def forms_of(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:
 
 
 def form_count(db: Session, entry: GlossaryEntry) -> int:
-    if entry.kind == KIND_FIXED:
-        return 1
     count = db.scalar(
         select(func.count())
         .where(GlossaryForm.entry_id == entry.id, GlossaryForm.status.in_(("listed", "pending")))
