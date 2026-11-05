@@ -1,7 +1,7 @@
 # AdvHD as a sixth engine
 
 **Date:** 2026-11-04
-**Status:** design, awaiting approval
+**Status:** built
 **Test games:** `E:\OFFICELOVE\[v53124] Ero Manga Onee-chan!!…\eromanga` (WillPlus, 2024, `Script.arc` + `Rio.arc` +
 `Rio1.arc`), `E:\Sharing\[v24084] Ore no Ue de Agaku…` (2021, `Rio.arc` + `Rio1.arc` + `PRio0.arc`),
 `E:\OFFICELOVE\[v52860] Toriko no Shirabe…` (2019), and `E:\OFFICELOVE\虜ノ桜…` (2024, `Scn.arc` + `Rio.arc` +
@@ -227,10 +227,13 @@ stem would share a folder, so they fail the run.
 A pair whose JSON is missing or unusable, or a `.ws2` outside an archive folder, is named in `unreadable`; a script that parsed with no text is skipped (it has nothing to
 translate and nothing to patch). Every script failing is an import failure.
 
-`export_scripts` writes each sidecar with its translated messages, then one `insertlocal` call per archive with that
-archive's scripts (the tool needs the whole set to write a consistent archive, and a batch call names the script it
-could not read), using the no-wrap tool copy. Each written script is then read back and must hold its translation,
-which is what catches the truncated-file failure above.
+`export_scripts` writes each sidecar with its translated messages, then **one `insertlocal` call per script**, not
+per archive, using the no-wrap tool copy. This departs from the original design: a batch names no failing script, and
+the Yu-ris export already settled per script, so one call each is the shape that can name what it could not write.
+Each written script is then read back with `extractlocal` and must hold the same entry count and the same
+`message`/`name` per translated entry, which is what catches the truncated-file and silent-failure cases above.
+`insertlocal` writes a space before a break that the source did not have (finding 4); the read-back drops it on both
+sides, and the owner's spike showed the game does not display it.
 
 `build_patch` repacks each archive the project was extracted from: our container writer, with each script's new bytes
 and every other entry carried through untouched. An archive whose scripts did not all change is still rebuilt whole,
@@ -239,7 +242,8 @@ because that is the only way the engine sees one consistent file. `build/scripts
 **`installed_patch_name` holds the build folder's name, not one archive's.** AdvHD replaces *N* archives (eromanga's
 story spans `Rio.arc` and `Rio1.arc`; 虜ノ桜's six), so the single-name field cannot carry them. `installed_files`
 carries one entry per replaced archive, keyed by its game-folder name, and that dict is what install, uninstall and
-`_is_ours` read. `installed_patch_name` is set to `"advhd"` and is not used for any path.
+`_is_ours` read. `installed_patch_name` is set to `"advhd"` and is not used for any path. `installed_patch_sha256` is
+the sha256 of `json.dumps(files, sort_keys=True)`, so the record's identity is the set of archives it replaced.
 
 `install_patch` replaces each archive in the game folder, copying the original to `<name>.tsumugi-orig` once and
 refusing to overwrite an archive that is not ours and has no original beside it. `installed_files` holds one sha256 per

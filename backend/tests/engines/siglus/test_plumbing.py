@@ -8,6 +8,7 @@ import pytest
 from app.core.config import load_settings
 from app.core.tools import ToolMissing
 from app.engines import ADAPTERS, BY_ENGINE, detect, extraction_refusal
+from app.engines.artemis.adapter import ArtemisAdapter
 from app.engines.bgi.adapter import NOTHING_TO_EXTRACT as BGI_NOTHING_TO_EXTRACT
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -75,7 +76,8 @@ def test_adapter_facts():
 
 
 def test_registered_last(tmp_path):
-    assert ADAPTERS[-1] is SiglusAdapter  # appended after Artemis, so no earlier engine's folder is claimed
+    # after Artemis, so no earlier engine's folder is claimed; only AdvHD, the loosest check, comes later
+    assert ADAPTERS.index(SiglusAdapter) == ADAPTERS.index(ArtemisAdapter) + 1
     assert BY_ENGINE["siglus"] is SiglusAdapter
     # a folder holding both a .xp3 and a Siglus exe keeps the earlier engine
     both = _kirikiri_game(tmp_path / "both", SAMPLE_KS)

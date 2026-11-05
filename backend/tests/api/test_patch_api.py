@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 from datetime import UTC, datetime
@@ -6,13 +7,14 @@ from pathlib import Path
 import app.api.projects as projects_api
 from app.characters import resolve_speakers
 from app.core.config import load_settings
-from app.db.models import Character, Line, Project
+from app.db.models import Character, Line, Project, ScriptFile
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
 from app.patching import collect_exports
 from tests.fakes import FAKE_SCN_MAGIC, fake_scn
+from tests.engines.advhd.helpers import advhd_game
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -401,3 +403,69 @@ def test_a_failed_build_keeps_the_old_build_time(client, project_slug, db_for, m
     assert client.post(f"/api/projects/{project_slug}/patch/build").status_code == 409  # StaleExport
     with db_for(project_slug) as db:
         assert db.get(Project, project_slug).patch_built_at == old
+
+
+def test_build_on_an_advhd_project_with_nothing_translated_is_nothing_to_export(client, tmp_path):
+    """The export writes no script, so the build answers as it does for any engine with nothing translated."""
+    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": b"script"}})
+    slug = client.post("/api/projects", json={
+        "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe",
+    }).json()["id"]
+    r = client.post(f"/api/projects/{slug}/patch/build")
+    assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
+
+def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, monkeypatch):
+    """The whole loop through the routes: build repacks the archive, install swaps it with the game's own kept beside
+    it, uninstall puts the game folder back byte for byte."""
+    from app.engines.advhd.build import BUILD_MANIFEST
+    from app.engines.kirikiri import scn
+    from tests.engines.advhd import fake_tool as advhd_fake
+    from tests.engines.advhd.helpers import FIXTURES
+
+    monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(FIXTURES))
+    monkeypatch.setattr(scn, "run_tool", advhd_fake.run_tool)
+    advhd_fake.TRUNCATE = advhd_fake.SKIP_WRITE = advhd_fake.MANGLED = advhd_fake.WRONG_NAME = False
+    scene = (FIXTURES / "scene_a.ws2").read_bytes()
+    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": scene}})
+    dump = tmp_path / "dump/Rio1"
+    dump.mkdir(parents=True)
+    (dump / "01_00.ws2").write_bytes(scene)
+    (dump / "01_00.ws2.json").write_bytes((FIXTURES / "scene_a.json").read_bytes())
+    (tmp_path / "dump/Rio1.arc").write_bytes((game / "Rio1.arc").read_bytes())
+    (tmp_path / "dump/archives.json").write_text(json.dumps({"archives": [{
+        "path": str((game / "Rio1.arc").resolve()), "folder": "Rio1", "rel": "Rio1.arc",
+        "sha256": hashlib.sha256((game / "Rio1.arc").read_bytes()).hexdigest(),
+    }]}), encoding="utf-8")
+    original = (game / "Rio1.arc").read_bytes()
+    before = {p.name: p.read_bytes() for p in game.iterdir() if p.is_file()}
+    slug = client.post("/api/projects", json={
+        "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe", "extracted_dir": str(tmp_path / "dump"),
+    }).json()["id"]
+    assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
+    url = f"/api/projects/{slug}"
+    with db_for(slug) as db:
+        line = db.query(Line).join(ScriptFile).filter(ScriptFile.relative_path == "Rio1/01_00.ws2",
+                                                     Line.ordinal == 0).one()
+        line.translation, line.status = "Good morning.", "accepted"
+        db.commit()
+
+    r = client.post(f"{url}/patch/build")
+    assert r.status_code == 200, r.json()
+    built = (load_settings().workspace_root / slug / "build/scripts/arc/Rio1.arc").read_bytes()
+    assert (load_settings().workspace_root / slug / "build/scripts" / BUILD_MANIFEST).is_file()
+
+    r = client.post(f"{url}/patch/install")
+    assert r.status_code == 200, r.json()
+    assert r.json()["name"] == "advhd"
+    assert (game / "Rio1.arc").read_bytes() == built
+    assert (game / "Rio1.arc.tsumugi-orig").read_bytes() == original
+    with db_for(slug) as db:
+        installed = db.get(Project, slug)
+        assert installed.installed_files == {"Rio1.arc": hashlib.sha256(built).hexdigest(),
+                                            "Rio1.arc.tsumugi-orig": hashlib.sha256(original).hexdigest()}
+
+    assert client.post(f"{url}/patch/uninstall").status_code == 204
+    assert {p.name: p.read_bytes() for p in game.iterdir() if p.is_file()} == before  # the folder ends as it was
+    with db_for(slug) as db:
+        cleared = db.get(Project, slug)
+        assert (cleared.installed_patch_name, cleared.installed_patch_sha256, cleared.installed_files) == (None, None, {})

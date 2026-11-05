@@ -358,6 +358,7 @@ export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed 
   if (engine === 'yuris') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={YURIS_INTRO} />
   if (engine === 'artemis') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ARTEMIS_INTRO} />
   if (engine === 'siglus') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={SIGLUS_INTRO} />
+  if (engine === 'advhd') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ADVHD_INTRO} />
   if (engine !== 'kirikiri') return null
   return <KirikiriWays slug={slug} onImported={onImported} onFailed={onFailed} />
 }
@@ -366,6 +367,7 @@ const BGI_INTRO = "Reads the game's archives with GARbro and VNTextPatch and sav
 const YURIS_INTRO = "Reads the game's .ypf archives and each story script with VNTextPatch and saves them for import, without running the game. The game folder is not changed."
 const ARTEMIS_INTRO = "Reads the game's .pfs archives with GARbro and saves each story script for import, without running the game. Scripts are .ast scenes or scenario/*.lua; both come through this button. The game folder is not changed."
 const SIGLUS_INTRO = "Reads Scene.pck with siglus-ssu and saves each scene's source and text table for import, without running the game. The game folder is not changed."
+const ADVHD_INTRO = "Reads the story scripts out of the game's .arc archives with VNTextPatch and saves each one for import, without running the game. The game folder is not changed."
 
 /** A BGI, Yu-ris, Artemis or Siglus game's scripts are read out of its archives by the bundled tools as a job. It needs
  * no host: nothing runs the game, and the game folder is not changed. */

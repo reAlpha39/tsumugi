@@ -24,6 +24,16 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from app.core.config import Settings
+from app.engines.archive_swap import (
+    BACKUP_SUFFIX,
+    backup_of,
+    check_install,
+    check_uninstall,
+    finish_uninstall,
+    make_backup,
+    original_for_read,
+    require_backup,
+)
 from app.engines.base import (
     EngineAdapter,
     ExportMessage,
@@ -54,8 +64,6 @@ NOTHING_TO_EXTRACT = (
 STALE_PATCH = "build the patch again: the build record is missing"
 STALE_PATCH_UNRECORDED = "build the patch again: the build record does not match the patch"
 NO_SCENE_PCK = "the game folder has no SiglusEngine.exe or Scene.pck any more; re-import the game folder"
-# The original is the one file that cannot be got back, so it is kept beside the archive it replaced.
-BACKUP_SUFFIX = ".tsumugi-orig"
 NO_PROFILE = "this project has no Siglus const profile; run Extract with bundled tools and import again"
 EXPORT_MANIFEST = "siglus-export.json"  # the build reads the const profile back from here
 BUILD_WORK = "siglus-build-work"  # the build's scratch folder under the project, removed on every path
@@ -289,21 +297,7 @@ def original_scene_pck(game_path: Path, installed_name: str | None, installed_sh
     found = siglus_files(game_path)
     if found is None:  # the folder changed since detection
         raise ImportFailed("", 0, "no SiglusEngine.exe and Scene.pck in the game folder")
-    pck = found[1]
-    if _is_ours(pck, installed_sha256):
-        backup = pck.with_name(pck.name + BACKUP_SUFFIX)
-        if not backup.is_file():
-            raise ImportFailed("", 0, "the game's Scene.pck is our patch and its backup is missing; "
-                                      "uninstall or restore the original first")
-        return backup
-    backup = pck.with_name(pck.name + BACKUP_SUFFIX)
-    if backup.is_file() and not _is_ours(pck, _sha256(backup)):  # a patch nothing in the record explains
-        # Three ways out, because a leftover backup can sit beside a legitimately different Scene.pck (an official
-        # update after an old project, a copy the owner made): restoring it then would put a stale archive back.
-        raise ImportFailed("", 0, f"the game folder holds a Scene.pck this project has no record of, with "
-                                  f"{backup.name} beside it; uninstall the patch, restore the original "
-                                  "Scene.pck, or delete the backup, first")
-    return pck
+    return original_for_read(found[1], installed_sha256, "Scene.pck")
 
 
 def original_gameexe(game_path: Path, installed_files: dict[str, str] | None) -> Path | None:
@@ -317,7 +311,7 @@ def original_gameexe(game_path: Path, installed_files: dict[str, str] | None) ->
     if dat is None:
         return None
     if _is_ours(dat, (installed_files or {}).get(dat.relative_to(game_path).as_posix())):
-        backup = dat.with_name(dat.name + BACKUP_SUFFIX)
+        backup = backup_of(dat)
         return backup if backup.is_file() else None
     return dat
 
@@ -519,17 +513,17 @@ class SiglusAdapter(EngineAdapter):
             raise ValueError(NO_SCENE_PCK)
         target = found[1]
         rel = target.relative_to(game_path).as_posix()
-        backup = target.with_name(target.name + BACKUP_SUFFIX)
+        backup = backup_of(target)
         files = installed_files or {}
-        needs_backup = _check_scene_pck(target, backup, original, installed_sha, files.get(rel + BACKUP_SUFFIX))
+        needs_backup = check_install(target, original, installed_sha, files.get(rel + BACKUP_SUFFIX), "Scene.pck")
         gameexe = _plan_gameexe_install(game_path, target, built_gameexe, files)
         made: list[Path] = []
         try:  # a backup that cannot be made refuses the install whole: the ones made for it go again
             if needs_backup:
-                _make_backup(target, backup, original)
+                make_backup(target, original)
                 made.append(backup)
             if gameexe is not None and gameexe.needs_backup:
-                _make_backup(gameexe.dat, gameexe.backup, gameexe.original)
+                make_backup(gameexe.dat, gameexe.original)
                 made.append(gameexe.backup)
         except InstallConflict:
             for path in made:
@@ -569,7 +563,6 @@ class SiglusAdapter(EngineAdapter):
         target = _recorded_target(game_path, installed_name)
         if target is None or installed_sha is None:
             return  # nothing recorded, or a name this adapter did not write: never act on it
-        backup = target.with_name(target.name + BACKUP_SUFFIX)
         # The same key install wrote, from the file found rather than the recorded name, which may differ in case
         try:
             rel = target.resolve().relative_to(game_path.resolve()).as_posix()
@@ -577,19 +570,9 @@ class SiglusAdapter(EngineAdapter):
             return
         files = installed_files or {}
         original = files.get(rel + BACKUP_SUFFIX)
-        current = _sha256(target)
-        if current == installed_sha:  # still our patch: the original goes back
-            _require_backup(backup, original, "nothing was changed")
-            restore = True
-        elif original is not None and current == original:  # the owner put the original back by hand
-            restore = False
-        else:
-            raise InstallConflict("the Scene.pck in the game folder is not the patch we installed; nothing was changed")
+        restore = check_uninstall(target, installed_sha, original, "Scene.pck")
         gameexe = _plan_gameexe_uninstall(game_path, target, files)
-        if restore:
-            os.replace(backup, target)  # restore and delete the backup in one step
-        elif _is_ours(backup, original):
-            backup.unlink()  # ours to clear, so the project can forget the install
+        finish_uninstall(target, restore, original)
         if gameexe is not None:
             _swap_gameexe(gameexe, None)
 
@@ -615,33 +598,6 @@ def _gameexe_beside(pck: Path) -> Path | None:
     return next((p for p in sorted(pck.parent.iterdir()) if p.name.lower() == GAMEEXE.lower() and p.is_file()), None)
 
 
-def _check_scene_pck(target: Path, backup: Path, original: str, installed_sha: str | None,
-                     recorded: str | None) -> bool:
-    """Refuses a `Scene.pck` that is not the game's or our last patch; True when the backup is still to be made."""
-    current = _sha256(target)
-    if installed_sha is not None and current == installed_sha:  # ours: only the patch changes
-        if original != recorded:
-            raise InstallConflict("this patch was built from a different Scene.pck than the one this project "
-                                  "backed up; extract and build again")
-        _require_backup(backup, recorded, "restore it by hand before installing again")
-        return False
-    if current != original:
-        raise InstallConflict("the Scene.pck in the game folder is neither the one this patch was built from nor "
-                              "our last patch; the game may have been updated: extract and build again")
-    # the first install, or the original put back by hand
-    if backup.exists() and not _is_ours(backup, original):  # never overwritten
-        raise InstallConflict(f"the game folder already has a {backup.name} that is not this game's "
-                              "Scene.pck; move it out first")
-    return not backup.exists()
-
-
-def _make_backup(target: Path, backup: Path, original: str | None) -> None:
-    _copy_in_place(target, backup)
-    if not _is_ours(backup, original):  # a full disk, a scanner: the copy is not what we asked for
-        backup.unlink(missing_ok=True)  # or every later install refuses a backup it cannot explain
-        raise InstallConflict(f"could not back up {target.name} as {backup.name}; nothing was changed")
-
-
 def _plan_gameexe_install(game_path: Path, target: Path, built: tuple[str, str] | None,
                           files: dict[str, str]) -> _GameexePlan | None:
     """The `Scene.pck` rules again for `Gameexe.dat`: `built` is (the build's hash, the game's own hash) or None for a
@@ -653,7 +609,7 @@ def _plan_gameexe_install(game_path: Path, target: Path, built: tuple[str, str] 
                                   "installed; re-import the game folder")
         return _plan_vanished_gameexe(game_path, target, files)
     rel = dat.relative_to(game_path).as_posix()
-    backup = dat.with_name(dat.name + BACKUP_SUFFIX)
+    backup = backup_of(dat)
     ours, recorded = files.get(rel), files.get(rel + BACKUP_SUFFIX)
     current = _sha256(dat)
     is_ours = ours is not None and current == ours
@@ -661,7 +617,7 @@ def _plan_gameexe_install(game_path: Path, target: Path, built: tuple[str, str] 
         if ours is None:
             return None
         if is_ours:
-            _require_backup(backup, recorded, "restore it by hand before installing again")
+            require_backup(backup, recorded, "restore it by hand before installing again")
             return _GameexePlan(dat, backup, rel, recorded, new=False)
         if recorded is not None and current == recorded:  # put back by hand
             return _GameexePlan(dat, backup, rel, recorded, new=False, restore=False)
@@ -672,7 +628,7 @@ def _plan_gameexe_install(game_path: Path, target: Path, built: tuple[str, str] 
         if original != recorded:
             raise InstallConflict("this patch was built from a different Gameexe.dat than the one this project "
                                   "backed up; extract and build again")
-        _require_backup(backup, recorded, "restore it by hand before installing again")
+        require_backup(backup, recorded, "restore it by hand before installing again")
         return _GameexePlan(dat, backup, rel, original, new=True)
     if current != original:
         raise InstallConflict("the Gameexe.dat in the game folder is neither the one this patch was built from nor "
@@ -695,10 +651,10 @@ def _plan_gameexe_uninstall(game_path: Path, target: Path, files: dict[str, str]
     ours, original = files.get(rel), files.get(rel + BACKUP_SUFFIX)
     if ours is None:
         return None  # a Gameexe.dat nobody installed is not ours to touch
-    backup = dat.with_name(dat.name + BACKUP_SUFFIX)
+    backup = backup_of(dat)
     current = _sha256(dat)
     if current == ours:
-        _require_backup(backup, original, "nothing was changed")
+        require_backup(backup, original, "nothing was changed")
         return _GameexePlan(dat, backup, rel, original, new=False)
     if original is not None and current == original:  # the owner put the original back by hand
         return _GameexePlan(dat, backup, rel, original, new=False, restore=False)
@@ -717,9 +673,9 @@ def _plan_vanished_gameexe(game_path: Path, target: Path, files: dict[str, str])
         if key.parent.as_posix() != folder or key.name.lower() != GAMEEXE.lower():
             continue
         dat = game_path / rel
-        backup = dat.with_name(dat.name + BACKUP_SUFFIX)
+        backup = backup_of(dat)
         original = files.get(rel + BACKUP_SUFFIX)
-        _require_backup(backup, original, "restore the game's own Gameexe.dat by hand first")
+        require_backup(backup, original, "restore the game's own Gameexe.dat by hand first")
         return _GameexePlan(dat, backup, rel, original, new=False)
     return None
 
@@ -777,12 +733,6 @@ def _built_from(patch: Path) -> tuple[str, tuple[str, str] | None]:
     if actual != built:
         raise ValueError(STALE_PATCH_UNRECORDED)
     return original, (built, game_own)
-
-
-def _require_backup(backup: Path, original: str | None, reason: str) -> None:
-    """The backup must be the original this project recorded, or nothing is touched."""
-    if original is None or not _is_ours(backup, original):
-        raise InstallConflict(f"{backup.name} is missing or is not the original this project backed up; {reason}")
 
 
 def _recorded_target(game_path: Path, name: str | None) -> Path | None:
