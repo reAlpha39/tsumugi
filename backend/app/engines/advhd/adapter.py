@@ -175,17 +175,23 @@ class AdvhdAdapter(EngineAdapter):
         """Replace each archive the build repacked, keeping the game's own copy beside it.
 
         The order is what keeps a game folder whole: the record and every archive are checked before a file changes,
-        the backups are made before anything is copied, and a copy that fails puts back what this run wrote (the
-        failing archive included) and drops only the backups this run made, so an earlier install's backup stays for
-        the next install or uninstall to account for. An archive the last install replaced and this build no longer
-        touches is an orphan: its original goes back and the record forgets it, rather than leaving stale English in
-        place with nothing tracking it. `installed_name` and `needs_dll` do not apply: the patch is whole archives and
-        the exe is untouched.
+        an archive the last install replaced that this build no longer touches is put back first (an orphan: its
+        original goes back and the record forgets it, rather than leaving stale English in place with nothing tracking
+        it), the backups are made, and only then are the patches copied. A copy that fails puts back what this run
+        wrote (the failing archive included) and drops only the backups this run made, so an earlier install's backup
+        stays for the next install or uninstall to account for. `installed_name` and `needs_dll` do not apply: the
+        patch is whole archives and the exe is untouched.
         """
         record = _built(patch)
         files = dict(installed_files or {})
         planned = _preflight(patch, game_path, record, files)
         orphans = _orphans(game_path, record, files)
+        # Before a copy, so an orphan whose original cannot go back leaves the folder as it was: the backup holds the
+        # game's own archive, not our last patch, so a copy already made could not be rolled back to where it started.
+        for rel, target, restore in orphans:
+            finish_uninstall(target, restore, files.get(rel + BACKUP_SUFFIX))
+            files.pop(rel, None)
+            files.pop(rel + BACKUP_SUFFIX, None)
         made: list[Path] = []
         try:  # a backup that cannot be made refuses the install whole: the ones made for it go again
             for entry in planned:
@@ -202,15 +208,18 @@ class AdvhdAdapter(EngineAdapter):
                 written.append(entry.target)
                 _copy_in_place(entry.source, entry.target)
         except BaseException:  # every archive this run replaced goes back from its backup, the failing one included
+            # Best effort: one archive that cannot be put back must not hide the error that got us here.
             for target in written:
-                _copy_in_place(backup_of(target), target)
+                try:
+                    _copy_in_place(backup_of(target), target)
+                except OSError:
+                    logger.exception("could not put %s back", target)
             for backup in made:
-                backup.unlink(missing_ok=True)
+                try:
+                    backup.unlink(missing_ok=True)
+                except OSError:
+                    logger.exception("could not drop %s", backup)
             raise
-        for rel, target, restore in orphans:
-            finish_uninstall(target, restore, files.get(rel + BACKUP_SUFFIX))
-            files.pop(rel, None)
-            files.pop(rel + BACKUP_SUFFIX, None)
         for entry in planned:
             files[entry.rel] = _sha256(entry.target)
             files[entry.rel + BACKUP_SUFFIX] = entry.original
