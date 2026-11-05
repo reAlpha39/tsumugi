@@ -348,9 +348,50 @@ def _compile(src: str, out: str, plan: dict) -> int:
     return 0
 
 
+GEI_NEEDS_KEY = "Gameexe.dat is encrypted with exe angou; missing 暗号.dat/key.txt to derive key"
+
+
+def _gei_key_lines() -> None:
+    """The lines a `--gei` call prints about its key, as the real tool does: one `key source` and one `angou=`."""
+    print(f"key source try: {KEY}", flush=True)
+    print(f"path=Scene.pck inner=暗号.dat angou={KEY} exe_el=0x1f", flush=True)
+    print("0x00 0x11 0x22", flush=True)
+
+
+def _gei(argv: list[str], plan: dict) -> int:
+    """`-x --gei DAT OUT [--angou PCK]` restores `OUT/Gameexe.ini`; `-c --gei DIR DIR` writes `DIR/Gameexe.dat`,
+    encrypted when `DIR/暗号.dat` exists. Plan keys: `fail: "gei"` fails both calls, `"gei-compile"` only `-c`;
+    `gei_plain` ignores the `暗号.dat`, `gei_empty` writes nothing, `gei_drift` stores a changed text. A `Gameexe.dat` here is JSON."""
+    _gei_key_lines()
+    if plan.get("fail") == "gei" or (plan.get("fail") == "gei-compile" and "-c" in argv):
+        return _fail("gei failed", argv[-1])
+    if "-x" in argv:
+        dat, out = Path(argv[argv.index("--gei") + 1]), Path(argv[argv.index("--gei") + 2])
+        data = _archive(dat)
+        if data.get("encrypted") and "--angou" not in argv:
+            print(GEI_NEEDS_KEY, file=sys.stderr, flush=True)
+            return 1
+        (out / "Gameexe.ini").write_bytes(data.get("ini", "").encode("utf-8"))
+        print(f"Wrote: {out / 'Gameexe.ini'}", flush=True)
+        return 0
+    folder = Path(argv[argv.index("--gei") + 1])
+    ini = (folder / "Gameexe.ini").read_bytes().decode("utf-8")
+    if plan.get("gei_empty"):  # exits 0 and writes nothing
+        return 0
+    if plan.get("gei_drift"):  # stores text other than what it read
+        ini += "#DRIFT = 1\r\n"
+    encrypted = (folder / "暗号.dat").exists() and not plan.get("gei_plain")
+    (folder / "Gameexe.dat").write_text(json.dumps({"ini": ini, "encrypted": encrypted}, ensure_ascii=False),
+                                        encoding="utf-8")
+    print(f"Wrote: {folder / 'Gameexe.dat'}", flush=True)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     _log(argv)
     plan = json.loads(Path(os.environ["FAKE_SIGLUS_PLAN"]).read_text(encoding="utf-8"))
+    if "--gei" in argv:
+        return _gei(argv, plan)
     if argv[:1] == ["test"]:
         time.sleep(float(plan.get("sleep", 0)))
         return _report(argv[argv.index("--report-json") + 1], argv[-1], plan)

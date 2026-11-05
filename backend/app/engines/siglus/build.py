@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from app.engines.siglus import report, tool
+from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL, build_gameexe
 from app.engines.siglus.extract import Run, _tail  # the same scrubbed tail the extraction reports a refusal with
 from app.engines.siglus.routine_fix import ROUTINE_SCENE, find_routine, patched_routine
 from app.engines.siglus.textmap import CsvRow, read_rows
@@ -78,8 +79,8 @@ def _parsed(parse: Callable[[Sequence[str]], _Report], lines: Sequence[str]) -> 
         raise RuntimeError(f"siglus-ssu printed what the build cannot read: {e}") from None
 
 
-def _export(scripts: Path) -> tuple[int, list[str]]:
-    """The const profile and the export's warnings, from the record the export wrote."""
+def _export(scripts: Path) -> tuple[int, list[str], str | None]:
+    """The const profile, the export's warnings and the message font (None: none chosen), from the export's record."""
     path = scripts / EXPORT_MANIFEST
     if not path.is_file():
         raise _missing(EXPORT_MANIFEST)
@@ -91,7 +92,9 @@ def _export(scripts: Path) -> tuple[int, list[str]]:
     if not isinstance(profile, int) or isinstance(profile, bool):  # `0` is a real profile, None is not
         raise _missing(f"const profile in {EXPORT_MANIFEST}")
     warnings = record.get("warnings")
-    return profile, [str(warning) for warning in warnings] if isinstance(warnings, list) else []
+    font = record.get("font")
+    return (profile, [str(warning) for warning in warnings] if isinstance(warnings, list) else [],
+            font if isinstance(font, str) else None)
 
 
 def _rows(path: Path) -> list[CsvRow]:
@@ -126,7 +129,9 @@ def _stage(source: Path, scripts: Path, stage: Path) -> tuple[Changed, ...]:
     taken: dict[str, Path] = {}
     files = [path for path in sorted(source.rglob("*")) if path.is_file()]
     maps = _maps(files)  # one scan: a listing per `.dat` costs about 45 s at 1,200 scenes
-    inputs = [path for path in files if path.suffix.lower() in BUILD_INPUT_SUFFIXES]
+    # `Gameexe.original.dat` is a `.dat` but no scene: it is the font build's input, never the archive's.
+    inputs = [path for path in files if path.suffix.lower() in BUILD_INPUT_SUFFIXES
+              and path.name.casefold() != GAMEEXE_ORIGINAL.casefold()]
     dats = [path for path in inputs if path.suffix.lower() == ".dat" and path.name != KEY_TABLE]
     if not dats:
         raise _missing("compiled scene (.dat)")
@@ -351,13 +356,16 @@ def _fix_routine(profile: int, source: Path, scripts: Path, stage: Path, run: Ru
     return staged.stem
 
 
-def _write_manifest(out_dir: Path, original: Path, built: Path, profile: int, fixed: str | None) -> None:
+def _write_manifest(out_dir: Path, original: Path, built: Path, profile: int, fixed: str | None,
+                    font: str | None = None, gameexe_original: Path | None = None) -> None:
     """Step 9: what Install compares against, so a game update is never overwritten and a truncated archive that a
-    killed repack left behind is never installed."""
-    (out_dir / BUILD_MANIFEST).write_text(json.dumps({"original_sha256": _sha256(original),
-                                                     "patch_sha256": _sha256(built), "const_profile": profile,
-                                                     "routine_fixed": fixed}),
-                                          "utf-8")
+    killed repack left behind is never installed. With a font, the same for `Gameexe.dat`; without, none of its keys."""
+    record = {"original_sha256": _sha256(original), "patch_sha256": _sha256(built), "const_profile": profile,
+              "routine_fixed": fixed}
+    if font is not None and gameexe_original is not None:
+        record |= {"font": font, "gameexe_sha256": _sha256(out_dir / GAMEEXE),
+                   "gameexe_original_sha256": _sha256(gameexe_original)}
+    (out_dir / BUILD_MANIFEST).write_text(json.dumps(record, ensure_ascii=False), "utf-8")
 
 
 def _sha256(path: Path) -> str:
@@ -366,12 +374,16 @@ def _sha256(path: Path) -> str:
 
 
 def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> Path:
-    profile, warnings = _export(scripts)
+    profile, warnings, font = _export(scripts)
     original = source / ORIGINAL_PCK
     if not original.is_file():
         raise _missing(ORIGINAL_PCK)
+    gameexe_original = source / GAMEEXE_ORIGINAL
+    if font is not None and not gameexe_original.is_file():
+        raise _missing(GAMEEXE_ORIGINAL)
     work.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / GAMEEXE).unlink(missing_ok=True)  # a stale one from an earlier build is not this build's
     changed = _stage(source, scripts, work / "stage")
     logger.info("Siglus build: const profile %d, %d row(s) to apply", profile, len(changed))
     for warning in warnings:  # a line the export could not write whole: the owner is the only one who can judge it
@@ -391,11 +403,15 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
             logger.warning("Siglus build: every changed row is blank; skipping the read-back check")
         else:
             _read_back(profile, built, original, run, work, probe)
+        if font is not None:
+            shutil.copyfile(build_gameexe(gameexe_original, original, source / KEY_TABLE, font, work / "gameexe", run),
+                            out_dir / GAMEEXE)
     except BaseException:
         built.unlink(missing_ok=True)
+        (out_dir / GAMEEXE).unlink(missing_ok=True)
         (out_dir / BUILD_MANIFEST).unlink(missing_ok=True)
         raise
-    _write_manifest(out_dir, original, built, profile, fixed)
+    _write_manifest(out_dir, original, built, profile, fixed, font, gameexe_original)
     logger.info("Siglus build: wrote %s", built)
     return built
 

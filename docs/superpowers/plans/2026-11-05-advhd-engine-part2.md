@@ -46,7 +46,7 @@
 
 ## File Structure
 
-- `backend/app/engines/archive_swap.py` — new: `BACKUP_SUFFIX`, `check_install`, `install_one`, `uninstall_one`, `original_for_read`. Siglus's backup rules, file by file.
+- `backend/app/engines/archive_swap.py` — new: `BACKUP_SUFFIX`, `backup_of`, `require_backup`, `check_install`, `make_backup`, `check_uninstall`, `finish_uninstall`, `original_for_read`. Siglus's backup rules, file by file, split into a check that writes nothing and an act, so a caller can check every file before changing any.
 - `backend/app/engines/siglus/adapter.py` — install, uninstall and `original_scene_pck` call `archive_swap`.
 - `backend/app/engines/advhd/arc.py` — `parse_arc(raw, label)` split out of `read_arc`.
 - `backend/app/engines/advhd/extract.py` — reads each archive through a `read_from` callback; returns the archive bytes it read.
@@ -110,21 +110,32 @@ No commit: nothing in the repo changed.
 - Modify: `backend/app/engines/siglus/adapter.py` (`install_patch`, `uninstall_patch`, `original_scene_pck`, `BACKUP_SUFFIX`)
 - Test: `backend/tests/engines/test_archive_swap.py`
 
+**Base:** `main` from 2bc20ca on (the Siglus English font merge). That merge already split Siglus's install into
+"check every file, then act" (`_check_scene_pck`, `_make_backup`, `_require_backup`, and the check-then-swap in
+`uninstall_patch`, beside the `Gameexe.dat` plan). This task lifts those per-file pieces out as they are; it does not
+reshape them.
+
 **Interfaces:**
 - Produces, in `app/engines/archive_swap.py`:
   - `BACKUP_SUFFIX = ".tsumugi-orig"`. Siglus's adapter imports it from here; `siglus.adapter.BACKUP_SUFFIX` stays importable, because tests import it.
-  - `check_install(target: Path, original: str, installed_sha: str | None, recorded_original: str | None, label: str) -> None`. It raises `InstallConflict` in exactly the cases Siglus's `install_patch` raises today, with `label` where the messages say `Scene.pck`, and writes nothing.
-  - `install_one(target: Path, patch: Path, original: str, installed_sha: str | None, recorded_original: str | None, label: str) -> str`. It runs `check_install`, makes the backup when this is the first install (and refuses a backup copy that does not hash to `original`, deleting it), copies `patch` over `target` with `yuris.adapter._copy_in_place`, and returns the new sha256.
-  - `uninstall_one(target: Path, installed_sha: str | None, recorded_original: str | None, label: str) -> None`. This is Siglus's three branches: still ours, so restore with `os.replace`; the original put back by hand, so delete our backup; anything else raises `InstallConflict`. It is a no-op when `installed_sha` is None.
+  - `backup_of(target: Path) -> Path`: `target` with `BACKUP_SUFFIX` appended to its name.
+  - `require_backup(backup: Path, original: str | None, reason: str) -> None`: Siglus's `_require_backup`, moved.
+  - `check_install(target: Path, original: str, installed_sha: str | None, recorded_original: str | None, label: str) -> bool`: Siglus's `_check_scene_pck` with `label` where its messages say `Scene.pck`. It raises `InstallConflict` in exactly the same cases, writes nothing, and returns True when the backup is still to be made.
+  - `make_backup(target: Path, original: str) -> None`: Siglus's `_make_backup`, moved (copy, check the copy hashes to `original`, delete it and raise `InstallConflict` if not).
+  - `check_uninstall(target: Path, installed_sha: str, recorded_original: str | None, label: str) -> bool`: the check half of Siglus's `uninstall_patch`. True when the file is still ours (the backup checked with `require_backup`, so it can be restored); False when the original was put back by hand; `InstallConflict` naming `label` otherwise. Writes nothing. The caller returns early when nothing is recorded, as Siglus does today.
+  - `finish_uninstall(target: Path, restore: bool, recorded_original: str | None) -> None`: the act half. `restore` moves the backup over `target` with `os.replace`; otherwise the backup is deleted only when it hashes to `recorded_original`.
   - `original_for_read(target: Path, installed_sha: str | None, label: str) -> Path`. This is `original_scene_pck`'s logic after it has found the file: the backup while ours, an `ImportFailed` when the backup is missing, and an `ImportFailed` naming the three ways out when a backup sits beside a file the record does not explain.
-- Siglus keeps its own `_built_from`, `_recorded_target`, `NO_SCENE_PCK` and the `InstallResult` it returns. Only the per-file rules move. It passes `label="Scene.pck"`, so every message reads as it does today.
+- Siglus keeps its own `_built_from`, `_recorded_target`, `NO_SCENE_PCK`, the whole `Gameexe.dat` plan and the `InstallResult` it returns. Its `Scene.pck` steps call the functions above with `label="Scene.pck"`, so every message reads as it does today; its `Gameexe.dat` helpers call `require_backup` and `make_backup` from here instead of their own copies.
 
 - [ ] **Step 1: Write the failing tests** in `backend/tests/engines/test_archive_swap.py`, independent of any engine (plain files in `tmp_path`, `label="Rio1.arc"`):
-  - `test_first_install_backs_up_and_replaces`: the target equals the original, so after `install_one` the backup holds the original bytes, the target holds the patch, and the return value is the patch's sha256.
-  - `test_reinstall_swaps_only_the_patch`: install, then install a second patch with `installed_sha` set to the first digest. The backup is unchanged, and the target holds patch 2.
-  - `test_a_target_that_is_neither_is_refused_and_untouched`: the target is a third file. `check_install` and `install_one` both raise `InstallConflict` naming `Rio1.arc`, and no file changes.
-  - `test_a_foreign_backup_is_never_overwritten`: the backup exists and is not the original. The install raises, and the backup is unchanged.
-  - `test_uninstall_restores_and_deletes_the_backup`, `test_uninstall_after_a_hand_restore_deletes_only_our_backup`, `test_uninstall_of_a_changed_file_raises`, `test_uninstall_with_no_record_does_nothing`.
+  - `test_first_install_needs_a_backup_and_make_backup_copies_the_original`: the target equals the original, so `check_install` returns True and writes nothing; after `make_backup` the backup holds the original bytes.
+  - `test_reinstall_needs_no_backup`: the target is our last patch and the backup is the original, so `check_install` returns False and nothing changes.
+  - `test_a_target_that_is_neither_is_refused_and_untouched`: the target is a third file. `check_install` raises `InstallConflict` naming `Rio1.arc`, and no file changes.
+  - `test_a_foreign_backup_is_never_overwritten`: the backup exists and is not the original. `check_install` raises, and the backup is unchanged.
+  - `test_a_backup_copy_that_does_not_match_is_deleted_and_refused`: monkeypatch the copy to write other bytes; `make_backup` raises and leaves no backup.
+  - `test_uninstall_restores_and_deletes_the_backup`: `check_uninstall` True, then `finish_uninstall(restore=True)` leaves the original in place and no backup.
+  - `test_uninstall_after_a_hand_restore_deletes_only_our_backup`: `check_uninstall` False; `finish_uninstall` deletes a backup that hashes to the original and leaves one that does not.
+  - `test_uninstall_of_a_changed_file_raises_and_changes_nothing`, `test_uninstall_with_a_missing_backup_raises`.
   - `test_original_for_read_is_the_backup_while_ours`, `test_original_for_read_is_the_file_when_not_installed`, `test_original_for_read_refuses_an_unexplained_backup`, `test_original_for_read_refuses_a_missing_backup_while_ours`.
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -132,7 +143,7 @@ No commit: nothing in the repo changed.
 Run: `cd backend && .venv/bin/python -m pytest tests/engines/test_archive_swap.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'app.engines.archive_swap'`.
 
-- [ ] **Step 3: Implement `archive_swap.py` by moving the bodies out of `siglus/adapter.py`**, then make Siglus call them. Take `_is_ours`, `_sha256` and `_copy_in_place` from `app.engines.yuris.adapter`, as Siglus does. Move `_require_backup` along with the rules. Do not rewrite the logic. The test is Siglus's own suite, unchanged.
+- [ ] **Step 3: Implement `archive_swap.py` by moving the bodies out of `siglus/adapter.py`**, then make Siglus call them. Take `_is_ours`, `_sha256` and `_copy_in_place` from `app.engines.yuris.adapter`, as Siglus does. Do not rewrite the logic, and keep Siglus's order of checks and acts (every file checked before any is changed; the `Gameexe.dat` rollback untouched). Drop imports Siglus no longer uses. The test is Siglus's own suite, unchanged.
 
 - [ ] **Step 4: Run the new tests and every Siglus test**
 
@@ -294,24 +305,26 @@ git commit -m "feat: build an AdvHD patch by repacking each changed script archi
 - Create: `backend/tests/engines/advhd/test_install.py`
 
 **Interfaces:**
-- Consumes: `archive_swap.check_install`, `install_one`, `uninstall_one` (Task 1); `BUILD_MANIFEST` (Task 4); `yuris.adapter._inside`, `_sha256`.
+- Consumes: `archive_swap.check_install`, `make_backup`, `backup_of`, `check_uninstall`, `finish_uninstall` (Task 1); `BUILD_MANIFEST` (Task 4); `yuris.adapter._inside`, `_sha256`, `_copy_in_place`.
 - Produces:
   - `install_patch(patch, game_path, needs_dll, installed_name, installed_sha, installed_files) -> InstallResult("advhd", sha256(json.dumps(files, sort_keys=True)), False, files)`.
   - `uninstall_patch(game_path, installed_name, installed_sha, installed_dll, installed_files) -> None`.
 
 **The install, in order** (this is the part tests do not determine on their own):
 1. Read `patch/advhd-build.json`. A missing record, or a patch archive whose sha256 differs from `patch_sha256`, is `ValueError("build the patch again")`.
-2. For every archive in the record, take `target = game_path / rel`. It must be inside the game folder and exist, or `InstallConflict`. Then call `check_install(target, original_sha256, installed_files.get(rel), installed_files.get(rel + BACKUP_SUFFIX), rel)`. This is the whole preflight, and it writes nothing.
-3. **Orphans.** For every archive `installed_files` names (keys without the suffix) that the record does not, call `uninstall_one` and drop it from the files.
-4. For each archive in the record, call `install_one`. If one raises (an `OSError` or an `InstallConflict` from a race), call `uninstall_one` on every archive this run already replaced, then re-raise. The project record is only written when `install_patch` returns, so it never names a file left half done.
+2. **Preflight, writing nothing.** For every archive in the record, take `target = game_path / rel`. It must be inside the game folder and exist, or `InstallConflict`. Then `needs_backup = check_install(target, original_sha256, installed_files.get(rel), installed_files.get(rel + BACKUP_SUFFIX), rel)`. For every archive `installed_files` names (keys without the suffix) that the record does not (an **orphan**), `restore = check_uninstall(target, installed_files[rel], installed_files.get(rel + BACKUP_SUFFIX), rel)`. Any refusal raises before a file changes.
+3. **Backups.** `make_backup` for each archive that needs one. If one raises, delete the backups this run made and re-raise.
+4. **Copies.** `_copy_in_place(patch archive, target)` for each archive in the record. If one raises, copy the backup back over every archive this run wrote to (the failing one included), delete the backups this run made, and re-raise. A backup an earlier install made stays: the record still names it, and the next install or uninstall takes the "put back by hand" branch.
+5. **Orphans.** `finish_uninstall` for each orphan, and drop its two keys from the files. The project record is only written when `install_patch` returns, so it never names a file left half done.
 
-**The uninstall:** call `uninstall_one` for every recorded archive, collecting conflicts rather than stopping at the first, then raise one `InstallConflict` naming every archive that was not restored. A second run is a no-op on the archives already restored (Task 1's "put back by hand" branch).
+**The uninstall:** `check_uninstall` for every recorded archive, collecting conflicts rather than stopping at the first; `finish_uninstall` for each that passed; then raise one `InstallConflict` naming every archive that was not restored. A second run is a no-op on the archives already restored (the "put back by hand" branch, with the backup gone).
 
 - [ ] **Step 1: Write the failing tests** in `test_install.py`, with a game folder from part 1's `advhd_game` and a `build/scripts` built by Task 4's `build_archives`:
   - `test_install_replaces_each_archive_and_keeps_the_originals`: two archives; both are replaced, both `.tsumugi-orig` files hold the originals, and `files` has four keys.
   - `test_uninstall_puts_every_archive_back_and_removes_the_backups`: the game folder ends byte-identical to before the install (compare a snapshot).
   - `test_a_second_archive_that_refuses_leaves_the_first_untouched`: the second target is a third file, so `InstallConflict`, and the first archive is unchanged with no backup created.
-  - `test_a_copy_that_fails_mid_way_restores_what_was_replaced`: monkeypatch `install_one` to raise `OSError` on the second archive, so the first archive is back to the original, its backup is gone, and the error propagates.
+  - `test_a_copy_that_fails_mid_way_restores_what_was_replaced`: monkeypatch the adapter's `_copy_in_place` to raise `OSError` when it writes the second archive's patch, so both archives are the originals again, the backups this run made are gone, and the error propagates.
+  - `test_an_orphan_that_refuses_stops_the_install_before_any_change`: the orphan archive was changed by hand, so `InstallConflict` naming it, and no archive or backup changed.
   - `test_reinstall_after_a_new_build_swaps_only_the_patches`: the backups are unchanged.
   - `test_an_archive_the_new_build_no_longer_touches_is_restored`: install patches for `Rio.arc` and `Rio1.arc`, rebuild with only `Rio1.arc`, and install. `Rio.arc` is the original again, and `files` no longer names it.
   - `test_a_stale_build_is_refused`: edit `arc/Rio1.arc` after the build, so `ValueError` matching `build the patch again`.
