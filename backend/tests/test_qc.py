@@ -1,6 +1,6 @@
 import pytest
 
-from app.db.models import GlossaryEntry, Line, Project
+from app.db.models import GlossaryEntry, GlossaryForm, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.qc.rules import (
     GlossaryTerm,
@@ -11,6 +11,7 @@ from app.qc.rules import (
     qc_label,
     qc_status,
     run_qc,
+    with_form,
 )
 from app.wrap import map_visible
 from tests.fixtures import SAMPLE_CONFIG
@@ -150,6 +151,64 @@ def test_glossary_consistency():
     assert run_qc("「猫だ」", "A Hyouji.", SAMPLE_CONFIG, [], env=env) == []
     empty_target_env = QcEnv(glossary=(GlossaryTerm("秤事", ""),))
     assert run_qc("「秤事だ」", "A Hyouji.", SAMPLE_CONFIG, [], env=empty_target_env) == []
+
+
+def test_a_flexible_term_is_satisfied_by_any_form():
+    env = QcEnv(glossary=(GlossaryTerm("あたしちゃん様", "Atashi-chan-sama", ("the great me",)),))
+    assert run_qc("「あたしちゃん様」", "That's why the great me got dragged into this.", SAMPLE_CONFIG, [], env=env) == []
+
+
+def test_a_flexible_term_matches_forms_without_case():
+    env = QcEnv(glossary=(GlossaryTerm("あたしちゃん様", "Atashi-chan-sama", ("the great me",)),))
+    assert run_qc("「あたしちゃん様」", "The great me did it.", SAMPLE_CONFIG, [], env=env) == []
+
+
+def test_a_flexible_term_with_no_form_names_every_form():
+    env = QcEnv(glossary=(GlossaryTerm("あたしちゃん様", "Atashi-chan-sama", ("the great me",)),))
+    assert run_qc("「あたしちゃん様」", "I did it.", SAMPLE_CONFIG, [], env=env) == [
+        Issue(
+            "GLOSSARY_CONSISTENCY",
+            "Glossary: あたしちゃん様 should be one of Atashi-chan-sama, the great me",
+            "warning",
+            key="あたしちゃん様",
+        )
+    ]
+
+
+def test_a_fixed_term_message_is_unchanged():
+    env = QcEnv(glossary=(GlossaryTerm("秤事", "Hakarigoto"),))
+    (issue,) = run_qc("「秤事」", "Wrong.", SAMPLE_CONFIG, [], env=env)
+    assert issue.message == "Glossary: 秤事 should be Hakarigoto"
+
+
+def test_qc_env_fills_forms_only_for_flexible_entries(db):
+    fixed = GlossaryEntry(source_term="固定語", target_term="Fixed")
+    flexible = GlossaryEntry(source_term="柔軟語", target_term="Main", kind="flexible")
+    db.add_all((fixed, flexible))
+    db.flush()
+    db.add_all(
+        (
+            GlossaryForm(entry_id=fixed.id, text="Ignored", status="listed", origin="owner"),
+            GlossaryForm(entry_id=flexible.id, text="Other", status="listed", origin="owner"),
+            GlossaryForm(entry_id=flexible.id, text="Pending", status="pending", origin="fluency"),
+        )
+    )
+    db.commit()
+
+    terms = {term.source: term for term in qc_env(db).glossary}
+    assert terms["固定語"].forms == ()
+    assert terms["柔軟語"].forms == ("Other", "Pending")
+
+
+def test_with_form_adds_a_form_without_changing_the_env():
+    term = GlossaryTerm("あたしちゃん様", "Atashi-chan-sama")
+    env = QcEnv(glossary=(term,))
+
+    updated = with_form(env, "あたしちゃん様", "the great me")
+
+    assert updated is not env
+    assert updated.glossary == (GlossaryTerm("あたしちゃん様", "Atashi-chan-sama", ("the great me",)),)
+    assert env.glossary == (term,)
 
 
 def test_glossary_term_inside_a_longer_word_does_not_fire():
