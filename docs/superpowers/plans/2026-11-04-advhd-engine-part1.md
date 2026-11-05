@@ -12,9 +12,10 @@
 
 ## Global Constraints
 
-- `AdvhdAdapter`: `engine_name()` `"advhd"`, `writes_cp932()` True, `plain_text()` True (a `.ws2` break is a real CR LF, as in BGI and Artemis), `nothing_to_extract()` `NOTHING_TO_EXTRACT`, `is_sidecar(rel)` True for `.ws2` (case-insensitive), `patch_filename()` `""`. `plain_text` and `nothing_to_extract` must be declared on the class itself (`tests/test_patching.py::test_every_adapter_declares_plain_text_and_nothing_to_extract`). Registered in `ADAPTERS` **last, after `ArtemisAdapter`** (a folder holding a `.xp3`, a BURIKO archive, a `.ypf` or an Artemis `.pfs` keeps its earlier engine).
+- `AdvhdAdapter`: `engine_name()` `"advhd"`, `writes_cp932()` True, `plain_text()` True (a `.ws2` break is a real CR LF, as in BGI and Artemis), `nothing_to_extract()` `NOTHING_TO_EXTRACT`, `is_sidecar(rel)` True for `.ws2` (case-insensitive), `patch_filename()` `""`. `plain_text` and `nothing_to_extract` must be declared on the class itself (`tests/test_patching.py::test_every_adapter_declares_plain_text_and_nothing_to_extract`). Registered in `ADAPTERS` **last, after `SiglusAdapter`** (a folder holding a `.xp3`, a BURIKO archive, a `.ypf`, an Artemis `.pfs` or a `SiglusEngine.exe` + `Scene.pck` keeps its earlier engine; AdvHD's `.exe` + `.arc` check is the loosest, so it goes last). `wraps_text()` is inherited (True): the export wraps at the project's `chars_per_line`, as the spec says.
+- **Part-2 refusals use the exception each route reads.** The build route answers a `ValueError` with `409 nothing_to_export` (`api/patch.py`), which would hide the real cause, so `export_scripts` and `build_patch` raise `RuntimeError(PART_TWO)` (424 with the message). The install and uninstall routes answer a `ValueError` with 422 and would turn a `RuntimeError` into a 500, so `install_patch` and `uninstall_patch` raise `ValueError(PART_TWO)`. This is what Siglus part 1 settled (`siglus/adapter.py` at `d9e139f`).
 - Detection: an `.exe` in the folder root **and** an `*.arc` at the root or one level down whose header parses as this container: a non-zero count, an index of at least 12 bytes per entry that ends within the file, and a first entry name that ends in `NUL NUL` inside the index. `is_arc` reads at most 536 bytes, so a 500 MB media archive is never read whole. Finding the *script* archives reads only each archive's index (`list_names`), never its payloads.
-- **Appending, not retyping.** `ADAPTERS`, `SCRIPT_SUFFIXES` and the sidecar tuple in `dumping.py`, `extractsByJob`, and the adapter list in `test_patching.py` all already hold Artemis on `main`. Every edit to them appends `advhd` / `.ws2` to what is there; never copy the old list out of this plan.
+- **Appending, not retyping.** `ADAPTERS`, `SCRIPT_SUFFIXES` and the sidecar tuple in `dumping.py`, `extractsByJob`, and the adapter list in `test_patching.py` all already hold Artemis and Siglus on `main` (`SCRIPT_SUFFIXES` ends in `.ss`; the line-148 sidecar tuple has no `.ss`). Every edit to them appends `advhd` / `.ws2` to what is there; never copy the old list out of this plan.
 - The container is `[uint32 count][uint32 index_size]`, then per entry `[uint32 size][uint32 offset][UTF-16LE name][NUL NUL]`, payloads from `8 + index_size`. `.ws2` and `.json` payloads are byte-rotated (`b >> 2 | b << 6` to read, `b << 2 | b >> 6` to write); everything else is stored raw. **A rebuild of an unmodified archive is byte-identical** (measured on `Scn.arc` 151 entries and `Rio.arc` 97).
 - `extractlocal` is called **once per script, never batched**: a batch is all-or-nothing (measured: 151 scripts batched gave 81 files and 1,236 messages; per script gave 149 files and 15,770).
 - Only `.ws2` entries are read. `.json`, `.lua`, `.dat` and media entries are never extracted. The game's `.arc` files are never written in this part.
@@ -22,7 +23,8 @@
 - **Speaker macros.** An entry whose `name` starts with `<@` (`<@FIRNAME>`, the game's own "the player's name" substitution) imports as a `dialogue` line with `speaker_raw` None, so the pipeline's auto speaker naming (`speakers.name_speakers`) never invents a character for it. The sidecar keeps the macro and `source_hash` is over the raw entry, so part 2's export writes it back untouched.
 - Every subprocess is an argument list, never a shell; the job's calls go through `bgi_extract.job_runner` so Stop kills them.
 - Owner's rules: tests first (RED, GREEN), each new rule or branch gets a passing and a failing test; immutable updates; small files; commit messages `<type>: <description>`; `git add` explicit paths, never `git add .` or `git commit -a`; never commit `tools/VNTextPatch/names.xml`.
-- Kirikiri, BGI, Yu-ris and Artemis behaviour must not change: their existing tests pass unchanged after every task (the one deliberate edit to a shared test is Task 5's addition to the adapter pin list).
+- Kirikiri, BGI, Yu-ris, Artemis and Siglus behaviour must not change: their existing tests pass unchanged after every task. The deliberate edits to shared tests are Task 5's: the adapter pin list in `test_patching.py` gains `AdvhdAdapter`, and `tests/engines/siglus/test_plumbing.py::test_registered_last` stops asserting that Siglus is last (it now asserts that Siglus comes right after Artemis). Task 7 also edits `projectList.test.ts`.
+- **dump/ is published by swapping, not merging.** The job builds the tree in `dump.new` and swaps it in (`siglus_extract._publish`), so a re-extraction leaves no folder of an archive that is gone and no pair of a script that is now unreadable. Merging with `yuris_extract._copy_tree` would leave both behind, and the import reads every `.ws2` under `dump/`.
 - Test fixtures are invented text, never lines copied from a real game.
 
 ## Review Focus
@@ -47,6 +49,8 @@
 - `backend/tests/fixtures/advhd/` — invented `.ws2` fixtures and their `.json`, built by a helper rather than copied from a game.
 - `tools/VNTextPatch/VNTextPatch.Shared.dll` — rebuilt from the fork branch (Task 1).
 - `backend/tests/test_patching.py` — the adapter pin list gains `AdvhdAdapter` (Task 5).
+- `backend/tests/engines/siglus/test_plumbing.py` — `test_registered_last` no longer pins Siglus as the last adapter (Task 5).
+- `backend/tests/api/test_patch_api.py` — the build route says part 2 for an AdvHD project (Task 5).
 
 ---
 
@@ -1138,7 +1142,8 @@ git commit -m "feat: extract AdvHD scripts one VNTextPatch call at a time"
 - Modify: `backend/app/engines/__init__.py` (register it, add its refusal)
 - Modify: `backend/app/dumping.py:17` (`SCRIPT_SUFFIXES`) and `:148` (the sidecar tuple)
 - Modify: `backend/tests/test_patching.py` (`test_every_adapter_declares_plain_text_and_nothing_to_extract`: the list gains `AdvhdAdapter`)
-- Test: `backend/tests/engines/advhd/test_import.py`
+- Modify: `backend/tests/engines/siglus/test_plumbing.py` (`test_registered_last`: Siglus is no longer last)
+- Test: `backend/tests/engines/advhd/test_import.py`, `backend/tests/api/test_patch_api.py` (one new test)
 
 **Gate:** read Task 1 Step 4's result (its commit message) first. If it found `[`, `<` or `%` in messages, stop: the
 plan is amended with a masking step before this task runs.
@@ -1146,7 +1151,7 @@ plan is amended with a masking step before this task runs.
 **Interfaces:**
 - Consumes: `advhd_archives`, `script_archives`, `has_exe`, `NOTHING_TO_EXTRACT`, `PART_TWO` from Task 3.
 - Produces:
-  - `class AdvhdAdapter(EngineAdapter)` with `engine_name() -> "advhd"`, `writes_cp932() -> True`, `plain_text() -> True`, `nothing_to_extract() -> NOTHING_TO_EXTRACT`, `is_sidecar(rel) -> rel.lower().endswith(".ws2")`, `patch_filename() -> ""`, `identify(game_path) -> bool`, `import_scripts(...)` implemented; `export_scripts`, `build_patch`, `install_patch`, `uninstall_patch` raising `ValueError(PART_TWO)`.
+  - `class AdvhdAdapter(EngineAdapter)` with `engine_name() -> "advhd"`, `writes_cp932() -> True`, `plain_text() -> True`, `nothing_to_extract() -> NOTHING_TO_EXTRACT`, `is_sidecar(rel) -> rel.lower().endswith(".ws2")`, `patch_filename() -> ""`, `identify(game_path) -> bool`, `import_scripts(...)` implemented; `export_scripts` and `build_patch` raising `RuntimeError(PART_TWO)`, `install_patch` and `uninstall_patch` raising `ValueError(PART_TWO)` (see Global Constraints for why the two differ).
   - `extraction_refusal("advhd") == NOTHING_TO_EXTRACT`, through the adapter's own `nothing_to_extract()` (the function needs no change).
   - A file's `relative_path` is `<archive stem>/<entry name>` (`Rio1/01_00.ws2`).
 
@@ -1288,6 +1293,33 @@ def test_a_ws2_script_is_a_plain_text_sidecar_and_the_engine_writes_cp932():
     assert adapter.plain_text() is True
     assert adapter.nothing_to_extract() == NOTHING_TO_EXTRACT
     assert adapter.patch_filename() == ""
+
+
+def test_part_two_refusals_use_the_exception_each_route_reads(tmp_path):
+    """The build route reads a ValueError as "nothing to export"; the install routes read a RuntimeError as a 500."""
+    adapter = AdvhdAdapter(load_settings())
+    with pytest.raises(RuntimeError, match="not built yet"):
+        adapter.export_scripts(tmp_path, {}, {}, tmp_path / "out")
+    with pytest.raises(RuntimeError, match="not built yet"):
+        adapter.build_patch(tmp_path, tmp_path, tmp_path)
+    with pytest.raises(ValueError, match="not built yet"):
+        adapter.install_patch(tmp_path, tmp_path, False, None, None)
+    with pytest.raises(ValueError, match="not built yet"):
+        adapter.uninstall_patch(tmp_path, None, None, False)
+```
+
+Append to `backend/tests/api/test_patch_api.py`, beside `test_build_on_a_siglus_project_says_part_two` (import `advhd_game` from `tests.engines.advhd.helpers`):
+
+```python
+def test_build_on_an_advhd_project_says_part_two(client, tmp_path):
+    """An AdvHD build arrives in part 2, so the route must say so, not answer "nothing_to_export"."""
+    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": b"script"}})
+    slug = client.post("/api/projects", json={
+        "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe",
+    }).json()["id"]
+    r = client.post(f"/api/projects/{slug}/patch/build")
+    assert r.status_code == 424
+    assert "not built yet" in r.json()["detail"]
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -1381,11 +1413,13 @@ class AdvhdAdapter(EngineAdapter):
             files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _messages(entries)))
         return files
 
+    # The build route reads a ValueError as "nothing to export", so the build's refusals are RuntimeErrors (424, with
+    # the message); the install routes turn a RuntimeError into a 500, so theirs stay ValueErrors (422).
     def export_scripts(self, workdir, config, messages, out_dir, names=None):
-        raise ValueError(PART_TWO)
+        raise RuntimeError(PART_TWO)
 
     def build_patch(self, scripts_dir, out_dir, workdir):
-        raise ValueError(PART_TWO)
+        raise RuntimeError(PART_TWO)
 
     def install_patch(self, patch, game_path, needs_dll, installed_name, installed_sha, installed_files=None):
         raise ValueError(PART_TWO)
@@ -1448,33 +1482,48 @@ Add the imports the class needs at the top of the file (`hashlib`, `json`, `shut
 
 - [ ] **Step 4: Register the adapter**
 
-In `backend/app/engines/__init__.py`, import `AdvhdAdapter` and **append** it to the `ADAPTERS` list on `main`, after `ArtemisAdapter`:
+In `backend/app/engines/__init__.py`, import `AdvhdAdapter` and **append** it to the `ADAPTERS` list on `main`, after `SiglusAdapter`:
 
 ```python
 from app.engines.advhd.adapter import AdvhdAdapter
 ...
-ADAPTERS: list[type[EngineAdapter]] = [KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, AdvhdAdapter]
+ADAPTERS: list[type[EngineAdapter]] = [
+    KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, AdvhdAdapter,
+]
 ```
 
 `extraction_refusal` needs no change: it calls the adapter's own `nothing_to_extract()`. Update the comment above
 `ADAPTERS` so it says AdvHD is last because its `.arc` check is the loosest detection.
 
 In `backend/tests/test_patching.py`, `test_every_adapter_declares_plain_text_and_nothing_to_extract` pins each adapter's
-`plain_text`; append AdvHD (and import `AdvhdAdapter`):
+`plain_text`; append AdvHD (and import `AdvhdAdapter`). The `wraps_text` line below it already covers AdvHD (every
+adapter but Siglus wraps), so it stays as it is:
 
 ```python
-    assert [cls.plain_text() for cls in (KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, AdvhdAdapter)] == [
-        False, True, False, True, True
-    ]
+    assert [cls.plain_text() for cls in (
+        KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, AdvhdAdapter,
+    )] == [False, True, False, True, True, True]
 ```
+
+In `backend/tests/engines/siglus/test_plumbing.py`, `test_registered_last` asserts `ADAPTERS[-1] is SiglusAdapter`.
+Replace that one line; the rest of the test (a Kirikiri + Siglus folder stays Kirikiri) is unchanged:
+
+```python
+    # after Artemis, so no earlier engine's folder is claimed; only AdvHD, the loosest check, comes later
+    assert ADAPTERS.index(SiglusAdapter) == ADAPTERS.index(ArtemisAdapter) + 1
+```
+
+Import `ArtemisAdapter` there if the file does not already. Add to `test_detect.py` or `test_import.py` the AdvHD side:
+`assert ADAPTERS[-1] is AdvhdAdapter`, and a folder holding `SiglusEngine.exe` + `Scene.pck` + a parseable `.arc`
+detects as Siglus.
 
 - [ ] **Step 5: Let dump/ counting see a `.ws2`**
 
-In `backend/app/dumping.py`, **append** `.ws2` to both tuples as they stand on `main` (both already carry `.ast` and
-`.lua` for Artemis; do not drop them):
+In `backend/app/dumping.py`, **append** `.ws2` to both tuples as they stand on `main` (both carry `.ast` and `.lua`
+for Artemis, and `SCRIPT_SUFFIXES` also `.ss` for Siglus; do not drop them):
 
 ```python
-SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn", ".ast", ".lua", ".ws2")  # line 17
+SCRIPT_SUFFIXES = (".ks", ".scn", ".bgi", ".ybn", ".ast", ".lua", ".ss", ".ws2")  # line 17
 ...
             if path.suffix.lower() in (".bgi", ".ybn", ".ast", ".lua", ".ws2") and sidecar.is_file():  # line 148
 ```
@@ -1492,7 +1541,7 @@ Expected: PASS. The only failures allowed are the two documented flakes in `docs
 - [ ] **Step 8: Commit**
 
 ```bash
-git add backend/app/engines/advhd/adapter.py backend/app/engines/__init__.py backend/app/dumping.py backend/tests/engines/advhd/test_import.py backend/tests/test_patching.py
+git add backend/app/engines/advhd/adapter.py backend/app/engines/__init__.py backend/app/dumping.py backend/tests/engines/advhd/test_import.py backend/tests/test_patching.py backend/tests/engines/siglus/test_plumbing.py backend/tests/api/test_patch_api.py
 git commit -m "feat: import an AdvHD project's scripts"
 ```
 
@@ -1506,7 +1555,7 @@ git commit -m "feat: import an AdvHD project's scripts"
 - Test: `backend/tests/engines/advhd/test_extract_job.py`
 
 **Interfaces:**
-- Consumes: `extract_scripts`, `Extracted` from Task 4; `script_archives` from Task 3; `bgi_extract.Stopped`, `bgi_extract.job_runner`; `bgi.adapter.named`; `yuris_extract._copy_tree` (Artemis reuses it the same way); `extracting._import_dump`, `extracting._log`; `cxdec_extract._cleanup`, `_status`.
+- Consumes: `extract_scripts`, `Extracted` from Task 4; `script_archives` from Task 3; `bgi_extract.Stopped`, `bgi_extract.job_runner`; `bgi.adapter.named`; `siglus_extract._publish` (builds the tree in `dump.new` and swaps it in; returns False on a Stop); `extracting._import_dump`, `extracting._log`; `cxdec_extract._cleanup`, `_status`.
 - Produces:
   - `start_advhd_extract(ctx: ProjectContext, settings: Settings) -> int` — the job id; 409 when a run is active, 409 when the folder has no script archive, 409 when VNTextPatch is missing.
   - `run_advhd_extract(ctx: ProjectContext, settings: Settings, job_id: int) -> None`
@@ -1631,6 +1680,15 @@ def test_the_game_folder_is_unchanged(make, run_job):
     assert snapshot(game) == before
 
 
+def test_a_re_extraction_replaces_dump_and_keeps_no_old_archive_folder(make, run_job):
+    """The import reads every .ws2 under dump/, so a folder of an archive that is gone would import a stale script."""
+    ctx, game = make({"Rio.arc": {"CG.ws2": SCENE_B}, "Rio1.arc": {"01_00.ws2": SCENE_A}})
+    assert job_of(ctx, run_job(ctx))[0].status == "done"
+    (game / "Rio.arc").unlink()
+    assert job_of(ctx, run_job(ctx))[0].status == "done"
+    assert files_under(dump_dir(ctx)) == ["Rio1/01_00.ws2", "Rio1/01_00.ws2.json", "archives.json"]
+
+
 def test_start_needs_a_script_archive(make, queue_job):
     ctx, game = make(STORY)
     (game / "Rio1.arc").unlink()  # Chip0.arc is left: an AdvHD game whose archives are all media
@@ -1693,8 +1751,8 @@ from app.engines.kirikiri.scn import VNTEXTPATCH
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
+from app.siglus_extract import _publish
 from app.translation.pipeline import _fails_job_on_error, _finish_job, _locked_job
-from app.yuris_extract import _copy_tree
 
 WORK = "advhd-work"
 MANIFEST = "archives.json"
@@ -1710,7 +1768,9 @@ MANIFEST = "archives.json"
 `_extract` is Yu-ris's without `_excluded` (part 1 installs nothing, so there is no slot of ours to skip):
 `extract.extract_scripts(settings, game_path, work / "tmp", <log>, job_runner(ctx, job_id))`, the same `Read N
 messages from M scripts` info line and `guard` event for `unreadable`, then `_write_stage`, the cancelled check, and
-`_copy_tree(stage, dump_dir(ctx))`. `run_advhd_extract` is `run_yuris_extract` with the names changed. `_write_stage`:
+`if not _publish(stage, dump_dir(ctx), ctx, job_id): return "cancelled", got.unreadable` in place of Yu-ris's
+`_copy_tree`. `_publish` swaps the whole tree in, so a re-extraction leaves no stale archive folder or pair behind
+(Yu-ris's merge would). `run_advhd_extract` is `run_yuris_extract` with the names changed. `_write_stage`:
 
 ```python
 def _write_stage(stage: Path, got: extract.Extracted) -> None:
@@ -1738,7 +1798,7 @@ In `backend/app/api/extract.py`, `start_cxdec` gains the branch beside the other
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_extract_job.py -v`
-Expected: PASS, 10 tests.
+Expected: PASS, 11 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -1778,7 +1838,15 @@ test('an AdvHD extraction needs no host', () => {
 })
 ```
 
-In `projectList.test.ts`, extend the engine-label assertion to include `advhd: 'AdvHD'`.
+In `projectList.test.ts`, the `engine labels` test pins the whole map and still asserts
+`ENGINE_LABELS['siglus']` is undefined, a leftover from before the Siglus engine existed: Siglus projects show no
+engine label on `main`. Replace both lines with:
+
+```ts
+expect(ENGINE_LABELS).toEqual({
+  kirikiri: 'Kirikiri', bgi: 'BGI', yuris: 'Yu-ris', artemis: 'Artemis', siglus: 'Siglus', advhd: 'AdvHD',
+})
+```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
@@ -1787,9 +1855,9 @@ Expected: FAIL — no such button, because `GetScriptsPanel` returns `null` for 
 
 - [ ] **Step 3: Implement**
 
-`projectList.ts`: `advhd: 'AdvHD',` in `ENGINE_LABELS`.
+`projectList.ts`: `siglus: 'Siglus',` and `advhd: 'AdvHD',` in `ENGINE_LABELS`.
 
-`context.ts`: **append** to `extractsByJob` as it stands on `main`, so it becomes `return engine === 'bgi' || engine === 'yuris' || engine === 'artemis' || engine === 'advhd'`, and the doc comments on `EngineContext` and `extractsByJob` name `advhd`. Add an `extractsByJob('advhd')` case beside the existing ones in its test, if `context` has one.
+`context.ts`: **append** to `extractsByJob` as it stands on `main`, so it becomes `return engine === 'bgi' || engine === 'yuris' || engine === 'artemis' || engine === 'siglus' || engine === 'advhd'`, and the doc comments on `EngineContext` and `extractsByJob` name `advhd`. Add an `extractsByJob('advhd')` case beside the existing ones in its test, if `context` has one.
 
 `GetScriptsPanel.tsx`: add the branch and the intro beside the others:
 
@@ -1830,7 +1898,7 @@ git commit -m "feat: show AdvHD as an engine and offer its extraction"
 
 - [ ] **Step 1: Record what was built**
 
-In `AGENTS.md`, update the engine layer paragraph and the data-model table so `Project.engine` reads `kirikiri`, `bgi`, `yuris`, `artemis` or `advhd`, and the extraction route section names the AdvHD job and the `dump/<archive stem>/<name>.ws2` layout. State plainly that **export, build and install are part 2 and raise `PART_TWO`**, so nobody thinks the engine is finished.
+In `AGENTS.md`, update the engine layer paragraph (six implementations now, AdvHD registered last, after Siglus) and the data-model table so `Project.engine` reads `kirikiri`, `bgi`, `yuris`, `artemis`, `siglus` or `advhd`, and the extraction route section names the AdvHD job and the `dump/<archive stem>/<name>.ws2` layout. State plainly that **export, build and install are part 2 and raise `PART_TWO`**, so nobody thinks the engine is finished.
 
 In `docs/known-limits.md`, add:
 
@@ -1870,6 +1938,12 @@ On the owner's Windows box, with the real server started from `start.bat`:
 - **Re-extracting after an install.** Install replaces the game's archive with ours, so a later Extract would read our
   translated scripts as source. The part 2 job reads `<name>.tsumugi-orig` in place of `<name>` whenever the archive in
   place is still the hash we wrote, the way Yu-ris's `_excluded` skips its own installed slot.
+- **Install with a backup: generalise Siglus's, do not write a third copy.** Siglus already installs one replaced
+  archive with `Scene.pck.tsumugi-orig` made once and never overwritten, refuses a file that is neither the original
+  nor our last patch, and restores only while the file in place is ours (`siglus/adapter.py` `install_patch`,
+  `uninstall_patch`). AdvHD needs the same for N archives keyed in `installed_files`. And `patching.build` now deletes
+  the previous build's patch before exporting (`_remove(patch_path(...))`): for AdvHD that is `build/scripts/`, so the
+  per-archive folders there are rebuilt from nothing on every build.
 - **Build per archive.** A file's `relative_path` starts with its archive's folder, and `archives.json` maps each folder
   back to the archive's path, so the build groups exported scripts by that folder.
 - **The macro.** The export writes a `<@…>` name back as it stands (the sidecar has it); only the owner's call after

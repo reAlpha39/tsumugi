@@ -1,4 +1,4 @@
-# AdvHD as a fifth engine
+# AdvHD as a sixth engine
 
 **Date:** 2026-11-04
 **Status:** design, awaiting approval
@@ -42,7 +42,7 @@ task in this part (see "The two odd scripts"), not a deferred question.
 
 ## Intent and why
 
-Tsumugi handles Kirikiri, BGI/Ethornell, Yu-ris and Artemis. AdvHD (WillPlus, the engine behind the Ero Manga Onee-chan,
+Tsumugi handles Kirikiri, BGI/Ethornell, Yu-ris, Artemis and SiglusEngine. AdvHD (WillPlus, the engine behind the Ero Manga Onee-chan,
 Toriko no Shirabe, Ore no Ue de Agaku and 虜ノ桜 games the owner has) is the largest engine still missing, and the owner
 has four of them to translate. Unlike BGI and Yu-ris, **no new binary is added**: the bundled VNTextPatch already
 reads and writes `.ws2` scripts, and the container is small enough to own. The tool does need a small change (below),
@@ -104,14 +104,14 @@ Three findings drive the design.
 - An AdvHD game imports end to end: detect it, extract its scripts, parse them into `Line` rows, translate like any
   other project.
 - Build and install a translated patch that the game loads, keeping the game's original archive recoverable.
-- Keep Kirikiri's, BGI's and Yu-ris's behaviour unchanged.
+- Keep Kirikiri's, BGI's, Yu-ris's, Artemis's and Siglus's behaviour unchanged.
 
 ## Non-goals
 
 - `.json`, `.lua`, `.dat` and media entries. Only `.ws2` is read or written. (Same line as dropping `main/*.ks` for
   Kirikiri.) The engine's own `.lua` menus and its `ED.dat`/`MessageFlag.dat` are not touched.
 - Any container but `.arc`. Detection requires the `.arc` header. A `.pfs` game is Artemis's (its adapter detects
-  `pf6`/`pf8`), and AdvHD is registered after it, so such a folder never reaches this engine.
+  `pf6`/`pf8`), and AdvHD is registered last, after Artemis and Siglus, so such a folder never reaches this engine.
 - A new bundled tool. VNTextPatch reads and writes the scripts, and the container is ours: our reader both lists
   and unpacks it, so the job never runs GARbro (GARbro was only the measuring tool).
 - Wrapping to the game's own box width for the first version. The export wraps at the project's `chars_per_line`,
@@ -136,7 +136,8 @@ Three findings drive the design.
 - Windows only, as the rest of the app.
 - No new dependency. The container is `app/engines/advhd/arc.py`, ~30 lines, the shape of `yuris/ypf.py`.
 - Owner's rules apply: tests first, every subprocess gets an argument list, no per-line human approval.
-- Kirikiri, BGI and Yu-ris tests pass unchanged after every task.
+- Kirikiri, BGI, Yu-ris, Artemis and Siglus tests pass unchanged after every task, except the pins that name the
+  adapter list or its last entry (the plan lists them).
 
 ## Approaches considered
 
@@ -170,8 +171,11 @@ measured. The tool change goes into the existing fork (branch `tsumugi/advhd-wid
 ### Detection and adapter (`app/engines/advhd/adapter.py`)
 
 `engine_name()` `"advhd"`, `writes_cp932()` True, `is_sidecar(rel)` True for `.ws2`, `patch_filename()` `""` (the
-patch is `build/scripts/`), registered in `ADAPTERS` **after** BGI and Yu-ris: a folder holding a `.xp3`, a BURIKO
-archive or a `.ypf` keeps its earlier engine.
+patch is `build/scripts/`), registered **last** in `ADAPTERS`, after Siglus: a folder holding a `.xp3`, a BURIKO
+archive, a `.ypf`, an Artemis `.pfs` or a `SiglusEngine.exe` + `Scene.pck` keeps its earlier engine, because `.exe` +
+`.arc` is the loosest check. Until part 2 lands, export and build refuse with a `RuntimeError` and install and
+uninstall with a `ValueError`, the split Siglus part 1 settled: the build route reads a `ValueError` as "nothing to
+export" and would hide the cause.
 
 `identify()`: an `.exe` in the folder root **and** an `*.arc` at the root or one level down whose header parses
 as this container (a non-zero count, an index of at least 12 bytes per entry that ends within the file, and a first
@@ -207,7 +211,8 @@ those with our own reader, then reads each script with **one `extractlocal` call
 is all-or-nothing — one script it cannot read aborts the rest. Over 虜ノ桜's 151 scripts a single batch returned 81
 JSON files and 1,236 messages, while one call per script returned **149 files and 15,770 messages**. The cost is real
 but small: 23 s for 151 scripts. This is the same reason `bgi/extract.py` already calls `extractlocal` once per file. The output lands in `dump/` as `<archive stem>/<name>.ws2` + `.json` — the BGI pair shape, one folder per archive, as Yu-ris and Artemis keep their archive paths — staged first
-and copied in only after the last call, so a Stop or a failure leaves `dump/` as it was. Nothing is written to the game
+and swapped in whole after the last call (`dump.new`, then two renames, as the Siglus job does), so a Stop or a
+failure leaves `dump/` as it was and a re-extraction leaves no folder of an archive that is gone. Nothing is written to the game
 folder. Same stop-aware `run` callback and `Stopped` shape as `bgi_extract`/`yuris_extract`.
 
 The folder records **which archive each script came from**, because the build repacks per archive and the import
@@ -239,13 +244,14 @@ carries one entry per replaced archive, keyed by its game-folder name, and that 
 `install_patch` replaces each archive in the game folder, copying the original to `<name>.tsumugi-orig` once and
 refusing to overwrite an archive that is not ours and has no original beside it. `installed_files` holds one sha256 per
 replaced archive. `uninstall_patch` restores an original only while the archive in place is still the hash we wrote,
-and deletes the `.tsumugi-orig` it restored.
+and deletes the `.tsumugi-orig` it restored. This is Siglus's single-archive install (`Scene.pck.tsumugi-orig`)
+generalised to N archives; part 2 reuses that code rather than writing a third copy.
 
 ### The rest of the app
 - `app/engines/__init__.py`: register the adapter and add its `nothing_to_extract()` message.
 - `app/dumping.py`: `.ws2` joins `SCRIPT_SUFFIXES`, so `dump/` counting sees an AdvHD project's scripts.
 - `app/api/extract.py`: `POST /extract/cxdec` routes an `advhd` project to the new job, as `bgi` and `yuris` are.
-- Frontend: `ENGINE_LABELS` gains `advhd: 'AdvHD'`; `context.extractsByJob` includes it; `GetScriptsPanel` gives it
+- Frontend: `ENGINE_LABELS` gains `advhd: 'AdvHD'` (and the missing `siglus: 'Siglus'`); `context.extractsByJob` includes it; `GetScriptsPanel` gives it
   the `JobWays` panel with its own intro line; `PatchPage` says the install replaces the game's script archive, as it
   says BGI's install is loose files.
 - `docs/handoff-detail.md`, `docs/known-limits.md`, `AGENTS.md` and the master plan record the part.
