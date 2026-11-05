@@ -73,6 +73,27 @@ def test_delete_refuses_game_inside_workspace(client, project_ctx):
     assert inside.exists()
 
 
+def test_delete_removes_project_owned_dump(client, project_ctx):
+    dump = project_ctx.dir / 'dump'
+    dump.mkdir()
+    (dump / 'script.ks').write_text('generated')
+    with project_ctx.Session() as db:
+        db.get(Project, project_ctx.slug).extracted_dir = str(dump)
+        db.commit()
+    assert client.delete(f'/api/projects/{project_ctx.slug}').status_code == 204
+    assert not project_ctx.dir.exists()
+
+
+def test_delete_refuses_other_extracted_folder_inside_workspace(client, project_ctx):
+    inside = project_ctx.dir / 'my-scripts'
+    inside.mkdir()
+    with project_ctx.Session() as db:
+        db.get(Project, project_ctx.slug).extracted_dir = str(inside)
+        db.commit()
+    assert client.delete(f'/api/projects/{project_ctx.slug}').status_code == 409
+    assert inside.exists()
+
+
 def test_delete_refuses_workspace_inside_game_folder(client, project_ctx):
     with project_ctx.Session() as db:
         db.get(Project, project_ctx.slug).game_path = str(project_ctx.dir.parent)
