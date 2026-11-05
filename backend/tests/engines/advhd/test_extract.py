@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.engines.advhd.extract import extract_scripts
+from app.engines.base import ImportFailed
 from tests.engines.advhd.helpers import advhd_game, build_arc
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
@@ -82,4 +83,29 @@ def test_an_archive_with_no_script_fails_the_run(tools, tmp_path):
     from app.engines.base import ImportFailed
     game = advhd_game(tmp_path, {"Chip0.arc": {"a.png": b"png"}})
     with pytest.raises(ImportFailed, match="no .ws2"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+
+
+def test_two_entries_of_one_archive_that_map_to_one_key_fail_the_run(tools, tmp_path):
+    """A backslash and a slash name the same path on Windows, so one script would silently replace the other."""
+    backslash = chr(92)
+    game = advhd_game(tmp_path, {"Rio1.arc": {f"a{backslash}b.ws2": SCENE_A, "a/b.ws2": SCENE_B}})
+    with pytest.raises(ImportFailed) as failed:
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert "b.ws2" in failed.value.reason and "a/b.ws2" in failed.value.reason
+
+
+def test_two_entries_differing_only_in_case_are_refused_by_the_reader(tools, tmp_path):
+    """`arc._index` already refuses a repeated name case-insensitively, so `script_archives` drops the archive and the
+    run fails on finding no script at all rather than on the clash."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {"A.ws2": SCENE_A, "a.ws2": SCENE_B}})
+    with pytest.raises(ImportFailed, match="no .ws2 scripts found"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+
+
+@pytest.mark.parametrize("name", ["a./b.ws2", "a /b.ws2", "a/b. /c.ws2"])
+def test_a_path_segment_ending_in_a_dot_or_a_space_is_unsafe(tools, tmp_path, name):
+    """Win32 strips a trailing dot or space from a part, so `a./b.ws2` and `a/b.ws2` are one file to the filesystem."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {name: SCENE_A}})
+    with pytest.raises(ImportFailed, match="unsafe"):
         extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
