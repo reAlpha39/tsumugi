@@ -360,9 +360,10 @@ def _gei_key_lines() -> None:
 
 def _gei(argv: list[str], plan: dict) -> int:
     """`-x --gei DAT OUT [--angou PCK]` restores `OUT/Gameexe.ini`; `-c --gei DIR DIR` writes `DIR/Gameexe.dat`,
-    encrypted when `DIR/暗号.dat` exists (the plan's `gei_plain` ignores it). A `Gameexe.dat` here is JSON."""
+    encrypted when `DIR/暗号.dat` exists. Plan keys: `fail: "gei"` fails both calls, `"gei-compile"` only `-c`;
+    `gei_plain` ignores the `暗号.dat`, `gei_empty` writes nothing, `gei_drift` stores a changed text. A `Gameexe.dat` here is JSON."""
     _gei_key_lines()
-    if plan.get("fail") == "gei":
+    if plan.get("fail") == "gei" or (plan.get("fail") == "gei-compile" and "-c" in argv):
         return _fail("gei failed", argv[-1])
     if "-x" in argv:
         dat, out = Path(argv[argv.index("--gei") + 1]), Path(argv[argv.index("--gei") + 2])
@@ -375,6 +376,10 @@ def _gei(argv: list[str], plan: dict) -> int:
         return 0
     folder = Path(argv[argv.index("--gei") + 1])
     ini = (folder / "Gameexe.ini").read_bytes().decode("utf-8")
+    if plan.get("gei_empty"):  # exits 0 and writes nothing
+        return 0
+    if plan.get("gei_drift"):  # stores text other than what it read
+        ini += "#DRIFT = 1\r\n"
     encrypted = (folder / "暗号.dat").exists() and not plan.get("gei_plain")
     (folder / "Gameexe.dat").write_text(json.dumps({"ini": ini, "encrypted": encrypted}, ensure_ascii=False),
                                         encoding="utf-8")

@@ -78,7 +78,7 @@ def test_build_gameexe_refuses_a_name_before_calling_the_tool(siglus_fake, tmp_p
     original, pck, table = _original(tmp_path)
     with pytest.raises(ValueError):
         gameexe.build_gameexe(original, pck, table, "", tmp_path / "w", siglus_fake.run)
-    assert not any("-c" in call for call in siglus_fake.calls())
+    assert siglus_fake.calls() == []
 
 
 def test_a_failed_restore_names_the_step_without_the_key(siglus_fake, tmp_path):
@@ -89,12 +89,26 @@ def test_a_failed_restore_names_the_step_without_the_key(siglus_fake, tmp_path):
     assert "-x --gei" in str(e.value) and "key source" not in str(e.value) and "angou=" not in str(e.value)
 
 
-def test_a_failed_compile_names_the_step_without_the_key(siglus_fake, tmp_path):
+def _build_error(siglus_fake, tmp_path, **plan) -> str:
     original, pck, table = _original(tmp_path)
-    siglus_fake.plan(fail="gei")
+    siglus_fake.plan(**plan)
     with pytest.raises(RuntimeError) as e:
         gameexe.build_gameexe(original, pck, table, "X", tmp_path / "w", siglus_fake.run)
     assert "angou=" not in str(e.value) and "key source" not in str(e.value)
+    return str(e.value)
+
+
+def test_a_failed_compile_names_the_step_without_the_key(siglus_fake, tmp_path):
+    assert "-c --gei failed" in _build_error(siglus_fake, tmp_path, fail="gei-compile")
+    assert any("-c" in call for call in siglus_fake.calls())  # the restore passed, so the compile was reached
+
+
+def test_a_compile_that_writes_nothing_is_refused(siglus_fake, tmp_path):
+    assert "wrote no Gameexe.dat" in _build_error(siglus_fake, tmp_path, gei_empty=True)
+
+
+def test_a_result_that_restores_to_other_text_is_refused(siglus_fake, tmp_path):
+    assert "does not restore to the edited text" in _build_error(siglus_fake, tmp_path, gei_drift=True)
 
 
 def test_restore_without_the_key_source_fails(siglus_fake, tmp_path):
