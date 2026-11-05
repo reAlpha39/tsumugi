@@ -46,6 +46,21 @@ def _key(archive: Path, name: str) -> str:
     return f"{archive.stem}/{name}"
 
 
+def _unsafe_segment(name: str) -> bool:
+    """A part Win32 would strip to nothing (`a.`, `a `), which makes two different entry names one file."""
+    return any(part != part.rstrip(" .") for part in name.split("/"))
+
+
+def _check_unique_keys(keys: list[tuple[str, str]]) -> None:
+    """`(key, entry name)` per script. Two entries of one archive that map to one key would silently replace each
+    other: Windows reads `a\\b.ws2` and `a/b.ws2` as one path and compares case-insensitively."""
+    seen: dict[str, str] = {}
+    for key, name in keys:
+        other = seen.setdefault(key.lower(), name)
+        if other != name:
+            raise ImportFailed(name, 0, f"{other!r} and {name!r} would both be written as {key}")
+
+
 def _check_unique_stems(archives: list[Path]) -> None:
     """A script's dump/ folder is its archive's stem, so two script archives of one stem would share a folder."""
     seen: dict[str, Path] = {}
@@ -119,9 +134,13 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
         unsafe = garbro.unsafe_names([e.name for e in found])
         if unsafe:
             raise ImportFailed(unsafe[0], 0, f"unsafe entry name in {archive.name}")
+        rels = [_safe_relative(e.name.replace("\\", "/")) for e in found]
+        stripped = [rel for rel in rels if _unsafe_segment(rel)]
+        if stripped:
+            raise ImportFailed(stripped[0], 0, f"unsafe entry name in {archive.name}: a part ends in a dot or a space")
+        _check_unique_keys([(_key(archive, rel), e.name) for rel, e in zip(rels, found)])
         log(f"{archive.name}: {len(found)} scripts")
-        for entry in found:
-            rel = _safe_relative(entry.name.replace("\\", "/"))
+        for entry, rel in zip(found, rels):
             key = _key(archive, rel)
             earlier = first_seen.setdefault(rel.lower(), archive.name)
             if earlier != archive.name:
