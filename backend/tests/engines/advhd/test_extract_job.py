@@ -257,3 +257,22 @@ def test_start_creates_an_extract_job_and_its_thread(make, tools, monkeypatch):
     assert started[0]["args"] == (ctx, tools.settings, job_id)
     job, _ = job_of(ctx, job_id)
     assert (job.stage, job.status, job.options) == ("extract", "queued", {"extract": True, "method": "cxdec"})
+
+
+def test_a_key_that_is_also_another_keys_folder_fails_the_run(make, run_job):
+    """`Rio/a.ws2` is written as a file, then `Rio/a.ws2/b.ws2` needs it as a folder: one would be lost."""
+    ctx, _ = make({"Rio.arc": {"a.ws2": SCENE_A, "a.ws2/b.ws2": SCENE_B}})
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    failed = [e for e in events if e.kind == "failed"][-1].message
+    assert "a.ws2" in failed and "b.ws2" in failed
+    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
+
+
+def test_an_archive_whose_stem_is_archives_json_fails_the_run(make, run_job):
+    """`archives.json` is the manifest, so an archive of that stem would have its folder written over it."""
+    ctx, _ = make({"archives.json.arc": {"01_00.ws2": SCENE_A}})
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert "archives.json" in [e for e in events if e.kind == "failed"][-1].message
+    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
