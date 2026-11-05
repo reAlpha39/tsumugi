@@ -46,6 +46,7 @@ class PrepareIn(BaseModel):
 
 
 class ProposalEditIn(BaseModel):
+    kind: str | None = None
     english: str | None = None
     category: str | None = None
     entry_note: str | None = None

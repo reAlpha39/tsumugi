@@ -203,7 +203,7 @@ def _rollback_glossary(db: Session, proposal: Proposal) -> None:
     held = db.query(GlossaryEntry).filter_by(source_term=proposal.key).first()
     if held is None or payload.get("settled"):
         return
-    if held.target_term != payload.get("english"):
+    if held.target_term != payload.get("english") or held.kind != payload.get("kind", KIND_FIXED):
         raise _changed_since_accepted(f'the glossary entry for "{proposal.key}"')
     delete_entry_children(db, held.id)
     db.delete(held)

@@ -122,3 +122,26 @@ def test_rollback_refuses_a_proposal_that_is_not_accepted(db):
     with pytest.raises(ProposalConflict, match="not accepted"):
         rollback(db, p)
 
+
+
+def test_rollback_refuses_changed_kind_and_keeps_children(db):
+    p = glossary_proposal(db, "秤事", kind="flexible")
+    accept(db, p)
+    entry = db.query(GlossaryEntry).one()
+    line = add_speaker_lines(db, "愛乃亜", 1)[0]
+    db.add(GlossaryForm(entry_id=entry.id, text="Hakarigoto", when_note="boasting", status="listed", origin="owner"))
+    db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boast"))
+    entry.kind = "fixed"
+    db.flush()
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert p.status == "accepted"
+    assert db.query(GlossaryEntry).count() == db.query(GlossaryForm).count() == db.query(TermNote).count() == 1
+
+
+def test_rollback_legacy_accepted_proposal_without_kind(db):
+    p = glossary_proposal(db, "秤事")
+    accept(db, p)
+    p.payload = {key: value for key, value in p.payload.items() if key != "kind"}
+    rollback(db, p)
+    assert p.status == "pending" and db.query(GlossaryEntry).count() == 0
