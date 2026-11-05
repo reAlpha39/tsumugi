@@ -369,3 +369,11 @@ def test_honorific_extending_beyond_swapped_form_is_protected():
         standalone_honorifics=True, form_groups=[("Kiriko", "the chief")],
     )
     assert "honorific Kiriko-san" in result.dropped
+
+
+def test_honorifics_inside_swapped_form_with_hyphenated_continuation_are_exempt():
+    result = check_rewrite(
+        "Atashi-chan-sama-like behavior", "the great me-like behavior", [],
+        standalone_honorifics=True, form_groups=[("Atashi-chan-sama", "the great me")],
+    )
+    assert result.ok
