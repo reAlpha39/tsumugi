@@ -125,3 +125,18 @@ def test_check_font_name_refuses_what_a_gameexe_line_cannot_hold(name):
 
 def test_check_font_name_accepts_a_font():
     gameexe.check_font_name("ＭＳ ゴシック")
+
+
+def test_readable_with_says_whether_the_key_source_decodes_the_file(siglus_fake, tmp_path):
+    original, pck, _ = _original(tmp_path)
+    siglus_fake.plan()
+    assert gameexe.readable_with(original, pck, tmp_path / "w", siglus_fake.run) is True
+    siglus_fake.plan(gei_exe_key=True)
+    assert gameexe.readable_with(original, pck, tmp_path / "w", siglus_fake.run) is False
+
+
+def test_readable_with_still_raises_for_any_other_failure(siglus_fake, tmp_path):
+    original, pck, _ = _original(tmp_path)
+    siglus_fake.plan(fail="gei")
+    with pytest.raises(RuntimeError, match="-x --gei"):
+        gameexe.readable_with(original, pck, tmp_path / "w", siglus_fake.run)

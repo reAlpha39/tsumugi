@@ -5,7 +5,6 @@ import type { ProjectOut } from '../../types'
 import { Card } from '../common/Card'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { DeleteDialog } from './DeleteDialog'
-import { UnreadableNotice } from './UnreadableNotice'
 
 type Loaded = { lines: number; files: number } | 'error' | null
 
@@ -13,20 +12,18 @@ type Loaded = { lines: number; files: number } | 'error' | null
 export function ImportOutcome({
   project,
   state,
-  unreadable,
   onDeleted,
 }: {
   project: ProjectOut | null
   state: 'waiting' | 'imported' | 'failed'
-  unreadable: string[]
   onDeleted: () => void
 }): JSX.Element {
   if (state === 'waiting' || !project) return <p className="text-muted">Ready once the raw scripts are imported.</p>
   if (state === 'failed') return <Failed project={project} onDeleted={onDeleted} />
-  return <Imported slug={project.id} unreadable={unreadable} />
+  return <Imported slug={project.id} />
 }
 
-function Imported({ slug, unreadable }: { slug: string; unreadable: string[] }): JSX.Element {
+function Imported({ slug }: { slug: string }): JSX.Element {
   const [loaded, setLoaded] = useState<Loaded>(null)
   useEffect(() => {
     let current = true
@@ -48,7 +45,6 @@ function Imported({ slug, unreadable }: { slug: string; unreadable: string[] }):
           <span className="text-muted">{`from ${loaded.files.toLocaleString('en-GB')} files`}</span>
         </p>
       )}
-      <UnreadableNotice unreadable={unreadable} />
       <p className="text-muted">Overview shows what to set up before the first run: the text box size, characters and a glossary.</p>
       <div className="flex flex-wrap gap-2">
         <Link to={`/p/${slug}/overview`} className={primaryButton}>Open project</Link>

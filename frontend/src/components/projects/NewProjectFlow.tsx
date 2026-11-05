@@ -21,7 +21,6 @@ export function NewProjectFlow() {
   const navigate = useNavigate()
   const [project, setProject] = useState<ProjectOut | null>(null)
   const [outcome, setOutcome] = useState<Outcome>('waiting')
-  const [unreadable, setUnreadable] = useState<string[]>([])
   const step2Ref = useRef<HTMLHeadingElement>(null)
 
   // The form goes away on Create; keep the keyboard place by moving to the next step.
@@ -34,10 +33,7 @@ export function NewProjectFlow() {
   }
 
   const byJob = project ? extractsByJob(project.engine) : false
-  const onImported = (summary: { unreadable?: string[] }) => {
-    setUnreadable(summary.unreadable ?? [])
-    setOutcome('imported')
-  }
+  const onImported = () => setOutcome('imported')
   // A failure never takes back an import: a later way that fails leaves step 3 as it is.
   const onFailed = () => setOutcome((now) => (now === 'imported' ? now : 'failed'))
 
@@ -79,7 +75,7 @@ export function NewProjectFlow() {
         {
           title: 'Open the project',
           state: outcome === 'imported' ? 'active' : 'future',
-          children: <ImportOutcome project={project} state={outcome} unreadable={unreadable} onDeleted={() => navigate('/')} />,
+          children: <ImportOutcome project={project} state={outcome} onDeleted={() => navigate('/')} />,
         },
       ]}
     />

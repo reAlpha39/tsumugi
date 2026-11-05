@@ -186,6 +186,11 @@ def delete_project(request: Request, ctx: ProjectContext = Depends(project_ctx))
             for path in (project.game_path, project.extracted_dir):
                 if path:
                     folder, workspace = Path(path).resolve(), ctx.dir.resolve()
+                    dump = ctx.dir / 'dump'
+                    if (path == project.extracted_dir and path != project.game_path
+                            and Path(path).absolute() == dump.absolute()
+                            and not dump.is_symlink() and not dump.is_junction()):
+                        continue
                     if folder.is_relative_to(workspace) or workspace.is_relative_to(folder):
                         raise HTTPException(status_code=409, detail='game or extracted folder overlaps the workspace')
         close_db(ctx.dir / 'project.db')

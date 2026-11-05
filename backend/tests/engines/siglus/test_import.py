@@ -308,3 +308,93 @@ def test_the_import_runs_no_subprocess(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", boom)
     res = import_folder(scenes(tmp_path, {"sana": (f"{SANA}\n{NARRATION}\n", SANA_ROWS)}), tmp_path)
     assert [len(f.messages) for f in res.files] == [2]
+
+
+def test_a_selbtn_menu_imports_as_choice_lines(tmp_path):
+    ss = "@選択肢 = selbtn(\r\n生意気盛りの１０歳,\r\n優しい人\r\n)@選択肢終了\r\n【麦】「あ」R\r\n"
+    rows = [(0, 3, "生意気盛りの１０歳", ""), (1, 3, "優しい人", ""), (2, 2, "麦", ""), (3, 1, "「あ」", "")]
+    res = import_folder(scenes(tmp_path, {"menu": (ss, rows)}), tmp_path)
+    (scene,) = res.files
+    assert [(m.ordinal, m.line_type, m.speaker_raw, m.source_raw) for m in scene.messages] == [
+        (0, "choice", None, "生意気盛りの１０歳"),
+        (1, "choice", None, "優しい人"),
+        (2, "dialogue", "麦", "「あ」"),
+    ]
+
+
+def test_a_speaker_with_no_name_row_imports_as_a_dialogue_line_with_its_speaker(tmp_path):
+    ss = "KOE(000100020,001)【有村さん】「妹にチャイナ服を…」R\r\n"
+    res = import_folder(scenes(tmp_path, {"a": (ss, [(111, 1, "「妹にチャイナ服を…」", "")])}), tmp_path)
+    (scene,) = res.files
+    assert [(m.line_type, m.speaker_raw, m.source_raw) for m in scene.messages] == [
+        ("dialogue", "有村さん", "「妹にチャイナ服を…」")]
+    assert res.unreadable == []
+
+
+# Task 8, R9: the tag vocabulary is the game's, not the scene's. Scene `a` writes `@大声` alone (`@大声「…」`), which says
+# `大声` is a tag name; scene `b` only ever writes it fused to its text.
+VOCAB_A = ("【麦】@大声「あ」@声リセットR", [(0, 2, "麦", ""), (1, 1, "「あ」", "")])
+VOCAB_B = ("@大声なんかいた！@声リセットR", [(0, 1, "なんかいた！", "")])
+
+
+def test_a_fused_tag_in_one_scene_splits_by_a_name_another_scene_writes_alone(tmp_path):
+    folder = scenes(tmp_path, {"001_a": VOCAB_A, "002_b": VOCAB_B})
+    res = import_folder(folder, tmp_path)
+    assert res.unreadable == []
+    by_scene = {f.relative_path: f.messages for f in res.files}
+    assert [m.source_raw for m in by_scene["002_b.ss"]] == ["なんかいた！"]
+
+
+def test_the_scene_alone_reads_as_it_did_without_the_game_vocabulary(tmp_path):
+    folder = scenes(tmp_path, {"001_ok": GOOD, "002_b": VOCAB_B})
+    assert import_folder(folder, tmp_path).unreadable == ["002_b.ss"]
+
+
+def test_measure_reads_a_scene_by_the_same_game_vocabulary(tmp_path):
+    from app.engines.siglus.measure import measure
+
+    folder = scenes(tmp_path, {"001_a": VOCAB_A, "002_b": VOCAB_B})
+    assert measure(folder).readable == ["001_a.ss", "002_b.ss"]
+    assert measure(scenes(tmp_path / "alone", {"002_b": VOCAB_B})).unreadable.keys() == {"002_b.ss"}
+
+
+# Task 9: the import reads the game's `.inc` files first and records what it read by (D5), so the export reads alike.
+INC_DEFINES = "#define\t\t【有村さん】\t\t\t【町民女性１】\r\n#define\t\t@揺れ\t\t\t@shake_round\r\n"
+ARIMURA = ("KOE(609300150,051)【有村さん】「妹にチャイナ服を着せていたらしいわよ」R\r\n",
+           [(0, 2, "町民女性１", ""), (1, 1, "「妹にチャイナ服を着せていたらしいわよ」", "")])
+SHAKEN = ("@揺れ小\r\n雑に背中を叩いてきて、そのまま去っていった。R\r\n",
+          [(0, 3, "SE_back_pat_leave", ""), (1, 1, "小", ""), (2, 1, "雑に背中を叩いてきて、そのまま去っていった。", "")])
+
+
+def test_a_speaker_the_inc_files_define_is_imported_as_its_value(tmp_path):  # D3
+    folder = scenes(tmp_path, {"a": ARIMURA})
+    (folder / "x.inc").write_bytes(INC_DEFINES.encode("cp932"))
+    res = import_folder(folder, tmp_path)
+    [message] = res.files[0].messages
+    assert (message.line_type, message.speaker_raw) == ("dialogue", "町民女性１")
+    assert res.unreadable == []
+
+
+def test_a_game_with_no_inc_definition_keeps_the_written_speaker_and_the_alias_rule(tmp_path):  # D3: the fallback
+    res = import_folder(scenes(tmp_path, {"a": ARIMURA}), tmp_path)  # `x.inc` holds `INC`: nothing defined
+    assert res.files[0].messages[0].speaker_raw == "有村さん"
+
+
+def test_a_command_leftover_is_imported_as_one_message_with_the_next_line(tmp_path):  # D4
+    folder = scenes(tmp_path, {"a": SHAKEN})
+    (folder / "x.inc").write_bytes(INC_DEFINES.encode("cp932"))
+    res = import_folder(folder, tmp_path)
+    [message] = res.files[0].messages
+    assert message.source_raw == "小雑に背中を叩いてきて、そのまま去っていった。"
+    assert res.unreadable == []
+    with pytest.raises(ImportFailed, match="rows no message claims: 1"):  # without the dictionary the `小` row is left over
+        import_folder(scenes(tmp_path / "plain", {"a": SHAKEN}), tmp_path / "plain")
+
+
+def test_the_import_records_the_inc_dictionary_beside_the_inferred_tags(tmp_path):  # D5
+    folder = scenes(tmp_path, {"a": ARIMURA})
+    (folder / "x.inc").write_bytes(INC_DEFINES.encode("cp932"))
+    import_folder(folder, tmp_path)
+    record = json.loads((stage(tmp_path) / "siglus-tags.json").read_text("utf-8"))
+    assert record["commands"] == ["揺れ"] and record["names"] == {"有村さん": "町民女性１"}
+    assert record["tags"] == []

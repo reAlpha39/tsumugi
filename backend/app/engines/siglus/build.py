@@ -34,13 +34,15 @@ from pathlib import Path
 from typing import TypeVar
 
 from app.engines.siglus import report, tool
-from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL, build_gameexe
+from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL, build_gameexe, readable_with
 from app.engines.siglus.extract import Run, _tail  # the same scrubbed tail the extraction reports a refusal with
 from app.engines.siglus.routine_fix import ROUTINE_SCENE, find_routine, patched_routine
 from app.engines.siglus.textmap import CsvRow, read_rows
 
 logger = logging.getLogger(__name__)
 
+EXE_KEY_WARNING = ("Gameexe.dat uses the engine's own key, which siglus-ssu cannot write back; "
+                   "only font A is renamed")
 EXPORT_MANIFEST = "siglus-export.json"  # the export's record: the const profile and its warnings
 BUILD_MANIFEST = "siglus-build.json"  # what install reads back: the original's hash
 ORIGINAL_PCK = "Scene.original.pck"  # the game's own archive, the `--angou` key source and the baseline
@@ -79,8 +81,9 @@ def _parsed(parse: Callable[[Sequence[str]], _Report], lines: Sequence[str]) -> 
         raise RuntimeError(f"siglus-ssu printed what the build cannot read: {e}") from None
 
 
-def _export(scripts: Path) -> tuple[int, list[str], str | None]:
-    """The const profile, the export's warnings and the message font (None: none chosen), from the export's record."""
+def _export(scripts: Path) -> tuple[int, list[str], str | None, str | None]:
+    """The const profile, the export's warnings, the message font (None: none chosen) and the scene whose font A it
+    renamed (None: none), from the export's record."""
     path = scripts / EXPORT_MANIFEST
     if not path.is_file():
         raise _missing(EXPORT_MANIFEST)
@@ -92,9 +95,9 @@ def _export(scripts: Path) -> tuple[int, list[str], str | None]:
     if not isinstance(profile, int) or isinstance(profile, bool):  # `0` is a real profile, None is not
         raise _missing(f"const profile in {EXPORT_MANIFEST}")
     warnings = record.get("warnings")
-    font = record.get("font")
+    font, font_scene = record.get("font"), record.get("font_scene")
     return (profile, [str(warning) for warning in warnings] if isinstance(warnings, list) else [],
-            font if isinstance(font, str) else None)
+            font if isinstance(font, str) else None, font_scene if isinstance(font_scene, str) else None)
 
 
 def _rows(path: Path) -> list[CsvRow]:
@@ -374,7 +377,7 @@ def _sha256(path: Path) -> str:
 
 
 def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> Path:
-    profile, warnings, font = _export(scripts)
+    profile, warnings, font, font_scene = _export(scripts)
     original = source / ORIGINAL_PCK
     if not original.is_file():
         raise _missing(ORIGINAL_PCK)
@@ -385,9 +388,14 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / GAMEEXE).unlink(missing_ok=True)  # a stale one from an earlier build is not this build's
     changed = _stage(source, scripts, work / "stage")
+    if font is not None and not readable_with(gameexe_original, original, work / "gameexe-key", run):
+        logger.warning("Siglus build: %s", EXE_KEY_WARNING)  # font A is a scene's text map, so it is still renamed
+        font = None  # no Gameexe step, and a manifest with none of its keys
     logger.info("Siglus build: const profile %d, %d row(s) to apply", profile, len(changed))
     for warning in warnings:  # a line the export could not write whole: the owner is the only one who can judge it
         logger.warning("Siglus build: %s", warning)
+    if font_scene is not None:
+        logger.info("Siglus build: renamed font A in %s", font_scene)
     if not changed:
         raise RuntimeError("the translations equal the source; nothing to apply")
     stage, built = work / "stage", out_dir / "Scene.pck"

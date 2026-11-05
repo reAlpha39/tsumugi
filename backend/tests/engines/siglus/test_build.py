@@ -34,10 +34,11 @@ NO_INPUTS = "run Extract with bundled tools and import again"
 def project(tmp_path, make_source, make_scripts, siglus_fake):
     """A `source/`, a `scripts/` and a `build/`, with the fake planned for a successful build."""
 
-    def make(scenes=None, filled=None, *, inc=True, warnings=None, profile=2, font=None, gameexe=None,
-             **plan) -> Path:
+    def make(scenes=None, filled=None, *, inc=True, warnings=None, profile=2, font=None, font_scene=None,
+             gameexe=None, **plan) -> Path:
         work = make_source(scenes if scenes is not None else SCENES, inc=inc)
-        make_scripts(FILLED if filled is None else filled, warnings=warnings, profile=profile, font=font)
+        make_scripts(FILLED if filled is None else filled, warnings=warnings, profile=profile, font=font,
+                     font_scene=font_scene)
         if gameexe is not None:  # the staged original: encrypted, as the game's own is
             (work / "source" / "Gameexe.original.dat").write_text(
                 json.dumps({"ini": gameexe, "encrypted": True}, ensure_ascii=False), encoding="utf-8")
@@ -104,6 +105,14 @@ def test_happy_path(project, siglus_fake):
     assert manifest["const_profile"] == 2
     assert not build_work.exists()
     assert sorted(p.name for p in scripts.iterdir()) == ["a.dat.csv", "b.dat.csv", "siglus-export.json"]
+
+
+def test_the_staged_tag_record_is_not_a_build_input(project, siglus_fake):
+    work = project()
+    (work / "source" / "siglus-tags.json").write_text('["大声"]', "utf-8")
+    run_build(work, siglus_fake)
+    applied, repacked = siglus_fake.stages()
+    assert "siglus-tags.json" not in applied and "siglus-tags.json" not in repacked
 
 
 def test_profile_zero_is_passed(project, siglus_fake):
@@ -535,6 +544,23 @@ def test_a_failed_compile_fails_the_build(project, siglus_fake):
     assert not (work / "build" / "siglus-build.json").exists()
 
 
+def test_a_font_a_row_is_applied_and_reads_back(project, siglus_fake, caplog):
+    """The font row alone is a change: nothing is translated, yet the build applies it and the archive holds it."""
+    scenes = {**SCENES, "_config_text": [[0, 3, "Noto Sans CJK JP DemiLight"], [1, 3, "FOT-キアロ Std B"]]}
+    work = project(scenes, {"_config_text": {0: FONT}}, font=FONT, font_scene="_config_text.ss", gameexe=GAMEEXE_INI)
+    with caplog.at_level("INFO"):
+        built = run_build(work, siglus_fake)
+    rows = json.loads(built.read_text("utf-8"))["scenes"]["_config_text"]
+    assert rows == [[0, 3, FONT], [1, 3, "FOT-キアロ Std B"]]
+    assert "Siglus build: renamed font A in _config_text.ss" in caplog.text
+
+
+def test_no_font_scene_logs_no_rename(project, siglus_fake, caplog):
+    with caplog.at_level("INFO"):
+        run_build(project(), siglus_fake)
+    assert "renamed font A" not in caplog.text
+
+
 def test_a_font_writes_gameexe(project, siglus_fake):
     work = project(font=FONT, gameexe=GAMEEXE_INI)
     run_build(work, siglus_fake)
@@ -581,3 +607,27 @@ def test_a_failed_gameexe_build_removes_an_old_gameexe(project, siglus_fake):
     with pytest.raises(RuntimeError):
         run_build(work, siglus_fake)
     assert not (work / "build" / "Gameexe.dat").exists()
+
+
+EXE_KEY_WARNING = "Gameexe.dat uses the engine's own key, which siglus-ssu cannot write back; only font A is renamed"
+
+
+def test_a_gameexe_the_archive_key_cannot_read_is_skipped_with_a_warning(project, siglus_fake, caplog):
+    work = project(font=FONT, font_scene="_config_text.ss", gameexe=GAMEEXE_INI, gei_exe_key=True)
+    with caplog.at_level("INFO"):
+        run_build(work, siglus_fake)
+    out = work / "build"
+    assert sorted(p.name for p in out.iterdir()) == ["Scene.pck", "siglus-build.json"]  # no Gameexe.dat written
+    manifest = json.loads((out / "siglus-build.json").read_text("utf-8"))
+    assert not {"font", "gameexe_sha256", "gameexe_original_sha256"} & manifest.keys()
+    assert EXE_KEY_WARNING in caplog.text
+    assert "renamed font A in _config_text.ss" in caplog.text  # font A is the scene's own text map, not Gameexe
+    assert not any("-c" in call and "--gei" in call for call in siglus_fake.calls())  # nothing compiled
+
+
+def test_a_readable_gameexe_still_warns_of_nothing(project, siglus_fake, caplog):
+    work = project(font=FONT, gameexe=GAMEEXE_INI)
+    with caplog.at_level("INFO"):
+        run_build(work, siglus_fake)
+    assert EXE_KEY_WARNING not in caplog.text
+    assert (work / "build" / "Gameexe.dat").is_file()
