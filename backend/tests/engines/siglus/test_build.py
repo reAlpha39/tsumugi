@@ -486,6 +486,16 @@ def test_no_routine_compiles_nothing(project, siglus_fake):
     assert json.loads((work / "build" / "siglus-build.json").read_text(encoding="utf-8"))["routine_fixed"] is None
 
 
+def test_a_known_routine_with_no_compiled_scene_is_logged_and_left_alone(project, siglus_fake, caplog):
+    work = project(SCENES)  # no `_00_fkds` scene staged, only the routine's source
+    (work / "source" / "_00_fkds.ss").write_bytes(ROUTINE.encode("cp932"))
+    with caplog.at_level("WARNING"):
+        run_build(work, siglus_fake)
+    assert compiles(siglus_fake) == []
+    assert json.loads((work / "build" / "siglus-build.json").read_text(encoding="utf-8"))["routine_fixed"] is None
+    assert "no compiled _00_fkds.dat" in caplog.text
+
+
 @pytest.mark.parametrize("data", [ROUTINE.replace(SITE_WINDOW, "").encode("cp932"), b"\x81\x00"],
                          ids=["missing_site", "undecodable"])
 def test_an_unknown_routine_is_logged_and_left_alone(project, siglus_fake, caplog, data):

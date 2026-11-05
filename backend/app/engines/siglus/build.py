@@ -239,7 +239,7 @@ def _check_payload(profile: int, built: Path, original: Path, run: Run, work: Pa
     rows = _parsed(report.parse_payload, lines)
     bad = report.bad_scenes(rows)
     if fixed is not None:
-        if not any(row.name.casefold() == fixed.casefold() and row.payload == "real_diff" for row in bad):
+        if not any(row.name.casefold() == fixed.casefold() and row.payload.lower() == "real_diff" for row in bad):
             raise RuntimeError(f"the text routine fix did not reach {fixed}; the built archive's payload for it is "
                                f"not a real difference, so the game would still read the original routine")
         bad = [row for row in bad if row.name.casefold() != fixed.casefold()]
@@ -319,9 +319,13 @@ def _fix_routine(profile: int, source: Path, scripts: Path, stage: Path, run: Ru
         return None
     patched = patched_routine(routine)
     staged = _named(stage, f"{ROUTINE_SCENE}.dat")
-    if patched is None or staged is None:
+    if patched is None:
         logger.warning("Siglus build: %s is not the text routine this build knows how to patch; shipped as the game "
                        "has it, so English n and N will drop", routine)
+        return None
+    if staged is None:
+        logger.warning("Siglus build: the project holds the text routine's source %s but no compiled %s.dat; the "
+                       "build ships without the fix, so English n and N will drop", routine, ROUTINE_SCENE)
         return None
     text_map = _named(scripts, f"{ROUTINE_SCENE}{TEXT_MAP_SUFFIX}")
     if text_map and any(row.replacement != row.original for row in _rows(text_map)):
