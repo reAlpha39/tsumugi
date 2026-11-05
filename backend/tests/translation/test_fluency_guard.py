@@ -316,7 +316,7 @@ def test_dropping_every_form_of_a_group_is_refused():
         "That's why I got dragged into this.",
         [], standalone_honorifics=True, form_groups=[group],
     )
-    assert result.dropped == ("glossary term Atashi-chan-sama",)
+    assert set(result.dropped) == {"glossary term Atashi-chan-sama", "honorific Atashi-chan", "honorific chan-sama"}
 
 
 def test_an_honorific_outside_the_swapped_form_is_still_protected():
@@ -345,3 +345,19 @@ def test_a_group_absent_from_the_draft_asks_nothing():
         form_groups=[("Atashi-chan-sama", "the great me")],
     )
     assert result.ok
+
+
+def test_same_honorific_outside_swapped_form_is_protected():
+    result = check_rewrite(
+        "Kiriko-san the leader met Kiriko-san.", "The chief met Kiriko.", [],
+        standalone_honorifics=True, form_groups=[("Kiriko-san the leader", "the chief")],
+    )
+    assert "honorific Kiriko-san" in result.dropped
+
+
+def test_standalone_honorific_outside_swapped_form_is_protected():
+    result = check_rewrite(
+        "Senpai the leader met Senpai.", "The chief met her.", [],
+        standalone_honorifics=True, form_groups=[("Senpai the leader", "the chief")],
+    )
+    assert "standalone honorific Senpai" in result.dropped
