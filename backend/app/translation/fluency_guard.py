@@ -54,7 +54,7 @@ def _normalize(text: str) -> str:
 
 
 def _extract_honorifics(
-    text: str, *, standalone_honorifics: bool
+    text: str, *, standalone_honorifics: bool, exempt_spans: Sequence[tuple[int, int]] = ()
 ) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
     """Extract honorific pairs and standalone honorific words from text.
 
@@ -65,8 +65,16 @@ def _extract_honorifics(
     pairs: dict[tuple[str, str], str] = {}
     standalone: dict[str, str] = {}
 
-    for token in _TOKEN_RE.findall(text):
-        parts = token.split("-")
+    def exempt(start: int, end: int) -> bool:
+        return any(left <= start and end <= right for left, right in exempt_spans)
+
+    for match in _TOKEN_RE.finditer(text):
+        parts = match.group().split("-")
+        offsets = []
+        offset = match.start()
+        for part in parts:
+            offsets.append(offset)
+            offset += len(part) + 1
         suffix_indexes: set[int] = set()  # parts consumed as the suffix of a recognised pair
         for i in range(1, len(parts)):
             host = parts[i - 1]
@@ -75,12 +83,13 @@ def _extract_honorifics(
             if suffix_lower in HONORIFIC_SUFFIXES and sum(c.isalpha() for c in host) >= 2:
                 suffix_indexes.add(i)
                 key = (host.lower(), suffix_lower)
-                if key not in pairs:
+                if key not in pairs and not exempt(offsets[i - 1], offsets[i] + len(suffix)):
                     pairs[key] = f"{host}-{suffix}"
         if standalone_honorifics:
             for i, part in enumerate(parts):
                 word_lower = part.lower()
-                if i not in suffix_indexes and word_lower in STANDALONE_HONORIFICS:
+                if (i not in suffix_indexes and word_lower in STANDALONE_HONORIFICS
+                        and not exempt(offsets[i], offsets[i] + len(part))):
                     standalone.setdefault(word_lower, part)
 
     return pairs, standalone
@@ -153,15 +162,9 @@ def check_rewrite(
                     exempt_spans.extend(match.span() for match in regex.finditer(norm_draft))
 
     # 3. Honorific pairs and standalone words
-    # Remove only occurrences inside a replaced form, so an identical
-    # honorific elsewhere in the draft still remains protected.
-    honorific_draft = list(norm_draft)
-    for token in _TOKEN_RE.finditer(norm_draft):
-        start, end = token.span()
-        if any(left <= start and end <= right for left, right in exempt_spans):
-            honorific_draft[start:end] = " " * (end - start)
+    # Exempt only honorific occurrences wholly inside a replaced form.
     draft_pairs, draft_standalone = _extract_honorifics(
-        "".join(honorific_draft), standalone_honorifics=standalone_honorifics
+        norm_draft, standalone_honorifics=standalone_honorifics, exempt_spans=exempt_spans
     )
     rewrite_pairs, rewrite_standalone = _extract_honorifics(
         norm_rewrite, standalone_honorifics=standalone_honorifics
