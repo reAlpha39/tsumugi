@@ -20,8 +20,6 @@ from app.translation.prompt import (
     DRAFT_USER_PRE_NOTES,
     FLUENCY_SYSTEM_PRE_NOTES, FLUENCY_USER_PRE_NOTES,
     ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
-    FLUENCY_SYSTEM_PRE_NOTES, FLUENCY_USER_PRE_NOTES,
-    ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
     RUBY_RULE,
     RUBY_RULE_BEFORE_EMPHASIS,
 )
@@ -220,11 +218,15 @@ def _add_ruby_emphasis_rule(maker: sessionmaker[Session]) -> None:
     with maker() as db:
         old_draft = DRAFT_SYSTEM_PRE_NOTES.replace(RUBY_RULE, RUBY_RULE_BEFORE_EMPHASIS)
         old_escalate = ESCALATE_SYSTEM_PRE_NOTES.replace(RUBY_RULE, RUBY_RULE_BEFORE_EMPHASIS)
-        _, current_escalate, _ = DEFAULT_TEMPLATES["escalate"]
         db.execute(update(PromptTemplate).where(
             PromptTemplate.stage == "escalate", PromptTemplate.is_active,
             PromptTemplate.system_prompt == old_escalate,
-        ).values(system_prompt=current_escalate))
+            PromptTemplate.user_prompt_template != ESCALATE_USER_PRE_NOTES,
+        ).values(system_prompt=DEFAULT_TEMPLATES["escalate"][1]))
+        db.execute(update(PromptTemplate).where(
+            PromptTemplate.stage == "escalate", PromptTemplate.is_active,
+            PromptTemplate.system_prompt == old_escalate,
+        ).values(system_prompt=ESCALATE_SYSTEM_PRE_NOTES))
         db.execute(update(PromptTemplate).where(
             PromptTemplate.stage == "draft", PromptTemplate.is_active,
             PromptTemplate.system_prompt == old_draft,

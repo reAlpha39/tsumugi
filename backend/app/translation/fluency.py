@@ -279,24 +279,23 @@ def apply_fluency(
         proposed_form = parse_new_form(reply.extra)
         proposed_entry = db.get(GlossaryEntry, proposed_form.entry_id) if proposed_form else None
         refusal = check_new_form(db, line, proposed_form, text) if proposed_form else None
-        guard_targets = tuple(target for target in glossary_targets if not proposed_entry or target.casefold() != proposed_entry.target_term.casefold())
+        guard_targets = glossary_targets
+        guard_groups = form_groups
+        if proposed_form and proposed_entry:
+            entries = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
+            fixed = {entry.target_term.casefold() for entry in entries if entry.kind != KIND_FLEXIBLE and entry.target_term}
+            guard_targets = tuple(target for target in glossary_targets if target.casefold() != proposed_entry.target_term.casefold() or target.casefold() in fixed)
+            guard_groups = tuple(
+                (*forms_of(db, entry), proposed_form.form) if entry.id == proposed_entry.id else forms_of(db, entry)
+                for entry in entries if entry.kind == KIND_FLEXIBLE and entry.target_term
+            )
         if refusal:
             guard = None
         else:
             guard = check_rewrite(
-                masked_selected,
-                reply.text,
-                guard_targets,
+                masked_selected, reply.text, guard_targets,
                 standalone_honorifics=standalone_honorifics,
-                form_groups=(
-                    tuple(
-                        (*group, proposed_form.form)
-                        if any(term.casefold() in {form.casefold() for form in forms_of(db, proposed_entry)} for term in group)
-                        else group
-                        for group in form_groups
-                    )
-                    if proposed_form and proposed_entry else form_groups
-                ),
+                form_groups=guard_groups,
             )
         if refusal or not guard.ok:
             dropped_desc = f"New form refused: {refusal}" if refusal else f"Dropped {', '.join(guard.dropped)}"

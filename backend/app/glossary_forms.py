@@ -28,7 +28,7 @@ def parse_new_form(extra: Mapping | None) -> NewForm | None:
     if not isinstance(value, Mapping):
         return None
     entry_id, form, reason = value.get("entry"), value.get("form"), value.get("reason")
-    if isinstance(entry_id, bool) or not isinstance(entry_id, int) or not isinstance(form, str) or not isinstance(reason, str):
+    if isinstance(entry_id, bool) or not isinstance(entry_id, int) or not -(2**63) <= entry_id < 2**63 or not isinstance(form, str) or not isinstance(reason, str):
         return None
     return NewForm(entry_id, form, reason)
 

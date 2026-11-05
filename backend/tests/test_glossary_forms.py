@@ -247,3 +247,9 @@ def test_adding_same_form_in_another_case_does_not_add_a_duplicate(ctx_with_line
         assert check_new_form(db, line, second, "the great me") is None
         assert add_pending_form(db, line, second, "escalate") is None
         assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 1
+
+
+def test_parse_new_form_rejects_ids_outside_sqlite_integer_range():
+    from app.glossary_forms import parse_new_form
+    for entry in (2**63, -(2**63)-1):
+        assert parse_new_form({'new_form': {'entry': entry, 'form': 'x', 'reason': 'x'}}) is None

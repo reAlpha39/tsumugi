@@ -834,3 +834,64 @@ def test_a_fifth_form_flags_the_line_and_keeps_its_existing_wording(ctx_with_lin
         assert line.translation == "Atashi-chan-sama is here"
         assert "New form refused: entry " + str(entry.id) + " already has 4 forms" in result.note
         assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == FORM_CAP - 1
+
+
+@pytest.mark.parametrize('other_kind', ['fixed', 'flexible'])
+def test_new_form_does_not_relax_an_overlapping_other_entry(ctx_with_lines, other_kind):
+    from app.glossary_forms import guard_terms
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term='first', target_term='Shared', kind='flexible')
+        other = GlossaryEntry(source_term='second', target_term='Shared', kind=other_kind)
+        db.add_all([entry, other]); db.flush()
+        db.add(TermNote(entry_id=entry.id, line_id=line.id, note='backed'))
+        line.status, line.translation = 'drafted', 'Shared is here'
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        targets, groups = guard_terms(db)
+        result = apply_fluency(db, line, Reply('Alternative is here', 'Edit', {'action': 'rewrite', 'new_form': {'entry': entry.id, 'form': 'Alternative', 'reason': 'backed'}}), selected=line.translation, author='polisher', job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=targets, form_groups=groups, standalone_honorifics=True)
+        assert result.action == 'flagged'
+        assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 0
+
+
+def test_save_fluency_refreshes_pending_forms_and_enforces_cap(ctx_with_lines, monkeypatch):
+    from types import SimpleNamespace
+    from app.translation import pipeline
+    from app.translation.runners import RunnerResult
+    ctx, rows = ctx_with_lines
+    monkeypatch.setattr(pipeline, '_record_outcome', lambda *args: None)
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term='first', target_term='Original', kind='flexible')
+        job = Job(stage='fluency')
+        db.add_all([entry, job]); db.flush()
+        db.add_all([GlossaryForm(entry_id=entry.id, text=f'listed {i}', status='listed', origin='owner') for i in range(2)])
+        lines = [db.get(Line, row.id) for row in rows[1:4]]
+        for line in lines:
+            line.status, line.translation = 'drafted', 'Original is here'
+            db.add(TermNote(entry_id=entry.id, line_id=line.id, note='backed'))
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        run = SimpleNamespace(job_id=job.id, runner=SimpleNamespace(author='polisher'), standalone_honorifics=True)
+        def reply(text, form=None):
+            extra = {'action': 'rewrite'}
+            if form:
+                extra['new_form'] = {'entry': entry.id, 'form': form, 'reason': 'backed'}
+            return Reply(text, 'Edit', extra)
+        replies = {lines[0].id: reply('Alternative is here', 'Alternative'), lines[1].id: reply('Alternative is nearby'), lines[2].id: reply('Another is here', 'Another')}
+        result = RunnerResult(replies, None, None, None, 'test')
+        pipeline._save_fluency(db, run, job, lines, SAMPLE_CONFIG, [result])
+        assert lines[0].translation == 'Alternative is here'
+        assert lines[1].translation == 'Alternative is nearby'
+        assert lines[2].translation == 'Original is here'
+        assert 'already has 4 forms' in lines[2].flags[-1]['note']
+
+
+def test_oversized_new_form_id_is_ignored_through_fluency(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = 'drafted', 'Hello there'
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        result = apply_fluency(db, line, Reply('Hello again', 'Edit', {'action': 'rewrite', 'new_form': {'entry': 2**100, 'form': 'again', 'reason': 'x'}}), selected=line.translation, author='polisher', job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), standalone_honorifics=True)
+        assert result.action == 'rewrote'
+        assert db.query(GlossaryForm).count() == 0
