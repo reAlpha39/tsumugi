@@ -22,6 +22,7 @@ from app.core.config import load_settings
 from app.engines.siglus import build, report
 from app.engines.siglus.adapter import SiglusAdapter
 from app.engines.siglus.build import build_scene_pck
+from app.engines.siglus.routine_fix import patch_routine
 
 SCENES = {"a": [[0, 1, "一"], [1, 1, "二"]], "b": [[0, 1, "三"]]}
 FILLED = {"a": {0: "One"}}
@@ -40,6 +41,20 @@ def project(tmp_path, make_source, make_scripts, siglus_fake):
         return work
 
     return make
+
+
+SITE_BUBBLE = 'IF($stmp[00]=="N"){'
+SITE_WINDOW = 'case("N")\tIF($msg_org.mid($tmp[00],3) == "NLI"){$tmp[00] += 2}'
+ROUTINE = ("\t//head\r\n\t\t" + SITE_BUBBLE + "\t//##NLI\r\n"
+           "\t\t\t" + SITE_WINDOW + "\t//tail\r\n")
+ROUTINE_SCENES = {**SCENES, "_00_fkds": [[0, 3, "NLI"]]}
+
+
+def with_routine(project, name="_00_fkds.ss", data=None, **plan) -> Path:
+    """A project whose `source/` holds the text routine's `.ss` (cp932 bytes, CRLF kept) beside its `.dat`."""
+    work = project(ROUTINE_SCENES, **plan)
+    (work / "source" / name).write_bytes(ROUTINE.encode("cp932") if data is None else data)
+    return work
 
 
 def run_build(work, fake) -> Path:
@@ -320,26 +335,28 @@ def test_a_refused_check_after_a_good_build_leaves_no_archive(project, siglus_fa
     assert not (work / "build" / "Scene.pck").exists()
 
 
-@pytest.mark.parametrize("case", ["apply_refusal", "short_applied", "payload", "counts", "read_back", "repack"])
+@pytest.mark.parametrize("case", ["apply_refusal", "short_applied", "payload", "counts", "read_back", "repack",
+                                  "compile"])
 def test_key_bytes_never_reach_a_message(project, siglus_fake, case):
     plans = {"apply_refusal": {"apply_mismatch": {"a": 0}}, "short_applied": {"applied": 0},
              "payload": {"payload_overrides": {"a": "real_diff"}}, "counts": {"inc": False},
-             "read_back": {"readback": "Garbage"}, "repack": {"fail": "c"}}
+             "read_back": {"readback": "Garbage"}, "repack": {"fail": "c"}, "compile": {"fail": "compile"}}
     inc = plans[case].pop("inc", True)
-    work = project(inc=inc, **plans[case])
+    work = with_routine(project, inc=inc, **plans[case]) if case == "compile" else project(inc=inc, **plans[case])
     with pytest.raises(RuntimeError) as e:
         run_build(work, siglus_fake)
     message = str(e.value)
     assert "00112233" not in message and "key source" not in message.lower()
 
 
-@pytest.mark.parametrize("case", ["apply_refusal", "payload", "counts", "read_back", "repack", "no_comparison"])
+@pytest.mark.parametrize("case", ["apply_refusal", "payload", "counts", "read_back", "repack", "no_comparison",
+                                  "compile"])
 def test_the_work_folder_is_removed_on_failure(project, siglus_fake, case):
     plans = {"apply_refusal": {"apply_mismatch": {"a": 0}}, "payload": {"payload_overrides": {"a": "real_diff"}},
              "counts": {"inc": False}, "read_back": {"readback": "Garbage"}, "repack": {"fail": "c"},
-             "no_comparison": {"payload_no_compare": True}}
+             "no_comparison": {"payload_no_compare": True}, "compile": {"fail": "compile"}}
     inc = plans[case].pop("inc", True)
-    work = project(inc=inc, **plans[case])
+    work = with_routine(project, inc=inc, **plans[case]) if case == "compile" else project(inc=inc, **plans[case])
     with pytest.raises(RuntimeError):
         run_build(work, siglus_fake)
     assert not (work / "siglus-build-work").exists()
@@ -415,3 +432,61 @@ def test_report_errors_are_runtime_errors(project, siglus_fake, monkeypatch):
     monkeypatch.setattr("app.engines.siglus.build.report.parse_counts", broken)
     with pytest.raises(RuntimeError, match="no counts"):
         run_build(work, siglus_fake)
+
+
+def compiles(fake) -> list[list[str]]:
+    return [call for call in fake.calls() if "-c" in call and "--dat-repack" not in call]
+
+
+def test_a_known_routine_is_compiled_and_swapped(project, siglus_fake, caplog):
+    work = with_routine(project)
+    with caplog.at_level("INFO"):
+        built = run_build(work, siglus_fake)
+    [call] = compiles(siglus_fake)
+    assert call[:2] == ["--const-profile", PROFILE] and call[2] == "-c"
+    rows = json.loads(built.read_text(encoding="utf-8"))["scenes"]["_00_fkds"]
+    assert rows == [[0, 0, hashlib.sha256(patch_routine(ROUTINE).encode("cp932")).hexdigest()]]
+    manifest = json.loads((work / "build" / "siglus-build.json").read_text(encoding="utf-8"))
+    assert manifest["routine_fixed"] == "_00_fkds"
+    assert any("_00_fkds" in r.message and "text routine" in r.message for r in caplog.records)
+
+
+def test_a_differently_cased_routine_replaces_the_staged_scene(project, siglus_fake):
+    work = with_routine(project, name="_00_FKDS.ss")
+    scenes = json.loads(run_build(work, siglus_fake).read_text(encoding="utf-8"))["scenes"]
+    assert [stem for stem in scenes if stem.lower() == "_00_fkds"] == ["_00_fkds"]
+    assert scenes["_00_fkds"] == [[0, 0, hashlib.sha256(patch_routine(ROUTINE).encode("cp932")).hexdigest()]]
+
+
+def test_no_routine_compiles_nothing(project, siglus_fake):
+    work = project(ROUTINE_SCENES)
+    run_build(work, siglus_fake)
+    assert compiles(siglus_fake) == []
+    assert json.loads((work / "build" / "siglus-build.json").read_text(encoding="utf-8"))["routine_fixed"] is None
+
+
+@pytest.mark.parametrize("data", [ROUTINE.replace(SITE_WINDOW, "").encode("cp932"), b"\x81\x00"],
+                         ids=["missing_site", "undecodable"])
+def test_an_unknown_routine_is_logged_and_left_alone(project, siglus_fake, caplog, data):
+    work = with_routine(project, data=data)
+    with caplog.at_level("WARNING"):
+        built = run_build(work, siglus_fake)
+    assert compiles(siglus_fake) == []
+    assert json.loads(built.read_text(encoding="utf-8"))["scenes"]["_00_fkds"] == [[0, 3, "NLI"]]
+    assert "_00_fkds.ss" in caplog.text
+
+
+def test_a_translated_line_in_the_routine_scene_refuses(project, siglus_fake, make_scripts):
+    work = with_routine(project)
+    make_scripts({"_00_fkds": {0: "x"}})
+    with pytest.raises(RuntimeError, match="_00_fkds"):
+        run_build(work, siglus_fake)
+    assert compiles(siglus_fake) == []
+
+
+def test_a_failed_compile_fails_the_build(project, siglus_fake):
+    work = with_routine(project, fail="compile")
+    with pytest.raises(RuntimeError, match="-c"):
+        run_build(work, siglus_fake)
+    assert not (work / "build" / "Scene.pck").exists()
+    assert not (work / "build" / "siglus-build.json").exists()
