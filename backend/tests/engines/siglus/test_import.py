@@ -329,3 +329,30 @@ def test_a_speaker_with_no_name_row_imports_as_a_dialogue_line_with_its_speaker(
     assert [(m.line_type, m.speaker_raw, m.source_raw) for m in scene.messages] == [
         ("dialogue", "有村さん", "「妹にチャイナ服を…」")]
     assert res.unreadable == []
+
+
+# Task 8, R9: the tag vocabulary is the game's, not the scene's. Scene `a` writes `@大声` alone (`@大声「…」`), which says
+# `大声` is a tag name; scene `b` only ever writes it fused to its text.
+VOCAB_A = ("【麦】@大声「あ」@声リセットR", [(0, 2, "麦", ""), (1, 1, "「あ」", "")])
+VOCAB_B = ("@大声なんかいた！@声リセットR", [(0, 1, "なんかいた！", "")])
+
+
+def test_a_fused_tag_in_one_scene_splits_by_a_name_another_scene_writes_alone(tmp_path):
+    folder = scenes(tmp_path, {"001_a": VOCAB_A, "002_b": VOCAB_B})
+    res = import_folder(folder, tmp_path)
+    assert res.unreadable == []
+    by_scene = {f.relative_path: f.messages for f in res.files}
+    assert [m.source_raw for m in by_scene["002_b.ss"]] == ["なんかいた！"]
+
+
+def test_the_scene_alone_reads_as_it_did_without_the_game_vocabulary(tmp_path):
+    folder = scenes(tmp_path, {"001_ok": GOOD, "002_b": VOCAB_B})
+    assert import_folder(folder, tmp_path).unreadable == ["002_b.ss"]
+
+
+def test_measure_reads_a_scene_by_the_same_game_vocabulary(tmp_path):
+    from app.engines.siglus.measure import measure
+
+    folder = scenes(tmp_path, {"001_a": VOCAB_A, "002_b": VOCAB_B})
+    assert measure(folder).readable == ["001_a.ss", "002_b.ss"]
+    assert measure(scenes(tmp_path / "alone", {"002_b": VOCAB_B})).unreadable.keys() == {"002_b.ss"}

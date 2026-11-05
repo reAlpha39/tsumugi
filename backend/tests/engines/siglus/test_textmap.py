@@ -609,3 +609,49 @@ def test_a_message_split_at_a_half_width_space_claims_both_rows():
     rows = [CsvRow(0, 2, "スピカ", ""), CsvRow(1, 1, "「！？", ""), CsvRow(2, 1, "私のピザも不味いということに？」", "")]
     result = match_messages(parse_ss("【スピカ】「！？ 私のピザも不味いということに？」R"), rows)
     assert result.rows == [(0, 1, 2)]
+
+
+# Task 8: a blank row is half-width whitespace only. A row of one U+3000 is text (`あnl　nlい` is three rows).
+def test_a_row_of_one_wide_space_is_part_of_a_run_not_a_blank_row():
+    rows = [CsvRow(0, 1, "あ", ""), CsvRow(1, 1, "　", ""), CsvRow(2, 1, "い", "")]
+    result = match_messages(parse_ss("あnl　nlいR"), rows)
+    assert (result.rows, result.unclaimed) == ([(0, 1, 2)], [])
+
+
+def test_a_row_of_a_half_width_space_still_adds_nothing_to_the_join():
+    rows = [CsvRow(0, 1, "あ", ""), CsvRow(1, 1, " ", ""), CsvRow(2, 1, "い", "")]
+    assert match_messages(parse_ss("あいR"), rows).rows == [(0, 1, 2)]
+
+
+def test_a_run_never_starts_at_a_blank_half_width_row():
+    rows = [CsvRow(0, 1, " ", ""), CsvRow(1, 1, "あ", "")]
+    assert match_messages(parse_ss("あR"), rows).rows == [(1,)]
+
+
+# Task 8, R12: a speaker whose name has a kind 2 row elsewhere in the scene but none above the run (`【広美２５歳】`,
+# `広美２５歳＿２` further down): the kind 2 row directly before the run is its alias row, as in R2.
+ALIAS_ROWS = [
+    CsvRow(0, 2, "広美", ""),
+    CsvRow(1, 1, "「……？　どこかで会ったことがあるかしら」", ""),
+    CsvRow(2, 2, "広美２５歳＿２", ""),
+    CsvRow(3, 1, "「あ」", ""),
+]
+ALIAS_SCENE = "KOE(613700150,006)【広美２５歳】「……？　どこかで会ったことがあるかしら」R\n【広美２５歳＿２】「あ」R"
+
+
+def test_the_kind_2_row_before_the_run_is_the_alias_of_a_speaker_named_only_further_down():
+    result = match_messages(parse_ss(ALIAS_SCENE), ALIAS_ROWS)
+    assert (result.rows, result.nameless, result.unclaimed) == ([(1,), (2, 3)], {0}, [])
+
+
+def test_a_speaker_with_no_kind_2_row_directly_before_the_run_is_still_unmatched():
+    rows = [CsvRow(0, 1, "「……？　どこかで会ったことがあるかしら」", ""), CsvRow(1, 2, "広美２５歳＿２", ""),
+            CsvRow(2, 1, "「あ」", "")]
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss(ALIAS_SCENE), rows)
+
+
+def test_the_normal_speaker_lookup_runs_before_the_alias_rule():
+    rows = [CsvRow(0, 2, "広美２５歳", ""), CsvRow(1, 1, "「あ」", "")]
+    result = match_messages(parse_ss("【広美２５歳】「あ」R"), rows)
+    assert (result.rows, result.nameless) == ([(0, 1)], frozenset())

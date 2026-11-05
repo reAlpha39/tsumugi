@@ -26,10 +26,12 @@ this message, so the speaker is looked for below the run too, for a shared run o
 A speaker no `kind 2` row of the whole scene names claims its text run alone: its `ordinal` is in
 `MatchResult.nameless`, and the name box stays as the game draws it. When the row directly before that run is a `kind 2`
 row, it is the speaker's alias (`【有村さん】` shows `町民女性１`): it is marked used so it is not reported, but it is not in
-`MatchResult.rows`, so the export never writes a name into it.
+`MatchResult.rows`, so the export never writes a name into it. The same holds for a speaker some `kind 2` row of the scene
+does name but none above the run does (`【広美２５歳】` with a `広美２５歳＿２` row further down): the normal lookup runs
+first, and only when it finds nothing is the row directly before the run the alias and the message nameless.
 
 The rows keep a statement's own leading and trailing U+3000, which the parser strips, so a run is compared with U+3000
-ignored at the ends of the joined text and of the key. A blank `kind 1` row inside a run (an inline `@声リセット` makes
+ignored at the ends of the joined text and of the key. A blank `kind 1` row (half-width whitespace only; a row of U+3000 is text) inside a run (an inline `@声リセット` makes
 a row of one space) is claimed with it and adds nothing to the join; a run never starts at one.
 
 `MatchResult.rows` is a tuple of CSV indices per message, and its first element is the kind 2 speaker row only when the
@@ -205,7 +207,8 @@ def _unbroken_keys(message: SsMessage) -> list[str]:
 
 
 def _is_blank(row: CsvRow) -> bool:
-    return not row.original.strip()
+    """A row of half-width whitespace only (`@声リセット` makes a row of one space); a row of U+3000 is text."""
+    return not row.original.strip(" \t")
 
 
 def _runs(rows: Sequence[CsvRow], ordered: Sequence[int], keys: Sequence[str]) -> list[tuple[int, list[int]]]:
@@ -294,6 +297,17 @@ def _asset_position(message: SsMessage, assets: Mapping[str, Sequence[int]], cur
     return max([p for p in behind if p not in used] or behind)
 
 
+def _name_row(rows: Sequence[CsvRow], ordered: Sequence[int], start: int, cursor: int,
+              message: SsMessage) -> int | None:
+    """The rank of the `kind 2` row naming a native message: the nearest one above its run, else (for a shared run) the
+    first one below it."""
+    position = _speaker_position(rows, ordered, range(start - 1, -1, -1), message)
+    if position is None and start < cursor:
+        # A shared run: the name's own first occurrence is this message, which is after the run.
+        position = _speaker_position(rows, ordered, range(start + 1, len(ordered)), message)
+    return position
+
+
 def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int], cursor: int, used: set[int],
                scene_names: set[str]) -> tuple[list[int], int, bool]:
     """The ranks a native message claims (its speaker row first when it has one), the last rank of its run, and
@@ -306,15 +320,16 @@ def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int
     last = dialogue[-1]
     claimed: list[int] = []
     nameless = bool(message.speaker) and not _speaker_names(message.speaker) & scene_names
+    after_speaker = start > 0 and rows[ordered[start - 1]].kind == SPEAKER
     if message.speaker and not nameless:
-        speaker = _speaker_position(rows, ordered, range(start - 1, -1, -1), message)
-        if speaker is None and start < cursor:
-            # A shared run: the name's own first occurrence is this message, which is after the run.
-            speaker = _speaker_position(rows, ordered, range(start + 1, len(ordered)), message)
-        if speaker is None:
+        speaker = _name_row(rows, ordered, start, cursor, message)
+        if speaker is not None:
+            claimed.append(speaker)
+        elif after_speaker:
+            nameless = True  # named by a row elsewhere in the scene, but this one is the row before the run: an alias
+        else:
             raise UnmatchedMessage(message.ordinal, message.text)
-        claimed.append(speaker)
-    elif nameless and start > 0 and rows[ordered[start - 1]].kind == SPEAKER:
+    if nameless and after_speaker:
         # A speaker alias row: the game names this speaker by another row (`【有村さん】` shows `町民女性１`). The row is
         # this message's, so it is not left unclaimed, but it is not a row the export writes a name into.
         used.add(start - 1)

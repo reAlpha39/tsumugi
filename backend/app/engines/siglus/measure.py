@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.engines.siglus.adapter import SCENE_SUFFIX, UnclaimedRows, _by_case, _folder_files, _scene
+from app.engines.siglus.ss_parser import game_tag_names
 
 _STORY_NAME = re.compile(r"\d{3}")
 _NOT_STORY = "999"
@@ -44,9 +45,10 @@ def measure(dump: Path, *, all_scenes: bool = False) -> MeasureResult:
     unreadable: dict[str, str] = {}
     kinds: dict[str, str] = {}
     scenes = [rel for rel in found if rel.lower().endswith(SCENE_SUFFIX)]  # the set `import_scripts` takes
+    tags = game_tag_names(dump, scenes)  # the vocabulary of every scene, as the import reads each one
     for rel in scenes if all_scenes else filter(_is_story, scenes):
         try:
-            _scene(dump, rel, names)
+            _scene(dump, rel, names, tags)
         except (ValueError, OSError, csv.Error) as e:  # the errors `_stage_scenes` calls a scene unreadable
             unreadable[rel], kinds[rel] = str(e), _kind(e)
         else:

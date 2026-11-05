@@ -573,3 +573,116 @@ def test_a_selbtn_call_never_closed_refuses_the_scene():
 
 def test_a_word_ending_in_selbtn_is_not_a_choice_call():
     assert parse_ss(_scene("myselbtn(あ, い)")) == []
+
+
+# Task 8 (R8 to R13): the last shapes measured on the full anemoi. The lines are the owner's, written as the game
+# stores them.
+@pytest.mark.parametrize(
+    ("line", "speaker", "text"),
+    [
+        ("KOE(603800817)【小森・ドムじーさん・誠・塁】「……」R", "小森・ドムじーさん・誠・塁", "「……」"),
+        ("KOE(999300001, 002)【愛乃】「食べられるんですか。小さいですけど」R", "愛乃", "「食べられるんですか。小さいですけど」"),
+        ("KOE( 1 , 2 )【麦】「あ」R", "麦", "「あ」"),
+    ],
+)
+def test_a_voice_cue_has_one_or_two_numbers_with_optional_spaces(line, speaker, text):
+    [message] = parse_ss(_scene(line))
+    assert (message.speaker, message.text) == (speaker, text)
+
+
+@pytest.mark.parametrize("line", ["KOE(1,2,3)【麦】「あ」R", "KOE()【麦】「あ」R", "KOE(a)【麦】「あ」R", "KOE(1,)【麦】「あ」R"])
+def test_a_voice_cue_of_another_shape_is_not_a_message(line):
+    assert parse_ss(_scene(line)) == []
+
+
+FUSED_LINES = [
+    ("@大声愛乃がワカメに食われている……！？@声リセットR", "愛乃がワカメに食われている……！？"),
+    ("@大声──バキッ。@声リセットR", "──バキッ。"),
+    ("KOE(1,2)【文弥】「@大声──かれっ！？@声リセット　そ、そうだったの？」R", "「──かれっ！？　そ、そうだったの？」"),
+]
+
+
+@pytest.mark.parametrize(("line", "text"), FUSED_LINES)
+def test_a_fused_tag_keeps_its_text_when_another_scene_writes_the_name_alone(line, text):
+    [message] = parse_ss(_scene(line), frozenset({"大声"}))
+    assert message.text == text
+
+
+@pytest.mark.parametrize(("line", "text"), FUSED_LINES)
+def test_a_fused_tag_is_stripped_whole_without_the_game_vocabulary(line, text):
+    assert [m.text for m in parse_ss(_scene(line))] != [text]
+
+
+def test_the_extra_names_add_to_the_scenes_own_and_never_remove_one():
+    scene = _scene("【麦】@大声「あ」@声リセットR", "@大声なんかいた！@声リセットR")
+    assert parse_ss(scene, frozenset({"謎"})) == parse_ss(scene)
+
+
+@pytest.mark.parametrize(
+    ("line", "speaker", "text"),
+    [
+        ("KOE(505900402,001)@大声【陽彩】「クマを洗うわ！」@声リセットR", "陽彩", "「クマを洗うわ！」"),
+        (
+            "KOE(505900402,007)@大声【文弥】「私の見たことあるのかーー！nl　妹のでも問題でしょーー！」@声リセットR",
+            "文弥",
+            "「私の見たことあるのかーー！\n　妹のでも問題でしょーー！」",
+        ),
+        ("@bc(1,2)@大声【麦】「あ」R", "麦", "「あ」"),
+    ],
+)
+def test_tags_in_front_of_the_speaker_box_are_removed_before_the_speaker_is_read(line, speaker, text):
+    [message] = parse_ss(_scene(line))
+    assert (message.speaker, message.text) == (speaker, text)
+
+
+def test_a_tag_in_front_of_a_quote_is_not_a_speaker_prefix():
+    [message] = parse_ss(_scene("【麦】@大声「あ」@声リセットR"))
+    assert (message.speaker, message.text) == ("麦", "「あ」")
+
+
+@pytest.mark.parametrize(
+    ("line", "text"),
+    [
+        ("こいつ、いったい……PPなんて。R", "こいつ、いったい……なんて。"),
+        ("俺のおねーさんは……PP", "俺のおねーさんは……"),
+        ("──歩いた。timewait(2000) clear", "──歩いた。"),
+        ("鏡のような水面の湖を。timewait( 3500 ) clear", "鏡のような水面の湖を。"),
+        ("あ。clearい", "あ。い"),
+    ],
+)
+def test_the_three_inline_commands_without_an_at_are_removed(line, text):
+    [message] = parse_ss(_scene(line))
+    assert (message.text, message.text_raw) == (text, text)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["あPPx", "あxPP", "あ_PP", "あCLEAR", "あtimewait(abc)", "あtimewait(1", "あtimewait", "あPPP", "clear", "PP", "timewait(5)"],
+)
+def test_other_unquoted_ascii_still_refuses_the_statement(line):
+    assert parse_ss(_scene(line)) == []
+
+
+def test_a_command_word_inside_a_literal_is_text():
+    assert [m.text for m in parse_ss(_scene('"あPPい"R', '"clear"R'))] == ["あPPい", "clear"]
+
+
+def test_an_inline_tag_whose_arguments_run_over_the_line_end_continues_on_the_next_line():
+    [message] = parse_ss(_scene(
+        "KOE(001800040,008)【塁】「この際いないよりはマシだろう。さぁ、これを使ってくれ」@bc(2765,ri11_04@0a", ")R",
+    ))
+    assert (message.speaker, message.text) == ("塁", "「この際いないよりはマシだろう。さぁ、これを使ってくれ」")
+
+
+def test_an_open_tag_followed_by_a_line_that_does_not_close_it_joins_nothing():
+    messages = parse_ss(_scene("「あ」@bc(1,2", "【麦】「い」R"))
+    assert [(m.speaker, m.text) for m in messages] == [("麦", "「い」")]
+
+
+def test_an_open_tag_at_the_end_of_the_scene_reads_what_it_did_before():
+    assert parse_ss(_scene("「あ」@bc(1,2")) == []
+
+
+def test_the_ordinals_stay_in_source_order_across_a_joined_tag_call():
+    messages = parse_ss(_scene("「あ」R", "「い」@bc(1,", "2)R", "「う」R"))
+    assert [(m.ordinal, m.text) for m in messages] == [(0, "「あ」"), (1, "「い」"), (2, "「う」")]
