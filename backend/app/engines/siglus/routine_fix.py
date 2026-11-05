@@ -41,6 +41,14 @@ def patch_routine(text: str) -> str | None:
     return text
 
 
+def patched_routine(routine: Path) -> str | None:
+    """The patched text of the routine file at `routine`, or None when it is not cp932 or not the known routine."""
+    try:
+        return patch_routine(routine.read_bytes().decode("cp932"))
+    except UnicodeDecodeError:
+        return None
+
+
 def nli_warning(rel: str, ordinal: int, body: str) -> str | None:
     """A warning when English `body` holds `nli` in any case, which the routine reads as a line break."""
     if "nli" not in body.casefold():
