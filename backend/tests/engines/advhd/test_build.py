@@ -122,14 +122,37 @@ def test_entry_names_match_case_insensitively(tmp_path):
 
 
 def test_a_previous_build_is_cleared_and_the_exported_scripts_are_kept(tmp_path):
-    """`scripts_dir` holds Task 3's export too: only the last build's `arc/` and record go."""
+    """`scripts_dir` holds Task 3's export too: only the last build's `arc/` and record go. The stale archive is one
+    this build does not rebuild, so nothing but `_clear` can remove it."""
     out = scripts(tmp_path, {"Rio1/01_00.ws2": NEW})
-    (out / "arc/Rio1.arc").parent.mkdir(parents=True)
-    (out / "arc/Rio1.arc").write_bytes(b"stale")
-    (out / build.BUILD_MANIFEST).write_text("{}", encoding="utf-8")
-    build.build_archives(out, workdir(tmp_path))
-    assert read_arc(out / "arc/Rio1.arc")[0] == ArcEntry("01_00.ws2", NEW)
+    (out / "arc/Scn.arc").parent.mkdir(parents=True)
+    (out / "arc/Scn.arc").write_bytes(b"stale")
+    (out / build.BUILD_MANIFEST).write_text("{\"archives\": [{\"rel\": \"Scn.arc\"}]}", encoding="utf-8")
+    work = workdir(tmp_path, {"Rio1.arc": ENTRIES, "Scn.arc": {"T01.ws2": b"other scene"}})
+    build.build_archives(out, work)
+    assert not (out / "arc/Scn.arc").exists()
+    assert [e["rel"] for e in record(out)["archives"]] == ["Rio1.arc"]
     assert (out / "Rio1/01_00.ws2").read_bytes() == NEW
+
+
+def test_a_nested_entry_does_not_replace_a_root_one_of_the_same_name(tmp_path):
+    """The archive may hold `01_00.ws2` at its root and in `data/`: the exported nested one must land in the nested
+    entry and leave the root entry's bytes alone."""
+    entries = {"01_00.ws2": b"root scene", "data/01_00.ws2": b"nested scene"}
+    out = scripts(tmp_path, {"Rio1/data/01_00.ws2": NEW})
+    build.build_archives(out, workdir(tmp_path, {"Rio1.arc": entries}))
+    written = read_arc(out / "arc/Rio1.arc")
+    assert written == [ArcEntry("01_00.ws2", b"root scene"), ArcEntry("data/01_00.ws2", NEW)]
+
+
+def test_an_archive_whose_entries_come_out_of_order_names_the_entry(tmp_path, monkeypatch):
+    """The order check is the last guard before the record, so its refusal has to say which entry moved."""
+    out = scripts(tmp_path, {"Rio1/01_00.ws2": NEW})
+    written = build.write_arc
+    monkeypatch.setattr(build, "write_arc", lambda target, entries: written(target, list(reversed(entries))))
+    with pytest.raises(RuntimeError, match=r"Rio1\.arc.*01_00\.ws2"):
+        build.build_archives(out, workdir(tmp_path))
+    assert not (out / build.BUILD_MANIFEST).exists()
 
 
 def test_the_original_is_never_mutated(tmp_path):
