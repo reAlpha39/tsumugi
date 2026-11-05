@@ -109,3 +109,11 @@ def test_a_path_segment_ending_in_a_dot_or_a_space_is_unsafe(tools, tmp_path, na
     game = advhd_game(tmp_path, {"Rio1.arc": {name: SCENE_A}})
     with pytest.raises(ImportFailed, match="unsafe"):
         extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+
+
+@pytest.mark.parametrize("name", [".ws2", "d/.ws2"])
+def test_an_entry_named_only_ws2_is_not_a_script(tools, tmp_path, name):
+    """`Path('.ws2').suffix` is '', so a dotfile is not a script to the reader; the walk must agree."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {name: SCENE_A, "01_00.ws2": SCENE_B}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert sorted(got.scripts) == ["Rio1/01_00.ws2"]

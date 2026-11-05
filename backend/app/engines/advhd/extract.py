@@ -20,7 +20,7 @@ from app import garbro
 from app.core.config import Settings
 from app.core.tools import tool_path
 from app.engines.advhd.adapter import script_archives
-from app.engines.advhd.arc import ArcFormatError, read_arc
+from app.engines.advhd.arc import ArcFormatError, is_script_file, read_arc
 from app.engines.base import ImportFailed
 from app.engines.bgi.extract import subprocess_run
 from app.engines.kirikiri.adapter import _safe_relative
@@ -124,7 +124,7 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
     first_seen: dict[str, str] = {}  # entry name -> the archive it was first read from
     for archive in archives:
         try:
-            found = [e for e in read_arc(archive) if e.name.lower().endswith(".ws2")]
+            found = [e for e in read_arc(archive) if e.name.lower().endswith(".ws2") and is_script_file(e.name)]
         except ArcFormatError as e:
             log(f"{archive.name} could not be read: {e}")
             unreadable.append(archive.name)
