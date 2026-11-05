@@ -75,24 +75,26 @@ def _manifest(path: Path) -> list[dict]:
 
 def _changed(scripts_dir: Path) -> dict[str, dict[str, Path]]:
     """Every exported script, keyed by its archive folder (case-insensitively, as Windows reads a folder name) and then
-    by its own name (also case-insensitively, since `01_00.WS2` and `01_00.ws2` are one entry). The export writes
-    `<stem>/<name>.ws2`; a script at the top level has no archive to repack, so it is refused."""
+    by its own path inside the archive (also case-insensitively, since `01_00.WS2` and `01_00.ws2` are one entry). The
+    export writes `<stem>/<name>.ws2`, so a nested entry keeps its sub-path and cannot collide with a root one of the
+    same name. A script at the top level has no archive to repack, so it is refused."""
     found: dict[str, dict[str, Path]] = {}
     if not scripts_dir.is_dir():
         return found
     for path in sorted(scripts_dir.rglob("*")):
-        if not path.is_file() or path.suffix.lower() != ".ws2" or path.relative_to(scripts_dir).parts[0] == PATCH_DIR:
-            continue
         rel = path.relative_to(scripts_dir)
+        if not path.is_file() or path.suffix.lower() != ".ws2" or rel.parts[0].lower() == PATCH_DIR:
+            continue
         if len(rel.parts) < 2:
             raise RuntimeError(f"{rel.as_posix()} is not inside an archive folder; {EXTRACT_AGAIN}")
-        found.setdefault(rel.parts[0].lower(), {})[path.name.lower()] = path
+        found.setdefault(rel.parts[0].lower(), {})["/".join(rel.parts[1:]).lower()] = path
     return found
 
 
 def _clear(scripts_dir: Path) -> None:
     """A previous build's archives and record, so a build refused now leaves nothing for Install to take. The exported
     scripts beside them are Task 3's output and stay."""
+    # shortcut: a stale archive the game or a scanner holds open survives on Windows, and Install reads the record first
     shutil.rmtree(scripts_dir / PATCH_DIR, ignore_errors=True)
     (scripts_dir / BUILD_MANIFEST).unlink(missing_ok=True)
 
@@ -116,7 +118,7 @@ def _repack(entries: list[ArcEntry], exported: dict[str, Path], rel: str) -> lis
     known = {entry.name.lower(): entry for entry in entries}
     for name, path in exported.items():
         if name not in known:
-            raise RuntimeError(f"{path.name} is not in {rel}; {EXTRACT_AGAIN}")
+            raise RuntimeError(f"{name} is not in {rel}; {EXTRACT_AGAIN}")
     return [replace(entry, data=exported[entry.name.lower()].read_bytes())
             if entry.name.lower() in exported else entry for entry in entries]
 
@@ -135,8 +137,9 @@ def _check(target: Path, original: list[ArcEntry], exported: dict[str, Path], re
     A wrong write here is a patch that loses a scene, so anything else is a refusal naming the archive and the entry.
     """
     written = read_arc(target)
-    if [entry.name for entry in written] != [entry.name for entry in original]:
-        raise RuntimeError(f"the repacked {rel} does not hold the original's entries")
+    names = [entry.name for entry in original]
+    if [entry.name for entry in written] != names:
+        raise RuntimeError(f"the repacked {rel} does not hold the original's entry {_out_of_place(written, names)}")
     for was, now in zip(original, written):
         want = exported.get(was.name.lower())
         expected = want.read_bytes() if want is not None else was.data
@@ -144,5 +147,14 @@ def _check(target: Path, original: list[ArcEntry], exported: dict[str, Path], re
             raise RuntimeError(f"the repacked {rel} holds the wrong {now.name}")
 
 
+def _out_of_place(written: list[ArcEntry], names: list[str]) -> str:
+    """The first entry that is not where the original has it: the expected name, or the written one that is extra."""
+    for i, name in enumerate(names):
+        if i >= len(written) or written[i].name != name:
+            return name
+    return written[-1].name
+
+
 def _sha256(path: Path) -> str:
-    return hashlib.file_digest(path.open("rb"), "sha256").hexdigest()
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
