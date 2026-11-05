@@ -57,6 +57,9 @@ def with_routine(project, name="_00_fkds.ss", data=None, **plan) -> Path:
     return work
 
 
+REAL_DIFF = {"_00_fkds": "real_diff"}  # how the real tool reports the one scene the fix recompiled
+
+
 def run_build(work, fake) -> Path:
     return build_scene_pck(work / "source", work / "scripts", work / "build", work / "siglus-build-work", fake.run)
 
@@ -439,7 +442,7 @@ def compiles(fake) -> list[list[str]]:
 
 
 def test_a_known_routine_is_compiled_and_swapped(project, siglus_fake, caplog):
-    work = with_routine(project)
+    work = with_routine(project, payload_overrides=REAL_DIFF)
     with caplog.at_level("INFO"):
         built = run_build(work, siglus_fake)
     [call] = compiles(siglus_fake)
@@ -452,10 +455,28 @@ def test_a_known_routine_is_compiled_and_swapped(project, siglus_fake, caplog):
 
 
 def test_a_differently_cased_routine_replaces_the_staged_scene(project, siglus_fake):
-    work = with_routine(project, name="_00_FKDS.ss")
+    work = with_routine(project, name="_00_FKDS.ss", payload_overrides=REAL_DIFF)
     scenes = json.loads(run_build(work, siglus_fake).read_text(encoding="utf-8"))["scenes"]
     assert [stem for stem in scenes if stem.lower() == "_00_fkds"] == ["_00_fkds"]
     assert scenes["_00_fkds"] == [[0, 0, hashlib.sha256(patch_routine(ROUTINE).encode("cp932")).hexdigest()]]
+
+
+def test_the_patched_scene_may_really_differ(project, siglus_fake):
+    run_build(with_routine(project, payload_overrides=REAL_DIFF), siglus_fake)
+
+
+def test_the_patched_scene_must_really_differ(project, siglus_fake):
+    work = with_routine(project)
+    with pytest.raises(RuntimeError, match="did not reach _00_fkds"):
+        run_build(work, siglus_fake)
+    assert not (work / "build" / "Scene.pck").exists()
+
+
+def test_another_real_diff_still_fails_with_the_fix(project, siglus_fake):
+    work = with_routine(project, payload_overrides={**REAL_DIFF, "a": "real_diff"})
+    with pytest.raises(RuntimeError) as e:
+        run_build(work, siglus_fake)
+    assert "a: real_diff" in str(e.value) and "_00_fkds" not in str(e.value)
 
 
 def test_no_routine_compiles_nothing(project, siglus_fake):
