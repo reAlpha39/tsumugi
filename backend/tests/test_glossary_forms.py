@@ -108,3 +108,35 @@ def test_delete_entry_children_removes_forms_and_notes(ctx_with_lines):
         delete_entry_children(db, entry.id)
         assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 0
         assert db.query(TermNote).filter_by(entry_id=entry.id).count() == 0
+
+
+def test_write_term_notes_skips_blank_notes(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        blank = GlossaryEntry(source_term="blank", target_term="Blank")
+        boast = GlossaryEntry(source_term="boast", target_term="Boast")
+        db.add_all([blank, boast])
+        db.flush()
+        write_term_notes(db, lines[1].id, {blank.id: "   ", boast.id: "  a boast  "})
+        assert notes_for_lines(db, [lines[1].id]) == {lines[1].id: [(boast.id, "a boast")]}
+        write_term_notes(db, lines[1].id, {boast.id: "  " + "a" * 301})
+        assert note_for(db, boast.id, lines[1].id) == "a" * 300
+
+
+def test_drop_term_notes_handles_a_long_id_list(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term="term", target_term="Term")
+        db.add(entry)
+        db.flush()
+        write_term_notes(db, lines[1].id, {entry.id: "note"})
+        db.flush()
+        connection = db.connection().connection.driver_connection
+        previous_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 32766)
+        try:
+            ids = [lines[1].id, *range(100_000, 140_000)]
+            assert notes_for_lines(db, ids) == {lines[1].id: [(entry.id, "note")]}
+            drop_term_notes(db, ids)
+            assert note_for(db, entry.id, lines[1].id) is None
+        finally:
+            connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, previous_limit)

@@ -1,6 +1,6 @@
 from collections.abc import Iterable, Mapping
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Integer, bindparam, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import GlossaryEntry, GlossaryForm, TermNote
@@ -42,16 +42,17 @@ def write_term_notes(db: Session, line_id: int, notes: Mapping[int, str]) -> Non
     if entry_ids:
         existing = set(db.scalars(select(GlossaryEntry.id).where(GlossaryEntry.id.in_(entry_ids))).all())
         db.add_all(
-            TermNote(entry_id=entry_id, line_id=line_id, note=note[:NOTE_CUT])
+            TermNote(entry_id=entry_id, line_id=line_id, note=note.strip()[:NOTE_CUT])
             for entry_id, note in notes.items()
-            if entry_id in existing and note
+            if entry_id in existing and note.strip()
         )
 
 
 def drop_term_notes(db: Session, line_ids: Iterable[int]) -> None:
     ids = tuple(line_ids)
     if ids:
-        db.execute(delete(TermNote).where(TermNote.line_id.in_(ids)))
+        param = bindparam("line_ids", ids, type_=Integer, expanding=True, literal_execute=True)
+        db.execute(delete(TermNote).where(TermNote.line_id.in_(param)))
 
 
 def note_for(db: Session, entry_id: int, line_id: int) -> str | None:
@@ -64,9 +65,10 @@ def notes_for_lines(db: Session, line_ids: Iterable[int]) -> dict[int, list[tupl
     ids = tuple(line_ids)
     if not ids:
         return {}
+    param = bindparam("line_ids", ids, type_=Integer, expanding=True, literal_execute=True)
     rows = db.execute(
         select(TermNote.line_id, TermNote.entry_id, TermNote.note)
-        .where(TermNote.line_id.in_(ids))
+        .where(TermNote.line_id.in_(param))
         .order_by(TermNote.line_id, TermNote.entry_id)
     ).all()
     result: dict[int, list[tuple[int, str]]] = {}
