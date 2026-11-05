@@ -106,14 +106,15 @@ def test_native_name_and_text():
 
 def test_a_native_name_row_holding_the_brackets_does_not_match():
     # Rule 8 overturns the old refusal: a row holding `【六花】` is no row for `六花`, so the message is nameless and
-    # claims its text alone; the bracketed row is still never taken as the speaker row.
+    # claims its text alone; the bracketed row is still never taken as the speaker row. Task 7's R2 marks it as the
+    # alias row directly before the run, so it is no longer reported unclaimed.
     result = match_messages(
         [message("【六花】「おはよう」R")],
         [CsvRow(4, 2, "【六花】", ""), CsvRow(5, 1, "「おはよう」", "")],
     )
     assert result.rows == [(5,)]
     assert result.nameless == {0}
-    assert result.unclaimed == [4]
+    assert result.unclaimed == []
 
 
 def test_identical_native_texts_take_successive_rows():
@@ -313,10 +314,11 @@ def test_a_suffixed_row_matches_an_unsuffixed_tag():
 
 
 def test_a_suffix_is_not_removed_from_the_middle_of_a_name():
-    # `六＿花` is not `六花`: it has no name row (rule 8), so the text is claimed alone and the `六花` row is not taken.
+    # `六＿花` is not `六花`: it has no name row (rule 8), so the text is claimed alone and the `六花` row is not taken as
+    # its speaker row (it is only marked as the alias row directly before the run, Task 7's R2).
     rows = [CsvRow(3, 2, "六花", ""), CsvRow(4, 1, "「あ」", "")]
     result = match_messages([message("【六＿花】「あ」R")], rows)
-    assert (result.rows, result.nameless, result.unclaimed) == ([(4,)], {0}, [3])
+    assert (result.rows, result.nameless, result.unclaimed) == ([(4,)], {0}, [])
 
 
 def test_the_cursor_never_moves_backwards():
@@ -494,3 +496,116 @@ def test_a_choice_whose_text_is_also_a_dialogue_row_claims_the_kind_3_row():
     result = match_messages(parse_ss("selbtn(あ)\r\n"), rows)
     assert result.rows == [(1,)]
     assert result.unclaimed == [0]  # the kind 1 row is no choice's: it stays for whatever message holds it
+
+
+# Task 7, R2: a speaker alias row. `KOE(…)【有村さん】「妹にチャイナ服を…」R` compiles to the rows `110,2,町民女性１` and
+# `111,1,「妹に…」`: the game names the speaker by another row, so the message is nameless but the row is its own.
+def test_the_kind_2_row_directly_before_a_nameless_run_is_claimed_as_its_alias():
+    rows = [CsvRow(110, 2, "町民女性１", ""), CsvRow(111, 1, "「妹にチャイナ服を…」", "")]
+    result = match_messages(parse_ss(NAMELESS), rows)
+    assert result.rows == [(111,)]  # the export writes no speaker into the alias row
+    assert result.nameless == {0}
+    assert result.unclaimed == []
+
+
+def test_a_kind_2_row_that_is_not_directly_before_a_nameless_run_stays_unclaimed():
+    rows = [CsvRow(100, 2, "町民女性１", ""), CsvRow(101, 1, "「あ」", ""), CsvRow(102, 1, "「妹にチャイナ服を…」", "")]
+    result = match_messages(parse_ss(NAMELESS), rows)
+    assert result.rows == [(102,)]
+    assert result.unclaimed == [100, 101]
+
+
+def test_a_nameless_run_after_an_asset_row_claims_the_alias_row_before_that_run():
+    rows = [CsvRow(110, 2, "町民女性１", ""), CsvRow(111, 3, "none", ""), CsvRow(112, 1, "「妹にチャイナ服を…」", "")]
+    result = match_messages(parse_ss(NAMELESS), rows)
+    assert result.unclaimed == [110]  # the rank directly before the run is the asset row, not a name
+
+
+# Task 7, R4: a whitespace-only dialogue row inside a run (made by an inline `@声リセット`) is claimed and adds nothing.
+# The first line writes both tag names on their own, which is what lets the second line's fused `@大声うおおおおお` and
+# `@声リセット……` keep their text; only the second line's message is matched.
+INLINE_RESET = (
+    "【河瀬】@大声 @声リセット 「あ」R\r\n"
+    "KOE(203400047,010)【河瀬】「@大声うおおおおお@声リセット……おっ、おおおおおお！？」R\r\n"
+)
+INLINE_RESET_ROWS = [
+    CsvRow(42, 2, "河瀬", ""),
+    CsvRow(43, 1, "「", ""),
+    CsvRow(44, 1, "うおおおおお", ""),
+    CsvRow(45, 1, " ", ""),
+    CsvRow(46, 1, "……おっ、おおおおおお！？」", ""),
+]
+
+
+def test_a_whitespace_only_row_inside_a_run_is_claimed_with_it():
+    result = match_messages(parse_ss(INLINE_RESET)[1:], INLINE_RESET_ROWS)
+    assert result.rows == [(42, 43, 44, 45, 46)]
+    assert result.unclaimed == []
+
+
+def test_a_whitespace_only_row_before_a_run_is_not_part_of_it():
+    rows = [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, " ", ""), CsvRow(2, 1, "「あ」", "")]
+    assert match_messages(parse_ss("【麦】「あ」R"), rows).rows == [(0, 2)]
+
+
+def test_a_run_that_ends_before_a_whitespace_only_row_leaves_it_out():
+    rows = [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, "「あ」", ""), CsvRow(2, 1, " ", "")]
+    result = match_messages(parse_ss("【麦】「あ」R"), rows)
+    assert result.rows == [(0, 1)]
+    assert result.unclaimed == []  # a blank row is never reported
+
+
+# Task 7, R5: the rows keep a native statement's leading and trailing U+3000, which the parser strips.
+@pytest.mark.parametrize(
+    ("source", "row"),
+    [
+        ("広美さんは？　文弥さんは？　R", "広美さんは？　文弥さんは？　"),
+        ("\t　なんだか疎外感を感じる。R", "　なんだか疎外感を感じる。"),
+    ],
+)
+def test_a_row_keeping_the_full_width_space_the_parser_stripped_still_matches(source, row):
+    result = match_messages(parse_ss(source), [CsvRow(0, 1, row, "")])
+    assert result.rows == [(0,)]
+
+
+def test_a_full_width_space_inside_the_text_still_has_to_match():
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss("広美さんは？　文弥さんは？R"), [CsvRow(0, 1, "広美さんは？文弥さんは？", "")])
+
+
+def test_a_full_width_space_at_the_ends_of_a_split_run_is_ignored():
+    rows = [CsvRow(0, 1, "　あ", ""), CsvRow(1, 1, "い　", "")]
+    assert match_messages(parse_ss("あnlいR"), rows).rows == [(0, 1)]
+
+
+# Task 7, R6: a break and a full-width ruby annotation in one message. The spec's rows 969-973.
+BREAK_AND_ANNOTATION = (
+    "【麦】「俺たちは旅の途中で。nl　この先の七竈町（ななかまどちょう）まで行く用事があったんですが……」R"
+)
+
+
+def test_a_break_and_a_full_width_ruby_annotation_in_one_message_claim_the_whole_run():
+    rows = [
+        CsvRow(968, 2, "麦", ""),
+        CsvRow(969, 1, "「俺たちは旅の途中で。", ""),
+        CsvRow(970, 1, "　この先の", ""),
+        CsvRow(971, 3, "ななかまどちょう", ""),
+        CsvRow(972, 1, "七竈町", ""),
+        CsvRow(973, 1, "まで行く用事があったんですが……」", ""),
+    ]
+    result = match_messages(parse_ss(BREAK_AND_ANNOTATION), rows)
+    assert result.rows == [(968, 969, 970, 971, 972, 973)]
+    assert result.unclaimed == []
+
+
+def test_a_break_and_an_annotation_still_need_every_row_to_join():
+    rows = [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, "「俺たちは旅の途中で。", ""), CsvRow(2, 1, "七竈町", "")]
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss(BREAK_AND_ANNOTATION), rows)
+
+
+# Task 7, R3 as the matcher sees it: the rows split at a half-width space and the space is in no row.
+def test_a_message_split_at_a_half_width_space_claims_both_rows():
+    rows = [CsvRow(0, 2, "スピカ", ""), CsvRow(1, 1, "「！？", ""), CsvRow(2, 1, "私のピザも不味いということに？」", "")]
+    result = match_messages(parse_ss("【スピカ】「！？ 私のピザも不味いということに？」R"), rows)
+    assert result.rows == [(0, 1, 2)]
