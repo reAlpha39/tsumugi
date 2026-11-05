@@ -4,7 +4,7 @@ from app.db.models import GlossaryEntry, GlossaryForm, TermNote
 from app.db.session import open_db
 from app.glossary_forms import (
     delete_entry_children, form_count, forms_of, note_for, notes_for_lines,
-    write_term_notes, drop_term_notes, parse_term_notes,
+    write_term_notes, drop_term_notes, parse_term_notes, NewForm, parse_new_form, check_new_form, add_pending_form,
 )
 
 
@@ -155,3 +155,95 @@ def test_drop_term_notes_handles_a_long_id_list(ctx_with_lines):
 def test_parse_term_notes_rejects_ids_outside_sqlite_integer_range():
     notes = {str(n): "note" for n in (-(2**63)-1, -(2**63), 2**63-1, 2**63)}
     assert parse_term_notes({"term_notes": notes}) == {-(2**63): "note", 2**63-1: "note"}
+
+
+def test_parse_new_form_ignores_bad_shapes():
+    assert parse_new_form({"new_form": "x"}) is None
+    assert parse_new_form({"new_form": {"entry": "a", "form": "x", "reason": "why"}}) is None
+    assert parse_new_form({"new_form": {"entry": 1, "reason": "why"}}) is None
+
+
+def test_new_form_needs_draft_note_and_copies_it(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry); db.flush()
+        line = db.get(type(lines[0]), lines[0].id)
+        new = NewForm(entry.id, "the great me", "a boast")
+        assert check_new_form(db, line, new, "I am the great me") == "no Draft note on this line backs it"
+        from app.glossary_forms import write_term_notes
+        write_term_notes(db, line.id, {entry.id: "boasting"}); db.flush()
+        assert check_new_form(db, line, new, "I am the great me") is None
+        form = add_pending_form(db, line, new, "fluency")
+        assert (form.status, form.origin, form.line_id, form.draft_note) == ("pending", "fluency", line.id, "boasting")
+
+
+def test_new_form_requires_note_for_that_entry_even_if_another_entry_has_one(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        one, two = [GlossaryEntry(source_term=f"term{i}", target_term=f"Term{i}", kind="flexible") for i in range(2)]
+        db.add_all([one, two]); db.flush()
+        line = db.get(type(lines[0]), lines[0].id)
+        from app.glossary_forms import write_term_notes
+        write_term_notes(db, line.id, {one.id: "some note"}); db.flush()
+        assert check_new_form(db, line, NewForm(two.id, "New Form", "reason"), "New Form") == "no Draft note on this line backs it"
+
+
+def test_new_form_at_cap_is_refused_including_pending_forms(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term="term", target_term="Term", kind="flexible")
+        db.add(entry); db.flush()
+        db.add_all([
+            GlossaryForm(entry_id=entry.id, text="Listed A", status="listed", origin="owner"),
+            GlossaryForm(entry_id=entry.id, text="Listed B", status="listed", origin="owner"),
+            GlossaryForm(entry_id=entry.id, text="Pending", status="pending", origin="fluency"),
+        ])
+        line = db.get(type(lines[0]), lines[0].id)
+        from app.glossary_forms import write_term_notes
+        write_term_notes(db, line.id, {entry.id: "note"}); db.flush()
+        assert check_new_form(db, line, NewForm(entry.id, "Fourth", "reason"), "Fourth") == f"entry {entry.id} already has 4 forms"
+
+
+def _new_form_case(db, line, *, kind="flexible", note=True, forms=()):
+    index = db.query(GlossaryEntry).count()
+    entry = GlossaryEntry(source_term=f"term{index}", target_term=f"Term{index}", kind=kind)
+    db.add(entry); db.flush()
+    db.add_all(GlossaryForm(entry_id=entry.id, text=form, status=status, origin="test") for form, status in forms)
+    if note:
+        from app.glossary_forms import write_term_notes
+        write_term_notes(db, line.id, {entry.id: "backs it"})
+    db.flush()
+    return entry
+
+
+def test_new_form_refusal_reasons(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        missing = check_new_form(db, line, NewForm(919191, "Form", "reason"), "Form")
+        assert missing == "entry 919191 does not exist"
+        fixed = _new_form_case(db, line, kind="fixed")
+        assert check_new_form(db, line, NewForm(fixed.id, "Form", "reason"), "Form") == f"entry {fixed.id} is fixed"
+        empty = _new_form_case(db, line)
+        assert check_new_form(db, line, NewForm(empty.id, "  ", "reason"), "  ") == "the form is empty"
+        absent = _new_form_case(db, line)
+        assert check_new_form(db, line, NewForm(absent.id, "Form", "reason"), "Else") == "the form is not in the rewrite"
+        no_reason = _new_form_case(db, line)
+        assert check_new_form(db, line, NewForm(no_reason.id, "Form", " "), "Form") == "no reason given"
+
+
+def test_adding_same_form_in_another_case_does_not_add_a_duplicate(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _new_form_case(db, line)
+        first = NewForm(entry.id, "The Great Me", "a boast")
+        second = NewForm(entry.id, "the great me", "same form")
+        from app.glossary_forms import write_term_notes
+        write_term_notes(db, line.id, {entry.id: "boasting"}); db.flush()
+        assert check_new_form(db, line, first, "The Great Me") is None
+        assert add_pending_form(db, line, first, "fluency") is not None
+        assert check_new_form(db, line, second, "the great me") is None
+        assert add_pending_form(db, line, second, "escalate") is None
+        assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 1

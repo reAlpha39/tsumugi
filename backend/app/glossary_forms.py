@@ -1,15 +1,67 @@
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from sqlalchemy import Integer, bindparam, delete, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import GlossaryEntry, GlossaryForm, TermNote
+from app.db.models import GlossaryEntry, GlossaryForm, Line, TermNote
 
 KIND_FIXED = "fixed"
 KIND_FLEXIBLE = "flexible"
 KINDS = (KIND_FIXED, KIND_FLEXIBLE)
 FORM_CAP = 4
 NOTE_CUT = 300
+
+
+
+@dataclass(frozen=True)
+class NewForm:
+    entry_id: int
+    form: str
+    reason: str
+
+
+def parse_new_form(extra: Mapping | None) -> NewForm | None:
+    if not isinstance(extra, Mapping):
+        return None
+    value = extra.get("new_form")
+    if not isinstance(value, Mapping):
+        return None
+    entry_id, form, reason = value.get("entry"), value.get("form"), value.get("reason")
+    if isinstance(entry_id, bool) or not isinstance(entry_id, int) or not isinstance(form, str) or not isinstance(reason, str):
+        return None
+    return NewForm(entry_id, form, reason)
+
+
+def check_new_form(db: Session, line: Line, new: NewForm, text: str) -> str | None:
+    entry = db.get(GlossaryEntry, new.entry_id)
+    if entry is None:
+        return f"entry {new.entry_id} does not exist"
+    if entry.kind != KIND_FLEXIBLE:
+        return f"entry {new.entry_id} is fixed"
+    if not new.form.strip():
+        return "the form is empty"
+    if new.form.casefold() in {form.casefold() for form in forms_of(db, entry)}:
+        return None
+    if new.form.casefold() not in text.casefold():
+        return "the form is not in the rewrite"
+    if not new.reason.strip():
+        return "no reason given"
+    if note_for(db, entry.id, line.id) is None:
+        return "no Draft note on this line backs it"
+    if form_count(db, entry) >= FORM_CAP:
+        return f"entry {new.entry_id} already has {FORM_CAP} forms"
+    return None
+
+
+def add_pending_form(db: Session, line: Line, new: NewForm, origin: str) -> GlossaryForm | None:
+    entry = db.get(GlossaryEntry, new.entry_id)
+    if entry is None or new.form.casefold() in {form.casefold() for form in forms_of(db, entry)}:
+        return None
+    form = GlossaryForm(entry_id=new.entry_id, text=new.form.strip(), status="pending", origin=origin,
+                        line_id=line.id, draft_note=note_for(db, new.entry_id, line.id) or "", reason=new.reason.strip())
+    db.add(form)
+    return form
 
 
 def parse_term_notes(extra: Mapping | None) -> dict[int, str]:
