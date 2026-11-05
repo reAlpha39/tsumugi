@@ -54,6 +54,12 @@ def test_bad_parser_config_rejected(client, project_slug):
     assert client.patch(f"/api/projects/{project_slug}", json={"parser_config": {"boundary_tags": 5}}).status_code == 422
 
 
+def test_bad_siglus_font_rejected_and_a_good_one_saved(client, project_slug):
+    url = f"/api/projects/{project_slug}"
+    assert client.patch(url, json={"parser_config": {"siglus_font": 'a"b'}}).status_code == 422
+    assert client.patch(url, json={"parser_config": {"siglus_font": "ＭＳ ゴシック"}}).status_code == 200
+
+
 def test_import_parse_error_shape(client, broken_game):
     slug = client.post("/api/projects", json={"title": "B", "game_path": str(broken_game)}).json()["id"]
     body = client.post(f"/api/projects/{slug}/import", json={}).json()

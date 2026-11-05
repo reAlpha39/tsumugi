@@ -90,10 +90,10 @@ def test_macro_row_gets_the_speaker_and_body(tmp_path):
     assert rows[1].replacement == '【Sana】"So cold..."'
     assert rows[1].original == "【サナ】「さむっ…」"
     assert rows[0] == CsvRow(0, 3, "_00ef_ny", "_00ef_ny")  # an asset row is never touched
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": []}
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": [], "font": None}
     export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out,
            {"siglus_const_profile": 0})
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 0, "warnings": []}  # 0 is a profile
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 0, "warnings": [], "font": None}  # 0 is a profile
 
 
 def test_macro_without_an_english_name_keeps_the_japanese_one(tmp_path):
@@ -206,7 +206,7 @@ def test_a_ruby_split_line_blanks_the_rows_it_does_not_use(tmp_path, caplog):
         (0, "Aino"), (1, "Aino Fusabai's line."), (2, ""), (3, ""), (4, "")]
     assert [row.original for row in written] == ["愛乃", "「", "ふさばあいの", "総羽愛乃", "です」"]
     assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {
-        "const_profile": 2, "warnings": ["a.ss:0 spans 4 rows; 3 were blanked"]}
+        "const_profile": 2, "warnings": ["a.ss:0 spans 4 rows; 3 were blanked"], "font": None}
     assert [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING] == [
         "a.ss:0 spans 4 rows; 3 were blanked"]
 
@@ -227,7 +227,7 @@ def test_a_single_row_line_writes_no_warning(tmp_path):
     workdir = staged(tmp_path, {"a": (ANEMOI, ANEMOI_ROWS)})
     out = tmp_path / "out"
     export(workdir, {"a.ss": [message(0, "六花", "「おはようございます、兄さん」", "Good morning")]}, out)
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": []}
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": [], "font": None}
 
 
 def test_a_csv_listed_out_of_index_order_writes_the_message_row_only(tmp_path):
@@ -342,3 +342,10 @@ def test_a_native_line_gets_no_nli_warning(tmp_path):
     with_routine(workdir)
     export(workdir, {"a.ss": [message(0, "六花", "「おはようございます、兄さん」", "In the moonlight")]}, tmp_path / "out")
     assert nli_warnings(tmp_path / "out") == []
+
+
+def test_the_chosen_font_is_recorded(tmp_path):
+    workdir, out = staged(tmp_path, {"a": (SANA, SANA_ROWS)}), tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": "ＭＳ ゴシック"})
+    assert json.loads((out / "siglus-export.json").read_text("utf-8"))["font"] == "ＭＳ ゴシック"

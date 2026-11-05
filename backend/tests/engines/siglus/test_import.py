@@ -58,6 +58,7 @@ def scenes(tmp_path, spec, *, build_inputs=True):
         (folder / "Gameexe.ini").write_bytes(b"INI")
         (folder / "暗号.dat").write_bytes(b"KEY")
         (folder / "Scene.original.pck").write_bytes(b"PCK")
+        (folder / "Gameexe.original.dat").write_bytes(b"GEI")
     return folder
 
 
@@ -82,7 +83,8 @@ def test_sana_scene(tmp_path):
         1, "narration", None, "地の文")
     assert res.needs_unencrypted_dll is False and res.blank_lines is None and res.unreadable == []
     staged = stage(tmp_path)
-    for rel in ("sana.ss", "sana.dat.csv", "x.dat", "x.inc", "暗号.dat", "Scene.original.pck"):
+    for rel in ("sana.ss", "sana.dat.csv", "x.dat", "x.inc", "暗号.dat", "Scene.original.pck",
+                "Gameexe.original.dat"):
         assert (staged / rel).read_bytes() == (folder / rel).read_bytes(), rel
     assert not (staged / "Gameexe.ini").exists()
 
@@ -96,6 +98,10 @@ def test_build_inputs_are_optional(tmp_path):
     staged = stage(tmp_path)
     assert (staged / "x.dat").is_file() and (staged / "x.inc").is_file()
     assert not (staged / "Scene.original.pck").exists() and not (staged / "暗号.dat").exists()
+    assert (staged / "Gameexe.original.dat").is_file()  # staged when `dump/` holds it, as the archive is
+    (folder / "Gameexe.original.dat").unlink()
+    import_folder(folder, tmp_path)
+    assert not (stage(tmp_path) / "Gameexe.original.dat").exists()
 
 
 def test_anemoi_scene(tmp_path):
