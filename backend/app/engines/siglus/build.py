@@ -226,19 +226,30 @@ def _check_counts(profile: int, built: Path, original: Path, baseline: dict[str,
             raise RuntimeError(f"the built archive's {key} is {got[key]}, the original's is {baseline[key]}{hint}")
 
 
-def _check_payload(profile: int, built: Path, original: Path, run: Run, work: Path) -> None:
-    """Step 7: no scene's payload may really differ, and the summary line must agree with the table."""
+def _check_payload(profile: int, built: Path, original: Path, run: Run, work: Path, fixed: str | None) -> None:
+    """Step 7: no scene's payload may really differ, and the summary line must agree with the table.
+
+    The one exception is the text routine `fixed` swapped in: its recompiled scene is a real difference, and the only
+    one allowed. It must show up as `real_diff` (else the fix never reached the archive) and the summary must count
+    exactly that one.
+    """
     returncode, lines = run(tool.command(*_payload_args(profile, original, built)), work)
     if returncode != 0:
         raise _refused("-a --payload", returncode, lines)
     rows = _parsed(report.parse_payload, lines)
-    if bad := report.bad_scenes(rows):
+    bad = report.bad_scenes(rows)
+    if fixed is not None:
+        if not any(row.name.casefold() == fixed.casefold() and row.payload == "real_diff" for row in bad):
+            raise RuntimeError(f"the text routine fix did not reach {fixed}; the built archive's payload for it is "
+                               f"not a real difference, so the game would still read the original routine")
+        bad = [row for row in bad if row.name.casefold() != fixed.casefold()]
+    if bad:
         named = ", ".join(f"{row.name}: {row.payload}" for row in bad)
         raise RuntimeError(f"the built archive's payload differs from the original's: {named}")
     scenes = report.scene_rows(rows)
     summary = _parsed(report.parse_payload_summary, lines)
     counted = summary["same"] + summary["text_only"]
-    if summary["real_diff"] or summary["unavailable"] or summary["INCOMPLETE"]:
+    if summary["real_diff"] != (fixed is not None) or summary["unavailable"] or summary["INCOMPLETE"]:
         raise RuntimeError(f"the payload comparison is incomplete (a `-` row is a scene the tool could not compare): "
                            f"{_summary(summary)}")
     if counted != len(scenes):
@@ -374,7 +385,7 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     try:  # an archive nothing vouches for is deleted with the record: a `Scene.pck` in `build/` is what Install takes
         _repack(profile, stage, built, run, work)
         _check_counts(profile, built, original, baseline, run, work)
-        _check_payload(profile, built, original, run, work)
+        _check_payload(profile, built, original, run, work, fixed)
         if probe is None:  # every change is blank: the tool dropped the rows, so there is nothing to read back
             logger.warning("Siglus build: every changed row is blank; skipping the read-back check")
         else:
