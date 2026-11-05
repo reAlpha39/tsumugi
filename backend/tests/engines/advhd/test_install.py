@@ -219,6 +219,34 @@ def test_an_archive_the_new_build_no_longer_touches_is_restored(tmp_path):
     assert (game / "Rio1.arc").read_bytes() == (out / "arc/Rio1.arc").read_bytes()
 
 
+def test_an_orphan_that_cannot_be_restored_puts_the_new_patches_back(tmp_path, monkeypatch):
+    """The new build drops Rio.arc, and putting its original back fails after the new patches are already in: the
+    folder is what it was before this install, so the next install and uninstall can still account for it."""
+    archives = {"Rio.arc": SCENE_A, "Rio1.arc": SCENE_B}
+    game = advhd_game(tmp_path, archives)
+    work = source(tmp_path, archives)
+    out = exported(tmp_path, {"Rio/01_00.ws2": NEW_A, "Rio1/01_00.ws2": NEW_B})
+    build.build_archives(out, work)
+    installed = install(game, out)
+    before = snapshot(game)  # the first patch in place, both originals beside it
+    shutil.rmtree(out / "Rio")
+    (out / "Rio1/01_00.ws2").write_bytes(NEW_B2)
+    build.build_archives(out, work)
+    real = advhd.finish_uninstall
+
+    def failing(target, restore, original):
+        if Path(target).name == "Rio.arc":  # the orphan
+            raise OSError("the archive is locked")
+        real(target, restore, original)
+
+    monkeypatch.setattr(advhd, "finish_uninstall", failing)
+
+    with pytest.raises(OSError, match="locked"):
+        install(game, out, installed)
+
+    assert snapshot(game) == before  # the new patch went back and no backup this run made is left
+
+
 def test_a_stale_build_is_refused(tmp_path):
     archives = {"Rio1.arc": SCENE_B}
     game = advhd_game(tmp_path, archives)

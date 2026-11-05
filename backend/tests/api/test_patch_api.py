@@ -437,6 +437,7 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, 
         "sha256": hashlib.sha256((game / "Rio1.arc").read_bytes()).hexdigest(),
     }]}), encoding="utf-8")
     original = (game / "Rio1.arc").read_bytes()
+    before = {p.name: p.read_bytes() for p in game.iterdir() if p.is_file()}
     slug = client.post("/api/projects", json={
         "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe", "extracted_dir": str(tmp_path / "dump"),
     }).json()["id"]
@@ -464,8 +465,7 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, 
                                             "Rio1.arc.tsumugi-orig": hashlib.sha256(original).hexdigest()}
 
     assert client.post(f"{url}/patch/uninstall").status_code == 204
-    assert (game / "Rio1.arc").read_bytes() == original
-    assert not (game / "Rio1.arc.tsumugi-orig").exists()
+    assert {p.name: p.read_bytes() for p in game.iterdir() if p.is_file()} == before  # the folder ends as it was
     with db_for(slug) as db:
         cleared = db.get(Project, slug)
         assert (cleared.installed_patch_name, cleared.installed_patch_sha256, cleared.installed_files) == (None, None, {})
