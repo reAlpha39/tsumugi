@@ -21,6 +21,8 @@ def test_an_old_database_reads_entries_as_fixed(tmp_path):
         db.add(GlossaryEntry(source_term="秤事", target_term="Hakarigoto"))
         db.commit()
     with sqlite3.connect(path) as conn:
+        conn.execute("DROP TABLE glossary_form")
+        conn.execute("DROP TABLE term_note")
         conn.execute("ALTER TABLE glossary_entry DROP COLUMN kind")
         conn.execute("INSERT INTO glossary_entry (source_term, target_term, category, notes) VALUES (?, ?, ?, ?)", ("古い", "Old", "other", ""))
     open_db.cache_clear()
@@ -35,9 +37,13 @@ def test_forms_of_a_fixed_entry_is_its_target(db):
     entry = GlossaryEntry(source_term="秤事", target_term="Hakarigoto", kind="fixed")
     db.add(entry)
     db.flush()
-    db.add(GlossaryForm(entry_id=entry.id, text="other", status="listed", origin="owner"))
+    db.add_all([
+        GlossaryForm(entry_id=entry.id, text="other", status="listed", origin="owner"),
+        GlossaryForm(entry_id=entry.id, text="pending", status="pending", origin="fluency"),
+    ])
     db.flush()
     assert forms_of(db, entry) == ("Hakarigoto",)
+    assert form_count(db, entry) == 3
 
 
 def test_forms_of_a_flexible_entry_lists_main_then_forms(db):
@@ -72,8 +78,9 @@ def test_write_term_notes_skips_unknown_entries_and_empty_notes_and_cuts(ctx_wit
         db.flush()
         write_term_notes(db, lines[1].id, {999: "x", entry.id: ""})
         write_term_notes(db, lines[2].id, {entry.id: "a" * 400})
-        assert note_for(db, entry.id, lines[1].id) is None
-        assert note_for(db, entry.id, lines[2].id) == "a" * 300
+        assert notes_for_lines(db, [lines[1].id, lines[2].id]) == {
+            lines[2].id: [(entry.id, "a" * 300)]
+        }
 
 
 def test_drop_term_notes_removes_only_those_lines(ctx_with_lines):
