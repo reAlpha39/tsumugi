@@ -4,17 +4,21 @@ A `.ss` file is a text scene script in cp932. Two statement shapes carry a line 
 `@T("...")` or `@T_GF("...", ...)`, whose first argument is the text; and a bare string statement, which Siglus's
 compiler accepts only for two-byte characters. The optional `KOE(digits,digits)` before either is the voice cue.
 
-The parser is narrow on purpose. A bare statement counts as text only when every character of it is non-ASCII, so a
-code, label or comment line can never be mistaken for dialogue; anything else is skipped, and a later stage reports
-what it could not claim. A macro call that does not fit the shapes the measured games write is an error rather than a
-skip, because a silently dropped `@T` would lose a line of the game.
+The parser is narrow on purpose. A bare statement counts as text only after its markup is read and no unquoted ASCII
+is left but spaces, so a code, label or comment line can never be mistaken for dialogue; anything else is skipped, and
+a later stage reports what it could not claim. The markup (`read_native_markup`) is: `nl` and `NLI`, in any case, are
+line breaks; `ruby("<reading>")<base>ruby` (spaces allowed around each part) reads as its base, the reading dropped; a
+`"..."` literal reads as its content, ASCII and spaces included, and a break word inside one is plain text; an inline
+`@name(args)` command is removed; a half-width space is text. The closing `R` is optional. A macro call that does not
+fit the shapes the measured games write is an error rather than a skip, because a silently dropped `@T` would lose a
+line of the game.
 
 Comments are read the way the compiler reads them: `//` and `;` run to the end of the line (the `;>>` style is a
 comment too, and one can trail a statement), and `/* ... */` spans lines, holding real-looking `@T` calls that are not
 messages. A `/*` with no `*/` raises: silently swallowing the rest of a scene would import it as nothing.
 
-`text_raw` keeps the `NLI` line-break token because the text maps in the game's `.dat` files quote lines that way;
-`text` is the form the player reads. A macro body's leading `#Z` is a marker, not text, and it is stripped from the
+`text_raw` keeps the line-break tokens, the ruby construct and the quotes because the text maps in the game's `.dat`
+files quote lines that way (inline commands and the closing `R` are gone); `text` is the form the player reads. A macro body's leading `#Z` is a marker, not text, and it is stripped from the
 message; the CSV row keeps it in 470 of Sana-chan's 471 `#Z` bodies, so the matcher normalises both sides rather than
 trusting either.
 
@@ -54,6 +58,10 @@ _TAG_END = " \t()（）「『"
 _MACRO_ATTEMPT = re.compile(r"@T(?:_GF[A-Za-z0-9_]*)?\s*\(")
 # `NLI` is a line break unless ASCII letters sit on both sides of it, so `ONLINE` is a word but `NLINLI` is two breaks.
 _NLI = re.compile(r"(?<![A-Za-z])NLI|NLI(?![A-Za-z])")
+# `ruby("りっか")六花ruby`: the reading is a literal, the base runs to the next `ruby`; spaces may sit around each part.
+_RUBY = re.compile(r'ruby *\( *"([^"]*)" *\)(.*?) *ruby')
+# The two line-break words of native text, longest first so `NLI` is not read as `NL` and a stray `I`.
+_BREAK_WORDS = ("nli", "nl")
 _MACRO_PREFIXES = ("@T(", "@T_GF(")
 _ESCAPES = {"\\": "\\", '"': '"', "n": "\n"}
 _STRIP = " \t\u3000"
@@ -209,19 +217,56 @@ def _strip_tags(body: str, names: frozenset[str]) -> str:
     return "".join(out).strip(_STRIP)
 
 
-def _native(body: str, voiced: bool, names: frozenset[str]) -> str | None:
-    """The message's raw text when the statement is a bare string, else None."""
-    if body.endswith("R"):
-        text_raw = body[:-1]
-    elif voiced:
-        # A `KOE(...)` line is a voice cue, so a title call written without the terminator is still a message.
-        text_raw = body
-    else:
-        return None
-    text_raw = _strip_tags(text_raw, names)
-    if not text_raw or any(c != "\n" and ord(c) <= 0x7F for c in nli_to_newline(text_raw)):
-        return None
-    return text_raw
+def _read_markup(source: str) -> tuple[str, str] | None:
+    """Walks tag-free native text once: (what the player reads, the same with its markup kept), or None when any
+    unquoted ASCII besides spaces, break words and a whole ruby construct is left."""
+    text: list[str] = []
+    raw: list[str] = []
+    i = 0
+    while i < len(source):
+        char = source[i]
+        if char == '"':
+            close = source.find('"', i + 1)
+            if close < 0:
+                return None
+            text.append(source[i + 1:close])
+            raw.append(source[i:close + 1])
+            i = close + 1
+            continue
+        ruby = _RUBY.match(source, i) if char == "r" else None
+        if ruby:
+            base = _read_markup(ruby.group(2).strip(" "))
+            if base is None:
+                return None
+            text.append(base[0])
+            raw.append(ruby.group(0))
+            i = ruby.end()
+            continue
+        word = next((w for w in _BREAK_WORDS if source[i:i + len(w)].lower() == w), None)
+        if word:
+            text.append("\n")
+            raw.append(source[i:i + len(word)])
+            i += len(word)
+        elif char == " " or ord(char) > 0x7F:
+            text.append(char)
+            raw.append(char)
+            i += 1
+        else:
+            return None
+    return "".join(text), "".join(raw)
+
+
+def read_native_markup(body: str, names: frozenset[str]) -> tuple[str, str] | None:
+    """What a native statement (or one argument of a `selbtn(` call) says: `(text, text_raw)`, or None when it is not
+    text. `text_raw` is the body without its inline commands and with its markup kept verbatim."""
+    stripped = _strip_tags(body, names)
+    markup = _read_markup(stripped) if stripped else None
+    return markup if markup and markup[0] else None
+
+
+def _native(body: str, names: frozenset[str]) -> tuple[str, str] | None:
+    """The message's text and raw text when the statement is bare text, else None. The closing `R` is optional."""
+    return read_native_markup(body.removesuffix("R"), names)
 
 
 def parse_ss(text: str) -> list[SsMessage]:
@@ -243,15 +288,17 @@ def parse_ss(text: str) -> list[SsMessage]:
         if rest.startswith(_MACRO_PREFIXES):
             shape = "macro"
             speaker, text_raw = _macro(rest, line_no)
+            text = nli_to_newline(text_raw)
         else:
             speaker, after = _split_speaker(rest)
-            text_raw = _native(after, koe is not None, names)
-            if text_raw is None:
+            read = _native(after, names)
+            if read is None:
                 if _MACRO_ATTEMPT.search(line):
                     raise SsParseError(line_no, "a @T call of a shape this parser cannot read")
                 continue
             shape = "native"
-        messages.append(SsMessage(len(messages), shape, speaker, nli_to_newline(text_raw), text_raw))
+            text, text_raw = read
+        messages.append(SsMessage(len(messages), shape, speaker, text, text_raw))
     if in_block:
         # An unclosed `/*` would swallow the rest of the scene and leave it importing as nothing, saying nothing.
         raise SsParseError(block_line, "a /* block comment is never closed")
