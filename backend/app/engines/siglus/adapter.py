@@ -98,6 +98,10 @@ def _line_type(message: SsMessage) -> str:
     return "dialogue" if message.speaker else "narration"
 
 
+class UnclaimedRows(ValueError):
+    """Dialogue or speaker rows of a text map that no parsed message claims; its own type so `measure` can count it."""
+
+
 def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[ExtractedMessage]]:
     """The scene's bytes and its messages, or a `ValueError` when the scene and its text map do not agree.
 
@@ -116,7 +120,7 @@ def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[E
     raw = (folder / names.get(_text_map_rel(rel).lower(), _text_map_rel(rel))).read_bytes()
     matched = match_messages(parsed, read_rows(raw.decode("utf-8-sig")))
     if matched.unclaimed:
-        raise ValueError(f"rows no message claims: {', '.join(str(i) for i in matched.unclaimed)}")
+        raise UnclaimedRows(f"rows no message claims: {', '.join(str(i) for i in matched.unclaimed)}")
     return data, [
         ExtractedMessage(m.ordinal, _line_type(m), m.speaker, m.text, _hash(m.speaker, m.text))
         for m in parsed

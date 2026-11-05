@@ -1,0 +1,76 @@
+"""Which story scenes of a Siglus dump folder the import can read: `python -m app.engines.siglus.measure <dump>`.
+
+The part's acceptance gate (spec rule 11). It runs the import's own read path (`adapter._scene` over the folder as
+`import_scripts` finds it) and only reports: it writes nothing, calls no tool and opens no database. A story scene is
+a scene whose file name starts with three digits, `999_` excepted.
+"""
+
+import csv
+import re
+import sys
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from app.engines.siglus.adapter import SCENE_SUFFIX, UnclaimedRows, _by_case, _folder_files, _scene
+
+_STORY_NAME = re.compile(r"\d{3}")
+_NOT_STORY = "999_"
+UNCLAIMED = "unclaimed"
+
+
+@dataclass(frozen=True)
+class MeasureResult:
+    readable: list[str]
+    unreadable: dict[str, str]  # scene -> the message the import would give
+    kinds: dict[str, str] = field(default_factory=dict, compare=False)  # scene -> cause kind, for the counts
+
+
+def _is_story(rel: str) -> bool:
+    name = rel.rsplit("/", 1)[-1]
+    return rel.lower().endswith(SCENE_SUFFIX) and _STORY_NAME.match(name) is not None and not name.startswith(_NOT_STORY)
+
+
+def _kind(error: Exception) -> str:
+    return UNCLAIMED if isinstance(error, UnclaimedRows) else type(error).__name__
+
+
+def measure(dump: Path) -> MeasureResult:
+    found = _folder_files(dump)
+    names = _by_case(found)
+    readable: list[str] = []
+    unreadable: dict[str, str] = {}
+    kinds: dict[str, str] = {}
+    for rel in filter(_is_story, found):
+        try:
+            _scene(dump, rel, names)
+        except (ValueError, OSError, csv.Error) as e:  # the errors `_stage_scenes` calls a scene unreadable
+            unreadable[rel], kinds[rel] = str(e), _kind(e)
+        else:
+            readable.append(rel)
+    return MeasureResult(readable, unreadable, kinds)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 1:
+        print("usage: python -m app.engines.siglus.measure <dump folder>")
+        return 0
+    result = measure(Path(args[0]))
+    total = len(result.readable) + len(result.unreadable)
+    if not total:
+        print(f"no story scenes (a name starting with three digits) found in {args[0]}")
+        return 0
+    for rel, cause in result.unreadable.items():
+        print(f"{rel}: {cause}")
+    print(f"{len(result.readable)}/{total} story scenes readable")
+    for kind, count in Counter(result.kinds.values()).most_common():
+        print(f"{kind}: {count}")
+    return 0
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())
