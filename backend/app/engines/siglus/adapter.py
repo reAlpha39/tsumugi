@@ -37,6 +37,7 @@ from app.engines.base import (
 )
 from app.engines.kirikiri.adapter import _stage_bytes
 from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
+from app.engines.siglus.routine_fix import find_routine, nli_warning, patched_routine
 from app.engines.siglus.ss_parser import decode_ss, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
 from app.engines.yuris.adapter import _copy_in_place, _folder_files, _hash, _inside, _is_ours, _sha256
@@ -384,6 +385,8 @@ class SiglusAdapter(EngineAdapter):
         out_dir.mkdir(parents=True)
         source = workdir / "source"
         names, taken, written, warnings = _by_case(_folder_files(source)), {}, [], []
+        routine = find_routine(source)
+        patched = routine is not None and patched_routine(routine) is not None  # the known routine reads `nli` as a break
         for rel, msgs in messages.items():
             if not msgs:
                 continue
@@ -397,6 +400,9 @@ class SiglusAdapter(EngineAdapter):
             target = out_dir / _export_basename(rel, taken)
             originals = {row.index: row.original for row in rows}
             values = _replacements(rel, msgs, parsed, matched, originals, warnings)
+            if patched:
+                warnings.extend(w for m in msgs if parsed[m.ordinal].shape == "macro"
+                                if (w := nli_warning(rel, m.ordinal, m.body)))
             target.write_bytes(fill_csv(text, values).encode("utf-8-sig"))
             written.append(target)
         if not written:

@@ -295,3 +295,50 @@ def test_out_dir_is_recreated(tmp_path):
     export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out)
     assert not (out / "stale.dat.csv").exists()
     assert sorted(p.name for p in out.iterdir()) == ["a.dat.csv", "siglus-export.json"]
+
+
+NLI_WARNING = 'a.ss:0 holds "nli", which this game\'s text routine reads as a line break'
+
+
+def with_routine(workdir, text=None):
+    from tests.engines.siglus.test_routine_fix import ROUTINE
+
+    (workdir / "source" / "_00_fkds.ss").write_bytes((ROUTINE if text is None else text).encode("cp932"))
+
+
+def nli_warnings(out):
+    return [w for w in json.loads((out / "siglus-export.json").read_text("utf-8"))["warnings"] if '"nli"' in w]
+
+
+def test_english_nli_in_a_macro_line_is_warned_when_the_routine_is_present(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS)})
+    with_routine(workdir)
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "In the moonlight")]}, tmp_path / "out")
+    assert nli_warnings(tmp_path / "out") == [NLI_WARNING]
+
+
+def test_no_routine_no_nli_warning(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS)})
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "In the moonlight")]}, tmp_path / "out")
+    assert nli_warnings(tmp_path / "out") == []
+
+
+def test_an_unknown_routine_gets_no_nli_warning(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS)})
+    with_routine(workdir, "something else entirely")
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "In the moonlight")]}, tmp_path / "out")
+    assert nli_warnings(tmp_path / "out") == []
+
+
+def test_a_macro_line_without_nli_gets_no_warning(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS)})
+    with_routine(workdir)
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "Night falls")]}, tmp_path / "out")
+    assert nli_warnings(tmp_path / "out") == []
+
+
+def test_a_native_line_gets_no_nli_warning(tmp_path):
+    workdir = staged(tmp_path, {"a": (ANEMOI, ANEMOI_ROWS)})
+    with_routine(workdir)
+    export(workdir, {"a.ss": [message(0, "六花", "「おはようございます、兄さん」", "In the moonlight")]}, tmp_path / "out")
+    assert nli_warnings(tmp_path / "out") == []

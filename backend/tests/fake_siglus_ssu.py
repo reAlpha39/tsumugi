@@ -10,6 +10,9 @@ BOM, the `key source` lines every call reading the key prints, the `counts:` blo
 report of `-a --payload`, the `textmap: applied N changes` / `textmap: <scene>.dat: no changes to apply` lines of
 `-m --apply`, and its `map file not found` / `skip index N (text mismatch: ...)` refusals (exit 1).
 
+`-c SRC OUT` without `--dat-repack` compiles the `.ss` files in SRC into an archive whose scene rows are
+`[[0, 0, sha256 of the .ss bytes]]`, so a test can tell which source was compiled (the build's text routine fix).
+
 An archive is a JSON file here: `{"counts": {...}, "scenes": {stem: rows}}` where a row is `[index, kind, text]`. That
 is what `-c --dat-repack` writes, what `-a` reads, and what `-x` unpacks; a `source/` fixture writes the same shape as
 the "original" archive. A `.pck` that is not JSON (part 1's placeholder bytes) gets the plan's own scene tree instead.
@@ -330,6 +333,21 @@ def _repack(stage: str, out: str, plan: dict) -> int:
     return 0
 
 
+def _compile(src: str, out: str, plan: dict) -> int:
+    """`-c SRC OUT`: an archive of one scene per `.ss` in SRC, its single row the hash of the source that was compiled."""
+    folder = Path(src)
+    if plan.get("fail") == "compile":
+        return _fail("cannot compile", out)
+    names = [path.name for path in folder.iterdir()]
+    scenes = {path.stem: [[0, 0, hashlib.sha256(path.read_bytes()).hexdigest()]]
+              for path in sorted(folder.glob("*.ss"))}
+    counts = {**(INC_COUNTS if any(name.lower().endswith(".inc") for name in names) else
+                {"inc_prop": 0, "inc_cmd": 0}),
+              "scn_name": len(scenes), "scn_data_index": len(scenes), "scn_data_cnt": len(scenes)}
+    Path(out).write_text(json.dumps({"counts": counts, "scenes": scenes}, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     _log(argv)
     plan = json.loads(Path(os.environ["FAKE_SIGLUS_PLAN"]).read_text(encoding="utf-8"))
@@ -355,6 +373,8 @@ def main(argv: list[str]) -> int:
             return _readback_map(target, argv[argv.index("--angou") + 1], plan)
         return _maps(target, argv[argv.index("--angou") + 1], plan)
     if "-c" in argv:
+        if "--dat-repack" not in argv:
+            return _compile(argv[-2], argv[-1], plan)
         return _repack(argv[argv.index("--dat-repack") + 1], argv[argv.index("--dat-repack") + 2], plan)
     if "-a" in argv:
         if "--payload" in argv:
