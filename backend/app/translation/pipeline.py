@@ -975,10 +975,10 @@ def _save_fluency(
     ids = [line.id for line in chunk if line.id in replies]
     fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
     include_accepted = bool((job.options or {}).get("fluency_accepted"))
-    glossary_targets, form_groups = guard_terms(db)
     for line in fresh:
         if line.id not in replies or line.id not in selected_translations:
             continue
+        glossary_targets, form_groups = guard_terms(db)
         outcome = apply_fluency(
             db,
             line,

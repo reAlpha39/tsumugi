@@ -92,3 +92,40 @@ def test_a_system_edited_draft_template_is_left_alone(tmp_path):
     with open_db(path)() as db:
         row = db.get(PromptTemplate, row_id)
         assert (row.system_prompt, row.user_prompt_template) == (edited, prompt.DRAFT_USER_PRE_NOTES)
+
+
+def test_historical_fluency_and_escalate_defaults_upgrade(tmp_path):
+    import subprocess
+    import types
+    source = subprocess.check_output(['git', 'show', '8842ed2:backend/app/translation/prompt.py'], text=True)
+    historical = types.ModuleType('historical_prompt')
+    exec(compile(source, 'historical_prompt.py', 'exec'), historical.__dict__)
+    path = tmp_path / 'historical.sqlite'
+    maker = open_db(path)
+    with maker() as db:
+        for stage in ('fluency', 'escalate'):
+            _, system, user = historical.DEFAULT_TEMPLATES[stage]
+            db.add(PromptTemplate(stage=stage, name='historical', is_active=True, system_prompt=system, user_prompt_template=user))
+        db.commit()
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        for stage in ('fluency', 'escalate'):
+            row = db.query(PromptTemplate).filter_by(stage=stage, name='historical').one()
+            assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES[stage][1:]
+
+
+def test_historical_pre_emphasis_escalate_pair_upgrades(tmp_path):
+    import subprocess
+    import types
+    historical = types.ModuleType('historical_prompt')
+    exec(compile(subprocess.check_output(['git', 'show', '8842ed2:backend/app/translation/prompt.py'], text=True), 'historical_prompt.py', 'exec'), historical.__dict__)
+    path = tmp_path / 'pre-emphasis-escalate.sqlite'
+    maker = open_db(path)
+    _, system, user = historical.DEFAULT_TEMPLATES['escalate']
+    with maker() as db:
+        db.add(PromptTemplate(stage='escalate', name='historical', is_active=True, system_prompt=system.replace(prompt.RUBY_RULE, prompt.RUBY_RULE_BEFORE_EMPHASIS), user_prompt_template=user))
+        db.commit()
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.query(PromptTemplate).filter_by(stage='escalate', name='historical').one()
+        assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES['escalate'][1:]
