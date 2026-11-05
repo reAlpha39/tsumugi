@@ -135,6 +135,17 @@ def test_a_previous_build_is_cleared_and_the_exported_scripts_are_kept(tmp_path)
     assert (out / "Rio1/01_00.ws2").read_bytes() == NEW
 
 
+def test_an_exported_folder_the_manifest_does_not_name_is_refused(tmp_path):
+    """The build walks the manifest, so an exported `<stem>/` the manifest never names would be dropped silently and
+    its translation would ship as nothing. Refused before any archive is written, so nothing is left to Install."""
+    out = scripts(tmp_path, {"Rio1/01_00.ws2": NEW, "Gone/01_00.ws2": NEW})
+    work = workdir(tmp_path, {"Rio1.arc": ENTRIES})
+    with pytest.raises(RuntimeError, match=r"gone.*extract again"):
+        build.build_archives(out, work)
+    assert not (out / "arc").exists()
+    assert not (out / build.BUILD_MANIFEST).exists()
+
+
 def test_a_nested_entry_does_not_replace_a_root_one_of_the_same_name(tmp_path):
     """The archive may hold `01_00.ws2` at its root and in `data/`: the exported nested one must land in the nested
     entry and leave the root entry's bytes alone."""

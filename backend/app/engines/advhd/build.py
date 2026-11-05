@@ -36,6 +36,7 @@ def build_archives(scripts_dir: Path, workdir: Path) -> Path:
     """
     archives = _manifest(workdir / "source" / MANIFEST)
     changed = _changed(scripts_dir)
+    _check_named(changed, archives)
     _clear(scripts_dir)
     records = []
     for entry in archives:
@@ -89,6 +90,15 @@ def _changed(scripts_dir: Path) -> dict[str, dict[str, Path]]:
             raise RuntimeError(f"{rel.as_posix()} is not inside an archive folder; {EXTRACT_AGAIN}")
         found.setdefault(rel.parts[0].lower(), {})["/".join(rel.parts[1:]).lower()] = path
     return found
+
+
+def _check_named(changed: dict[str, dict[str, Path]], archives: list[dict]) -> None:
+    """Every exported folder must be an archive the extraction named. The loop below walks the manifest, so a folder
+    the manifest does not name would be dropped silently and its translation would ship as nothing."""
+    named = {entry["folder"].lower() for entry in archives}
+    for stem in sorted(changed):
+        if stem not in named:
+            raise RuntimeError(f"the exported folder {stem!r} is not an archive the extraction recorded; {EXTRACT_AGAIN}")
 
 
 def _clear(scripts_dir: Path) -> None:

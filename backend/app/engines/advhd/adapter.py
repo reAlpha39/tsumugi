@@ -189,7 +189,10 @@ class AdvhdAdapter(EngineAdapter):
         # Before a copy, so an orphan whose original cannot go back leaves the folder as it was: the backup holds the
         # game's own archive, not our last patch, so a copy already made could not be rolled back to where it started.
         for rel, target, restore in orphans:
-            finish_uninstall(target, restore, files.get(rel + BACKUP_SUFFIX))
+            try:
+                finish_uninstall(target, restore, files.get(rel + BACKUP_SUFFIX))
+            except OSError as e:  # the game is running and holds the archive open: nothing was changed here yet
+                raise InstallConflict(f"could not restore {rel}: close the game and try again") from e
             files.pop(rel, None)
             files.pop(rel + BACKUP_SUFFIX, None)
         made: list[Path] = []
@@ -206,7 +209,10 @@ class AdvhdAdapter(EngineAdapter):
         try:
             for entry in planned:
                 written.append(entry.target)
-                _copy_in_place(entry.source, entry.target)
+                try:
+                    _copy_in_place(entry.source, entry.target)
+                except OSError as e:  # a sharing violation: the game is open, so roll back and say what to do
+                    raise InstallConflict(f"could not replace {entry.rel}: close the game and try again") from e
         except BaseException:  # every archive this run replaced goes back from its backup, the failing one included
             # Best effort: one archive that cannot be put back must not hide the error that got us here.
             for target in written:
@@ -237,7 +243,7 @@ class AdvhdAdapter(EngineAdapter):
         files = dict(installed_files or {})
         if installed_sha is None or not files:
             return  # nothing recorded: never act on a game folder this project did not patch
-        passed: list[tuple[Path, bool, str | None]] = []
+        passed: list[tuple[str, Path, bool, str | None]] = []
         refused: list[str] = []
         for rel in [key for key in files if not key.endswith(BACKUP_SUFFIX)]:
             target = game_path / rel
@@ -245,11 +251,15 @@ class AdvhdAdapter(EngineAdapter):
             try:
                 if not _inside(target, game_path):
                     raise InstallConflict(f"the {rel} is not inside the game folder")
-                passed.append((target, check_uninstall(target, files[rel], original, rel), original))
+                passed.append((rel, target, check_uninstall(target, files[rel], original, rel), original))
             except InstallConflict as e:
                 refused.append(e.message)
-        for target, restore, original in passed:
-            finish_uninstall(target, restore, original)
+        for rel, target, restore, original in passed:
+            try:
+                finish_uninstall(target, restore, original)
+            except OSError as e:  # a sharing violation: the game is running and holds the archive open
+                refused.append(f"could not restore {rel}: close the game and try again")
+                continue
         if refused:
             raise InstallConflict("could not restore every archive; the others were put back: " + "; ".join(refused))
 

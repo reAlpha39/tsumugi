@@ -145,7 +145,7 @@ def test_a_copy_that_fails_mid_way_restores_what_was_replaced(tmp_path, monkeypa
 
     monkeypatch.setattr(advhd, "_copy_in_place", failing)
 
-    with pytest.raises(OSError, match="disk full"):
+    with pytest.raises(InstallConflict, match=r"could not replace Rio1\.arc"):
         install(game, out)
 
     assert (game / "Rio.arc").read_bytes() == originals["Rio.arc"]
@@ -241,7 +241,7 @@ def test_an_orphan_that_cannot_be_restored_puts_the_new_patches_back(tmp_path, m
 
     monkeypatch.setattr(advhd, "finish_uninstall", failing)
 
-    with pytest.raises(OSError, match="locked"):
+    with pytest.raises(InstallConflict, match=r"could not restore Rio\.arc"):
         install(game, out, installed)
 
     assert snapshot(game) == before  # the new patch went back and no backup this run made is left
@@ -295,6 +295,57 @@ def test_uninstall_reports_every_archive_it_could_not_restore(tmp_path):
     assert (game / "Rio.arc").read_bytes() == b"an official update"
     assert (game / "Rio1.arc").read_bytes() == b"another official update"
     assert (game / f"Rio.arc{SUFFIX}").exists() and (game / f"Rio1.arc{SUFFIX}").exists()
+
+
+def test_uninstall_says_to_close_the_game_when_an_archive_is_held_open(tmp_path, monkeypatch):
+    """A Windows sharing violation is the commonest way a restore fails, and a raw `OSError` reaches the owner as a
+    500 with no sentence. It is collected like any other refusal, naming the archive and saying what to do."""
+    archives = {"Rio.arc": SCENE_A, "Rio1.arc": SCENE_B}
+    game = advhd_game(tmp_path, archives)
+    originals = {rel: (game / rel).read_bytes() for rel in archives}
+    work = source(tmp_path, archives)
+    out = exported(tmp_path, {"Rio/01_00.ws2": NEW_A, "Rio1/01_00.ws2": NEW_B})
+    build.build_archives(out, work)
+    installed = install(game, out)
+    real = advhd.finish_uninstall
+
+    def held_open(target, restore, original):
+        if Path(target).name == "Rio.arc":
+            raise PermissionError(13, "The process cannot access the file", str(target))
+        real(target, restore, original)
+
+    monkeypatch.setattr(advhd, "finish_uninstall", held_open)
+
+    with pytest.raises(InstallConflict) as failed:
+        uninstall(game, installed)
+
+    assert "Rio.arc" in str(failed.value) and "close the game" in str(failed.value)
+    assert (game / "Rio1.arc").read_bytes() == originals["Rio1.arc"]  # the others were still put back
+
+
+def test_install_says_to_close_the_game_when_a_copy_is_refused(tmp_path, monkeypatch):
+    """A sharing violation on the patch copy: the rollback runs as it always does, then the owner gets a sentence
+    rather than a 500."""
+    archives = {"Rio.arc": SCENE_A, "Rio1.arc": SCENE_B}
+    game = advhd_game(tmp_path, archives)
+    before = snapshot(game)
+    work = source(tmp_path, archives)
+    out = exported(tmp_path, {"Rio/01_00.ws2": NEW_A, "Rio1/01_00.ws2": NEW_B})
+    build.build_archives(out, work)
+    real = advhd._copy_in_place
+
+    def refuses_the_second(patch, target):
+        if Path(target).name == "Rio1.arc":
+            raise PermissionError(13, "The process cannot access the file", str(target))
+        real(patch, target)
+
+    monkeypatch.setattr(advhd, "_copy_in_place", refuses_the_second)
+
+    with pytest.raises(InstallConflict) as failed:
+        install(game, out)
+
+    assert "Rio1.arc" in str(failed.value) and "close the game" in str(failed.value)
+    assert snapshot(game) == before  # rolled back: no patch, no backup left behind
 
 
 def test_uninstall_with_nothing_recorded_does_nothing(tmp_path):
