@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from app.db.models import PromptTemplate
 from app.db.session import open_db
 from app.translation.prompt import DEFAULT_TEMPLATES, check_template
@@ -94,17 +97,14 @@ def test_a_system_edited_draft_template_is_left_alone(tmp_path):
         assert (row.system_prompt, row.user_prompt_template) == (edited, prompt.DRAFT_USER_PRE_NOTES)
 
 
+# Fixture contains the exact default prompt strings from git revision 8842ed2.
 def test_historical_fluency_and_escalate_defaults_upgrade(tmp_path):
-    import subprocess
-    import types
-    source = subprocess.check_output(['git', 'show', '8842ed2:backend/app/translation/prompt.py'], text=True)
-    historical = types.ModuleType('historical_prompt')
-    exec(compile(source, 'historical_prompt.py', 'exec'), historical.__dict__)
+    historical = json.loads(Path(__file__).with_name('historical_notes_templates.json').read_text(encoding='utf-8'))
     path = tmp_path / 'historical.sqlite'
     maker = open_db(path)
     with maker() as db:
         for stage in ('fluency', 'escalate'):
-            _, system, user = historical.DEFAULT_TEMPLATES[stage]
+            system, user = historical[stage]
             db.add(PromptTemplate(stage=stage, name='historical', is_active=True, system_prompt=system, user_prompt_template=user))
         db.commit()
     open_db.cache_clear()
@@ -115,13 +115,10 @@ def test_historical_fluency_and_escalate_defaults_upgrade(tmp_path):
 
 
 def test_historical_pre_emphasis_escalate_pair_upgrades(tmp_path):
-    import subprocess
-    import types
-    historical = types.ModuleType('historical_prompt')
-    exec(compile(subprocess.check_output(['git', 'show', '8842ed2:backend/app/translation/prompt.py'], text=True), 'historical_prompt.py', 'exec'), historical.__dict__)
+    historical = json.loads(Path(__file__).with_name('historical_notes_templates.json').read_text(encoding='utf-8'))
     path = tmp_path / 'pre-emphasis-escalate.sqlite'
     maker = open_db(path)
-    _, system, user = historical.DEFAULT_TEMPLATES['escalate']
+    system, user = historical['escalate']
     with maker() as db:
         db.add(PromptTemplate(stage='escalate', name='historical', is_active=True, system_prompt=system.replace(prompt.RUBY_RULE, prompt.RUBY_RULE_BEFORE_EMPHASIS), user_prompt_template=user))
         db.commit()
