@@ -18,6 +18,7 @@ _HEADER = struct.Struct("<II")
 _ENTRY = struct.Struct("<II")
 _MIN_ENTRY = _ENTRY.size + 4  # size, offset, a one-character name and its NUL NUL
 _NAME_PROBE = 2 * 260  # bytes of the first name `is_arc` looks at: a Windows path is at most 260 characters
+_MAX_ENTRY = _ENTRY.size + _NAME_PROBE + 2  # size, offset, a 260-character name and its NUL NUL
 _SCRIPTS = frozenset({".ws2", ".json"})
 _READ = bytes(((b >> 2) | (b << 6)) & 0xFF for b in range(256))
 _WRITE = bytes(((b << 2) | (b >> 6)) & 0xFF for b in range(256))
@@ -59,6 +60,8 @@ def is_arc(path: Path) -> bool:
     count, index_size = _HEADER.unpack_from(head)
     if count == 0 or index_size < count * _MIN_ENTRY or _HEADER.size + index_size > size:
         return False
+    if index_size > count * _MAX_ENTRY:  # a header claiming more than its entries could need is not this container
+        return False
     name = head[_HEADER.size + _ENTRY.size:_HEADER.size + min(index_size, _ENTRY.size + _NAME_PROBE)]
     return any(name[i:i + 2] == b"\x00\x00" for i in range(2, len(name) - 1, 2))
 
@@ -69,6 +72,10 @@ def _index(head: bytes, file_size: int, label: str) -> tuple[int, list[tuple[str
     if len(head) < _HEADER.size:
         raise ArcFormatError(f"{label} is too small to be an ARC archive")
     count, index_size = _HEADER.unpack_from(head, 0)
+    if index_size > count * _MAX_ENTRY:
+        raise ArcFormatError(
+            f"{label}: index size {index_size} is larger than {count} entries can need ({count * _MAX_ENTRY})"
+        )
     base = _HEADER.size + index_size
     if base > file_size or base > len(head):
         raise ArcFormatError(f"{label}: index size {index_size} runs past the end of the file")
@@ -109,7 +116,11 @@ def list_names(path: Path) -> list[str]:
         with path.open("rb") as f:
             head = f.read(_HEADER.size)
             if len(head) == _HEADER.size:
-                head += f.read(min(_HEADER.unpack(head)[1], size))  # never more than the file holds
+                count, index_size = _HEADER.unpack(head)
+                if index_size > count * _MAX_ENTRY:  # read no more than the entries could need; `_index` names it
+                    head += f.read(min(count * _MAX_ENTRY, size))
+                else:
+                    head += f.read(min(index_size, size))  # never more than the file holds
     except OSError as e:
         raise ArcFormatError(f"cannot read {path.name}: {e}") from e
     return [name for name, _, _ in _index(head, size, path.name)[1]]

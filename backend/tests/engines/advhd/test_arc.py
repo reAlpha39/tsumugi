@@ -118,3 +118,45 @@ def test_list_names_refuses_what_read_arc_refuses(tmp_path):
     path.write_bytes(struct.pack("<II", 2, 10_000) + b"\x00" * 4)
     with pytest.raises(ArcFormatError, match="index size"):
         list_names(path)
+
+
+def test_an_index_bigger_than_its_entries_could_need_is_refused(tmp_path):
+    """A header claiming a huge index would make `list_names` read it whole before `_index` rejects it."""
+    path = tmp_path / "huge.arc"
+    body = b"\x00" * 8_000
+    path.write_bytes(struct.pack("<II", 1, 8 + len(body)) + body)  # index_size = file size - 8, far over the cap
+    assert is_arc(path) is False
+    with pytest.raises(ArcFormatError, match="is larger than"):
+        list_names(path)
+    with pytest.raises(ArcFormatError, match="is larger than"):
+        read_arc(path)
+
+
+def test_list_names_never_reads_past_the_cap(tmp_path, monkeypatch):
+    """The cap is count * (8 + 2*260 + 2): a real index may not exceed it, so nothing more is ever read."""
+    from app.engines.advhd import arc
+
+    cap = 1 * (8 + 2 * 260 + 2)
+    path = tmp_path / "big.arc"
+    path.write_bytes(struct.pack("<II", 1, 4_000) + b"\x00" * 8_000)
+    read = []
+    original = Path.open
+
+    class Spy:
+        def __init__(self, real):
+            self.real = real
+
+        def read(self, n=-1):
+            read.append(n)
+            return self.real.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return self.real.__exit__(*exc)
+
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: Spy(original(self, *a, **k)))
+    with pytest.raises(ArcFormatError, match="is larger than"):
+        arc.list_names(path)
+    assert sum(n for n in read if n > 0) <= 8 + cap
