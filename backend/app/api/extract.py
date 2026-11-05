@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool
 
-from app import artemis_extract, bgi_extract, cxdec_extract, extracting, siglus_extract, yuris_extract
+from app import advhd_extract, artemis_extract, bgi_extract, cxdec_extract, extracting, siglus_extract, yuris_extract
 from app.api.patch import _host_action
 from app.api.projects import _project_lock, project_ctx
 from app.core.security import require_host_action
@@ -82,8 +82,8 @@ def start(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
 
 @router.post('/extract/cxdec', status_code=201)
 def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
-    """Extract with bundled tools. BGI, Yu-ris, Artemis and Siglus read archives in place and touch nothing but the
-    project folder, so any session may start them; Kirikiri's chain runs tools against the game folder and keeps the
+    """Extract with bundled tools. BGI, Yu-ris, Artemis, Siglus and AdvHD read archives in place and touch nothing but
+    the project folder, so any session may start them; Kirikiri's chain runs tools against the game folder and keeps the
     host-action gate."""
     with ctx.Session() as db:
         engine = db.get_one(Project, ctx.slug).engine
@@ -95,5 +95,7 @@ def start_cxdec(request: Request, ctx: ProjectContext = Depends(project_ctx)) ->
         return {'job_id': _host_action(artemis_extract.start_artemis_extract, ctx, request)}
     if engine == 'siglus':
         return {'job_id': _host_action(siglus_extract.start_siglus_extract, ctx, request)}
+    if engine == 'advhd':
+        return {'job_id': _host_action(advhd_extract.start_advhd_extract, ctx, request)}
     require_host_action(request)
     return {'job_id': _host_action(cxdec_extract.start_cxdec, ctx, request)}
