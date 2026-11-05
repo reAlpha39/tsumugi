@@ -1,0 +1,77 @@
+from collections.abc import Iterable, Mapping
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.db.models import GlossaryEntry, GlossaryForm, TermNote
+
+KIND_FIXED = "fixed"
+KIND_FLEXIBLE = "flexible"
+KINDS = (KIND_FIXED, KIND_FLEXIBLE)
+FORM_CAP = 4
+NOTE_CUT = 300
+
+
+def forms_of(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:
+    if entry.kind == KIND_FIXED:
+        return (entry.target_term,)
+    forms = db.scalars(
+        select(GlossaryForm.text)
+        .where(GlossaryForm.entry_id == entry.id, GlossaryForm.status.in_(("listed", "pending")))
+        .order_by(GlossaryForm.id)
+    ).all()
+    return (entry.target_term, *forms)
+
+
+def form_count(db: Session, entry: GlossaryEntry) -> int:
+    if entry.kind == KIND_FIXED:
+        return 1
+    count = db.scalar(
+        select(func.count())
+        .where(GlossaryForm.entry_id == entry.id, GlossaryForm.status.in_(("listed", "pending")))
+    )
+    return 1 + (count or 0)
+
+
+def delete_entry_children(db: Session, entry_id: int) -> None:
+    db.execute(delete(GlossaryForm).where(GlossaryForm.entry_id == entry_id))
+    db.execute(delete(TermNote).where(TermNote.entry_id == entry_id))
+
+
+def write_term_notes(db: Session, line_id: int, notes: Mapping[int, str]) -> None:
+    db.execute(delete(TermNote).where(TermNote.line_id == line_id))
+    entry_ids = set(notes)
+    if entry_ids:
+        existing = set(db.scalars(select(GlossaryEntry.id).where(GlossaryEntry.id.in_(entry_ids))).all())
+        db.add_all(
+            TermNote(entry_id=entry_id, line_id=line_id, note=note[:NOTE_CUT])
+            for entry_id, note in notes.items()
+            if entry_id in existing and note
+        )
+
+
+def drop_term_notes(db: Session, line_ids: Iterable[int]) -> None:
+    ids = tuple(line_ids)
+    if ids:
+        db.execute(delete(TermNote).where(TermNote.line_id.in_(ids)))
+
+
+def note_for(db: Session, entry_id: int, line_id: int) -> str | None:
+    return db.scalar(
+        select(TermNote.note).where(TermNote.entry_id == entry_id, TermNote.line_id == line_id)
+    )
+
+
+def notes_for_lines(db: Session, line_ids: Iterable[int]) -> dict[int, list[tuple[int, str]]]:
+    ids = tuple(line_ids)
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(TermNote.line_id, TermNote.entry_id, TermNote.note)
+        .where(TermNote.line_id.in_(ids))
+        .order_by(TermNote.line_id, TermNote.entry_id)
+    ).all()
+    result: dict[int, list[tuple[int, str]]] = {}
+    for line_id, entry_id, note in rows:
+        result.setdefault(line_id, []).append((entry_id, note))
+    return result
