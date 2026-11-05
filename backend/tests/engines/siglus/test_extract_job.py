@@ -687,3 +687,46 @@ def test_a_rerun_forgets_a_font_the_game_no_longer_names(make, run_job):
     (game / GAMEEXE).unlink()
     run_job(ctx)
     assert "siglus_game_font" not in project_of(ctx).parser_config
+
+
+@pytest.mark.parametrize("font", ["", "   "])
+def test_a_blank_game_font_is_not_stored_and_the_project_stays_readable(make, run_job, font):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(gameexe_bytes(font))
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done" and (dump_dir(ctx) / GAMEEXE_ORIGINAL).is_file()
+    assert "siglus_game_font" not in project_of(ctx).parser_config
+    parser_config(project_of(ctx))  # would raise ValueError with the blank font stored
+    assert [e for e in events if e.kind == "info" and GAMEEXE in e.message]
+
+
+@pytest.mark.parametrize("error", [UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"), OSError("disk")])
+def test_a_font_read_that_raises_never_fails_the_job(make, run_job, monkeypatch, error):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(gameexe_bytes())
+
+    def broken(*args, **kw):
+        raise error
+
+    monkeypatch.setattr(siglus_extract, "restore_ini", broken)
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert (dump_dir(ctx) / GAMEEXE_ORIGINAL).read_bytes() == (game / GAMEEXE).read_bytes()
+    assert "siglus_game_font" not in project_of(ctx).parser_config
+    assert [e for e in events if e.kind == "info" and GAMEEXE in e.message]
+
+
+def test_the_font_is_read_from_the_staged_copy_not_the_game_folder(make, run_job, monkeypatch):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(gameexe_bytes())
+    restore, read = siglus_extract.restore_ini, []
+
+    def changed_then_read(dat, *args, **kw):
+        read.append(dat)
+        (game / GAMEEXE).write_bytes(gameexe_bytes("Other"))  # the game folder changes after the copy was made
+        return restore(dat, *args, **kw)
+
+    monkeypatch.setattr(siglus_extract, "restore_ini", changed_then_read)
+    run_job(ctx)
+    assert project_of(ctx).parser_config["siglus_game_font"] == FONT  # the staged file's font, not "Other"
+    assert game not in read[0].parents

@@ -30,7 +30,7 @@ from app.dumping import dump_dir
 from app.engines.base import ImportFailed
 from app.engines.siglus import extract, tool
 from app.engines.siglus.adapter import ORIGINAL_PCK, SiglusAdapter, _sha256, original_gameexe, original_scene_pck
-from app.engines.siglus.gameexe import GAMEEXE_ORIGINAL, font_name, restore_ini
+from app.engines.siglus.gameexe import GAMEEXE_ORIGINAL, check_font_name, font_name, restore_ini
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
@@ -98,18 +98,19 @@ def _installed_files(ctx: ProjectContext) -> dict[str, str] | None:
 
 
 def _stage_gameexe(ctx: ProjectContext, job_id: int, game_path: Path, pck: Path, stage: Path, work: Path) -> str | None:
-    """The game's own `Gameexe.dat` into the staged tree, and the font it names (None when it names none, or the tool
-    cannot read it: one info line, never a failed job). The hash taken before the tool reads the file is the one the
-    copy is checked against, so the staged file is the one read."""
+    """The game's own `Gameexe.dat` into the staged tree, and the font it names, read from that staged copy (the file
+    the dump keeps), so the font and the file always agree. None when it names no usable font or the tool cannot read
+    it: one info line, never a failed job. `_copy_original` checks the hash taken here, so the copy is the file hashed."""
     dat = original_gameexe(game_path, _installed_files(ctx))
     if dat is None:
         return None
-    digest = _sha256(dat)
-    _copy_original(dat, stage, digest, name=GAMEEXE_ORIGINAL)
+    _copy_original(dat, stage, _sha256(dat), name=GAMEEXE_ORIGINAL)
     try:
-        font = font_name(restore_ini(dat, pck, work / "gameexe", siglus_runner(ctx, job_id)))
-    except RuntimeError as e:  # `Stopped` is not one: a Stop still ends the job
-        _log(ctx, job_id, "info", f"The font of {dat.name} could not be read: {e}")
+        font = font_name(restore_ini(stage / GAMEEXE_ORIGINAL, pck, work / "gameexe", siglus_runner(ctx, job_id)))
+        if font is not None:
+            check_font_name(font)  # `parser_config` refuses a blank one on every later read
+    except (RuntimeError, ValueError, OSError) as e:  # a tool failure, bytes that are not UTF-8, an unreadable file;
+        _log(ctx, job_id, "info", f"The font of {dat.name} could not be read: {e}")  # `Stopped` is none of these
         return None
     if font is None:
         _log(ctx, job_id, "info", f"{dat.name} names no single message font")
