@@ -208,19 +208,23 @@ class AdvhdAdapter(EngineAdapter):
         written: list[Path] = []
         try:
             for entry in planned:
-                written.append(entry.target)
                 try:
                     _copy_in_place(entry.source, entry.target)
                 except OSError as e:  # a sharing violation: the game is open, so roll back and say what to do
                     raise InstallConflict(f"could not replace {entry.rel}: close the game and try again") from e
-        except BaseException:  # every archive this run replaced goes back from its backup, the failing one included
+                written.append(entry.target)  # only a target this run actually replaced needs putting back
+        except BaseException:  # every archive this run replaced goes back from its backup
             # Best effort: one archive that cannot be put back must not hide the error that got us here.
+            stranded: list[Path] = []
             for target in written:
                 try:
                     _copy_in_place(backup_of(target), target)
                 except OSError:
+                    stranded.append(backup_of(target))
                     logger.exception("could not put %s back", target)
             for backup in made:
+                if backup in stranded:  # its archive still holds our patch: this is the game's only copy left
+                    continue
                 try:
                     backup.unlink(missing_ok=True)
                 except OSError:

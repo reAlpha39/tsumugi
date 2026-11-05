@@ -348,6 +348,35 @@ def test_install_says_to_close_the_game_when_a_copy_is_refused(tmp_path, monkeyp
     assert snapshot(game) == before  # rolled back: no patch, no backup left behind
 
 
+def test_a_rollback_that_fails_keeps_the_backup_it_could_not_restore(tmp_path, monkeypatch):
+    """The second archive's copy fails and the first cannot be put back either (a lock arriving between the copies).
+    The first archive's backup is then the only copy of the game's own archive left, so it must survive: deleting it
+    would leave the folder holding our English with nothing to restore and no record to say so."""
+    archives = {"Rio.arc": SCENE_A, "Rio1.arc": SCENE_B}
+    game = advhd_game(tmp_path, archives)
+    work = source(tmp_path, archives)
+    out = exported(tmp_path, {"Rio/01_00.ws2": NEW_A, "Rio1/01_00.ws2": NEW_B})
+    build.build_archives(out, work)
+    real = advhd._copy_in_place
+
+    def fails_the_second_and_the_restore(patch, target):
+        name = Path(target).name
+        if name == "Rio1.arc" and Path(patch).parent.name == "arc":  # the second archive's patch
+            raise OSError("disk full")
+        if name == "Rio.arc" and Path(patch).name == f"Rio.arc{SUFFIX}":  # putting the first back
+            raise OSError("the archive is locked")
+        real(patch, target)
+
+    monkeypatch.setattr(advhd, "_copy_in_place", fails_the_second_and_the_restore)
+
+    with pytest.raises(InstallConflict, match=r"could not replace Rio1\.arc"):
+        install(game, out)
+
+    backup = game / f"Rio.arc{SUFFIX}"
+    assert backup.is_file(), "the backup was the only copy of the game's archive left"
+    assert backup.read_bytes() == build_arc(SCENE_A)
+
+
 def test_uninstall_with_nothing_recorded_does_nothing(tmp_path):
     game = advhd_game(tmp_path, {"Rio1.arc": SCENE_B})
     before = snapshot(game)
