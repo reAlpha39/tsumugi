@@ -87,10 +87,22 @@ v0.0.41 release and are unchanged).
 A DLL built at a different path has a different SHA-256 (the build embeds the source path), so compare behaviour, not
 hashes, when rebuilding elsewhere.
 
-SHA-256 of the DLL installed here (`shasum -a 256`):
+SHA-256: superseded by the AdvHD build below (the BGI opcodes are in it: the branch sits on tsumugi/bgi-opcodes)
+
+### Our change: AdvHD 2.x UTF-16LE strings (2026-11-04)
+
+Fork branch `tsumugi/advhd-wide-strings`, commit `7718cb4`, on top of `tsumugi/bgi-opcodes`. The only difference is
+`Scripts/AdvHd/`: AdvHD 2.1.x stores script strings as UTF-16LE where 1.9.x uses cp932, and the opcode table is
+identical. The encoding is a flag on the disassembler, tried cp932 first and UTF-16LE only if no disassembler read
+the script. The UTF-16 read, skip and write primitives already existed in `IoExtensions` / `BinaryPatcher`.
+
+Measured on the owner's games: 虜ノ桜 `Scn.arc` reads 149 of 151 scripts (15,770 messages, was 0), every message
+round-trips through `insertlocal`, and 1.9.x eromanga / toriko / oreno are unchanged (4,636 / 3,577 / 17,753).
+
+SHA-256:
 
 ```
-3cd021b7b270d332dd27306438bb59a28c8903c6e929b6a73c4e7986e8974c8e  tools/VNTextPatch/VNTextPatch.Shared.dll
+a408c54b1c917b6905077018a4f164a4af871533837ad5e18c1ff54bc9e0e104  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
 
 ## Cxdec_Tools
