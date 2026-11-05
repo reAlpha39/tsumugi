@@ -10,13 +10,15 @@ in the 2.1.x one, and no `[`, `<` or `\\` in any message.
   verbatim. `[Tn]`, not `[[Tn]]`, for the reason in `bgi/markup.py`: the pipeline reads this source with the Kirikiri
   parser, which masks `[Tn]` into a kept tag QC checks. A `%` with no capital after it is a percent sign.
 - Anything else in `{}` or `[]` raises `UnknownMarkup`: it would otherwise be translated around and written back over
-  the game's own markup.
+  the game's own markup. So does a literal `《` or `》`: the view uses those two characters for a ruby hint, and
+  `from_plain` deletes every `《…》` pair, so text holding one would ship with the words inside it cut out.
 """
 
 import re
 
 RUBY = re.compile(r"\{(?P<base>[^{}:\[\]]+):(?P<reading>[^{}\[\]]*)\}")
 CODE = re.compile(r"%[A-Z]+\d*")
+ANGLE = re.compile(r"[\u300a\u300b]")
 BRACKET = re.compile(r"[{}\[\]]")
 
 
@@ -25,7 +27,13 @@ class UnknownMarkup(ValueError):
 
 
 def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
-    """The message as the pipeline should see it, and the tokens that must come back on export."""
+    """The message as the pipeline should see it, and the tokens that must come back on export.
+
+    `《` and `》` are refused before the ruby is rewritten, so a span can hold neither in its base nor in its reading:
+    once rewritten, every `《…》` in the text is indistinguishable from a hint `from_plain` deletes.
+    """
+    if found := ANGLE.search(message):
+        raise UnknownMarkup(f"unknown AdvHD markup at {message[max(0, found.start() - 5):found.end() + 5]!r}")
     text = RUBY.sub(lambda m: f"{m['base']}《{m['reading'].strip()}》" if m["reading"].strip() else m["base"], message)
     if found := BRACKET.search(text):
         raise UnknownMarkup(f"unknown AdvHD markup at {text[max(0, found.start() - 5):found.end() + 5]!r}")

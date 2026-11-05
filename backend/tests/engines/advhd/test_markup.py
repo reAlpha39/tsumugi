@@ -42,3 +42,21 @@ def test_an_out_of_range_token_is_left_standing():
 def test_unknown_markup_is_refused(message):
     with pytest.raises(UnknownMarkup):
         to_plain(message)
+
+
+@pytest.mark.parametrize("message", [
+    "本は《吾輩は猫である》だ",   # a literal 《》 in the text: export would delete it and the words inside
+    "「《はじめ》」",              # the same, bracketed
+    "{a:b》c}d",                 # a ruby reading holding 》: the view would close its hint early
+    "{《a:b}",                   # a ruby base holding 《
+])
+def test_a_literal_angle_bracket_is_refused(message):
+    with pytest.raises(UnknownMarkup):
+        to_plain(message)
+
+
+def test_ruby_still_round_trips_through_the_view():
+    """The hint is a view-only device: the tokens come back and the 《》 is dropped, nothing else is lost."""
+    view, tokens = to_plain("%XS20「{茜:あかね}色！」")
+    assert view == "[T0]「茜《あかね》色！」"
+    assert from_plain(view, tokens) == "%XS20「茜色！」"
