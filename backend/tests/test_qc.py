@@ -211,6 +211,19 @@ def test_with_form_adds_a_form_without_changing_the_env():
     assert env.glossary == (term,)
 
 
+def test_with_form_leaves_unmatched_source_unchanged():
+    env = QcEnv(glossary=(GlossaryTerm("猫", "cat", ("kitty",)),))
+
+    assert with_form(env, "犬", "dog") == env
+
+
+def test_with_form_does_not_append_existing_target_or_form():
+    env = QcEnv(glossary=(GlossaryTerm("猫", "cat", ("kitty",)),))
+
+    assert with_form(env, "猫", "cat") == env
+    assert with_form(env, "猫", "kitty") == env
+
+
 def test_glossary_term_inside_a_longer_word_does_not_fire():
     # 魔法 sits inside 魔法使 (which has its own entry): only the longer match counts
     env = QcEnv(glossary=(GlossaryTerm("魔法", "magic"), GlossaryTerm("魔法使", "mage")))
