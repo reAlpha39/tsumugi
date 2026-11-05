@@ -320,3 +320,12 @@ def test_a_selbtn_menu_imports_as_choice_lines(tmp_path):
         (1, "choice", None, "優しい人"),
         (2, "dialogue", "麦", "「あ」"),
     ]
+
+
+def test_a_speaker_with_no_name_row_imports_as_a_dialogue_line_with_its_speaker(tmp_path):
+    ss = "KOE(000100020,001)【有村さん】「妹にチャイナ服を…」R\r\n"
+    res = import_folder(scenes(tmp_path, {"a": (ss, [(111, 1, "「妹にチャイナ服を…」", "")])}), tmp_path)
+    (scene,) = res.files
+    assert [(m.line_type, m.speaker_raw, m.source_raw) for m in scene.messages] == [
+        ("dialogue", "有村さん", "「妹にチャイナ服を…」")]
+    assert res.unreadable == []

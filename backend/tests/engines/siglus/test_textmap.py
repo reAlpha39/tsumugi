@@ -105,11 +105,15 @@ def test_native_name_and_text():
 
 
 def test_a_native_name_row_holding_the_brackets_does_not_match():
-    with pytest.raises(UnmatchedMessage):
-        match_messages(
-            [message("【六花】「おはよう」R")],
-            [CsvRow(4, 2, "【六花】", ""), CsvRow(5, 1, "「おはよう」", "")],
-        )
+    # Rule 8 overturns the old refusal: a row holding `【六花】` is no row for `六花`, so the message is nameless and
+    # claims its text alone; the bracketed row is still never taken as the speaker row.
+    result = match_messages(
+        [message("【六花】「おはよう」R")],
+        [CsvRow(4, 2, "【六花】", ""), CsvRow(5, 1, "「おはよう」", "")],
+    )
+    assert result.rows == [(5,)]
+    assert result.nameless == {0}
+    assert result.unclaimed == [4]
 
 
 def test_identical_native_texts_take_successive_rows():
@@ -181,9 +185,10 @@ def test_unmatched_message_raises_with_its_ordinal():
     assert (caught.value.ordinal, caught.value.text) == (1, "「い」")
 
 
-def test_a_missing_name_row_raises():
-    with pytest.raises(UnmatchedMessage):
-        match_messages([message("【六花】「おはよう」R")], [CsvRow(5, 1, "「おはよう」", "")])
+def test_a_missing_name_row_claims_the_text_alone():
+    # Rule 8 overturns the old refusal (it was `UnmatchedMessage`): no kind 2 row names 六花 anywhere.
+    result = match_messages([message("【六花】「おはよう」R")], [CsvRow(5, 1, "「おはよう」", "")])
+    assert (result.rows, result.nameless) == ([(5,)], {0})
 
 
 def test_unclaimed_lists_text_rows_no_message_used():
@@ -308,9 +313,10 @@ def test_a_suffixed_row_matches_an_unsuffixed_tag():
 
 
 def test_a_suffix_is_not_removed_from_the_middle_of_a_name():
+    # `六＿花` is not `六花`: it has no name row (rule 8), so the text is claimed alone and the `六花` row is not taken.
     rows = [CsvRow(3, 2, "六花", ""), CsvRow(4, 1, "「あ」", "")]
-    with pytest.raises(UnmatchedMessage):
-        match_messages([message("【六＿花】「あ」R")], rows)
+    result = match_messages([message("【六＿花】「あ」R")], rows)
+    assert (result.rows, result.nameless, result.unclaimed) == ([(4,)], {0}, [3])
 
 
 def test_the_cursor_never_moves_backwards():
@@ -356,3 +362,135 @@ def test_a_choice_text_that_is_only_a_dialogue_row_is_unmatched():
     messages = parse_ss("selbtn(あ, い)\r\n")
     with pytest.raises(UnmatchedMessage):
         match_messages(messages, [CsvRow(0, 3, "あ", ""), CsvRow(1, 1, "い", "")])
+
+
+# Rule 8: a speaker no kind 2 row names. anemoi `KOE(…)【有村さん】「妹にチャイナ服を…」R`: row 111 holds the text and no
+# row of the scene holds `有村さん`. Rows 109-110 are invented (a neighbouring line by a speaker that has a row).
+NAMELESS = "KOE(000100020,001)【有村さん】「妹にチャイナ服を…」R"
+
+
+def test_a_speaker_with_no_name_row_claims_its_text_run_alone():
+    rows = [CsvRow(109, 2, "麦", ""), CsvRow(110, 1, "「あ」", ""), CsvRow(111, 1, "「妹にチャイナ服を…」", "")]
+    result = match_messages(parse_ss("【麦】「あ」R\n" + NAMELESS), rows)
+    assert result.rows == [(109, 110), (111,)]
+    assert result.nameless == {1}
+    assert result.unclaimed == []
+
+
+def test_a_speaker_whose_name_row_is_anywhere_in_the_scene_is_not_nameless():
+    # The name row sits below the run: the speaker has a row, so today's refusal stays (the layout is not understood).
+    rows = [CsvRow(0, 1, "「あ」", ""), CsvRow(1, 2, "麦", "")]
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss("【麦】「あ」R"), rows)
+
+
+def test_a_nameless_speaker_still_needs_its_text_row():
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss(NAMELESS), [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, "「他」", "")])
+
+
+def test_a_message_with_a_name_row_is_not_listed_nameless():
+    rows = [CsvRow(4, 2, "六花", ""), CsvRow(5, 1, "「おはよう」", "")]
+    assert match_messages([message("【六花】「おはよう」R")], rows).nameless == frozenset()
+
+
+# Rule 9: a repeated string is merged into the row of its first occurrence.
+def test_a_merged_narration_string_shares_the_earlier_row():
+    result = match_messages(parse_ss("……R\n……R"), [CsvRow(0, 1, "……", "")])
+    assert result.rows == [(0,), (0,)]
+
+
+def test_a_merged_text_shared_with_a_speaker_whose_name_row_comes_after_it():
+    # The string table lists a string where it first occurs: `「はい……」` first sits under 麦, and 愛's name first
+    # occurs at her own line, which is after the shared text row. Before the fix this was an UnmatchedMessage, because
+    # the speaker row was only looked for above the shared run. Invented layout (the measurement has only the count).
+    rows = [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, "「はい……」", ""), CsvRow(2, 2, "愛", "")]
+    result = match_messages(parse_ss("【麦】「はい……」R\n【愛】「はい……」R"), rows)
+    assert result.rows == [(0, 1), (2, 1)]
+    assert result.unclaimed == []
+
+
+def test_a_merged_narration_text_then_a_speaker_with_a_later_name_row():
+    rows = [CsvRow(0, 1, "「はい……」", ""), CsvRow(1, 2, "麦", "")]
+    result = match_messages(parse_ss("「はい……」R\n【麦】「はい……」R"), rows)
+    assert result.rows == [(0,), (1, 0)]
+    assert result.unclaimed == []
+
+
+def test_an_unshared_run_with_its_name_row_only_after_it_is_still_unmatched():
+    rows = [CsvRow(0, 1, "「あ」", ""), CsvRow(1, 1, "「い」", ""), CsvRow(2, 2, "麦", "")]
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss("【麦】「い」R"), rows)
+
+
+# Rule 10: a line break splits the run. Rows 969-973 are the spec's example, with its ruby at 971/972; the texts are
+# invented around the spec's `旅の途中で。nl　この先の七竈町`.
+NL_RUBY = '【麦】「俺たちは旅の途中で。nl　この先のruby("ななかまど")七竈rubyの町は…」R'
+NL_RUBY_ROWS = [
+    CsvRow(968, 2, "麦", ""),
+    CsvRow(969, 1, "「俺たちは旅の途中で。", ""),
+    CsvRow(970, 1, "　この先の", ""),
+    CsvRow(971, 3, "ななかまど", ""),
+    CsvRow(972, 1, "七竈", ""),
+    CsvRow(973, 1, "の町は…」", ""),
+]
+
+
+def test_a_native_message_with_a_break_and_ruby_claims_the_whole_split_run():
+    result = match_messages(parse_ss(NL_RUBY), NL_RUBY_ROWS)
+    assert result.rows == [(968, 969, 970, 971, 972, 973)]
+    assert result.unclaimed == []
+
+
+def test_an_nl_break_splits_the_run_into_rows():
+    rows = [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, "「あ", ""), CsvRow(2, 1, "い」", "")]
+    assert match_messages(parse_ss("【麦】「あnlい」R"), rows).rows == [(0, 1, 2)]
+
+
+def test_an_nli_break_splits_the_run_into_rows():
+    # The spec's rows 347/348: `…なのでは……NLIなんかパズー…`; the speaker row is invented.
+    rows = [CsvRow(346, 2, "麦", ""), CsvRow(347, 1, "「…なのでは……", ""), CsvRow(348, 1, "なんかパズー…」", "")]
+    result = match_messages(parse_ss("【麦】「…なのでは……NLIなんかパズー…」R"), rows)
+    assert result.rows == [(346, 347, 348)]
+    assert result.unclaimed == []
+
+
+def test_a_break_inside_one_row_still_matches_as_before():
+    # The trial's layout: the row quotes `NLI` itself. The old keys come first, so this match does not move.
+    rows = [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, "「あNLIい」", "")]
+    assert match_messages(parse_ss("【麦】「あNLIい」R"), rows).rows == [(0, 1)]
+
+
+def test_a_ruby_reading_row_inside_a_run_is_claimed():
+    # The spec's rows 80-83: `「` / kind 3 `りっか` / `六花` / `──」`.
+    rows = [
+        CsvRow(79, 2, "麦", ""),
+        CsvRow(80, 1, "「", ""),
+        CsvRow(81, 3, "りっか", ""),
+        CsvRow(82, 1, "六花", ""),
+        CsvRow(83, 1, "──」", ""),
+    ]
+    result = match_messages(parse_ss('【麦】「ruby("りっか")六花ruby──」R'), rows)
+    assert result.rows == [(79, 80, 81, 82, 83)]
+    assert result.unclaimed == []
+
+
+def test_rows_that_do_not_join_to_the_text_stay_unmatched():
+    rows = [CsvRow(0, 2, "麦", ""), CsvRow(1, 1, "「あ", ""), CsvRow(2, 1, "う」", "")]
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss("【麦】「あnlい」R"), rows)
+
+
+# Rule 7: the spec's four choices are kind 3 rows 246-249.
+def test_four_choices_claim_the_kind_3_rows_246_to_249():
+    scene = "@選択肢 = selbtn(\r\nい,\r\nろ,\r\nは,\r\nに\r\n)@選択肢終了\r\n"
+    rows = [CsvRow(245, 3, "選択肢", "")] + [CsvRow(246 + n, 3, text, "") for n, text in enumerate("いろはに")]
+    result = match_messages(parse_ss(scene), rows)
+    assert result.rows == [(246,), (247,), (248,), (249,)]
+
+
+def test_a_choice_whose_text_is_also_a_dialogue_row_claims_the_kind_3_row():
+    rows = [CsvRow(0, 1, "あ", ""), CsvRow(1, 3, "あ", "")]
+    result = match_messages(parse_ss("selbtn(あ)\r\n"), rows)
+    assert result.rows == [(1,)]
+    assert result.unclaimed == [0]  # the kind 1 row is no choice's: it stays for whatever message holds it
