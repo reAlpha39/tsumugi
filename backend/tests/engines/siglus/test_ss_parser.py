@@ -198,8 +198,10 @@ def test_a_koe_line_with_no_trailing_r_is_a_message():
     assert (message.shape, message.speaker, message.text) == ("native", "紗波", "「フリル」")
 
 
-def test_a_choice_label_with_no_koe_and_no_terminator_is_not_a_message():
-    assert parse_ss("選択肢のテキスト") == []
+def test_a_text_statement_with_no_koe_and_no_terminator_is_a_message():
+    # Spec rule 4 overturns the old refusal: anemoi writes `もしかしたら。` alone, and a bare choice label reads the
+    # same way. Choice menus are claimed by their `selbtn(` call, not by this rule.
+    assert [m.text for m in parse_ss("選択肢のテキスト")] == ["選択肢のテキスト"]
 
 
 @pytest.mark.parametrize("source", ["@TIME_FADE(52)", "@TIME_FADE_W(3)", "@TIME(1)", "@TRIAL()"])
@@ -311,3 +313,140 @@ def test_spaces_before_the_terminator_are_not_text():
     assert message.text == "愛に敗れてさすらう男、速川麦（ティアーズブラッド）"
     [tagged] = parse_ss("KOE(1,1)【河瀬】「Ｇｏ！」@delay(1596) @千春法被メット @bf(ch13_15)R")
     assert (tagged.speaker, tagged.text) == ("河瀬", "「Ｇｏ！」")
+
+
+# Native markup (specs/2026-11-05-siglus-full-import-design.md, rules 3 to 5). The lines are the spec's Problem
+# table, written the way the game stores them: cp932 with CRLF line ends.
+def _scene(*lines: str) -> str:
+    return decode_ss("\r\n".join(lines).encode("cp932") + b"\r\n")
+
+
+@pytest.mark.parametrize(
+    ("source", "text", "raw"),
+    [
+        (
+            "【麦】「俺たちは旅の途中で。nl　この先の七竈町…」R",
+            "「俺たちは旅の途中で。\n　この先の七竈町…」",
+            "「俺たちは旅の途中で。nl　この先の七竈町…」",
+        ),
+        ("【麦】「あnlい」R", "「あ\nい」", "「あnlい」"),
+        ("【麦】「あNlIい」R", "「あ\nい」", "「あNlIい」"),
+        (
+            "【麦】「なのでは……NLIなんかパズー…」R",
+            "「なのでは……\nなんかパズー…」",
+            "「なのでは……NLIなんかパズー…」",
+        ),
+    ],
+)
+def test_a_native_line_break_is_a_newline_in_text_and_kept_in_raw(source, text, raw):
+    [message] = parse_ss(_scene(source))
+    assert (message.shape, message.speaker, message.text, message.text_raw) == ("native", "麦", text, raw)
+
+
+def test_native_ruby_keeps_its_base_and_drops_the_reading():
+    [message] = parse_ss(_scene('【麦】「ruby("りっか")六花ruby──」R'))
+    assert message.text == "「六花──」"
+    assert message.text_raw == '「ruby("りっか")六花ruby──」'
+
+
+def test_native_ruby_may_have_spaces_around_each_part():
+    [message] = parse_ss(_scene('【麦】「ruby ( "ネイチャー" ) 大自然 ruby」R'))
+    assert message.text == "「大自然」"
+    assert message.text_raw == '「ruby ( "ネイチャー" ) 大自然 ruby」'
+
+
+def test_two_ruby_constructs_and_a_break_inside_a_base():
+    [message] = parse_ss(_scene('ruby("あ")亜rubyとruby("い")伊nl井ruby。R'))
+    assert message.text == "亜と伊\n井。"
+
+
+@pytest.mark.parametrize("source", ['ruby("あ")亜', 'ruby("あ"亜ruby', 'ruby(あ)亜ruby', 'ruby("あ")亜rub'])
+def test_a_ruby_construct_that_is_not_whole_is_not_a_message(source):
+    assert parse_ss(_scene(source + "R")) == []
+
+
+def test_a_quoted_literal_is_text_with_its_ascii_and_spaces():
+    [message] = parse_ss(_scene('"by "スピカR'))
+    assert (message.shape, message.speaker, message.text, message.text_raw) == (
+        "native", None, "by スピカ", '"by "スピカ'
+    )
+
+
+def test_a_break_word_inside_a_literal_is_literal_text():
+    [message] = parse_ss(_scene('【麦】"nl"と"NLI"R'))
+    assert (message.text, message.text_raw) == ("nlとNLI", '"nl"と"NLI"')
+
+
+def test_a_literal_with_no_closing_quote_is_not_a_message():
+    assert parse_ss(_scene('"byスピカR')) == []
+
+
+def test_a_half_width_space_between_japanese_words_is_text():
+    [message] = parse_ss(_scene("【麦】！？ 私R"))
+    assert (message.text, message.text_raw) == ("！？ 私", "！？ 私")
+
+
+def test_an_inline_command_after_the_closing_quote_is_removed():
+    [message] = parse_ss(_scene("KOE(1,1)【麦】「あ」@bc(4555, sp13_14)R"))
+    assert (message.speaker, message.text, message.text_raw) == ("麦", "「あ」", "「あ」")
+
+
+def test_an_inline_command_between_markup_is_removed():
+    [message] = parse_ss(_scene("【麦】「あnl@delay(100)い」R"))
+    assert (message.text, message.text_raw) == ("「あ\nい」", "「あnlい」")
+
+
+@pytest.mark.parametrize("terminator", ["", "R"])
+def test_the_closing_r_is_optional(terminator):
+    [message] = parse_ss(_scene("もしかしたら。" + terminator))
+    assert (message.shape, message.speaker, message.text, message.text_raw) == (
+        "native", None, "もしかしたら。", "もしかしたら。"
+    )
+
+
+def test_a_speaker_line_with_no_r_is_a_message():
+    [message] = parse_ss(_scene("【麦】「あ」"))
+    assert (message.speaker, message.text) == ("麦", "「あ」")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@選択肢終了",
+        "$$x = 1",
+        "if(a)",
+        "#ラベル",
+        "abc「あ」R",
+        "「あ」RR",
+        "「あ」nlx",
+        "set_flag(1)",
+        "KOE(1,1)",
+        "【麦】",
+    ],
+)
+def test_a_statement_that_is_not_dialogue_is_not_a_message(source):
+    assert parse_ss(_scene(source)) == []
+
+
+def test_an_assigned_selbtn_call_is_not_a_native_message():
+    source = "@選択肢 = selbtn(背景, 生意気盛りの１０歳, 優しい人)"
+    assert [m for m in parse_ss(_scene(source)) if m.shape == "native"] == []
+
+
+def test_a_markup_message_keeps_its_place_among_the_others():
+    messages = parse_ss(_scene("【麦】「あ」R", "【麦】「いnlう」R", '@T("【サナ】「え」")R', "もしかしたら。"))
+    assert [(m.ordinal, m.shape, m.text) for m in messages] == [
+        (0, "native", "「あ」"),
+        (1, "native", "「い\nう」"),
+        (2, "macro", "「え」"),
+        (3, "native", "もしかしたら。"),
+    ]
+
+
+def test_read_native_markup_reads_one_argument_of_markup():
+    from app.engines.siglus.ss_parser import read_native_markup
+
+    assert read_native_markup('ruby("あ")亜ruby nl"x y"', frozenset()) == ("亜 \nx y", 'ruby("あ")亜ruby nl"x y"')
+    assert read_native_markup("背景", frozenset()) == ("背景", "背景")
+    assert read_native_markup("a, b", frozenset()) is None
+    assert read_native_markup("@選択肢終了", frozenset()) is None
