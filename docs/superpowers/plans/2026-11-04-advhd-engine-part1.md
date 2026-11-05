@@ -43,6 +43,7 @@
 - `backend/app/engines/advhd/__init__.py` — empty, marks the package.
 - `backend/app/engines/advhd/arc.py` — the container: `is_arc`, `list_names`, `read_arc`, `write_arc`, `ArcFormatError`, `encrypt`, `decrypt`, `is_script_file`.
 - `backend/app/engines/advhd/adapter.py` — `AdvhdAdapter` (detection, import; export/build/install raise `PART_TWO`), `advhd_archives`, `NOTHING_TO_EXTRACT`, the `.ws2`/JSON helpers.
+- `backend/app/engines/advhd/markup.py` — `to_plain`, `from_plain`, `UnknownMarkup`: ruby and `%` codes (Task 4b).
 - `backend/app/engines/advhd/extract.py` — `extract_scripts(settings, game_path, work, log, run) -> Extracted`: our reader unpacks each script archive, then one `extractlocal` per script.
 - `backend/app/advhd_extract.py` — `start_advhd_extract`, `run_advhd_extract`: the job, the shape of `yuris_extract.py`.
 - `backend/tests/engines/advhd/` — `conftest.py`, `helpers.py`, `test_arc.py`, `test_detect.py`, `test_extract.py`, `test_import.py`, `test_extract_job.py`.
@@ -1135,6 +1136,155 @@ git commit -m "feat: extract AdvHD scripts one VNTextPatch call at a time"
 
 ---
 
+### Task 4b: Message markup (added after Task 1 Step 4's gate)
+
+Task 1 Step 4 found markup on the owner's games (2026-11-05), so the import masks it before Task 5 runs:
+
+| mark | eromanga (4,636 messages) | 虜ノ桜 (15,770) | what it is |
+|---|---|---|---|
+| `{base:reading}` | 11 | 0 | ruby: `{蠕動:ぜんどう}`, `{アレ:・・}` (emphasis dots), `{ＰＮ:ペンネーム}` |
+| `%XS20` | 2 (both `02_00`, at the start of the body) | 0 | a control code before the text |
+| `[`, `<`, `\` | 0 | 0 | |
+
+Same approach as `bgi/markup.py` and `artemis/markup.py` (read both module notes first): ruby becomes
+`base《reading》` with no token, so the prompt's existing "Text in 《》 is a ruby reading hint; never output it" line
+applies and the export drops the hint; a `%` code becomes `[Tn]`, kept verbatim, which the Kirikiri parser masks into
+a kept tag that QC checks; anything else in `{}` or `[]` raises `UnknownMarkup`, and the import names that script in
+`unreadable` rather than translating around markup it does not know. A lone `%` not followed by a capital letter is
+text (a percent sign), not a code.
+
+**Files:**
+- Create: `backend/app/engines/advhd/markup.py`
+- Test: `backend/tests/engines/advhd/test_markup.py`
+
+**Interfaces:**
+- Produces: `to_plain(message: str) -> tuple[str, tuple[str, ...]]`, `from_plain(view: str, tokens: tuple[str, ...]) -> str`,
+  `class UnknownMarkup(ValueError)`. Task 5's import uses `to_plain`; part 2's export uses `from_plain` with the tokens
+  of the same entry, as Artemis's export does.
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/engines/advhd/test_markup.py` (invented text, as every fixture):
+
+```python
+"""AdvHD message markup: `{base:reading}` ruby and `%` control codes, masked on import and restored on export."""
+
+import pytest
+
+from app.engines.advhd.markup import UnknownMarkup, from_plain, to_plain
+
+
+def test_ruby_becomes_a_reading_hint_with_no_token():
+    assert to_plain("空が{茜:あかね}色だ。") == ("空が茜《あかね》色だ。", ())
+
+
+def test_a_name_ruby_is_a_hint_too():
+    assert to_plain("その{ＰＮ:ペンネーム}は有名だ") == ("そのＰＮ《ペンネーム》は有名だ", ())
+
+
+def test_a_blank_reading_leaves_the_base():
+    assert to_plain("{雨:}が降る") == ("雨が降る", ())
+
+
+def test_a_control_code_is_a_kept_token():
+    assert to_plain("%XS20「待って！」") == ("[T0]「待って！」", ("%XS20",))
+
+
+def test_two_codes_get_their_own_tokens():
+    assert to_plain("%XS20大きい%XS0小さい") == ("[T0]大きい[T1]小さい", ("%XS20", "%XS0"))
+
+
+def test_a_percent_sign_is_text():
+    assert to_plain("成功率は50%だ") == ("成功率は50%だ", ())
+
+
+def test_from_plain_restores_codes_and_drops_hints():
+    view, tokens = to_plain("%XS20「{茜:あかね}だ」")
+    assert from_plain("[T0]\"It's Akane《あかね》\"", tokens) == "%XS20\"It's Akane\""
+
+
+def test_an_out_of_range_token_is_left_standing():
+    assert from_plain("[T3]x", ("%XS20",)) == "[T3]x"
+
+
+@pytest.mark.parametrize("message", ["{茜あかね", "閉じ}る", "[r]改行", "a]b", "{:よみ}"])
+def test_unknown_markup_is_refused(message):
+    with pytest.raises(UnknownMarkup):
+        to_plain(message)
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_markup.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'app.engines.advhd.markup'`.
+
+- [ ] **Step 3: Implement `backend/app/engines/advhd/markup.py`**
+
+```python
+"""AdvHD inline markup: `{base:reading}` ruby and `%` control codes such as `%XS20`.
+
+Measured on the owner's games (Task 1 Step 4, 2026-11-05): 11 ruby spans and 2 `%XS20` codes in one 1.9.x game, none
+in the 2.1.x one, and no `[`, `<` or `\\` in any message.
+
+- Ruby is handed over as `base《reading》`, the way Kirikiri, BGI and Artemis hand one over: the prompt says the 《》
+  text is a hint never to output, and export drops it, because the engine would draw it as furigana over English. A
+  reading can carry the joke or a name (`{ＰＮ:ペンネーム}`), which the model can tell from furigana and a regex cannot.
+- A `%` code (`%` then capitals, then digits) is kept: the view carries `[Tn]` and export writes the code back
+  verbatim. `[Tn]`, not `[[Tn]]`, for the reason in `bgi/markup.py`: the pipeline reads this source with the Kirikiri
+  parser, which masks `[Tn]` into a kept tag QC checks. A `%` with no capital after it is a percent sign.
+- Anything else in `{}` or `[]` raises `UnknownMarkup`: it would otherwise be translated around and written back over
+  the game's own markup.
+"""
+
+import re
+
+RUBY = re.compile(r"\{(?P<base>[^{}:\[\]]+):(?P<reading>[^{}\[\]]*)\}")
+CODE = re.compile(r"%[A-Z]+\d*")
+BRACKET = re.compile(r"[{}\[\]]")
+
+
+class UnknownMarkup(ValueError):
+    """Markup this engine does not know. Carries the offending text."""
+
+
+def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
+    """The message as the pipeline should see it, and the tokens that must come back on export."""
+    text = RUBY.sub(lambda m: f"{m['base']}《{m['reading'].strip()}》" if m["reading"].strip() else m["base"], message)
+    if found := BRACKET.search(text):
+        raise UnknownMarkup(f"unknown AdvHD markup at {text[max(0, found.start() - 5):found.end() + 5]!r}")
+    tokens: list[str] = []
+
+    def token(m: re.Match[str]) -> str:
+        tokens.append(m.group(0))
+        return f"[T{len(tokens) - 1}]"
+
+    return CODE.sub(token, text), tuple(tokens)
+
+
+def from_plain(view: str, tokens: tuple[str, ...]) -> str:
+    """The reverse: `[Tn]` back to its code (an out-of-range `n` is left standing), and every `《reading》` dropped."""
+
+    def placeholder(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        return tokens[n] if n < len(tokens) else m.group(0)
+
+    return re.sub(r"《[^》]*》", "", re.sub(r"\[T(\d+)\]", placeholder, view))
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `cd backend && .venv/bin/python -m pytest tests/engines/advhd/test_markup.py -v`
+Expected: PASS, 13 tests (the parametrised one counts 5).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add backend/app/engines/advhd/markup.py backend/tests/engines/advhd/test_markup.py
+git commit -m "feat: mask AdvHD ruby and control codes" -m "Task 1 Step 4 on eromanga: 11 {base:reading} ruby spans, 2 %XS20 codes; 虜ノ桜: none. No [ < or \\ in either game."
+```
+
+---
+
 ### Task 5: The adapter — detection and import
 
 **Files:**
@@ -1145,8 +1295,8 @@ git commit -m "feat: extract AdvHD scripts one VNTextPatch call at a time"
 - Modify: `backend/tests/engines/siglus/test_plumbing.py` (`test_registered_last`: Siglus is no longer last)
 - Test: `backend/tests/engines/advhd/test_import.py`, `backend/tests/api/test_patch_api.py` (one new test)
 
-**Gate:** read Task 1 Step 4's result (its commit message) first. If it found `[`, `<` or `%` in messages, stop: the
-plan is amended with a masking step before this task runs.
+**Gate (cleared 2026-11-05):** Task 1 Step 4 found `{…:…}` ruby and `%XS20` codes, so Task 4b's `markup.py` masks
+them and this task's import uses it. Task 4b must be committed before this task starts.
 
 **Interfaces:**
 - Consumes: `advhd_archives`, `script_archives`, `has_exe`, `NOTHING_TO_EXTRACT`, `PART_TWO` from Task 3.
@@ -1239,6 +1389,27 @@ def test_a_macro_name_is_dialogue_with_no_speaker(tmp_path):
     assert file.messages[0].source_hash == scn.entry_hash("<@FIRNAME>", "「行こう」")  # the export still sees the macro
     staged = json.loads((tmp_path / "w/source.new/Rio1/01_00.ws2.json").read_text(encoding="utf-8"))
     assert staged[0]["name"] == "<@FIRNAME>"
+
+
+def test_markup_is_masked_and_the_hash_stays_over_the_raw_message(tmp_path):
+    """The view is what the pipeline sees; the hash and the sidecar keep the raw entry for part 2's export."""
+    entries = [{"name": "少女", "message": "%XS20「{茜:あかね}色！」"}]
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    (file,) = run(game, dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, entries)}), tmp_path / "w").files
+    assert file.messages[0].source_raw == "[T0]「茜《あかね》色！」"
+    assert file.messages[0].source_hash == scn.entry_hash("少女", "%XS20「{茜:あかね}色！」")
+    staged = json.loads((tmp_path / "w/source.new/Rio1/01_00.ws2.json").read_text(encoding="utf-8"))
+    assert staged[0]["message"] == "%XS20「{茜:あかね}色！」"
+
+
+def test_unknown_markup_names_the_script_and_the_rest_imports(tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    got = run(game, dump(tmp_path, {
+        "Rio1/01_00.ws2": (SCENE_A, ENTRIES_A),
+        "Rio1/02_00.ws2": (SCENE_A, [{"message": "[r]知らない記法"}]),
+    }), tmp_path / "w")
+    assert [f.relative_path for f in got.files] == ["Rio1/01_00.ws2"]
+    assert got.unreadable == ["Rio1/02_00.ws2"]
 
 
 def test_the_same_name_in_two_archive_folders_imports_twice(tmp_path):
@@ -1405,12 +1576,18 @@ class AdvhdAdapter(EngineAdapter):
                 continue
             if not entries:  # read fine, no text: nothing to translate and nothing to patch
                 continue
+            try:
+                messages = _messages(entries)
+            except UnknownMarkup as e:  # markup we do not know: never translated around, named instead
+                logger.warning("%s: %s", rel, e)
+                unreadable.append(rel)
+                continue
             data = (folder / rel).read_bytes()
             target = stage / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             (stage / f"{rel}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-            files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), _messages(entries)))
+            files.append(ExtractedFile(rel, hashlib.sha256(data).hexdigest(), messages))
         return files
 
     # The build route reads a ValueError as "nothing to export", so the build's refusals are RuntimeErrors (424, with
@@ -1457,15 +1634,16 @@ def _speaker(name: str | None) -> str | None:
 
 
 def _messages(entries: list[dict]) -> list[ExtractedMessage]:
-    """One message per entry, `ordinal` being its index. A `.ws2` message is plain text, so it is kept verbatim (Task 1
-    Step 4 measured what it holds). A macro speaker is still dialogue; `source_hash` is over the raw entry, macro
-    included, so part 2's stale check compares like with like and its export writes the macro back."""
+    """One message per entry, `ordinal` being its index. `source_raw` is the masked view (`advhd.markup`): ruby becomes
+    a `base《reading》` hint and a `%` code a `[Tn]` token. Markup it does not know raises `UnknownMarkup`. A macro
+    speaker is still dialogue; `source_hash` is over the raw entry, macro and markup included, so part 2's stale check
+    compares like with like and its export writes them back."""
     return [
         ExtractedMessage(
             i,
             "dialogue" if e.get("name") else "narration",
             _speaker(e.get("name")),
-            e["message"],
+            to_plain(e["message"])[0],
             scn.entry_hash(e.get("name"), e["message"]),
         )
         for i, e in enumerate(entries)
@@ -1478,7 +1656,7 @@ def _nothing_read(unreadable: list[str]) -> str:
     return f"could not read any story script: {', '.join(unreadable[:5])}"
 ```
 
-Add the imports the class needs at the top of the file (`hashlib`, `json`, `shutil`, `Settings`, `EngineAdapter`, `ExtractedFile`, `ExtractedMessage`, `ImportFailed`, `ImportResult`, `NeedsExtraction`, and `scn` from `app.engines.kirikiri`).
+Add the imports the class needs at the top of the file (`hashlib`, `json`, `shutil`, `Settings`, `EngineAdapter`, `ExtractedFile`, `ExtractedMessage`, `ImportFailed`, `ImportResult`, `NeedsExtraction`, `scn` from `app.engines.kirikiri`, and `UnknownMarkup`, `to_plain` from `app.engines.advhd.markup`).
 
 - [ ] **Step 4: Register the adapter**
 
@@ -1904,6 +2082,9 @@ In `docs/known-limits.md`, add:
 
 - Two of 虜ノ桜's 151 scripts (`T26_s1_15`, `T26_s4_05`) are a third script preamble VNTextPatch's three disassemblers reject; they hold 35 and 80 dialogue lines and are reported unreadable. Part 2 adds the preamble.
 - A `.ws2` message is cp932 on 1.9.x and UTF-16LE on 2.1.x; the tool change makes both readable, and the cp932 build check in part 2 applies to both.
+- A message's `{base:reading}` ruby reaches the model as `base《reading》` and is dropped on export, and a `%XS20`-style
+  code is a kept `[Tn]` token; any other `{}` or `[]` markup makes the import name that script unreadable (measured:
+  11 ruby spans and 2 codes in eromanga, none in 虜ノ桜).
 - A `<@…>` speaker name (`<@FIRNAME>`, the player's own name) imports with no speaker: the line is dialogue, auto speaker naming skips it, and the sidecar keeps the macro for part 2's export.
 - The same script name in two archives (`Rio.arc` and `Rio1.arc`) is imported twice, once under each archive's folder; whether the game uses only the later one is unmeasured.
 - Only the `.arc` container is detected. A `.pfs` game is Artemis's, not this engine's.
@@ -1946,6 +2127,9 @@ On the owner's Windows box, with the real server started from `start.bat`:
   per-archive folders there are rebuilt from nothing on every build.
 - **Build per archive.** A file's `relative_path` starts with its archive's folder, and `archives.json` maps each folder
   back to the archive's path, so the build groups exported scripts by that folder.
+- **Markup on export.** The export runs each translated body through `markup.from_plain` with the tokens of that
+  entry's raw message (`to_plain(entry["message"])[1]`), as `artemis/adapter.py` does, so `%XS20` comes back and the
+  ruby hint is dropped.
 - **The macro.** The export writes a `<@…>` name back as it stands (the sidecar has it); only the owner's call after
   the field check changes that.
 - **Duplicate names.** If the field check shows the game reads only the later archive's copy of a shared name, part 2
