@@ -46,6 +46,17 @@ def test_a_scene_in_a_subfolder_and_a_text_map_in_another_case(tmp_path):
     assert measure(folder).readable == ["sub/001_ok.ss"]
 
 
+def test_a_999_or_9999_script_is_not_a_story_scene(tmp_path):
+    folder = scenes(tmp_path, {"001_ok": GOOD, "9999_マクロ": GOOD, "999_x": GOOD})
+    assert measure(folder).readable == ["001_ok.ss"]
+
+
+def test_all_counts_every_scene_whatever_its_name(tmp_path):
+    folder = scenes(tmp_path, {"001_ok": GOOD, "a01x": GOOD, "_000_x": (UNMATCHED, SANA_ROWS), "9999_x": GOOD})
+    result = measure(folder, all_scenes=True)
+    assert sorted(result.readable) == ["001_ok.ss", "9999_x.ss", "a01x.ss"] and list(result.unreadable) == ["_000_x.ss"]
+
+
 def test_main_prints_causes_summary_and_kinds_and_exits_zero(tmp_path, capsys):
     folder = scenes(tmp_path, {"001_ok": GOOD, "002_a": (UNMATCHED, SANA_ROWS), "003_b": (SANA + "\n", UNCLAIMED)})
     assert main([str(folder)]) == 0
@@ -58,6 +69,13 @@ def test_main_prints_causes_summary_and_kinds_and_exits_zero(tmp_path, capsys):
 def test_a_missing_or_empty_folder_says_so_and_exits_zero(tmp_path, capsys, make):
     assert main([str(make(tmp_path))]) == 0
     assert "no story scenes" in capsys.readouterr().out
+
+
+def test_the_all_flag_reaches_the_command_line(tmp_path):
+    folder = scenes(tmp_path, {"a01x": GOOD, "_000_x": (UNMATCHED, SANA_ROWS)})
+    done = subprocess.run([sys.executable, "-X", "utf8", "-m", "app.engines.siglus.measure", "--all", str(folder)],
+                          cwd=Path(__file__).parents[3], capture_output=True, encoding="utf-8")
+    assert done.returncode == 0 and "1/2 story scenes readable" in done.stdout
 
 
 def test_the_module_runs_from_the_command_line_and_writes_nothing(tmp_path):

@@ -2,7 +2,8 @@
 
 The part's acceptance gate (spec rule 11). It runs the import's own read path (`adapter._scene` over the folder as
 `import_scripts` finds it) and only reports: it writes nothing, calls no tool and opens no database. A story scene is
-a scene whose file name starts with three digits, `999_` excepted.
+a scene whose file name starts with three digits and not with `999` (`999_` and `9999_` are developer scripts);
+`--all` counts every `.ss` scene the import reads instead, whatever its name.
 """
 
 import csv
@@ -16,7 +17,7 @@ from pathlib import Path
 from app.engines.siglus.adapter import SCENE_SUFFIX, UnclaimedRows, _by_case, _folder_files, _scene
 
 _STORY_NAME = re.compile(r"\d{3}")
-_NOT_STORY = "999_"
+_NOT_STORY = "999"
 UNCLAIMED = "unclaimed"
 
 
@@ -36,13 +37,14 @@ def _kind(error: Exception) -> str:
     return UNCLAIMED if isinstance(error, UnclaimedRows) else type(error).__name__
 
 
-def measure(dump: Path) -> MeasureResult:
+def measure(dump: Path, *, all_scenes: bool = False) -> MeasureResult:
     found = _folder_files(dump)
     names = _by_case(found)
     readable: list[str] = []
     unreadable: dict[str, str] = {}
     kinds: dict[str, str] = {}
-    for rel in filter(_is_story, found):
+    scenes = [rel for rel in found if rel.lower().endswith(SCENE_SUFFIX)]  # the set `import_scripts` takes
+    for rel in scenes if all_scenes else filter(_is_story, scenes):
         try:
             _scene(dump, rel, names)
         except (ValueError, OSError, csv.Error) as e:  # the errors `_stage_scenes` calls a scene unreadable
@@ -54,13 +56,16 @@ def measure(dump: Path) -> MeasureResult:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    every = "--all" in args
+    args = [a for a in args if a != "--all"]
     if len(args) != 1:
-        print("usage: python -m app.engines.siglus.measure <dump folder>")
+        print("usage: python -m app.engines.siglus.measure [--all] <dump folder>")
         return 0
-    result = measure(Path(args[0]))
+    result = measure(Path(args[0]), all_scenes=every)
     total = len(result.readable) + len(result.unreadable)
     if not total:
-        print(f"no story scenes (a name starting with three digits) found in {args[0]}")
+        print(f"no story scenes (a name starting with three digits, not 999) found in {args[0]}; "
+              "--all counts every .ss scene")
         return 0
     for rel, cause in result.unreadable.items():
         print(f"{rel}: {cause}")
