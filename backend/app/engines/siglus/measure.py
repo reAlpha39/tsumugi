@@ -3,7 +3,9 @@
 The part's acceptance gate (spec rule 11). It runs the import's own read path (`adapter._scene` over the folder as
 `import_scripts` finds it) and only reports: it writes nothing, calls no tool and opens no database. A story scene is
 a scene whose file name starts with three digits and not with `999` (`999_` and `9999_` are developer scripts);
-`--all` counts every `.ss` scene the import reads instead, whatever its name.
+`--all` counts every `.ss` scene the import reads instead, whatever its name. After the cause counts it prints how often
+the fallbacks were needed over the readable scenes: `fallback tags` (tokens the inferred vocabulary split because the
+game's `.inc` dictionary had no name for them) and `fallback speakers` (speakers the matcher's alias rule placed).
 """
 
 import csv
@@ -15,7 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.engines.siglus.adapter import SCENE_SUFFIX, UnclaimedRows, _by_case, _folder_files, _scene
-from app.engines.siglus.vocabulary import game_tag_names
+from app.engines.siglus.inc_dict import read_inc_dictionary
+from app.engines.siglus.vocabulary import Fallbacks, game_tag_names
 
 _STORY_NAME = re.compile(r"\d{3}")
 _NOT_STORY = "999"
@@ -27,6 +30,7 @@ class MeasureResult:
     readable: list[str]
     unreadable: dict[str, str]  # scene -> the message the import would give
     kinds: dict[str, str] = field(default_factory=dict, compare=False)  # scene -> cause kind, for the counts
+    fallbacks: Fallbacks = field(default=Fallbacks(), compare=False)  # over the readable scenes
 
 
 def _is_story(rel: str) -> bool:
@@ -46,14 +50,17 @@ def measure(dump: Path, *, all_scenes: bool = False) -> MeasureResult:
     kinds: dict[str, str] = {}
     scenes = [rel for rel in found if rel.lower().endswith(SCENE_SUFFIX)]  # the set `import_scripts` takes
     tags = game_tag_names(dump, scenes)  # the vocabulary of every scene, as the import reads each one
+    dictionary = read_inc_dictionary(dump, found)
+    fallbacks = Fallbacks()
     for rel in scenes if all_scenes else filter(_is_story, scenes):
         try:
-            _scene(dump, rel, names, tags)
+            _, _, used = _scene(dump, rel, names, tags, dictionary)
         except (ValueError, OSError, csv.Error) as e:  # the errors `_stage_scenes` calls a scene unreadable
             unreadable[rel], kinds[rel] = str(e), _kind(e)
         else:
             readable.append(rel)
-    return MeasureResult(readable, unreadable, kinds)
+            fallbacks = Fallbacks(fallbacks.tags + used.tags, fallbacks.speakers + used.speakers)
+    return MeasureResult(readable, unreadable, kinds, fallbacks)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -74,6 +81,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"{len(result.readable)}/{total} story scenes readable")
     for kind, count in Counter(result.kinds.values()).most_common():
         print(f"{kind}: {count}")
+    print(f"fallback tags: {result.fallbacks.tags}")
+    print(f"fallback speakers: {result.fallbacks.speakers}")
     return 0
 
 

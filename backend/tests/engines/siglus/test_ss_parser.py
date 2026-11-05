@@ -686,3 +686,96 @@ def test_an_open_tag_at_the_end_of_the_scene_reads_what_it_did_before():
 def test_the_ordinals_stay_in_source_order_across_a_joined_tag_call():
     messages = parse_ss(_scene("「あ」R", "「い」@bc(1,", "2)R", "「う」R"))
     assert [(m.ordinal, m.text) for m in messages] == [(0, "「あ」"), (1, "「い」"), (2, "「う」")]
+
+
+# Task 9: the game's own `.inc` dictionary decides first (D2 commands, D3 speakers, D4 a command's leftover text); the
+# inferred vocabulary and the matcher's alias rule are what is left when it says nothing.
+from app.engines.siglus.inc_dict import parse_inc  # noqa: E402
+
+INC = parse_inc("\r\n".join([
+    "#define\t\t@揺れ\t\t\t@shake_round",
+    "#macro\t@揺れ弱(@wait(0), @time(120), @end_order(0))\t\t@shake_round(@wait, @time, 2, 10, @end_order)",
+    "#define\t\t【有村さん】\t\t\t【町民女性１】",
+    "#define\t\t【瑞希＿２】\t\t\t【女の子２】",
+]))
+
+
+def test_an_inc_command_name_splits_a_token_no_scene_writes_alone():  # D2
+    source = _scene("@揺れ弱雑に背中を叩いてきて、そのまま去っていった。R")
+    assert [m.text for m in parse_ss(source, dictionary=INC)] == ["雑に背中を叩いてきて、そのまま去っていった。"]
+    assert parse_ss(source) == []  # without the dictionary the token only ever appears fused: stripped whole
+
+
+def test_the_longest_inc_name_wins_over_its_own_prefix():  # D2
+    [message] = parse_ss(_scene("@揺れ弱雑にR"), dictionary=INC)
+    assert message.text == "雑に"  # `揺れ弱`, not `揺れ` and the text `弱雑に`
+
+
+def test_a_token_no_inc_name_is_a_prefix_of_falls_back_to_the_inferred_vocabulary_and_is_counted():  # D2, D6
+    scene = _scene("@大声なんかいた！@声リセットR")
+    [fallback] = parse_ss(scene, frozenset({"大声"}), INC)
+    assert (fallback.text, fallback.fallback_tags) == ("なんかいた！", 1)
+    [by_inc] = parse_ss(_scene("@揺れ弱雑にR"), frozenset({"大声"}), INC)
+    assert by_inc.fallback_tags == 0  # the dictionary split it
+
+
+def test_the_inferred_vocabulary_splits_as_before_without_a_dictionary_and_counts_too():  # D2, D6
+    [message] = parse_ss(_scene("@大声なんかいた！@声リセットR"), frozenset({"大声"}))
+    assert (message.text, message.fallback_tags) == ("なんかいた！", 1)
+    [whole] = parse_ss(_scene("@大声R", "「あ」R"), frozenset({"大声"}))
+    assert whole.fallback_tags == 0  # a token that is a whole name leaves nothing to split
+
+
+def test_a_defined_speaker_box_keeps_its_written_speaker_and_carries_the_define_for_the_matcher():  # D3 step 2
+    [message] = parse_ss(_scene("KOE(609300150,051)【有村さん】「妹にチャイナ服を着せていたらしいわよ」R"), dictionary=INC)
+    assert (message.speaker, message.text) == ("有村さん", "「妹にチャイナ服を着せていたらしいわよ」")
+    assert message.defined_speaker == "町民女性１"
+
+
+def test_an_undefined_speaker_and_a_game_without_a_dictionary_carry_no_define():  # D3
+    line = _scene("【有村さん】「あ」R", "【麦】「い」R")
+    assert [(m.speaker, m.defined_speaker) for m in parse_ss(line, dictionary=INC)] == [
+        ("有村さん", "町民女性１"), ("麦", None)]
+    assert [(m.speaker, m.defined_speaker) for m in parse_ss(line)] == [("有村さん", None), ("麦", None)]
+
+
+def test_a_define_is_looked_up_by_the_whole_written_name():  # D3: the `＿N` handling is the matcher's, after the define
+    [message] = parse_ss(_scene("【瑞希＿２】「あ」R"), dictionary=INC)
+    assert (message.speaker, message.defined_speaker) == ("瑞希＿２", "女の子２")
+
+
+LEFTOVER = ["@揺れ小", "雑に背中を叩いてきて、そのまま去っていった。R"]
+
+
+def test_the_leftover_of_an_inc_command_on_a_line_with_no_r_joins_the_next_text():  # D4
+    [message] = parse_ss(_scene(*LEFTOVER), dictionary=INC)
+    assert (message.shape, message.speaker) == ("native", None)
+    assert (message.text, message.text_raw) == ("小雑に背中を叩いてきて、そのまま去っていった。",) * 2
+
+
+def test_the_leftover_does_not_join_without_the_dictionary_or_across_a_closing_r():  # D4
+    # today `揺れ小` is one token stripped whole, and the next line is a message of its own
+    assert [m.text for m in parse_ss(_scene(*LEFTOVER))] == ["雑に背中を叩いてきて、そのまま去っていった。"]
+    assert [m.text for m in parse_ss(_scene("@揺れ小R", LEFTOVER[1]), dictionary=INC)] == [
+        "小", "雑に背中を叩いてきて、そのまま去っていった。"]
+
+
+def test_a_leftover_followed_by_something_else_is_a_message_of_its_own():  # D4: anything else keeps today's rules
+    assert [m.text for m in parse_ss(_scene("@揺れ小", "【麦】「あ」R"), dictionary=INC)] == ["小", "「あ」"]
+    assert [m.text for m in parse_ss(_scene("@揺れ小", "@bc(1,2)", "「あ」R"), dictionary=INC)] == ["小", "「あ」"]
+    assert [m.text for m in parse_ss(_scene("@揺れ小"), dictionary=INC)] == ["小"]
+
+
+def test_a_command_with_no_leftover_is_no_message_and_joins_nothing():  # D4
+    assert [m.text for m in parse_ss(_scene("@揺れ", "「あ」R"), dictionary=INC)] == ["「あ」"]
+
+
+def test_a_blank_line_or_a_comment_between_the_leftover_and_the_text_still_joins():  # D4
+    [message] = parse_ss(_scene("@揺れ小", "", "// 間", LEFTOVER[1]), dictionary=INC)
+    assert message.text == "小雑に背中を叩いてきて、そのまま去っていった。"
+
+
+def test_the_leftover_before_a_choice_menu_is_a_message_of_its_own():  # D4
+    messages = parse_ss(_scene("@揺れ小", "selbtn(あ, い)"), dictionary=INC)
+    assert [(m.shape, m.text) for m in messages] == [("native", "小"), ("choice", "あ"), ("choice", "い")]
+    assert [m.ordinal for m in messages] == [0, 1, 2]

@@ -655,3 +655,46 @@ def test_the_normal_speaker_lookup_runs_before_the_alias_rule():
     rows = [CsvRow(0, 2, "広美２５歳", ""), CsvRow(1, 1, "「あ」", "")]
     result = match_messages(parse_ss("【広美２５歳】「あ」R"), rows)
     assert (result.rows, result.nameless) == ([(0, 1)], frozenset())
+
+
+# Task 9, D3/D4: the `.inc` dictionary names the speaker and joins a command's leftover text, so the matcher finds the
+# rows by name instead of falling back to the alias rule.
+from app.engines.siglus.inc_dict import parse_inc  # noqa: E402
+
+DEFINES = parse_inc("#define\t\t【有村さん】\t\t\t【町民女性１】\r\n#define\t\t@揺れ\t\t@shake_round\r\n")
+ARIMURA = "KOE(609300150,051)【有村さん】「妹にチャイナ服を着せていたらしいわよ」R"
+ARIMURA_ROWS = [CsvRow(0, 2, "町民女性１", ""), CsvRow(1, 1, "「妹にチャイナ服を着せていたらしいわよ」", "")]
+
+
+def test_a_speaker_no_row_names_but_the_game_defines_claims_the_define_values_row():  # D3 step 2
+    result = match_messages(parse_ss(ARIMURA, dictionary=DEFINES), ARIMURA_ROWS)
+    assert (result.rows, result.nameless, result.unclaimed) == ([(0, 1)], frozenset(), [])
+    assert result.renamed == {0: "町民女性１"}  # the message is stored as the name the game shows
+
+
+def test_the_same_scene_without_the_dictionary_takes_the_alias_rule():  # D3 step 3
+    result = match_messages(parse_ss(ARIMURA), ARIMURA_ROWS)
+    assert (result.rows, result.nameless, result.unclaimed, result.renamed) == ([(1,)], {0}, [], {})
+
+
+def test_a_speaker_a_row_names_keeps_its_written_speaker_even_when_the_game_defines_it():  # D3 step 1 first
+    inc = parse_inc("#define\t【スピカ／少女】\t【少女】\r\n")
+    rows = [CsvRow(0, 2, "少女", ""), CsvRow(1, 1, "「踏んでるわよ」", "")]
+    result = match_messages(parse_ss("【スピカ／少女】「踏んでるわよ」R", dictionary=inc), rows)
+    assert (result.rows, result.nameless, result.renamed) == ([(0, 1)], frozenset(), {})
+
+
+def test_a_define_whose_value_no_row_names_is_still_nameless_and_still_needs_its_text_row():  # D3 step 3
+    result = match_messages(parse_ss(ARIMURA, dictionary=DEFINES), [CsvRow(0, 1, "「妹にチャイナ服を着せていたらしいわよ」", "")])
+    assert (result.rows, result.nameless, result.renamed) == ([(0,)], {0}, {})
+    with pytest.raises(UnmatchedMessage):
+        match_messages(parse_ss(ARIMURA, dictionary=DEFINES), [CsvRow(0, 2, "町民女性１", "")])
+
+
+def test_a_command_leftover_and_the_next_line_are_one_message_over_two_rows():  # D4 (rows 813-814 of 050_小詠0801)
+    rows = [CsvRow(812, 3, "SE_back_pat_leave", ""), CsvRow(813, 1, "小", ""),
+            CsvRow(814, 1, "雑に背中を叩いてきて、そのまま去っていった。", "")]
+    source = "@揺れ小\r\n雑に背中を叩いてきて、そのまま去っていった。R"
+    result = match_messages(parse_ss(source, dictionary=DEFINES), rows)
+    assert (result.rows, result.unclaimed) == ([(813, 814)], [])
+    assert match_messages(parse_ss(source), rows).unclaimed == [813]  # without the dictionary the row is left over

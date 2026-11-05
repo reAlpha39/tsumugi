@@ -356,3 +356,45 @@ def test_measure_reads_a_scene_by_the_same_game_vocabulary(tmp_path):
     folder = scenes(tmp_path, {"001_a": VOCAB_A, "002_b": VOCAB_B})
     assert measure(folder).readable == ["001_a.ss", "002_b.ss"]
     assert measure(scenes(tmp_path / "alone", {"002_b": VOCAB_B})).unreadable.keys() == {"002_b.ss"}
+
+
+# Task 9: the import reads the game's `.inc` files first and records what it read by (D5), so the export reads alike.
+INC_DEFINES = "#define\t\t【有村さん】\t\t\t【町民女性１】\r\n#define\t\t@揺れ\t\t\t@shake_round\r\n"
+ARIMURA = ("KOE(609300150,051)【有村さん】「妹にチャイナ服を着せていたらしいわよ」R\r\n",
+           [(0, 2, "町民女性１", ""), (1, 1, "「妹にチャイナ服を着せていたらしいわよ」", "")])
+SHAKEN = ("@揺れ小\r\n雑に背中を叩いてきて、そのまま去っていった。R\r\n",
+          [(0, 3, "SE_back_pat_leave", ""), (1, 1, "小", ""), (2, 1, "雑に背中を叩いてきて、そのまま去っていった。", "")])
+
+
+def test_a_speaker_the_inc_files_define_is_imported_as_its_value(tmp_path):  # D3
+    folder = scenes(tmp_path, {"a": ARIMURA})
+    (folder / "x.inc").write_bytes(INC_DEFINES.encode("cp932"))
+    res = import_folder(folder, tmp_path)
+    [message] = res.files[0].messages
+    assert (message.line_type, message.speaker_raw) == ("dialogue", "町民女性１")
+    assert res.unreadable == []
+
+
+def test_a_game_with_no_inc_definition_keeps_the_written_speaker_and_the_alias_rule(tmp_path):  # D3: the fallback
+    res = import_folder(scenes(tmp_path, {"a": ARIMURA}), tmp_path)  # `x.inc` holds `INC`: nothing defined
+    assert res.files[0].messages[0].speaker_raw == "有村さん"
+
+
+def test_a_command_leftover_is_imported_as_one_message_with_the_next_line(tmp_path):  # D4
+    folder = scenes(tmp_path, {"a": SHAKEN})
+    (folder / "x.inc").write_bytes(INC_DEFINES.encode("cp932"))
+    res = import_folder(folder, tmp_path)
+    [message] = res.files[0].messages
+    assert message.source_raw == "小雑に背中を叩いてきて、そのまま去っていった。"
+    assert res.unreadable == []
+    with pytest.raises(ImportFailed, match="rows no message claims: 1"):  # without the dictionary the `小` row is left over
+        import_folder(scenes(tmp_path / "plain", {"a": SHAKEN}), tmp_path / "plain")
+
+
+def test_the_import_records_the_inc_dictionary_beside_the_inferred_tags(tmp_path):  # D5
+    folder = scenes(tmp_path, {"a": ARIMURA})
+    (folder / "x.inc").write_bytes(INC_DEFINES.encode("cp932"))
+    import_folder(folder, tmp_path)
+    record = json.loads((stage(tmp_path) / "siglus-tags.json").read_text("utf-8"))
+    assert record["commands"] == ["揺れ"] and record["names"] == {"有村さん": "町民女性１"}
+    assert record["tags"] == []

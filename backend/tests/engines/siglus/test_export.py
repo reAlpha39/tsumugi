@@ -586,7 +586,8 @@ def import_then_stage(tmp_path):
 
 def test_the_export_reads_a_scene_by_the_vocabulary_the_import_recorded_even_when_its_writer_was_unreadable(tmp_path):
     workdir = import_then_stage(tmp_path)
-    assert json.loads((workdir / "source/siglus-tags.json").read_text("utf-8")) == ["声リセット", "大声"]
+    record = json.loads((workdir / "source/siglus-tags.json").read_text("utf-8"))
+    assert record == {"tags": ["声リセット", "大声"], "commands": [], "names": {}}  # no `.inc` in this game
     assert not (workdir / "source/a.ss").exists()  # the only scene writing `大声` alone was never staged
     out = tmp_path / "out"
     export(workdir, FUSED_MESSAGE, out)
@@ -603,9 +604,55 @@ def test_a_project_staged_before_the_record_existed_is_read_by_each_scenes_own_n
     assert rows_of(tmp_path / "out2/c.dat.csv")[2].replacement == "Someone was here!"
 
 
-@pytest.mark.parametrize("content", ["{not json", '{"a": 1}', "[1, 2]", '["大声", null]', "\"大声\""])
-def test_a_tag_record_that_is_not_a_list_of_names_raises_naming_the_file(tmp_path, content):
+MALFORMED_RECORDS = [
+    "{not json", '{"a": 1}', "[1, 2]", '["大声", null]', "\"大声\"",
+    '["大声"]',  # the record's first format, a bare list of tag names: only on this unmerged branch, so no migration
+    '{"tags": ["大声"]}', '{"tags": ["大声"], "commands": "揺れ", "names": {}}',
+    '{"tags": [1], "commands": [], "names": {}}', '{"tags": [], "commands": [null], "names": {}}',
+    '{"tags": [], "commands": [], "names": ["a"]}', '{"tags": [], "commands": [], "names": {"a": 1}}',
+]
+
+
+@pytest.mark.parametrize("content", MALFORMED_RECORDS)
+def test_a_tag_record_that_is_not_tags_commands_and_names_raises_naming_the_file(tmp_path, content):
     workdir = staged(tmp_path, {"b": FUSED_B})
     (workdir / "source/siglus-tags.json").write_text(content, "utf-8")
     with pytest.raises(RuntimeError, match="siglus-tags.json"):
         export(workdir, FUSED_MESSAGE, tmp_path / "out")
+
+
+# Task 9, D5: the record also holds the `.inc` dictionary the import read the scenes by, and the export reads it back.
+ARIMURA_SS = "KOE(609300150,051)【有村さん】「妹にチャイナ服を着せていたらしいわよ」R\n"
+ARIMURA_ROWS = [(3, 2, "町民女性１"), (4, 1, "「妹にチャイナ服を着せていたらしいわよ」")]
+ARIMURA_LINE = {"a.ss": [message(0, "町民女性１", "「妹にチャイナ服を着せていたらしいわよ」", "A Chinese dress for my sister...",
+                                 "Townswoman 1")]}
+
+
+def write_record(workdir, record):
+    (workdir / "source/siglus-tags.json").write_text(json.dumps(record, ensure_ascii=False), "utf-8")
+
+
+def test_the_export_reads_a_speaker_the_game_defines_as_its_value_and_writes_its_name_row(tmp_path):
+    workdir = staged(tmp_path, {"a": (ARIMURA_SS, ARIMURA_ROWS)})
+    write_record(workdir, {"tags": [], "commands": [], "names": {"有村さん": "町民女性１"}})
+    out = tmp_path / "out"
+    export(workdir, ARIMURA_LINE, out)
+    assert [(r.index, r.replacement) for r in rows_of(out / "a.dat.csv")] == [
+        (3, "Townswoman 1"), (4, "A Chinese dress for my sister...")]
+    assert json.loads((out / "siglus-export.json").read_text("utf-8"))["warnings"] == []  # no nameless warning
+
+
+def test_without_the_defined_name_in_the_record_the_speaker_is_the_alias_and_the_line_is_stale(tmp_path):
+    workdir = staged(tmp_path, {"a": (ARIMURA_SS, ARIMURA_ROWS)})
+    write_record(workdir, {"tags": [], "commands": [], "names": {}})
+    with pytest.raises(StaleExport):  # the line was imported as speaker `町民女性１`; the scene now reads `有村さん`
+        export(workdir, ARIMURA_LINE, tmp_path / "out")
+
+
+def test_the_export_splits_a_command_by_the_recorded_commands(tmp_path):
+    ss, rows = "@揺れ弱雑にR\n", [(0, 1, "雑に")]
+    workdir = staged(tmp_path, {"a": (ss, rows)})
+    write_record(workdir, {"tags": [], "commands": ["揺れ", "揺れ弱"], "names": {}})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, None, "雑に", "Roughly", None)]}, out)
+    assert rows_of(out / "a.dat.csv")[0].replacement == "Roughly"

@@ -31,6 +31,11 @@ scene does name but none above the run does (`【広美２５歳】` with a `広
 lookup runs first, and only when it finds nothing is the row directly before the run the alias and the message
 nameless.
 
+A speaker is looked up as written first. Only when no row names it, the game's `.inc` define for it
+(`SsMessage.defined_speaker`) is looked up the same way: a row that names the define's value is the speaker row, the
+message is a normal named one, and `MatchResult.renamed` records the name to store it under. Only when neither finds a
+row does the alias rule above apply.
+
 The rows keep a statement's own leading and trailing U+3000, which the parser strips, so a run is compared with U+3000
 ignored at the ends of the joined text and of the key. A blank `kind 1` row (half-width whitespace only; a row of
 U+3000 is text) inside a run (an inline `@声リセット` makes a row of one space) is claimed with it and adds nothing to the join; a run never starts at one.
@@ -45,7 +50,7 @@ import csv
 import io
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from app.engines.siglus.ss_parser import SsMessage, nli_to_newline
 
@@ -94,6 +99,9 @@ class MatchResult:
     unclaimed: list[int]
     # Ordinals of the messages that name a speaker no kind 2 row names: `rows[ordinal]` is their text run alone.
     nameless: frozenset[int] = frozenset()
+    # Ordinal -> the name the game shows, for a message whose speaker no row names as written but whose `.inc` define
+    # does: the message is stored as that name (`【有村さん】` is `町民女性１`) and claims its row.
+    renamed: Mapping[int, str] = field(default_factory=dict)
 
 
 def _unescaped(match: re.Match[str]) -> str:
@@ -310,9 +318,9 @@ def _name_row(rows: Sequence[CsvRow], ordered: Sequence[int], start: int, cursor
 
 
 def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int], cursor: int, used: set[int],
-               scene_names: set[str]) -> tuple[list[int], int, bool]:
-    """The ranks a native message claims (its speaker row first when it has one), the last rank of its run, and
-    whether the message is nameless. `used` gains the claimed ranks."""
+               scene_names: set[str]) -> tuple[list[int], int, bool, str | None]:
+    """The ranks a native message claims (its speaker row first when it has one), the last rank of its run, whether
+    the message is nameless, and the name its `.inc` define gave it (or None). `used` gains the claimed ranks."""
     runs = _runs(rows, ordered, _native_keys(message)) or _runs(rows, ordered, _unbroken_keys(message))
     run = _choose_run(runs, cursor, used)
     if run is None:
@@ -320,16 +328,19 @@ def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int
     start, dialogue = run
     last = dialogue[-1]
     claimed: list[int] = []
-    nameless = bool(message.speaker) and not _speaker_names(message.speaker) & scene_names
+    named_here = bool(message.speaker) and bool(_speaker_names(message.speaker) & scene_names)
+    speaker = _name_row(rows, ordered, start, cursor, message) if named_here else None
+    renamed = None
+    if message.speaker and speaker is None and message.defined_speaker:
+        # The game's `.inc` define, only when no row names the speaker as written.
+        speaker = _name_row(rows, ordered, start, cursor, replace(message, speaker=message.defined_speaker))
+        renamed = message.defined_speaker if speaker is not None else None
+    nameless = bool(message.speaker) and speaker is None
     after_speaker = start > 0 and rows[ordered[start - 1]].kind == SPEAKER
-    if message.speaker and not nameless:
-        speaker = _name_row(rows, ordered, start, cursor, message)
-        if speaker is not None:
-            claimed.append(speaker)
-        elif after_speaker:
-            nameless = True  # named by a row elsewhere in the scene, but this one is the row before the run: an alias
-        else:
-            raise UnmatchedMessage(message.ordinal, message.text)
+    if speaker is not None:
+        claimed.append(speaker)
+    elif named_here and not after_speaker:
+        raise UnmatchedMessage(message.ordinal, message.text)  # named by a row of the scene, but none belongs to this run
     if nameless and after_speaker:
         # A speaker alias row: the game names this speaker by another row (`【有村さん】` shows `町民女性１`). The row is
         # this message's, so it is not left unclaimed, but it is not a row the export writes a name into.
@@ -338,7 +349,7 @@ def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int
     # the ones it does not write into.
     used.update(claimed)
     used.update(range(start, last + 1))
-    return claimed + list(range(start, last + 1)), last, nameless
+    return claimed + list(range(start, last + 1)), last, nameless, renamed
 
 
 def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> MatchResult:
@@ -358,6 +369,7 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
     used: set[int] = set()
     claimed: list[tuple[int, ...]] = []
     nameless: set[int] = set()
+    renamed: dict[int, str] = {}
     for message in messages:
         if message.shape in ("macro", "choice"):
             position = _asset_position(message, assets, cursor, used)
@@ -365,9 +377,11 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
             cursor = max(cursor, position + 1)
             claimed.append((rows[ordered[position]].index,))
             continue
-        ranks, last, is_nameless = _claim_run(message, rows, ordered, cursor, used, scene_names)
+        ranks, last, is_nameless, defined = _claim_run(message, rows, ordered, cursor, used, scene_names)
         if is_nameless:
             nameless.add(message.ordinal)
+        if defined is not None:
+            renamed[message.ordinal] = defined
         # A run taken behind the cursor leaves it where it was, so the next message can still take a row ahead; the
         # cursor never moves back, or a later message could re-claim a row this one already used.
         cursor = max(cursor, last + 1)
@@ -379,4 +393,4 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
         and rank not in used
         and rows[position].original.strip()
     ]
-    return MatchResult(claimed, unclaimed, frozenset(nameless))
+    return MatchResult(claimed, unclaimed, frozenset(nameless), renamed)
