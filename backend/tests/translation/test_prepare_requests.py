@@ -9,6 +9,7 @@ from app.translation.prepare import (
     KNOWN_ENTRIES,
     NOTE_CUT,
     SYSTEM_PREFIX,
+    SYSTEM,
     GlossaryReply,
     glossary_request,
     parse_glossary_reply,
@@ -38,7 +39,17 @@ def test_a_batch_of_ten_with_eight_samples_fits_the_agy_limit():
 
 def test_parse_a_proposed_reply():
     r = parse_glossary_reply(Reply("Hakarigoto", "Recurring.", {"category": "concept", "marker": "drift", "entry_note": " Keep. "}))
-    assert r == GlossaryReply("Hakarigoto", "Recurring.", "concept", "drift", "Keep.")
+    assert r == GlossaryReply("Hakarigoto", "Recurring.", "concept", "drift", "Keep.", "fixed")
+
+
+def test_the_glossary_system_prompt_asks_for_a_kind():
+    assert all(word in SYSTEM for word in ("kind", "fixed", "flexible"))
+
+
+def test_parse_reads_the_kind_and_defaults_to_fixed():
+    assert parse_glossary_reply(Reply("term", "", {"kind": "flexible"})).kind == "flexible"
+    assert parse_glossary_reply(Reply("term", "", {})).kind == "fixed"
+    assert parse_glossary_reply(Reply("term", "", {"kind": "other"})).kind == "fixed"
 
 
 def test_a_dash_is_declined_and_a_missing_reply_is_unusable():
