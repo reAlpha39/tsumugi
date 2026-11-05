@@ -29,7 +29,8 @@ from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
 from app.engines.base import ImportFailed
 from app.engines.siglus import extract, tool
-from app.engines.siglus.adapter import ORIGINAL_PCK, SiglusAdapter, _sha256, original_scene_pck
+from app.engines.siglus.adapter import ORIGINAL_PCK, SiglusAdapter, _sha256, original_gameexe, original_scene_pck
+from app.engines.siglus.gameexe import GAMEEXE_ORIGINAL, font_name, restore_ini
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
@@ -72,15 +73,15 @@ def _scene_pck(ctx: ProjectContext, game_path: Path) -> Path:
     return original_scene_pck(game_path, installed_name, installed_sha)
 
 
-def _copy_original(pck: Path, stage: Path, expected: str) -> None:
-    """The game's own `Scene.pck`, byte for byte, into the staged tree so it publishes with the rest. Written beside
+def _copy_original(pck: Path, stage: Path, expected: str, name: str = ORIGINAL_PCK) -> None:
+    """The game's own `Scene.pck` (or, by `name`, `Gameexe.dat`), byte for byte, into the staged tree so it publishes with the rest. Written beside
     then moved in, so a failure leaves no half copy, and a link at the target is replaced rather than written
     through. `expected` is the hash the tools read: install and uninstall take no project lock, so an install landing
     mid-job would make the published baseline a different archive from the one they verified and unpacked."""
     if _sha256(pck) != expected:
         raise ImportFailed("", 0, "the game folder changed during extraction; run it again")
-    target = stage / ORIGINAL_PCK
-    partial = target.with_name(f"{ORIGINAL_PCK}.part")
+    target = stage / name
+    partial = target.with_name(f"{name}.part")
     for path in (partial, target):  # neither may be written through
         if cx._is_link(path):
             path.unlink()
@@ -91,10 +92,36 @@ def _copy_original(pck: Path, stage: Path, expected: str) -> None:
         partial.unlink(missing_ok=True)  # a failed copy leaves no half file beside the real name
 
 
-def _store_profile(ctx: ProjectContext, profile: int) -> None:
+def _installed_files(ctx: ProjectContext) -> dict[str, str] | None:
+    with ctx.Session() as db:
+        return db.get_one(Project, ctx.slug).installed_files
+
+
+def _stage_gameexe(ctx: ProjectContext, job_id: int, game_path: Path, pck: Path, stage: Path, work: Path) -> str | None:
+    """The game's own `Gameexe.dat` into the staged tree, and the font it names (None when it names none, or the tool
+    cannot read it: one info line, never a failed job). The hash taken before the tool reads the file is the one the
+    copy is checked against, so the staged file is the one read."""
+    dat = original_gameexe(game_path, _installed_files(ctx))
+    if dat is None:
+        return None
+    digest = _sha256(dat)
+    _copy_original(dat, stage, digest, name=GAMEEXE_ORIGINAL)
+    try:
+        font = font_name(restore_ini(dat, pck, work / "gameexe", siglus_runner(ctx, job_id)))
+    except RuntimeError as e:  # `Stopped` is not one: a Stop still ends the job
+        _log(ctx, job_id, "info", f"The font of {dat.name} could not be read: {e}")
+        return None
+    if font is None:
+        _log(ctx, job_id, "info", f"{dat.name} names no single message font")
+    return font
+
+
+def _store_profile(ctx: ProjectContext, profile: int, game_font: str | None = None) -> None:
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        project.parser_config = {**project.parser_config, "siglus_const_profile": profile}
+        kept = {k: v for k, v in project.parser_config.items() if k != "siglus_game_font"}  # a stale font goes too
+        extra = {} if game_font is None else {"siglus_game_font": game_font}
+        project.parser_config = {**kept, "siglus_const_profile": profile, **extra}
         db.commit()
 
 
@@ -138,12 +165,13 @@ def _extract(ctx: ProjectContext, job_id: int, game_path: Path, work: Path) -> s
         pck, work / "tmp", lambda message: _log(ctx, job_id, "info", message), siglus_runner(ctx, job_id)
     )
     _copy_original(pck, got.folder, digest)  # staged with the scenes, not written into dump/
+    game_font = _stage_gameexe(ctx, job_id, game_path, pck, got.folder, work)
     if cx._status(ctx, job_id) == "cancelled":
         return "cancelled"
     if not _publish(got.folder, dump_dir(ctx), ctx, job_id):
         return "cancelled"
     # After the publish, so a refused or failed publish stores no profile for a dump/ that is not there.
-    _store_profile(ctx, got.profile)
+    _store_profile(ctx, got.profile, game_font)
     return "import"
 
 

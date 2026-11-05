@@ -37,6 +37,7 @@ from app.engines.base import (
 )
 from app.engines.kirikiri.adapter import _stage_bytes
 from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
+from app.engines.siglus.gameexe import GAMEEXE
 from app.engines.siglus.routine_fix import find_routine, nli_warning, patched_routine
 from app.engines.siglus.ss_parser import decode_ss, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
@@ -114,7 +115,7 @@ def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[E
 
 def _stage_build_inputs(stage: Path, folder: Path, found: Iterable[str], story: Iterable[str]) -> None:
     """Copy what part 2's build repacks from: every `.dat` (the scenes and `暗号.dat`), every `.dat.csv`, every `.inc`,
-    and the original archive. A missing one is not an import error; the build says so. A scene's `.dat` and its text map
+    and the original archive (`Gameexe.original.dat` is a `.dat` too, so it comes with them). A missing one is not an import error; the build says so. A scene's `.dat` and its text map
     are written under the scene's own name, whatever case the game spells them in, so part 2's `<stem>.dat` +
     `<stem>.dat.csv` pairing is exact."""
     scenes = {_scene_dat(rel).lower(): _scene_dat(rel) for rel in story}
@@ -266,6 +267,22 @@ def original_scene_pck(game_path: Path, installed_name: str | None, installed_sh
                                   f"{backup.name} beside it; uninstall the patch, restore the original "
                                   "Scene.pck, or delete the backup, first")
     return pck
+
+
+def original_gameexe(game_path: Path, installed_files: dict[str, str] | None) -> Path | None:
+    """The game's own `Gameexe.dat`, or None when it has none: the one beside the `Scene.pck` `siglus_files` finds,
+    its name matched without case. While our install is in place (the record holds our hash for it and the file has
+    that hash) the file is ours, so the game's own is its `.tsumugi-orig` backup, or None when that is gone."""
+    found = siglus_files(game_path)
+    if found is None:
+        return None
+    dat = next((p for p in sorted(found[1].parent.iterdir()) if p.name.lower() == GAMEEXE.lower() and p.is_file()), None)
+    if dat is None:
+        return None
+    if _is_ours(dat, (installed_files or {}).get(dat.relative_to(game_path).as_posix())):
+        backup = dat.with_name(dat.name + BACKUP_SUFFIX)
+        return backup if backup.is_file() else None
+    return dat
 
 
 class SiglusAdapter(EngineAdapter):

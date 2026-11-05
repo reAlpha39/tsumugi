@@ -115,3 +115,13 @@ def test_restore_without_the_key_source_fails(siglus_fake, tmp_path):
     original, _, _ = _original(tmp_path)
     code, lines = siglus_fake.run(gameexe.tool.command("-x", "--gei", str(original), str(tmp_path / "o")), tmp_path)
     assert code == 1 and any("missing 暗号.dat/key.txt" in line for line in lines)
+
+
+@pytest.mark.parametrize("name", ["", "  ", 'a"b', "a\nb", "a\rb"])
+def test_check_font_name_refuses_what_a_gameexe_line_cannot_hold(name):
+    with pytest.raises(ValueError):
+        gameexe.check_font_name(name)
+
+
+def test_check_font_name_accepts_a_font():
+    gameexe.check_font_name("ＭＳ ゴシック")

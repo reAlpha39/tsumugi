@@ -131,3 +131,23 @@ def test_parser_config_profile():
 def test_scrub_keeps_a_payload_row_that_starts_with_an_offset():
     row = "0x00094417 0x00095488 4210 0x00094417 0x00095488 4210 same name.ss"
     assert tool.scrub(["path=x angou=00ff", "0x10, 0x20", row, "0x30"]) == [row, "0x30"]
+
+
+def test_parser_config_fonts_round_trip_and_are_omitted_when_unset():
+    for key, font in (("siglus_font", "ＭＳ ゴシック"), ("siglus_game_font", "Noto Sans CJK JP DemiLight")):
+        assert ParserConfig.from_dict({key: font}).to_dict()[key] == font
+        assert getattr(ParserConfig.from_dict({key: font}), key) == font
+        assert key not in ParserConfig().to_dict()
+
+
+@pytest.mark.parametrize("bad", ["", "  ", 'a"b', "a\nb", "a\rb", 3, None])
+def test_parser_config_siglus_font_refuses_a_name_the_gameexe_cannot_hold(bad):
+    with pytest.raises(ValueError, match="invalid value for parser_config key: siglus_font"):
+        ParserConfig.from_dict({"siglus_font": bad})
+
+
+def test_parser_config_game_font_may_be_none_but_not_blank():
+    assert ParserConfig.from_dict({"siglus_game_font": None}).siglus_game_font is None
+    for bad in ("", 'a"b', 3):
+        with pytest.raises(ValueError, match="invalid value for parser_config key: siglus_game_font"):
+            ParserConfig.from_dict({"siglus_game_font": bad})
