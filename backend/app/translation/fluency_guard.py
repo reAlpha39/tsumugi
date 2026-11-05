@@ -118,7 +118,7 @@ def check_rewrite(
         dropped.append(f"placeholder {ph}")
 
     # 2. Fixed glossary targets and flexible groups
-    grouped_draft_forms: list[tuple[str, ...]] = []
+    exempt_spans: list[tuple[int, int]] = []
     seen_terms: set[str] = set()
     for raw_term in glossary_targets:
         norm_term = _normalize(raw_term).strip()
@@ -140,36 +140,30 @@ def check_rewrite(
         )
         if not found:
             continue
-        grouped_draft_forms.append(found)
         rewrite_forms = tuple(
             term for term in group
             if (regex := _term_pattern(term)) and regex.search(norm_rewrite)
         )
         if not rewrite_forms:
             dropped.append(f"glossary term {_normalize(found[0]).strip()}")
+        else:
+            for form in found:
+                regex = _term_pattern(form)
+                if regex and not regex.search(norm_rewrite):
+                    exempt_spans.extend(match.span() for match in regex.finditer(norm_draft))
 
     # 3. Honorific pairs and standalone words
+    # Remove only occurrences inside a replaced form, so an identical
+    # honorific elsewhere in the draft still remains protected.
+    honorific_draft = list(norm_draft)
+    for start, end in exempt_spans:
+        honorific_draft[start:end] = " " * (end - start)
     draft_pairs, draft_standalone = _extract_honorifics(
-        norm_draft, standalone_honorifics=standalone_honorifics
+        "".join(honorific_draft), standalone_honorifics=standalone_honorifics
     )
     rewrite_pairs, rewrite_standalone = _extract_honorifics(
         norm_rewrite, standalone_honorifics=standalone_honorifics
     )
-
-    # Honorifics inside a flexible form are covered when another form of that
-    # same entry survives. Honorifics elsewhere remain independently protected.
-    for found_forms in grouped_draft_forms:
-        for form in found_forms:
-            normalized_form = _normalize(form).strip()
-            if not normalized_form:
-                continue
-            form_pairs, form_standalone = _extract_honorifics(
-                normalized_form, standalone_honorifics=standalone_honorifics
-            )
-            for key in form_pairs:
-                draft_pairs.pop(key, None)
-            for key in form_standalone:
-                draft_standalone.pop(key, None)
 
     # Pairs must be subset
     dropped_pair_keys = set(draft_pairs.keys()) - set(rewrite_pairs.keys())
