@@ -361,12 +361,16 @@ def _gei_key_lines() -> None:
 def _gei(argv: list[str], plan: dict) -> int:
     """`-x --gei DAT OUT [--angou PCK]` restores `OUT/Gameexe.ini`; `-c --gei DIR DIR` writes `DIR/Gameexe.dat`,
     encrypted when `DIR/暗号.dat` exists. Plan keys: `fail: "gei"` fails both calls, `"gei-compile"` only `-c`;
-    `gei_plain` ignores the `暗号.dat`, `gei_empty` writes nothing, `gei_drift` stores a changed text. A `Gameexe.dat` here is JSON."""
+    `gei_plain` ignores the `暗号.dat`, `gei_empty` writes nothing, `gei_drift` stores a changed text, `gei_exe_key`
+    makes `-x` fail with the real tool's decode error unless its `--angou` path is an `.exe`. A `Gameexe.dat` here is JSON."""
     _gei_key_lines()
     if plan.get("fail") == "gei" or (plan.get("fail") == "gei-compile" and "-c" in argv):
         return _fail("gei failed", argv[-1])
     if "-x" in argv:
         dat, out = Path(argv[argv.index("--gei") + 1]), Path(argv[argv.index("--gei") + 2])
+        if plan.get("gei_exe_key") and not (("--angou" in argv) and argv[argv.index("--angou") + 1].endswith(".exe")):
+            print("Failed to decode Gameexe.dat payload", file=sys.stderr, flush=True)
+            return 1
         data = _archive(dat)
         if data.get("encrypted") and "--angou" not in argv:
             print(GEI_NEEDS_KEY, file=sys.stderr, flush=True)
