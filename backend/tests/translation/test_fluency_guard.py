@@ -361,3 +361,11 @@ def test_standalone_honorific_outside_swapped_form_is_protected():
         standalone_honorifics=True, form_groups=[("Senpai the leader", "the chief")],
     )
     assert "standalone honorific Senpai" in result.dropped
+
+
+def test_honorific_extending_beyond_swapped_form_is_protected():
+    result = check_rewrite(
+        "Kiriko-san spoke.", "The chief spoke.", [],
+        standalone_honorifics=True, form_groups=[("Kiriko", "the chief")],
+    )
+    assert "honorific Kiriko-san" in result.dropped

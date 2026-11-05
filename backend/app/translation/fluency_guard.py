@@ -156,8 +156,10 @@ def check_rewrite(
     # Remove only occurrences inside a replaced form, so an identical
     # honorific elsewhere in the draft still remains protected.
     honorific_draft = list(norm_draft)
-    for start, end in exempt_spans:
-        honorific_draft[start:end] = " " * (end - start)
+    for token in _TOKEN_RE.finditer(norm_draft):
+        start, end = token.span()
+        if any(left <= start and end <= right for left, right in exempt_spans):
+            honorific_draft[start:end] = " " * (end - start)
     draft_pairs, draft_standalone = _extract_honorifics(
         "".join(honorific_draft), standalone_honorifics=standalone_honorifics
     )
