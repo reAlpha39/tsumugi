@@ -22,6 +22,25 @@ def test_accept_writes_the_entry_with_the_owners_edits(db):
     assert p.status == "accepted" and p.payload["english"] == "Hakarigoto"
 
 
+def test_accepting_writes_the_kind(db):
+    p = glossary_proposal(db, "秤事", kind="flexible")
+    accept(db, p)
+    assert db.query(GlossaryEntry).one().kind == "flexible"
+
+
+def test_an_edit_can_change_the_kind(db):
+    p = glossary_proposal(db, "秤事", kind="fixed")
+    accept(db, p, {"kind": "flexible"})
+    assert db.query(GlossaryEntry).one().kind == "flexible"
+
+
+def test_an_edit_refuses_an_invalid_kind(db):
+    p = glossary_proposal(db, "秤事", kind="fixed")
+    with pytest.raises(ProposalInvalid, match="unknown kind: other"):
+        accept(db, p, {"kind": "other"})
+    assert p.status == "pending" and db.query(GlossaryEntry).count() == 0
+
+
 def _accepted_note(db, edits):
     """Accepts a proposal of "Hyouji" with the note "Keep Hyouji." and returns (entry notes, payload note)."""
     p = glossary_proposal(db, "秤事", english="Hyouji", entry_note="Keep Hyouji.")

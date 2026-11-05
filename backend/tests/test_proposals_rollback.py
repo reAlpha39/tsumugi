@@ -1,6 +1,6 @@
 import pytest
 
-from app.db.models import Character, GlossaryEntry, Line, Project
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, Project, TermNote
 from app.proposals import ProposalConflict, accept, reject, rollback
 from tests.prepare_helpers import add_character, add_speaker_lines, glossary_proposal
 from tests.test_proposals_setup import character_proposal, style_proposal
@@ -12,6 +12,18 @@ def test_rollback_deletes_the_glossary_entry_and_puts_the_proposal_back_to_pendi
     rollback(db, p)
     assert db.query(GlossaryEntry).count() == 0
     assert (p.status, p.payload["english"]) == ("pending", "Hakarigoto")
+
+
+def test_rolling_back_a_glossary_proposal_removes_its_forms_and_notes(db):
+    p = glossary_proposal(db, "秤事", kind="flexible")
+    accept(db, p)
+    entry = db.query(GlossaryEntry).one()
+    line = add_speaker_lines(db, "愛乃亜", 1)[0]
+    db.add(GlossaryForm(entry_id=entry.id, text="Hakarigoto", when_note="boasting", status="listed", origin="owner"))
+    db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boast"))
+    db.flush()
+    rollback(db, p)
+    assert db.query(GlossaryForm).count() == db.query(TermNote).count() == db.query(GlossaryEntry).count() == 0
 
 
 def test_rollback_keeps_an_entry_the_glossary_held_before_the_accept(db):
