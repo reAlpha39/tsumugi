@@ -55,7 +55,7 @@ The same game also breaks the English-font part: its `Gameexe.dat` is encrypted 
 
 ## Not in this part
 
-- Where the game gets the names that have no row (`有村さん`): those name boxes stay Japanese. The matcher only stops failing on them.
+- Where the game gets the names that have no row (`有村さん`): those name boxes stay Japanese (see Amended: they have an alias row). The matcher only stops failing on them.
 - Writing an exe-key `Gameexe.dat`.
 - The developer's sample script.
 
