@@ -111,6 +111,11 @@ def test_scrub_drops_the_key_lines():
     assert tool.scrub(["a", "key source try: 00ff", "  Key Source accepted: 00ff", "b"]) == ["a", "b"]
 
 
+def test_scrub_drops_the_angou_key_lines_and_their_continuation():
+    lines = ["a", "path=x inner=暗号.dat angou=00ff exe_el=0x1", "0x10 0x20 0x30", "b"]
+    assert tool.scrub(lines) == ["a", "b"]
+
+
 def test_parser_config_profile():
     assert ParserConfig.from_dict({"siglus_const_profile": 2}).siglus_const_profile == 2
     assert ParserConfig.from_dict({"siglus_const_profile": 0}).siglus_const_profile == 0
@@ -121,3 +126,8 @@ def test_parser_config_profile():
             ParserConfig.from_dict({"siglus_const_profile": bad})
     with pytest.raises(ValueError, match="unknown parser_config key"):
         ParserConfig.from_dict({"nope": 1})
+
+
+def test_scrub_keeps_a_payload_row_that_starts_with_an_offset():
+    row = "0x00094417 0x00095488 4210 0x00094417 0x00095488 4210 same name.ss"
+    assert tool.scrub(["path=x angou=00ff", "0x10, 0x20", row, "0x30"]) == [row, "0x30"]
