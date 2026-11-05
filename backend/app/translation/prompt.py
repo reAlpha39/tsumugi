@@ -75,13 +75,13 @@ RUBY_RULE = (
     " and stress that word through the English wording."
 )
 
-DRAFT_SYSTEM = """You are an expert visual novel translator localizing Japanese games into English.
+DRAFT_SYSTEM_PRE_NOTES = """You are an expert visual novel translator localizing Japanese games into English.
 Keep each character's voice, the scene's tone, and natural English dialogue flow.
 Follow the glossary and the style guide exactly.
 Tokens like [[T0]] are engine codes: keep every one, unchanged, in a sensible position.
 """ + RUBY_RULE
 
-DRAFT_USER = """Style guide:
+DRAFT_USER_PRE_NOTES = """Style guide:
 {{style_guide}}
 
 Characters:
@@ -100,6 +100,17 @@ Upcoming lines (context only, do not translate):
 {{preview}}
 
 Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
+
+DRAFT_SYSTEM = DRAFT_SYSTEM_PRE_NOTES.replace(
+    "Follow the glossary and the style guide exactly.",
+    "The glossary may list several English forms for a flexible entry, each with a note on when it fits. "
+    "Use the listed form whose note fits this line; never use a form that is not listed. Follow the style guide exactly.",
+)
+DRAFT_USER = DRAFT_USER_PRE_NOTES.replace(
+    'Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}.',
+    '\n\nReply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>", "term_notes": {"<entry id>": "<one short sentence>"}}. '
+    'term_notes is optional; include it only for a flexible entry whose listed forms read stiff or wrong in this line, or a fixed entry that seems to need more than one English. Otherwise omit it.',
+)
 
 AUTOFIX_SYSTEM = """You are an expert visual novel translator repairing localized dialogue.
 Make the smallest change that clears the listed issues.

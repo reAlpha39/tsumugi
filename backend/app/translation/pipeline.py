@@ -35,7 +35,7 @@ from app.db.models import (
 )
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import mask, unmask
-from app.glossary_forms import guard_terms
+from app.glossary_forms import guard_terms, parse_term_notes, write_term_notes
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
@@ -202,6 +202,7 @@ def save_translation(
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
     db.flush()  # for revision.id
+    write_term_notes(db, line.id, parse_term_notes(reply.extra))
     line.translation = text
     line.status = "drafted"
     line.flags = [f for f in (line.flags or []) if f.get("stage") not in AGENT_FLAG_STAGES]

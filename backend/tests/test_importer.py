@@ -39,6 +39,21 @@ def test_reimport_keeps_moves_and_orphans(db):
     assert orphan.source_raw == "い" and orphan.ordinal < 0 and orphan.translation == "Tい"
 
 
+def test_an_orphaned_line_loses_its_term_notes(db):
+    from app.db.models import GlossaryEntry, TermNote
+
+    run(db, "あ", "い")
+    entries = [GlossaryEntry(source_term=t, target_term=t) for t in ("あ", "い")]
+    db.add_all(entries)
+    db.flush()
+    lines = {line.source_raw: line for line in db.query(Line)}
+    db.add_all(TermNote(entry_id=e.id, line_id=lines[t].id, note="context") for t, e in zip(("あ", "い"), entries))
+    db.flush()
+    run(db, "あ")
+    assert db.query(TermNote).filter_by(line_id=lines["い"].id).count() == 0
+    assert db.query(TermNote).filter_by(line_id=lines["あ"].id).one().note == "context"
+
+
 def test_same_ordinal_same_hash_is_kept(db):
     run(db, "あ"); assert run(db, "あ") == ImportSummary(1, 0, 0, 0)
 
