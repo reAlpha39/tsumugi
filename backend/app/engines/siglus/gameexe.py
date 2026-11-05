@@ -27,14 +27,15 @@ def font_name(ini: str) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
-def _check_name(name: str) -> None:
+def check_font_name(name: str) -> None:
+    """ValueError unless `name` can sit between the quotes of the font line: not blank, no `"`, no line break."""
     if not name.strip() or any(char in name for char in _BAD_NAME_CHARS):
         raise ValueError(f"{name!r} is not a font name that can be written into Gameexe.dat")
 
 
 def with_font(ini: str, name: str) -> str:
     """`ini` with only the value of its one font line replaced; ValueError for a bad name or a wrong line count."""
-    _check_name(name)
+    check_font_name(name)
     found = list(_FONT_LINE.finditer(ini))
     if len(found) != 1:
         raise ValueError(f"Gameexe.ini holds {len(found)} #CONFIG.FONT.NAME lines, expected exactly one")
@@ -68,7 +69,7 @@ def restore_ini(dat: Path, key_source: Path, out: Path, run: Run) -> str:
 
 def build_gameexe(original: Path, key_source: Path, key_table: Path, font: str, work: Path, run: Run) -> Path:
     """The original `Gameexe.dat` with its font replaced, as `work/gei/Gameexe.dat`, proven by reading it back."""
-    _check_name(font)  # before any tool call
+    check_font_name(font)  # before any tool call
     edited = with_font(restore_ini(original, key_source, work / "restore", run), font)
     gei = work / "gei"
     shutil.rmtree(gei, ignore_errors=True)

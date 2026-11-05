@@ -92,6 +92,19 @@ def _check_const_profile(v: Any) -> bool:
     return v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10)
 
 
+def _check_font(v: Any) -> bool:
+    """A Siglus font name the game's `Gameexe.dat` line can hold; the rule is `gameexe.check_font_name`'s."""
+    from app.engines.siglus.gameexe import check_font_name  # not at module level: siglus imports this module
+
+    if not isinstance(v, str):
+        return False
+    try:
+        check_font_name(v)
+    except ValueError:
+        return False
+    return True
+
+
 _CHECKS = {
     "boundary_tags": _is_str_list,
     "blank_line_ends_message": lambda v: isinstance(v, bool),
@@ -102,6 +115,8 @@ _CHECKS = {
     "speaker_tag": lambda v: v is None or isinstance(v, str),
     "tag_classes": _check_tag_classes,
     "siglus_const_profile": _check_const_profile,
+    "siglus_font": _check_font,
+    "siglus_game_font": lambda v: v is None or _check_font(v),
 }
 
 
@@ -119,6 +134,10 @@ class ParserConfig:
     blank_line_ends_message: bool = False
     # A Siglus game's const profile, found by its extraction; every `siglus-ssu` call passes it back.
     siglus_const_profile: int | None = None
+    # A Siglus game's message font: `siglus_font` is the one the build writes (the owner's choice), `siglus_game_font`
+    # the one the game's own `Gameexe.dat` names, read by the extraction.
+    siglus_font: str | None = None
+    siglus_game_font: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
@@ -148,6 +167,9 @@ class ParserConfig:
         }
         if self.siglus_const_profile is not None:  # written only when set: `0` is a real profile, None is not
             out["siglus_const_profile"] = self.siglus_const_profile
+        for key in ("siglus_font", "siglus_game_font"):
+            if getattr(self, key) is not None:
+                out[key] = getattr(self, key)
         return out
 
 

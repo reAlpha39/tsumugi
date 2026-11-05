@@ -5,6 +5,7 @@ The game folder is only read, so the tests hash it before and after.
 """
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -22,6 +23,7 @@ from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.siglus.adapter import BACKUP_SUFFIX, ORIGINAL_PCK
+from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL
 from app.projects import create_project, parser_config
 from app.siglus_extract import run_siglus_extract, start_siglus_extract
 from tests.engines.siglus.helpers import siglus_game
@@ -586,3 +588,102 @@ def test_start_creates_an_extract_job_and_its_thread(make, settings, monkeypatch
     assert started[0]["args"] == (ctx, settings, job_id)
     job, _ = job_of(ctx, job_id)
     assert (job.stage, job.status, job.options) == ("extract", "queued", {"extract": True, "method": "cxdec"})
+
+
+FONT = "Noto Sans CJK JP DemiLight"
+
+
+def gameexe_bytes(font=FONT) -> bytes:
+    ini = f'#CAPTION = "x"\r\n#CONFIG.FONT.NAME = "{font}"\r\n'
+    return json.dumps({"ini": ini, "encrypted": True}, ensure_ascii=False).encode("utf-8")
+
+
+def test_the_games_gameexe_is_staged_and_its_font_stored(make, run_job, siglus_fake):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(gameexe_bytes())
+    before = contents(game)
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert (dump_dir(ctx) / GAMEEXE_ORIGINAL).read_bytes() == (game / GAMEEXE).read_bytes()
+    assert (ctx.dir / "source" / GAMEEXE_ORIGINAL).read_bytes() == (game / GAMEEXE).read_bytes()
+    assert project_of(ctx).parser_config["siglus_game_font"] == FONT
+    assert ParserConfig.from_dict(project_of(ctx).parser_config).siglus_game_font == FONT
+    assert contents(game) == before  # the game folder is only read
+    gei = [call for call in siglus_fake.calls() if "--gei" in call]
+    assert gei and all("--angou" in call for call in gei)
+    assert not (ctx.dir / siglus_extract.WORK).exists()
+
+
+def test_a_game_without_a_gameexe_extracts_as_before(make, run_job):
+    ctx, _ = make()
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert not (dump_dir(ctx) / GAMEEXE_ORIGINAL).exists()
+    assert "siglus_game_font" not in project_of(ctx).parser_config
+
+
+def test_a_gameexe_whose_font_cannot_be_read_is_still_staged_and_never_fails_the_job(make, run_job):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(gameexe_bytes())
+    job, events = job_of(ctx, run_job(ctx, fail="gei"))
+    assert job.status == "done"
+    assert (dump_dir(ctx) / GAMEEXE_ORIGINAL).read_bytes() == (game / GAMEEXE).read_bytes()
+    assert "siglus_game_font" not in project_of(ctx).parser_config
+    assert [e for e in events if e.kind == "info" and GAMEEXE in e.message]  # one line says why
+    assert not [e for e in events if e.kind == "failed"]
+
+
+def test_a_gameexe_with_no_single_font_line_stores_no_font(make, run_job):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(json.dumps({"ini": "#CAPTION = \"x\"\r\n", "encrypted": True}).encode())
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done" and (dump_dir(ctx) / GAMEEXE_ORIGINAL).is_file()
+    assert "siglus_game_font" not in project_of(ctx).parser_config
+
+
+def test_an_installed_gameexe_is_not_read_its_backup_is(make, run_job):
+    ctx, game = make()
+    install_our_patch(ctx, game)
+    ours = gameexe_bytes("Our English Font")
+    original = gameexe_bytes()
+    (game / GAMEEXE).write_bytes(ours)
+    (game / (GAMEEXE + BACKUP_SUFFIX)).write_bytes(original)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.installed_files = {
+            **project.installed_files,
+            GAMEEXE: hashlib.sha256(ours).hexdigest(),
+            GAMEEXE + BACKUP_SUFFIX: hashlib.sha256(original).hexdigest(),
+        }
+        db.commit()
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert (dump_dir(ctx) / GAMEEXE_ORIGINAL).read_bytes() == original
+    assert project_of(ctx).parser_config["siglus_game_font"] == FONT
+
+
+def test_a_gameexe_changing_during_extraction_refuses_to_publish(make, run_job, monkeypatch):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(gameexe_bytes())
+    copy = siglus_extract._copy_original
+
+    def swapped(pck, stage, expected, **kw):
+        if kw.get("name") == GAMEEXE_ORIGINAL:
+            (game / GAMEEXE).write_bytes(gameexe_bytes("Other"))
+        return copy(pck, stage, expected, **kw)
+
+    monkeypatch.setattr(siglus_extract, "_copy_original", swapped)
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert [e for e in events if e.kind == "failed"][0].message == "the game folder changed during extraction; run it again"
+    assert not dump_dir(ctx).exists()
+
+
+def test_a_rerun_forgets_a_font_the_game_no_longer_names(make, run_job):
+    ctx, game = make()
+    (game / GAMEEXE).write_bytes(gameexe_bytes())
+    run_job(ctx)
+    assert project_of(ctx).parser_config["siglus_game_font"] == FONT
+    (game / GAMEEXE).unlink()
+    run_job(ctx)
+    assert "siglus_game_font" not in project_of(ctx).parser_config
