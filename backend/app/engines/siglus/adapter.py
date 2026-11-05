@@ -425,7 +425,8 @@ class SiglusAdapter(EngineAdapter):
         if not written:
             raise ValueError("nothing to export")
         # The build has no log of its own, so it appends these to its own.
-        (out_dir / EXPORT_MANIFEST).write_text(json.dumps({"const_profile": profile, "warnings": warnings}), "utf-8")
+        record = {"const_profile": profile, "warnings": warnings, "font": config.get("siglus_font")}
+        (out_dir / EXPORT_MANIFEST).write_text(json.dumps(record, ensure_ascii=False), "utf-8")
         return written
 
     def build_patch(self, scripts_dir: Path, out_dir: Path, workdir: Path) -> Path:
