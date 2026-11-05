@@ -1,7 +1,7 @@
 """AdvHD: the ARC container read with our own reader, and the scripts VNTextPatch reads out of it.
 
-Detection, import, export and the build live here. The install is the rest of part 2: it raises `PART_TWO` until it
-lands, so a project cannot quietly install a patch nothing can take back out.
+Detection, import, export, the build, and the install, which replaces each archive the build repacked and keeps the
+game's own copy beside it as `<name>.tsumugi-orig` (the rules are `app.engines.archive_swap`'s).
 """
 
 import hashlib
@@ -9,15 +9,19 @@ import json
 import logging
 import shutil
 from pathlib import Path
+from typing import NamedTuple
 
 from app.core.config import Settings
 from app.engines.advhd import build, export
 from app.engines.advhd.arc import ArcFormatError, is_arc, list_names
 from app.engines.advhd.markup import UnknownMarkup, to_plain
+from app.engines.archive_swap import BACKUP_SUFFIX, backup_of, check_install, check_uninstall, finish_uninstall, make_backup
 from app.engines.base import (
-    EngineAdapter, ExtractedFile, ExtractedMessage, ImportFailed, ImportResult, NeedsExtraction,
+    EngineAdapter, ExtractedFile, ExtractedMessage, ImportFailed, ImportResult, InstallConflict, InstallResult,
+    NeedsExtraction,
 )
 from app.engines.kirikiri import scn
+from app.engines.yuris.adapter import _copy_in_place, _inside, _sha256
 
 # Kirikiri's dump and agent extraction refuse an AdvHD project with this.
 NOTHING_TO_EXTRACT = (
@@ -25,7 +29,8 @@ NOTHING_TO_EXTRACT = (
     "Extract with bundled tools"
 )
 
-PART_TWO = "AdvHD install is not built yet; this project can be translated and built but not patched"
+STALE_BUILD = "the patch is not the one the build recorded; build the patch again"
+NOT_INSIDE = "is not inside the game folder"
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +71,7 @@ def has_exe(game_path: Path) -> bool:
 
 
 class AdvhdAdapter(EngineAdapter):
-    """Detection, import, export and the build. The install is the rest of part 2: it raises `PART_TWO` until then, so
-    a project cannot install a patch nothing can take back out."""
+    """Detection, import, export, the build and the install."""
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -168,10 +172,139 @@ class AdvhdAdapter(EngineAdapter):
         return build.build_archives(scripts_dir, workdir)
 
     def install_patch(self, patch, game_path, needs_dll, installed_name, installed_sha, installed_files=None):
-        raise ValueError(PART_TWO)
+        """Replace each archive the build repacked, keeping the game's own copy beside it.
+
+        The order is what keeps a game folder whole: the record and every archive are checked before a file changes,
+        the backups are made before anything is copied, and a copy that fails puts back what this run wrote (the
+        failing archive included) and drops only the backups this run made, so an earlier install's backup stays for
+        the next install or uninstall to account for. An archive the last install replaced and this build no longer
+        touches is an orphan: its original goes back and the record forgets it, rather than leaving stale English in
+        place with nothing tracking it. `installed_name` and `needs_dll` do not apply: the patch is whole archives and
+        the exe is untouched.
+        """
+        record = _built(patch)
+        files = dict(installed_files or {})
+        planned = _preflight(patch, game_path, record, files)
+        orphans = _orphans(game_path, record, files)
+        made: list[Path] = []
+        try:  # a backup that cannot be made refuses the install whole: the ones made for it go again
+            for entry in planned:
+                if entry.needs_backup:
+                    make_backup(entry.target, entry.original)
+                    made.append(backup_of(entry.target))
+        except BaseException:
+            for backup in made:
+                backup.unlink(missing_ok=True)
+            raise
+        written: list[Path] = []
+        try:
+            for entry in planned:
+                written.append(entry.target)
+                _copy_in_place(entry.source, entry.target)
+        except BaseException:  # every archive this run replaced goes back from its backup, the failing one included
+            for target in written:
+                _copy_in_place(backup_of(target), target)
+            for backup in made:
+                backup.unlink(missing_ok=True)
+            raise
+        for rel, target, restore in orphans:
+            finish_uninstall(target, restore, files.get(rel + BACKUP_SUFFIX))
+            files.pop(rel, None)
+            files.pop(rel + BACKUP_SUFFIX, None)
+        for entry in planned:
+            files[entry.rel] = _sha256(entry.target)
+            files[entry.rel + BACKUP_SUFFIX] = entry.original
+        return InstallResult("advhd", hashlib.sha256(json.dumps(files, sort_keys=True).encode("utf-8")).hexdigest(),
+                             False, files)
 
     def uninstall_patch(self, game_path, installed_name, installed_sha, installed_dll, installed_files=None):
-        raise ValueError(PART_TWO)
+        """Put each replaced archive back from its backup, only while the file in place is still ours.
+
+        Every archive is checked before any is changed, and the ones that cannot be accounted for are collected into
+        one `InstallConflict` naming each, so the owner sees the whole list rather than one per attempt. The archives
+        that did pass are restored first: a second run is then a no-op on them (the "put back by hand" branch, with
+        the backup gone).
+        """
+        files = dict(installed_files or {})
+        if installed_sha is None or not files:
+            return  # nothing recorded: never act on a game folder this project did not patch
+        passed: list[tuple[Path, bool, str | None]] = []
+        refused: list[str] = []
+        for rel in [key for key in files if not key.endswith(BACKUP_SUFFIX)]:
+            target = game_path / rel
+            original = files.get(rel + BACKUP_SUFFIX)
+            try:
+                if not _inside(target, game_path):
+                    raise InstallConflict(f"the {rel} is not inside the game folder")
+                passed.append((target, check_uninstall(target, files[rel], original, rel), original))
+            except InstallConflict as e:
+                refused.append(e.message)
+        for target, restore, original in passed:
+            finish_uninstall(target, restore, original)
+        if refused:
+            raise InstallConflict("could not restore every archive; the others were put back: " + "; ".join(refused))
+
+
+class _Planned(NamedTuple):
+    """One archive of the record, checked: where its patch is, where it goes, and whether a backup is still to be
+    made (False when an earlier install already made one)."""
+
+    rel: str
+    source: Path
+    target: Path
+    original: str
+    needs_backup: bool
+
+
+def _built(patch: Path) -> list[dict]:
+    """The build's record, checked: a missing or unreadable record, or one naming no archive of the shape the build
+    writes, means nothing install can take."""
+    try:
+        record = json.loads((patch / build.BUILD_MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(STALE_BUILD) from None
+    archives = record.get("archives") if isinstance(record, dict) else None
+    if not isinstance(archives, list) or not archives or not all(
+        isinstance(a, dict) and all(isinstance(a.get(key), str) and a[key]
+                                    for key in ("rel", "original_sha256", "patch_sha256", "patch"))
+        for a in archives
+    ):
+        raise ValueError(STALE_BUILD)
+    return archives
+
+
+def _preflight(patch: Path, game_path: Path, record: list[dict], files: dict[str, str]) -> list[_Planned]:
+    """Every archive of the record checked, writing nothing: its patch must be the one the build wrote, its target
+    must be a file of the game folder, and `check_install` must accept it."""
+    planned = []
+    for entry in record:
+        rel = entry["rel"]
+        source = patch / entry["patch"]
+        if not _inside(source, patch) or _sha256(source) != entry["patch_sha256"]:
+            raise ValueError(STALE_BUILD)  # edited after the build, or a record from a build that half wrote
+        target = game_path / rel
+        if not _inside(target, game_path):
+            raise InstallConflict(f"the {rel} {NOT_INSIDE}; extract and build again")
+        if not target.is_file():
+            raise InstallConflict(f"the {rel} is not in the game folder; extract and build again")
+        needs_backup = check_install(target, entry["original_sha256"], files.get(rel),
+                                     files.get(rel + BACKUP_SUFFIX), rel)
+        planned.append(_Planned(rel, source, target, entry["original_sha256"], needs_backup))
+    return planned
+
+
+def _orphans(game_path: Path, record: list[dict], files: dict[str, str]) -> list[tuple[str, Path, bool]]:
+    """The archives `files` names that this build no longer touches, each checked with `check_uninstall` (writing
+    nothing) and returned with its restore flag: an archive a hand edit or an update changed refuses the install here,
+    before any file changes."""
+    recorded = {entry["rel"] for entry in record}
+    found = []
+    for rel in [key for key in files if not key.endswith(BACKUP_SUFFIX) and key not in recorded]:
+        target = game_path / rel
+        if not _inside(target, game_path):
+            raise InstallConflict(f"the {rel} {NOT_INSIDE}; nothing was changed")
+        found.append((rel, target, check_uninstall(target, files[rel], files.get(rel + BACKUP_SUFFIX), rel)))
+    return found
 
 
 def _stage_archives(stage: Path, folder: Path) -> None:
