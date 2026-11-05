@@ -8,7 +8,7 @@ import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
 import { EngineContext } from '../../context'
-import { updateProject } from '../../services/api'
+import { getProject, updateProject } from '../../services/api'
 import type { ProjectOut } from '../../types'
 
 // The parser settings that decide where messages start and end; the lines only follow them after a re-import.
@@ -105,10 +105,12 @@ function MessageFontSection({
   }
 
   const onSave = async () => {
-    const { siglus_font: _old, ...rest } = config
     const chosen = font.trim()
-    const parser_config = chosen ? { ...rest, siglus_font: chosen } : rest
-    const saved = await state.save(() => updateProject(project.id, { parser_config }))
+    // The config is read again here: an extraction that finished since the page opened stored keys this copy lacks.
+    const saved = await state.save(async () => {
+      const { siglus_font: _old, ...rest } = (await getProject(project.id)).parser_config
+      return updateProject(project.id, { parser_config: chosen ? { ...rest, siglus_font: chosen } : rest })
+    })
     if (!saved) return
     setFont(chosen)
     markSaved(chosen)
