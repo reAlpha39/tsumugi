@@ -181,3 +181,14 @@ def test_a_flexible_entry_lists_its_forms_with_when_notes_and_id(db):
     db.flush()
     rendered = _glossary_line(entry, db.query(GlossaryForm).filter_by(entry_id=entry.id).order_by(GlossaryForm.id).all())
     assert rendered == "あたしちゃん様 → Atashi-chan-sama (when: she names herself proudly) | the great me (when: boasting) | yours truly (pending) [entry 12, flexible]"
+
+
+def test_flexible_form_status_is_independent_of_when_note():
+    entry = GlossaryEntry(id=12, source_term="原文", target_term="main", notes="", kind="flexible")
+    forms = [
+        GlossaryForm(text="listed form", when_note="", status="listed"),
+        GlossaryForm(text="pending form", when_note="sometimes", status="pending"),
+    ]
+    assert _glossary_line(entry, forms) == (
+        "原文 → main | listed form | pending form (when: sometimes) (pending) [entry 12, flexible]"
+    )

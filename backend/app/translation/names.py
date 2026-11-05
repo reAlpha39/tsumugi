@@ -83,7 +83,9 @@ def _glossary_line(entry: GlossaryEntry, forms: list[GlossaryForm] | None = None
         forms = forms or []
         main = f"{_flat(entry.target_term)} (when: {notes})" if notes else _flat(entry.target_term)
         alternatives = [
-            f"{_flat(form.text)} (when: {_flat(form.when_note)})" if form.when_note else f"{_flat(form.text)} (pending)"
+            _flat(form.text)
+            + (f" (when: {_flat(form.when_note)})" if form.when_note else "")
+            + (" (pending)" if form.status == "pending" else "")
             for form in forms
         ]
         line = f"{_flat(entry.source_term)} → {main}"
