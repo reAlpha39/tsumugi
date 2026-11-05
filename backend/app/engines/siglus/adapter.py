@@ -38,6 +38,7 @@ from app.engines.base import (
 )
 from app.engines.kirikiri.adapter import _stage_bytes
 from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
+from app.engines.siglus.prefont import find_font_a
 from app.engines.siglus.gameexe import GAMEEXE
 from app.engines.siglus.routine_fix import find_routine, nli_warning, patched_routine
 from app.engines.siglus.ss_parser import decode_ss, parse_ss
@@ -81,6 +82,9 @@ def _text_map_rel(rel: str) -> str:
 def _scene_dat(rel: str) -> str:
     """The scene's `.dat`, named as the scene is: part 2 pairs `<stem>.dat.csv` with `<stem>.dat` by exact name."""
     return rel[: -len(SCENE_SUFFIX)] + ".dat"
+
+
+NO_FONT_A = "no $$set_config_prefont_name(0, …) found; the game's own font setting may still pick its old font"
 
 
 def _by_case(found: Iterable[str]) -> dict[str, str]:
@@ -405,9 +409,15 @@ class SiglusAdapter(EngineAdapter):
         names, taken, written, warnings = _by_case(_folder_files(source)), {}, [], []
         routine = find_routine(source)
         patched = routine is not None and patched_routine(routine) is not None  # the known routine reads `nli` as a break
-        for rel, msgs in messages.items():
-            if not msgs:
-                continue
+        font = config.get("siglus_font")
+        font_a = find_font_a(source, [rel for rel in names.values() if rel.lower().endswith(".ss")]) if font else None
+        if font and font_a is None:
+            warnings.append(NO_FONT_A)
+        # The font's scene is written even with no translated line, so it is visited whatever `messages` holds.
+        scenes = {rel: msgs for rel, msgs in messages.items() if msgs}
+        if font_a is not None:
+            scenes.setdefault(font_a[0], [])
+        for rel, msgs in scenes.items():
             text = _text_map_text(source, rel, names)
             try:
                 parsed = parse_ss(decode_ss((source / rel).read_bytes()))
@@ -418,6 +428,8 @@ class SiglusAdapter(EngineAdapter):
             target = out_dir / _export_basename(rel, taken)
             originals = {row.index: row.original for row in rows}
             values = _replacements(rel, msgs, parsed, matched, originals, warnings)
+            if font_a is not None and rel == font_a[0]:  # a translated value for the same row wins
+                values = {row.index: font for row in rows if row.kind == 3 and row.original == font_a[1]} | values
             if patched:
                 warnings.extend(w for m in msgs if parsed[m.ordinal].shape == "macro"
                                 if (w := nli_warning(rel, m.ordinal, m.body)))
@@ -426,7 +438,8 @@ class SiglusAdapter(EngineAdapter):
         if not written:
             raise ValueError("nothing to export")
         # The build has no log of its own, so it appends these to its own.
-        record = {"const_profile": profile, "warnings": warnings, "font": config.get("siglus_font")}
+        record = {"const_profile": profile, "warnings": warnings, "font": config.get("siglus_font"),
+                  "font_scene": font_a[0] if font_a else None}
         (out_dir / EXPORT_MANIFEST).write_text(json.dumps(record, ensure_ascii=False), "utf-8")
         return written
 
