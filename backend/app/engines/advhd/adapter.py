@@ -28,6 +28,9 @@ PART_TWO = "AdvHD export, build and install are not built yet; this project can 
 
 logger = logging.getLogger(__name__)
 
+ARCHIVE_SUFFIX = ".arc"  # a script archive's own suffix: the job's copy of each one keeps it
+MANIFEST = "archives.json"  # the job's record of the archives it read
+
 
 def _arc_files(game_path: Path) -> list[Path]:
     """Every *.arc at the root or one level down, sorted. `*.arc.000` and the like are not matched."""
@@ -118,6 +121,7 @@ class AdvhdAdapter(EngineAdapter):
             files = self._stage(stage, extracted_dir, found, unreadable)
             if not files:
                 raise ImportFailed("", 0, _nothing_read(unreadable))
+            _stage_archives(stage, extracted_dir)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
@@ -163,6 +167,16 @@ class AdvhdAdapter(EngineAdapter):
 
     def uninstall_patch(self, game_path, installed_name, installed_sha, installed_dll, installed_files=None):
         raise ValueError(PART_TWO)
+
+
+def _stage_archives(stage: Path, folder: Path) -> None:
+    """The archive copies the build repacks from, and the manifest naming them. A dump made before this part has
+    neither, and still imports: the scripts are what an import needs, and the build is what refuses such a dump."""
+    if (folder / MANIFEST).is_file():
+        shutil.copyfile(folder / MANIFEST, stage / MANIFEST)
+    for copy in folder.glob(f"*{ARCHIVE_SUFFIX}"):
+        if copy.is_file():
+            shutil.copyfile(copy, stage / copy.name)
 
 
 def _scripts_in(folder: Path | None) -> list[str]:

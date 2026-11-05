@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.engines.advhd.arc import (
-    ArcEntry, ArcFormatError, decrypt, encrypt, is_arc, is_script_file, list_names, read_arc, write_arc,
+    ArcEntry, ArcFormatError, decrypt, encrypt, is_arc, is_script_file, list_names, parse_arc, read_arc, write_arc,
 )
 
 
@@ -28,6 +28,17 @@ def test_a_script_entry_is_decrypted_and_a_media_entry_is_not(tmp_path):
     path.write_bytes(build([("a.ws2", script), ("pic.png", media)]))
     assert is_arc(path) is True
     assert read_arc(path) == [ArcEntry("a.ws2", script), ArcEntry("pic.png", media)]
+
+
+def test_parse_arc_reads_bytes_as_read_arc_reads_the_file(tmp_path):
+    """The job reads an archive's bytes itself (the backup while a patch is installed), so the reader is split in two."""
+    raw = build([("a.ws2", b"\x00\x01script bytes"), ("pic.png", b"PNGDATA")])
+    path = tmp_path / "Rio.arc"
+    path.write_bytes(raw)
+    assert parse_arc(raw, "Rio.arc") == read_arc(path) == [ArcEntry("a.ws2", b"\x00\x01script bytes"),
+                                                           ArcEntry("pic.png", b"PNGDATA")]
+    with pytest.raises(ArcFormatError, match="Rio1.arc.tsumugi-orig is too small"):
+        parse_arc(b"\x01\x02", "Rio1.arc.tsumugi-orig")  # the label names the file the bytes came from
 
 
 def test_an_unmodified_archive_rebuilds_byte_for_byte(tmp_path):

@@ -1,4 +1,4 @@
-"""AdvHD extraction: our own reader unpacks each script archive (`arc.read_arc`), VNTextPatch reads each script.
+"""AdvHD extraction: our own reader unpacks each script archive (`arc.parse_arc`), VNTextPatch reads each script.
 
 No GARbro call: the container is ours, so the script bytes come straight out of the archive.
 
@@ -13,14 +13,14 @@ Every subprocess goes through the `run` callback, which the caller supplies: the
 import json
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import garbro
 from app.core.config import Settings
 from app.core.tools import tool_path
 from app.engines.advhd.adapter import script_archives
-from app.engines.advhd.arc import ArcFormatError, is_script_file, read_arc
+from app.engines.advhd.arc import ArcFormatError, is_script_file, parse_arc, read_bytes
 from app.engines.base import ImportFailed
 from app.engines.bgi.extract import subprocess_run
 from app.engines.kirikiri.adapter import _safe_relative
@@ -35,11 +35,14 @@ Log = Callable[[str], None]
 @dataclass(frozen=True)
 class Extracted:
     """What an extraction read, keyed `<archive stem>/<entry name>`: the script's path under dump/, so two archives
-    cannot collide. `entries` is `[]` for a script that parsed with no text; `unreadable` is sorted."""
+    cannot collide. `entries` is `[]` for a script that parsed with no text; `unreadable` is sorted. `originals` is the
+    bytes of the file each script archive was read from, keyed by archive stem: the build repacks from it, and an
+    archive whose every script was unreadable is not in it, since there is nothing to put in it."""
     scripts: dict[str, bytes]
     entries: dict[str, list[dict]]
     archives: list[Path]
     unreadable: list[str]
+    originals: dict[str, bytes] = field(default_factory=dict)
 
 
 def _key(archive: Path, name: str) -> str:
@@ -106,12 +109,16 @@ def _tool_message(output: str, filenames: set[str]) -> str:
     return "; ".join(reason) or "VNTextPatch read no script"
 
 
-def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run) -> Extracted:
+def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run,
+                    read_from: Callable[[Path], Path] = lambda p: p) -> Extracted:
     """Every readable `.ws2` of every script archive, one tool call each.
 
     An entry VNTextPatch cannot read is skipped and named in `unreadable` (logged with the tool's message), because
     one bad scene must not cost the run. A run that reads nothing at all is an `ImportFailed`, not an extraction of
     nothing: it means the archives hold no script or the tool cannot read this generation.
+
+    `read_from` says which file to read for a script archive: the job passes the game's own copy from
+    `archive_swap.original_for_read`, because while our patch is installed the archive holds our English.
     """
     archives = script_archives(game_path)
     if not archives:
@@ -120,11 +127,15 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
     work.mkdir(parents=True, exist_ok=True)
     scripts: dict[str, bytes] = {}
     entries: dict[str, list[dict]] = {}
+    originals: dict[str, bytes] = {}
     unreadable: list[str] = []
     first_seen: dict[str, str] = {}  # entry name -> the archive it was first read from
     for archive in archives:
+        source = read_from(archive)
         try:
-            found = [e for e in read_arc(archive) if e.name.lower().endswith(".ws2") and is_script_file(e.name)]
+            raw = read_bytes(source)
+            found = [e for e in parse_arc(raw, source.name) if e.name.lower().endswith(".ws2")
+                     and is_script_file(e.name)]
         except ArcFormatError as e:
             log(f"{archive.name} could not be read: {e}")
             unreadable.append(archive.name)
@@ -140,6 +151,7 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
             raise ImportFailed(stripped[0], 0, f"unsafe entry name in {archive.name}: a part ends in a dot or a space")
         _check_unique_keys([(_key(archive, rel), e.name) for rel, e in zip(rels, found)])
         log(f"{archive.name}: {len(found)} scripts")
+        kept = False
         for entry, rel in zip(found, rels):
             key = _key(archive, rel)
             earlier = first_seen.setdefault(rel.lower(), archive.name)
@@ -152,6 +164,9 @@ def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, r
                 continue
             scripts[key] = entry.data
             entries[key] = got
+            kept = True
+        if kept:
+            originals[archive.stem] = raw
     if not scripts:
         raise ImportFailed("", 0, f"could not read any story script: {', '.join(unreadable[:5]) or 'no .ws2 entries'}")
-    return Extracted(scripts, entries, archives, sorted(unreadable))
+    return Extracted(scripts, entries, archives, sorted(unreadable), originals)

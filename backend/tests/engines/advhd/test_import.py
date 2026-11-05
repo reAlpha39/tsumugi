@@ -1,5 +1,6 @@
 """AdvHD import: the pairs an extraction job left in dump/, read without a tool call."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -114,6 +115,28 @@ def test_a_script_outside_an_archive_folder_is_unreadable(tmp_path):
               tmp_path / "w")
     assert [f.relative_path for f in got.files] == ["Rio1/01_00.ws2"]
     assert got.unreadable == ["loose.ws2"]
+
+
+def test_the_import_stages_the_archives_and_the_manifest(tmp_path):
+    """The build repacks each archive from a byte copy of the original, so both travel with the imported scripts."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    folder = dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, ENTRIES_A)})
+    manifest = {"archives": [{"path": str(game / "Rio1.arc"), "folder": "Rio1", "rel": "Rio1.arc",
+                              "sha256": hashlib.sha256(SCENE_A).hexdigest()}]}
+    (folder / "archives.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (folder / "Rio1.arc").write_bytes(SCENE_A)
+    run(game, folder, tmp_path / "w")
+    assert (tmp_path / "w/source.new/Rio1.arc").read_bytes() == SCENE_A
+    assert json.loads((tmp_path / "w/source.new/archives.json").read_text()) == manifest
+
+
+def test_a_part_one_dump_still_imports(tmp_path):
+    """A dump made before this part has no archive copies: the scripts import, and the build refuses the dump."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    got = run(game, dump(tmp_path, {"Rio1/01_00.ws2": (SCENE_A, ENTRIES_A)}), tmp_path / "w")
+    assert [f.relative_path for f in got.files] == ["Rio1/01_00.ws2"]
+    assert not (tmp_path / "w/source.new/Rio1.arc").exists()
+    assert not (tmp_path / "w/source.new/archives.json").exists()
 
 
 def test_a_folder_with_no_ws2_needs_extraction(tmp_path):
