@@ -221,11 +221,6 @@ def _add_ruby_emphasis_rule(maker: sessionmaker[Session]) -> None:
         db.execute(update(PromptTemplate).where(
             PromptTemplate.stage == "escalate", PromptTemplate.is_active,
             PromptTemplate.system_prompt == old_escalate,
-            PromptTemplate.user_prompt_template != ESCALATE_USER_PRE_NOTES,
-        ).values(system_prompt=DEFAULT_TEMPLATES["escalate"][1]))
-        db.execute(update(PromptTemplate).where(
-            PromptTemplate.stage == "escalate", PromptTemplate.is_active,
-            PromptTemplate.system_prompt == old_escalate,
         ).values(system_prompt=ESCALATE_SYSTEM_PRE_NOTES))
         db.execute(update(PromptTemplate).where(
             PromptTemplate.stage == "draft", PromptTemplate.is_active,
