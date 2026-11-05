@@ -308,3 +308,15 @@ def test_the_import_runs_no_subprocess(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", boom)
     res = import_folder(scenes(tmp_path, {"sana": (f"{SANA}\n{NARRATION}\n", SANA_ROWS)}), tmp_path)
     assert [len(f.messages) for f in res.files] == [2]
+
+
+def test_a_selbtn_menu_imports_as_choice_lines(tmp_path):
+    ss = "@選択肢 = selbtn(\r\n生意気盛りの１０歳,\r\n優しい人\r\n)@選択肢終了\r\n【麦】「あ」R\r\n"
+    rows = [(0, 3, "生意気盛りの１０歳", ""), (1, 3, "優しい人", ""), (2, 2, "麦", ""), (3, 1, "「あ」", "")]
+    res = import_folder(scenes(tmp_path, {"menu": (ss, rows)}), tmp_path)
+    (scene,) = res.files
+    assert [(m.ordinal, m.line_type, m.speaker_raw, m.source_raw) for m in scene.messages] == [
+        (0, "choice", None, "生意気盛りの１０歳"),
+        (1, "choice", None, "優しい人"),
+        (2, "dialogue", "麦", "「あ」"),
+    ]

@@ -241,8 +241,10 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
     used: set[int] = set()
     claimed: list[tuple[int, ...]] = []
     for message in messages:
-        if message.shape == "macro":
-            found = assets.get(_macro_key(message), [])
+        if message.shape in ("macro", "choice"):
+            # A macro owns the row holding `【speaker】text`; a choice the row holding its text alone.
+            key = _macro_key(message) if message.shape == "macro" else nli_to_newline(message.text)
+            found = assets.get(key, [])
             ahead = [p for p in found if p >= cursor]
             if ahead:
                 position = ahead[0]

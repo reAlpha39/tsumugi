@@ -2,7 +2,12 @@
 
 A `.ss` file is a text scene script in cp932. Two statement shapes carry a line of dialogue: a project macro,
 `@T("...")` or `@T_GF("...", ...)`, whose first argument is the text; and a bare string statement, which Siglus's
-compiler accepts only for two-byte characters. The optional `KOE(digits,digits)` before either is the voice cue.
+compiler accepts only for two-byte characters. The optional `KOE(digits,digits)` before either is the voice cue. A
+third shape is a choice menu, `selbtn(option, option, ...)`, assigned (`@選択肢 = selbtn(`) or bare, on one line or
+over several until its closing `)` (the closing line can carry a trailing command, `)@選択肢終了`): each option is one
+`choice` message with no speaker, read by the same markup as a native statement. The whole call is consumed before
+native reading, so an option line (the last one has no comma) never becomes a native message, and an option that is not
+text is an error, because a silently dropped option would lose a choice of the game.
 
 The parser is narrow on purpose. A bare statement counts as text only after its markup is read and no unquoted ASCII
 is left but spaces, so a code, label or comment line can never be mistaken for dialogue; anything else is skipped, and
@@ -63,6 +68,8 @@ _RUBY = re.compile(r'ruby *\( *"([^"]*)" *\)(.*?) *ruby')
 # The two line-break words of native text, longest first so `NLI` is not read as `NL` and a stray `I`.
 _BREAK_WORDS = ("nli", "nl")
 _MACRO_PREFIXES = ("@T(", "@T_GF(")
+# The start of a choice menu: optionally assigned (`@選択肢 =`, `l[0] =`), then `selbtn(`.
+_SELBTN = re.compile(r"(?:[^\s=]+\s*=\s*)?selbtn\s*\(")
 _ESCAPES = {"\\": "\\", '"': '"', "n": "\n"}
 _STRIP = " \t\u3000"
 
@@ -78,10 +85,18 @@ def nli_to_newline(s: str) -> str:
 @dataclass(frozen=True)
 class SsMessage:
     ordinal: int
-    shape: Literal["macro", "native"]
+    shape: Literal["macro", "native", "choice"]
     speaker: str | None
     text: str
     text_raw: str
+
+
+def _closing_quote(line: str, start: int) -> int:
+    """The index of the quote closing the literal opened at `start`; `len(line)` or more when it is not closed."""
+    close = start + 1
+    while close < len(line) and line[close] != '"':
+        close += 2 if line[close] == "\\" else 1
+    return close
 
 
 def _code(line: str, in_block: bool) -> tuple[str, bool]:
@@ -102,9 +117,7 @@ def _code(line: str, in_block: bool) -> tuple[str, bool]:
             continue
         char = line[i]
         if char == '"':
-            close = i + 1
-            while close < len(line) and line[close] != '"':
-                close += 2 if line[close] == "\\" else 1
+            close = _closing_quote(line, i)
             out.append(line[i:close + 1])
             i = close + 1
         elif char == ";" or line.startswith("//", i):
@@ -269,11 +282,49 @@ def _native(body: str, names: frozenset[str]) -> tuple[str, str] | None:
     return read_native_markup(body.removesuffix("R"), names)
 
 
+def _selbtn_arguments(call: str) -> list[str] | None:
+    """The comma-separated arguments of a `selbtn(` call whose text after the `(` is `call`, or None while its closing
+    `)` has not been seen. A comma inside a literal or a nested call (`ruby("あ")`) does not split."""
+    arguments: list[str] = []
+    depth, start, i = 1, 0, 0
+    while i < len(call):
+        char = call[i]
+        if char == '"':
+            i = _closing_quote(call, i) + 1
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return [*arguments, call[start:i]]
+        elif char == "," and depth == 1:
+            arguments.append(call[start:i])
+            start = i + 1
+        i += 1
+    return None
+
+
+def _choices(arguments: list[str], names: frozenset[str], line_no: int) -> list[tuple[str, str]]:
+    """Each non-empty argument's `(text, text_raw)`; an empty one is line layout (a trailing comma), a non-text one an
+    error."""
+    reads = []
+    for argument in (a.strip(_STRIP + "\r\n") for a in arguments):
+        if not argument:
+            continue
+        read = read_native_markup(argument, names)
+        if read is None:
+            raise SsParseError(line_no, f"a selbtn( argument that is not text: {argument!r}")
+        reads.append(read)
+    return reads
+
+
 def parse_ss(text: str) -> list[SsMessage]:
     messages: list[SsMessage] = []
     names = _tag_names(text)
     in_block = False
     block_line = 0
+    call: tuple[int, str] | None = None  # an open `selbtn(`: its line and the text after its `(` so far
     for line_no, line in enumerate(text.split("\n"), start=1):
         line = line.removesuffix("\r").strip(_STRIP)
         opened_here = not in_block
@@ -282,6 +333,15 @@ def parse_ss(text: str) -> list[SsMessage]:
             block_line = line_no
         line = line.strip(_STRIP)
         if not line:
+            continue
+        if call or (opening := _SELBTN.match(line)):
+            call = (call[0], f"{call[1]}\n{line}") if call else (line_no, line[opening.end():])
+            arguments = _selbtn_arguments(call[1])
+            if arguments is not None:
+                reads = _choices(arguments, names, call[0])
+                first = len(messages)
+                messages.extend(SsMessage(first + n, "choice", None, t, r) for n, (t, r) in enumerate(reads))
+                call = None
             continue
         koe = _KOE.match(line)
         rest = line[koe.end():] if koe else line
@@ -299,6 +359,8 @@ def parse_ss(text: str) -> list[SsMessage]:
             shape = "native"
             text, text_raw = read
         messages.append(SsMessage(len(messages), shape, speaker, text, text_raw))
+    if call:
+        raise SsParseError(call[0], "a selbtn( call is never closed")
     if in_block:
         # An unclosed `/*` would swallow the rest of the scene and leave it importing as nothing, saying nothing.
         raise SsParseError(block_line, "a /* block comment is never closed")

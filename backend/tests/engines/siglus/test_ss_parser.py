@@ -450,3 +450,80 @@ def test_read_native_markup_reads_one_argument_of_markup():
     assert read_native_markup("背景", frozenset()) == ("背景", "背景")
     assert read_native_markup("a, b", frozenset()) is None
     assert read_native_markup("@選択肢終了", frozenset()) is None
+
+
+SELBTN_BLOCK = (
+    "@選択肢 = selbtn(",
+    "生意気盛りの１０歳,",
+    "ちょっと大人びた１４歳,",
+    "しっかり者の１６歳,",
+    "頼れるお姉さんの１９歳",
+    ")@選択肢終了",
+)
+
+
+def test_a_multi_line_selbtn_block_is_one_choice_per_option():
+    messages = parse_ss(_scene(*SELBTN_BLOCK))
+    assert [(m.ordinal, m.shape, m.speaker, m.text, m.text_raw) for m in messages] == [
+        (0, "choice", None, "生意気盛りの１０歳", "生意気盛りの１０歳"),
+        (1, "choice", None, "ちょっと大人びた１４歳", "ちょっと大人びた１４歳"),
+        (2, "choice", None, "しっかり者の１６歳", "しっかり者の１６歳"),
+        (3, "choice", None, "頼れるお姉さんの１９歳", "頼れるお姉さんの１９歳"),
+    ]
+
+
+def test_the_last_option_of_a_block_is_not_also_a_native_message():
+    assert [m.shape for m in parse_ss(_scene(*SELBTN_BLOCK))] == ["choice"] * 4
+
+
+def test_a_one_line_selbtn_call_is_one_choice_per_argument():
+    messages = parse_ss(_scene("selbtn(はい, いいえ)"))
+    assert [(m.shape, m.text) for m in messages] == [("choice", "はい"), ("choice", "いいえ")]
+
+
+def test_an_indexed_assignment_and_a_bare_call_are_read():
+    messages = parse_ss(_scene("l[0] = selbtn(あ, い)", "selbtn(", "う", ")"))
+    assert [m.text for m in messages] == ["あ", "い", "う"]
+
+
+def test_a_choice_argument_is_read_by_the_native_markup():
+    [ruby, literal, split] = parse_ss(_scene('selbtn(ruby("あ")亜ruby, "go, now (ok)", ひnlふ)'))
+    assert (ruby.text, ruby.text_raw) == ("亜", 'ruby("あ")亜ruby')
+    assert (literal.text, literal.text_raw) == ("go, now (ok)", '"go, now (ok)"')
+    assert (split.text, split.text_raw) == ("ひ\nふ", "ひnlふ")
+
+
+def test_choices_keep_their_place_among_the_messages():
+    messages = parse_ss(_scene("【麦】「あ」R", *SELBTN_BLOCK[:3], ")", '@T("【サナ】「え」")R', "もしかしたら。"))
+    assert [(m.ordinal, m.shape, m.text) for m in messages] == [
+        (0, "native", "「あ」"),
+        (1, "choice", "生意気盛りの１０歳"),
+        (2, "choice", "ちょっと大人びた１４歳"),
+        (3, "macro", "「え」"),
+        (4, "native", "もしかしたら。"),
+    ]
+
+
+def test_a_comment_inside_a_selbtn_block_is_ignored():
+    messages = parse_ss(_scene("selbtn(", "あ, // 一つ目", "/* い,", "う, */ え", ")"))
+    assert [m.text for m in messages] == ["あ", "え"]
+
+
+def test_a_trailing_comma_and_blank_lines_are_layout():
+    messages = parse_ss(_scene("selbtn(", "あ,", "", "い,", ")"))
+    assert [m.text for m in messages] == ["あ", "い"]
+
+
+@pytest.mark.parametrize("option", ["abc", "@選択肢終了", "あ「い」nlx"])
+def test_an_argument_that_is_not_text_refuses_the_scene(option):
+    with pytest.raises(SsParseError, match="selbtn"):
+        parse_ss(_scene(f"selbtn(あ, {option})"))
+
+
+def test_a_selbtn_call_never_closed_refuses_the_scene():
+    with pytest.raises(SsParseError, match="never closed"):
+        parse_ss(_scene("selbtn(", "あ,", "い,"))
+
+
+def test_a_word_ending_in_selbtn_is_not_a_choice_call():
+    assert parse_ss(_scene("myselbtn(あ, い)")) == []

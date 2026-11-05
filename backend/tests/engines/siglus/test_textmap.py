@@ -322,3 +322,37 @@ def test_the_cursor_never_moves_backwards():
     result = match_messages(messages, rows)
     assert result.rows == [(0,), (1,), (9,), (4,), (3,), (2,)]
     assert sorted(index for claim in result.rows for index in claim) == [0, 1, 2, 3, 4, 9]
+
+
+CHOICE_SCENE = (
+    "@選択肢 = selbtn(\r\n生意気盛りの１０歳,\r\n優しい人\r\n)@選択肢終了\r\n"
+    "【麦】「あ」R\r\n"
+)
+CHOICE_ROWS = [
+    CsvRow(0, 3, "選択肢", ""),
+    CsvRow(1, 3, "生意気盛りの１０歳", ""),
+    CsvRow(2, 3, "優しい人", ""),
+    CsvRow(3, 2, "麦", ""),
+    CsvRow(4, 1, "「あ」", ""),
+]
+
+
+def test_a_choice_claims_the_asset_row_holding_its_text():
+    messages = parse_ss(CHOICE_SCENE)
+    result = match_messages(messages, CHOICE_ROWS)
+    assert result.rows == [(1,), (2,), (3, 4)]
+    assert result.unclaimed == []
+
+
+def test_a_choice_with_no_asset_row_is_unmatched():
+    messages = parse_ss(CHOICE_SCENE)
+    rows = [row for row in CHOICE_ROWS if row.index != 2]
+    with pytest.raises(UnmatchedMessage) as caught:
+        match_messages(messages, rows)
+    assert caught.value.ordinal == 1
+
+
+def test_a_choice_text_that_is_only_a_dialogue_row_is_unmatched():
+    messages = parse_ss("selbtn(あ, い)\r\n")
+    with pytest.raises(UnmatchedMessage):
+        match_messages(messages, [CsvRow(0, 3, "あ", ""), CsvRow(1, 1, "い", "")])
