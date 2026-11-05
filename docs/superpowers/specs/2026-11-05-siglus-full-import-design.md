@@ -55,7 +55,7 @@ The same game also breaks the English-font part: its `Gameexe.dat` is encrypted 
 
 ## Not in this part
 
-- Where the game gets the names that have no row (`有村さん`): those name boxes stay Japanese (see Amended: they have an alias row). The matcher only stops failing on them.
+- Where the game gets the names that have no row (`有村さん`): those name boxes stay Japanese (see Amended: they have an alias row). The matcher only stops failing on them; superseded for speakers the game's `.inc` defines, see option C.
 - Writing an exe-key `Gameexe.dat`.
 - The developer's sample script.
 
@@ -86,7 +86,7 @@ The gate was run on copies of the real dumps after the plan's tasks. Two premise
 **The game's own `.inc` dictionary (2026-11-05, the owner's request, branch commit `9d331ee`).** The game ships `.inc` files (`#define`, `#macro`, `#replace`) beside its scenes; they are the compiler's dictionary, so the import reads them first and keeps the inferred rules as the fallback. Gate run 3 on the owner's box: fallback tags 0 and fallback speakers 0 on all three games.
 - D1, dictionary: every `.inc` of the game is read (cp932, `//` comments, a `#macro` name ends at its `(`); the import keeps the set of `@` command names and the map of `【…】` names to their `【…】` value (`inc_dict.py`). A malformed line is skipped; the matcher catches a misread.
 - D2, commands: an inline `@` token is split by the longest `.inc` command name that is a prefix of it; only when none is does the inferred vocabulary of Rule 3 decide, as before. A game with no `.inc` reads as before.
-- Rule 8, speakers (option C): the speaker as written is looked up first, unchanged (so every message main read keeps its speaker); only when that finds no name row does the `.inc` define apply, and the message is stored under the displayed name (`【有村さん】` becomes `町民女性１`), its name row claimed as the speaker row and translated like any named line; the adjacency alias rule of Rule 8 is last, nameless, and counted as a fallback speaker. This overrides "the name box stays Japanese" above for every speaker a define covers.
+- D3, speakers (option C): the speaker as written is looked up first, unchanged (so every message main read keeps its speaker); only when that finds no name row does the `.inc` define apply, and the message is stored under the displayed name (`【有村さん】` becomes `町民女性１`), its name row claimed as the speaker row and translated like any named line; the adjacency alias rule of Rule 8 is last, nameless, and counted as a fallback speaker. This overrides "the name box stays Japanese" above for every speaker a define covers.
 - D4, `@揺れ小`: `__lib_macro.inc` defines `@揺れ` and `@揺れ弱/中/強` but no `@揺れ小`, so the compiler takes `@揺れ` and leaves `小` as text (a typo in the game, a stray `小` players see). A statement of one command token plus leftover text with no `R`, followed by a speaker-less message, is joined with it as one message (`小雑に背中を叩いてきて…`); the translation replaces both rows.
 - D5, record: `source/siglus-tags.json` is an object `{tags, commands, names}`; a missing file keeps the old meaning (scene-local names, no dictionary); a malformed file, or the earlier plain list, raises and asks to import the game again.
 - D6, measure: after the cause counts it prints `fallback tags: N` (tokens split by the inferred vocabulary) and `fallback speakers: N` (messages placed by the alias rule), for the default and `--all` runs.
