@@ -177,12 +177,18 @@ def _scripts_in(folder: Path | None) -> list[str]:
 
 def _read_entries(path: Path) -> list[dict] | None:
     """The sidecar's entries, or None when the file is missing, is not JSON, or is not a list of dicts that each
-    carry a string `message` (the job's output is a file on disk, so it is checked, not trusted)."""
+    carry a string `message` and, when a `name` is present, a string `name` (the job's output is a file on disk, so it
+    is checked, not trusted)."""
     try:
         entries = json.loads(path.read_bytes().decode("utf-8-sig"))
     except (OSError, ValueError):
         return None
-    if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("message"), str) for e in entries):
+    if not isinstance(entries, list) or not all(
+        isinstance(e, dict)
+        and isinstance(e.get("message"), str)
+        and isinstance(e.get("name", ""), str)  # a macro and an unnamed entry are both strings; a list is not
+        for e in entries
+    ):
         return None
     return entries
 

@@ -177,3 +177,15 @@ def test_advhd_is_registered_last(tmp_path):
     game = siglus_game(tmp_path / "siglus")
     (game / "Rio1.arc").write_bytes(build_arc({"01_00.ws2": b"script"}))  # a parseable AdvHD archive too
     assert isinstance(detect(load_settings(), game), SiglusAdapter)
+
+
+@pytest.mark.parametrize("name", [["x"], 7, {"a": "b"}, True])
+def test_a_name_that_is_not_a_string_makes_the_pair_unreadable(tmp_path, name):
+    """The sidecar is a file on disk, so a name of the wrong type is a bad pair, not an AttributeError mid-import."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    got = run(game, dump(tmp_path, {
+        "Rio1/01_00.ws2": (SCENE_A, ENTRIES_A),
+        "Rio1/02_00.ws2": (SCENE_A, [{"name": name, "message": "m"}]),
+    }), tmp_path / "w")
+    assert [f.relative_path for f in got.files] == ["Rio1/01_00.ws2"]
+    assert got.unreadable == ["Rio1/02_00.ws2"]
