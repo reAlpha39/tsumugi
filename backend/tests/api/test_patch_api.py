@@ -404,12 +404,11 @@ def test_a_failed_build_keeps_the_old_build_time(client, project_slug, db_for, m
         assert db.get(Project, project_slug).patch_built_at == old
 
 
-def test_build_on_an_advhd_project_says_part_two(client, tmp_path):
-    """An AdvHD build arrives in part 2, so the route must say so, not answer "nothing_to_export"."""
+def test_build_on_an_advhd_project_with_nothing_translated_is_nothing_to_export(client, tmp_path):
+    """The export writes no script, so the build answers as it does for any engine with nothing translated."""
     game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": b"script"}})
     slug = client.post("/api/projects", json={
         "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe",
     }).json()["id"]
     r = client.post(f"/api/projects/{slug}/patch/build")
-    assert r.status_code == 424
-    assert "not built yet" in r.json()["detail"]
+    assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
