@@ -19,7 +19,7 @@ from app.core.tools import ToolMissing
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
 from app.projects import create_project
-from tests.engines.advhd.helpers import FIXTURES, advhd_game
+from tests.engines.advhd.helpers import FIXTURES, advhd_game, build_arc
 
 FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_advhd_vntextpatch.py"
 SCENE_A = (FIXTURES / "scene_a.ws2").read_bytes()
@@ -111,6 +111,10 @@ def set_status(ctx, job_id, status) -> None:
         db.commit()
 
 
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def files_under(folder: Path) -> list[str]:
     return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
 
@@ -127,15 +131,74 @@ def test_a_run_writes_the_tree_sets_extracted_dir_and_imports(make, run_job):
     ctx, game = make(STORY)
     job, events = job_of(ctx, run_job(ctx))
     assert job.status == "done"
-    assert files_under(dump_dir(ctx)) == ["Rio1/01_00.ws2", "Rio1/01_00.ws2.json", "archives.json"]
+    assert files_under(dump_dir(ctx)) == ["Rio1.arc", "Rio1/01_00.ws2", "Rio1/01_00.ws2.json", "archives.json"]
     assert json.loads((dump_dir(ctx) / "archives.json").read_text()) == {
-        "archives": [{"path": str((game / "Rio1.arc").resolve()), "folder": "Rio1"}]
+        "archives": [{
+            "path": str((game / "Rio1.arc").resolve()),
+            "folder": "Rio1",
+            "rel": "Rio1.arc",
+            "sha256": sha((game / "Rio1.arc").read_bytes()),
+        }]
     }
     assert extracted_dir(ctx) == str(dump_dir(ctx))
     with ctx.Session() as db:
         assert {f.relative_path for f in db.query(ScriptFile).all()} == {"Rio1/01_00.ws2"}
         assert db.query(Line).count() == len(ENTRIES_A)
     assert not (ctx.dir / advhd_extract.WORK).exists()
+
+
+def test_dump_keeps_each_original_archive_and_its_hash(make, run_job):
+    """The build repacks from a byte copy of the archive it was extracted from, so dump/ keeps it and its hash. A media
+    archive is not copied: no script of it is ever repacked."""
+    ctx, game = make({"Rio1.arc": {"01_00.ws2": SCENE_A}, "Chip0.arc": {"a.png": b"png"}})
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert (dump_dir(ctx) / "Rio1.arc").read_bytes() == (game / "Rio1.arc").read_bytes()
+    assert not (dump_dir(ctx) / "Chip0.arc").exists()
+    [entry] = json.loads((dump_dir(ctx) / "archives.json").read_text())["archives"]
+    assert (entry["folder"], entry["rel"]) == ("Rio1", "Rio1.arc")
+    assert entry["sha256"] == sha((dump_dir(ctx) / "Rio1.arc").read_bytes())
+
+
+def test_an_installed_patch_is_not_read(make, run_job):
+    """While our patch is in place the game's archive holds English, so the run reads the backup beside it and the
+    copy it keeps is the original's."""
+    ctx, game = make({"Rio1.arc": {"01_00.ws2": SCENE_B}})
+    original = build_arc({"01_00.ws2": SCENE_A})
+    patched = (game / "Rio1.arc").read_bytes()
+    (game / "Rio1.arc.tsumugi-orig").write_bytes(original)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.installed_files = {"Rio1.arc": sha(patched), "Rio1.arc.tsumugi-orig": sha(original)}
+        db.commit()
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert (dump_dir(ctx) / "Rio1/01_00.ws2").read_bytes() == SCENE_A
+    assert (dump_dir(ctx) / "Rio1.arc").read_bytes() == original
+
+
+def test_an_unexplained_backup_fails_the_run(make, run_job):
+    """A backup beside a file the record does not explain means the folder holds a patch this project knows nothing
+    of; reading either copy would orphan every line, so the run refuses and leaves dump/ as it was."""
+    ctx, game = make(STORY)
+    assert job_of(ctx, run_job(ctx))[0].status == "done"
+    before = snapshot(dump_dir(ctx))
+    (game / "Rio1.arc.tsumugi-orig").write_bytes(build_arc({"01_00.ws2": SCENE_B}))
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    failed = [e for e in events if e.kind == "failed"][-1].message
+    assert "Rio1.arc" in failed and "no record" in failed
+    assert snapshot(dump_dir(ctx)) == before
+
+
+def test_an_archive_folder_may_not_be_another_archives_copy(make, run_job):
+    """`Rio.arc`'s copy is `dump/Rio.arc`, which is exactly the folder `Rio.arc.arc`'s scripts need: one of the two
+    would be lost, and Windows compares the two names case-insensitively."""
+    ctx, _ = make({"Rio.arc": {"CG.ws2": SCENE_B}, "Rio.arc.arc": {"01_00.ws2": SCENE_A}})
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    assert "Rio.arc" in [e for e in events if e.kind == "failed"][-1].message
+    assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
 
 
 def test_the_same_name_in_two_archives_lands_in_both_folders(make, run_job):
@@ -185,7 +248,7 @@ def test_a_re_extraction_replaces_dump_and_keeps_no_old_archive_folder(make, run
     assert job_of(ctx, run_job(ctx))[0].status == "done"
     (game / "Rio.arc").unlink()
     assert job_of(ctx, run_job(ctx))[0].status == "done"
-    assert files_under(dump_dir(ctx)) == ["Rio1/01_00.ws2", "Rio1/01_00.ws2.json", "archives.json"]
+    assert files_under(dump_dir(ctx)) == ["Rio1.arc", "Rio1/01_00.ws2", "Rio1/01_00.ws2.json", "archives.json"]
 
 
 def test_start_needs_a_script_archive(make, queue_job):

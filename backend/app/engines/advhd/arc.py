@@ -126,18 +126,28 @@ def list_names(path: Path) -> list[str]:
     return [name for name, _, _ in _index(head, size, path.name)[1]]
 
 
-def read_arc(path: Path) -> list[ArcEntry]:
-    """Every entry in archive order, payloads decoded."""
+def read_bytes(path: Path) -> bytes:
+    """The whole file, with the message `read_arc` gives for a file it cannot read."""
     try:
-        raw = path.read_bytes()
+        return path.read_bytes()
     except OSError as e:
         raise ArcFormatError(f"cannot read {path.name}: {e}") from e
-    base, found = _index(raw, len(raw), path.name)
+
+
+def parse_arc(raw: bytes, label: str) -> list[ArcEntry]:
+    """Every entry in archive order, payloads decoded. `label` names the file the bytes came from in every error, since
+    the caller may hold the bytes of a backup rather than of the archive it is extracting."""
+    base, found = _index(raw, len(raw), label)
     entries = []
     for name, size, offset in found:
         data = raw[base + offset:base + offset + size]
         entries.append(ArcEntry(name, decrypt(data) if is_script_file(name) else data))
     return entries
+
+
+def read_arc(path: Path) -> list[ArcEntry]:
+    """Every entry in archive order, payloads decoded."""
+    return parse_arc(read_bytes(path), path.name)
 
 
 def write_arc(target: Path, entries: Sequence[ArcEntry]) -> None:

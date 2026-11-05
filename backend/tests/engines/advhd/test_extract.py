@@ -49,6 +49,21 @@ def test_the_same_name_in_two_archives_is_kept_twice_and_logged(tools, tmp_path)
     assert [m for m in logged if "CG_PAGE.ws2" in m and "Rio.arc" in m and "Rio1.arc" in m]
 
 
+def test_read_from_picks_the_file_each_archive_is_read_from(tools, tmp_path):
+    """While our patch is installed the game's archive is English, so the extraction must read the backup beside it."""
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    original = build_arc({"01_00.ws2": SCENE_B})
+    (game / "Rio1.arc.tsumugi-orig").write_bytes(original)
+    (game / "Rio1.arc").write_bytes(build_arc({"01_00.ws2": SCENE_A}))  # the patch, English
+
+    def read_from(archive: Path) -> Path:
+        return archive.with_name(archive.name + ".tsumugi-orig")
+
+    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run, read_from)
+    assert got.scripts == {"Rio1/01_00.ws2": SCENE_B}
+    assert got.originals == {"Rio1": original}
+
+
 def test_two_script_archives_with_one_stem_fail_the_run(tools, tmp_path):
     """Both would land in dump/Rio/, so one would silently overwrite the other."""
     from app.engines.base import ImportFailed
