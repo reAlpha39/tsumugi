@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.engines.siglus.routine_fix import find_routine, nli_warning, patch_routine
+from app.engines.siglus.routine_fix import find_routine, nli_warning, patch_routine, patched_routine
 
 SITE_BUBBLE = 'IF($stmp[00]=="N"){'
 SITE_WINDOW = 'case("N")\tIF($msg_org.mid($tmp[00],3) == "NLI"){$tmp[00] += 2}'
@@ -48,3 +48,13 @@ def test_nli_warning() -> None:
     )
     assert nli_warning("a.ss", 4, "ONLINE") is not None
     assert nli_warning("a.ss", 5, "Night falls") is None
+
+
+def test_patched_routine_reads_and_patches_a_file_or_gives_none(tmp_path: Path) -> None:
+    known, other, bad = tmp_path / "k.ss", tmp_path / "o.ss", tmp_path / "b.ss"
+    known.write_bytes(ROUTINE.encode("cp932"))
+    other.write_bytes(b"nothing")
+    bad.write_bytes(b"\xff\xff\xff")
+    assert patched_routine(known) == patch_routine(ROUTINE)
+    assert patched_routine(other) is None
+    assert patched_routine(bad) is None

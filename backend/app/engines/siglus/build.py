@@ -35,7 +35,7 @@ from typing import TypeVar
 
 from app.engines.siglus import report, tool
 from app.engines.siglus.extract import Run, _tail  # the same scrubbed tail the extraction reports a refusal with
-from app.engines.siglus.routine_fix import ROUTINE_SCENE, find_routine, patch_routine
+from app.engines.siglus.routine_fix import ROUTINE_SCENE, find_routine, patched_routine
 from app.engines.siglus.textmap import CsvRow, read_rows
 
 logger = logging.getLogger(__name__)
@@ -317,10 +317,7 @@ def _fix_routine(profile: int, source: Path, scripts: Path, stage: Path, run: Ru
     routine = find_routine(source)
     if routine is None:
         return None
-    try:
-        patched = patch_routine(routine.read_bytes().decode("cp932"))
-    except UnicodeDecodeError:
-        patched = None
+    patched = patched_routine(routine)
     staged = _named(stage, f"{ROUTINE_SCENE}.dat")
     if patched is None or staged is None:
         logger.warning("Siglus build: %s is not the text routine this build knows how to patch; shipped as the game "
