@@ -6,7 +6,8 @@ from collections import Counter
 from sqlalchemy.orm import Session
 
 from app.characters import character_keys
-from app.db.models import Character, GlossaryEntry
+from app.db.models import Character, GlossaryEntry, GlossaryForm
+from app.glossary_forms import KIND_FLEXIBLE
 from app.translation.chunker import ChunkContext, ContextLine
 
 MAX_CHARACTERS = 25
@@ -75,13 +76,34 @@ def characters_block(db: Session, context: ChunkContext) -> str:
     return "\n".join(_character_line(characters[i]) for i in chosen) or EMPTY
 
 
-def _glossary_line(entry: GlossaryEntry) -> str:
+def _glossary_line(entry: GlossaryEntry, forms: list[GlossaryForm] | None = None) -> str:
     notes = _flat(entry.notes)[:NOTES_CUT]
-    return f"{_flat(entry.source_term)} → {_flat(entry.target_term)}" + (f" ({notes})" if notes else "")
+    line = f"{_flat(entry.source_term)} → {_flat(entry.target_term)}"
+    if entry.kind == KIND_FLEXIBLE:
+        forms = forms or []
+        main = f"{_flat(entry.target_term)} (when: {notes})" if notes else _flat(entry.target_term)
+        alternatives = [
+            f"{_flat(form.text)} (when: {_flat(form.when_note)})" if form.when_note else f"{_flat(form.text)} (pending)"
+            for form in forms
+        ]
+        line = f"{_flat(entry.source_term)} → {main}"
+        if alternatives:
+            line += " | " + " | ".join(alternatives)
+        line += f" [entry {entry.id}, flexible]"
+        return line
+    return line + (f" ({notes})" if notes else "")
 
 
 def glossary_block(db: Session, context: ChunkContext) -> str:
     text = _chunk_text(context)
     entries = [e for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id) if e.source_term and e.source_term in text]
     entries.sort(key=lambda e: text.find(e.source_term))  # stable: a tie stays in id order
-    return "\n".join(_glossary_line(e) for e in entries) or EMPTY
+    lines = []
+    for entry in entries:
+        forms = (
+            db.query(GlossaryForm).filter_by(entry_id=entry.id).order_by(GlossaryForm.id).all()
+            if entry.kind == KIND_FLEXIBLE
+            else None
+        )
+        lines.append(_glossary_line(entry, forms))
+    return "\n".join(lines) or EMPTY

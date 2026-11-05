@@ -10,6 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, Revision
+from app.glossary_forms import KIND_FLEXIBLE, forms_of, notes_for_lines
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.projects import parser_config
@@ -119,16 +120,23 @@ def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
     for e in entries:
         if not e.target_term or not e.target_term.strip():
             continue
-        raw_term = e.target_term.strip()
-        norm_term = _normalize_hyphens(raw_term)
-        key = norm_term.lower()
-        if key in seen:
-            continue
-        flags = 0 if norm_term[0].isupper() else re.IGNORECASE
-        pattern = rf"(?<!\w){re.escape(norm_term)}(?!\w)"
-        if re.search(pattern, norm_text, flags):
-            seen.add(key)
-            matched_terms.append(_flat(raw_term))
+        terms = forms_of(db, e) if e.kind == KIND_FLEXIBLE else (e.target_term,)
+        normalized = [_normalize_hyphens(term.strip()) for term in terms if term and term.strip()]
+        def occurs(term: str) -> bool:
+            flags = 0 if term[0].isupper() else re.IGNORECASE
+            return bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", norm_text, flags))
+        if any(occurs(term) for term in normalized):
+            if e.kind == KIND_FLEXIBLE:
+                key = f"entry:{e.id}"
+                if key not in seen:
+                    seen.add(key)
+                    matched_terms.append(f"{' | '.join(_flat(term) for term in terms)} (entry {e.id}, flexible)")
+            else:
+                norm_term = normalized[0]
+                key = norm_term.lower()
+                if key not in seen:
+                    seen.add(key)
+                    matched_terms.append(_flat(terms[0]))
     if not matched_terms:
         return EMPTY
     return "\n".join(f"- {term}" for term in matched_terms)
@@ -157,6 +165,7 @@ def build_fluency_request(
     glossary_text = _fluency_glossary_block(db, context)
 
     lines_data: list[dict[str, Any]] = []
+    term_notes_by_line = notes_for_lines(db, [line.id for line in context.lines])
     for cl in context.lines:
         item: dict[str, Any] = {
             "id": str(cl.id),
@@ -166,6 +175,8 @@ def build_fluency_request(
             char = characters_by_id[cl.character_id]
             if char.name_en and char.name_en.strip():
                 item["speaker"] = char.name_en.strip()
+        if (term_notes := term_notes_by_line.get(cl.id)):
+            item["term_notes"] = [{"entry": entry_id, "note": note} for entry_id, note in term_notes]
         lines_data.append(item)
 
     values = {
