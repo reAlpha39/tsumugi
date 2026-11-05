@@ -1,0 +1,85 @@
+"""AdvHD extraction: our reader unpacks the script archives, then one VNTextPatch call per script."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.engines.advhd.extract import extract_scripts
+from tests.engines.advhd.helpers import advhd_game, build_arc
+
+FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
+SCENE_A = (FIXTURES / "scene_a.ws2").read_bytes()
+SCENE_B = (FIXTURES / "scene_b.ws2").read_bytes()
+EMPTY = b"\x16\x00\x00\x64EMPTY"
+BROKEN = b"\x00\x01not a script"
+ENTRIES_A = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
+
+
+def test_each_script_is_read_and_keyed_by_its_archive(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}, "Chip0.arc": {"a.png": b"png"}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert sorted(got.scripts) == ["Rio1/01_00.ws2"]
+    assert got.entries == {"Rio1/01_00.ws2": ENTRIES_A}
+    assert got.unreadable == []
+    assert [p.name for p in got.archives] == ["Rio1.arc"]
+
+
+def test_a_script_the_tool_cannot_read_is_reported_not_written(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": BROKEN}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert sorted(got.scripts) == ["Rio1/01_00.ws2"]
+    assert got.unreadable == ["Rio1/02_00.ws2"]
+
+
+def test_a_script_with_no_text_keeps_its_bytes_and_gets_no_entries(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"CG_PAGE.ws2": EMPTY}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert got.entries == {"Rio1/CG_PAGE.ws2": []}
+    assert got.scripts["Rio1/CG_PAGE.ws2"] == EMPTY
+
+
+def test_the_same_name_in_two_archives_is_kept_twice_and_logged(tools, tmp_path):
+    """Whether the later archive overrides the earlier in game is unmeasured, so neither copy is dropped."""
+    logged = []
+    game = advhd_game(tmp_path, {"Rio.arc": {"CG_PAGE.ws2": SCENE_A}, "Rio1.arc": {"CG_PAGE.ws2": SCENE_B}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, tools.run)
+    assert sorted(got.scripts) == ["Rio/CG_PAGE.ws2", "Rio1/CG_PAGE.ws2"]
+    assert [m for m in logged if "CG_PAGE.ws2" in m and "Rio.arc" in m and "Rio1.arc" in m]
+
+
+def test_two_script_archives_with_one_stem_fail_the_run(tools, tmp_path):
+    """Both would land in dump/Rio/, so one would silently overwrite the other."""
+    from app.engines.base import ImportFailed
+    game = advhd_game(tmp_path, {"Rio.arc": {"a.ws2": SCENE_A}})
+    (game / "data").mkdir()
+    (game / "data" / "Rio.arc").write_bytes(build_arc({"b.ws2": SCENE_B}))
+    with pytest.raises(ImportFailed, match="two script archives named Rio"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+
+
+def test_each_script_is_its_own_tool_call(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"a.ws2": SCENE_A, "b.ws2": SCENE_B}})
+    extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert len([c for c in tools.calls if "extractlocal" in c]) == 2
+
+
+def test_a_run_that_reads_nothing_is_an_import_failure(tools, tmp_path):
+    from app.engines.base import ImportFailed
+    game = advhd_game(tmp_path, {"Rio1.arc": {"a.ws2": BROKEN}})
+    with pytest.raises(ImportFailed, match="could not read"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+
+
+def test_an_entry_name_that_escapes_the_folder_is_refused(tools, tmp_path):
+    from app.engines.base import ImportFailed
+    game = advhd_game(tmp_path, {"Rio1.arc": {"..\\evil.ws2": SCENE_A}})
+    with pytest.raises(ImportFailed, match="unsafe"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+
+
+def test_an_archive_with_no_script_fails_the_run(tools, tmp_path):
+    from app.engines.base import ImportFailed
+    game = advhd_game(tmp_path, {"Chip0.arc": {"a.png": b"png"}})
+    with pytest.raises(ImportFailed, match="no .ws2"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)

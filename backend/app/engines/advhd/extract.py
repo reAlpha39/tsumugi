@@ -1,0 +1,138 @@
+"""AdvHD extraction: our own reader unpacks each script archive (`arc.read_arc`), VNTextPatch reads each script.
+
+No GARbro call: the container is ours, so the script bytes come straight out of the archive.
+
+One `extractlocal` call per script, never a batch: a batch is all-or-nothing, so one script the tool cannot read
+costs every script in it (measured on a real game: 151 scripts batched gave 81 JSON files and 1,236 messages,
+against 149 files and 15,770 messages one call each).
+
+Every subprocess goes through the `run` callback, which the caller supplies: the job passes a stop-aware runner, and
+`subprocess_run` is the plain default, where a hung tool ends at `TOOL_TIMEOUT_S`.
+"""
+
+import json
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from app import garbro
+from app.core.config import Settings
+from app.core.tools import tool_path
+from app.engines.advhd.adapter import script_archives
+from app.engines.advhd.arc import ArcFormatError, read_arc
+from app.engines.base import ImportFailed
+from app.engines.bgi.extract import subprocess_run
+from app.engines.kirikiri.adapter import _safe_relative
+from app.engines.kirikiri.scn import VNTEXTPATCH
+
+TOTAL_LINES = "Total lines:"  # the only sign the tool parsed a script; it exits 0 either way
+
+Run = Callable[[list[str], Path], "tuple[int, list[str]]"]
+Log = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class Extracted:
+    """What an extraction read, keyed `<archive stem>/<entry name>`: the script's path under dump/, so two archives
+    cannot collide. `entries` is `[]` for a script that parsed with no text; `unreadable` is sorted."""
+    scripts: dict[str, bytes]
+    entries: dict[str, list[dict]]
+    archives: list[Path]
+    unreadable: list[str]
+
+
+def _key(archive: Path, name: str) -> str:
+    return f"{archive.stem}/{name}"
+
+
+def _check_unique_stems(archives: list[Path]) -> None:
+    """A script's dump/ folder is its archive's stem, so two script archives of one stem would share a folder."""
+    seen: dict[str, Path] = {}
+    for path in archives:
+        other = seen.setdefault(path.stem.lower(), path)
+        if other != path:
+            raise ImportFailed(path.name, 0, f"two script archives named {path.stem}: {other} and {path}")
+
+
+def _read_one(settings: Settings, rel: str, data: bytes, work: Path, run: Run) -> tuple[list[dict] | None, str]:
+    """`extractlocal` on exactly one script: its entries (`[]` when it parsed with no text), or None with the
+    tool's own message."""
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        script_dir, json_dir = Path(tmp, "script"), Path(tmp, "json")
+        script_dir.mkdir()
+        json_dir.mkdir()  # VNTextPatch fails if its output folder is missing
+        name = rel.rsplit("/", 1)[-1]
+        target = (script_dir / name).resolve()
+        if not target.is_relative_to(script_dir.resolve()):
+            raise ImportFailed(rel, 0, "unsafe entry name")
+        target.write_bytes(data)
+        command = [str(tool_path(settings, VNTEXTPATCH)), "extractlocal", str(script_dir), str(json_dir)]
+        returncode, lines = run(command, Path(tmp))
+        output = "\n".join(lines)
+        if returncode != 0 or TOTAL_LINES not in output:
+            return None, _tool_message(output, {name})
+        path = json_dir / f"{Path(name).stem}.json"
+        if not path.is_file():
+            return [], ""
+        try:
+            entries = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+            return None, f"{name}: VNTextPatch wrote an unreadable JSON"
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            return None, f"{name}: VNTextPatch wrote a JSON that is not a list of entries"
+        return entries, ""
+
+
+def _tool_message(output: str, filenames: set[str]) -> str:
+    """The tool's own error line: its output lists the files it looked at before saying what went wrong."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    reason = [line for line in lines if not line.endswith((".ws2", ".scn")) and line not in filenames]
+    return "; ".join(reason) or "VNTextPatch read no script"
+
+
+def extract_scripts(settings: Settings, game_path: Path, work: Path, log: Log, run: Run = subprocess_run) -> Extracted:
+    """Every readable `.ws2` of every script archive, one tool call each.
+
+    An entry VNTextPatch cannot read is skipped and named in `unreadable` (logged with the tool's message), because
+    one bad scene must not cost the run. A run that reads nothing at all is an `ImportFailed`, not an extraction of
+    nothing: it means the archives hold no script or the tool cannot read this generation.
+    """
+    archives = script_archives(game_path)
+    if not archives:
+        raise ImportFailed("", 0, "no .ws2 scripts found in any .arc archive")
+    _check_unique_stems(archives)
+    work.mkdir(parents=True, exist_ok=True)
+    scripts: dict[str, bytes] = {}
+    entries: dict[str, list[dict]] = {}
+    unreadable: list[str] = []
+    first_seen: dict[str, str] = {}  # entry name -> the archive it was first read from
+    for archive in archives:
+        try:
+            found = [e for e in read_arc(archive) if e.name.lower().endswith(".ws2")]
+        except ArcFormatError as e:
+            log(f"{archive.name} could not be read: {e}")
+            unreadable.append(archive.name)
+            continue
+        if not found:
+            continue
+        unsafe = garbro.unsafe_names([e.name for e in found])
+        if unsafe:
+            raise ImportFailed(unsafe[0], 0, f"unsafe entry name in {archive.name}")
+        log(f"{archive.name}: {len(found)} scripts")
+        for entry in found:
+            rel = _safe_relative(entry.name.replace("\\", "/"))
+            key = _key(archive, rel)
+            earlier = first_seen.setdefault(rel.lower(), archive.name)
+            if earlier != archive.name:
+                log(f"{rel} is in both {earlier} and {archive.name}; both are kept")
+            got, message = _read_one(settings, rel, entry.data, work, run)
+            if got is None:
+                log(f"{rel} could not be read: {message}")
+                unreadable.append(key)
+                continue
+            scripts[key] = entry.data
+            entries[key] = got
+    if not scripts:
+        raise ImportFailed("", 0, f"could not read any story script: {', '.join(unreadable[:5]) or 'no .ws2 entries'}")
+    return Extracted(scripts, entries, archives, sorted(unreadable))
