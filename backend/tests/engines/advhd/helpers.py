@@ -22,7 +22,7 @@ def build_arc(entries: dict[str, bytes]) -> bytes:
 def advhd_game(tmp_path: Path, archives: dict[str, dict[str, bytes]], *, exe: bool = True) -> Path:
     """A game folder holding one ARC archive per name."""
     game = tmp_path / "game"
-    game.mkdir(exist_ok=True)
+    game.mkdir(parents=True, exist_ok=True)
     if exe:
         (game / "AdvHD.exe").write_bytes(b"MZ")
     for name, entries in archives.items():
