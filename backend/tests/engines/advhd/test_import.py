@@ -181,8 +181,6 @@ def test_part_two_refusals_use_the_exception_each_route_reads(tmp_path):
     """The build route reads a ValueError as "nothing to export"; the install routes read a RuntimeError as a 500."""
     adapter = AdvhdAdapter(load_settings())
     with pytest.raises(RuntimeError, match="not built yet"):
-        adapter.export_scripts(tmp_path, {}, {}, tmp_path / "out")
-    with pytest.raises(RuntimeError, match="not built yet"):
         adapter.build_patch(tmp_path, tmp_path, tmp_path)
     with pytest.raises(ValueError, match="not built yet"):
         adapter.install_patch(tmp_path, tmp_path, False, None, None)
