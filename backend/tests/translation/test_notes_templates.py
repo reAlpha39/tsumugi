@@ -8,6 +8,7 @@ def test_the_draft_default_asks_for_term_notes():
     _, system, user = DEFAULT_TEMPLATES["draft"]
     assert "Follow fixed glossary entries exactly" in system
     assert "term_notes" in user
+    assert "\n\n\nReply" not in prompt.DRAFT_USER
     check_template("draft", system, user)
 
 
@@ -27,6 +28,22 @@ def _old_draft_template(db_path):
 def test_an_old_default_draft_template_is_upgraded(tmp_path):
     path = tmp_path / "old-draft.sqlite"
     row_id = _old_draft_template(path)
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["draft"][1:]
+
+
+
+def test_a_pre_emphasis_default_draft_template_upgrades_to_the_current_default(tmp_path):
+    path = tmp_path / "pre-emphasis-draft.sqlite"
+    row_id = _old_draft_template(path)
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        row.system_prompt = prompt.DRAFT_SYSTEM_PRE_NOTES.replace(
+            prompt.RUBY_RULE, prompt.RUBY_RULE_BEFORE_EMPHASIS
+        )
+        db.commit()
     open_db.cache_clear()
     with open_db(path)() as db:
         row = db.get(PromptTemplate, row_id)

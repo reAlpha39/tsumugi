@@ -108,7 +108,7 @@ DRAFT_SYSTEM = DRAFT_SYSTEM_PRE_NOTES.replace(
 )
 DRAFT_USER = DRAFT_USER_PRE_NOTES.replace(
     'Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}.',
-    '\n\nReply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>", "term_notes": {"<entry id>": "<one short sentence>"}}. '
+    'Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>", "term_notes": {"<entry id>": "<one short sentence>"}}. '
     'term_notes is optional; include it only for a flexible entry whose listed forms read stiff or wrong in this line, or a fixed entry that seems to need more than one English. Otherwise omit it.',
 )
 
