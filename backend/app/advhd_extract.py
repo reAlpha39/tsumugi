@@ -56,6 +56,20 @@ def start_advhd_extract(ctx: ProjectContext, settings: Settings) -> int:
     return job_id
 
 
+def _check_stage_keys(got: extract.Extracted) -> None:
+    """A key is written as a file and needs every parent as a folder, so one key may not be another's folder; and
+    `archives.json` is the manifest, so no archive folder may take its name. Both would lose a file silently."""
+    keys = set(got.scripts)
+    for key in sorted(keys):
+        parts = key.split("/")
+        for i in range(1, len(parts)):  # every folder this key needs
+            prefix = "/".join(parts[:i])
+            if prefix in keys:
+                raise ImportFailed(key, 0, f"{prefix!r} is a script and a folder of {key!r}")
+        if parts[0].lower() == MANIFEST:
+            raise ImportFailed(key, 0, f"the archive folder {parts[0]!r} is the manifest's own name")
+
+
 def _write_stage(stage: Path, got: extract.Extracted) -> None:
     """The job's folder layout: each script at `<archive stem>/<entry name>` with its JSON beside it (`[]` for a script
     with no text, which the import reads as parsed), and the archive record."""
@@ -85,6 +99,11 @@ def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Pa
     if got.unreadable:  # not written: a raw `.ws2` with no JSON beside it would be a script nobody can import
         _log(ctx, job_id, "guard", f"{len(got.unreadable)} could not be read: {named(got.unreadable)}",
              {"unreadable": list(got.unreadable)})
+    try:
+        _check_stage_keys(got)
+    except ImportFailed as e:  # logged and not written: the stage tree would lose a file
+        _log(ctx, job_id, "failed", e.reason)
+        return "done_with_errors", got.unreadable
     stage = work / "stage"
     _write_stage(stage, got)
     if cx._status(ctx, job_id) == "cancelled":
