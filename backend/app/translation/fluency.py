@@ -206,6 +206,7 @@ def apply_fluency(
     config: ParserConfig,
     include_accepted: bool,
     glossary_targets: Sequence[str],
+    form_groups: Sequence[tuple[str, ...]] = (),
     standalone_honorifics: bool,
 ) -> FluencyOutcome | None:
     """Applies a fluency reply to a line with the cultural guard and a QC strict-subset check."""
@@ -269,6 +270,7 @@ def apply_fluency(
             reply.text,
             glossary_targets,
             standalone_honorifics=standalone_honorifics,
+            form_groups=form_groups,
         )
         if not guard.ok:
             dropped_desc = ", ".join(guard.dropped)

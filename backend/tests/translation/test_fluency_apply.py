@@ -509,7 +509,7 @@ def test_fluency_apply_flag_note_holds_masked_tag_not_unmasked(ctx_with_lines):
         assert '[voice storage="s01"]' not in line.flags[0]["note"]
 
 
-def _rewrite(db, line, *, text, glossary_targets=(), standalone_honorifics=True):
+def _rewrite(db, line, *, text, glossary_targets=(), form_groups=(), standalone_honorifics=True):
     """Applies a rewrite reply to a drafted line, selected being the line's current translation."""
     return apply_fluency(
         db,
@@ -521,6 +521,7 @@ def _rewrite(db, line, *, text, glossary_targets=(), standalone_honorifics=True)
         config=SAMPLE_CONFIG,
         include_accepted=False,
         glossary_targets=glossary_targets,
+        form_groups=form_groups,
         standalone_honorifics=standalone_honorifics,
     )
 
@@ -565,6 +566,24 @@ def test_fluency_apply_passes_glossary_targets_to_the_guard(ctx_with_lines):
         applied = _rewrite(db, line, text="She arrived today.")
         assert applied.action == "rewrote"
         assert line.translation == "She arrived today."
+
+
+def test_apply_fluency_passes_form_groups_to_the_guard(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    group = ("Atashi-chan-sama", "the great me")
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "That's why Atashi-chan-sama got asked."
+        db.commit()
+
+        outcome = _rewrite(
+            db, line,
+            text="That's why the great me got dragged into this.",
+            form_groups=[group],
+        )
+
+        assert outcome.action == "rewrote"
+        assert line.translation == "That's why the great me got dragged into this."
 
 
 @pytest.mark.parametrize(

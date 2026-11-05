@@ -297,3 +297,51 @@ def test_glossary_term_is_not_matched_inside_a_longer_word():
     # Leading boundary: "ann" is not inside "Joann", so the term was not in the draft
     res = check_rewrite("Joann is here.", "She is here.", ["ann"], standalone_honorifics=True)
     assert res.ok
+
+
+def test_a_swap_between_forms_of_one_entry_passes():
+    group = ("Atashi-chan-sama", "the great me")
+    result = check_rewrite(
+        "That's why Atashi-chan-sama got asked.",
+        "That's why the great me got dragged into this.",
+        [], standalone_honorifics=True, form_groups=[group],
+    )
+    assert result.ok
+
+
+def test_dropping_every_form_of_a_group_is_refused():
+    group = ("Atashi-chan-sama", "the great me")
+    result = check_rewrite(
+        "That's why Atashi-chan-sama got asked.",
+        "That's why I got dragged into this.",
+        [], standalone_honorifics=True, form_groups=[group],
+    )
+    assert result.dropped == ("glossary term Atashi-chan-sama",)
+
+
+def test_an_honorific_outside_the_swapped_form_is_still_protected():
+    group = ("Atashi-chan-sama", "the great me")
+    result = check_rewrite(
+        "Atashi-chan-sama told Kiriko-san.", "The great me told Kiriko.",
+        [], standalone_honorifics=True, form_groups=[group],
+    )
+    assert not result.ok
+    assert "honorific Kiriko-san" in result.dropped
+
+
+def test_without_groups_the_swap_is_refused_as_today():
+    result = check_rewrite(
+        "That's why Atashi-chan-sama got asked.",
+        "That's why the great me got dragged into this.",
+        ["Atashi-chan-sama"], standalone_honorifics=True, form_groups=(),
+    )
+    assert not result.ok
+
+
+def test_a_group_absent_from_the_draft_asks_nothing():
+    result = check_rewrite(
+        "The day is sunny.", "It is bright outside.", [],
+        standalone_honorifics=True,
+        form_groups=[("Atashi-chan-sama", "the great me")],
+    )
+    assert result.ok
