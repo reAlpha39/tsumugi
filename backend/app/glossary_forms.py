@@ -23,6 +23,20 @@ def forms_of(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:
     return (entry.target_term, *forms)
 
 
+def guard_terms(db: Session) -> tuple[list[str], list[tuple[str, ...]]]:
+    """Return fixed targets and flexible form groups for the fluency guard."""
+    fixed: list[str] = []
+    flexible: list[tuple[str, ...]] = []
+    for entry in db.scalars(select(GlossaryEntry).order_by(GlossaryEntry.id)).all():
+        if not entry.target_term:
+            continue
+        if entry.kind == KIND_FLEXIBLE:
+            flexible.append(forms_of(db, entry))
+        else:
+            fixed.append(entry.target_term)
+    return fixed, flexible
+
+
 def form_count(db: Session, entry: GlossaryEntry) -> int:
     count = db.scalar(
         select(func.count())

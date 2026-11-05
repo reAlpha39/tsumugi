@@ -8,7 +8,7 @@ Pure function module that verifies a fluency rewrite does not drop:
 """
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 import re
 
@@ -92,6 +92,7 @@ def check_rewrite(
     glossary_targets: Iterable[str],
     *,
     standalone_honorifics: bool,
+    form_groups: Sequence[tuple[str, ...]] = (),
 ) -> GuardResult:
     """Check whether a fluency rewrite drops placeholders, glossary terms, or honorifics.
 
@@ -116,7 +117,8 @@ def check_rewrite(
     for ph in sorted(dropped_placeholders.elements()):
         dropped.append(f"placeholder {ph}")
 
-    # 2. Glossary target terms
+    # 2. Fixed glossary targets and flexible groups
+    grouped_draft_forms: list[tuple[str, ...]] = []
     seen_terms: set[str] = set()
     for raw_term in glossary_targets:
         norm_term = _normalize(raw_term).strip()
@@ -131,6 +133,21 @@ def check_rewrite(
         if regex.search(norm_draft) and not regex.search(norm_rewrite):
             dropped.append(f"glossary term {norm_term}")
 
+    for group in form_groups:
+        found = tuple(
+            term for term in group
+            if (regex := _term_pattern(term)) and regex.search(norm_draft)
+        )
+        if not found:
+            continue
+        grouped_draft_forms.append(found)
+        rewrite_forms = tuple(
+            term for term in group
+            if (regex := _term_pattern(term)) and regex.search(norm_rewrite)
+        )
+        if not rewrite_forms:
+            dropped.append(f"glossary term {_normalize(found[0]).strip()}")
+
     # 3. Honorific pairs and standalone words
     draft_pairs, draft_standalone = _extract_honorifics(
         norm_draft, standalone_honorifics=standalone_honorifics
@@ -138,6 +155,21 @@ def check_rewrite(
     rewrite_pairs, rewrite_standalone = _extract_honorifics(
         norm_rewrite, standalone_honorifics=standalone_honorifics
     )
+
+    # Honorifics inside a flexible form are covered when another form of that
+    # same entry survives. Honorifics elsewhere remain independently protected.
+    for found_forms in grouped_draft_forms:
+        for form in found_forms:
+            normalized_form = _normalize(form).strip()
+            if not normalized_form:
+                continue
+            form_pairs, form_standalone = _extract_honorifics(
+                normalized_form, standalone_honorifics=standalone_honorifics
+            )
+            for key in form_pairs:
+                draft_pairs.pop(key, None)
+            for key in form_standalone:
+                draft_standalone.pop(key, None)
 
     # Pairs must be subset
     dropped_pair_keys = set(draft_pairs.keys()) - set(rewrite_pairs.keys())
@@ -151,3 +183,11 @@ def check_rewrite(
             dropped.append(f"standalone honorific {draft_standalone[word_key]}")
 
     return GuardResult(dropped=tuple(dropped))
+
+
+def _term_pattern(raw_term: str) -> re.Pattern[str] | None:
+    term = _normalize(raw_term).strip()
+    if not term:
+        return None
+    flags = 0 if term[0].isupper() else re.IGNORECASE
+    return re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", flags)
