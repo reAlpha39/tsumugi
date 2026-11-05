@@ -10,11 +10,11 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, Revision
-from app.glossary_forms import KIND_FLEXIBLE, forms_of, notes_for_lines
+from app.glossary_forms import KIND_FLEXIBLE, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.projects import parser_config
-from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
+from app.qc.rules import apply_qc, qc_env, qc_label, run_qc, with_form
 from app.queries import needs_polish_filter
 from app.translation.autofix import _issue_id, issue_ids
 from app.translation.chunker import (
@@ -276,16 +276,31 @@ def apply_fluency(
                 after=selected,
             )
 
-        guard = check_rewrite(
-            masked_selected,
-            reply.text,
-            glossary_targets,
-            standalone_honorifics=standalone_honorifics,
-            form_groups=form_groups,
-        )
-        if not guard.ok:
-            dropped_desc = ", ".join(guard.dropped)
-            guard_note = with_answered(f"Dropped {dropped_desc}; proposed: {reply.text}", reply)
+        proposed_form = parse_new_form(reply.extra)
+        proposed_entry = db.get(GlossaryEntry, proposed_form.entry_id) if proposed_form else None
+        refusal = check_new_form(db, line, proposed_form, text) if proposed_form else None
+        guard_targets = tuple(target for target in glossary_targets if not proposed_entry or target.casefold() != proposed_entry.target_term.casefold())
+        if refusal:
+            guard = None
+        else:
+            guard = check_rewrite(
+                masked_selected,
+                reply.text,
+                guard_targets,
+                standalone_honorifics=standalone_honorifics,
+                form_groups=(
+                    tuple(
+                        (*group, proposed_form.form)
+                        if any(term.casefold() in {form.casefold() for form in forms_of(db, proposed_entry)} for term in group)
+                        else group
+                        for group in form_groups
+                    )
+                    if proposed_form and proposed_entry else form_groups
+                ),
+            )
+        if refusal or not guard.ok:
+            dropped_desc = f"New form refused: {refusal}" if refusal else f"Dropped {', '.join(guard.dropped)}"
+            guard_note = with_answered(f"{dropped_desc}; proposed: {reply.text}", reply)
             now = datetime.now(UTC)
 
             if line.status == "drafted":
@@ -335,6 +350,9 @@ def apply_fluency(
 
         # Guard passed: check QC strict-subset before mutating line
         env = qc_env(db)
+        if proposed_form:
+            entry = db.get(GlossaryEntry, proposed_form.entry_id)
+            env = with_form(env, entry.source_term, proposed_form.form)
         candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env)]
         candidate_counts = issue_ids(candidate_issues)
         current_counts = issue_ids(line.qc_issues or [])
@@ -370,6 +388,8 @@ def apply_fluency(
             )
 
         # Guard and QC passed: apply rewrite
+        if proposed_form:
+            add_pending_form(db, line, proposed_form, "fluency")
         now = datetime.now(UTC)
         revision = Revision(
             line_id=line.id,

@@ -18,6 +18,10 @@ from app.translation.prompt import (
     REVIEW_USER_M3A,
     DRAFT_SYSTEM_PRE_NOTES,
     DRAFT_USER_PRE_NOTES,
+    FLUENCY_SYSTEM_PRE_NOTES, FLUENCY_USER_PRE_NOTES,
+    ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
+    FLUENCY_SYSTEM_PRE_NOTES, FLUENCY_USER_PRE_NOTES,
+    ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
     RUBY_RULE,
     RUBY_RULE_BEFORE_EMPHASIS,
 )
@@ -194,17 +198,19 @@ def _update_review_template(maker: sessionmaker[Session]) -> None:
 
 
 def _upgrade_notes_templates(maker: sessionmaker[Session]) -> None:
-    conditions = (
-        PromptTemplate.stage == "draft",
-        PromptTemplate.is_active,
-        PromptTemplate.system_prompt == DRAFT_SYSTEM_PRE_NOTES,
-        PromptTemplate.user_prompt_template == DRAFT_USER_PRE_NOTES,
-    )
+    old = {
+        "draft": (DRAFT_SYSTEM_PRE_NOTES, DRAFT_USER_PRE_NOTES),
+        "fluency": (FLUENCY_SYSTEM_PRE_NOTES, FLUENCY_USER_PRE_NOTES),
+        "escalate": (ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES),
+    }
     with maker() as db:
-        if not db.scalar(select(exists().where(*conditions))):
-            return
-        _, system, user = DEFAULT_TEMPLATES["draft"]
-        db.execute(update(PromptTemplate).where(*conditions).values(system_prompt=system, user_prompt_template=user))
+        for stage, (old_system, old_user) in old.items():
+            _, system, user = DEFAULT_TEMPLATES[stage]
+            db.execute(update(PromptTemplate).where(
+                PromptTemplate.stage == stage, PromptTemplate.is_active,
+                PromptTemplate.system_prompt == old_system,
+                PromptTemplate.user_prompt_template == old_user,
+            ).values(system_prompt=system, user_prompt_template=user))
         db.commit()
 
 
@@ -213,6 +219,12 @@ def _add_ruby_emphasis_rule(maker: sessionmaker[Session]) -> None:
     whose system prompt is exactly that old default changes; an edited one is the owner's and stays."""
     with maker() as db:
         old_draft = DRAFT_SYSTEM_PRE_NOTES.replace(RUBY_RULE, RUBY_RULE_BEFORE_EMPHASIS)
+        old_escalate = ESCALATE_SYSTEM_PRE_NOTES.replace(RUBY_RULE, RUBY_RULE_BEFORE_EMPHASIS)
+        _, current_escalate, _ = DEFAULT_TEMPLATES["escalate"]
+        db.execute(update(PromptTemplate).where(
+            PromptTemplate.stage == "escalate", PromptTemplate.is_active,
+            PromptTemplate.system_prompt == old_escalate,
+        ).values(system_prompt=current_escalate))
         db.execute(update(PromptTemplate).where(
             PromptTemplate.stage == "draft", PromptTemplate.is_active,
             PromptTemplate.system_prompt == old_draft,

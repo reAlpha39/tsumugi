@@ -389,3 +389,37 @@ def test_apply_blocked_writes_nothing_on_a_changed_line(ctx_with_lines, status, 
         line, job = _prepare(db, lines, status=status, flags=flags)
         assert apply_blocked(db, line, selected=selected, author="big-agent", job_id=job.id) is None
         assert line.flags == flags and _responses(db, line) == []
+
+
+def test_escalate_admits_a_backed_new_form(ctx_with_lines):
+    from app.db.models import GlossaryEntry, GlossaryForm, TermNote
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry); db.flush()
+        db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
+        line.status, line.translation = "drafted", "Atashi-chan-sama is here"
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        reply = Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}})
+        result = apply_escalate(db, line, reply, selected=line.translation, author="big-agent", job_id=None, config=SAMPLE_CONFIG)
+        assert result.action == "rewrote"
+        form = db.query(GlossaryForm).filter_by(entry_id=entry.id).one()
+        assert (form.status, form.origin, form.line_id, form.draft_note) == ("pending", "escalate", line.id, "boasting")
+
+
+def test_escalate_refuses_an_unbacked_new_form(ctx_with_lines):
+    from app.db.models import GlossaryEntry, GlossaryForm
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry); db.flush()
+        line.status, line.translation = "drafted", "Atashi-chan-sama is here"
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        reply = Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}})
+        result = apply_escalate(db, line, reply, selected=line.translation, author="big-agent", job_id=None, config=SAMPLE_CONFIG)
+        assert result.action == "flagged"
+        assert "Not applied: new form refused: no Draft note on this line backs it" in result.note
+        assert line.translation == "Atashi-chan-sama is here"
+        assert db.query(GlossaryForm).count() == 0

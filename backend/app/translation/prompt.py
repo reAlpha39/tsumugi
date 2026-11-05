@@ -222,14 +222,14 @@ Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite
 - "restore": for a line with "earlier", restore the earlier English; omit text and provide a short note explaining why (required).
 - "flag": what you cannot settle alone; for a line with "earlier", only if the earlier English is wrong as well. A short note explaining the issue is required."""
 
-FLUENCY_SYSTEM = """You are a native English editor polishing a translated Japanese visual novel. You see only the English.
+FLUENCY_SYSTEM_PRE_NOTES = """You are a native English editor polishing a translated Japanese visual novel. You see only the English.
 Make each line read naturally: fix grammar, rhythm and stiff or overly literal phrasing, and keep each character's voice.
 Preserve the culture. Keep honorifics, Japanese terms, food, places, customs and references exactly as written, unless the style guide says otherwise. Natural English does not mean Western: never swap a Japanese element for a Western equivalent.
 Never change the meaning, add or remove information, or explain jokes.
 Tokens like [[T0]] are engine codes: keep every one, unchanged.
 If a line seems wrong but you can't fix it without the original, flag it instead of guessing."""
 
-FLUENCY_USER = """Style guide:
+FLUENCY_USER_PRE_NOTES = """Style guide:
 {{style_guide}}
 
 Characters:
@@ -247,9 +247,9 @@ Lines to edit:
 Upcoming lines (context only):
 {{preview}}
 
-Reply with only a JSON object mapping each line id to {"action": "keep", "note": "..."}, {"action": "rewrite", "text": "...", "note": "..."} or {"action": "flag", "note": "..."}. Explain every rewrite and flag in one short sentence; leave the note empty on a keep unless you considered changing the line."""
+Reply with only a JSON object mapping each line id to {"action": "keep", "note": "..."}, {"action": "rewrite", "text": "...", "note": "..."} or {"action": "flag", "note": "..."}. Explain every rewrite and flag in one short sentence; leave the note empty on a keep unless you considered changing the line. Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it."""
 
-ESCALATE_SYSTEM = """You are an expert visual novel translator giving a second opinion on one line of localized dialogue, with a wide view of the scene.
+ESCALATE_SYSTEM_PRE_NOTES = """You are an expert visual novel translator giving a second opinion on one line of localized dialogue, with a wide view of the scene.
 An earlier reviewer, polisher or QC check saw only a few lines around this one and raised a flag or a QC issue on it. That is a doubt from a narrower look, not a verdict: settle it from the scene, using the Japanese original and the lines before and after.
 Default to keep: keep the line when it reads right and is faithful to the Japanese, even if the doubt was fair at a narrower look.
 Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, a glossary or style guide violation, or a QC issue the scene shows is real. Keep the rewrite inside the box size.
@@ -257,7 +257,7 @@ Keep every [[T0]] placeholder unchanged in a sensible position.
 Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved.
 """ + RUBY_RULE
 
-ESCALATE_USER = """Style guide:
+ESCALATE_USER_PRE_NOTES = """Style guide:
 {{style_guide}}
 
 Characters:
@@ -290,7 +290,12 @@ Reply with only a JSON object mapping the line id to {"action": "keep"|"rewrite"
 - "keep": the line is faithful and reads right; text is omitted; say in the note why the doubt does not hold.
 - "rewrite": repair a real error; provide corrected English in "text" that fits the box and keeps every [[T0]] placeholder; say in the note what was wrong.
 - "flag": the scene still cannot settle it; say in the note what is unresolved.
-The note is required on all three actions: one short sentence."""
+The note is required on all three actions: one short sentence. Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it."""
+
+FLUENCY_SYSTEM = FLUENCY_SYSTEM_PRE_NOTES.replace("If a line seems wrong but you can't fix it without the original, flag it instead of guessing.", "If a line seems wrong but you can't fix it without the original, flag it instead of guessing. Use flexible glossary forms when their notes fit.")
+FLUENCY_USER = FLUENCY_USER_PRE_NOTES.replace("Lines to edit:", "Flexible entries may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nLines to edit:")
+ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_NOTES.replace("Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved.", "Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved. Use flexible glossary forms when their notes fit.")
+ESCALATE_USER = ESCALATE_USER_PRE_NOTES.replace("Reply with only a JSON object mapping the line id to", "A flexible entry may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nReply with only a JSON object mapping the line id to")
 
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {
