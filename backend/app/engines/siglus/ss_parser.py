@@ -2,7 +2,7 @@
 
 A `.ss` file is a text scene script in cp932. Two statement shapes carry a line of dialogue: a project macro,
 `@T("...")` or `@T_GF("...", ...)`, whose first argument is the text; and a bare string statement, which Siglus's
-compiler accepts only for two-byte characters. The optional `KOE(digits,digits)` before either is the voice cue. A
+compiler accepts only for two-byte characters. The optional `KOE(digits,digits)` before either is the voice cue (one number, or spaces around either, are read too). A
 third shape is a choice menu, `selbtn(option, option, ...)`, assigned (`@選択肢 = selbtn(`) or bare, on one line or
 over several until its closing `)` (the closing line can carry a trailing command, `)@選択肢終了`): each option is one
 `choice` message with no speaker, read by the same markup as a native statement. The whole call is consumed before
@@ -25,6 +25,11 @@ Comments are read the way the compiler reads them: `//` and `;` run to the end o
 comment too, and one can trail a statement), and `/* ... */` spans lines, holding real-looking `@T` calls that are not
 messages. A `/*` with no `*/` raises: silently swallowing the rest of a scene would import it as nothing.
 
+Three commands native text writes without an `@` (`PP`, `clear`, `timewait(<digits>)`, as whole words outside a
+literal) are removed like an inline tag and cut the rows where they stood. Inline tags in front of a `【speaker】` box
+are removed before the speaker is read, and an inline tag whose argument list is open at the end of a line continues
+on the next line when that line closes it.
+
 `text_raw` keeps the line-break tokens, the ruby construct and the quotes because the text maps in the game's `.dat`
 files quote lines that way (inline commands and the closing `R` are gone); `text` is the form the player reads. A macro body's leading `#Z` is a marker, not text, and it is stripped from the
 message; the CSV row keeps it in 470 of Sana-chan's 471 `#Z` bodies, so the matcher normalises both sides rather than
@@ -32,14 +37,18 @@ trusting either.
 
 An inline tag's name ends where text begins, and the two can be fused: `010_プロローグ0705.ss:257` writes
 `@大声なんかいた！`, whose tag name is `大声` and whose dialogue is `なんかいた！`. Stripping the whole token would eat
-that line. The rule is a vocabulary taken from the scene itself: a token the scene also writes before a space, a bracket
-or an opening quote is a tag name (`@大声「…」` is what says `大声` is one), a token that only ever appears fused is
-stripped whole, and a token starting with a known name keeps the rest as text. A scene that writes a tag name only in
-fused form loses the message, which its unclaimed CSV row then reports.
+that line. The rule is a vocabulary: a token written before a space, a bracket or an opening quote is a tag name
+(`@大声「…」` is what says `大声` is one), a token that only ever appears fused is stripped whole, and a token starting
+with a known name keeps the rest as text. The vocabulary is the game's: `tag_names` reads one scene, and the import, the
+export and `measure` pass the union over every scene as `parse_ss`'s `extra_names`, so a scene that only writes `@大声`
+fused still splits by the name another scene writes alone. A scene's own names always apply, so with no extra names the
+scene reads by itself. A name no scene writes alone loses the message, which its unclaimed CSV row then reports.
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 
@@ -50,17 +59,27 @@ class SsParseError(ValueError):
         self.reason = reason
 
 
-# The voice cue in front of a message: `KOE(000100020,001)`.
-_KOE = re.compile(r"^KOE\(\d+,\d+\)")
+# The voice cue in front of a message: `KOE(000100020,001)`, `KOE(603800817)`, `KOE(999300001, 002)`.
+_KOE = re.compile(r"^KOE\( *\d+ *(?:, *\d+ *)?\)")
 # The speaker box, which may not itself hold a bracket.
 _SPEAKER = re.compile(r"^【([^【】]+)】")
 # An inline tag: `@大声`, `@声リセット`, `@nyef_dispchat(1)`. The name stops at whitespace, `@`, a bracket or a quote
-# character, because those are text, not part of the tag; the optional group is the call's argument list.
-_TAG = re.compile(r"@([^\s@()（）「」『』]+)(\([^()]*\))?")
+# character, because those are text, not part of the tag (`@大声【陽彩】` is the tag `大声` and a speaker box); the
+# optional group is the call's argument list.
+_TAG_NAME = r"[^\s@()（）「」『』【】]+"
+_TAG = re.compile(rf"@({_TAG_NAME})(\([^()]*\))?")
+# Tags written in front of a speaker box, which is read after them.
+_TAGS_BEFORE_SPEAKER = re.compile(rf"(?:@{_TAG_NAME}(?:\([^()]*\))?)+(?=【)")
+# A tag whose argument list is still open at the end of the line (`…@bc(2765,ri11_04@0a`), and a line that closes it.
+_OPEN_TAG = re.compile(rf"@{_TAG_NAME}\([^()]*$")
+_CLOSES_TAG = re.compile(r"[^()]*\)")
+# The commands native text writes without an `@`: `PP`, `clear` and `timewait(2000)`. Words, so a letter, digit or
+# underscore on either side makes it something else.
+_COMMAND = re.compile(r"(?<![A-Za-z0-9_])(?:PP|clear|timewait\( *\d+ *\))(?![A-Za-z0-9_])")
 # What ends a tag name rather than continuing it: a space, a bracket, or the opening of a quote. A closing quote does
 # not (`「ほんじゃま、@大声かー！！！」` ends a tag's *text*), and neither does `@` (`@大声なんかいた！@声リセット` fuses
 # a name to dialogue).
-_TAG_END = " \t()（）「『"
+_TAG_END = " \t()（）「『【"
 # A `@T`/`@T_GF` call the macro branch could not read. `@T` must end its name there, so `@TIME_FADE(` and `@TRIAL(`
 # (123 lines, neither a text call) are not mistaken for one.
 _MACRO_ATTEMPT = re.compile(r"@T(?:_GF[A-Za-z0-9_]*)?\s*\(")
@@ -201,7 +220,7 @@ def _macro(rest: str, line_no: int) -> tuple[str | None, str]:
     return _split_speaker(value.removeprefix("#Z"))
 
 
-def _tag_names(text: str) -> frozenset[str]:
+def tag_names(text: str) -> frozenset[str]:
     """Every tag name the scene writes on its own, which is what says a fused prefix is a name and not dialogue."""
     names = set()
     for line in text.split("\n"):
@@ -211,6 +230,19 @@ def _tag_names(text: str) -> frozenset[str]:
             if name_end == len(line) or line[name_end] in _TAG_END:
                 names.add(match.group(1))
     return frozenset(names)
+
+
+def game_tag_names(folder: Path, scenes: Iterable[str]) -> frozenset[str]:
+    """The tag names every scene of the game writes on its own: a scene that only ever writes `@大声なんかいた！` fused
+    is told that `大声` is a name by another scene that writes `@大声「…」`. A scene that cannot be read adds nothing
+    (it is reported when its own turn comes)."""
+    found: set[str] = set()
+    for rel in scenes:
+        try:
+            found |= tag_names(decode_ss((folder / rel).read_bytes()))
+        except (OSError, ValueError):
+            continue
+    return frozenset(found)
 
 
 def _strip_tags(body: str, names: frozenset[str]) -> str:
@@ -251,6 +283,10 @@ def _read_markup(source: str) -> tuple[str, str] | None:
             raw.append(source[i:close + 1])
             i = close + 1
             continue
+        command = _COMMAND.match(source, i)
+        if command:  # removed with nothing in its place, like an inline tag: the rows are cut where it stood
+            i = command.end()
+            continue
         ruby = _RUBY.match(source, i) if char == "r" else None
         if ruby:
             base = _read_markup(ruby.group(2).strip(" "))
@@ -275,7 +311,8 @@ def _read_markup(source: str) -> tuple[str, str] | None:
             i += 1
         else:
             return None
-    return "".join(text), "".join(raw)
+    # A command can leave a half-width space at an end (`。timewait(2000) clear`); none is text there.
+    return "".join(text), "".join(raw).strip(" ")
 
 
 def read_native_markup(body: str, names: frozenset[str]) -> tuple[str, str] | None:
@@ -333,12 +370,38 @@ def _choices(arguments: list[str], names: frozenset[str], line_no: int) -> list[
     return reads
 
 
-def parse_ss(text: str) -> list[SsMessage]:
+def _statement(line: str, line_no: int, names: frozenset[str]) -> tuple[str, str | None, str, str] | None:
+    """One non-choice statement as `(shape, speaker, text, text_raw)`, or None when it is not a message."""
+    koe = _KOE.match(line)
+    rest = line[koe.end():] if koe else line
+    if rest.startswith(_MACRO_PREFIXES):
+        speaker, text_raw = _macro(rest, line_no)
+        return "macro", speaker, nli_to_newline(text_raw), text_raw
+    if before := _TAGS_BEFORE_SPEAKER.match(rest):
+        rest = rest[before.end():]
+    speaker, after = _split_speaker(rest)
+    read = _native(after, names)
+    if read is None:
+        if _MACRO_ATTEMPT.search(line):
+            raise SsParseError(line_no, "a @T call of a shape this parser cannot read")
+        return None
+    return "native", speaker, read[0], read[1]
+
+
+def parse_ss(text: str, extra_names: frozenset[str] = frozenset()) -> list[SsMessage]:
+    """The scene's messages in source order. `extra_names` are tag names written alone in other scenes of the game; a
+    scene's own names always apply, so the extra ones can only add to the vocabulary."""
     messages: list[SsMessage] = []
-    names = _tag_names(text)
+    names = tag_names(text) | extra_names
     in_block = False
     block_line = 0
     call: tuple[int, str] | None = None  # an open `selbtn(`: its line and the text after its `(` so far
+    open_tag: tuple[int, str] | None = None  # a statement ending in a tag whose argument list is still open
+
+    def add(statement: tuple[str, str | None, str, str] | None) -> None:
+        if statement:
+            messages.append(SsMessage(len(messages), *statement))
+
     for line_no, line in enumerate(text.split("\n"), start=1):
         line = line.removesuffix("\r").strip(_STRIP)
         opened_here = not in_block
@@ -348,6 +411,12 @@ def parse_ss(text: str) -> list[SsMessage]:
         line = line.strip(_STRIP)
         if not line:
             continue
+        if open_tag:
+            if _CLOSES_TAG.match(line):
+                line_no, line, open_tag = open_tag[0], open_tag[1] + line, None
+            else:  # nothing closes it: it is read as the line it is, and this line on its own
+                add(_statement(open_tag[1], open_tag[0], names))
+                open_tag = None
         if call or (opening := _SELBTN.match(line)):
             call = (call[0], f"{call[1]}\n{line}") if call else (line_no, line[opening.end():])
             arguments = _selbtn_arguments(call[1])
@@ -359,22 +428,12 @@ def parse_ss(text: str) -> list[SsMessage]:
             continue
         if _LITERALS_ONLY.fullmatch(line):
             continue
-        koe = _KOE.match(line)
-        rest = line[koe.end():] if koe else line
-        if rest.startswith(_MACRO_PREFIXES):
-            shape = "macro"
-            speaker, text_raw = _macro(rest, line_no)
-            text = nli_to_newline(text_raw)
-        else:
-            speaker, after = _split_speaker(rest)
-            read = _native(after, names)
-            if read is None:
-                if _MACRO_ATTEMPT.search(line):
-                    raise SsParseError(line_no, "a @T call of a shape this parser cannot read")
-                continue
-            shape = "native"
-            text, text_raw = read
-        messages.append(SsMessage(len(messages), shape, speaker, text, text_raw))
+        if _OPEN_TAG.search(line):
+            open_tag = (line_no, line)
+            continue
+        add(_statement(line, line_no, names))
+    if open_tag:
+        add(_statement(open_tag[1], open_tag[0], names))
     if call:
         raise SsParseError(call[0], "a selbtn( call is never closed")
     if in_block:

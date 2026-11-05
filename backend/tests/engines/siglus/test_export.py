@@ -561,3 +561,14 @@ def test_a_line_break_run_writes_the_body_in_the_first_row_and_blanks_the_rest(t
     out = tmp_path / "out"
     export(workdir, {"a.ss": [message(0, "麦", "「あ\nい」", "Ah\nuh", "Mugi")]}, out)
     assert [(r.index, r.replacement) for r in rows_of(out / "a.dat.csv")] == [(0, "Mugi"), (1, "Ah\nuh"), (2, "")]
+
+
+def test_the_export_reads_a_scene_by_the_game_vocabulary_the_import_used(tmp_path):
+    # `a` writes `@大声` alone, so `b`'s `@大声なんかいた！` is `なんかいた！`: the same message the import made.
+    workdir = staged(tmp_path, {
+        "a": ("【麦】@大声「あ」@声リセットR", [(0, 2, "麦"), (1, 1, "「あ」")]),
+        "b": ("@大声なんかいた！@声リセットR", [(0, 1, "なんかいた！")]),
+    })
+    out = tmp_path / "out"
+    export(workdir, {"b.ss": [message(0, None, "なんかいた！", "Someone was here!", None)]}, out)
+    assert rows_of(out / "b.dat.csv")[0].replacement == "Someone was here!"

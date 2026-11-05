@@ -41,7 +41,7 @@ from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
 from app.engines.siglus.prefont import find_font_a
 from app.engines.siglus.gameexe import GAMEEXE
 from app.engines.siglus.routine_fix import find_routine, nli_warning, patched_routine
-from app.engines.siglus.ss_parser import SsMessage, decode_ss, parse_ss
+from app.engines.siglus.ss_parser import SsMessage, decode_ss, game_tag_names, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
 from app.engines.yuris.adapter import _copy_in_place, _folder_files, _hash, _inside, _is_ours, _sha256
 
@@ -102,10 +102,13 @@ class UnclaimedRows(ValueError):
     """Dialogue or speaker rows of a text map that no parsed message claims; its own type so `measure` can count it."""
 
 
-def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[ExtractedMessage]]:
+def _scene(folder: Path, rel: str, names: dict[str, str],
+           tags: frozenset[str] = frozenset()) -> tuple[bytes, list[ExtractedMessage]]:
     """The scene's bytes and its messages, or a `ValueError` when the scene and its text map do not agree.
 
     Everything is read here, so staging only writes: a scene is never left half-copied.
+
+    `tags` is the game's tag vocabulary (`game_tag_names`); the import, the export and `measure` all read a scene with it.
 
     The text map is found by case-insensitive stem, since the tool does not always use the scene's case
     (`_00_GION.ss` has `_00_gion.dat.csv`), and a case-sensitive filesystem would otherwise refuse the scene.
@@ -116,7 +119,7 @@ def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[E
     there too.
     """
     data = (folder / rel).read_bytes()
-    parsed = parse_ss(decode_ss(data))
+    parsed = parse_ss(decode_ss(data), tags)
     raw = (folder / names.get(_text_map_rel(rel).lower(), _text_map_rel(rel))).read_bytes()
     matched = match_messages(parsed, read_rows(raw.decode("utf-8-sig")))
     if matched.unclaimed:
@@ -402,9 +405,10 @@ class SiglusAdapter(EngineAdapter):
         unreadable: list[str] = []
         reasons: dict[str, str] = {}
         names = _by_case(_folder_files(folder))
+        tags = game_tag_names(folder, story)
         for rel in story:
             try:
-                data, messages = _scene(folder, rel, names)
+                data, messages = _scene(folder, rel, names, tags)
             except (ValueError, OSError, csv.Error) as e:  # a bad scene: SsParseError, CsvError, UnmatchedMessage, an
                 unreadable.append(rel)  # undecodable byte, a text map missing or unreadable, or one the csv reader
                 reasons[rel] = str(e)  # refuses (a field over its limit: a csv.Error, not a ValueError)
@@ -433,6 +437,7 @@ class SiglusAdapter(EngineAdapter):
         out_dir.mkdir(parents=True)
         source = workdir / "source"
         names, taken, written, warnings = _by_case(_folder_files(source)), {}, [], []
+        tags = game_tag_names(source, [rel for rel in names.values() if rel.lower().endswith(SCENE_SUFFIX)])
         routine = find_routine(source)
         patched = routine is not None and patched_routine(routine) is not None  # the known routine reads `nli` as a break
         font = config.get("siglus_font")
@@ -452,7 +457,7 @@ class SiglusAdapter(EngineAdapter):
         for rel, msgs in scenes.items():
             text = _text_map_text(source, rel, names)
             try:
-                parsed = parse_ss(decode_ss((source / rel).read_bytes()))
+                parsed = parse_ss(decode_ss((source / rel).read_bytes()), tags)
                 rows = read_rows(text)
                 matched = match_messages(parsed, rows)
             except (OSError, ValueError, csv.Error):  # a scene or text map that changed since the import
