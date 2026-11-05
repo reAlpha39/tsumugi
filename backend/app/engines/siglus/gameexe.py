@@ -19,6 +19,7 @@ INI = "Gameexe.ini"
 KEY_TABLE = "暗号.dat"
 _FONT_LINE = re.compile(r'^#CONFIG\.FONT\.NAME\s*=\s*"([^"\r\n]*)"', re.MULTILINE)
 _BAD_NAME_CHARS = '"\r\n'
+_WRONG_KEY = "Failed to decode Gameexe.dat payload"  # what siglus-ssu prints when the key source is not the file's
 
 
 def font_name(ini: str) -> str | None:
@@ -65,6 +66,18 @@ def restore_ini(dat: Path, key_source: Path, out: Path, run: Run) -> str:
     if not ini.is_file():
         raise RuntimeError(f"siglus-ssu -x --gei wrote no {INI}")
     return ini.read_bytes().decode("utf-8")  # bytes, so a BOM and CRLF stay in the text
+
+
+def readable_with(dat: Path, key_source: Path, work: Path, run: Run) -> bool:
+    """Whether `dat` restores under the key `key_source` provides. A game may encrypt its `Gameexe.dat` with the key
+    in `SiglusEngine.exe` instead of the `Scene.pck` one; the tool then says so and False comes back. Any other
+    failure still raises, so a broken tool is never read as a game with a key of its own."""
+    returncode, lines, ini = _restore(dat, key_source, work, run)
+    if returncode == 0 and ini.is_file():
+        return True
+    if any(_WRONG_KEY in line for line in lines):
+        return False
+    raise _failed("-x --gei", returncode, lines)
 
 
 def build_gameexe(original: Path, key_source: Path, key_table: Path, font: str, work: Path, run: Run) -> Path:

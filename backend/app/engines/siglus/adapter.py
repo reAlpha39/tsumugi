@@ -40,9 +40,11 @@ from app.engines.kirikiri.adapter import _stage_bytes
 from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
 from app.engines.siglus.prefont import find_font_a
 from app.engines.siglus.gameexe import GAMEEXE
+from app.engines.siglus.inc_dict import EMPTY, IncDictionary, read_inc_dictionary
 from app.engines.siglus.routine_fix import find_routine, nli_warning, patched_routine
-from app.engines.siglus.ss_parser import decode_ss, parse_ss
+from app.engines.siglus.ss_parser import SsMessage, decode_ss, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
+from app.engines.siglus.vocabulary import Fallbacks, game_tag_names, read_vocabulary, write_vocabulary
 from app.engines.yuris.adapter import _copy_in_place, _folder_files, _hash, _inside, _is_ours, _sha256
 
 # Kirikiri's dump and agent extraction refuse a Siglus project with this.
@@ -62,7 +64,6 @@ logger = logging.getLogger(__name__)
 
 _EXE_NAMES = frozenset({"siglusengine.exe", "siglusengine.exe.org"})
 _PCK_NAME = "scene.pck"
-
 # A scene `a.ss` has its text map `a.dat.csv` beside it. `Gameexe.ini` is the game's config, not a scene.
 SCENE_SUFFIX = ".ss"
 TEXT_MAP_SUFFIX = ".dat.csv"
@@ -92,10 +93,26 @@ def _by_case(found: Iterable[str]) -> dict[str, str]:
     return {rel.lower(): rel for rel in found}
 
 
-def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[ExtractedMessage]]:
-    """The scene's bytes and its messages, or a `ValueError` when the scene and its text map do not agree.
+def _line_type(message: SsMessage) -> str:
+    if message.shape == "choice":
+        return "choice"
+    return "dialogue" if message.speaker else "narration"
+
+
+class UnclaimedRows(ValueError):
+    """Dialogue or speaker rows of a text map that no parsed message claims; its own type so `measure` can count it."""
+
+
+def _scene(folder: Path, rel: str, names: dict[str, str], tags: frozenset[str] = frozenset(),
+           dictionary: IncDictionary = EMPTY) -> tuple[bytes, list[ExtractedMessage], Fallbacks]:
+    """The scene's bytes, its messages and what it needed the fallbacks for, or a `ValueError` when the scene and its
+    text map do not agree.
 
     Everything is read here, so staging only writes: a scene is never left half-copied.
+
+    `tags` is the game's inferred tag vocabulary (`vocabulary.game_tag_names`) and `dictionary` its `.inc` files
+    (`inc_dict.read_inc_dictionary`): the import and `measure` read a scene with them, and the export reads the copy the
+    import recorded in `source/`.
 
     The text map is found by case-insensitive stem, since the tool does not always use the scene's case
     (`_00_GION.ss` has `_00_gion.dat.csv`), and a case-sensitive filesystem would otherwise refuse the scene.
@@ -106,16 +123,14 @@ def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[E
     there too.
     """
     data = (folder / rel).read_bytes()
-    parsed = parse_ss(decode_ss(data))
+    parsed = parse_ss(decode_ss(data), tags, dictionary)
     raw = (folder / names.get(_text_map_rel(rel).lower(), _text_map_rel(rel))).read_bytes()
     matched = match_messages(parsed, read_rows(raw.decode("utf-8-sig")))
     if matched.unclaimed:
-        raise ValueError(f"rows no message claims: {', '.join(str(i) for i in matched.unclaimed)}")
-    return data, [
-        ExtractedMessage(m.ordinal, "dialogue" if m.speaker else "narration", m.speaker, m.text,
-                         _hash(m.speaker, m.text))
-        for m in parsed
-    ]
+        raise UnclaimedRows(f"rows no message claims: {', '.join(str(i) for i in matched.unclaimed)}")
+    shown = [matched.renamed.get(m.ordinal, m.speaker) for m in parsed]  # a speaker the `.inc` files rename is the new name
+    messages = [ExtractedMessage(m.ordinal, _line_type(m), s, m.text, _hash(s, m.text)) for m, s in zip(parsed, shown)]
+    return data, messages, Fallbacks(sum(m.fallback_tags for m in parsed), len(matched.nameless))
 
 
 def _stage_build_inputs(stage: Path, folder: Path, found: Iterable[str], story: Iterable[str]) -> None:
@@ -152,9 +167,10 @@ def _export_basename(rel: str, taken: dict[str, str]) -> str:
 
 
 def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], originals: dict[int, str],
-                 warnings: list[str]) -> list[tuple[int, str]]:
+                 warnings: list[str], has_speaker_row: bool = True) -> list[tuple[int, str]]:
     """The row values a message writes, as `(index, replacement)` in the order its rows are listed: a macro message
-    owns one row holding `【name】text`, a native one its speaker row (only when it has a speaker) and its text row.
+    owns one row holding `【name】text`, a native one its speaker row (only when it has a speaker, and the matcher found
+    a row for it: `has_speaker_row`) and its text row. A choice owns one kind 3 row and no speaker.
 
     A macro row keeps `NLI` because that is how the game's own text maps spell a break there; a native row takes a
     real newline, which the CSV writer escapes. A macro row keeps a leading `#Z` when its `original` has one (470 of
@@ -169,8 +185,9 @@ def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], origina
         marker = "#Z" if originals[rows[0]].startswith("#Z") else ""
         prefix = marker + (f"【{name}】" if name else "")
         return [(rows[0], prefix + m.body.replace("\r\n", "NLI").replace("\n", "NLI"))]
-    values = [(rows[0], m.speaker)] if msg.speaker is not None and m.speaker else []
-    text_rows = rows[1:] if msg.speaker is not None else rows
+    named = msg.speaker is not None and has_speaker_row
+    values = [(rows[0], m.speaker)] if named and m.speaker else []
+    text_rows = rows[1:] if named else rows
     body = m.body.replace("\r\n", "\n")
     if len(text_rows) == 1:
         return values + [(text_rows[0], body)]
@@ -219,12 +236,18 @@ def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched, original
     longer says what the import read: a hash mismatch means the game's text changed, so its rows cannot be trusted.
     """
     collected: dict[int, tuple[str, str]] = {}
+    nameless = 0
     for m in msgs:
         msg = parsed[m.ordinal] if 0 <= m.ordinal < len(parsed) else None
-        if msg is None or _hash(msg.speaker, msg.text) != m.source_hash:
+        if msg is None or _hash(matched.renamed.get(m.ordinal, msg.speaker), msg.text) != m.source_hash:
             raise StaleExport(rel)
-        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal], originals, warnings):
+        has_speaker_row = m.ordinal not in matched.nameless
+        nameless += not has_speaker_row
+        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal], originals, warnings, has_speaker_row):
             _collect(rel, m.ordinal, index, text, collected, warnings)
+    if nameless:
+        warnings.append(f"{rel}: {nameless} line(s) name a speaker this scene's text map has no row for; "
+                        "their name box stays as the game draws it")
     return {index: text for index, (text, _) in collected.items()}
 
 
@@ -385,9 +408,12 @@ class SiglusAdapter(EngineAdapter):
         unreadable: list[str] = []
         reasons: dict[str, str] = {}
         names = _by_case(_folder_files(folder))
+        tags = game_tag_names(folder, story)
+        dictionary = read_inc_dictionary(folder, names.values())
+        write_vocabulary(stage, tags, dictionary)
         for rel in story:
             try:
-                data, messages = _scene(folder, rel, names)
+                data, messages, _ = _scene(folder, rel, names, tags, dictionary)
             except (ValueError, OSError, csv.Error) as e:  # a bad scene: SsParseError, CsvError, UnmatchedMessage, an
                 unreadable.append(rel)  # undecodable byte, a text map missing or unreadable, or one the csv reader
                 reasons[rel] = str(e)  # refuses (a field over its limit: a csv.Error, not a ValueError)
@@ -416,6 +442,7 @@ class SiglusAdapter(EngineAdapter):
         out_dir.mkdir(parents=True)
         source = workdir / "source"
         names, taken, written, warnings = _by_case(_folder_files(source)), {}, [], []
+        tags, dictionary = read_vocabulary(source)
         routine = find_routine(source)
         patched = routine is not None and patched_routine(routine) is not None  # the known routine reads `nli` as a break
         font = config.get("siglus_font")
@@ -435,7 +462,7 @@ class SiglusAdapter(EngineAdapter):
         for rel, msgs in scenes.items():
             text = _text_map_text(source, rel, names)
             try:
-                parsed = parse_ss(decode_ss((source / rel).read_bytes()))
+                parsed = parse_ss(decode_ss((source / rel).read_bytes()), tags, dictionary)
                 rows = read_rows(text)
                 matched = match_messages(parsed, rows)
             except (OSError, ValueError, csv.Error):  # a scene or text map that changed since the import

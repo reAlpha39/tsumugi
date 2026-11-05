@@ -29,7 +29,9 @@ from app.db.session import INTERRUPTED_STATUSES
 from app.dumping import dump_dir
 from app.engines.base import ImportFailed
 from app.engines.siglus import extract, tool
-from app.engines.siglus.adapter import ORIGINAL_PCK, SiglusAdapter, _sha256, original_gameexe, original_scene_pck
+from app.engines.siglus.adapter import (
+    ORIGINAL_PCK, SiglusAdapter, _sha256, original_gameexe, original_scene_pck, siglus_files,
+)
 from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL, check_font_name, font_name, restore_ini
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
@@ -97,6 +99,20 @@ def _installed_files(ctx: ProjectContext) -> dict[str, str] | None:
         return db.get_one(Project, ctx.slug).installed_files
 
 
+def _restore_with_either_key(ctx: ProjectContext, job_id: int, game_path: Path, pck: Path, dat: Path,
+                             work: Path) -> str:
+    """`dat` restored with the `Scene.pck` key, or, when that fails, with the game's own `SiglusEngine.exe` (some
+    games encrypt `Gameexe.dat` with the exe's key). Only the font is read this way: writing needs the archive key."""
+    run = siglus_runner(ctx, job_id)
+    try:
+        return restore_ini(dat, pck, work / "gameexe", run)
+    except RuntimeError:
+        files = siglus_files(game_path)
+        if files is None:
+            raise
+        return restore_ini(dat, files[0], work / "gameexe", run)
+
+
 def _stage_gameexe(ctx: ProjectContext, job_id: int, game_path: Path, pck: Path, stage: Path, work: Path) -> str | None:
     """The game's own `Gameexe.dat` into the staged tree, and the font it names, read from that staged copy (the file
     the dump keeps), so the font and the file always agree. None when it names no usable font or the tool cannot read
@@ -110,7 +126,7 @@ def _stage_gameexe(ctx: ProjectContext, job_id: int, game_path: Path, pck: Path,
         return None
     _copy_original(dat, stage, _sha256(dat), name=GAMEEXE_ORIGINAL)
     try:
-        font = font_name(restore_ini(stage / GAMEEXE_ORIGINAL, pck, work / "gameexe", siglus_runner(ctx, job_id)))
+        font = font_name(_restore_with_either_key(ctx, job_id, game_path, pck, stage / GAMEEXE_ORIGINAL, work))
         if font is not None:
             check_font_name(font)  # `parser_config` refuses a blank one on every later read
     except (RuntimeError, ValueError, OSError) as e:  # a tool failure, bytes that are not UTF-8, an unreadable file;
