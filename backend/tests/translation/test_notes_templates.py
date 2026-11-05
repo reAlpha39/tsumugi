@@ -6,6 +6,7 @@ import app.translation.prompt as prompt
 
 def test_the_draft_default_asks_for_term_notes():
     _, system, user = DEFAULT_TEMPLATES["draft"]
+    assert "Follow fixed glossary entries exactly" in system
     assert "term_notes" in user
     check_template("draft", system, user)
 
@@ -44,3 +45,16 @@ def test_an_edited_draft_template_is_left_alone(tmp_path):
     with open_db(path)() as db:
         row = db.get(PromptTemplate, row_id)
         assert row.user_prompt_template == edited
+
+
+def test_a_system_edited_draft_template_is_left_alone(tmp_path):
+    path = tmp_path / "system-edited.sqlite"
+    row_id = _old_draft_template(path)
+    edited = prompt.DRAFT_SYSTEM_PRE_NOTES + "!"
+    with open_db(path)() as db:
+        db.get(PromptTemplate, row_id).system_prompt = edited
+        db.commit()
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        assert (row.system_prompt, row.user_prompt_template) == (edited, prompt.DRAFT_USER_PRE_NOTES)

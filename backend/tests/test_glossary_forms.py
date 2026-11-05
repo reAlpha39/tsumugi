@@ -150,3 +150,8 @@ def test_drop_term_notes_handles_a_long_id_list(ctx_with_lines):
             assert note_for(db, entry.id, lines[1].id) is None
         finally:
             connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, previous_limit)
+
+
+def test_parse_term_notes_rejects_ids_outside_sqlite_integer_range():
+    notes = {str(n): "note" for n in (-(2**63)-1, -(2**63), 2**63-1, 2**63)}
+    assert parse_term_notes({"term_notes": notes}) == {-(2**63): "note", 2**63-1: "note"}

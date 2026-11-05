@@ -21,7 +21,7 @@ def parse_term_notes(extra: Mapping | None) -> dict[int, str]:
             entry_id = int(key)
         except (TypeError, ValueError):
             continue
-        if isinstance(note, str):
+        if isinstance(note, str) and -(2**63) <= entry_id < 2**63:
             result[entry_id] = note
     return result
 

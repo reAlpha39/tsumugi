@@ -103,7 +103,7 @@ Reply with only a JSON object mapping each line id to {"text": "<English transla
 
 DRAFT_SYSTEM = DRAFT_SYSTEM_PRE_NOTES.replace(
     "Follow the glossary and the style guide exactly.",
-    "The glossary may list several English forms for a flexible entry, each with a note on when it fits. "
+    "Follow fixed glossary entries exactly. The glossary may list several English forms for a flexible entry, each with a note on when it fits. "
     "Use the listed form whose note fits this line; never use a form that is not listed. Follow the style guide exactly.",
 )
 DRAFT_USER = DRAFT_USER_PRE_NOTES.replace(

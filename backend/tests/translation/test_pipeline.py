@@ -1475,3 +1475,20 @@ def test_runner_chunk_size_is_respected(ctx_with_lines, make_job_ctx):
     assert len(runner.requests) == 3
     for req in runner.requests:
         assert len(req.line_ids) == 2
+
+
+def test_draft_ignores_out_of_range_term_note_ids_when_saving(ctx_with_lines):
+    from app.db.models import GlossaryEntry
+    from app.glossary_forms import note_for
+
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi", kind="flexible")
+        db.add(entry)
+        db.flush()
+        notes = {str(2**63): "bad", str(-(2**63)-1): "bad", str(entry.id): "valid"}
+        save_translation(db, line, Reply(text="Hello", note=None, extra={"term_notes": notes}),
+                         stage="draft", author="fake", job_id=None, config=SAMPLE_CONFIG)
+        db.commit()
+        assert note_for(db, entry.id, line.id) == "valid"
