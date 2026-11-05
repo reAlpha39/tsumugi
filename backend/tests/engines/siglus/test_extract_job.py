@@ -24,6 +24,7 @@ from app.dumping import dump_dir
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.siglus.adapter import BACKUP_SUFFIX, ORIGINAL_PCK
 from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL
+from app.engines.siglus.vocabulary import TAGS_FILE
 from app.projects import create_project, parser_config
 from app.siglus_extract import run_siglus_extract, start_siglus_extract
 from tests.engines.siglus.helpers import siglus_game
@@ -138,7 +139,7 @@ def test_a_run_writes_the_tree_sets_extracted_dir_stores_the_profile_and_imports
     assert job.status == "done"
     assert files_under(dump_dir(ctx)) == sorted(["Gameexe.ini", *STAGED])
     assert (dump_dir(ctx) / ORIGINAL_PCK).read_bytes() == (game / "Scene.pck").read_bytes()
-    assert files_under(ctx.dir / "source") == STAGED  # the build's inputs, and not the game's own config
+    assert files_under(ctx.dir / "source") == sorted([*STAGED, TAGS_FILE])  # the build's inputs and the import's tag record, not the game's own config
     project = project_of(ctx)
     assert project.extracted_dir == str(dump_dir(ctx))
     assert ParserConfig.from_dict(project.parser_config).siglus_const_profile == 2
@@ -198,7 +199,7 @@ def test_a_bad_scene_is_in_the_summary_and_the_rest_import(make, run_job):
     job, events = job_of(ctx, run_job(ctx, scenes={**SCENES, "c": BAD_SCENE}))
     assert job.status == "done"
     assert imported(events).data["unreadable"] == ["c.ss"]
-    assert files_under(ctx.dir / "source") == sorted([*STAGED, "c.dat", "c.dat.csv"])  # the refused scene's build
+    assert files_under(ctx.dir / "source") == sorted([*STAGED, TAGS_FILE, "c.dat", "c.dat.csv"])  # the refused scene's build
     # inputs, since `-m --apply` needs a map beside every `.dat`; not its `.ss`, which would import its lines
 
 
