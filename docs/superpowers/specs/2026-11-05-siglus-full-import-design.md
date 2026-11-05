@@ -65,3 +65,20 @@ The same game also breaks the English-font part: its `Gameexe.dat` is encrypted 
 2. Translate the first scene with a choice menu, a ruby line, an `nl` line and a no-name-row speaker; Build: the warning about `Gameexe.dat` is logged and no `build/Gameexe.dat` exists; font A is renamed.
 3. Install and play: the choices show in English; the `nl` and ruby lines read whole; Reset in the settings gives `ＭＳ ゴシック` and nothing overlaps.
 4. Uninstall: the game's `Scene.pck` hash is the original's and its `Gameexe.dat` was never touched.
+
+## Amended after measurement (2026-11-05)
+
+The gate was run on copies of the real dumps after the plan's tasks. Two premises were wrong on the real rows (a half-width space is where the compiler splits rows, and a `【有村さん】`-style speaker does have a name row, under another name, directly above its text row), so these rulings change or extend the rules above. Each line names the rule it touches; the code carries the detail (`backend/app/engines/siglus/ss_parser.py`, `textmap.py`, `vocabulary.py`, `measure.py`).
+
+- Rule 3, half-width spaces: a space outside a literal is where the compiler splits rows and is dropped from the text (kept only in the raw form); inside a literal it stays text.
+- Rule 8, alias rows: the speaker of a nameless message has a kind 2 row directly before its text run, under another name (`町民女性１`); it is claimed but never written, so the name box stays Japanese. Without a row of its own for the speaker, a kind 2 row directly before the run is that alias.
+- Rule 6, `selbtn` arguments: a non-text argument that is the call's first or directly follows an option (a mode, a condition such as `$$reverse_flag(@…)`) is skipped; any other refuses the scene.
+- Rule 3, U+3000: a full-width space at either end of a run is ignored when comparing rows with the text.
+- Rule 10, blank rows: a blank dialogue row inside a run is claimed with it and adds nothing to the text; a run never starts at a blank row.
+- Rule 3, literal-only lines: a statement of only `"…"` literals, with no `R`, KOE or speaker, is not a message.
+- Rule 3, KOE forms: `KOE(n)`, `KOE(n, m)` and spaces inside the parentheses all read.
+- Rules 3 and 10, tag vocabulary: a fused tag name is known when it is written alone anywhere in the game, not only in the scene; the import stores the set as `source/siglus-tags.json` and the export reads it from there.
+- Rule 3, inline commands: `PP`, `clear` and `timewait(n)` as whole words outside a literal are removed with nothing left in their place.
+- Rule 3, tags before the speaker box: tags directly before `【` are removed before the speaker is split off.
+- Rule 3, tag arguments over two lines: a statement ending in an open `@name(` is joined with the next line only when that line closes it.
+- Rule 11, counts: a story scene is a name starting with three digits and not with `999` (this gives the 393); Sana-chan and the trial are counted with `--all`, every `.ss` the import reads (86 and 104). Result on copies of the real dumps: anemoi 391 of 393, Sana-chan 85 of 86, the trial 104 of 104; the two anemoi scenes missed are `050_小詠0801` and `060_六花0806` (`@揺れ小`, see `docs/known-limits.md`), so the 393 of 393 is not met and the owner decides. A main-against-branch comparison on all three dumps shows no scene main read stops reading and no message main read changes.
