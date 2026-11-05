@@ -41,7 +41,7 @@ from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
 from app.engines.siglus.prefont import find_font_a
 from app.engines.siglus.gameexe import GAMEEXE
 from app.engines.siglus.routine_fix import find_routine, nli_warning, patched_routine
-from app.engines.siglus.ss_parser import decode_ss, parse_ss
+from app.engines.siglus.ss_parser import SsMessage, decode_ss, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
 from app.engines.yuris.adapter import _copy_in_place, _folder_files, _hash, _inside, _is_ours, _sha256
 
@@ -92,6 +92,12 @@ def _by_case(found: Iterable[str]) -> dict[str, str]:
     return {rel.lower(): rel for rel in found}
 
 
+def _line_type(message: SsMessage) -> str:
+    if message.shape == "choice":
+        return "choice"
+    return "dialogue" if message.speaker else "narration"
+
+
 def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[ExtractedMessage]]:
     """The scene's bytes and its messages, or a `ValueError` when the scene and its text map do not agree.
 
@@ -112,8 +118,7 @@ def _scene(folder: Path, rel: str, names: dict[str, str]) -> tuple[bytes, list[E
     if matched.unclaimed:
         raise ValueError(f"rows no message claims: {', '.join(str(i) for i in matched.unclaimed)}")
     return data, [
-        ExtractedMessage(m.ordinal, "dialogue" if m.speaker else "narration", m.speaker, m.text,
-                         _hash(m.speaker, m.text))
+        ExtractedMessage(m.ordinal, _line_type(m), m.speaker, m.text, _hash(m.speaker, m.text))
         for m in parsed
     ]
 
