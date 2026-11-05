@@ -16,6 +16,8 @@ from app.translation.prompt import (
     DEFAULT_TEMPLATES,
     REVIEW_SYSTEM_M3A,
     REVIEW_USER_M3A,
+    DRAFT_SYSTEM_PRE_NOTES,
+    DRAFT_USER_PRE_NOTES,
     RUBY_RULE,
     RUBY_RULE_BEFORE_EMPHASIS,
 )
@@ -55,6 +57,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _add_ruby_emphasis_rule(maker)
     _seed_template(maker, "fluency")
     _seed_template(maker, "escalate")
+    _upgrade_notes_templates(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -186,6 +189,21 @@ def _update_review_template(maker: sessionmaker[Session]) -> None:
         if not db.scalar(select(exists().where(*conditions))):
             return
         _, system, user = DEFAULT_TEMPLATES["review"]
+        db.execute(update(PromptTemplate).where(*conditions).values(system_prompt=system, user_prompt_template=user))
+        db.commit()
+
+
+def _upgrade_notes_templates(maker: sessionmaker[Session]) -> None:
+    conditions = (
+        PromptTemplate.stage == "draft",
+        PromptTemplate.is_active,
+        PromptTemplate.system_prompt == DRAFT_SYSTEM_PRE_NOTES,
+        PromptTemplate.user_prompt_template == DRAFT_USER_PRE_NOTES,
+    )
+    with maker() as db:
+        if not db.scalar(select(exists().where(*conditions))):
+            return
+        _, system, user = DEFAULT_TEMPLATES["draft"]
         db.execute(update(PromptTemplate).where(*conditions).values(system_prompt=system, user_prompt_template=user))
         db.commit()
 

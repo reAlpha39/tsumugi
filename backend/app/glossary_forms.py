@@ -12,6 +12,20 @@ FORM_CAP = 4
 NOTE_CUT = 300
 
 
+def parse_term_notes(extra: Mapping | None) -> dict[int, str]:
+    if not isinstance(extra, Mapping) or not isinstance(extra.get("term_notes"), Mapping):
+        return {}
+    result = {}
+    for key, note in extra["term_notes"].items():
+        try:
+            entry_id = int(key)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(note, str):
+            result[entry_id] = note
+    return result
+
+
 def forms_of(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:
     if entry.kind == KIND_FIXED:
         return (entry.target_term,)

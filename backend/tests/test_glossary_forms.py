@@ -4,8 +4,18 @@ from app.db.models import GlossaryEntry, GlossaryForm, TermNote
 from app.db.session import open_db
 from app.glossary_forms import (
     delete_entry_children, form_count, forms_of, note_for, notes_for_lines,
-    write_term_notes, drop_term_notes,
+    write_term_notes, drop_term_notes, parse_term_notes,
 )
+
+
+def test_parse_term_notes_reads_entry_ids():
+    assert parse_term_notes({"term_notes": {"12": "a boast"}}) == {12: "a boast"}
+
+
+def test_parse_term_notes_ignores_bad_shapes():
+    assert parse_term_notes({"term_notes": "x"}) == {}
+    assert parse_term_notes({"term_notes": {"abc": "x", "3": 4}}) == {}
+    assert parse_term_notes({}) == {}
 
 
 def test_a_new_entry_is_fixed(db):

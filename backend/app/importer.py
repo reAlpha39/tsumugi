@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Line, ScriptFile
 from app.engines.base import ExtractedMessage, ImportResult
+from app.glossary_forms import drop_term_notes
 
 ORPHANED = "orphaned"
 
@@ -79,6 +80,7 @@ def _match_file(db: Session, file_id: int, messages: list[ExtractedMessage]) -> 
         line.ordinal = -line.id
     for line in orphans:
         line.status = ORPHANED
+    drop_term_notes(db, [line.id for line in orphans])
     db.flush()
 
     new = 0
