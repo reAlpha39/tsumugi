@@ -204,7 +204,7 @@ test('a BGI extraction that fails shows the failure, and a later import shows Op
   expect(screen.queryByText('overview page')).toBeNull()
 })
 
-test('unreadable scripts are listed in step 3', async () => {
+test('unreadable scripts are listed once with the extraction result', async () => {
   const { stream } = await startBgi()
   vi.spyOn(api, 'getProject').mockResolvedValue(project({ total: 5 }, { id: 'b', engine: 'bgi' }))
   vi.spyOn(api, 'getFiles').mockResolvedValue(files(2))
@@ -212,10 +212,11 @@ test('unreadable scripts are listed in step 3', async () => {
     stream().onLog(ev({ id: 5, stage: 'extract', kind: 'info', data: { ...summary, unreadable: ['broken_01'] } }))
     stream().onJob(job({ id: 7, stage: 'extract', status: 'done', finished_at: '2026-10-22T15:00:00Z' }))
   })
-  const third = step('Open the project')
-  expect(await third.findByText(/1 script could not be read/)).toBeInTheDocument()
-  expect(third.getByText('broken_01')).toBeInTheDocument()
-  expect(third.getByRole('link', { name: 'Open project' })).toBeInTheDocument()
+  const second = step('Get the raw scripts')
+  expect(await second.findByText(/1 script could not be read/)).toBeInTheDocument()
+  expect(second.getByText('broken_01')).toBeInTheDocument()
+  expect(screen.getAllByText(/1 script could not be read/)).toHaveLength(1)
+  expect(step('Open the project').getByRole('link', { name: 'Open project' })).toBeInTheDocument()
   expect(screen.queryByText('overview page')).toBeNull()
 })
 
