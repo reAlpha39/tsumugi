@@ -21,7 +21,7 @@ import os
 import shutil
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from app.core.config import Settings
 from app.engines.base import (
@@ -658,8 +658,8 @@ def _plan_vanished_gameexe(game_path: Path, target: Path, files: dict[str, str])
     except ValueError:
         return None
     for rel in files:
-        parent, _, name = rel.rpartition("/")
-        if parent != folder or name.lower() != GAMEEXE.lower():
+        key = PurePosixPath(rel)  # its parent is "." at the game root, as `folder` is
+        if key.parent.as_posix() != folder or key.name.lower() != GAMEEXE.lower():
             continue
         dat = game_path / rel
         backup = dat.with_name(dat.name + BACKUP_SUFFIX)

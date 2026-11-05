@@ -52,8 +52,8 @@ def settings(tmp_path):
 
 @pytest.fixture
 def make(settings):
-    def make(folder="game"):
-        game = siglus_game(settings.workspace_root.parent / folder)
+    def make(folder="game", sub=""):
+        game = siglus_game(settings.workspace_root.parent / folder, sub=sub)
         ctx = create_project(settings, title=f"siglus-{folder}", game_path=game, extracted_dir=None,
                              game_exe="SiglusEngine.exe")
         return ctx, game
@@ -248,16 +248,25 @@ PATCH = b"our translated Scene.pck, 4.8 MB of it"
 BACKUP = f"Scene.pck{BACKUP_SUFFIX}"
 
 
-def install_our_patch(ctx, game) -> None:
+def at(sub: str, name: str) -> str:
+    return f"{sub}/{name}" if sub else name
+
+
+# `Scene.pck` at the game root (Sana-chan, anemoi) relates to the game folder as `.`, one level down as a path
+both_layouts = pytest.mark.parametrize("sub", ["", "StartData/GameData"], ids=["game-root", "subfolder"])
+
+
+def install_our_patch(ctx, game, sub="") -> None:
     """The game's `Scene.pck` replaced by our patch, its own archive beside it as the backup, as install leaves it."""
-    shutil.copyfile(game / "Scene.pck", game / BACKUP)
-    (game / "Scene.pck").write_bytes(PATCH)
+    home = game / sub
+    shutil.copyfile(home / "Scene.pck", home / BACKUP)
+    (home / "Scene.pck").write_bytes(PATCH)
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
-        project.installed_patch_name = "Scene.pck"
+        project.installed_patch_name = at(sub, "Scene.pck")
         project.installed_patch_sha256 = hashlib.sha256(PATCH).hexdigest()
-        project.installed_files = {"Scene.pck": project.installed_patch_sha256,
-                                   BACKUP: hashlib.sha256((game / BACKUP).read_bytes()).hexdigest()}
+        project.installed_files = {at(sub, "Scene.pck"): project.installed_patch_sha256,
+                                   at(sub, BACKUP): hashlib.sha256((home / BACKUP).read_bytes()).hexdigest()}
         db.commit()
 
 
@@ -598,14 +607,15 @@ def gameexe_bytes(font=FONT) -> bytes:
     return json.dumps({"ini": ini, "encrypted": True}, ensure_ascii=False).encode("utf-8")
 
 
-def test_the_games_gameexe_is_staged_and_its_font_stored(make, run_job, siglus_fake):
-    ctx, game = make()
-    (game / GAMEEXE).write_bytes(gameexe_bytes())
+@both_layouts
+def test_the_games_gameexe_is_staged_and_its_font_stored(make, run_job, siglus_fake, sub):
+    ctx, game = make(sub=sub)
+    (game / sub / GAMEEXE).write_bytes(gameexe_bytes())
     before = contents(game)
     job, _ = job_of(ctx, run_job(ctx))
     assert job.status == "done"
-    assert (dump_dir(ctx) / GAMEEXE_ORIGINAL).read_bytes() == (game / GAMEEXE).read_bytes()
-    assert (ctx.dir / "source" / GAMEEXE_ORIGINAL).read_bytes() == (game / GAMEEXE).read_bytes()
+    assert (dump_dir(ctx) / GAMEEXE_ORIGINAL).read_bytes() == (game / sub / GAMEEXE).read_bytes()
+    assert (ctx.dir / "source" / GAMEEXE_ORIGINAL).read_bytes() == (game / sub / GAMEEXE).read_bytes()
     assert project_of(ctx).parser_config["siglus_game_font"] == FONT
     assert ParserConfig.from_dict(project_of(ctx).parser_config).siglus_game_font == FONT
     assert contents(game) == before  # the game folder is only read
@@ -641,19 +651,20 @@ def test_a_gameexe_with_no_single_font_line_stores_no_font(make, run_job):
     assert "siglus_game_font" not in project_of(ctx).parser_config
 
 
-def test_an_installed_gameexe_is_not_read_its_backup_is(make, run_job):
-    ctx, game = make()
-    install_our_patch(ctx, game)
+@both_layouts
+def test_an_installed_gameexe_is_not_read_its_backup_is(make, run_job, sub):
+    ctx, game = make(sub=sub)
+    install_our_patch(ctx, game, sub)
     ours = gameexe_bytes("Our English Font")
     original = gameexe_bytes()
-    (game / GAMEEXE).write_bytes(ours)
-    (game / (GAMEEXE + BACKUP_SUFFIX)).write_bytes(original)
+    (game / sub / GAMEEXE).write_bytes(ours)
+    (game / sub / (GAMEEXE + BACKUP_SUFFIX)).write_bytes(original)
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         project.installed_files = {
             **project.installed_files,
-            GAMEEXE: hashlib.sha256(ours).hexdigest(),
-            GAMEEXE + BACKUP_SUFFIX: hashlib.sha256(original).hexdigest(),
+            at(sub, GAMEEXE): hashlib.sha256(ours).hexdigest(),
+            at(sub, GAMEEXE + BACKUP_SUFFIX): hashlib.sha256(original).hexdigest(),
         }
         db.commit()
     job, _ = job_of(ctx, run_job(ctx))
@@ -662,17 +673,18 @@ def test_an_installed_gameexe_is_not_read_its_backup_is(make, run_job):
     assert project_of(ctx).parser_config["siglus_game_font"] == FONT
 
 
-def test_an_installed_gameexe_with_its_backup_missing_logs_why_no_font_is_read(make, run_job):
-    ctx, game = make()
-    install_our_patch(ctx, game)
+@both_layouts
+def test_an_installed_gameexe_with_its_backup_missing_logs_why_no_font_is_read(make, run_job, sub):
+    ctx, game = make(sub=sub)
+    install_our_patch(ctx, game, sub)
     ours = gameexe_bytes("Our English Font")
-    (game / GAMEEXE).write_bytes(ours)
+    (game / sub / GAMEEXE).write_bytes(ours)
     with ctx.Session() as db:
         project = db.get_one(Project, ctx.slug)
         project.installed_files = {
             **project.installed_files,
-            GAMEEXE: hashlib.sha256(ours).hexdigest(),
-            GAMEEXE + BACKUP_SUFFIX: hashlib.sha256(gameexe_bytes()).hexdigest(),
+            at(sub, GAMEEXE): hashlib.sha256(ours).hexdigest(),
+            at(sub, GAMEEXE + BACKUP_SUFFIX): hashlib.sha256(gameexe_bytes()).hexdigest(),
         }
         db.commit()
     job, events = job_of(ctx, run_job(ctx))
