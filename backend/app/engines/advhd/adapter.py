@@ -1,7 +1,7 @@
 """AdvHD: the ARC container read with our own reader, and the scripts VNTextPatch reads out of it.
 
-Detection and import live here. The export, build and install are part 2 of the engine: they raise `PART_TWO`
-until it lands, so a project cannot quietly build a patch that does nothing.
+Detection, import and export live here. The build and install are the rest of part 2: they raise `PART_TWO` until it
+lands, so a project cannot quietly build a patch that does nothing.
 """
 
 import hashlib
@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 
 from app.core.config import Settings
+from app.engines.advhd import export
 from app.engines.advhd.arc import ArcFormatError, is_arc, list_names
 from app.engines.advhd.markup import UnknownMarkup, to_plain
 from app.engines.base import (
@@ -24,7 +25,7 @@ NOTHING_TO_EXTRACT = (
     "Extract with bundled tools"
 )
 
-PART_TWO = "AdvHD export, build and install are not built yet; this project can be translated but not patched"
+PART_TWO = "AdvHD build and install are not built yet; this project can be translated but not patched"
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +66,8 @@ def has_exe(game_path: Path) -> bool:
 
 
 class AdvhdAdapter(EngineAdapter):
-    """Detection and import. The export, build and install are part 2: they raise `PART_TWO` until then, so a
-    project cannot build a patch that silently does nothing."""
+    """Detection, import and export. The build and install are the rest of part 2: they raise `PART_TWO` until then,
+    so a project cannot build a patch that silently does nothing."""
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -157,7 +158,9 @@ class AdvhdAdapter(EngineAdapter):
     # The build route reads a ValueError as "nothing to export", so the build's refusals are RuntimeErrors (424, with
     # the message); the install routes turn a RuntimeError into a 500, so theirs stay ValueErrors (422).
     def export_scripts(self, workdir, config, messages, out_dir, names=None):
-        raise RuntimeError(PART_TWO)
+        """`export.export_scripts`. `config` and `names` do not apply: the speaker travels in the sidecar's own
+        `name`, not in a separate name map."""
+        return export.export_scripts(self.settings, workdir, messages, out_dir)
 
     def build_patch(self, scripts_dir, out_dir, workdir):
         raise RuntimeError(PART_TWO)
