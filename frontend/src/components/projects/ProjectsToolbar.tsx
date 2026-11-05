@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import type { JSX, RefObject } from 'react'
 import { ENGINE_LABELS, SORTS, STATUS_TABS, type SortKey, type StatusFilter } from './projectList'
 import type { UseListFilters } from './useListFilters'
@@ -30,9 +30,9 @@ export function ProjectsToolbar({ counts, filters, searchRef }: ProjectsToolbarP
               set({ q: '' })
             }
           }}
-          className="h-8 w-full rounded-control border border-rule bg-input pl-7.5 pr-13 text-body text-ink"
+          className="h-8 w-full rounded-control border border-rule bg-input pl-7.5 pr-8 text-body text-ink [&::-webkit-search-cancel-button]:appearance-none"
         />
-        {!q && <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
+        {q ? <button type="button" aria-label="Clear search" onClick={() => { set({ q: '' }); searchRef.current?.focus() }} className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-ink"><X size={16} aria-hidden="true" /></button> : <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
       </div>
       <div className="ml-auto grid w-[min(100%,34rem)] grid-cols-3 gap-2 max-[720px]:ml-0 max-[720px]:w-full">
         <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value as StatusFilter })} className={`${SELECT} w-full min-w-0`}>

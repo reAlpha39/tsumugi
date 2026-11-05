@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { getFiles } from '../../services/api'
 import type { FileOut } from '../../types'
 import type { LineFilters } from './useLinePages'
@@ -51,8 +51,8 @@ function DebouncedInput({
   return (
     <div className="relative flex min-w-0 flex-1 basis-40">
       <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
-      <input ref={inputRef} type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control} pl-7 pr-8`} />
-      {!text && <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
+      <input ref={inputRef} type="search" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} className={`${control} pl-7 pr-8 [&::-webkit-search-cancel-button]:appearance-none`} />
+      {text ? <button type="button" aria-label="Clear search" onClick={() => { setText(''); inputRef.current?.focus() }} className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-ink"><X size={16} aria-hidden="true" /></button> : <kbd aria-hidden="true" className="absolute right-2 top-1/2 inline-flex h-5 -translate-y-1/2 items-center justify-center rounded border border-rule bg-paper px-1.5 text-meta leading-none text-muted">/</kbd>}
     </div>
   )
 }

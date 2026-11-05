@@ -111,6 +111,19 @@ test('slash focuses the Scripts search from outside editable controls', async ()
   expect(search).toHaveFocus()
 })
 
+test('clear search replaces the shortcut hint and returns focus', async () => {
+  vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
+  vi.spyOn(api, 'getFiles').mockResolvedValue([])
+  render(<MemoryRouter><AllLinesPage slug="s" /></MemoryRouter>)
+  const search = screen.getByRole('searchbox', { name: 'Search' })
+  await userEvent.type(search, 'test')
+  expect(screen.queryByText('/', { selector: 'kbd' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(search).toHaveValue('')
+  expect(search).toHaveFocus()
+  expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument()
+})
+
 test('status filter offers Edited and sends status=reviewed without showing Reviewed', async () => {
   const get = vi.spyOn(api, 'getLines').mockResolvedValue({ total: 0, items: [] })
   vi.spyOn(api, 'getFiles').mockResolvedValue([])
