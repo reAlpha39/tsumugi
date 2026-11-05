@@ -50,6 +50,23 @@ def test_a_pre_emphasis_default_draft_template_upgrades_to_the_current_default(t
         assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["draft"][1:]
 
 
+def test_a_pre_emphasis_draft_with_an_edited_user_still_gets_the_emphasis_rule(tmp_path):
+    path = tmp_path / "pre-emphasis-edited-user.sqlite"
+    row_id = _old_draft_template(path)
+    edited = prompt.DRAFT_USER_PRE_NOTES + "!"
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        row.system_prompt = prompt.DRAFT_SYSTEM_PRE_NOTES.replace(
+            prompt.RUBY_RULE, prompt.RUBY_RULE_BEFORE_EMPHASIS
+        )
+        row.user_prompt_template = edited
+        db.commit()
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.get(PromptTemplate, row_id)
+        assert (row.system_prompt, row.user_prompt_template) == (prompt.DRAFT_SYSTEM_PRE_NOTES, edited)
+
+
 def test_an_edited_draft_template_is_left_alone(tmp_path):
     path = tmp_path / "edited-draft.sqlite"
     row_id = _old_draft_template(path)

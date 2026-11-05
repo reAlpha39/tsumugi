@@ -216,7 +216,6 @@ def _add_ruby_emphasis_rule(maker: sessionmaker[Session]) -> None:
         db.execute(update(PromptTemplate).where(
             PromptTemplate.stage == "draft", PromptTemplate.is_active,
             PromptTemplate.system_prompt == old_draft,
-            PromptTemplate.user_prompt_template == DRAFT_USER_PRE_NOTES,
         ).values(system_prompt=DRAFT_SYSTEM_PRE_NOTES))
         for stage, (_, system, _) in DEFAULT_TEMPLATES.items():
             if RUBY_RULE not in system:
