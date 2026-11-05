@@ -91,9 +91,18 @@ function MessageFontSection({
 }) {
   const state = useProjectSave()
   const config = project.parser_config
-  const [font, setFont] = useState(typeof config.siglus_font === 'string' ? config.siglus_font : '')
+  const savedFont = typeof config.siglus_font === 'string' ? config.siglus_font : ''
+  const [font, setFont] = useState(savedFont)
   const { dirty, markSaved } = useBaseline(font)
   useReportDirty(dirty, onDirtyChange)
+
+  // The saved font changed from outside this field (the Parser editor): show it instead of the old text.
+  const [seenFont, setSeenFont] = useState(savedFont)
+  if (savedFont !== seenFont) {
+    setSeenFont(savedFont)
+    setFont(savedFont)
+    markSaved(savedFont)
+  }
 
   const onSave = async () => {
     const { siglus_font: _old, ...rest } = config
@@ -112,12 +121,13 @@ function MessageFontSection({
       <input
         type="text"
         aria-label="Message font"
+        aria-describedby="message-font-hint"
         className={`${input} max-w-sm`}
         placeholder={gameFont}
         value={font}
         onChange={(e) => setFont(e.target.value)}
       />
-      <p className="mt-1 text-muted">Pick a monospaced font such as ＭＳ ゴシック if English letters overlap in game</p>
+      <p id="message-font-hint" className="mt-1 text-muted">Pick a monospaced font such as ＭＳ ゴシック if English letters overlap in game</p>
       <SaveRow label="Save message font" state={state} onSave={() => void onSave()} />
     </PartCard>
   )
@@ -191,6 +201,10 @@ export function TextBoxPage(): JSX.Element {
   const [parserDirty, setParserDirty] = useState(false)
   const [fontDirty, setFontDirty] = useState(false)
   useReportDirty(boxDirty || parserDirty || fontDirty, setDirty)
+  const parserConfig = data?.project.parser_config
+  const fontKeys = `${String(parserConfig?.siglus_font ?? '')}|${String(parserConfig?.siglus_game_font ?? '')}`
+  const [parserKey, setParserKey] = useState(fontKeys)
+  if (parserKey !== fontKeys && !parserDirty) setParserKey(fontKeys)
 
   return (
     <SectionPage
@@ -213,9 +227,10 @@ export function TextBoxPage(): JSX.Element {
               </p>
             </PartCard>
           ) : (
-            // Keyed on the font keys so a font save, which rewrites them, gives the editor the saved copy.
+            // Keyed on the font keys so a font save, which rewrites them, gives the editor the saved copy;
+            // the key waits while the editor holds unsaved JSON.
             <ParserSection
-              key={`${String(data.project.parser_config.siglus_font ?? '')}|${String(data.project.parser_config.siglus_game_font ?? '')}`}
+              key={parserKey}
               project={data.project}
               onSaved={refreshProject}
               onDirtyChange={setParserDirty}
