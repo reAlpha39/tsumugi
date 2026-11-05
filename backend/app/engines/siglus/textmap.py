@@ -15,15 +15,22 @@ repeat never leaves an unused row behind while an unused one exists; the cursor 
 never claimed twice while another is free. `NLI` and a real newline are the same text on both sides, so every
 comparison goes through `nli_to_newline`.
 
-A run is also found when a line break (`nl`, `NLI`) or a ruby annotation split it into rows with no break character in
-either: the game cuts the string there, so the rows join to the message's `text` with its breaks removed. That key is
+A run is also found when a line break (`nl`, `NLI`), a half-width space or a ruby annotation split it into rows with no
+break character in either: the game cuts the string there, so the rows join to the message's `text` with its breaks
+removed, and then with the `（…）` annotation removed as well. That key is
 tried only when no run joins to the keys above, so a message that matched before still takes the same run. A message
 taken from a run **behind** the cursor shares a row an earlier message claimed (the game lists a repeated string once,
 where it first occurs); its speaker's name row may then lie after that run, because the name's own first occurrence is
 this message, so the speaker is looked for below the run too, for a shared run only.
 
 A speaker no `kind 2` row of the whole scene names claims its text run alone: its `ordinal` is in
-`MatchResult.nameless`, and the name box stays as the game draws it.
+`MatchResult.nameless`, and the name box stays as the game draws it. When the row directly before that run is a `kind 2`
+row, it is the speaker's alias (`【有村さん】` shows `町民女性１`): it is marked used so it is not reported, but it is not in
+`MatchResult.rows`, so the export never writes a name into it.
+
+The rows keep a statement's own leading and trailing U+3000, which the parser strips, so a run is compared with U+3000
+ignored at the ends of the joined text and of the key. A blank `kind 1` row inside a run (an inline `@声リセット` makes
+a row of one space) is claimed with it and adds nothing to the join; a run never starts at one.
 
 `MatchResult.rows` is a tuple of CSV indices per message, and its first element is the kind 2 speaker row only when the
 message has a speaker that is not in `MatchResult.nameless`: read `SsMessage` alongside it, do not assume `claim[0]` is
@@ -43,6 +50,7 @@ HEADER = ("index", "kind", "original", "replacement")
 DIALOGUE = 1
 SPEAKER = 2
 ASSET = 3
+WIDE_SPACE = "\u3000"
 
 _UNESCAPE = re.compile(r"\\(\\|n|r|t|u([dD][89a-fA-F][0-9a-fA-F]{2}))")
 # A lone surrogate cannot be encoded as UTF-8, so it travels as `\uD800`; the tool writes the hex uppercase.
@@ -187,17 +195,31 @@ def _native_keys(message: SsMessage) -> list[str]:
     return keys
 
 
-def _unbroken_key(message: SsMessage) -> str:
-    """The message's text with every break removed: the rows of a run split at a break (and around a ruby reading)
-    join to this, because the game cuts the string there and keeps no break character in either row."""
-    return message.text.replace("\n", "")
+def _unbroken_keys(message: SsMessage) -> list[str]:
+    """The message's text with every break removed, and the same without its ruby annotations: the rows of a run split
+    at a break (and around a ruby reading) join to one of these, because the game cuts the string there and keeps no
+    break character in either row. A message with both a break and an annotation needs the two removals together."""
+    unbroken = message.text.replace("\n", "")
+    without_ruby = _RUBY.sub("", unbroken)
+    return [unbroken] if without_ruby == unbroken else [unbroken, without_ruby]
+
+
+def _is_blank(row: CsvRow) -> bool:
+    return not row.original.strip()
 
 
 def _runs(rows: Sequence[CsvRow], ordered: Sequence[int], keys: Sequence[str]) -> list[tuple[int, list[int]]]:
-    """Every run of `kind 1` rows whose texts join to one of `keys`, as `(start, dialogue positions)`."""
+    """Every run of `kind 1` rows whose texts join to one of `keys`, as `(start, dialogue positions)`.
+
+    A U+3000 at the start or end of the joined text or of a key is ignored: the rows keep a statement's own, which the
+    parser strips. A run never starts at a blank row, but a blank `kind 1` row inside one (an inline `@声リセット`
+    makes a row of one space) belongs to it and adds nothing to the join.
+    """
+    whole = {key.strip(WIDE_SPACE) for key in keys}
+    leads = [key.lstrip(WIDE_SPACE) for key in keys]
     found: list[tuple[int, list[int]]] = []
     for start in range(len(ordered)):
-        if rows[ordered[start]].kind != DIALOGUE:
+        if rows[ordered[start]].kind != DIALOGUE or _is_blank(rows[ordered[start]]):
             continue
         joined, dialogue = "", []
         for position in range(start, len(ordered)):
@@ -206,12 +228,14 @@ def _runs(rows: Sequence[CsvRow], ordered: Sequence[int], keys: Sequence[str]) -
                 continue
             if row.kind != DIALOGUE:
                 break
-            joined += nli_to_newline(row.original)
             dialogue.append(position)
-            if joined in keys:
+            if _is_blank(row):
+                continue
+            joined += nli_to_newline(row.original)
+            if joined.strip(WIDE_SPACE) in whole:
                 found.append((start, dialogue))
                 break
-            if not any(key.startswith(joined) for key in keys):
+            if not any(key.startswith(joined.lstrip(WIDE_SPACE)) for key in leads):
                 break
     return found
 
@@ -274,7 +298,7 @@ def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int
                scene_names: set[str]) -> tuple[list[int], int, bool]:
     """The ranks a native message claims (its speaker row first when it has one), the last rank of its run, and
     whether the message is nameless. `used` gains the claimed ranks."""
-    runs = _runs(rows, ordered, _native_keys(message)) or _runs(rows, ordered, [_unbroken_key(message)])
+    runs = _runs(rows, ordered, _native_keys(message)) or _runs(rows, ordered, _unbroken_keys(message))
     run = _choose_run(runs, cursor, used)
     if run is None:
         raise UnmatchedMessage(message.ordinal, message.text)
@@ -290,6 +314,10 @@ def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int
         if speaker is None:
             raise UnmatchedMessage(message.ordinal, message.text)
         claimed.append(speaker)
+    elif nameless and start > 0 and rows[ordered[start - 1]].kind == SPEAKER:
+        # A speaker alias row: the game names this speaker by another row (`【有村さん】` shows `町民女性１`). The row is
+        # this message's, so it is not left unclaimed, but it is not a row the export writes a name into.
+        used.add(start - 1)
     # Every row of the run is claimed, the kind 3 ruby rows between the dialogue rows included, so the export can blank
     # the ones it does not write into.
     used.update(claimed)

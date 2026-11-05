@@ -381,9 +381,21 @@ def test_a_literal_with_no_closing_quote_is_not_a_message():
     assert parse_ss(_scene('"byスピカR')) == []
 
 
-def test_a_half_width_space_between_japanese_words_is_text():
-    [message] = parse_ss(_scene("【麦】！？ 私R"))
-    assert (message.text, message.text_raw) == ("！？ 私", "！？ 私")
+def test_a_half_width_space_outside_a_literal_is_a_row_split_not_text():
+    # `KOE(…)【スピカ】「！？ 私のピザも不味いということに？」R` compiles to the rows `「！？` and `私のピザ…？」`: the
+    # space is in no row, so `text` (what the player reads) drops it and `text_raw` keeps it.
+    [message] = parse_ss(_scene("【スピカ】「！？ 私のピザも不味いということに？」R"))
+    assert (message.text, message.text_raw) == ("「！？私のピザも不味いということに？」", "「！？ 私のピザも不味いということに？」")
+
+
+def test_a_half_width_space_between_two_ruby_constructs_is_dropped_from_text():
+    [message] = parse_ss(_scene('ruby("・")ひruby ruby("・")とruby'))
+    assert (message.text, message.text_raw) == ("ひと", 'ruby("・")ひruby ruby("・")とruby')
+
+
+def test_a_half_width_space_inside_a_literal_stays_text():
+    [message] = parse_ss(_scene('"by " スピカR'))
+    assert (message.text, message.text_raw) == ("by スピカ", '"by " スピカ')
 
 
 def test_an_inline_command_after_the_closing_quote_is_removed():
@@ -433,6 +445,17 @@ def test_an_assigned_selbtn_call_is_not_a_native_message():
     assert [m for m in parse_ss(_scene(source)) if m.shape == "native"] == []
 
 
+@pytest.mark.parametrize("source", ['"  レベル別＞["', '"\'1\'キーで一時停止→"', '"あ" "い"'])
+def test_a_statement_of_only_string_literals_with_no_closing_r_is_not_a_message(source):
+    # `___mng_hhp_debug.ss`: an argument line of a call that spans lines.
+    assert parse_ss(_scene(source)) == []
+
+
+@pytest.mark.parametrize("source", ['"あ"R', '"by "スピカ', 'KOE(1,1)"あ"', '【麦】"あ"R'])
+def test_a_literal_is_still_a_message_with_unquoted_text_a_voice_cue_or_the_closing_r(source):
+    assert len(parse_ss(_scene(source))) == 1
+
+
 def test_a_markup_message_keeps_its_place_among_the_others():
     messages = parse_ss(_scene("【麦】「あ」R", "【麦】「いnlう」R", '@T("【サナ】「え」")R', "もしかしたら。"))
     assert [(m.ordinal, m.shape, m.text) for m in messages] == [
@@ -446,7 +469,7 @@ def test_a_markup_message_keeps_its_place_among_the_others():
 def test_read_native_markup_reads_one_argument_of_markup():
     from app.engines.siglus.ss_parser import read_native_markup
 
-    assert read_native_markup('ruby("あ")亜ruby nl"x y"', frozenset()) == ("亜 \nx y", 'ruby("あ")亜ruby nl"x y"')
+    assert read_native_markup('ruby("あ")亜ruby nl"x y"', frozenset()) == ("亜\nx y", 'ruby("あ")亜ruby nl"x y"')
     assert read_native_markup("背景", frozenset()) == ("背景", "背景")
     assert read_native_markup("a, b", frozenset()) is None
     assert read_native_markup("@選択肢終了", frozenset()) is None
@@ -515,9 +538,32 @@ def test_a_trailing_comma_and_blank_lines_are_layout():
 
 
 @pytest.mark.parametrize("option", ["abc", "@選択肢終了", "あ「い」nlx"])
-def test_an_argument_that_is_not_text_refuses_the_scene(option):
+def test_two_arguments_in_a_row_that_are_not_text_refuse_the_scene(option):
     with pytest.raises(SsParseError, match="selbtn"):
-        parse_ss(_scene(f"selbtn(あ, {option})"))
+        parse_ss(_scene(f"selbtn(あ, {option}, {option})"))
+
+
+def test_a_non_text_argument_first_in_the_call_is_a_mode_and_is_skipped():
+    # `999_バストアップテスト.ss`: `selbtn(1, "■スピカ_正面", …)`.
+    messages = parse_ss(_scene('selbtn(1, "■スピカ_正面", "■スピカ_左")'))
+    assert [m.text for m in messages] == ["■スピカ_正面", "■スピカ_左"]
+
+
+def test_a_non_text_argument_after_an_option_is_its_condition_and_is_skipped():
+    # `020_スピカ0002.ss`: each option is followed by `$$reverse_flag(@…)`.
+    messages = parse_ss(_scene(
+        "@選択肢 = selbtn(歌ってみる, $$reverse_flag(@スピカ0002_歌ってみる),",
+        "ものでつる, $$reverse_flag(@スピカ0002_ものでつる),",
+        "やめる)",
+    ))
+    assert [(m.ordinal, m.shape, m.text) for m in messages] == [
+        (0, "choice", "歌ってみる"), (1, "choice", "ものでつる"), (2, "choice", "やめる"),
+    ]
+
+
+def test_a_non_text_argument_after_a_skipped_one_refuses_the_scene():
+    with pytest.raises(SsParseError, match="selbtn"):
+        parse_ss(_scene("selbtn(1, 2, あ)"))
 
 
 def test_a_selbtn_call_never_closed_refuses_the_scene():

@@ -6,17 +6,20 @@ compiler accepts only for two-byte characters. The optional `KOE(digits,digits)`
 third shape is a choice menu, `selbtn(option, option, ...)`, assigned (`@選択肢 = selbtn(`) or bare, on one line or
 over several until its closing `)` (the closing line can carry a trailing command, `)@選択肢終了`): each option is one
 `choice` message with no speaker, read by the same markup as a native statement. The whole call is consumed before
-native reading, so an option line (the last one has no comma) never becomes a native message, and an option that is not
-text is an error, because a silently dropped option would lose a choice of the game.
+native reading, so an option line (the last one has no comma) never becomes a native message. An argument that is not
+text is skipped only as the call's first argument (a mode number) or right after an option (its condition); any other
+is an error, because a silently dropped option would lose a choice of the game.
 
 The parser is narrow on purpose. A bare statement counts as text only after its markup is read and no unquoted ASCII
 is left but spaces, so a code, label or comment line can never be mistaken for dialogue; anything else is skipped, and
 a later stage reports what it could not claim. The markup (`read_native_markup`) is: `nl` and `NLI`, in any case, are
 line breaks; `ruby("<reading>")<base>ruby` (spaces allowed around each part) reads as its base, the reading dropped; a
-`"..."` literal reads as its content, ASCII and spaces included, and a break word inside one is plain text; an inline
-`@name(args)` command is removed; a half-width space is text. The closing `R` is optional. A macro call that does not
-fit the shapes the measured games write is an error rather than a skip, because a silently dropped `@T` would lose a
-line of the game.
+`"..."` literal reads as its content, ASCII and spaces included, and a break word inside one is plain text, but a
+statement of literals alone with no closing `R` is the argument line of a multi-line call, not a message; an inline
+`@name(args)` command is removed; a half-width space outside a literal is where the compiler splits the text into
+rows and is in none of them, so `text` drops it and `text_raw` keeps it. The closing `R` is optional. A macro call that
+does not fit the shapes the measured games write is an error rather than a skip, because a silently dropped `@T` would
+lose a line of the game.
 
 Comments are read the way the compiler reads them: `//` and `;` run to the end of the line (the `;>>` style is a
 comment too, and one can trail a statement), and `/* ... */` spans lines, holding real-looking `@T` calls that are not
@@ -70,6 +73,8 @@ _BREAK_WORDS = ("nli", "nl")
 _MACRO_PREFIXES = ("@T(", "@T_GF(")
 # The start of a choice menu: optionally assigned (`@選択肢 =`, `l[0] =`), then `selbtn(`.
 _SELBTN = re.compile(r"(?:[^\s=]+\s*=\s*)?selbtn\s*\(")
+# A statement of string literals alone (spaces between them): the argument line of a multi-line call.
+_LITERALS_ONLY = re.compile(r'(?: *"(?:[^"\\]|\\.)*")+ *')
 _ESCAPES = {"\\": "\\", '"': '"', "n": "\n"}
 _STRIP = " \t\u3000"
 
@@ -260,7 +265,11 @@ def _read_markup(source: str) -> tuple[str, str] | None:
             text.append("\n")
             raw.append(source[i:i + len(word)])
             i += len(word)
-        elif char == " " or ord(char) > 0x7F:
+        elif char == " ":
+            # Where the compiler splits the rows: the space is in no row, so the player's text drops it.
+            raw.append(char)
+            i += 1
+        elif ord(char) > 0x7F:
             text.append(char)
             raw.append(char)
             i += 1
@@ -306,16 +315,21 @@ def _selbtn_arguments(call: str) -> list[str] | None:
 
 
 def _choices(arguments: list[str], names: frozenset[str], line_no: int) -> list[tuple[str, str]]:
-    """Each non-empty argument's `(text, text_raw)`; an empty one is line layout (a trailing comma), a non-text one an
-    error."""
+    """Each option's `(text, text_raw)`. An empty argument is line layout (a trailing comma). A non-text argument is
+    skipped when it is the call's first (a mode number, `selbtn(1, "■スピカ_正面", …)`) or directly follows an option
+    (its condition, `selbtn(歌ってみる, $$reverse_flag(@…), …)`); any other is an error, because it could be an option
+    that was dropped."""
     reads = []
+    after_option = True  # the first argument is read as if it followed an option
     for argument in (a.strip(_STRIP + "\r\n") for a in arguments):
         if not argument:
             continue
         read = read_native_markup(argument, names)
-        if read is None:
+        if read is None and not after_option:
             raise SsParseError(line_no, f"a selbtn( argument that is not text: {argument!r}")
-        reads.append(read)
+        after_option = read is not None
+        if read is not None:
+            reads.append(read)
     return reads
 
 
@@ -342,6 +356,8 @@ def parse_ss(text: str) -> list[SsMessage]:
                 first = len(messages)
                 messages.extend(SsMessage(first + n, "choice", None, t, r) for n, (t, r) in enumerate(reads))
                 call = None
+            continue
+        if _LITERALS_ONLY.fullmatch(line):
             continue
         koe = _KOE.match(line)
         rest = line[koe.end():] if koe else line
