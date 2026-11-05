@@ -180,6 +180,19 @@ test('a siglus install says Scene.pck was replaced and where the original is', a
   ).toBeInTheDocument()
 })
 
+test('an advhd install says the script archives were replaced and the originals kept', async () => {
+  vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'advhd' })
+  renderPatch(true, true, 'advhd')
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }))
+  expect(await screen.findByText('Installed as advhd')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      "The game's script archives were replaced. Each original is kept beside it as <name>.tsumugi-orig; Uninstall puts them back.",
+    ),
+  ).toBeInTheDocument()
+})
+
 test('a kirikiri install says nothing about loose scripts', async () => {
   vi.spyOn(api, 'getReadiness').mockResolvedValue(readiness)
   vi.spyOn(api, 'installPatch').mockResolvedValue({ name: 'patch.xp3' })

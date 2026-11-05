@@ -9,6 +9,7 @@ from app.core.config import load_settings
 from app.db.models import Character, GlossaryEntry, Line, Project, ScriptFile
 from app.engines import ADAPTERS, BY_ENGINE, extraction_refusal
 from app.engines.artemis.adapter import ArtemisAdapter
+from app.engines.advhd.adapter import AdvhdAdapter
 from app.engines.bgi.adapter import BgiAdapter
 from app.engines.bgi.encoding import UnencodableText
 from app.engines.base import ExportMessage, InstallResult, StaleExport
@@ -343,9 +344,9 @@ def test_every_adapter_declares_plain_text_and_nothing_to_extract():
     for cls in ADAPTERS:
         assert "plain_text" in cls.__dict__, f"{cls.__name__} does not declare plain_text"
         assert "nothing_to_extract" in cls.__dict__, f"{cls.__name__} does not declare nothing_to_extract"
-    assert [cls.plain_text() for cls in (KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter)] == [
-        False, True, False, True, True
-    ]
+    assert [cls.plain_text() for cls in (
+        KirikiriAdapter, BgiAdapter, YurisAdapter, ArtemisAdapter, SiglusAdapter, AdvhdAdapter,
+    )] == [False, True, False, True, True, True]
     assert [cls.wraps_text() for cls in ADAPTERS if cls is not SiglusAdapter] == [True] * (len(ADAPTERS) - 1)
     assert SiglusAdapter.wraps_text() is False  # the game wraps its own window
 
