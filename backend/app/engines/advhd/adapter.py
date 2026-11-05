@@ -1,7 +1,7 @@
 """AdvHD: the ARC container read with our own reader, and the scripts VNTextPatch reads out of it.
 
-Detection, import and export live here. The build and install are the rest of part 2: they raise `PART_TWO` until it
-lands, so a project cannot quietly build a patch that does nothing.
+Detection, import, export and the build live here. The install is the rest of part 2: it raises `PART_TWO` until it
+lands, so a project cannot quietly install a patch nothing can take back out.
 """
 
 import hashlib
@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 
 from app.core.config import Settings
-from app.engines.advhd import export
+from app.engines.advhd import build, export
 from app.engines.advhd.arc import ArcFormatError, is_arc, list_names
 from app.engines.advhd.markup import UnknownMarkup, to_plain
 from app.engines.base import (
@@ -25,7 +25,7 @@ NOTHING_TO_EXTRACT = (
     "Extract with bundled tools"
 )
 
-PART_TWO = "AdvHD build and install are not built yet; this project can be translated but not patched"
+PART_TWO = "AdvHD install is not built yet; this project can be translated and built but not patched"
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +66,8 @@ def has_exe(game_path: Path) -> bool:
 
 
 class AdvhdAdapter(EngineAdapter):
-    """Detection, import and export. The build and install are the rest of part 2: they raise `PART_TWO` until then,
-    so a project cannot build a patch that silently does nothing."""
+    """Detection, import, export and the build. The install is the rest of part 2: it raises `PART_TWO` until then, so
+    a project cannot install a patch nothing can take back out."""
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -163,7 +163,9 @@ class AdvhdAdapter(EngineAdapter):
         return export.export_scripts(self.settings, workdir, messages, out_dir)
 
     def build_patch(self, scripts_dir, out_dir, workdir):
-        raise RuntimeError(PART_TWO)
+        """`build.build_archives`: the exported scripts' archives repacked into `scripts_dir/arc/`, with the record
+        beside them. `out_dir` does not apply: the patch is the folder `patch_filename` names."""
+        return build.build_archives(scripts_dir, workdir)
 
     def install_patch(self, patch, game_path, needs_dll, installed_name, installed_sha, installed_files=None):
         raise ValueError(PART_TWO)

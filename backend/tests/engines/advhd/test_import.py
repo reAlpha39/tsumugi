@@ -178,10 +178,8 @@ def test_a_ws2_script_is_a_plain_text_sidecar_and_the_engine_writes_cp932():
 
 
 def test_part_two_refusals_use_the_exception_each_route_reads(tmp_path):
-    """The build route reads a ValueError as "nothing to export"; the install routes read a RuntimeError as a 500."""
+    """The install routes read a ValueError as a 422; the build is built, so it is not refused here."""
     adapter = AdvhdAdapter(load_settings())
-    with pytest.raises(RuntimeError, match="not built yet"):
-        adapter.build_patch(tmp_path, tmp_path, tmp_path)
     with pytest.raises(ValueError, match="not built yet"):
         adapter.install_patch(tmp_path, tmp_path, False, None, None)
     with pytest.raises(ValueError, match="not built yet"):
