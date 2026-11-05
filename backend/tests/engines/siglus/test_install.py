@@ -23,12 +23,8 @@ from tests.engines.siglus.helpers import siglus_game
 ORIG = b"the game's own Scene.pck, 5.7 MB of it"
 PATCH = b"our first translated Scene.pck"
 PATCH2 = b"our second translated Scene.pck"
-SUB = "StartData/GameData"
-REL = f"{SUB}/Scene.pck"
-BACKUP = f"{REL}.tsumugi-orig"
-EXE = f"{SUB}/SiglusEngine.exe"
-GX = f"{SUB}/Gameexe.dat"
-GX_BACKUP = f"{GX}.tsumugi-orig"
+SUB = "StartData/GameData"  # the folder both layouts below set; `layout` rewrites these per test
+REL = BACKUP = EXE = GX = GX_BACKUP = ""
 GX_ORIG = b"the game's own Gameexe.dat"
 GX_PATCH = b"our Gameexe.dat with a font"
 FONT = (GX_PATCH, GX_ORIG)
@@ -36,6 +32,21 @@ FONT = (GX_PATCH, GX_ORIG)
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def at(sub: str, name: str) -> str:
+    return f"{sub}/{name}" if sub else name
+
+
+@pytest.fixture(autouse=True, params=["StartData/GameData", ""], ids=["subfolder", "game-root"])
+def layout(request, monkeypatch):
+    """Every test runs with `Scene.pck`, `SiglusEngine.exe` and `Gameexe.dat` under a subfolder and at the game root
+    (where Sana-chan and anemoi keep them: the folder then relates to the game folder as `.`, not as `""`)."""
+    sub = request.param
+    for name, value in {"SUB": sub, "REL": at(sub, "Scene.pck"), "BACKUP": at(sub, "Scene.pck.tsumugi-orig"),
+                        "EXE": at(sub, "SiglusEngine.exe"), "GX": at(sub, "Gameexe.dat"),
+                        "GX_BACKUP": at(sub, "Gameexe.dat.tsumugi-orig")}.items():
+        monkeypatch.setitem(globals(), name, value)
 
 
 @pytest.fixture
@@ -374,7 +385,7 @@ def test_a_scene_pck_that_is_a_link_out_of_the_game_folder_is_ignored(adapter, t
 def test_a_recorded_name_that_is_not_scene_pck_is_ignored(adapter, tmp_path):
     game = game_with(tmp_path)
     install(adapter, built(tmp_path, PATCH, ORIG), game)
-    for name in (f"{SUB}/Scene.pck.bak", f"{SUB}/Gameexe.dat", f"{SUB}/otherscene.pck"):
+    for name in (at(SUB, "Scene.pck.bak"), at(SUB, "Gameexe.dat"), at(SUB, "otherscene.pck")):
         (game / name).write_bytes(PATCH)  # the same bytes, so only the name keeps it safe
         adapter.uninstall_patch(game, name, sha(PATCH), False, {name: sha(PATCH)})
         assert (game / name).read_bytes() == PATCH
@@ -565,7 +576,7 @@ def test_uninstall_restores_a_gameexe_whose_name_the_game_spells_in_another_case
     first = install(adapter, built(tmp_path, PATCH, ORIG, FONT), game)
     assert (game / SUB / "GAMEEXE.DAT").read_bytes() == GX_PATCH
     adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
-    assert folder(game) == {EXE: b"MZ", REL: ORIG, f"{SUB}/GAMEEXE.DAT": GX_ORIG}
+    assert folder(game) == {EXE: b"MZ", REL: ORIG, at(SUB, "GAMEEXE.DAT"): GX_ORIG}
 
 
 def test_uninstall_restores_a_vanished_gameexe_from_its_backup(adapter, tmp_path):
