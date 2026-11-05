@@ -34,10 +34,11 @@ NO_INPUTS = "run Extract with bundled tools and import again"
 def project(tmp_path, make_source, make_scripts, siglus_fake):
     """A `source/`, a `scripts/` and a `build/`, with the fake planned for a successful build."""
 
-    def make(scenes=None, filled=None, *, inc=True, warnings=None, profile=2, font=None, gameexe=None,
-             **plan) -> Path:
+    def make(scenes=None, filled=None, *, inc=True, warnings=None, profile=2, font=None, font_scene=None,
+             gameexe=None, **plan) -> Path:
         work = make_source(scenes if scenes is not None else SCENES, inc=inc)
-        make_scripts(FILLED if filled is None else filled, warnings=warnings, profile=profile, font=font)
+        make_scripts(FILLED if filled is None else filled, warnings=warnings, profile=profile, font=font,
+                     font_scene=font_scene)
         if gameexe is not None:  # the staged original: encrypted, as the game's own is
             (work / "source" / "Gameexe.original.dat").write_text(
                 json.dumps({"ini": gameexe, "encrypted": True}, ensure_ascii=False), encoding="utf-8")
@@ -533,6 +534,23 @@ def test_a_failed_compile_fails_the_build(project, siglus_fake):
         run_build(work, siglus_fake)
     assert not (work / "build" / "Scene.pck").exists()
     assert not (work / "build" / "siglus-build.json").exists()
+
+
+def test_a_font_a_row_is_applied_and_reads_back(project, siglus_fake, caplog):
+    """The font row alone is a change: nothing is translated, yet the build applies it and the archive holds it."""
+    scenes = {**SCENES, "_config_text": [[0, 3, "Noto Sans CJK JP DemiLight"], [1, 3, "FOT-キアロ Std B"]]}
+    work = project(scenes, {"_config_text": {0: FONT}}, font=FONT, font_scene="_config_text.ss", gameexe=GAMEEXE_INI)
+    with caplog.at_level("INFO"):
+        built = run_build(work, siglus_fake)
+    rows = json.loads(built.read_text("utf-8"))["scenes"]["_config_text"]
+    assert rows == [[0, 3, FONT], [1, 3, "FOT-キアロ Std B"]]
+    assert "Siglus build: renamed font A in _config_text.ss" in caplog.text
+
+
+def test_no_font_scene_logs_no_rename(project, siglus_fake, caplog):
+    with caplog.at_level("INFO"):
+        run_build(project(), siglus_fake)
+    assert "renamed font A" not in caplog.text
 
 
 def test_a_font_writes_gameexe(project, siglus_fake):

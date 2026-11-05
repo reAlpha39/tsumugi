@@ -49,3 +49,9 @@ def test_an_undecodable_scene_is_skipped(tmp_path):
 
 def test_code_lines_strips_comments_and_keeps_strings():
     assert code_lines('a // b\n@T("x // y")R\n/* c') == ["a ", '@T("x // y")R', ""]
+
+
+def test_an_empty_name_is_no_call(tmp_path):
+    _write(tmp_path, SCENE, '$$set_config_prefont_name(0, "")\r\n')
+
+    assert find_font_a(tmp_path, [SCENE]) is None

@@ -79,8 +79,9 @@ def _parsed(parse: Callable[[Sequence[str]], _Report], lines: Sequence[str]) -> 
         raise RuntimeError(f"siglus-ssu printed what the build cannot read: {e}") from None
 
 
-def _export(scripts: Path) -> tuple[int, list[str], str | None]:
-    """The const profile, the export's warnings and the message font (None: none chosen), from the export's record."""
+def _export(scripts: Path) -> tuple[int, list[str], str | None, str | None]:
+    """The const profile, the export's warnings, the message font (None: none chosen) and the scene whose font A it
+    renamed (None: none), from the export's record."""
     path = scripts / EXPORT_MANIFEST
     if not path.is_file():
         raise _missing(EXPORT_MANIFEST)
@@ -92,9 +93,9 @@ def _export(scripts: Path) -> tuple[int, list[str], str | None]:
     if not isinstance(profile, int) or isinstance(profile, bool):  # `0` is a real profile, None is not
         raise _missing(f"const profile in {EXPORT_MANIFEST}")
     warnings = record.get("warnings")
-    font = record.get("font")
+    font, font_scene = record.get("font"), record.get("font_scene")
     return (profile, [str(warning) for warning in warnings] if isinstance(warnings, list) else [],
-            font if isinstance(font, str) else None)
+            font if isinstance(font, str) else None, font_scene if isinstance(font_scene, str) else None)
 
 
 def _rows(path: Path) -> list[CsvRow]:
@@ -374,7 +375,7 @@ def _sha256(path: Path) -> str:
 
 
 def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> Path:
-    profile, warnings, font = _export(scripts)
+    profile, warnings, font, font_scene = _export(scripts)
     original = source / ORIGINAL_PCK
     if not original.is_file():
         raise _missing(ORIGINAL_PCK)
@@ -388,6 +389,8 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     logger.info("Siglus build: const profile %d, %d row(s) to apply", profile, len(changed))
     for warning in warnings:  # a line the export could not write whole: the owner is the only one who can judge it
         logger.warning("Siglus build: %s", warning)
+    if font_scene is not None:
+        logger.info("Siglus build: renamed font A in %s", font_scene)
     if not changed:
         raise RuntimeError("the translations equal the source; nothing to apply")
     stage, built = work / "stage", out_dir / "Scene.pck"

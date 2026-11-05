@@ -11,11 +11,11 @@ from pathlib import Path
 
 from app.engines.siglus.ss_parser import code_lines, decode_ss
 
-_CALL = re.compile(r'\$\$set_config_prefont_name\(\s*0\s*,\s*"([^"\r\n]*)"\s*\)')
+_CALL = re.compile(r'\$\$set_config_prefont_name\(\s*0\s*,\s*"([^"\r\n]+)"\s*\)')  # an empty name is no call: renaming "" would hit unrelated rows
 
 
 def find_font_a(source: Path, rels: Iterable[str]) -> tuple[str, str] | None:
-    """`(rel, name)` when exactly one of the `.ss` files holds the index-0 call, else None."""
+    """`(rel, name)` when exactly one of the `.ss` files holds the index-0 call with a name, else None."""
     found: list[tuple[str, str]] = []
     for rel in rels:
         try:

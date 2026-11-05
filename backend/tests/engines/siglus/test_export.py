@@ -90,10 +90,10 @@ def test_macro_row_gets_the_speaker_and_body(tmp_path):
     assert rows[1].replacement == '【Sana】"So cold..."'
     assert rows[1].original == "【サナ】「さむっ…」"
     assert rows[0] == CsvRow(0, 3, "_00ef_ny", "_00ef_ny")  # an asset row is never touched
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": [], "font": None}
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": [], "font": None, "font_scene": None}
     export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out,
            {"siglus_const_profile": 0})
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 0, "warnings": [], "font": None}  # 0 is a profile
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 0, "warnings": [], "font": None, "font_scene": None}  # 0 is a profile
 
 
 def test_macro_without_an_english_name_keeps_the_japanese_one(tmp_path):
@@ -206,7 +206,7 @@ def test_a_ruby_split_line_blanks_the_rows_it_does_not_use(tmp_path, caplog):
         (0, "Aino"), (1, "Aino Fusabai's line."), (2, ""), (3, ""), (4, "")]
     assert [row.original for row in written] == ["愛乃", "「", "ふさばあいの", "総羽愛乃", "です」"]
     assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {
-        "const_profile": 2, "warnings": ["a.ss:0 spans 4 rows; 3 were blanked"], "font": None}
+        "const_profile": 2, "warnings": ["a.ss:0 spans 4 rows; 3 were blanked"], "font": None, "font_scene": None}
     assert [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING] == [
         "a.ss:0 spans 4 rows; 3 were blanked"]
 
@@ -227,7 +227,7 @@ def test_a_single_row_line_writes_no_warning(tmp_path):
     workdir = staged(tmp_path, {"a": (ANEMOI, ANEMOI_ROWS)})
     out = tmp_path / "out"
     export(workdir, {"a.ss": [message(0, "六花", "「おはようございます、兄さん」", "Good morning")]}, out)
-    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": [], "font": None}
+    assert json.loads((out / "siglus-export.json").read_text("utf-8")) == {"const_profile": 2, "warnings": [], "font": None, "font_scene": None}
 
 
 def test_a_csv_listed_out_of_index_order_writes_the_message_row_only(tmp_path):
@@ -349,3 +349,96 @@ def test_the_chosen_font_is_recorded(tmp_path):
     export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out,
            {"siglus_const_profile": 2, "siglus_font": "ＭＳ ゴシック"})
     assert json.loads((out / "siglus-export.json").read_text("utf-8"))["font"] == "ＭＳ ゴシック"
+
+
+# --- font A: the scene that picks the game's own font gets its text-map row renamed ---
+
+OLD_A, OLD_B, NEW_A = "Noto Sans CJK JP DemiLight", "FOT-キアロ Std B", "ＭＳ ゴシック"
+FONT_CALLS = f'$$set_config_prefont_name(0, "{OLD_A}")\n$$set_config_prefont_name(1, "{OLD_B}")\n'
+FONT_ROWS = [(0, 3, OLD_A), (1, 3, OLD_B)]
+NO_CALL = "no $$set_config_prefont_name(0, …) found; the game's own font setting may still pick its old font"
+
+
+def record_of(out):
+    return json.loads((out / "siglus-export.json").read_text("utf-8"))
+
+
+def test_a_font_renames_font_a(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS), "_config_text": (FONT_CALLS, FONT_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    rows = rows_of(out / "_config_text.dat.csv")
+    assert rows == [CsvRow(0, 3, OLD_A, NEW_A), CsvRow(1, 3, OLD_B, OLD_B)]
+    record = record_of(out)
+    assert record["font_scene"] == "_config_text.ss" and record["warnings"] == []
+
+
+def test_a_font_alone_is_enough_to_export(tmp_path):
+    workdir = staged(tmp_path, {"_config_text": (FONT_CALLS, FONT_ROWS)})
+    out = tmp_path / "out"
+    written = export(workdir, {}, out, {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    assert written == [out / "_config_text.dat.csv"]
+    assert rows_of(written[0])[0].replacement == NEW_A
+
+
+def test_font_a_merges_with_translated_rows(tmp_path):
+    ss = FONT_CALLS + SANA
+    rows = [*FONT_ROWS, (2, 3, "【サナ】「さむっ…」")]
+    workdir = staged(tmp_path, {"_config_text": (ss, rows)})
+    out = tmp_path / "out"
+    export(workdir, {"_config_text.ss": [message(0, "サナ", "「さむっ…」", "So cold...", "Sana")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    got = rows_of(out / "_config_text.dat.csv")
+    assert [r.replacement for r in got] == [NEW_A, OLD_B, "【Sana】So cold..."]
+
+
+def test_a_translated_value_for_the_font_row_wins(tmp_path):
+    ss = FONT_CALLS + '@T("' + OLD_A + '")R'
+    workdir = staged(tmp_path, {"_config_text": (ss, FONT_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"_config_text.ss": [message(0, None, OLD_A, "Mine")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    assert rows_of(out / "_config_text.dat.csv")[0].replacement == "Mine"
+
+
+def test_only_the_calls_scene_changes(tmp_path):
+    workdir = staged(tmp_path, {"_config_text": (FONT_CALLS, FONT_ROWS), "other": ("", [(0, 3, OLD_A)])})
+    out = tmp_path / "out"
+    written = export(workdir, {}, out, {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    assert written == [out / "_config_text.dat.csv"]
+    assert not (out / "other.dat.csv").exists()
+
+
+def test_no_font_renames_nothing(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS), "_config_text": (FONT_CALLS, FONT_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...")]}, out)
+    assert not (out / "_config_text.dat.csv").exists()
+    assert record_of(out)["font_scene"] is None
+
+
+def test_a_font_without_the_call_warns(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    record = record_of(out)
+    assert record["warnings"] == [NO_CALL] and record["font_scene"] is None
+
+
+def test_a_font_without_the_call_and_nothing_translated_exports_nothing(tmp_path):
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS)})
+    with pytest.raises(ValueError, match="nothing to export"):
+        export(workdir, {}, tmp_path / "out", {"siglus_const_profile": 2, "siglus_font": NEW_A})
+
+
+def test_an_empty_font_a_name_is_no_call(tmp_path):
+    ss = '$$set_config_prefont_name(0, "")\n'
+    workdir = staged(tmp_path, {"a": (SANA, SANA_ROWS), "_config_text": (ss, [(0, 3, "")])})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "サナ", "「さむっ…」", "So cold...")]}, out,
+           {"siglus_const_profile": 2, "siglus_font": NEW_A})
+    assert not (out / "_config_text.dat.csv").exists()
+    record = record_of(out)
+    assert record["warnings"] == [NO_CALL] and record["font_scene"] is None
