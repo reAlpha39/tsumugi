@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { EngineContext } from '../../context'
 import * as api from '../../services/api'
@@ -35,4 +36,65 @@ test('a kirikiri project keeps the parser fields', async () => {
   renderPage('kirikiri')
   expect(await screen.findByLabelText('Parser settings')).toBeInTheDocument()
   expect(screen.queryByText(/The parser settings are Kirikiri/)).not.toBeInTheDocument()
+})
+
+const SIGLUS_CONFIG = { siglus_const_profile: 0, siglus_game_font: 'Noto Sans CJK JP DemiLight' }
+
+function renderSiglus(parserConfig: Record<string, unknown> = SIGLUS_CONFIG) {
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), engine: 'siglus', parser_config: parserConfig })
+  vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
+  return render(
+    <EngineContext.Provider value="siglus">
+      <MemoryRouter initialEntries={['/p/s/settings/text-box']}>
+        <TextBoxPage />
+      </MemoryRouter>
+    </EngineContext.Provider>,
+  )
+}
+
+test('a siglus project shows the Message font field with the game font as its placeholder and a hint', async () => {
+  renderSiglus()
+  const field = await screen.findByLabelText('Message font')
+  expect(field).toHaveAttribute('placeholder', 'Noto Sans CJK JP DemiLight')
+  expect(screen.getByText('Pick a monospaced font such as ＭＳ ゴシック if English letters overlap in game')).toBeInTheDocument()
+})
+
+test('saving a font sends the whole parser config plus siglus_font', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderSiglus()
+  await userEvent.type(await screen.findByLabelText('Message font'), 'ＭＳ ゴシック')
+  await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { ...SIGLUS_CONFIG, siglus_font: 'ＭＳ ゴシック' } }))
+})
+
+test('clearing the font and saving sends the config without siglus_font', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderSiglus({ ...SIGLUS_CONFIG, siglus_font: 'ＭＳ ゴシック' })
+  await userEvent.clear(await screen.findByLabelText('Message font'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: SIGLUS_CONFIG }))
+})
+
+test('a kirikiri project has no Message font field', async () => {
+  renderPage('kirikiri')
+  await screen.findByLabelText('Parser settings')
+  expect(screen.queryByLabelText('Message font')).not.toBeInTheDocument()
+})
+
+test('a 422 from the server shows its detail under the field', async () => {
+  vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: 'the font name must not contain a quote' }))
+  renderSiglus()
+  await userEvent.type(await screen.findByLabelText('Message font'), 'bad')
+  await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('the font name must not contain a quote')
+})
+
+test('a font save refreshes the parser editor so it does not show a stale copy', async () => {
+  const saved = { ...project(), engine: 'siglus', parser_config: { ...SIGLUS_CONFIG, siglus_font: 'ＭＳ ゴシック' } }
+  vi.spyOn(api, 'updateProject').mockResolvedValue(saved)
+  renderSiglus()
+  await userEvent.type(await screen.findByLabelText('Message font'), 'ＭＳ ゴシック')
+  vi.spyOn(api, 'getProject').mockResolvedValue(saved)
+  await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
+  await waitFor(() => expect((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value).toContain('ＭＳ ゴシック'))
 })
