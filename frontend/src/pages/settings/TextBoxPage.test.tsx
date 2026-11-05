@@ -72,6 +72,17 @@ test('saving a font sends the whole parser config plus siglus_font', async () =>
   await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { ...SIGLUS_CONFIG, siglus_font: 'ＭＳ ゴシック' } }))
 })
 
+test('a font save keeps the keys the server stored after the page opened', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderSiglus()
+  const field = await screen.findByLabelText('Message font')
+  const fresh = { siglus_const_profile: 2, siglus_game_font: 'Meiryo' }
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), engine: 'siglus', parser_config: fresh })
+  await userEvent.type(field, 'ＭＳ ゴシック')
+  await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { ...fresh, siglus_font: 'ＭＳ ゴシック' } }))
+})
+
 test('clearing the font and saving sends the config without siglus_font', async () => {
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
   renderSiglus({ ...SIGLUS_CONFIG, siglus_font: 'ＭＳ ゴシック' })
@@ -131,7 +142,7 @@ test('a font save leaves unsaved Parser JSON alone and the page stays dirty', as
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), engine: 'siglus', parser_config: withFont })
   await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
   await screen.findByRole('status')
-  await waitFor(() => expect(api.getProject).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(api.getProject).toHaveBeenCalledTimes(3)) // page open, the save's re-read, the refresh
   expect((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value).toBe(typed)
   expect(setDirty).toHaveBeenLastCalledWith(true)
 })

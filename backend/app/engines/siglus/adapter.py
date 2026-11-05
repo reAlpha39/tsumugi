@@ -596,7 +596,7 @@ def _plan_gameexe_install(game_path: Path, target: Path, built: tuple[str, str] 
         if built is not None:
             raise InstallConflict("the game folder has no Gameexe.dat beside its Scene.pck, so the font cannot be "
                                   "installed; re-import the game folder")
-        return None
+        return _plan_vanished_gameexe(game_path, target, files)
     rel = dat.relative_to(game_path).as_posix()
     backup = dat.with_name(dat.name + BACKUP_SUFFIX)
     ours, recorded = files.get(rel), files.get(rel + BACKUP_SUFFIX)
@@ -632,7 +632,7 @@ def _plan_gameexe_uninstall(game_path: Path, target: Path, files: dict[str, str]
     """The `Gameexe.dat` we installed, when one is recorded: it goes back only while it is still ours."""
     dat = _gameexe_beside(target)
     if dat is None:
-        return None
+        return _plan_vanished_gameexe(game_path, target, files)
     try:
         rel = dat.resolve().relative_to(game_path.resolve()).as_posix()
     except ValueError:
@@ -648,6 +648,25 @@ def _plan_gameexe_uninstall(game_path: Path, target: Path, files: dict[str, str]
     if original is not None and current == original:  # the owner put the original back by hand
         return _GameexePlan(dat, backup, rel, original, new=False, restore=False)
     raise InstallConflict("the Gameexe.dat in the game folder is not the one we installed; nothing was changed")
+
+
+def _plan_vanished_gameexe(game_path: Path, target: Path, files: dict[str, str]) -> _GameexePlan | None:
+    """Our `Gameexe.dat` is recorded but gone from the game folder: its backup goes back under the recorded name, or
+    nothing changes and the install or uninstall refuses. None when no `Gameexe.dat` of ours is recorded."""
+    try:
+        folder = target.resolve().parent.relative_to(game_path.resolve()).as_posix()
+    except ValueError:
+        return None
+    for rel in files:
+        parent, _, name = rel.rpartition("/")
+        if parent != folder or name.lower() != GAMEEXE.lower():
+            continue
+        dat = game_path / rel
+        backup = dat.with_name(dat.name + BACKUP_SUFFIX)
+        original = files.get(rel + BACKUP_SUFFIX)
+        _require_backup(backup, original, "restore the game's own Gameexe.dat by hand first")
+        return _GameexePlan(dat, backup, rel, original, new=False)
+    return None
 
 
 def _stage_gameexe(patch: Path, plan: _GameexePlan | None) -> Path | None:

@@ -30,7 +30,7 @@ from app.dumping import dump_dir
 from app.engines.base import ImportFailed
 from app.engines.siglus import extract, tool
 from app.engines.siglus.adapter import ORIGINAL_PCK, SiglusAdapter, _sha256, original_gameexe, original_scene_pck
-from app.engines.siglus.gameexe import GAMEEXE_ORIGINAL, check_font_name, font_name, restore_ini
+from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL, check_font_name, font_name, restore_ini
 from app.extracting import _import_dump, _log
 from app.projects import ProjectContext, check_inputs
 from app.queries import active_extract_job_id
@@ -101,8 +101,12 @@ def _stage_gameexe(ctx: ProjectContext, job_id: int, game_path: Path, pck: Path,
     """The game's own `Gameexe.dat` into the staged tree, and the font it names, read from that staged copy (the file
     the dump keeps), so the font and the file always agree. None when it names no usable font or the tool cannot read
     it: one info line, never a failed job. `_copy_original` checks the hash taken here, so the copy is the file hashed."""
-    dat = original_gameexe(game_path, _installed_files(ctx))
+    installed = _installed_files(ctx)
+    dat = original_gameexe(game_path, installed)
     if dat is None:
+        if any(rel.rpartition("/")[2].lower() == GAMEEXE.lower() for rel in installed or {}):
+            _log(ctx, job_id, "info", f"The game's {GAMEEXE} is ours and its backup is missing, so the message font "
+                 "needs the original put back.")
         return None
     _copy_original(dat, stage, _sha256(dat), name=GAMEEXE_ORIGINAL)
     try:

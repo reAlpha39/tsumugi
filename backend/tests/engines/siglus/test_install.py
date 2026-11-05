@@ -566,3 +566,48 @@ def test_uninstall_restores_a_gameexe_whose_name_the_game_spells_in_another_case
     assert (game / SUB / "GAMEEXE.DAT").read_bytes() == GX_PATCH
     adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
     assert folder(game) == {EXE: b"MZ", REL: ORIG, f"{SUB}/GAMEEXE.DAT": GX_ORIG}
+
+
+def test_uninstall_restores_a_vanished_gameexe_from_its_backup(adapter, tmp_path):
+    game = game_with_gameexe(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG, FONT), game)
+    (game / GX).unlink()
+    adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
+    assert folder(game) == {EXE: b"MZ", REL: ORIG, GX: GX_ORIG}
+
+
+def test_a_build_without_the_font_restores_a_vanished_gameexe(adapter, tmp_path):
+    game = game_with_gameexe(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG, FONT), game)
+    (game / GX).unlink()
+    second = install(adapter, built(tmp_path, PATCH2, ORIG), game, first.files, first.sha256)
+    assert folder(game) == {EXE: b"MZ", REL: PATCH2, BACKUP: ORIG, GX: GX_ORIG}
+    assert second.files == {REL: sha(PATCH2), BACKUP: sha(ORIG)}
+
+
+def test_a_build_with_the_font_over_a_vanished_gameexe_refuses(adapter, tmp_path):
+    game = game_with_gameexe(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG, FONT), game)
+    (game / GX).unlink()
+    before = folder(game)
+    with pytest.raises(InstallConflict) as e:
+        install(adapter, built(tmp_path, PATCH2, ORIG, FONT), game, first.files, first.sha256)
+    assert "Gameexe.dat" in e.value.message
+    assert folder(game) == before
+
+
+@pytest.mark.parametrize("damage", ["gone", "changed"])
+def test_uninstall_of_a_vanished_gameexe_with_no_good_backup_refuses_and_leaves_scene_pck_ours(
+        adapter, tmp_path, damage):
+    game = game_with_gameexe(tmp_path)
+    first = install(adapter, built(tmp_path, PATCH, ORIG, FONT), game)
+    (game / GX).unlink()
+    if damage == "gone":
+        (game / GX_BACKUP).unlink()
+    else:
+        (game / GX_BACKUP).write_bytes(b"not the original")
+    before = folder(game)
+    with pytest.raises(InstallConflict) as e:
+        adapter.uninstall_patch(game, first.name, first.sha256, False, first.files)
+    assert "Gameexe.dat" in e.value.message
+    assert folder(game) == before  # Scene.pck stays ours

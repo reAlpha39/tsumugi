@@ -662,6 +662,27 @@ def test_an_installed_gameexe_is_not_read_its_backup_is(make, run_job):
     assert project_of(ctx).parser_config["siglus_game_font"] == FONT
 
 
+def test_an_installed_gameexe_with_its_backup_missing_logs_why_no_font_is_read(make, run_job):
+    ctx, game = make()
+    install_our_patch(ctx, game)
+    ours = gameexe_bytes("Our English Font")
+    (game / GAMEEXE).write_bytes(ours)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.installed_files = {
+            **project.installed_files,
+            GAMEEXE: hashlib.sha256(ours).hexdigest(),
+            GAMEEXE + BACKUP_SUFFIX: hashlib.sha256(gameexe_bytes()).hexdigest(),
+        }
+        db.commit()
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done"
+    assert not (dump_dir(ctx) / GAMEEXE_ORIGINAL).exists()
+    assert "siglus_game_font" not in project_of(ctx).parser_config
+    lines = [e.message for e in events if e.kind == "info" and "backup is missing" in e.message]
+    assert len(lines) == 1 and GAMEEXE in lines[0]
+
+
 def test_a_gameexe_changing_during_extraction_refuses_to_publish(make, run_job, monkeypatch):
     ctx, game = make()
     (game / GAMEEXE).write_bytes(gameexe_bytes())
