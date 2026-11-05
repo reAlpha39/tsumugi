@@ -157,9 +157,10 @@ def _export_basename(rel: str, taken: dict[str, str]) -> str:
 
 
 def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], originals: dict[int, str],
-                 warnings: list[str]) -> list[tuple[int, str]]:
+                 warnings: list[str], has_speaker_row: bool = True) -> list[tuple[int, str]]:
     """The row values a message writes, as `(index, replacement)` in the order its rows are listed: a macro message
-    owns one row holding `【name】text`, a native one its speaker row (only when it has a speaker) and its text row.
+    owns one row holding `【name】text`, a native one its speaker row (only when it has a speaker, and the matcher found
+    a row for it: `has_speaker_row`) and its text row. A choice owns one kind 3 row and no speaker.
 
     A macro row keeps `NLI` because that is how the game's own text maps spell a break there; a native row takes a
     real newline, which the CSV writer escapes. A macro row keeps a leading `#Z` when its `original` has one (470 of
@@ -174,8 +175,9 @@ def _replacement(rel: str, msg, m: ExportMessage, rows: tuple[int, ...], origina
         marker = "#Z" if originals[rows[0]].startswith("#Z") else ""
         prefix = marker + (f"【{name}】" if name else "")
         return [(rows[0], prefix + m.body.replace("\r\n", "NLI").replace("\n", "NLI"))]
-    values = [(rows[0], m.speaker)] if msg.speaker is not None and m.speaker else []
-    text_rows = rows[1:] if msg.speaker is not None else rows
+    named = msg.speaker is not None and has_speaker_row
+    values = [(rows[0], m.speaker)] if named and m.speaker else []
+    text_rows = rows[1:] if named else rows
     body = m.body.replace("\r\n", "\n")
     if len(text_rows) == 1:
         return values + [(text_rows[0], body)]
@@ -224,12 +226,18 @@ def _replacements(rel: str, msgs: list[ExportMessage], parsed, matched, original
     longer says what the import read: a hash mismatch means the game's text changed, so its rows cannot be trusted.
     """
     collected: dict[int, tuple[str, str]] = {}
+    nameless = 0
     for m in msgs:
         msg = parsed[m.ordinal] if 0 <= m.ordinal < len(parsed) else None
         if msg is None or _hash(msg.speaker, msg.text) != m.source_hash:
             raise StaleExport(rel)
-        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal], originals, warnings):
+        has_speaker_row = m.ordinal not in matched.nameless
+        nameless += not has_speaker_row
+        for index, text in _replacement(rel, msg, m, matched.rows[m.ordinal], originals, warnings, has_speaker_row):
             _collect(rel, m.ordinal, index, text, collected, warnings)
+    if nameless:
+        warnings.append(f"{rel}: {nameless} line(s) name a speaker this scene's text map has no row for; "
+                        "their name box stays as the game draws it")
     return {index: text for index, (text, _) in collected.items()}
 
 

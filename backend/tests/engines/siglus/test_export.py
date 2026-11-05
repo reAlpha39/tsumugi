@@ -480,3 +480,84 @@ def test_a_differently_cased_key_does_not_visit_the_font_scene_twice(tmp_path):
                      {"siglus_const_profile": 2, "siglus_font": NEW_A})
     assert written == [out / "_config_text.dat.csv"]
     assert [r.replacement for r in rows_of(written[0])] == [NEW_A, OLD_B, "【Sana】So cold..."]
+
+
+NAMELESS_WARNING = ("a.ss: {n} line(s) name a speaker this scene's text map has no row for; "
+                    "their name box stays as the game draws it")
+# The spec's row 111 (`【有村さん】「妹にチャイナ服を…」`: no row names the speaker); row 110 is invented.
+NAMELESS_SS = "【麦】「あ」R\n【有村さん】「妹にチャイナ服を…」R\n【有村さん】「ええ」R\n"
+NAMELESS_ROWS = [(109, 2, "麦"), (110, 1, "「あ」"), (111, 1, "「妹にチャイナ服を…」"), (112, 1, "「ええ」")]
+
+
+def nameless_lines():
+    return [
+        message(0, "麦", "「あ」", "Ah.", "Mugi"),
+        message(1, "有村さん", "「妹にチャイナ服を…」", "A Chinese dress for my sister...", "Arimura"),
+        message(2, "有村さん", "「ええ」", "Yes.", "Arimura"),
+    ]
+
+
+def test_a_line_whose_speaker_has_no_name_row_writes_its_text_row_and_no_speaker(tmp_path):
+    workdir = staged(tmp_path, {"a": (NAMELESS_SS, NAMELESS_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": nameless_lines()}, out)
+    rows = {row.index: row for row in rows_of(out / "a.dat.csv")}
+    # The first text row is the line's own, not mistaken for a speaker row and dropped.
+    assert rows[111].replacement == "A Chinese dress for my sister..."
+    assert rows[112].replacement == "Yes."
+    assert rows[109].replacement == "Mugi" and rows[110].replacement == "Ah."
+
+
+def test_the_nameless_warning_is_written_once_per_scene_with_the_count(tmp_path):
+    workdir = staged(tmp_path, {"a": (NAMELESS_SS, NAMELESS_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": nameless_lines()}, out)
+    warnings = json.loads((out / "siglus-export.json").read_text("utf-8"))["warnings"]
+    assert warnings == [NAMELESS_WARNING.format(n=2)]
+
+
+def test_untranslated_nameless_lines_are_not_counted(tmp_path):
+    workdir = staged(tmp_path, {"a": (NAMELESS_SS, NAMELESS_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": nameless_lines()[:2]}, out)
+    warnings = json.loads((out / "siglus-export.json").read_text("utf-8"))["warnings"]
+    assert warnings == [NAMELESS_WARNING.format(n=1)]
+
+
+def test_a_scene_without_nameless_lines_has_no_such_warning(tmp_path):
+    workdir = staged(tmp_path, {"a": (ANEMOI, ANEMOI_ROWS)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "六花", "「おはようございます、兄さん」", "Good morning", "Rikka")]}, out)
+    assert json.loads((out / "siglus-export.json").read_text("utf-8"))["warnings"] == []
+
+
+def test_a_choice_writes_its_english_into_its_kind_3_row(tmp_path):
+    ss = "@選択肢 = selbtn(\r\nい,\r\nろ\r\n)@選択肢終了\r\n"
+    rows = [(0, 3, "選択肢"), (1, 3, "い"), (2, 3, "ろ"), (3, 1, "い")]  # a kind 1 row with the same text stays alone
+    workdir = staged(tmp_path, {"a": (ss, rows)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, None, "い", "Yes"), message(1, None, "ろ", "No")]}, out)
+    written = {row.index: row.replacement for row in rows_of(out / "a.dat.csv")}
+    assert (written[1], written[2], written[3]) == ("Yes", "No", "い")
+    assert json.loads((out / "siglus-export.json").read_text("utf-8"))["warnings"] == []
+
+
+def test_a_merged_native_row_keeps_the_first_translation(tmp_path):
+    ss = "【麦】「はい……」R\n【愛】「はい……」R\n"
+    rows = [(0, 2, "麦"), (1, 1, "「はい……」"), (2, 2, "愛")]
+    workdir = staged(tmp_path, {"a": (ss, rows)})
+    out = tmp_path / "out"
+    lines = [message(0, "麦", "「はい……」", "Yes...", "Mugi"), message(1, "愛", "「はい……」", "Yeah...", "Ai")]
+    export(workdir, {"a.ss": lines}, out)
+    written = {row.index: row.replacement for row in rows_of(out / "a.dat.csv")}
+    assert (written[0], written[1], written[2]) == ("Mugi", "Yes...", "Ai")  # the shared row: the first one ships
+    warnings = json.loads((out / "siglus-export.json").read_text("utf-8"))["warnings"]
+    assert len(warnings) == 1 and "row 1 of a.ss is shared" in warnings[0]
+
+
+def test_a_line_break_run_writes_the_body_in_the_first_row_and_blanks_the_rest(tmp_path):
+    rows = [(0, 2, "麦"), (1, 1, "「あ"), (2, 1, "い」")]
+    workdir = staged(tmp_path, {"a": ("【麦】「あnlい」R", rows)})
+    out = tmp_path / "out"
+    export(workdir, {"a.ss": [message(0, "麦", "「あ\nい」", "Ah\nuh", "Mugi")]}, out)
+    assert [(r.index, r.replacement) for r in rows_of(out / "a.dat.csv")] == [(0, "Mugi"), (1, "Ah\nuh"), (2, "")]

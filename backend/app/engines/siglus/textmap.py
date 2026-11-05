@@ -15,15 +15,26 @@ repeat never leaves an unused row behind while an unused one exists; the cursor 
 never claimed twice while another is free. `NLI` and a real newline are the same text on both sides, so every
 comparison goes through `nli_to_newline`.
 
+A run is also found when a line break (`nl`, `NLI`) or a ruby annotation split it into rows with no break character in
+either: the game cuts the string there, so the rows join to the message's `text` with its breaks removed. That key is
+tried only when no run joins to the keys above, so a message that matched before still takes the same run. A message
+taken from a run **behind** the cursor shares a row an earlier message claimed (the game lists a repeated string once,
+where it first occurs); its speaker's name row may then lie after that run, because the name's own first occurrence is
+this message, so the speaker is looked for below the run too, for a shared run only.
+
+A speaker no `kind 2` row of the whole scene names claims its text run alone: its `ordinal` is in
+`MatchResult.nameless`, and the name box stays as the game draws it.
+
 `MatchResult.rows` is a tuple of CSV indices per message, and its first element is the kind 2 speaker row only when the
-message has a speaker: read `SsMessage` alongside it, do not assume `claim[0]` is a name. A message claims every row of
-its run, the kind 3 ruby rows between the dialogue rows included, so the export can blank what it does not write.
+message has a speaker that is not in `MatchResult.nameless`: read `SsMessage` alongside it, do not assume `claim[0]` is
+a name. A message claims every row of its run, the kind 3 ruby rows between the dialogue rows included, so the export
+can blank what it does not write.
 """
 
 import csv
 import io
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from app.engines.siglus.ss_parser import SsMessage, nli_to_newline
@@ -70,6 +81,8 @@ class CsvRow:
 class MatchResult:
     rows: list[tuple[int, ...]]
     unclaimed: list[int]
+    # Ordinals of the messages that name a speaker no kind 2 row names: `rows[ordinal]` is their text run alone.
+    nameless: frozenset[int] = frozenset()
 
 
 def _unescaped(match: re.Match[str]) -> str:
@@ -174,6 +187,12 @@ def _native_keys(message: SsMessage) -> list[str]:
     return keys
 
 
+def _unbroken_key(message: SsMessage) -> str:
+    """The message's text with every break removed: the rows of a run split at a break (and around a ruby reading)
+    join to this, because the game cuts the string there and keeps no break character in either row."""
+    return message.text.replace("\n", "")
+
+
 def _runs(rows: Sequence[CsvRow], ordered: Sequence[int], keys: Sequence[str]) -> list[tuple[int, list[int]]]:
     """Every run of `kind 1` rows whose texts join to one of `keys`, as `(start, dialogue positions)`."""
     found: list[tuple[int, list[int]]] = []
@@ -215,14 +234,67 @@ def _speaker_names(speaker: str) -> set[str]:
     return names | {_NAME_SUFFIX.sub("", name) for name in names}
 
 
-def _speaker_position(rows: Sequence[CsvRow], ordered: Sequence[int], start: int, message: SsMessage) -> int | None:
-    """The nearest `kind 2` row above the run holding the message's speaker or one of its names."""
+def _speaker_position(rows: Sequence[CsvRow], ordered: Sequence[int], ranks: Iterable[int],
+                      message: SsMessage) -> int | None:
+    """The first of `ranks` that is a `kind 2` row holding the message's speaker or one of its names."""
     names = _speaker_names(message.speaker or "")
-    for position in range(start - 1, -1, -1):
+    for position in ranks:
         row = rows[ordered[position]]
         if row.kind == SPEAKER and _speaker_names(nli_to_newline(row.original)) & names:
             return position
     return None
+
+
+def _all_speaker_names(rows: Sequence[CsvRow]) -> set[str]:
+    """Every name any `kind 2` row of the scene answers to, so a speaker with no row at all is found in one lookup."""
+    names: set[str] = set()
+    for row in rows:
+        if row.kind == SPEAKER:
+            names |= _speaker_names(nli_to_newline(row.original))
+    return names
+
+
+def _asset_position(message: SsMessage, assets: Mapping[str, Sequence[int]], cursor: int, used: set[int]) -> int:
+    """The rank of the `kind 3` row a macro message (its `【speaker】text`) or a choice (its text) owns."""
+    # A macro owns the row holding `【speaker】text`; a choice the row holding its text alone.
+    key = _macro_key(message) if message.shape == "macro" else nli_to_newline(message.text)
+    found = assets.get(key, [])
+    ahead = [p for p in found if p >= cursor]
+    if ahead:
+        return ahead[0]
+    behind = [p for p in found if p < cursor]
+    if not behind:
+        raise UnmatchedMessage(message.ordinal, message.text)
+    # A repeat takes the nearest unused row below the cursor, walking down; only when every earlier row is claimed does
+    # it share one.
+    return max([p for p in behind if p not in used] or behind)
+
+
+def _claim_run(message: SsMessage, rows: Sequence[CsvRow], ordered: Sequence[int], cursor: int, used: set[int],
+               scene_names: set[str]) -> tuple[list[int], int, bool]:
+    """The ranks a native message claims (its speaker row first when it has one), the last rank of its run, and
+    whether the message is nameless. `used` gains the claimed ranks."""
+    runs = _runs(rows, ordered, _native_keys(message)) or _runs(rows, ordered, [_unbroken_key(message)])
+    run = _choose_run(runs, cursor, used)
+    if run is None:
+        raise UnmatchedMessage(message.ordinal, message.text)
+    start, dialogue = run
+    last = dialogue[-1]
+    claimed: list[int] = []
+    nameless = bool(message.speaker) and not _speaker_names(message.speaker) & scene_names
+    if message.speaker and not nameless:
+        speaker = _speaker_position(rows, ordered, range(start - 1, -1, -1), message)
+        if speaker is None and start < cursor:
+            # A shared run: the name's own first occurrence is this message, which is after the run.
+            speaker = _speaker_position(rows, ordered, range(start + 1, len(ordered)), message)
+        if speaker is None:
+            raise UnmatchedMessage(message.ordinal, message.text)
+        claimed.append(speaker)
+    # Every row of the run is claimed, the kind 3 ruby rows between the dialogue rows included, so the export can blank
+    # the ones it does not write into.
+    used.update(claimed)
+    used.update(range(start, last + 1))
+    return claimed + list(range(start, last + 1)), last, nameless
 
 
 def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> MatchResult:
@@ -237,48 +309,25 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
         if rows[position].kind == ASSET:
             for key in _asset_keys(rows[position]):
                 assets.setdefault(key, []).append(rank)
+    scene_names = _all_speaker_names(rows)
     cursor = 0
     used: set[int] = set()
     claimed: list[tuple[int, ...]] = []
+    nameless: set[int] = set()
     for message in messages:
         if message.shape in ("macro", "choice"):
-            # A macro owns the row holding `【speaker】text`; a choice the row holding its text alone.
-            key = _macro_key(message) if message.shape == "macro" else nli_to_newline(message.text)
-            found = assets.get(key, [])
-            ahead = [p for p in found if p >= cursor]
-            if ahead:
-                position = ahead[0]
-            else:
-                behind = [p for p in found if p < cursor]
-                # A repeat takes the nearest unused row below the cursor, walking down; only when every earlier row
-                # is claimed does it share one.
-                spare = [p for p in behind if p not in used]
-                if not spare and not behind:
-                    raise UnmatchedMessage(message.ordinal, message.text)
-                position = max(spare or behind)
+            position = _asset_position(message, assets, cursor, used)
             used.add(position)
             cursor = max(cursor, position + 1)
             claimed.append((rows[ordered[position]].index,))
             continue
-        run = _choose_run(_runs(rows, ordered, _native_keys(message)), cursor, used)
-        if run is None:
-            raise UnmatchedMessage(message.ordinal, message.text)
-        start, dialogue = run
-        indices: list[int] = []
-        if message.speaker:
-            speaker = _speaker_position(rows, ordered, start, message)
-            if speaker is None:
-                raise UnmatchedMessage(message.ordinal, message.text)
-            used.add(speaker)
-            indices.append(rows[ordered[speaker]].index)
-        # Every row of the run is claimed, the kind 3 ruby rows between the dialogue rows included, so the export can
-        # blank the ones it does not write into.
-        used.update(range(start, dialogue[-1] + 1))
-        indices.extend(rows[ordered[rank]].index for rank in range(start, dialogue[-1] + 1))
+        ranks, last, is_nameless = _claim_run(message, rows, ordered, cursor, used, scene_names)
+        if is_nameless:
+            nameless.add(message.ordinal)
         # A run taken behind the cursor leaves it where it was, so the next message can still take a row ahead; the
         # cursor never moves back, or a later message could re-claim a row this one already used.
-        cursor = max(cursor, dialogue[-1] + 1)
-        claimed.append(tuple(indices))
+        cursor = max(cursor, last + 1)
+        claimed.append(tuple(rows[ordered[rank]].index for rank in ranks))
     unclaimed = [
         rows[position].index
         for rank, position in enumerate(ordered)
@@ -286,4 +335,4 @@ def match_messages(messages: Sequence[SsMessage], rows: Sequence[CsvRow]) -> Mat
         and rank not in used
         and rows[position].original.strip()
     ]
-    return MatchResult(claimed, unclaimed)
+    return MatchResult(claimed, unclaimed, frozenset(nameless))
