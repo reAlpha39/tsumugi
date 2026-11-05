@@ -125,6 +125,7 @@ def test_a_line_with_no_flags_or_issues_sends_empty_lists(db):
     target = _file(db, 5)[2]
     (item,) = json.loads(re.search(r"^\[\{.*\}\]$", _build(db, target).user, re.M).group(0))
     assert item["flags"] == [] and item["issues"] == []
+    assert "term_notes" not in item
 
 
 def test_escalate_line_carries_term_notes(db, imported_lines):
