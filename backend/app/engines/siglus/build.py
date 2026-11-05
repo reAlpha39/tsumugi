@@ -35,6 +35,7 @@ from typing import TypeVar
 
 from app.engines.siglus import report, tool
 from app.engines.siglus.extract import Run, _tail  # the same scrubbed tail the extraction reports a refusal with
+from app.engines.siglus.routine_fix import ROUTINE_SCENE, find_routine, patch_routine
 from app.engines.siglus.textmap import CsvRow, read_rows
 
 logger = logging.getLogger(__name__)
@@ -160,6 +161,10 @@ def _repack_args(profile: int, stage: Path, built: Path) -> list[str]:
     return ["--const-profile", str(profile), "-c", "--dat-repack", str(stage), str(built)]
 
 
+def _compile_args(profile: int, folder: Path, pck: Path) -> list[str]:
+    return ["--const-profile", str(profile), "-c", str(folder), str(pck)]
+
+
 def _payload_args(profile: int, original: Path, built: Path) -> list[str]:
     return ["--const-profile", str(profile), "-a", "--payload", str(original), str(built), "--angou", str(original)]
 
@@ -246,9 +251,8 @@ def _summary(summary: dict[str, int]) -> str:
     return " ".join(f"{key}={value}" for key, value in summary.items())
 
 
-def _unpack(profile: int, built: Path, run: Run, work: Path) -> Path:
-    """The one folder `-x` writes for the built archive."""
-    base = work / "readback"
+def _unpack(profile: int, built: Path, base: Path, run: Run, work: Path) -> Path:
+    """The one folder `-x` writes for `built` under `base`."""
     base.mkdir(parents=True, exist_ok=True)
     returncode, lines = run(tool.command(*_unpack_args(profile, built, base)), work)
     if returncode != 0:
@@ -274,7 +278,7 @@ def _read_back(profile: int, built: Path, original: Path, run: Run, work: Path, 
     A payload comparison cannot catch a wrong key or a wrong string XOR; a readable line can. The read-back goes
     through the game's own text map writer, so it is the same decoding path the game uses.
     """
-    dat = _unpack(profile, built, run, work) / f"{changed.scene}.dat"
+    dat = _unpack(profile, built, work / "readback", run, work) / f"{changed.scene}.dat"
     if not dat.is_file():
         raise RuntimeError(f"the built archive holds no {dat.name}; the repack lost a scene")
     returncode, lines = run(tool.command(*_map_args(profile, dat, original)), work)
@@ -287,11 +291,60 @@ def _read_back(profile: int, built: Path, original: Path, run: Run, work: Path, 
                            "its key or string table is wrong")
 
 
-def _write_manifest(out_dir: Path, original: Path, built: Path, profile: int) -> None:
+def _named(folder: Path, name: str) -> Path | None:
+    """The file in `folder` whose name equals `name` in any case."""
+    return next((path for path in sorted(folder.iterdir()) if path.name.casefold() == name.casefold()), None)
+
+
+def _fix_routine(profile: int, source: Path, scripts: Path, stage: Path, run: Run, work: Path) -> str | None:
+    """Step 3b: compile the patched text routine and swap its `.dat` into the stage; its stem, or None when unchanged.
+
+    The game's `_00_fkds.ss` drops every English `n` (`routine_fix.py`). Only the known routine is patched; any other
+    copy is logged and shipped as the game has it. The routine's own scene cannot also be translated: the swap would
+    discard the translation, so a filled text map for it refuses the build.
+    """
+    routine = find_routine(source)
+    if routine is None:
+        return None
+    try:
+        patched = patch_routine(routine.read_bytes().decode("cp932"))
+    except UnicodeDecodeError:
+        patched = None
+    staged = _named(stage, f"{ROUTINE_SCENE}.dat")
+    if patched is None or staged is None:
+        logger.warning("Siglus build: %s is not the text routine this build knows how to patch; shipped as the game "
+                       "has it, so English n and N will drop", routine)
+        return None
+    text_map = _named(scripts, f"{ROUTINE_SCENE}{TEXT_MAP_SUFFIX}")
+    if text_map and any(row.replacement != row.original for row in _rows(text_map)):
+        raise RuntimeError(f"{staged.name} holds a translated line, but the build replaces that scene with the patched "
+                           "text routine; translate nothing in it")
+    folder, pck = work / "routine-src", work / "routine.pck"
+    folder.mkdir(parents=True)
+    taken: dict[str, Path] = {}
+    for path in sorted(source.rglob("*")):
+        if path.is_file() and (path.suffix.lower() in (".ss", ".inc") or path.name == KEY_TABLE):
+            _copy(path, folder, taken)
+    (folder / routine.name).write_bytes(patched.encode("cp932"))
+    returncode, lines = run(tool.command(*_compile_args(profile, folder, pck)), work)
+    if returncode != 0:
+        raise _refused("-c", returncode, lines)
+    if not pck.is_file() or not pck.stat().st_size:
+        raise RuntimeError(f"siglus-ssu wrote no {pck.name}; the text routine did not compile")
+    compiled = _named(_unpack(profile, pck, work / "routine-x", run, work), staged.name)
+    if compiled is None:
+        raise RuntimeError(f"the compiled text routine holds no {staged.name}")
+    shutil.copy2(compiled, staged)
+    logger.info("Siglus build: patched the text routine in %s so an English N shows", staged.stem)
+    return staged.stem
+
+
+def _write_manifest(out_dir: Path, original: Path, built: Path, profile: int, fixed: str | None) -> None:
     """Step 9: what Install compares against, so a game update is never overwritten and a truncated archive that a
     killed repack left behind is never installed."""
     (out_dir / BUILD_MANIFEST).write_text(json.dumps({"original_sha256": _sha256(original),
-                                                     "patch_sha256": _sha256(built), "const_profile": profile}),
+                                                     "patch_sha256": _sha256(built), "const_profile": profile,
+                                                     "routine_fixed": fixed}),
                                           "utf-8")
 
 
@@ -317,6 +370,7 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     probe = _probe(changed)
     baseline = _counts(profile, original, original, run, work)
     _apply(profile, stage, original, run, work, len(changed))
+    fixed = _fix_routine(profile, source, scripts, stage, run, work)
     try:  # an archive nothing vouches for is deleted with the record: a `Scene.pck` in `build/` is what Install takes
         _repack(profile, stage, built, run, work)
         _check_counts(profile, built, original, baseline, run, work)
@@ -329,7 +383,7 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
         built.unlink(missing_ok=True)
         (out_dir / BUILD_MANIFEST).unlink(missing_ok=True)
         raise
-    _write_manifest(out_dir, original, built, profile)
+    _write_manifest(out_dir, original, built, profile, fixed)
     logger.info("Siglus build: wrote %s", built)
     return built
 
