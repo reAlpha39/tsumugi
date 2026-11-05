@@ -220,6 +220,18 @@ test('shows the slash shortcut hint', async () => {
   expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument()
 })
 
+test('clear search replaces the shortcut hint and returns focus', async () => {
+  const user = userEvent.setup()
+  mount([named('a', 'Alpha')])
+  const box = await screen.findByRole('searchbox', { name: 'Search projects' })
+  await user.type(box, 'alp')
+  expect(screen.queryByText('/', { selector: 'kbd' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(box).toHaveValue('')
+  expect(box).toHaveFocus()
+  expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument()
+})
+
 test('slash focuses the search, Escape clears it', async () => {
   const user = userEvent.setup()
   mount([named('a', 'Alpha')])
