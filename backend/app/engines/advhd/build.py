@@ -104,7 +104,8 @@ def _check_named(changed: dict[str, dict[str, Path]], archives: list[dict]) -> N
 def _clear(scripts_dir: Path) -> None:
     """A previous build's archives and record, so a build refused now leaves nothing for Install to take. The exported
     scripts beside them are Task 3's output and stay."""
-    # shortcut: a stale archive the game or a scanner holds open survives on Windows, and Install reads the record first
+    # shortcut: a stale archive the game or a scanner holds open survives on Windows, and Install reads the record first;
+    # upgrade to a retry-then-report loop if a real game ever leaves one behind
     shutil.rmtree(scripts_dir / PATCH_DIR, ignore_errors=True)
     (scripts_dir / BUILD_MANIFEST).unlink(missing_ok=True)
 
