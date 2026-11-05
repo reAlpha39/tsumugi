@@ -25,6 +25,8 @@ export const ENGINE_LABELS: Record<string, string> = {
   bgi: 'BGI',
   yuris: 'Yu-ris',
   artemis: 'Artemis',
+  siglus: 'Siglus',
+  advhd: 'AdvHD',
 }
 
 const RUNNING_STATUSES = ['running', 'queued', 'paused']
