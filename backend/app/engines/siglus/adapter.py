@@ -41,8 +41,9 @@ from app.engines.siglus.build import BUILD_MANIFEST, build_scene_pck
 from app.engines.siglus.prefont import find_font_a
 from app.engines.siglus.gameexe import GAMEEXE
 from app.engines.siglus.routine_fix import find_routine, nli_warning, patched_routine
-from app.engines.siglus.ss_parser import SsMessage, decode_ss, game_tag_names, parse_ss
+from app.engines.siglus.ss_parser import SsMessage, decode_ss, parse_ss
 from app.engines.siglus.textmap import fill_csv, match_messages, read_rows
+from app.engines.siglus.vocabulary import game_tag_names, read_tags, write_tags
 from app.engines.yuris.adapter import _copy_in_place, _folder_files, _hash, _inside, _is_ours, _sha256
 
 # Kirikiri's dump and agent extraction refuse a Siglus project with this.
@@ -108,7 +109,8 @@ def _scene(folder: Path, rel: str, names: dict[str, str],
 
     Everything is read here, so staging only writes: a scene is never left half-copied.
 
-    `tags` is the game's tag vocabulary (`game_tag_names`); the import, the export and `measure` all read a scene with it.
+    `tags` is the game's tag vocabulary (`vocabulary.game_tag_names`): the import and `measure` read a scene with it,
+    and the export reads the copy the import recorded in `source/`.
 
     The text map is found by case-insensitive stem, since the tool does not always use the scene's case
     (`_00_GION.ss` has `_00_gion.dat.csv`), and a case-sensitive filesystem would otherwise refuse the scene.
@@ -406,6 +408,7 @@ class SiglusAdapter(EngineAdapter):
         reasons: dict[str, str] = {}
         names = _by_case(_folder_files(folder))
         tags = game_tag_names(folder, story)
+        write_tags(stage, tags)
         for rel in story:
             try:
                 data, messages = _scene(folder, rel, names, tags)
@@ -437,7 +440,7 @@ class SiglusAdapter(EngineAdapter):
         out_dir.mkdir(parents=True)
         source = workdir / "source"
         names, taken, written, warnings = _by_case(_folder_files(source)), {}, [], []
-        tags = game_tag_names(source, [rel for rel in names.values() if rel.lower().endswith(SCENE_SUFFIX)])
+        tags = read_tags(source)
         routine = find_routine(source)
         patched = routine is not None and patched_routine(routine) is not None  # the known routine reads `nli` as a break
         font = config.get("siglus_font")

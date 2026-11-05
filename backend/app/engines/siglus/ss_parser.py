@@ -2,8 +2,8 @@
 
 A `.ss` file is a text scene script in cp932. Two statement shapes carry a line of dialogue: a project macro,
 `@T("...")` or `@T_GF("...", ...)`, whose first argument is the text; and a bare string statement, which Siglus's
-compiler accepts only for two-byte characters. The optional `KOE(digits,digits)` before either is the voice cue (one number, or spaces around either, are read too). A
-third shape is a choice menu, `selbtn(option, option, ...)`, assigned (`@選択肢 = selbtn(`) or bare, on one line or
+compiler accepts only for two-byte characters. The optional `KOE(digits,digits)` before either is the voice cue (one
+number, or spaces around either, are read too). A third shape is a choice menu, `selbtn(option, option, ...)`, assigned (`@選択肢 = selbtn(`) or bare, on one line or
 over several until its closing `)` (the closing line can carry a trailing command, `)@選択肢終了`): each option is one
 `choice` message with no speaker, read by the same markup as a native statement. The whole call is consumed before
 native reading, so an option line (the last one has no comma) never becomes a native message. An argument that is not
@@ -40,15 +40,13 @@ An inline tag's name ends where text begins, and the two can be fused: `010_プ�
 that line. The rule is a vocabulary: a token written before a space, a bracket or an opening quote is a tag name
 (`@大声「…」` is what says `大声` is one), a token that only ever appears fused is stripped whole, and a token starting
 with a known name keeps the rest as text. The vocabulary is the game's: `tag_names` reads one scene, and the import, the
-export and `measure` pass the union over every scene as `parse_ss`'s `extra_names`, so a scene that only writes `@大声`
-fused still splits by the name another scene writes alone. A scene's own names always apply, so with no extra names the
+export and `measure` pass the union over every scene (`vocabulary.py`) as `parse_ss`'s `extra_names`, so a scene that
+only writes `@大声` fused still splits by the name another scene writes alone. A scene's own names always apply, so with no extra names the
 scene reads by itself. A name no scene writes alone loses the message, which its unclaimed CSV row then reports.
 """
 
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 
@@ -230,19 +228,6 @@ def tag_names(text: str) -> frozenset[str]:
             if name_end == len(line) or line[name_end] in _TAG_END:
                 names.add(match.group(1))
     return frozenset(names)
-
-
-def game_tag_names(folder: Path, scenes: Iterable[str]) -> frozenset[str]:
-    """The tag names every scene of the game writes on its own: a scene that only ever writes `@大声なんかいた！` fused
-    is told that `大声` is a name by another scene that writes `@大声「…」`. A scene that cannot be read adds nothing
-    (it is reported when its own turn comes)."""
-    found: set[str] = set()
-    for rel in scenes:
-        try:
-            found |= tag_names(decode_ss((folder / rel).read_bytes()))
-        except (OSError, ValueError):
-            continue
-    return frozenset(found)
 
 
 def _strip_tags(body: str, names: frozenset[str]) -> str:

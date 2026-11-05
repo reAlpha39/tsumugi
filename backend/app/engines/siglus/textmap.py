@@ -26,13 +26,14 @@ this message, so the speaker is looked for below the run too, for a shared run o
 A speaker no `kind 2` row of the whole scene names claims its text run alone: its `ordinal` is in
 `MatchResult.nameless`, and the name box stays as the game draws it. When the row directly before that run is a `kind 2`
 row, it is the speaker's alias (`【有村さん】` shows `町民女性１`): it is marked used so it is not reported, but it is not in
-`MatchResult.rows`, so the export never writes a name into it. The same holds for a speaker some `kind 2` row of the scene
-does name but none above the run does (`【広美２５歳】` with a `広美２５歳＿２` row further down): the normal lookup runs
-first, and only when it finds nothing is the row directly before the run the alias and the message nameless.
+`MatchResult.rows`, so the export never writes a name into it. The same holds for a speaker some `kind 2` row of the
+scene does name but none above the run does (`【広美２５歳】` with a `広美２５歳＿２` row further down): the normal
+lookup runs first, and only when it finds nothing is the row directly before the run the alias and the message
+nameless.
 
 The rows keep a statement's own leading and trailing U+3000, which the parser strips, so a run is compared with U+3000
-ignored at the ends of the joined text and of the key. A blank `kind 1` row (half-width whitespace only; a row of U+3000 is text) inside a run (an inline `@声リセット` makes
-a row of one space) is claimed with it and adds nothing to the join; a run never starts at one.
+ignored at the ends of the joined text and of the key. A blank `kind 1` row (half-width whitespace only; a row of
+U+3000 is text) inside a run (an inline `@声リセット` makes a row of one space) is claimed with it and adds nothing to the join; a run never starts at one.
 
 `MatchResult.rows` is a tuple of CSV indices per message, and its first element is the kind 2 speaker row only when the
 message has a speaker that is not in `MatchResult.nameless`: read `SsMessage` alongside it, do not assume `claim[0]` is

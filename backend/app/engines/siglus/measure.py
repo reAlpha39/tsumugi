@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.engines.siglus.adapter import SCENE_SUFFIX, UnclaimedRows, _by_case, _folder_files, _scene
-from app.engines.siglus.ss_parser import game_tag_names
+from app.engines.siglus.vocabulary import game_tag_names
 
 _STORY_NAME = re.compile(r"\d{3}")
 _NOT_STORY = "999"

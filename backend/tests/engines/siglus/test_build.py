@@ -107,6 +107,14 @@ def test_happy_path(project, siglus_fake):
     assert sorted(p.name for p in scripts.iterdir()) == ["a.dat.csv", "b.dat.csv", "siglus-export.json"]
 
 
+def test_the_staged_tag_record_is_not_a_build_input(project, siglus_fake):
+    work = project()
+    (work / "source" / "siglus-tags.json").write_text('["大声"]', "utf-8")
+    run_build(work, siglus_fake)
+    applied, repacked = siglus_fake.stages()
+    assert "siglus-tags.json" not in applied and "siglus-tags.json" not in repacked
+
+
 def test_profile_zero_is_passed(project, siglus_fake):
     work = project(profile=0)
     run_build(work, siglus_fake)

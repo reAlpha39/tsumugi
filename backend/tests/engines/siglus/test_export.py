@@ -563,12 +563,49 @@ def test_a_line_break_run_writes_the_body_in_the_first_row_and_blanks_the_rest(t
     assert [(r.index, r.replacement) for r in rows_of(out / "a.dat.csv")] == [(0, "Mugi"), (1, "Ah\nuh"), (2, "")]
 
 
-def test_the_export_reads_a_scene_by_the_game_vocabulary_the_import_used(tmp_path):
-    # `a` writes `@大声` alone, so `b`'s `@大声なんかいた！` is `なんかいた！`: the same message the import made.
-    workdir = staged(tmp_path, {
-        "a": ("【麦】@大声「あ」@声リセットR", [(0, 2, "麦"), (1, 1, "「あ」")]),
-        "b": ("@大声なんかいた！@声リセットR", [(0, 1, "なんかいた！")]),
-    })
+
+# Task 8, R9: the export reads scenes by the vocabulary the import recorded (`source/siglus-tags.json`), not by one it
+# recomputes over the scenes that were readable. Scene `a` writes `@大声` alone but cannot be read (a row nothing
+# claims), so only the record still says `大声` is a tag name for scene `b`'s `@大声なんかいた！`.
+UNREADABLE_A = ("【麦】@大声「あ」@声リセットR", [(0, 2, "麦"), (1, 1, "「あ」"), (2, 1, "どこにもない")])
+FUSED_B = ("@大声なんかいた！@声リセットR", [(0, 1, "なんかいた！")])
+FUSED_MESSAGE = {"b.ss": [message(0, None, "なんかいた！", "Someone was here!", None)]}
+
+
+def import_then_stage(tmp_path):
+    """Runs the real import over `a` (unreadable) and `b`, and promotes its stage to `workdir/source`."""
+    from .test_import import import_folder, scenes
+
+    folder = scenes(tmp_path, {stem: (ss, [(*row, "") for row in rows]) for stem, (ss, rows) in
+                               {"a": UNREADABLE_A, "b": FUSED_B}.items()})
+    result = import_folder(folder, tmp_path)
+    assert result.unreadable == ["a.ss"]
+    (tmp_path / "w/source.new").rename(tmp_path / "w/source")
+    return tmp_path / "w"
+
+
+def test_the_export_reads_a_scene_by_the_vocabulary_the_import_recorded_even_when_its_writer_was_unreadable(tmp_path):
+    workdir = import_then_stage(tmp_path)
+    assert json.loads((workdir / "source/siglus-tags.json").read_text("utf-8")) == ["声リセット", "大声"]
+    assert not (workdir / "source/a.ss").exists()  # the only scene writing `大声` alone was never staged
     out = tmp_path / "out"
-    export(workdir, {"b.ss": [message(0, None, "なんかいた！", "Someone was here!", None)]}, out)
+    export(workdir, FUSED_MESSAGE, out)
     assert rows_of(out / "b.dat.csv")[0].replacement == "Someone was here!"
+
+
+def test_a_project_staged_before_the_record_existed_is_read_by_each_scenes_own_names(tmp_path):
+    workdir = staged(tmp_path, {"b": FUSED_B})  # no siglus-tags.json: `大声` is unknown in `b`, which has no message
+    with pytest.raises(StaleExport):
+        export(workdir, FUSED_MESSAGE, tmp_path / "out")
+    own = ("【麦】@大声「あ」@声リセットR\n@大声なんかいた！@声リセットR", [(0, 2, "麦"), (1, 1, "「あ」"), (2, 1, "なんかいた！")])
+    workdir = staged(tmp_path / "own", {"c": own})  # a scene that writes the name alone itself reads as it always did
+    export(workdir, {"c.ss": [message(1, None, "なんかいた！", "Someone was here!", None)]}, tmp_path / "out2")
+    assert rows_of(tmp_path / "out2/c.dat.csv")[2].replacement == "Someone was here!"
+
+
+@pytest.mark.parametrize("content", ["{not json", '{"a": 1}', "[1, 2]", '["大声", null]', "\"大声\""])
+def test_a_tag_record_that_is_not_a_list_of_names_raises_naming_the_file(tmp_path, content):
+    workdir = staged(tmp_path, {"b": FUSED_B})
+    (workdir / "source/siglus-tags.json").write_text(content, "utf-8")
+    with pytest.raises(RuntimeError, match="siglus-tags.json"):
+        export(workdir, FUSED_MESSAGE, tmp_path / "out")
