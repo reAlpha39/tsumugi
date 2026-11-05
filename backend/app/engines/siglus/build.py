@@ -34,13 +34,15 @@ from pathlib import Path
 from typing import TypeVar
 
 from app.engines.siglus import report, tool
-from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL, build_gameexe
+from app.engines.siglus.gameexe import GAMEEXE, GAMEEXE_ORIGINAL, build_gameexe, readable_with
 from app.engines.siglus.extract import Run, _tail  # the same scrubbed tail the extraction reports a refusal with
 from app.engines.siglus.routine_fix import ROUTINE_SCENE, find_routine, patched_routine
 from app.engines.siglus.textmap import CsvRow, read_rows
 
 logger = logging.getLogger(__name__)
 
+EXE_KEY_WARNING = ("Gameexe.dat uses the engine's own key, which siglus-ssu cannot write back; "
+                   "only font A is renamed")
 EXPORT_MANIFEST = "siglus-export.json"  # the export's record: the const profile and its warnings
 BUILD_MANIFEST = "siglus-build.json"  # what install reads back: the original's hash
 ORIGINAL_PCK = "Scene.original.pck"  # the game's own archive, the `--angou` key source and the baseline
@@ -386,6 +388,9 @@ def _build(source: Path, scripts: Path, out_dir: Path, work: Path, run: Run) -> 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / GAMEEXE).unlink(missing_ok=True)  # a stale one from an earlier build is not this build's
     changed = _stage(source, scripts, work / "stage")
+    if font is not None and not readable_with(gameexe_original, original, work / "gameexe-key", run):
+        logger.warning("Siglus build: %s", EXE_KEY_WARNING)  # font A is a scene's text map, so it is still renamed
+        font = None  # no Gameexe step, and a manifest with none of its keys
     logger.info("Siglus build: const profile %d, %d row(s) to apply", profile, len(changed))
     for warning in warnings:  # a line the export could not write whole: the owner is the only one who can judge it
         logger.warning("Siglus build: %s", warning)

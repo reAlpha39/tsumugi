@@ -624,6 +624,17 @@ def test_the_games_gameexe_is_staged_and_its_font_stored(make, run_job, siglus_f
     assert not (ctx.dir / siglus_extract.WORK).exists()
 
 
+@both_layouts
+def test_a_gameexe_under_the_engines_own_key_is_read_with_the_exe(make, run_job, siglus_fake, sub):
+    ctx, game = make(sub=sub)
+    (game / sub / GAMEEXE).write_bytes(gameexe_bytes())
+    job, _ = job_of(ctx, run_job(ctx, gei_exe_key=True))
+    assert job.status == "done"
+    assert project_of(ctx).parser_config["siglus_game_font"] == FONT
+    angou = [call[call.index("--angou") + 1] for call in siglus_fake.calls() if "--gei" in call]
+    assert angou[0].endswith("Scene.pck") and angou[-1].endswith("SiglusEngine.exe")  # the archive key first
+
+
 def test_a_game_without_a_gameexe_extracts_as_before(make, run_job):
     ctx, _ = make()
     job, _ = job_of(ctx, run_job(ctx))
