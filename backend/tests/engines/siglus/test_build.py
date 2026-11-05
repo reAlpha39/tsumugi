@@ -107,6 +107,14 @@ def test_happy_path(project, siglus_fake):
     assert sorted(p.name for p in scripts.iterdir()) == ["a.dat.csv", "b.dat.csv", "siglus-export.json"]
 
 
+def test_the_staged_tag_record_is_not_a_build_input(project, siglus_fake):
+    work = project()
+    (work / "source" / "siglus-tags.json").write_text('["大声"]', "utf-8")
+    run_build(work, siglus_fake)
+    applied, repacked = siglus_fake.stages()
+    assert "siglus-tags.json" not in applied and "siglus-tags.json" not in repacked
+
+
 def test_profile_zero_is_passed(project, siglus_fake):
     work = project(profile=0)
     run_build(work, siglus_fake)
@@ -599,3 +607,27 @@ def test_a_failed_gameexe_build_removes_an_old_gameexe(project, siglus_fake):
     with pytest.raises(RuntimeError):
         run_build(work, siglus_fake)
     assert not (work / "build" / "Gameexe.dat").exists()
+
+
+EXE_KEY_WARNING = "Gameexe.dat uses the engine's own key, which siglus-ssu cannot write back; only font A is renamed"
+
+
+def test_a_gameexe_the_archive_key_cannot_read_is_skipped_with_a_warning(project, siglus_fake, caplog):
+    work = project(font=FONT, font_scene="_config_text.ss", gameexe=GAMEEXE_INI, gei_exe_key=True)
+    with caplog.at_level("INFO"):
+        run_build(work, siglus_fake)
+    out = work / "build"
+    assert sorted(p.name for p in out.iterdir()) == ["Scene.pck", "siglus-build.json"]  # no Gameexe.dat written
+    manifest = json.loads((out / "siglus-build.json").read_text("utf-8"))
+    assert not {"font", "gameexe_sha256", "gameexe_original_sha256"} & manifest.keys()
+    assert EXE_KEY_WARNING in caplog.text
+    assert "renamed font A in _config_text.ss" in caplog.text  # font A is the scene's own text map, not Gameexe
+    assert not any("-c" in call and "--gei" in call for call in siglus_fake.calls())  # nothing compiled
+
+
+def test_a_readable_gameexe_still_warns_of_nothing(project, siglus_fake, caplog):
+    work = project(font=FONT, gameexe=GAMEEXE_INI)
+    with caplog.at_level("INFO"):
+        run_build(work, siglus_fake)
+    assert EXE_KEY_WARNING not in caplog.text
+    assert (work / "build" / "Gameexe.dat").is_file()

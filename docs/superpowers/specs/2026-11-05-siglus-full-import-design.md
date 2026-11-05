@@ -55,7 +55,7 @@ The same game also breaks the English-font part: its `Gameexe.dat` is encrypted 
 
 ## Not in this part
 
-- Where the game gets the names that have no row (`有村さん`): those name boxes stay Japanese. The matcher only stops failing on them.
+- Where the game gets the names that have no row (`有村さん`): those name boxes stay Japanese (see Amended: they have an alias row). The matcher only stops failing on them; superseded for speakers the game's `.inc` defines, see option C.
 - Writing an exe-key `Gameexe.dat`.
 - The developer's sample script.
 
@@ -65,3 +65,28 @@ The same game also breaks the English-font part: its `Gameexe.dat` is encrypted 
 2. Translate the first scene with a choice menu, a ruby line, an `nl` line and a no-name-row speaker; Build: the warning about `Gameexe.dat` is logged and no `build/Gameexe.dat` exists; font A is renamed.
 3. Install and play: the choices show in English; the `nl` and ruby lines read whole; Reset in the settings gives `ＭＳ ゴシック` and nothing overlaps.
 4. Uninstall: the game's `Scene.pck` hash is the original's and its `Gameexe.dat` was never touched.
+
+## Amended after measurement (2026-11-05)
+
+The gate was run on copies of the real dumps after the plan's tasks. Two premises were wrong on the real rows (a half-width space is where the compiler splits rows, and a `【有村さん】`-style speaker does have a name row, under another name, directly above its text row), so these rulings change or extend the rules above. Each line names the rule it touches; the code carries the detail (`backend/app/engines/siglus/ss_parser.py`, `textmap.py`, `vocabulary.py`, `measure.py`).
+
+- Rule 3, half-width spaces: a space outside a literal is where the compiler splits rows and is dropped from the text (kept only in the raw form); inside a literal it stays text.
+- Rule 8, alias rows (superseded for defined speakers by the option C line below): the speaker of a nameless message has a kind 2 row directly before its text run, under another name (`町民女性１`); it is claimed but never written, so the name box stays Japanese. Without a row of its own for the speaker, a kind 2 row directly before the run is that alias.
+- Rule 6, `selbtn` arguments: a non-text argument that is the call's first or directly follows an option (a mode, a condition such as `$$reverse_flag(@…)`) is skipped; any other refuses the scene.
+- Rule 3, U+3000: a full-width space at either end of a run is ignored when comparing rows with the text.
+- Rule 10, blank rows: a blank dialogue row inside a run is claimed with it and adds nothing to the text; a run never starts at a blank row.
+- Rule 3, literal-only lines: a statement of only `"…"` literals, with no `R`, KOE or speaker, is not a message.
+- Rule 3, KOE forms: `KOE(n)`, `KOE(n, m)` and spaces inside the parentheses all read.
+- Rules 3 and 10, tag vocabulary: a fused tag name is known when it is written alone anywhere in the game, not only in the scene; the import stores the set as `source/siglus-tags.json` and the export reads it from there.
+- Rule 3, inline commands: `PP`, `clear` and `timewait(n)` as whole words outside a literal are removed with nothing left in their place.
+- Rule 3, tags before the speaker box: tags directly before `【` are removed before the speaker is split off.
+- Rule 3, tag arguments over two lines: a statement ending in an open `@name(` is joined with the next line only when that line closes it.
+- Rule 11, counts (final, 2026-11-05, after the `.inc` dictionary below): anemoi 393 of 393, Sana-chan `--all` 85 of 86 (the owner accepts `_000_btn_test.ss`, a developer button-test script whose `@▼` is a define expanding to the text `＃Ｂ００`, as unreadable), the trial `--all` 104 of 104. A story scene is a name starting with three digits and not with `999`; Sana-chan and the trial are counted with `--all`. Earlier on copies of the real dumps: anemoi 391 of 393 (`050_小詠0801` and `060_六花0806` missed, `@揺れ小`), now read, see D4. A main-against-branch comparison on all three dumps shows no scene main read stops reading and no message main read changes.
+
+**The game's own `.inc` dictionary (2026-11-05, the owner's request, branch commit `9d331ee`).** The game ships `.inc` files (`#define`, `#macro`, `#replace`) beside its scenes; they are the compiler's dictionary, so the import reads them first and keeps the inferred rules as the fallback. Gate run 3 on the owner's box: fallback tags 0 and fallback speakers 0 on all three games.
+- D1, dictionary: every `.inc` of the game is read (cp932, `//` comments, a `#macro` name ends at its `(`); the import keeps the set of `@` command names and the map of `【…】` names to their `【…】` value (`inc_dict.py`). A malformed line is skipped; the matcher catches a misread.
+- D2, commands: an inline `@` token is split by the longest `.inc` command name that is a prefix of it; only when none is does the inferred vocabulary of Rule 3 decide, as before. A game with no `.inc` reads as before.
+- D3, speakers (option C): the speaker as written is looked up first, unchanged (so every message main read keeps its speaker); only when that finds no name row does the `.inc` define apply, and the message is stored under the displayed name (`【有村さん】` becomes `町民女性１`), its name row claimed as the speaker row and translated like any named line; the adjacency alias rule of Rule 8 is last, nameless, and counted as a fallback speaker. This overrides "the name box stays Japanese" above for every speaker a define covers.
+- D4, `@揺れ小`: `__lib_macro.inc` defines `@揺れ` and `@揺れ弱/中/強` but no `@揺れ小`, so the compiler takes `@揺れ` and leaves `小` as text (a typo in the game, a stray `小` players see). A statement of one command token plus leftover text with no `R`, followed by a speaker-less message, is joined with it as one message (`小雑に背中を叩いてきて…`); the translation replaces both rows.
+- D5, record: `source/siglus-tags.json` is an object `{tags, commands, names}`; a missing file keeps the old meaning (scene-local names, no dictionary); a malformed file, or the earlier plain list, raises and asks to import the game again.
+- D6, measure: after the cause counts it prints `fallback tags: N` (tokens split by the inferred vocabulary) and `fallback speakers: N` (messages placed by the alias rule), for the default and `--all` runs.
