@@ -1,0 +1,67 @@
+# Siglus full-game import: design
+
+Date: 2026-11-05. Amends `specs/2026-11-03-siglus-engine-design.md` (the `.ss` parser and the text-map matcher) and `specs/2026-11-05-siglus-english-font-design.md` (the `Gameexe.dat` key). Found on the full anemoi (`E:\OFFICELOVE\[v47937] anemoi\GameData`, project `anemoi`).
+
+## Problem
+
+The parser and matcher rules were measured on the anemoi trial (100 of 104 scenes) and Sana-chan (85 of 86). On the full anemoi the import reads 173 of its story scenes and reports 227 unreadable. A read-only measurement over all 393 story scenes (`D:\tmp\anemoi-measure.json`, 2026-11-05; the developer's `999_サンプルスクリプト.ss` left out) runs the app's own parser and matcher and sorts every failure:
+
+| Cause | Size | Example |
+|---|---|---|
+| Speaker with no name row in the scene's text map | the largest; counted with retries, so inflated | `KOE(…)【有村さん】「妹にチャイナ服を…」R`: row 111 holds the text, no row holds `有村さん` (nor does `Gameexe.dat`) |
+| Inline line break `nl` in native text | ≈145 lines | `【麦】「俺たちは旅の途中で。nl　この先の七竈町…」R`; the rows split there (969, 970) |
+| Multi-line choice menu with bare options | ≈420 lines | `@選択肢 = selbtn(` / `生意気盛りの１０歳,` / … / `)@選択肢終了`; one kind 3 row per option (246-249) |
+| Repeated string merged into an earlier row | 173 | `……`, `「はい……」` |
+| Inline ruby | 59 lines | `【麦】「ruby("りっか")六花ruby──」R`; rows `「` / kind 3 `りっか` / `六花` / `──」` (80-83) |
+| `NLI` inside native text | 30 | `…なのでは……NLIなんかパズー…`; the rows split there (347, 348) |
+| Other inline shapes | ≈60 lines | a quoted literal `"by "スピカ`, a half-width space `！？ 私`, a trailing command `」@bc(4555, sp13_14)R`, a statement with no `R` (`もしかしたら。`) |
+
+Most unreadable scenes have two or three causes, so none alone clears them.
+
+The same game also breaks the English-font part: its `Gameexe.dat` is encrypted with the key in `SiglusEngine.exe`, not the `Scene.pck` key. Measured: `-x --gei --angou <Scene.pck>` fails (`Failed to decode Gameexe.dat payload`), `--angou <SiglusEngine.exe>` restores it, and `-c --gei` cannot write it back: with the exe beside the `.ini` the result is unencrypted, with `暗号.dat` it is encrypted with the wrong key.
+
+## Decisions
+
+### Gameexe key
+
+1. **Reading tries the exe.** The extraction reads the game font with the `Scene.pck` key and, when that fails, with the game's own `SiglusEngine.exe` (the one `siglus_files` finds). This only feeds `siglus_game_font`.
+2. **Writing needs the `Scene.pck` key.** When the staged `Gameexe.original.dat` does not restore with the `Scene.pck` key, the build writes no `build/Gameexe.dat`, records none of the three `Gameexe` keys, and adds the warning `Gameexe.dat uses the engine's own key, which siglus-ssu cannot write back; only font A is renamed`. Install then touches only `Scene.pck`. Font A (`specs/2026-11-05-siglus-font-a-design.md`) still applies; it is what fixed the overlap in game.
+
+### Native text
+
+3. **A native statement is text when, after its markup is read, no unquoted ASCII is left but spaces and the closing `R`.** The markup:
+   - `nl`, `NLI` (any case) are line breaks;
+   - `ruby("<reading>")<base>ruby`, with spaces allowed around each part, is its base; the reading is dropped from the line's text;
+   - `"…"` is a literal: its content is text, ASCII and half-width included;
+   - an inline `@name(args)` command anywhere in the statement is removed, as tags are today;
+   - half-width spaces are text.
+4. **The closing `R` is optional.** A statement that is text by rule 3 is a message with or without `R` (anemoi writes `もしかしたら。` alone on a line).
+5. **Rule 3 replaces the "every character non-ASCII" rule for native statements only.** Macro calls (`@T`, `@T_GF`) keep their rules.
+
+### Choices
+
+6. **A `selbtn(` call is a choice menu.** The call may be assigned (`@選択肢 = selbtn(`) or bare, and may span lines until its closing `)`. Each comma-separated argument, bare text or a string literal, is one message of shape `choice` with no speaker, in order. Rule 3's markup applies to each argument.
+7. **A choice claims one kind 3 row** whose `original` equals its text, at or after the matcher's cursor, and the export writes its English into that row's `replacement`.
+
+### Matcher
+
+8. **A speaker with no name row matches on its text.** When the scene's text map has no kind 2 row for a native message's speaker, the message claims its text run alone. The speaker still resolves to a character in the app; the export writes no speaker for it (the game shows its own name) and counts these lines in one export warning per scene.
+9. **A merged string is shared.** When no unclaimed row at or after the cursor holds a message's text but an earlier claimed row does, the message shares that row. The export keeps the first translation for a shared row, as it already does for Sana-chan's merged rows.
+10. **A line break splits the run.** A native message whose text holds a break claims the consecutive rows the break and any ruby split it into, as ruby runs are claimed today.
+
+### Acceptance
+
+11. **A measurement command is the gate.** `python -m app.engines.siglus.measure <dump folder>` prints, for every story scene (a name starting with three digits, `999_` excepted), whether it reads, and a per-cause count for those that do not. The part is done when, on the owner's box, it reports every one of the full anemoi's 393 story scenes readable, Sana-chan at least 85 of 86, and the anemoi trial at least 100 of 104; and re-extracting Sana-chan and the anemoi trial reports `0 orphaned` with every existing translation kept.
+
+## Not in this part
+
+- Where the game gets the names that have no row (`有村さん`): those name boxes stay Japanese. The matcher only stops failing on them.
+- Writing an exe-key `Gameexe.dat`.
+- The developer's sample script.
+
+## Field check (full anemoi)
+
+1. Extract again: the import reports no story scene unreadable; `siglus_game_font` is `Noto Sans CJK JP DemiLight`.
+2. Translate the first scene with a choice menu, a ruby line, an `nl` line and a no-name-row speaker; Build: the warning about `Gameexe.dat` is logged and no `build/Gameexe.dat` exists; font A is renamed.
+3. Install and play: the choices show in English; the `nl` and ruby lines read whole; Reset in the settings gives `ＭＳ ゴシック` and nothing overlaps.
+4. Uninstall: the game's `Scene.pck` hash is the original's and its `Gameexe.dat` was never touched.
