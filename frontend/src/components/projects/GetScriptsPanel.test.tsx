@@ -466,6 +466,17 @@ test('an artemis project is offered only Extract with bundled tools, with its ow
 
 const SIGLUS_INTRO = "Reads Scene.pck with siglus-ssu and saves each scene's source and text table for import, without running the game. The game folder is not changed."
 
+test('an AdvHD project gets Extract with bundled tools only', async () => {
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'advhd', isHost: false, hostActions: false })
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeInTheDocument()
+  expect(screen.queryByText(/Dump by playing/)).not.toBeInTheDocument()
+})
+
+test('an AdvHD extraction needs no host', async () => {
+  render(<GetScriptsPanel slug="s" onImported={vi.fn()} />, { engine: 'advhd' })
+  expect(await screen.findByRole('button', { name: 'Extract with bundled tools' })).toBeEnabled()
+})
+
 test('a siglus project is offered only Extract with bundled tools, with its own intro, without host actions', async () => {
   const dump = vi.spyOn(api, 'getDump')
   const settings = vi.mocked(api.getSettings)
