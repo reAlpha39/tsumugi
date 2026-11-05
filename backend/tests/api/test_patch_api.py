@@ -13,6 +13,7 @@ from app.engines.kirikiri.adapter import KirikiriAdapter
 from app.engines.kirikiri.ks_parser import decode_script, parse
 from app.patching import collect_exports
 from tests.fakes import FAKE_SCN_MAGIC, fake_scn
+from tests.engines.advhd.helpers import advhd_game
 from tests.fixtures import SAMPLE_CONFIG, SAMPLE_KS, ks_bytes
 from tests.helpers.xp3 import write_xp3
 
@@ -401,3 +402,14 @@ def test_a_failed_build_keeps_the_old_build_time(client, project_slug, db_for, m
     assert client.post(f"/api/projects/{project_slug}/patch/build").status_code == 409  # StaleExport
     with db_for(project_slug) as db:
         assert db.get(Project, project_slug).patch_built_at == old
+
+
+def test_build_on_an_advhd_project_says_part_two(client, tmp_path):
+    """An AdvHD build arrives in part 2, so the route must say so, not answer "nothing_to_export"."""
+    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": b"script"}})
+    slug = client.post("/api/projects", json={
+        "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe",
+    }).json()["id"]
+    r = client.post(f"/api/projects/{slug}/patch/build")
+    assert r.status_code == 424
+    assert "not built yet" in r.json()["detail"]
