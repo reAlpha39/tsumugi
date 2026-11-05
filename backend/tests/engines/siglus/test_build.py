@@ -34,9 +34,13 @@ NO_INPUTS = "run Extract with bundled tools and import again"
 def project(tmp_path, make_source, make_scripts, siglus_fake):
     """A `source/`, a `scripts/` and a `build/`, with the fake planned for a successful build."""
 
-    def make(scenes=None, filled=None, *, inc=True, warnings=None, profile=2, **plan) -> Path:
+    def make(scenes=None, filled=None, *, inc=True, warnings=None, profile=2, font=None, gameexe=None,
+             **plan) -> Path:
         work = make_source(scenes if scenes is not None else SCENES, inc=inc)
-        make_scripts(FILLED if filled is None else filled, warnings=warnings, profile=profile)
+        make_scripts(FILLED if filled is None else filled, warnings=warnings, profile=profile, font=font)
+        if gameexe is not None:  # the staged original: encrypted, as the game's own is
+            (work / "source" / "Gameexe.original.dat").write_text(
+                json.dumps({"ini": gameexe, "encrypted": True}, ensure_ascii=False), encoding="utf-8")
         siglus_fake.plan(profile=profile, **plan)
         return work
 
@@ -48,6 +52,14 @@ SITE_WINDOW = 'case("N")\tIF($msg_org.mid($tmp[00],3) == "NLI"){$tmp[00] += 2}'
 ROUTINE = ("\t//head\r\n\t\t" + SITE_BUBBLE + "\t//##NLI\r\n"
            "\t\t\t" + SITE_WINDOW + "\t//tail\r\n")
 ROUTINE_SCENES = {**SCENES, "_00_fkds": [[0, 3, "NLI"]]}
+
+
+FONT = "ＭＳ ゴシック"
+GAMEEXE_INI = '#CONFIG.FONT.TYPE = 3\r\n#CONFIG.FONT.NAME = "Noto Sans CJK JP DemiLight"\r\n'
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def with_routine(project, name="_00_fkds.ss", data=None, **plan) -> Path:
@@ -521,3 +533,51 @@ def test_a_failed_compile_fails_the_build(project, siglus_fake):
         run_build(work, siglus_fake)
     assert not (work / "build" / "Scene.pck").exists()
     assert not (work / "build" / "siglus-build.json").exists()
+
+
+def test_a_font_writes_gameexe(project, siglus_fake):
+    work = project(font=FONT, gameexe=GAMEEXE_INI)
+    run_build(work, siglus_fake)
+    out, original = work / "build", work / "source" / "Gameexe.original.dat"
+    built = json.loads((out / "Gameexe.dat").read_text("utf-8"))
+    assert built == {"ini": GAMEEXE_INI.replace("Noto Sans CJK JP DemiLight", FONT), "encrypted": True}
+    manifest = json.loads((out / "siglus-build.json").read_text("utf-8"))
+    assert manifest["font"] == FONT
+    assert manifest["gameexe_sha256"] == sha(out / "Gameexe.dat")
+    assert manifest["gameexe_original_sha256"] == sha(original)
+    assert sorted(p.name for p in out.iterdir()) == ["Gameexe.dat", "Scene.pck", "siglus-build.json"]
+    assert not any("Gameexe" in name for stage in siglus_fake.stages() for name in stage)  # not a scene, not archived
+
+
+def test_no_font_writes_no_gameexe_and_removes_a_stale_one(project, siglus_fake):
+    work = project(gameexe=GAMEEXE_INI)
+    (work / "build").mkdir()
+    (work / "build" / "Gameexe.dat").write_bytes(b"stale")
+    run_build(work, siglus_fake)
+    assert not (work / "build" / "Gameexe.dat").exists()
+    manifest = json.loads((work / "build" / "siglus-build.json").read_text("utf-8"))
+    assert not {"font", "gameexe_sha256", "gameexe_original_sha256"} & manifest.keys()
+    assert not any("--gei" in call for call in siglus_fake.calls())
+
+
+def test_a_font_without_a_staged_gameexe_refuses(project, siglus_fake):
+    work = project(font=FONT)
+    with pytest.raises(RuntimeError, match=NO_INPUTS):
+        run_build(work, siglus_fake)
+    assert siglus_fake.calls() == []  # before any tool runs
+
+
+def test_a_failed_gameexe_build_leaves_no_archive_and_no_record(project, siglus_fake):
+    work = project(font=FONT, gameexe=GAMEEXE_INI, fail="gei")
+    with pytest.raises(RuntimeError, match="gei"):
+        run_build(work, siglus_fake)
+    assert not any((work / "build" / name).exists() for name in ("Scene.pck", "Gameexe.dat", "siglus-build.json"))
+
+
+def test_a_failed_gameexe_build_removes_an_old_gameexe(project, siglus_fake):
+    work = project(font=FONT, gameexe=GAMEEXE_INI)
+    run_build(work, siglus_fake)
+    siglus_fake.plan(profile=2, fail="gei")
+    with pytest.raises(RuntimeError):
+        run_build(work, siglus_fake)
+    assert not (work / "build" / "Gameexe.dat").exists()

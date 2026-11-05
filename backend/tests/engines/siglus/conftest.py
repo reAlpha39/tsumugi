@@ -96,9 +96,11 @@ def make_scripts(tmp_path):
     """The export's folder: one filled `.dat.csv` per scene, and `siglus-export.json`.
 
     `filled` is `{stem: {index: replacement}}`; a row it does not name keeps its own text, as the export writes it.
+    `font` is the message font the export recorded (None: the project set none).
     """
 
-    def make(filled: dict[str, dict[int, str]] | None = None, *, warnings=None, profile: int = 2) -> Path:
+    def make(filled: dict[str, dict[int, str]] | None = None, *, warnings=None, profile: int = 2,
+             font: str | None = None) -> Path:
         work = tmp_path / "w"
         scripts = work / "scripts"
         scripts.mkdir(parents=True, exist_ok=True)
@@ -109,7 +111,7 @@ def make_scripts(tmp_path):
             values = (filled or {}).get(dat.stem, {})
             _write_csv(scripts / f"{dat.stem}.dat.csv", [(i, k, t, values.get(i, t)) for i, k, t in rows])
         _write_json(scripts / "siglus-export.json",
-                    {"const_profile": profile, "warnings": list(warnings or [])})
+                    {"const_profile": profile, "warnings": list(warnings or []), "font": font})
         return scripts
 
     return make
