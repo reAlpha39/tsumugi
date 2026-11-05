@@ -109,6 +109,20 @@ def _code(line: str, in_block: bool) -> tuple[str, bool]:
     return "".join(out), in_block
 
 
+def code_lines(text: str) -> list[str]:
+    """Each line of a scene with its comments removed and its string literals kept, by the scanner `parse_ss` uses.
+
+    A `/*` left open is closed at the end of the text rather than raised, because a caller that only looks for one
+    call has no use for an error.
+    """
+    in_block = False
+    lines = []
+    for line in text.split("\n"):
+        code, in_block = _code(line.removesuffix("\r"), in_block)
+        lines.append(code)
+    return lines
+
+
 def _read_literal(line: str, start: int, line_no: int) -> tuple[str, int]:
     """Reads the string literal whose opening quote is at `start`; returns its value and the index after it."""
     out: list[str] = []
