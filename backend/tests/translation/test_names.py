@@ -1,4 +1,4 @@
-from app.db.models import Character, GlossaryEntry
+from app.db.models import Character, GlossaryEntry, GlossaryForm
 from app.translation.chunker import ChunkContext, ContextLine
 from app.translation.names import EMPTY, _glossary_line, characters_block, glossary_block, plain_source
 
@@ -164,3 +164,20 @@ def test_a_glossary_note_is_cut_to_300_characters(db):
     db.add(GlossaryEntry(source_term="聖杯", target_term="Grail", notes="n" * 400))
     db.flush()
     assert glossary_block(db, _context(lines=[_line("聖杯")])) == f"聖杯 → Grail ({'n' * 300})"
+
+
+def test_a_fixed_entry_line_is_unchanged():
+    assert _glossary_line(GlossaryEntry(source_term="秤事", target_term="Hakarigoto", notes="setting term")) == "秤事 → Hakarigoto (setting term)"
+
+
+def test_a_flexible_entry_lists_its_forms_with_when_notes_and_id(db):
+    entry = GlossaryEntry(id=12, source_term="あたしちゃん様", target_term="Atashi-chan-sama", notes="she names herself proudly", kind="flexible")
+    db.add(entry)
+    db.flush()
+    db.add_all([
+        GlossaryForm(entry_id=entry.id, text="the great me", when_note="boasting", status="listed", origin="owner"),
+        GlossaryForm(entry_id=entry.id, text="yours truly", when_note="", status="pending", origin="fluency"),
+    ])
+    db.flush()
+    rendered = _glossary_line(entry, db.query(GlossaryForm).filter_by(entry_id=entry.id).order_by(GlossaryForm.id).all())
+    assert rendered == "あたしちゃん様 → Atashi-chan-sama (when: she names herself proudly) | the great me (when: boasting) | yours truly (pending) [entry 12, flexible]"

@@ -4,7 +4,7 @@ import re
 import pytest
 
 from app.characters import resolve_speakers
-from app.db.models import Character, Line, Project, PromptTemplate, ScriptFile
+from app.db.models import Character, GlossaryEntry, Line, Project, PromptTemplate, ScriptFile, TermNote
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.translation.escalate import (
     ESCALATE_AFTER,
@@ -125,6 +125,18 @@ def test_a_line_with_no_flags_or_issues_sends_empty_lists(db):
     target = _file(db, 5)[2]
     (item,) = json.loads(re.search(r"^\[\{.*\}\]$", _build(db, target).user, re.M).group(0))
     assert item["flags"] == [] and item["issues"] == []
+
+
+def test_escalate_line_carries_term_notes(db, imported_lines):
+    line = imported_lines[0]
+    line.status, line.translation = "drafted", "Atashi-chan-sama arrives."
+    entry = GlossaryEntry(id=12, source_term="あたしちゃん様", target_term="Atashi-chan-sama")
+    db.add(entry)
+    db.flush()
+    db.add(TermNote(entry_id=entry.id, line_id=line.id, note="a boast here"))
+    db.flush()
+    (item,) = json.loads(re.search(r"^\[\{.*\}\]$", _build(db, line).user, re.M).group(0))
+    assert item["term_notes"] == [{"entry": 12, "note": "a boast here"}]
 
 
 def test_a_wide_window_lists_150_before_and_50_after_in_reading_order(db):
