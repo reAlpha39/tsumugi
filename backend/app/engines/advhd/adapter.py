@@ -178,9 +178,9 @@ class AdvhdAdapter(EngineAdapter):
         an archive the last install replaced that this build no longer touches is put back first (an orphan: its
         original goes back and the record forgets it, rather than leaving stale English in place with nothing tracking
         it), the backups are made, and only then are the patches copied. A copy that fails puts back what this run
-        wrote (the failing archive included) and drops only the backups this run made, so an earlier install's backup
-        stays for the next install or uninstall to account for. `installed_name` and `needs_dll` do not apply: the
-        patch is whole archives and the exe is untouched.
+        already replaced and drops only the backups this run made, so an earlier install's backup stays for the next
+        install or uninstall to account for. `installed_name` and `needs_dll` do not apply: the patch is whole
+        archives and the exe is untouched.
         """
         record = _built(patch)
         files = dict(installed_files or {})
