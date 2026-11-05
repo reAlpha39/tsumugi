@@ -43,11 +43,21 @@ with a known name keeps the rest as text. The vocabulary is the game's: `tag_nam
 export and `measure` pass the union over every scene (`vocabulary.py`) as `parse_ss`'s `extra_names`, so a scene that
 only writes `@大声` fused still splits by the name another scene writes alone. A scene's own names always apply, so with no extra names the
 scene reads by itself. A name no scene writes alone loses the message, which its unclaimed CSV row then reports.
+
+That inferred vocabulary is the fallback. The game's own `.inc` files (`inc_dict.py`) decide first: an inline token is
+split by the longest `.inc` command name that is a prefix of it (`@揺れ小` is the command `揺れ` and the word `小`), and a
+token no `.inc` name starts is split by the inferred names as above, which `SsMessage.fallback_tags` counts for
+`measure`. A `【name】` box the `.inc` files define as another name keeps its written speaker and carries the define
+(`SsMessage.defined_speaker`): the matcher tries the speaker as written first and the define only when no row names it. When a statement is one `.inc` command token fused to leftover text
+with no closing `R` (`@揺れ小`), the compiler carries the text to the statement after it: the two are one message, and
+only when that next statement is plain text with no speaker. With no dictionary a scene reads as it did before.
 """
 
 import re
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field
+from typing import Literal, NamedTuple
+
+from app.engines.siglus.inc_dict import EMPTY, IncDictionary, longest_command
 
 
 class SsParseError(ValueError):
@@ -111,6 +121,24 @@ class SsMessage:
     speaker: str | None
     text: str
     text_raw: str
+    # How many inline tokens the inferred vocabulary split (the `.inc` dictionary had no name for them): `measure`'s
+    # fallback count. Not part of what a message is, so two messages that read alike are equal.
+    fallback_tags: int = field(default=0, compare=False)
+    # What the `.inc` files define the speaker's box as, if they do: the matcher uses it only when no row of the text map
+    # names the speaker as written (`textmap.MatchResult.renamed`).
+    defined_speaker: str | None = field(default=None, compare=False)
+
+
+class _Statement(NamedTuple):
+    """A statement before it is numbered: `leads` marks a command's leftover text that joins the statement after it."""
+
+    shape: str
+    speaker: str | None
+    text: str
+    raw: str
+    fallback: int = 0
+    leads: bool = False
+    defined: str | None = None
 
 
 def _closing_quote(line: str, start: int) -> int:
@@ -230,26 +258,40 @@ def tag_names(text: str) -> frozenset[str]:
     return frozenset(names)
 
 
-def _strip_tags(body: str, names: frozenset[str]) -> str:
-    """The body without its inline tags, keeping any dialogue fused to a tag name.
+def _split_at(name: str, names: frozenset[str], dictionary: IncDictionary) -> tuple[int, bool]:
+    """Where a tag token's name ends, and whether the inferred vocabulary (not the `.inc` dictionary) split it.
 
-    `@大声なんかいた！` keeps `なんかいた！` when the scene writes `大声` as a name somewhere else: the name is the
-    longest known prefix of the token. A token that is a known name goes whole, and so does one the scene never writes
-    on its own, because there is nothing to tell its name from its text. A tag is removed with nothing left in its
-    place, because that is how the CSV rows join: `「ほんじゃま、` and `かー！！！」` are two rows with no separator.
+    The longest `.inc` command name that is a prefix of the token is the name. With none, the scene's inferred names
+    decide: a token that is a known name goes whole, a known prefix keeps the rest as text, and a token the scene never
+    writes on its own goes whole too, because there is nothing to tell its name from its text.
+    """
+    if defined := longest_command(name, dictionary):
+        return defined, False
+    split = len(name) if name in names else next(
+        (end for end in range(len(name) - 1, 0, -1) if name[:end] in names), len(name)
+    )
+    return split, split < len(name)
+
+
+def _strip_tags(body: str, names: frozenset[str], dictionary: IncDictionary = EMPTY) -> tuple[str, int]:
+    """The body without its inline tags, keeping any dialogue fused to a tag name, and how many tokens the inferred
+    vocabulary split.
+
+    `@大声なんかいた！` keeps `なんかいた！` when `大声` is a command name (`_split_at`). A tag is removed with nothing
+    left in its place, because that is how the CSV rows join: `「ほんじゃま、` and `かー！！！」` are two rows with no
+    separator.
     """
     out: list[str] = []
-    position = 0
+    position = fallback = 0
     for match in _TAG.finditer(body):
         out.append(body[position:match.start()])
         name = match.group(1)
-        split = len(name) if name in names else next(
-            (end for end in range(len(name) - 1, 0, -1) if name[:end] in names), len(name)
-        )
+        split, inferred = _split_at(name, names, dictionary)
         out.append(name[split:])
+        fallback += inferred
         position = match.end()
     out.append(body[position:])
-    return "".join(out).strip(_STRIP)
+    return "".join(out).strip(_STRIP), fallback
 
 
 def _read_markup(source: str) -> tuple[str, str] | None:
@@ -300,17 +342,25 @@ def _read_markup(source: str) -> tuple[str, str] | None:
     return "".join(text), "".join(raw).strip(" ")
 
 
-def read_native_markup(body: str, names: frozenset[str]) -> tuple[str, str] | None:
+def _read_native(body: str, names: frozenset[str], dictionary: IncDictionary) -> tuple[str, str, int] | None:
+    """`read_native_markup`, and the count of tokens the inferred vocabulary split."""
+    stripped, fallback = _strip_tags(body, names, dictionary)
+    markup = _read_markup(stripped) if stripped else None
+    return (*markup, fallback) if markup and markup[0] else None
+
+
+def read_native_markup(body: str, names: frozenset[str],
+                       dictionary: IncDictionary = EMPTY) -> tuple[str, str] | None:
     """What a native statement (or one argument of a `selbtn(` call) says: `(text, text_raw)`, or None when it is not
     text. `text_raw` is the body without its inline commands and with its markup kept verbatim."""
-    stripped = _strip_tags(body, names)
-    markup = _read_markup(stripped) if stripped else None
-    return markup if markup and markup[0] else None
+    read = _read_native(body, names, dictionary)
+    return read[:2] if read else None
 
 
-def _native(body: str, names: frozenset[str]) -> tuple[str, str] | None:
-    """The message's text and raw text when the statement is bare text, else None. The closing `R` is optional."""
-    return read_native_markup(body.removesuffix("R"), names)
+def _native(body: str, names: frozenset[str], dictionary: IncDictionary) -> tuple[str, str, int] | None:
+    """The message's text, raw text and fallback count when the statement is bare text, else None. The closing `R` is
+    optional."""
+    return _read_native(body.removesuffix("R"), names, dictionary)
 
 
 def _selbtn_arguments(call: str) -> list[str] | None:
@@ -336,8 +386,9 @@ def _selbtn_arguments(call: str) -> list[str] | None:
     return None
 
 
-def _choices(arguments: list[str], names: frozenset[str], line_no: int) -> list[tuple[str, str]]:
-    """Each option's `(text, text_raw)`. An empty argument is line layout (a trailing comma). A non-text argument is
+def _choices(arguments: list[str], names: frozenset[str], dictionary: IncDictionary,
+             line_no: int) -> list[tuple[str, str, int]]:
+    """Each option's `(text, text_raw, fallback count)`. An empty argument is line layout (a trailing comma). A non-text argument is
     skipped when it is the call's first (a mode number, `selbtn(1, "■スピカ_正面", …)`) or directly follows an option
     (its condition, `selbtn(歌ってみる, $$reverse_flag(@…), …)`); any other is an error, because it could be an option
     that was dropped."""
@@ -346,7 +397,7 @@ def _choices(arguments: list[str], names: frozenset[str], line_no: int) -> list[
     for argument in (a.strip(_STRIP + "\r\n") for a in arguments):
         if not argument:
             continue
-        read = read_native_markup(argument, names)
+        read = _read_native(argument, names, dictionary)
         if read is None and not after_option:
             raise SsParseError(line_no, f"a selbtn( argument that is not text: {argument!r}")
         after_option = read is not None
@@ -355,27 +406,43 @@ def _choices(arguments: list[str], names: frozenset[str], line_no: int) -> list[
     return reads
 
 
-def _statement(line: str, line_no: int, names: frozenset[str]) -> tuple[str, str | None, str, str] | None:
-    """One non-choice statement as `(shape, speaker, text, text_raw)`, or None when it is not a message."""
+def _leads_text(body: str, dictionary: IncDictionary) -> bool:
+    """D4: whether the statement is one `.inc` command token fused to leftover text, with no closing `R` (`@揺れ小`:
+    the command `揺れ` and the word `小`). The compiler carries such text over to the statement after it."""
+    tag = _TAG.fullmatch(body)
+    return tag is not None and 0 < longest_command(tag.group(1), dictionary) < len(tag.group(1)) and not body.endswith("R")
+
+
+def _statement(line: str, line_no: int, names: frozenset[str], dictionary: IncDictionary) -> _Statement | None:
+    """One non-choice statement, or None when it is not a message."""
     koe = _KOE.match(line)
     rest = line[koe.end():] if koe else line
     if rest.startswith(_MACRO_PREFIXES):
         speaker, text_raw = _macro(rest, line_no)
-        return "macro", speaker, nli_to_newline(text_raw), text_raw
+        return _Statement("macro", speaker, nli_to_newline(text_raw), text_raw)
     if before := _TAGS_BEFORE_SPEAKER.match(rest):
         rest = rest[before.end():]
     speaker, after = _split_speaker(rest)
-    read = _native(after, names)
+    read = _native(after, names, dictionary)
     if read is None:
         if _MACRO_ATTEMPT.search(line):
             raise SsParseError(line_no, "a @T call of a shape this parser cannot read")
         return None
-    return "native", speaker, read[0], read[1]
+    leads = speaker is None and _leads_text(after, dictionary)
+    return _Statement("native", speaker, *read, leads, dictionary.names.get(speaker or ""))
 
 
-def parse_ss(text: str, extra_names: frozenset[str] = frozenset()) -> list[SsMessage]:
+def _joined(leftover: _Statement, text: _Statement) -> _Statement:
+    """D4: a command's leftover text and the statement it continues, one message."""
+    return _Statement("native", None, leftover.text + text.text, leftover.raw + text.raw,
+                      leftover.fallback + text.fallback, text.leads)
+
+
+def parse_ss(text: str, extra_names: frozenset[str] = frozenset(),
+             dictionary: IncDictionary = EMPTY) -> list[SsMessage]:
     """The scene's messages in source order. `extra_names` are tag names written alone in other scenes of the game; a
-    scene's own names always apply, so the extra ones can only add to the vocabulary."""
+    scene's own names always apply, so the extra ones can only add to the vocabulary. `dictionary` is the game's
+    `.inc` files, which decide a command's name and a speaker's name first; the default reads as before they were."""
     messages: list[SsMessage] = []
     names = tag_names(text) | extra_names
     in_block = False
@@ -383,9 +450,22 @@ def parse_ss(text: str, extra_names: frozenset[str] = frozenset()) -> list[SsMes
     call: tuple[int, str] | None = None  # an open `selbtn(`: its line and the text after its `(` so far
     open_tag: tuple[int, str] | None = None  # a statement ending in a tag whose argument list is still open
 
-    def add(statement: tuple[str, str | None, str, str] | None) -> None:
-        if statement:
-            messages.append(SsMessage(len(messages), *statement))
+    held: _Statement | None = None  # D4: a command's leftover text, waiting for the statement it continues
+
+    def emit(statement: _Statement) -> None:
+        messages.append(SsMessage(len(messages), *statement[:4], statement.fallback, statement.defined))
+
+    def add(statement: _Statement | None) -> None:
+        nonlocal held
+        pending, held = held, None
+        if pending and statement and statement.shape == "native" and statement.speaker is None:
+            statement, pending = _joined(pending, statement), None
+        if pending:  # anything else keeps today's rules: the leftover is a message of its own
+            emit(pending)
+        if statement and statement.leads:
+            held = statement
+        elif statement:
+            emit(statement)
 
     for line_no, line in enumerate(text.split("\n"), start=1):
         line = line.removesuffix("\r").strip(_STRIP)
@@ -400,15 +480,16 @@ def parse_ss(text: str, extra_names: frozenset[str] = frozenset()) -> list[SsMes
             if _CLOSES_TAG.match(line):
                 line_no, line, open_tag = open_tag[0], open_tag[1] + line, None
             else:  # nothing closes it: it is read as the line it is, and this line on its own
-                add(_statement(open_tag[1], open_tag[0], names))
+                add(_statement(open_tag[1], open_tag[0], names, dictionary))
                 open_tag = None
         if call or (opening := _SELBTN.match(line)):
             call = (call[0], f"{call[1]}\n{line}") if call else (line_no, line[opening.end():])
             arguments = _selbtn_arguments(call[1])
             if arguments is not None:
-                reads = _choices(arguments, names, call[0])
+                reads = _choices(arguments, names, dictionary, call[0])
+                add(None)
                 first = len(messages)
-                messages.extend(SsMessage(first + n, "choice", None, t, r) for n, (t, r) in enumerate(reads))
+                messages.extend(SsMessage(first + n, "choice", None, t, r, f) for n, (t, r, f) in enumerate(reads))
                 call = None
             continue
         if _LITERALS_ONLY.fullmatch(line):
@@ -416,9 +497,10 @@ def parse_ss(text: str, extra_names: frozenset[str] = frozenset()) -> list[SsMes
         if _OPEN_TAG.search(line):
             open_tag = (line_no, line)
             continue
-        add(_statement(line, line_no, names))
+        add(_statement(line, line_no, names, dictionary))
     if open_tag:
-        add(_statement(open_tag[1], open_tag[0], names))
+        add(_statement(open_tag[1], open_tag[0], names, dictionary))
+    add(None)
     if call:
         raise SsParseError(call[0], "a selbtn( call is never closed")
     if in_block:

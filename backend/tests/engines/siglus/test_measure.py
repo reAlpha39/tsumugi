@@ -10,6 +10,7 @@ from app.db.models import Line
 from app.engines.base import ExtractedFile, ExtractedMessage, ImportResult
 from app.engines.siglus.adapter import _hash
 from app.engines.siglus.measure import MeasureResult, main, measure
+from app.engines.siglus.vocabulary import Fallbacks
 from app.importer import ImportSummary, apply_import
 
 from .test_import import GOOD, SANA, SANA_ROWS, import_folder, scenes
@@ -62,7 +63,8 @@ def test_main_prints_causes_summary_and_kinds_and_exits_zero(tmp_path, capsys):
     assert main([str(folder)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("002_a.ss: ") and lines[1].startswith("003_b.ss: rows no message claims")
-    assert lines[2:] == ["1/3 story scenes readable", "UnmatchedMessage: 1", "unclaimed: 1"]
+    assert lines[2:] == ["1/3 story scenes readable", "UnmatchedMessage: 1", "unclaimed: 1",
+                         "fallback tags: 0", "fallback speakers: 0"]  # D6: after the cause counts
 
 
 @pytest.mark.parametrize("make", [lambda p: p / "nope", lambda p: p])
@@ -110,3 +112,43 @@ def test_a_project_imported_before_the_new_rules_keeps_every_translation(tmp_pat
     assert live["「う」"].ordinal == 3 and live["「う」"].translation == "T「う」"
     assert live["「あ」"].translation == "T「あ」"
     assert all(l.translation for l in db.query(Line) if l.line_type == "dialogue")
+
+
+# Task 9, D6: how often the fallbacks were needed, which the `.inc` dictionary is there to make rare.
+FUSED = ("@大声なんかいた！@声リセットR", [(0, 1, "なんかいた！", "")])
+NAMED = ("@大声「あ」@声リセットR", [(0, 1, "「あ」", "")])
+ARIMURA = ("【有村さん】「あ」R", [(0, 2, "町民女性１", ""), (1, 1, "「あ」", "")])
+DEFINE = "#define\t【有村さん】\t【町民女性１】\r\n#define\t@大声\t@loud\r\n"
+
+
+def test_a_token_only_the_inferred_vocabulary_could_split_is_counted(tmp_path):
+    folder = scenes(tmp_path, {"001_a": NAMED, "002_b": FUSED})
+    assert measure(folder).fallbacks == Fallbacks(tags=1, speakers=0)
+
+
+def test_a_token_the_inc_dictionary_splits_is_not_counted(tmp_path):
+    folder = scenes(tmp_path, {"001_a": NAMED, "002_b": FUSED})
+    (folder / "x.inc").write_bytes(DEFINE.encode("cp932"))
+    assert measure(folder).fallbacks == Fallbacks(tags=0, speakers=0)
+
+
+def test_a_speaker_the_alias_rule_placed_is_counted_and_one_the_inc_dictionary_defines_is_not(tmp_path):
+    folder = scenes(tmp_path, {"001_a": ARIMURA})
+    assert measure(folder).fallbacks == Fallbacks(tags=0, speakers=1)
+    (folder / "x.inc").write_bytes(DEFINE.encode("cp932"))
+    assert measure(folder).fallbacks == Fallbacks(tags=0, speakers=0)
+
+
+def test_main_prints_both_fallback_counts_for_the_default_and_the_all_runs(tmp_path, capsys):
+    folder = scenes(tmp_path, {"001_a": NAMED, "002_b": FUSED, "003_c": ARIMURA, "a01x": ARIMURA})
+    assert main([str(folder)]) == 0
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "3/3 story scenes readable", "fallback tags: 1", "fallback speakers: 1"]
+    assert main(["--all", str(folder)]) == 0
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "4/4 story scenes readable", "fallback tags: 1", "fallback speakers: 2"]
+
+
+def test_the_unreadable_scenes_add_no_fallbacks(tmp_path):
+    folder = scenes(tmp_path, {"001_ok": GOOD, "002_bad": (UNMATCHED, SANA_ROWS)})
+    assert measure(folder).fallbacks == Fallbacks()
