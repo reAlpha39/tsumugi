@@ -32,11 +32,11 @@ REL_B = "Rio1/02_00.ws2"
 
 @pytest.fixture(autouse=True)
 def tool(monkeypatch):
-    """The fake in place of the real tool, and its two failure flags reset before and after each test."""
+    """The fake in place of the real tool, and its failure flags reset before and after each test."""
     monkeypatch.setattr(scn, "run_tool", fake.run_tool)
-    fake.TRUNCATE = fake.SKIP_WRITE = False
+    fake.TRUNCATE = fake.SKIP_WRITE = fake.MANGLED = fake.WRONG_NAME = False
     yield fake
-    fake.TRUNCATE = fake.SKIP_WRITE = False
+    fake.TRUNCATE = fake.SKIP_WRITE = fake.MANGLED = fake.WRONG_NAME = False
 
 
 @pytest.fixture
@@ -124,8 +124,25 @@ def test_only_scripts_with_translations_are_written(tmp_path, workdir):
 
 
 def test_nothing_translated_is_nothing_to_export(tmp_path, workdir):
-    with pytest.raises(RuntimeError, match="nothing to export"):
+    """A `ValueError`, so the build route answers 409 `nothing_to_export` (the same as Siglus) rather than 424."""
+    with pytest.raises(ValueError, match="nothing to export"):
         export(workdir, tmp_path / "build/scripts", {REL: [], REL_B: []})
+
+
+def test_a_message_the_tool_did_not_replace_fails_naming_the_script(tmp_path, workdir):
+    """The tool exits 0 and writes the right number of entries, so only the per-entry message comparison catches it."""
+    fake.MANGLED = True
+    with pytest.raises(RuntimeError, match=r"no translation into Rio1/01_00\.ws2"):
+        export(workdir, tmp_path / "build/scripts", {REL: [message(ENTRIES_A, 0, "Good morning.")]})
+    assert not (tmp_path / "build/scripts" / REL).exists()
+
+
+def test_a_lost_speaker_name_fails_naming_the_script(tmp_path, workdir):
+    """The messages land, so only the per-entry name comparison catches a lost English speaker."""
+    fake.WRONG_NAME = True
+    with pytest.raises(RuntimeError, match=r"wrong name into Rio1/01_00\.ws2"):
+        export(workdir, tmp_path / "build/scripts", {REL: [message(ENTRIES_A, 0, "Good morning.", speaker="Shoujo")]})
+    assert not (tmp_path / "build/scripts" / REL).exists()
 
 
 def test_the_bundled_tool_folder_is_untouched(tmp_path, workdir):

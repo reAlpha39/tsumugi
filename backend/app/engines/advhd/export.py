@@ -51,7 +51,7 @@ def export_scripts(
     finally:
         shutil.rmtree(stage, ignore_errors=True)
     if not written:
-        raise RuntimeError("nothing to export")
+        raise ValueError("nothing to export")  # ValueError, not RuntimeError: the build route reads it as 409, like Siglus
     return written
 
 
