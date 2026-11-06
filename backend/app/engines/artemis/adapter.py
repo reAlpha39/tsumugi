@@ -384,7 +384,7 @@ class ArtemisAdapter(EngineAdapter):
             raise
         if unreadable:  # a warning, not info: this is the line that says the import is incomplete
             logger.warning("Import could not read %d scripts: %s", len(unreadable), ", ".join(unreadable))
-        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, None, sorted(unreadable))
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=sorted(unreadable))
 
     def _stage_scripts(
         self, stage: Path, folder: Path, story: list[str], unreadable: list[str]

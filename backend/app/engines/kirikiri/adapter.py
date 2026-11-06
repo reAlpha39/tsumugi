@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import replace
 from operator import itemgetter
 from pathlib import Path
 
@@ -27,7 +26,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.kirikiri import scn
-from app.engines.kirikiri.detect import PARSER_NOTE, blank_line_fallback  # noqa: F401  (PARSER_NOTE is re-exported)
+from app.engines.kirikiri.detect import PARSER_NOTE, first_import_keys  # noqa: F401  (PARSER_NOTE is re-exported)
 from app.engines.kirikiri.ks_parser import (
     Edit,
     NotText,
@@ -137,20 +136,18 @@ class KirikiriAdapter(EngineAdapter):
         encrypted: bool | None,
         first_import: bool = False,
     ) -> ImportResult:
-        parser_config = ParserConfig.from_dict(config)
         stage = workdir / "source.new"
         shutil.rmtree(stage, ignore_errors=True)
         stage.mkdir(parents=True)
         try:
             return self._import(
-                game_path, extracted_dir, stage, parser_config, exclude_archives, encrypted,
-                first_import and "blank_line_ends_message" not in config,
+                game_path, extracted_dir, stage, config, exclude_archives, encrypted, first_import
             )
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
 
-    def _import(self, game_path, extracted_dir, stage, config, exclude_archives, encrypted, decide_blank_lines) -> ImportResult:
+    def _import(self, game_path, extracted_dir, stage, config, exclude_archives, encrypted, first_import) -> ImportResult:
         excluded = {n.lower() for n in exclude_archives}
         archives = sorted((p for p in game_path.glob("*.xp3") if p.name.lower() not in excluded), key=archive_order)
         archive_scripts, index_failed = self._archive_scripts(archives, encrypted)
@@ -171,20 +168,20 @@ class KirikiriAdapter(EngineAdapter):
         if not scripts:
             raise ImportFailed("", 0, "no .ks or .scn scripts found")
 
-        decision = None
+        keys, note = {}, None
         if any(is_scn(rel) for rel, _ in scripts):
             files = self._stage_scn_files(stage, scripts)
         else:
             decoded = [self._stage_and_decode(stage, rel, data, extracted_dir is None) for rel, data in scripts]
-            if decide_blank_lines:
-                decision = blank_line_fallback([text for _, _, text in decoded], config)
-                config = replace(config, blank_line_ends_message=decision)
+            if first_import:
+                keys, note = first_import_keys([text for _, _, text in decoded], config)
+            parser_config = ParserConfig.from_dict({**config, **keys})
             files = [
                 f for rel, data, text in decoded
-                if (f := self._parse_staged(stage, rel, data, text, config)) is not None
+                if (f := self._parse_staged(stage, rel, data, text, parser_config)) is not None
             ]
             _check_unique_basenames(f.relative_path for f in files)
-        return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found, decision)
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), encrypted_found, keys, note)
 
     def _archive_scripts(self, archives: list[Path], encrypted: bool | None) -> tuple[list[tuple[str, bytes]], bool]:
         """Winning .ks or .scn entry per basename, later archives overriding earlier ones (Decision 9). System .ks
