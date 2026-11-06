@@ -7,6 +7,7 @@ import { defineConfig, devices } from '@playwright/test'
 const E2E_DIR = path.join(os.tmpdir(), 'gt-e2e')
 const PY = process.platform === 'win32' ? '..\\backend\\.venv\\Scripts\\python' : '../backend/.venv/bin/python'
 process.env.GT_FIXTURE_GAME = path.join(E2E_DIR, 'game')
+process.env.GT_FIXTURE_SCRIPTS = path.join(E2E_DIR, 'scripts')
 
 export default defineConfig({
   testDir: 'e2e',

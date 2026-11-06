@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { EngineContext, HostActionsContext, extractsByJob } from '../../context'
 import type { ProjectOut } from '../../types'
 import { Card } from '../common/Card'
@@ -32,7 +32,7 @@ export function NewProjectFlow() {
     return <p className="text-muted">Creating projects works only on the PC running Game Translator. {LAN_HINT}</p>
   }
 
-  const byJob = project ? extractsByJob(project.engine) : false
+  const byJob = project ? extractsByJob(project.engine) || (project.engine === 'kirikiri' && !project.extracted_dir) : false
   const onImported = () => setOutcome('imported')
   // A failure never takes back an import: a later way that fails leaves step 3 as it is.
   const onFailed = () => setOutcome((now) => (now === 'imported' ? now : 'failed'))
@@ -48,6 +48,7 @@ export function NewProjectFlow() {
               <span className="font-medium text-ink">{project.title}</span>
               <span>{ENGINE_LABELS[project.engine] ?? project.engine}</span>
               <span>{project.game_path}</span>
+              <Link className="text-indigo" to={`/p/${project.id}/settings/game`}>Edit game paths</Link>
             </p>
           ) : (
             <NewProjectForm onCreated={setProject} />
