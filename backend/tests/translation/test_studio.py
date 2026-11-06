@@ -1,9 +1,10 @@
+import json
 import random
 from datetime import datetime, timedelta
 
 import pytest
 
-from app.db.models import AiResponse, Revision
+from app.db.models import AiResponse, GlossaryEntry, Revision
 from app.translation.prompt import TemplateText
 from app.translation.studio import STUDIO_STAGES, NotRenderable, build_studio_request, random_line_ids
 
@@ -57,7 +58,7 @@ def test_review_ignores_review_answers(db, project, imported_lines, template):
 
 @pytest.mark.parametrize('stage,indices', [
     ('draft', {0, 1, 2, 3, 4}), ('review', {0, 1, 2, 3}),
-    ('fluency', {0, 1, 2, 3}), ('autofix', {1, 3}), ('escalate', {1, 2}),
+    ('fluency', {0, 1, 2, 3}), ('autofix', {1, 3}), ('escalate', {1, 2}), ('judge', {0, 1, 2, 3}),
 ])
 def test_random_pools(stage, indices, db, imported_lines):
     for line in imported_lines:
@@ -112,3 +113,39 @@ def test_the_studio_never_renders_ask_for_stages_that_do_not_ask(db, project, im
     project.stage_runners = {'judge': 'some-runner'}
     for stage in ('draft', 'autofix'):
         assert '"ask"' not in build_studio_request(db, project, stage, line, TemplateText('s', '{{lines}}')).user
+
+
+def _judge_template():
+    return TemplateText('{{glossary}}|{{evidence}}', '{{lines}}')
+
+
+def test_the_judge_studio_asks_about_the_first_entry_in_the_line(db, project, imported_lines):
+    line = imported_lines[1]
+    line.translation = 'Hello'
+    other = GlossaryEntry(source_term='zzz-not-here', target_term='Nope', kind='fixed')
+    entry = GlossaryEntry(source_term='戦争', target_term='Hi', kind='fixed')
+    db.add_all([other, entry])
+    db.flush()
+    request = build_studio_request(db, project, 'judge', line, _judge_template())
+    (item,) = json.loads(request.user)
+    assert item['entry'] == entry.id and item['baseline'] == 'Hello'
+    assert item['options'][0]['text'] == 'Hello' and item['options'][0]['reason'] == 'sample question'
+    assert entry.source_term in request.system and 'zzz-not-here' not in request.system
+    assert not db.dirty and not db.new
+
+
+def test_the_judge_studio_renders_a_line_with_no_glossary_entry(db, project, imported_lines):
+    line = imported_lines[0]
+    line.translation = 'Hello'
+    db.query(GlossaryEntry).delete()
+    db.flush()
+    request = build_studio_request(db, project, 'judge', line, _judge_template())
+    (item,) = json.loads(request.user)
+    assert item['entry'] == 0 and request.system == '(no entry in this line)|(none)'
+
+
+def test_the_judge_studio_renders_the_template_being_edited_not_the_active_one(db, project, imported_lines):
+    line = imported_lines[0]
+    line.translation = 'Hello'
+    request = build_studio_request(db, project, 'judge', line, TemplateText('EDITED', '{{lines}}'))
+    assert request.system == 'EDITED'

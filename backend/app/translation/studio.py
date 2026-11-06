@@ -4,24 +4,46 @@ import random
 
 from sqlalchemy.orm import Session
 
-from app.db.models import Line, Project
+from app.db.models import GlossaryEntry, Line, Project
+from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.kirikiri.tags import mask
 from app.projects import parser_config
 from app.translation.autofix import build_autofix_request
 from app.translation.escalate import build_escalate_request
 from app.translation.fluency import build_fluency_request
 from app.translation.pipeline import build_request
-from app.translation.judge import ASKING_STAGES
+from app.translation.judge import ASKING_STAGES, Ask, Option, build_judge_request
+from app.translation.names import plain_source
 from app.translation.prompt import TemplateText
 from app.translation.review import build_review_request
 from app.translation.runners import ChunkRequest
 
-STUDIO_STAGES = ("draft", "review", "fluency", "autofix", "escalate")
+STUDIO_STAGES = ("draft", "review", "fluency", "autofix", "escalate", "judge")
 _BUILDERS = dict(zip(STUDIO_STAGES, (build_request, build_review_request, build_fluency_request,
-                                    build_autofix_request, build_escalate_request)))
+                                    build_autofix_request, build_escalate_request,
+                                    lambda db, project, lines, config, template: build_judge_studio_request(
+                                        db, project, lines[0], template, config))))
+
+
+NO_ENTRY = "(no entry in this line)"
 
 
 class NotRenderable(ValueError):
     pass
+
+
+def build_judge_studio_request(
+    db: Session, project: Project, line: Line, template: TemplateText, config: ParserConfig | None = None
+) -> ChunkRequest:
+    """One sample question about the line: its translation as the baseline, the same sentence as the one option,
+    about the first glossary entry its source holds. Without one the entry is id 0 and the glossary reads
+    `(no entry in this line)`, so the template still renders in full."""
+    config = config or parser_config(project)
+    source = plain_source(mask(line.source_raw, config).view)
+    entry = next((e for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id) if e.source_term and e.source_term in source), None)
+    form = (entry.target_term if entry and entry.target_term else line.translation)
+    ask = Ask(line.id, entry.id if entry else 0, line.translation, (Option(line.translation, form, "sample question"),))
+    return build_judge_request(db, project, [line], [ask], config, template, no_entry=NO_ENTRY)
 
 
 def build_studio_request(db: Session, project: Project, stage: str, line: Line, template: TemplateText) -> ChunkRequest:
