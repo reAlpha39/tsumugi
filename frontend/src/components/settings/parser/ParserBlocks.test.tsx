@@ -70,7 +70,10 @@ describe('ParserBlocks', () => {
     const { onChange } = renderBlocks({ config: { skip_blocks: [] } })
     await userEvent.click(screen.getByRole('button', { name: '+ Pair' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Start tag' }), 'iscript')
-    await userEvent.type(screen.getByRole('textbox', { name: 'End tag' }), 'endscript{Enter}')
+    await userEvent.type(screen.getByRole('textbox', { name: 'End tag' }), 'endscript')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Start tag' }), '{Enter}')
+    expect(onChange).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByRole('textbox', { name: 'End tag' }), '{Enter}')
     expect(onChange).toHaveBeenCalledWith({ skip_blocks: [['iscript', 'endscript']] })
   })
 
@@ -91,6 +94,8 @@ describe('ParserBlocks', () => {
   test('shows a problem below its block', () => {
     renderBlocks({ problems: { speaker_tag: 'Fill in or remove the empty value.' } })
     expect(within(screen.getByTestId('parser-block-speaker_tag')).getByText('Fill in or remove the empty value.')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Tag' }).className).toContain('border-crimson')
+    expect(screen.getByRole('textbox', { name: 'Attribute' }).className).toContain('border-crimson')
   })
 
   test('shows the tag class summary and opens JSON editing', async () => {
@@ -99,4 +104,10 @@ describe('ParserBlocks', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
     expect(onEditJson).toHaveBeenCalledOnce()
   })
+})
+
+test('uses monospace for pair tags but not names', () => {
+  renderBlocks({ config: { skip_blocks: [['iscript', 'endscript']], speaker_tag_keep: ['心の声'] } })
+  expect(screen.getByText('心の声').className).not.toContain('font-mono')
+  expect(screen.getByText('iscript … endscript').className).toContain('font-mono')
 })
