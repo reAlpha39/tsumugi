@@ -110,7 +110,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
             <span className="min-w-24 font-medium">{form.text}</span>
             {form.status === 'pending' && <span className="rounded-full border border-rule px-2 py-0.5 text-meta text-muted">Pending</span>}
             <label className="min-w-0 flex-1 text-meta text-muted">When to use {form.text}
-              <input className={input} aria-label={`When to use ${form.text}`} value={values[form.id] ?? form.when_note} onChange={(event) => setValues((prev) => ({ ...prev, [form.id]: event.target.value }))} />
+              <input className={input} aria-label={`When to use ${form.text}`} disabled={busy === form.id} value={values[form.id] ?? form.when_note} onChange={(event) => setValues((prev) => ({ ...prev, [form.id]: event.target.value }))} />
             </label>
             {form.status === 'pending' && <BusyButton className={secondaryButton} disabled={busy !== null} onClick={() => keep(form as PendingForm)}>Keep {form.text}</BusyButton>}
             {form.status === 'listed' && <BusyButton className={secondaryButton} disabled={busy !== null} onClick={() => saveNote(form)}>Save note</BusyButton>}
@@ -119,8 +119,8 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
         ))}
       </ul>
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-        <label className="text-meta text-muted">New form<input className={input} aria-label="New form" value={text} onChange={(event) => setText(event.target.value)} /></label>
-        <label className="text-meta text-muted">When to use new form<input className={input} aria-label="When to use new form" value={whenNote} onChange={(event) => setWhenNote(event.target.value)} /></label>
+        <label className="text-meta text-muted">New form<input className={input} aria-label="New form" disabled={busy === 'add'} value={text} onChange={(event) => setText(event.target.value)} /></label>
+        <label className="text-meta text-muted">When to use new form<input className={input} aria-label="When to use new form" disabled={busy === 'add'} value={whenNote} onChange={(event) => setWhenNote(event.target.value)} /></label>
         <BusyButton className={secondaryButton} disabled={busy !== null || !text.trim()} onClick={add}>Add form</BusyButton>
       </div>
       {error && <p role="alert" className="text-crimson">{error}</p>}

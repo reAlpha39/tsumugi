@@ -107,7 +107,11 @@ export function GlossaryEditor({
     try {
       const entries = await getGlossary(slug)
       const saved = entries.find((entry) => entry.id === row.saved?.id)
-      if (saved) patchRow(row.key, { saved })
+      if (saved) setRows((previous) => previous.map((current) =>
+        current.key === row.key && current.saved
+          ? { ...current, saved: { ...current.saved, forms: saved.forms } }
+          : current,
+      ))
     } catch (err) {
       patchRow(row.key, { error: detailMessage(err, 'Could not refresh the forms.') })
     }
