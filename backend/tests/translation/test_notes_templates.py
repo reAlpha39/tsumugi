@@ -138,7 +138,8 @@ def test_historical_pre_emphasis_escalate_pair_upgrades(tmp_path):
 def test_fluency_and_escalate_defaults_explain_new_form_notes():
     for stage in ("fluency", "escalate"):
         _, system, user = DEFAULT_TEMPLATES[stage]
-        assert "new_form" in user
+        assert "new_form" in prompt.term_rule_text(stage, False)  # the default holds it as {{term_rule}}
+        assert "{{term_rule}}" in user
         assert "term_notes" in user
         assert "flexible" in system.lower() or "flexible" in user.lower()
 
@@ -241,3 +242,104 @@ def test_a_new_database_seeds_the_judge_template(tmp_path):
     with open_db(tmp_path / "judge.sqlite")() as db:
         row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "judge", PromptTemplate.is_active))
         assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["judge"][1:]
+
+
+# --- the judge's term rule (part 2) ---
+
+
+def _frozen():
+    return json.loads(Path(__file__).with_name('historical_notes_templates.json').read_text(encoding='utf-8'))
+
+
+def test_term_rule_judge_off_is_part_ones_rule():
+    frozen = _frozen()
+    for stage in ("fluency", "escalate"):
+        rule = prompt.term_rule_text(stage, False)
+        assert rule.strip().startswith('Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"}')
+        assert rule in frozen[f"{stage}_pre_judge"][1]  # exactly the sentence part 1 shipped
+    assert prompt.term_rule_text("review", False) == ""
+
+
+def test_default_templates_render_part_ones_text_when_the_judge_is_off():
+    frozen = _frozen()
+    for stage in ("review", "fluency", "escalate"):
+        user = prompt.render(DEFAULT_TEMPLATES[stage][2], {**dict.fromkeys(prompt.STAGE_VARIABLES[stage], ""), "term_rule": prompt.term_rule_text(stage, False)})
+        old = prompt.render(frozen[f"{stage}_pre_judge"][1], dict.fromkeys(prompt.STAGE_VARIABLES[stage], ""))
+        assert user == old
+
+
+def test_term_rule_judge_on_asks():
+    for stage in ("fluency", "escalate"):
+        rule = prompt.term_rule_text(stage, True)
+        assert '"ask": {"entry": <id>, "options": [' in rule
+        assert "up to 2 options" in rule and "full English sentence" in rule and "make_flexible" in rule
+        assert 'Do not send "new_form"' in rule and 'Include optional "new_form"' not in rule
+    review = prompt.term_rule_text("review", True)
+    assert '"ask": {"entry": <id>, "options": [' in review
+    assert "exactly one option" in review and "listed form" in review and "new_form" not in review
+
+
+def test_term_rule_is_a_variable_of_review_fluency_and_escalate_only():
+    for stage in ("review", "fluency", "escalate"):
+        assert "term_rule" in prompt.STAGE_VARIABLES[stage]
+        assert "{{term_rule}}" in DEFAULT_TEMPLATES[stage][2]
+        check_template(stage, *DEFAULT_TEMPLATES[stage][1:])
+    for stage in ("draft", "autofix", "judge"):
+        assert "term_rule" not in prompt.STAGE_VARIABLES[stage]
+        with pytest.raises(prompt.TemplateError):
+            check_template(stage, "system", "{{term_rule}} {{lines}}")
+
+
+def _stage_rows(maker, rows):
+    with maker() as db:
+        for stage, system, user in rows:
+            row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == stage, PromptTemplate.is_active))
+            row.system_prompt, row.user_prompt_template = system, user
+        db.commit()
+
+
+def test_part_one_defaults_upgrade_and_edited_stay(tmp_path):
+    frozen = _frozen()
+    path = tmp_path / "part-one.sqlite"
+    stages = ("review", "fluency", "escalate")
+    _stage_rows(open_db(path), [(s, *frozen[f"{s}_pre_judge"]) for s in stages])
+    open_db.cache_clear()
+    maker = open_db(path)
+    with maker() as db:
+        for stage in stages:
+            row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == stage, PromptTemplate.is_active))
+            assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES[stage][1:]
+    # An edited part 1 default never changes, in the system or the user prompt.
+    _stage_rows(maker, [("review", frozen["review_pre_judge"][0] + "!", frozen["review_pre_judge"][1]),
+                        ("fluency", frozen["fluency_pre_judge"][0], frozen["fluency_pre_judge"][1] + "!"),
+                        ("escalate", "owner", "{{lines}}")])
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        rows = {r.stage: r for r in db.scalars(select(PromptTemplate).where(PromptTemplate.is_active))}
+        assert rows["review"].system_prompt.endswith("!") and "term_rule" not in rows["review"].user_prompt_template
+        assert rows["fluency"].user_prompt_template.endswith("!") and "term_rule" not in rows["fluency"].user_prompt_template
+        assert (rows["escalate"].system_prompt, rows["escalate"].user_prompt_template) == ("owner", "{{lines}}")
+
+
+def test_pre_notes_and_pre_emphasis_defaults_end_at_the_current_defaults(tmp_path):
+    frozen = _frozen()
+    for stage in ("review", "fluency", "escalate"):
+        assert _historical_row(tmp_path / f"{stage}.sqlite", stage) == DEFAULT_TEMPLATES[stage][1:]
+    for stage in ("review", "escalate"):
+        assert _historical_row(tmp_path / f"{stage}-ruby.sqlite", stage, pre_emphasis=True) == DEFAULT_TEMPLATES[stage][1:]
+    assert frozen["review"][1] != DEFAULT_TEMPLATES["review"][2]  # the old key is the older text, kept as it was
+
+
+def test_an_edited_template_without_term_rule_renders_and_never_asks(db, project, imported_lines):
+    from app.translation.escalate import build_escalate_request
+    from app.translation.fluency import build_fluency_request
+    from app.translation.review import build_review_request
+    from tests.fixtures import SAMPLE_CONFIG
+
+    line = imported_lines[0]
+    line.status, line.translation = "drafted", "Hello"
+    db.flush()
+    template = prompt.TemplateText("owner system", "owner user {{lines}}")
+    for build in (build_review_request, build_fluency_request, build_escalate_request):
+        request = build(db, project, [line], SAMPLE_CONFIG, template=template, judge_on=True)
+        assert '"ask"' not in request.system + request.user

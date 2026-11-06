@@ -93,3 +93,22 @@ def test_random_empty_pool(db, imported_lines):
         line.translation = None
     db.flush()
     assert random_line_ids(db, 'autofix') == []
+
+
+@pytest.mark.parametrize('stage', ('review', 'fluency', 'escalate'))
+def test_the_studio_renders_the_ask_rule_only_when_the_project_has_a_judge(stage, db, project, imported_lines):
+    line = imported_lines[0]
+    line.translation = 'Hello'
+    template = TemplateText('system', '{{term_rule}} {{lines}}')
+    off = build_studio_request(db, project, stage, line, template)
+    project.stage_runners = {**(project.stage_runners or {}), 'judge': 'some-runner'}
+    on = build_studio_request(db, project, stage, line, template)
+    assert '"ask"' not in off.user and '"ask"' in on.user
+
+
+def test_the_studio_never_renders_ask_for_stages_that_do_not_ask(db, project, imported_lines):
+    line = imported_lines[0]
+    line.translation = 'Hello'
+    project.stage_runners = {'judge': 'some-runner'}
+    for stage in ('draft', 'autofix'):
+        assert '"ask"' not in build_studio_request(db, project, stage, line, TemplateText('s', '{{lines}}')).user

@@ -12,7 +12,7 @@ def test_default_templates_have_a_review_entry_that_validates():
     assert name == "Default review"
     validate(system)
     validate(user)
-    allowed = {"style_guide", "characters", "glossary", "history", "preview", "lines", "source_lang", "target_lang"}
+    allowed = {"style_guide", "characters", "glossary", "history", "preview", "lines", "source_lang", "target_lang", "term_rule"}
     used = set(re.findall(r"\{\{(\w+)\}\}", user))
     assert used <= allowed
     assert "lines" in used

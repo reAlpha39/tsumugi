@@ -67,3 +67,16 @@ def test_the_review_request_allows_restore(ctx_with_lines):
         project = db.query(Project).one()
         assert build_review_request(db, project, [line], SAMPLE_CONFIG).restore is True
         assert build_fluency_request(db, project, [line], SAMPLE_CONFIG).restore is False
+
+
+def test_the_judge_slot_adds_the_review_ask_rule_and_off_adds_nothing(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        line = db.get(Line, lines[1].id)
+        line.translation = "B"
+        off = build_review_request(db, project, [line], SAMPLE_CONFIG)
+        on = build_review_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
+    assert '"ask"' not in off.user and "\n\n\nReply with only" not in off.user and "{{" not in off.user
+    assert '"ask": {"entry": <id>' in on.user and "exactly one option" in on.user
+    assert on.user.index('"ask"') < on.user.index("Reply with only a JSON object")
