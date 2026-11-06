@@ -414,6 +414,41 @@ def test_build_on_an_advhd_project_with_nothing_translated_is_nothing_to_export(
     r = client.post(f"/api/projects/{slug}/patch/build")
     assert (r.status_code, r.json()) == (409, {"detail": "nothing_to_export"})
 
+def test_advhd_build_without_a_pinned_reader_says_extract_again(client, db_for, tmp_path, monkeypatch):
+    """A project extracted before the reader was pinned: a translated line, no `advhd_reader`. Build is refused with
+    the route's 424 before any tool runs, and builds nothing."""
+    from app.engines.kirikiri import scn
+    from tests.engines.advhd import fake_tool as advhd_fake
+    from tests.engines.advhd.helpers import FIXTURES
+
+    monkeypatch.setenv("FAKE_VNTEXTPATCH_KNOWN", str(FIXTURES))
+    monkeypatch.setattr(scn, "run_tool", advhd_fake.run_tool)
+    scene = (FIXTURES / "scene_a.ws2").read_bytes()
+    game = advhd_game(tmp_path / "advhd", {"Rio1.arc": {"01_00.ws2": scene}})
+    dump = tmp_path / "dump/Rio1"
+    dump.mkdir(parents=True)
+    (dump / "01_00.ws2").write_bytes(scene)
+    (dump / "01_00.ws2.json").write_bytes((FIXTURES / "scene_a.json").read_bytes())
+    (tmp_path / "dump/Rio1.arc").write_bytes((game / "Rio1.arc").read_bytes())
+    (tmp_path / "dump/archives.json").write_text(json.dumps({"archives": [{
+        "path": str((game / "Rio1.arc").resolve()), "folder": "Rio1", "rel": "Rio1.arc",
+        "sha256": hashlib.sha256((game / "Rio1.arc").read_bytes()).hexdigest(),
+    }]}), encoding="utf-8")
+    slug = client.post("/api/projects", json={
+        "title": "AdvHD", "game_path": str(game), "game_exe": "AdvHD.exe", "extracted_dir": str(tmp_path / "dump"),
+    }).json()["id"]
+    assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
+    with db_for(slug) as db:
+        line = db.query(Line).join(ScriptFile).filter(ScriptFile.relative_path == "Rio1/01_00.ws2",
+                                                     Line.ordinal == 0).one()
+        line.translation, line.status = "Good morning.", "accepted"
+        db.commit()
+
+    r = client.post(f"/api/projects/{slug}/patch/build")
+    assert r.status_code == 424 and "extract again" in r.json()["detail"]
+    assert not (load_settings().workspace_root / slug / "build/scripts/arc").exists()
+
+
 def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, monkeypatch):
     """The whole loop through the routes: build repacks the archive, install swaps it with the game's own kept beside
     it, uninstall puts the game folder back byte for byte."""
@@ -444,6 +479,7 @@ def test_advhd_build_install_and_uninstall_round_trip(client, db_for, tmp_path, 
     assert client.post(f"/api/projects/{slug}/import", json={}).status_code == 200
     url = f"/api/projects/{slug}"
     with db_for(slug) as db:
+        db.get(Project, slug).parser_config = {"advhd_reader": "cp932-3"}  # what the extraction job stores
         line = db.query(Line).join(ScriptFile).filter(ScriptFile.relative_path == "Rio1/01_00.ws2",
                                                      Line.ordinal == 0).one()
         line.translation, line.status = "Good morning.", "accepted"

@@ -19,12 +19,15 @@ from app.core.tools import ToolMissing
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
 from app.projects import create_project
-from tests.engines.advhd.helpers import FIXTURES, advhd_game, build_arc
+from tests.engines.advhd.helpers import FIXTURES, UNPINNED_CONFIG, advhd_game, build_arc
 
 FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_advhd_vntextpatch.py"
 SCENE_A = (FIXTURES / "scene_a.ws2").read_bytes()
 SCENE_B = (FIXTURES / "scene_b.ws2").read_bytes()
 ENTRIES_A = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
+SCENE_C = (FIXTURES / "scene_c.ws2").read_bytes()  # accepted by cp932-1 and cp932-3, which disagree
+SCENE_D = (FIXTURES / "scene_d.ws2").read_bytes()  # utf16-2 only
+SCENE_J = (FIXTURES / "scene_j.ws2").read_bytes()  # cp932-1 and cp932-3; the later reader finds a message in the middle
 EMPTY = b"\x16\x00\x00\x64EMPTY"
 BROKEN = b"\x00\x01not a script"
 STORY = {"Rio1.arc": {"01_00.ws2": SCENE_A}, "Chip0.arc": {"a.png": b"png"}}
@@ -36,6 +39,7 @@ def tools(tmp_path, monkeypatch):
     tool_dir = tmp_path / "tools"
     (tool_dir / "VNTextPatch").mkdir(parents=True)
     (tool_dir / "VNTextPatch" / "VNTextPatch.exe").write_bytes(b"")
+    (tool_dir / "VNTextPatch" / "VNTextPatch.exe.config").write_text(UNPINNED_CONFIG, encoding="utf-8")
     return SimpleNamespace(settings=Settings(tool_dir=tool_dir))
 
 
@@ -51,6 +55,7 @@ def faked_tools(tools, monkeypatch):
         spy.kwargs.append(kw)
         if spy.before:
             spy.before(command)
+        monkeypatch.setenv("FAKE_VNTEXTPATCH_CONFIG", str(Path(command[0]).with_name("VNTextPatch.exe.config")))
         return real(ctx, job_id, [sys.executable, str(FAKE_VNTEXTPATCH), *command[1:]], **kw)
 
     monkeypatch.setattr(cx, "_run_tool", wrapper)
@@ -339,3 +344,87 @@ def test_an_archive_whose_stem_is_archives_json_fails_the_run(make, run_job):
     assert job.status == "done_with_errors"
     assert "archives.json" in [e for e in events if e.kind == "failed"][-1].message
     assert not dump_dir(ctx).exists() and extracted_dir(ctx) is None
+
+
+def reader_of(ctx) -> str | None:
+    with ctx.Session() as db:
+        return db.get_one(Project, ctx.slug).parser_config.get("advhd_reader")
+
+
+def messages(events) -> str:
+    return "\n".join(e.message for e in events)
+
+
+def test_a_run_stores_the_games_reader(make, run_job):
+    ctx, _ = make(STORY)
+    assert job_of(ctx, run_job(ctx))[0].status == "done"
+    assert reader_of(ctx) == "cp932-3"
+
+
+def test_the_job_log_names_the_reader_and_the_scripts_read_again(make, run_job):
+    ctx, _ = make({"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_C}})
+    _, events = job_of(ctx, run_job(ctx))
+    infos = [e.message for e in events if e.kind == "info"]
+    assert any("cp932-3" in m and "script reader" in m for m in infos)
+    assert any("Read again" in m and "Rio1/02_00.ws2" in m for m in infos)
+
+
+def test_a_game_whose_scripts_disagree_ends_done_with_errors_and_stores_nothing(make, run_job):
+    ctx, _ = make({"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_D}})
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done_with_errors"
+    failed = [e for e in events if e.kind == "failed"][-1].message
+    assert "cp932-3" in failed and "utf16-2" in failed
+    assert not dump_dir(ctx).exists() and reader_of(ctx) is None
+
+
+def test_a_re_extraction_replaces_the_reader_and_keeps_other_config_keys(make, run_job):
+    ctx, _ = make(STORY)
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.parser_config = {**project.parser_config, "chars_per_line": 33, "advhd_reader": "utf16-2"}
+        db.commit()
+    assert job_of(ctx, run_job(ctx))[0].status == "done"
+    with ctx.Session() as db:
+        config = db.get_one(Project, ctx.slug).parser_config
+    assert config["advhd_reader"] == "cp932-3" and config["chars_per_line"] == 33
+
+
+def test_a_failed_run_keeps_the_old_reader(make, run_job):
+    ctx, game = make(STORY)
+    assert job_of(ctx, run_job(ctx))[0].status == "done"
+    advhd_game(game.parent, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_D}})
+    assert job_of(ctx, run_job(ctx))[0].status == "done_with_errors"
+    assert reader_of(ctx) == "cp932-3"
+
+
+def test_a_stop_before_the_publish_stores_no_reader(make, run_job, monkeypatch):
+    ctx, _ = make(STORY)
+    monkeypatch.setattr(advhd_extract, "_publish", lambda *a: False)  # the Stop the publish's own check sees
+    job, _ = job_of(ctx, run_job(ctx))
+    assert job.status == "cancelled"
+    assert reader_of(ctx) is None
+
+
+def test_a_re_extraction_keeps_translations_and_adds_the_lines_a_better_reader_finds(make, run_job, tmp_path):
+    """Pass 1 first reads `scene_j` alone with `cp932-1` (two messages). A game that also holds `scene_a` has the
+    reader `cp932-3`, which finds a third message in the middle: the translated line moves, the new one is untranslated."""
+    ctx, game = make({"Rio1.arc": {"03_00.ws2": SCENE_J}})
+    assert job_of(ctx, run_job(ctx))[0].status == "done"
+    with ctx.Session() as db:
+        old = db.query(Line).order_by(Line.ordinal).all()
+        assert len(old) == 2 and old[1].source_raw == "「ゆっくり見ていってね」"
+        old[1].translation, old[1].status = "Take your time.", "accepted"
+        translated_id = old[1].id
+        db.commit()
+    advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "03_00.ws2": SCENE_J}})
+    job, events = job_of(ctx, run_job(ctx))
+    assert job.status == "done" and reader_of(ctx) == "cp932-3"
+    result = imported(events).data
+    assert result["orphaned"] == 0 and result["new"] == len(ENTRIES_A) + 1
+    with ctx.Session() as db:
+        file = db.query(ScriptFile).filter_by(relative_path="Rio1/03_00.ws2").one()
+        lines = db.query(Line).filter_by(file_id=file.id).order_by(Line.ordinal).all()
+        assert [(l.source_raw, l.translation) for l in lines] == [
+            ("「いらっしゃい」", None), ("店先に荷が積まれていた。", None), ("「ゆっくり見ていってね」", "Take your time.")]
+        assert lines[2].id == translated_id

@@ -116,10 +116,39 @@ of the two scripts round-trips through `insertlocal`, and eromanga 4,636, Toriko
 Agaku 19,539 messages are the same as with the previous build (all archives counted, so oreno's figure is larger than
 the 17,753 above).
 
+SHA-256: superseded by the build below (the two opcodes are in it: the branch sits on tsumugi/advhd-two-opcodes)
+
+### Our change: a pinned AdvHD reader and the readers line (2026-11-06)
+
+Fork branch `tsumugi/advhd-pinned-reader`, commit `52784d4`, on top of `tsumugi/advhd-two-opcodes`. Only
+`Scripts/AdvHd/AdvHdScript.cs` changes. VNTextPatch has six AdvHD readers (disassembler V1, V2, V3, each with cp932 or
+UTF-16LE strings); `Load` used to keep the first that reached the end of a script, and a later reader can read more
+messages, or read a script our own English has just changed. Now:
+
+- `Load` tries all six, in the order `cp932-1`, `cp932-2`, `cp932-3`, `utf16-1`, `utf16-2`, `utf16-3`, keeps the first
+  that reaches the end (the same choice as before; `insertlocal` writes with that disassembler and string width) and
+  prints one line to standard output per loaded script, with the file name as the tool prints it (console code page):
+  `AdvHdReaders: <file> used=<reader> accepted=<reader>,<reader>`. No line for a script no reader read.
+- The `AdvHdReader` key in `VNTextPatch.exe.config` pins one of the six names. Empty (what this folder ships) is the
+  behaviour above; a pinned reader is the only one tried, so `accepted` lists just it, and a script it cannot read is
+  `Failed to read file` with no line. Any other value fails with `Invalid AdvHdReader value '<v>'; valid values are ...`.
+
+Measured on the owner's games, one `extractlocal` per script (709 scripts), against the `efb36e4` build above:
+
+- Unpinned: every script's JSON and `Total lines` are identical (eromanga 4,636, Toriko no Shirabe 3,577, Ore no Ue
+  de Agaku 19,539, 虜ノ桜 18,445 messages); one line per read script.
+- Every script pinned to every reader (4,254 calls): a pinned read succeeds exactly when the reader is in the
+  unpinned `accepted` list, and the pinned read of the reader that was used equals the unpinned read.
+- 虜ノ桜 `T26_s1_03`: unpinned 189 (`utf16-2`), pinned `utf16-3` 191.
+- Toriko no Shirabe `RIO1.arc` `scene_A15.ws2` (original reads only with `cp932-3`), 106 invented English lines
+  written with `insertlocal`: read back unpinned it is 101 messages (`cp932-2` first, the bug); pinned to
+  `cp932-3` it is 106, every line and name in place. The bytes `insertlocal` writes are identical to the previous
+  build's. `T26_s1_03` pinned to `utf16-3` round-trips 191 lines and the file stays UTF-16LE.
+
 SHA-256:
 
 ```
-0b882efd9e50cf3c06e693a5d9ae8f11118eca558485ab8257ad1766336c2b4b  tools/VNTextPatch/VNTextPatch.Shared.dll
+ed1118a4be1e3a1581c7b7b0a1932b2412de7c06a1cdd9a3271c7b14693b90de  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
 
 ## Cxdec_Tools

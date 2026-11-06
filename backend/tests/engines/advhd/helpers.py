@@ -6,6 +6,10 @@ from pathlib import Path
 from app.engines.advhd.arc import encrypt, is_script_file
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
+UNPINNED_CONFIG = (
+    '<configuration><appSettings>\n  <add key="MonospaceCharactersPerLine" value="50" />\n'
+    '  <add key="AdvHdReader" value="" />\n</appSettings></configuration>\n'
+)
 
 
 def build_arc(entries: dict[str, bytes]) -> bytes:
