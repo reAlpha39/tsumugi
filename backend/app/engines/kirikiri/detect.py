@@ -56,17 +56,23 @@ def blank_line_fallback(texts: list[str], config: ParserConfig) -> bool:
 
 
 def _run_enders(text: str, config: ParserConfig) -> list[str | None]:
-    """The name of the tag or command ending each run of text, None for a label, a block or the end of the file."""
+    """The name of the tag or command ending each run of text, None for a label, a block, a blank line or the end of the file."""
     enders: list[str | None] = []
     pending = False
+    previous = None
     for tok in tokenize(text, config):
         if tok.kind == "comment":
             continue
         if tok.kind == "text":
             pending = pending or bool(tok.value.strip())
-        elif tok.kind != "newline" and pending:
+        elif tok.kind == "newline":
+            if pending and previous == "newline":  # a blank line ends the run, so a run never spans messages
+                enders.append(None)
+                pending = False
+        elif pending:
             enders.append(tok.name if tok.kind in ("tag", "cmd") else None)
             pending = False
+        previous = tok.kind
     if pending:
         enders.append(None)
     return enders
