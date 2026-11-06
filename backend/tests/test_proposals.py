@@ -7,10 +7,13 @@ from app.proposals import (
     ProposalInvalid,
     accept,
     accept_all,
+    flag,
     reject,
     reject_remaining,
     restore,
 )
+from app.queries import pending_proposal_count
+from app.proposals import rollback
 from tests.prepare_helpers import glossary_proposal
 
 
@@ -170,3 +173,71 @@ def test_the_category_names_are_defined_once():
     from app.translation import prepare
 
     assert prepare.CATEGORIES is proposals_module.CATEGORIES
+
+
+def test_flagging_waits_for_the_owner_with_the_reason_on_the_note(db):
+    p = glossary_proposal(db, "秤事")
+    flag(db, p, "two renderings fit")
+    assert p.status == "flagged" and p.note == "Agent note (Flagged by the judge: two renderings fit)"
+    with pytest.raises(ProposalConflict, match="already flagged"):
+        flag(db, p, "again")
+
+
+def test_only_a_pending_proposal_can_be_flagged(db):
+    p = glossary_proposal(db, "秤事")
+    accept(db, p)
+    with pytest.raises(ProposalConflict, match="already accepted"):
+        flag(db, p, "late")
+    assert p.status == "accepted"
+
+
+def test_a_flagged_proposal_can_be_accepted_with_edits(db):
+    p = glossary_proposal(db, "秤事", english="Hyouji")
+    flag(db, p, "unsure")
+    accept(db, p, {"english": "Hakarigoto", "kind": "flexible"})
+    entry = db.query(GlossaryEntry).one()
+    assert (entry.target_term, entry.kind, p.status) == ("Hakarigoto", "flexible", "accepted")
+
+
+def test_a_flagged_proposal_can_be_rejected_and_restored_to_pending(db):
+    p = glossary_proposal(db, "秤事")
+    flag(db, p, "unsure")
+    reject(db, p)
+    assert p.status == "rejected"
+    restore(db, p)
+    assert p.status == "pending"
+
+
+def test_a_flagged_proposal_cannot_be_restored(db):
+    p = glossary_proposal(db, "秤事")
+    flag(db, p, "unsure")
+    with pytest.raises(ProposalConflict, match="not rejected"):
+        restore(db, p)
+
+
+def test_accept_all_leaves_a_flagged_proposal_to_the_owner(db):
+    flagged, pending = glossary_proposal(db, "秤事"), glossary_proposal(db, "別事", english="Other")
+    flag(db, flagged, "unsure")
+    assert accept_all(db) == (1, 0)
+    assert (flagged.status, pending.status) == ("flagged", "accepted")
+
+
+def test_reject_remaining_rejects_a_flagged_proposal_too(db):
+    p = glossary_proposal(db, "秤事")
+    flag(db, p, "unsure")
+    assert reject_remaining(db) == 1 and p.status == "rejected"
+
+
+def test_a_flagged_proposal_counts_as_pending_for_the_project(db):
+    flag(db, glossary_proposal(db, "秤事"), "unsure")
+    glossary_proposal(db, "別事")
+    assert pending_proposal_count(db) == 2
+
+
+def test_rollback_after_a_judges_accept_works_as_for_an_owners_edit(db):
+    p = glossary_proposal(db, "秤事", english="Hyouji", judged={"verdict": "edit", "reason": "r", "runner": "judge"})
+    accept(db, p, {"english": "Hakarigoto"})
+    assert p.payload["english"] == "Hakarigoto" and p.payload["judged"]["verdict"] == "edit"
+    rollback(db, p)
+    assert p.status == "pending" and db.query(GlossaryEntry).count() == 0
+    assert p.payload["english"] == "Hakarigoto"  # the edit is kept

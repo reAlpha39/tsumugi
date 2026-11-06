@@ -1,6 +1,7 @@
 """Prepare: the glossary, character and style guide requests, reply parsing, and the job runner (spec 2.1-2.3)."""
 
 import threading
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -17,7 +18,8 @@ from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.proposals import CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, accept
+from app.proposals import CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
+from app.qc.recheck import recheck_terms
 from app.translation.candidates import (
     Candidate,
     SAMPLES_BLOCKED,
@@ -26,6 +28,7 @@ from app.translation.candidates import (
     form_evidence,
     name_keys,
     pick_samples,
+    plain_text,
     sample_limit,
 )
 from app.translation.events import record
@@ -56,9 +59,16 @@ from app.translation.prepare_style import (
     style_samples,
     without_context_placeholder,
 )
+from app.translation.prepare_judge import (
+    JUDGE_BATCH,
+    JUDGE_SCAN_SYSTEM,  # noqa: F401 (the Scan's judge prompt, beside SYSTEM for whoever reads either)
+    judge_scan_request,
+    settle,
+    split_to_fit,
+)
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
-from app.translation.speakers import KNOWN_NAMES, NAME_CUT, clean_speaker_name, is_placeholder
+from app.translation.speakers import KNOWN_NAMES, usable_english
 
 PREPARE_STAGE = "prepare"
 FAILED_LIMIT = 3
@@ -147,24 +157,13 @@ def glossary_request(
     )
 
 
-def _usable_english(raw_text: str) -> str | None:
-    """The cleaned reply, or None when it is too long to be a term, has no letter or digit, or is a placeholder.
-
-    A reply is never truncated: a cut sentence would be stored as a term the owner might accept.
-    """
-    if len(_flat(raw_text)) > NAME_CUT:
-        return None
-    cleaned = clean_speaker_name(raw_text)
-    return None if is_placeholder(cleaned) else cleaned
-
-
 def parse_glossary_reply(reply: Reply | None) -> GlossaryReply | None:
     if reply is None:
         return None
 
     raw_text = (reply.text or "").strip()
     is_declined = raw_text == "-"
-    english = None if is_declined else _usable_english(raw_text)
+    english = None if is_declined else usable_english(raw_text)
     if english is None and not is_declined:
         return None
 
@@ -655,8 +654,8 @@ def _claim(ctx: ProjectContext, job_id: int) -> bool:
 
 
 def _decided_keys(db: Session, kind: str, *, include_declined: bool) -> set[str]:
-    """The keys of that kind's pending, accepted, rejected rows, plus declined unless asked again."""
-    statuses = ["pending", "accepted", "rejected"] + ([] if include_declined else ["declined"])
+    """The keys of that kind's pending, flagged, accepted, rejected rows, plus declined unless asked again."""
+    statuses = ["pending", "flagged", "accepted", "rejected"] + ([] if include_declined else ["declined"])
     rows = db.query(Proposal.key).filter(Proposal.kind == kind, Proposal.status.in_(statuses)).all()
     return {key for (key,) in rows}
 
@@ -789,15 +788,144 @@ def _warn_guide_not_written(env: _Env) -> None:
         db.commit()
 
 
+JUDGE_KEYS = ("asked", "accepted", "edited", "flagged", "failed")
+
+
+def _judge_samples(db: Session, props: Sequence[Proposal], config: ParserConfig) -> dict[int, list[Sample]]:
+    """Each proposal's sample lines as they are now: the judge reads translations made since the Scan."""
+    ids = {lid for p in props for lid in p.payload.get("sample_line_ids") or []}
+    lines = {line.id: line for line in db.query(Line).filter(Line.id.in_(ids))} if ids else {}
+    return {
+        p.id: [
+            Sample(lid, plain_text(lines[lid], config), lines[lid].translation)
+            for lid in p.payload.get("sample_line_ids") or []
+            if lid in lines
+        ]
+        for p in props
+    }
+
+
+def _add_judge_tally(db: Session, env: _Env, tally: Counter[str], message: str | None = None) -> None:
+    """Adds a batch's counts to the job's summary and its event. The caller holds the lock and commits."""
+    job = db.get(Job, env.job_id)
+    total = Counter(job.summary.get("judge") or {})
+    total.update(tally)
+    job.summary = {**job.summary, "judge": {k: total[k] for k in JUDGE_KEYS}}
+    text = message or (
+        f"Judge: {tally['asked']} asked, {tally['accepted']} accepted, {tally['edited']} edited, "
+        f"{tally['flagged']} flagged, {tally['failed']} failed"
+    )
+    record(db, env.job_id, PREPARE_STAGE, "judged", text, data={k: tally[k] for k in JUDGE_KEYS})
+
+
+def _judge_failed(env: _Env, count: int, reason: str) -> None:
+    """`count` proposals stay pending: the judge's call failed or could not be made. One verdict, no second round."""
+    with env.shared.lock, env.ctx.Session() as db:
+        record(db, env.job_id, PREPARE_STAGE, "warning", f"Judge left {count} proposals pending: {reason}")
+        _add_judge_tally(db, env, Counter(asked=count, failed=count))
+        db.commit()
+
+
+def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
+    """Writes the verdicts of one call. A proposal the owner settled meanwhile, or one whose answer is missing or
+    unusable or whose accept the glossary refuses, stays as it is."""
+    tally: Counter[str] = Counter(asked=len(ids))
+    props = {p.id: p for p in db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "pending")}
+    characters = db.query(Character).all()
+    samples = _judge_samples(db, list(props.values()), env.config)
+    accepted_keys: list[str] = []
+    for number, pid in enumerate(ids, start=1):
+        if (prop := props.get(pid)) is None:
+            continue
+        translations = [s.translation or "" for s in samples[pid]]
+        if (settled := settle(prop, res.replies.get(number), characters, translations)) is None:
+            tally["failed"] += 1
+            continue
+        before = prop.payload
+        prop.payload = {**before, "judged": {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name}}
+        if settled.verdict == "flag":
+            flag(db, prop, settled.reason)
+            tally["flagged"] += 1
+            continue
+        try:
+            with db.begin_nested():
+                accept(db, prop, settled.edits)
+        except (ProposalConflict, ProposalInvalid) as exc:
+            prop.payload = before
+            tally["failed"] += 1
+            record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not accept "{prop.key}": {exc}')
+            continue
+        prop.note = f"{prop.note or ''} (Accepted by the judge: {settled.reason})".strip()
+        accepted_keys.append(prop.key)
+        tally["edited" if settled.verdict == "edit" else "accepted"] += 1
+    if accepted_keys:
+        recheck_terms(db, accepted_keys, "glossary entry")  # as the owner's Accept does
+    return tally
+
+
+def _judge_batch(env: _Env, judge: Runner, ids: Sequence[int]) -> bool:
+    """Asks the judge about these pending proposals, as many requests as the prompt budget needs. False when the
+    job was stopped: nothing of the call it interrupted is written."""
+    with env.ctx.Session() as db:
+        props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "pending").order_by(Proposal.id).all()
+        samples = _judge_samples(db, props, env.config)
+        project, characters = db.get(Project, env.ctx.slug), db.query(Character).all()
+        parts = [
+            ([p.id for p in chunk], request)
+            for chunk, request in split_to_fit(
+                lambda chunk: judge_scan_request(project, characters, env.guide, chunk, samples), props
+            )
+        ]
+    for chunk_ids, request in parts:
+        if request is None:
+            _judge_failed(env, len(chunk_ids), "its prompt is over the length limit even alone")
+            continue
+        if _is_stopped(env):
+            return False
+        res, failure = None, "no usable answer"
+        with env.ctx.Session() as db:
+            try:
+                res = judge.translate(request, on_retry=_retry_hook(db, env.job_id, PREPARE_STAGE, judge))
+            except RunnerError as exc:
+                failure = f"failed ({_error_text(exc)[:120]})"
+        if _is_stopped(env):
+            return False
+        if res is None or not res.replies:
+            _judge_failed(env, len(chunk_ids), f"{judge.name} {failure}")
+            continue
+        _record_reply_event(env, res)
+        with env.shared.lock, env.ctx.Session() as db:
+            _add_judge_tally(db, env, _settle_batch(db, env, judge, chunk_ids, res))
+            db.commit()
+    return True
+
+
+def _judge_proposals(env: _Env, judge: Runner) -> None:
+    """The judge phase (spec, Scan): once, over every glossary proposal still pending, the older ones too, in
+    batches of JUDGE_BATCH. Accepted, rejected and flagged proposals are never asked again."""
+    with env.ctx.Session() as db:
+        rows = db.query(Proposal.id).filter(Proposal.kind == "glossary", Proposal.status == "pending").order_by(Proposal.id)
+        ids = [pid for (pid,) in rows]
+        job = db.get(Job, env.job_id)
+        job.summary = {**job.summary, "judge": dict.fromkeys(JUDGE_KEYS, 0)}
+        db.commit()
+    with procs.owned_by((env.ctx.slug, env.job_id)):  # Stop kills the judge's child process too
+        for start in range(0, len(ids), JUDGE_BATCH):
+            if not _judge_batch(env, judge, ids[start : start + JUDGE_BATCH]):
+                return
+
+
 def run_prepare(
     ctx: ProjectContext,
     job_id: int,
     runner: Runner,
     fallback: Runner | None = None,
     base_style: str = BASE_STYLE_GUIDE,
+    judge: Runner | None = None,
 ) -> None:
     """Runs a prepare job. Phase 1: the style guide batch alone, for an empty guide, accepted when it is usable.
-    Phase 2: the glossary and character batches, which carry that guide (spec 2.1-2.3)."""
+    Phase 2: the glossary and character batches, which carry that guide (spec 2.1-2.3). Phase 3, with a judge: it
+    settles every pending glossary proposal."""
     with _fails_job_on_error(ctx, job_id):
         if not _claim(ctx, job_id):
             return
@@ -816,4 +944,6 @@ def run_prepare(
             else:
                 env = replace(env, guide=written)
         hit_failed_limit = _run_batches(env, batches)
+        if judge is not None and not hit_failed_limit and not _is_stopped(env):
+            _judge_proposals(env, judge)
         _finish(ctx, job_id, hit_failed_limit)
