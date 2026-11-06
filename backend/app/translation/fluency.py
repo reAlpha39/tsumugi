@@ -10,10 +10,11 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, Revision
+from app.glossary_forms import KIND_FLEXIBLE, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.projects import parser_config
-from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
+from app.qc.rules import apply_qc, qc_env, qc_label, run_qc, with_form
 from app.queries import needs_polish_filter
 from app.translation.autofix import _issue_id, issue_ids
 from app.translation.chunker import (
@@ -119,16 +120,23 @@ def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
     for e in entries:
         if not e.target_term or not e.target_term.strip():
             continue
-        raw_term = e.target_term.strip()
-        norm_term = _normalize_hyphens(raw_term)
-        key = norm_term.lower()
-        if key in seen:
-            continue
-        flags = 0 if norm_term[0].isupper() else re.IGNORECASE
-        pattern = rf"(?<!\w){re.escape(norm_term)}(?!\w)"
-        if re.search(pattern, norm_text, flags):
-            seen.add(key)
-            matched_terms.append(_flat(raw_term))
+        terms = forms_of(db, e) if e.kind == KIND_FLEXIBLE else (e.target_term,)
+        normalized = [_normalize_hyphens(term.strip()) for term in terms if term and term.strip()]
+        def occurs(term: str) -> bool:  # a flexible form in any case, as the guard matches it
+            flags = re.IGNORECASE if e.kind == KIND_FLEXIBLE or not term[0].isupper() else 0
+            return bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", norm_text, flags))
+        if any(occurs(term) for term in normalized):
+            if e.kind == KIND_FLEXIBLE:
+                key = f"entry:{e.id}"
+                if key not in seen:
+                    seen.add(key)
+                    matched_terms.append(f"{' | '.join(_flat(term) for term in terms)} (entry {e.id}, flexible)")
+            else:
+                norm_term = normalized[0]
+                key = norm_term.lower()
+                if key not in seen:
+                    seen.add(key)
+                    matched_terms.append(_flat(terms[0]))
     if not matched_terms:
         return EMPTY
     return "\n".join(f"- {term}" for term in matched_terms)
@@ -157,6 +165,7 @@ def build_fluency_request(
     glossary_text = _fluency_glossary_block(db, context)
 
     lines_data: list[dict[str, Any]] = []
+    term_notes_by_line = notes_for_lines(db, [line.id for line in context.lines])
     for cl in context.lines:
         item: dict[str, Any] = {
             "id": str(cl.id),
@@ -166,6 +175,8 @@ def build_fluency_request(
             char = characters_by_id[cl.character_id]
             if char.name_en and char.name_en.strip():
                 item["speaker"] = char.name_en.strip()
+        if (term_notes := term_notes_by_line.get(cl.id)):
+            item["term_notes"] = [{"entry": entry_id, "note": note} for entry_id, note in term_notes]
         lines_data.append(item)
 
     values = {
@@ -206,6 +217,7 @@ def apply_fluency(
     config: ParserConfig,
     include_accepted: bool,
     glossary_targets: Sequence[str],
+    form_groups: Sequence[tuple[str, ...]] = (),
     standalone_honorifics: bool,
 ) -> FluencyOutcome | None:
     """Applies a fluency reply to a line with the cultural guard and a QC strict-subset check."""
@@ -264,15 +276,27 @@ def apply_fluency(
                 after=selected,
             )
 
-        guard = check_rewrite(
-            masked_selected,
-            reply.text,
-            glossary_targets,
-            standalone_honorifics=standalone_honorifics,
-        )
-        if not guard.ok:
-            dropped_desc = ", ".join(guard.dropped)
-            guard_note = with_answered(f"Dropped {dropped_desc}; proposed: {reply.text}", reply)
+        proposed_form = parse_new_form(reply.extra)
+        proposed_entry = db.get(GlossaryEntry, proposed_form.entry_id) if proposed_form else None
+        refusal = check_new_form(db, line, proposed_form, text) if proposed_form else None
+        guard_groups = form_groups
+        if proposed_form and proposed_entry:
+            entries = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
+            guard_groups = tuple(
+                (*forms_of(db, entry), proposed_form.form) if entry.id == proposed_entry.id else forms_of(db, entry)
+                for entry in entries if entry.kind == KIND_FLEXIBLE and entry.target_term
+            )
+        if refusal:
+            guard = None
+        else:
+            guard = check_rewrite(
+                masked_selected, reply.text, glossary_targets,
+                standalone_honorifics=standalone_honorifics,
+                form_groups=guard_groups,
+            )
+        if refusal or not guard.ok:
+            dropped_desc = f"New form refused: {refusal}" if refusal else f"Dropped {', '.join(guard.dropped)}"
+            guard_note = with_answered(f"{dropped_desc}; proposed: {reply.text}", reply)
             now = datetime.now(UTC)
 
             if line.status == "drafted":
@@ -322,6 +346,9 @@ def apply_fluency(
 
         # Guard passed: check QC strict-subset before mutating line
         env = qc_env(db)
+        if proposed_form:
+            entry = db.get(GlossaryEntry, proposed_form.entry_id)
+            env = with_form(env, entry.source_term, proposed_form.form)
         candidate_issues = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env)]
         candidate_counts = issue_ids(candidate_issues)
         current_counts = issue_ids(line.qc_issues or [])
@@ -357,6 +384,8 @@ def apply_fluency(
             )
 
         # Guard and QC passed: apply rewrite
+        if proposed_form:
+            add_pending_form(db, line, proposed_form, "fluency")
         now = datetime.now(UTC)
         revision = Revision(
             line_id=line.id,

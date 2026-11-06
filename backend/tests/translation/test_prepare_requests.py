@@ -9,6 +9,7 @@ from app.translation.prepare import (
     KNOWN_ENTRIES,
     NOTE_CUT,
     SYSTEM_PREFIX,
+    SYSTEM,
     GlossaryReply,
     glossary_request,
     parse_glossary_reply,
@@ -38,7 +39,17 @@ def test_a_batch_of_ten_with_eight_samples_fits_the_agy_limit():
 
 def test_parse_a_proposed_reply():
     r = parse_glossary_reply(Reply("Hakarigoto", "Recurring.", {"category": "concept", "marker": "drift", "entry_note": " Keep. "}))
-    assert r == GlossaryReply("Hakarigoto", "Recurring.", "concept", "drift", "Keep.")
+    assert r == GlossaryReply("Hakarigoto", "Recurring.", "concept", "drift", "Keep.", "fixed")
+
+
+def test_the_glossary_system_prompt_asks_for_a_kind():
+    assert all(word in SYSTEM for word in ("kind", "fixed", "flexible"))
+
+
+def test_parse_reads_the_kind_and_defaults_to_fixed():
+    assert parse_glossary_reply(Reply("term", "", {"kind": "flexible"})).kind == "flexible"
+    assert parse_glossary_reply(Reply("term", "", {})).kind == "fixed"
+    assert parse_glossary_reply(Reply("term", "", {"kind": "other"})).kind == "fixed"
 
 
 def test_a_dash_is_declined_and_a_missing_reply_is_unusable():
@@ -80,3 +91,8 @@ def test_a_reply_without_a_letter_or_a_placeholder_is_unusable(text):
 def test_the_agents_note_is_flattened_and_capped():
     assert len(parse_glossary_reply(Reply("term", "n" * 100_000, {})).note) <= NOTE_CUT
     assert parse_glossary_reply(Reply("term", " a\n b\r\n  c ", {})).note == "a b c"
+
+
+def test_the_glossary_system_prompt_explains_a_flexible_kind():
+    assert '"stiff" marker on a way of speaking is a strong hint for "flexible"' in SYSTEM
+    assert 'when "kind" is "flexible", say why in "note"' in SYSTEM

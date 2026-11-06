@@ -1,5 +1,5 @@
 from app.api import projects as projects_api
-from app.db.models import Character, Job, Line, Project, Proposal
+from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.translation.name_job import run_name_speakers
 from tests.fakes import FakeRunner, PrepareRunner
 from tests.prepare_helpers import add_glossary_entry, seed, seed_character, seed_style_guide
@@ -448,3 +448,20 @@ def test_a_name_speakers_job_records_its_runner(client, project_slug, db_for, mo
     jid = client.post(f"/api/projects/{project_slug}/name-speakers").json()["id"]
     with db_for(project_slug) as db:
         assert db.get(Job, jid).summary == {"runners": {"names": {"name": "fake", "kind": "api"}}}
+
+
+def test_accept_glossary_kind_edit_persists(client, project_slug, db_for):
+    ids = seed(db_for, project_slug, [("甲", "pending")])
+    res = client.post(f"/api/projects/{project_slug}/proposals/{ids['甲']}/accept", json={"kind": "flexible"})
+    assert res.status_code == 200 and res.json()["payload"]["kind"] == "flexible"
+    with db_for(project_slug) as db:
+        assert db.query(GlossaryEntry).one().kind == "flexible"
+
+
+def test_accept_glossary_rejects_invalid_kind_edit(client, project_slug, db_for):
+    ids = seed(db_for, project_slug, [("甲", "pending")])
+    res = client.post(f"/api/projects/{project_slug}/proposals/{ids['甲']}/accept", json={"kind": "other"})
+    assert res.status_code == 422
+    with db_for(project_slug) as db:
+        assert db.query(GlossaryEntry).count() == 0
+        assert db.get(Proposal, ids["甲"]).status == "pending"

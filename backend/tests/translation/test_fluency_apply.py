@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 import re
 import pytest
 
-from app.db.models import AiResponse, Job, Line, Project, Revision
+from app.db.models import AiResponse, GlossaryEntry, GlossaryForm, Job, Line, Project, Revision, TermNote
 from app.importer import ORPHANED
 from app.qc.rules import BOX_OVERFLOW, JP_PUNCTUATION, apply_qc
 from app.translation.fluency import FluencyOutcome, apply_fluency
@@ -509,7 +509,7 @@ def test_fluency_apply_flag_note_holds_masked_tag_not_unmasked(ctx_with_lines):
         assert '[voice storage="s01"]' not in line.flags[0]["note"]
 
 
-def _rewrite(db, line, *, text, glossary_targets=(), standalone_honorifics=True):
+def _rewrite(db, line, *, text, glossary_targets=(), form_groups=(), standalone_honorifics=True):
     """Applies a rewrite reply to a drafted line, selected being the line's current translation."""
     return apply_fluency(
         db,
@@ -521,6 +521,7 @@ def _rewrite(db, line, *, text, glossary_targets=(), standalone_honorifics=True)
         config=SAMPLE_CONFIG,
         include_accepted=False,
         glossary_targets=glossary_targets,
+        form_groups=form_groups,
         standalone_honorifics=standalone_honorifics,
     )
 
@@ -565,6 +566,24 @@ def test_fluency_apply_passes_glossary_targets_to_the_guard(ctx_with_lines):
         applied = _rewrite(db, line, text="She arrived today.")
         assert applied.action == "rewrote"
         assert line.translation == "She arrived today."
+
+
+def test_apply_fluency_passes_form_groups_to_the_guard(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    group = ("Atashi-chan-sama", "the great me")
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "That's why Atashi-chan-sama got asked."
+        db.commit()
+
+        outcome = _rewrite(
+            db, line,
+            text="That's why the great me got dragged into this.",
+            form_groups=[group],
+        )
+
+        assert outcome.action == "rewrote"
+        assert line.translation == "That's why the great me got dragged into this."
 
 
 @pytest.mark.parametrize(
@@ -738,3 +757,141 @@ def test_fluency_apply_without_valid_action_or_payload_writes_nothing(ctx_with_l
         assert line.translation == "Line 1 translation" and line.status == "drafted" and not line.flags
         assert db.query(Revision).filter_by(line_id=line.id).count() == 0
         assert db.query(AiResponse).filter_by(line_id=line.id).count() == 0
+
+
+def test_a_backed_new_form_is_saved_and_pending(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry); db.flush()
+        db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
+        line.status, line.translation = "drafted", "Atashi-chan-sama is here"
+        db.flush(); apply_qc(line, SAMPLE_CONFIG); db.commit()
+        outcome = apply_fluency(db, line, Reply("the great me is here", "More natural", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(("Atashi-chan-sama",),), standalone_honorifics=True)
+        assert outcome.action == "rewrote"
+        form = db.query(GlossaryForm).filter_by(entry_id=entry.id).one()
+        assert (form.status, form.origin, form.line_id, form.draft_note) == ("pending", "fluency", line.id, "boasting")
+        assert not line.qc_issues
+
+
+def test_an_unbacked_new_form_flags_the_line(ctx_with_lines):
+    from app.db.models import GlossaryEntry, GlossaryForm
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry); db.flush()
+        line.status, line.translation = "drafted", "Atashi-chan-sama is here"
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        result = apply_fluency(db, line, Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(("Atashi-chan-sama",),), standalone_honorifics=True)
+        assert result.action == "flagged"
+        assert "New form refused: no Draft note on this line backs it" in result.note
+        assert line.translation == "Atashi-chan-sama is here"
+        assert db.query(GlossaryForm).count() == 0
+
+
+def test_a_second_chunk_sees_the_first_chunks_form(ctx_with_lines):
+    from app.db.models import GlossaryEntry, GlossaryForm, TermNote
+    from app.glossary_forms import forms_of
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry); db.flush()
+        for row in lines[1:3]:
+            line = db.get(Line, row.id)
+            db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
+            line.status, line.translation = "drafted", "Atashi-chan-sama is here"
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        first = db.get(Line, lines[1].id)
+        first_result = apply_fluency(db, first, Reply("the great me is here", "Boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=first.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(forms_of(db, entry),), standalone_honorifics=True)
+        assert first_result.action == "rewrote"
+        second = db.get(Line, lines[2].id)
+        second_result = apply_fluency(db, second, Reply("The Great Me is here", "Same boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"THE GREAT ME","reason":"a boast"}}), selected=second.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(forms_of(db, entry),), standalone_honorifics=True)
+        assert second_result.action == "rewrote"
+        assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 1
+
+
+def test_a_fifth_form_flags_the_line_and_keeps_its_existing_wording(ctx_with_lines):
+    from app.db.models import GlossaryEntry, GlossaryForm, TermNote
+    from app.glossary_forms import FORM_CAP
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term="あたし", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry); db.flush()
+        db.add_all([
+            GlossaryForm(entry_id=entry.id, text=f"listed {n}", status="listed", origin="owner")
+            for n in range(FORM_CAP - 2)
+        ])
+        db.add(GlossaryForm(entry_id=entry.id, text="pending", status="pending", origin="fluency"))
+        db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
+        line.status, line.translation = "drafted", "Atashi-chan-sama is here"
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        result = apply_fluency(db, line, Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=((entry.target_term,),), standalone_honorifics=True)
+        assert result.action == "flagged"
+        assert line.translation == "Atashi-chan-sama is here"
+        assert "New form refused: entry " + str(entry.id) + " already has 4 forms" in result.note
+        assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == FORM_CAP - 1
+
+
+@pytest.mark.parametrize('other_kind', ['fixed', 'flexible'])
+def test_new_form_does_not_relax_an_overlapping_other_entry(ctx_with_lines, other_kind):
+    from app.glossary_forms import guard_terms
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        entry = GlossaryEntry(source_term='first', target_term='Shared', kind='flexible')
+        other = GlossaryEntry(source_term='second', target_term='Shared', kind=other_kind)
+        db.add_all([entry, other]); db.flush()
+        db.add(TermNote(entry_id=entry.id, line_id=line.id, note='backed'))
+        line.status, line.translation = 'drafted', 'Shared is here'
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        targets, groups = guard_terms(db)
+        result = apply_fluency(db, line, Reply('Alternative is here', 'Edit', {'action': 'rewrite', 'new_form': {'entry': entry.id, 'form': 'Alternative', 'reason': 'backed'}}), selected=line.translation, author='polisher', job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=targets, form_groups=groups, standalone_honorifics=True)
+        assert result.action == 'flagged'
+        assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 0
+
+
+def test_save_fluency_refreshes_pending_forms_and_enforces_cap(ctx_with_lines, monkeypatch):
+    from types import SimpleNamespace
+    from app.translation import pipeline
+    from app.translation.runners import RunnerResult
+    ctx, rows = ctx_with_lines
+    monkeypatch.setattr(pipeline, '_record_outcome', lambda *args: None)
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term='first', target_term='Original', kind='flexible')
+        job = Job(stage='fluency')
+        db.add_all([entry, job]); db.flush()
+        db.add_all([GlossaryForm(entry_id=entry.id, text=f'listed {i}', status='listed', origin='owner') for i in range(2)])
+        lines = [db.get(Line, row.id) for row in rows[1:4]]
+        for line in lines:
+            line.status, line.translation = 'drafted', 'Original is here'
+            db.add(TermNote(entry_id=entry.id, line_id=line.id, note='backed'))
+            apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        run = SimpleNamespace(job_id=job.id, runner=SimpleNamespace(author='polisher'), standalone_honorifics=True)
+        def reply(text, form=None):
+            extra = {'action': 'rewrite'}
+            if form:
+                extra['new_form'] = {'entry': entry.id, 'form': form, 'reason': 'backed'}
+            return Reply(text, 'Edit', extra)
+        replies = {lines[0].id: reply('Alternative is here', 'Alternative'), lines[1].id: reply('Alternative is nearby'), lines[2].id: reply('Another is here', 'Another')}
+        result = RunnerResult(replies, None, None, None, 'test')
+        pipeline._save_fluency(db, run, job, lines, SAMPLE_CONFIG, [result])
+        assert lines[0].translation == 'Alternative is here'
+        assert lines[1].translation == 'Alternative is nearby'
+        assert lines[2].translation == 'Original is here'
+        assert 'already has 4 forms' in lines[2].flags[-1]['note']
+
+
+def test_oversized_new_form_id_is_ignored_through_fluency(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = 'drafted', 'Hello there'
+        apply_qc(line, SAMPLE_CONFIG); db.commit()
+        result = apply_fluency(db, line, Reply('Hello again', 'Edit', {'action': 'rewrite', 'new_form': {'entry': 2**100, 'form': 'again', 'reason': 'x'}}), selected=line.translation, author='polisher', job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), standalone_honorifics=True)
+        assert result.action == 'rewrote'
+        assert db.query(GlossaryForm).count() == 0

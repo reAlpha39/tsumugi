@@ -8,7 +8,7 @@ Pure function module that verifies a fluency rewrite does not drop:
 """
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 import re
 
@@ -54,7 +54,7 @@ def _normalize(text: str) -> str:
 
 
 def _extract_honorifics(
-    text: str, *, standalone_honorifics: bool
+    text: str, *, standalone_honorifics: bool, exempt_spans: Sequence[tuple[int, int]] = ()
 ) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
     """Extract honorific pairs and standalone honorific words from text.
 
@@ -65,8 +65,16 @@ def _extract_honorifics(
     pairs: dict[tuple[str, str], str] = {}
     standalone: dict[str, str] = {}
 
-    for token in _TOKEN_RE.findall(text):
-        parts = token.split("-")
+    def exempt(start: int, end: int) -> bool:
+        return any(left <= start and end <= right for left, right in exempt_spans)
+
+    for match in _TOKEN_RE.finditer(text):
+        parts = match.group().split("-")
+        offsets = []
+        offset = match.start()
+        for part in parts:
+            offsets.append(offset)
+            offset += len(part) + 1
         suffix_indexes: set[int] = set()  # parts consumed as the suffix of a recognised pair
         for i in range(1, len(parts)):
             host = parts[i - 1]
@@ -75,12 +83,13 @@ def _extract_honorifics(
             if suffix_lower in HONORIFIC_SUFFIXES and sum(c.isalpha() for c in host) >= 2:
                 suffix_indexes.add(i)
                 key = (host.lower(), suffix_lower)
-                if key not in pairs:
+                if key not in pairs and not exempt(offsets[i - 1], offsets[i] + len(suffix)):
                     pairs[key] = f"{host}-{suffix}"
         if standalone_honorifics:
             for i, part in enumerate(parts):
                 word_lower = part.lower()
-                if i not in suffix_indexes and word_lower in STANDALONE_HONORIFICS:
+                if (i not in suffix_indexes and word_lower in STANDALONE_HONORIFICS
+                        and not exempt(offsets[i], offsets[i] + len(part))):
                     standalone.setdefault(word_lower, part)
 
     return pairs, standalone
@@ -92,6 +101,7 @@ def check_rewrite(
     glossary_targets: Iterable[str],
     *,
     standalone_honorifics: bool,
+    form_groups: Sequence[tuple[str, ...]] = (),
 ) -> GuardResult:
     """Check whether a fluency rewrite drops placeholders, glossary terms, or honorifics.
 
@@ -116,7 +126,8 @@ def check_rewrite(
     for ph in sorted(dropped_placeholders.elements()):
         dropped.append(f"placeholder {ph}")
 
-    # 2. Glossary target terms
+    # 2. Fixed glossary targets and flexible groups
+    exempt_spans: list[tuple[int, int]] = []
     seen_terms: set[str] = set()
     for raw_term in glossary_targets:
         norm_term = _normalize(raw_term).strip()
@@ -131,9 +142,29 @@ def check_rewrite(
         if regex.search(norm_draft) and not regex.search(norm_rewrite):
             dropped.append(f"glossary term {norm_term}")
 
+    for group in form_groups:
+        found = tuple(
+            term for term in group
+            if (regex := _term_pattern(term)) and regex.search(norm_draft)
+        )
+        if not found:
+            continue
+        rewrite_forms = tuple(
+            term for term in group
+            if (regex := _term_pattern(term)) and regex.search(norm_rewrite)
+        )
+        if not rewrite_forms:
+            dropped.append(f"glossary term {_normalize(found[0]).strip()}")
+        else:
+            for form in found:
+                regex = _term_pattern(form)
+                if regex and not regex.search(norm_rewrite):
+                    exempt_spans.extend(match.span() for match in regex.finditer(norm_draft))
+
     # 3. Honorific pairs and standalone words
+    # Exempt only honorific occurrences wholly inside a replaced form.
     draft_pairs, draft_standalone = _extract_honorifics(
-        norm_draft, standalone_honorifics=standalone_honorifics
+        norm_draft, standalone_honorifics=standalone_honorifics, exempt_spans=exempt_spans
     )
     rewrite_pairs, rewrite_standalone = _extract_honorifics(
         norm_rewrite, standalone_honorifics=standalone_honorifics
@@ -151,3 +182,12 @@ def check_rewrite(
             dropped.append(f"standalone honorific {draft_standalone[word_key]}")
 
     return GuardResult(dropped=tuple(dropped))
+
+
+def _term_pattern(raw_term: str) -> re.Pattern[str] | None:
+    """A flexible form in any case: its capital may only mark the sentence start it was recorded from."""
+    term = _normalize(raw_term).strip()
+    if not term:
+        return None
+    flags = re.IGNORECASE
+    return re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", flags)

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sweep } from './layoutSweep.js'
@@ -216,6 +216,76 @@ test.describe('layout sweep', () => {
     await search.focus()
     await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineStyle)).toBe('solid')
     await expect.poll(() => search.evaluate(input => getComputedStyle(input).outlineWidth)).toBe('2px')
+  })
+
+  test('Reference Forms and Glossary forms wrap long Japanese text and notes in both themes', async ({ page }) => {
+    const fixture = JSON.parse(readFileSync(join(tmpdir(), 'gt-e2e', 'layout-forms.json'), 'utf8'))
+    const japanese = fixture.japanese as string
+    const longNote = fixture.long_note as string
+    const longReason = fixture.long_reason as string
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout/glossary/pending-forms', route => route.fulfill({ json: fixture.pending_forms }))
+    await page.route('**/api/projects/layout/glossary/1/notes', route => route.fulfill({ json: fixture.term_notes }))
+    await page.route('**/api/projects/layout/glossary', route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: [fixture.glossary] })
+      return route.continue()
+    })
+
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/settings/glossary')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.getByRole('button', { name: 'Show forms for term 1' }).click()
+        await expect(page.getByRole('region', { name: `Forms for ${japanese}` })).toBeVisible()
+        await expect(page.getByLabel('When to use Hakarigoto ritual')).toHaveValue(longNote)
+        const whenNote = page.getByLabel('When to use Hakarigoto ritual')
+        const noteLayout = await whenNote.evaluate((field) => ({
+          tag: field.tagName,
+          lines: field.scrollHeight / parseFloat(getComputedStyle(field).lineHeight),
+          overflow: field.scrollWidth - field.clientWidth,
+        }))
+        expect(noteLayout.tag).toBe('TEXTAREA')
+        expect(noteLayout.lines).toBeGreaterThan(2)
+        expect(noteLayout.overflow).toBeLessThanOrEqual(2)
+        const formsCard = page.getByRole('region', { name: `Forms for ${japanese}` })
+        expect(await formsCard.evaluate((card) => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(2)
+        await expect(page.getByLabel('Term 1 Japanese')).toHaveValue(japanese)
+        const japaneseField = page.getByLabel('Term 1 Japanese')
+        expect(await japaneseField.evaluate((field) => field.tagName)).toBe('INPUT')  // a term never holds a line break
+        await expect(page.getByRole('button', { name: 'Keep Hakarigoto ceremony' })).toBeVisible()
+        await expect(page.getByText('Pending', { exact: true })).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
+        await page.screenshot({ path: `/tmp/task3-glossary-${theme}-${width}.png`, fullPage: true })
+      }
+    }
+
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/reference')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.getByRole('tab', { name: /forms/i }).click()
+        const card = page.getByRole('article', { name: `${japanese} glossary forms` })
+        await expect(card).toBeVisible()
+        await expect(card.getByText(longReason)).toBeVisible()
+        await expect(card.getByText(longNote).first()).toBeVisible()
+        await expect(card.getByText('Fluency', { exact: true })).toBeVisible()  // pending forms come from Fluency or Escalate
+        const measured = await card.evaluate((article) => {
+          const term = article.querySelector('h2[lang="ja"]')!.getBoundingClientRect()
+          const box = article.getBoundingClientRect()
+          return {
+            termInside: term.left >= box.left && term.right <= box.right + 1,
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            cardOverflow: article.scrollWidth - article.clientWidth,
+          }
+        })
+        expect(measured.termInside, `Japanese source stays inside the card at ${width}px in ${theme}`).toBe(true)
+        expect(measured.overflow, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(measured.cardOverflow, `card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        await page.screenshot({ path: `/tmp/task3-reference-${theme}-${width}.png`, fullPage: true })
+      }
+    }
   })
 
   test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {

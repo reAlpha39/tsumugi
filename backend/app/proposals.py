@@ -15,6 +15,7 @@ from app.characters import (
     resolve_speakers,
 )
 from app.db.models import Character, GlossaryEntry, Project, Proposal
+from app.glossary_forms import KINDS as GLOSSARY_KINDS, KIND_FIXED, delete_entry_children
 
 CATEGORIES = ("location", "item", "concept", "other")
 KINDS = ("glossary", "character", "style_guide")
@@ -34,8 +35,8 @@ def _already_in_glossary(term: str, english: str | None = None) -> ProposalConfl
     return ProposalConflict(f'"{term}" is already in the glossary{held}')
 
 
-def _merged_fields(payload: Mapping[str, object], edits: Mapping[str, str | None]) -> tuple[str, str, str]:
-    """The (english, category, entry_note) to write: the owner's edit over the proposal's payload."""
+def _merged_fields(payload: Mapping[str, object], edits: Mapping[str, str | None]) -> tuple[str, str, str, str]:
+    """The glossary fields to write: the owner's edit over the proposal's payload."""
     raw_english = edits["english"] if "english" in edits else payload.get("english")
     english = (raw_english or "").strip()
     if not english:
@@ -50,8 +51,13 @@ def _merged_fields(payload: Mapping[str, object], edits: Mapping[str, str | None
     if category not in CATEGORIES:
         raise ProposalInvalid(f"unknown category: {category}")
 
+    raw_kind = edits.get("kind", payload.get("kind", KIND_FIXED))
+    kind = (raw_kind or "").strip()
+    if kind not in GLOSSARY_KINDS:
+        raise ProposalInvalid(f"unknown kind: {kind}")
+
     raw_note = edits["entry_note"] if "entry_note" in edits else payload.get("entry_note")
-    return english, category, _note_to_write(payload, english, (raw_note or "").strip())
+    return english, category, _note_to_write(payload, english, (raw_note or "").strip()), kind
 
 
 def _note_to_write(payload: Mapping[str, object], english: str, note: str) -> str:
@@ -64,7 +70,7 @@ def _note_to_write(payload: Mapping[str, object], english: str, note: str) -> st
 
 def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
     payload = dict(proposal.payload or {})
-    english, category, entry_note = _merged_fields(payload, dict(edits or {}))
+    english, category, entry_note, kind = _merged_fields(payload, dict(edits or {}))
 
     if held := db.query(GlossaryEntry).filter_by(source_term=proposal.key).first():
         # The entry came in another way (Settings, the assistant) while the proposal sat pending. When it says the same,
@@ -72,9 +78,9 @@ def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] |
         if held.target_term.strip().casefold() != english.casefold():
             raise _already_in_glossary(proposal.key, held.target_term)
         # settled: Accept wrote nothing, so a rollback must leave the entry alone.
-        return {"english": held.target_term, "category": held.category, "entry_note": held.notes or "", "settled": True}
+        return {"english": held.target_term, "category": held.category, "entry_note": held.notes or "", "kind": held.kind, "settled": True}
 
-    entry = GlossaryEntry(source_term=proposal.key, target_term=english, category=category, notes=entry_note)
+    entry = GlossaryEntry(source_term=proposal.key, target_term=english, category=category, notes=entry_note, kind=kind)
     try:
         with db.begin_nested():  # a Settings POST of the same term can land after the check above
             db.add(entry)
@@ -82,7 +88,7 @@ def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] |
     except IntegrityError as exc:
         raise _already_in_glossary(proposal.key) from exc
 
-    return {"english": english, "category": category, "entry_note": entry_note}
+    return {"english": english, "category": category, "entry_note": entry_note, "kind": kind}
 
 
 def _accept_character(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
@@ -197,8 +203,9 @@ def _rollback_glossary(db: Session, proposal: Proposal) -> None:
     held = db.query(GlossaryEntry).filter_by(source_term=proposal.key).first()
     if held is None or payload.get("settled"):
         return
-    if held.target_term != payload.get("english"):
+    if held.target_term != payload.get("english") or held.kind != payload.get("kind", KIND_FIXED):
         raise _changed_since_accepted(f'the glossary entry for "{proposal.key}"')
+    delete_entry_children(db, held.id)
     db.delete(held)
 
 

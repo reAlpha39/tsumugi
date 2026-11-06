@@ -10,7 +10,10 @@ import type {
   FileOut,
   GamePatch,
   GlossaryBody,
+  GlossaryForm,
   GlossaryOut,
+  PendingForm,
+  TermNoteOut,
   HistoryEntry,
   HostSettings,
   ImportSummary,
@@ -200,6 +203,15 @@ export const createGlossaryEntry = (slug: string, body: GlossaryBody) => request
 export const updateGlossaryEntry = (slug: string, id: number, body: Partial<GlossaryBody>) =>
   request<GlossaryOut>('PATCH', `${base(slug)}/glossary/${id}`, body)
 export const deleteGlossaryEntry = (slug: string, id: number) => request<void>('DELETE', `${base(slug)}/glossary/${id}`)
+export const addGlossaryForm = (slug: string, entryId: number, body: { text: string; when_note: string }) =>
+  request<GlossaryForm>('POST', `${base(slug)}/glossary/${entryId}/forms`, body)
+export const keepGlossaryForm = (slug: string, formId: number, body: { when_note: string }) =>
+  request<GlossaryForm>('POST', `${base(slug)}/glossary/forms/${formId}/keep`, body)
+export const updateGlossaryForm = (slug: string, formId: number, body: { when_note: string }) =>
+  request<GlossaryForm>('PATCH', `${base(slug)}/glossary/forms/${formId}`, body)
+export const removeGlossaryForm = (slug: string, formId: number) => request<void>('DELETE', `${base(slug)}/glossary/forms/${formId}`)
+export const getPendingForms = (slug: string) => request<PendingForm[]>('GET', `${base(slug)}/glossary/pending-forms`)
+export const getTermNotes = (slug: string, entryId: number) => request<TermNoteOut[]>('GET', `${base(slug)}/glossary/${entryId}/notes`)
 
 // Setup
 export const startPrepare = (slug: string, includeDeclined = false) =>

@@ -196,6 +196,7 @@ export function proposal(id: number, overrides: Partial<GlossaryProposal> = {}):
       english: 'Hakarigoto',
       category: 'concept',
       entry_note: '',
+      kind: 'fixed',
       marker: '',
       evidence: { form_lines: 1, term_lines: 1 },
       sample_line_ids: [id],

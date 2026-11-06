@@ -177,3 +177,13 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - AdvHD: **only the `.arc` container is detected.** A `.pfs` game is Artemis's, not this engine's, and AdvHD is registered last so no folder an earlier engine claims is taken from it.
 - AdvHD: markup is masked on import, and markup the masker does not know makes that script unreadable rather than being translated around: `{base:reading}` becomes a `base《reading》` hint (dropped on export), a `%` code becomes a kept `[Tn]` token, and any other `{}`/`[]` raises `UnknownMarkup`. Measured on eromanga: 11 ruby spans and 2 `%XS20` codes in 4,636 messages; 虜ノ桜 had none in 15,770.
 - AdvHD: **an install whose copy fails, and whose rollback of an earlier archive also fails, leaves that archive holding our patch with its `<name>.tsumugi-orig` still beside it, and writes no install record.** The next Install refuses it as "neither ... nor our last patch", and Uninstall does nothing because the record was never written. Recovery: copy the `.tsumugi-orig` over the archive by hand. The server log names the archive ("could not put ... back").
+
+## Glossary notes layer
+
+- With the Judge Off, a Draft runner that returns no `term_notes` means no new forms: Fluency and Escalate may only use forms already listed or pending.
+- Lines accepted before a form was added are not revisited; only a later run, a re-check from a glossary change, or the owner's edit picks the form up.
+- A pending form is usable at once and a line is never held for it; rolling it back sends the lines using it back through the re-check.
+- A flexible form matches in any case (its capital may only mark where it was first used); a fixed term starting with a capital still matches case-sensitively. QC's glossary check matches a form inside a longer word ("Ms. K" in "Ms. Kat") where the Fluency guard needs a whole word, so such a rewrite is refused by the guard.
+- Switching a flexible entry to fixed keeps its forms in the database (switching back restores them); pending forms of a fixed entry still show on Reference > Forms.
+- The Judge (part 2 of the spec) is not built: with forms of equal fit, the runner picks.
+- e2e `log prose stays whole while paths wrap inside a narrow pane` (`e2e/layout.spec.ts`) fails on `main` (`b649890`) and on this branch alike (`Cannot read properties of undefined (reading 'textContent')`); not investigated.

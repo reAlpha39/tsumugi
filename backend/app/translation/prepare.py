@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core import proc as procs
 from app.core.config import Settings
 from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
+from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
@@ -77,8 +78,9 @@ Reply with only one JSON object from each candidate number to:
 - "category": one of "location", "item", "concept", "other".
 - "marker": "drift" if translations in the samples are inconsistent, "stiff" if the current rendering is overly literal, or "" otherwise.
 - "entry_note": guidance to put in the glossary notes, or "".
+- "kind": "fixed" for a term that names one thing (person, place, organisation, item, setting term), "flexible" for a way of speaking (a self-reference, a form of address, a title used as a nickname, a catchphrase); "fixed" when unsure. A "stiff" marker on a way of speaking is a strong hint for "flexible"; when "kind" is "flexible", say why in "note".
 Write no other text.
-Example reply: {{"1": {{"text": "Hyouji", "note": "Setting term, samples drift between Hyouji and Hakarigoto.", "category": "concept", "marker": "drift", "entry_note": "Keep Hyouji."}}, "2": {{"text": "-", "note": "Ordinary word.", "category": "other", "marker": "", "entry_note": ""}}}}"""
+Example reply: {{"1": {{"text": "Hyouji", "note": "Setting term, samples drift between Hyouji and Hakarigoto.", "category": "concept", "marker": "drift", "entry_note": "Keep Hyouji.", "kind": "fixed"}}, "2": {{"text": "-", "note": "Ordinary word.", "category": "other", "marker": "", "entry_note": "", "kind": "fixed"}}}}"""
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,7 @@ class GlossaryReply:
     category: str
     marker: str
     entry_note: str
+    kind: str
 
 
 def glossary_request(
@@ -181,6 +184,8 @@ def parse_glossary_reply(reply: Reply | None) -> GlossaryReply | None:
         if isinstance(raw_entry_note, str)
         else ""
     )
+    raw_kind = extra.get("kind")
+    kind = raw_kind if raw_kind in (KIND_FIXED, KIND_FLEXIBLE) else KIND_FIXED
 
     return GlossaryReply(
         english=english,
@@ -188,6 +193,7 @@ def parse_glossary_reply(reply: Reply | None) -> GlossaryReply | None:
         category=category,
         marker=marker,
         entry_note=entry_note,
+        kind=kind,
     )
 
 
@@ -337,7 +343,8 @@ def _execute_subbatch(
 
 
 def _glossary_proposal(
-    job_id: int, cand: Candidate, parsed: GlossaryReply, sample_line_ids: list[int], by_id: Mapping[int, Line]
+    job_id: int, cand: Candidate, parsed: GlossaryReply, sample_line_ids: list[int], by_id: Mapping[int, Line],
+    characters: Sequence[Character] = (),
 ) -> Proposal:
     if parsed.english is None:
         return Proposal(kind="glossary", key=cand.term, payload={}, status="declined", note=parsed.note, job_id=job_id)
@@ -348,6 +355,7 @@ def _glossary_proposal(
         "marker": parsed.marker,
         "evidence": form_evidence(cand, parsed.english, by_id),
         "sample_line_ids": sample_line_ids,
+        "kind": KIND_FIXED if any(cand.term == c.name_jp or cand.term in (c.aliases or []) for c in characters) else parsed.kind,
     }
     return Proposal(kind="glossary", key=cand.term, payload=payload, status="pending", note=parsed.note, job_id=job_id)
 
@@ -387,7 +395,7 @@ def _collect_glossary(
         if parsed is None:
             continue
         sample_line_ids = [s.line_id for s in samples.get(cand.term, ())]
-        proposals.append(_glossary_proposal(env.job_id, cand, parsed, sample_line_ids, env.by_id))
+        proposals.append(_glossary_proposal(env.job_id, cand, parsed, sample_line_ids, env.by_id, env.characters))
     return _harvest_of(proposals)
 
 
