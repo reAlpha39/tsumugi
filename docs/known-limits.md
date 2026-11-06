@@ -214,7 +214,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A `.ks` speaker read from a tag (`speaker_tag` with `speaker_tag_export: false`, or `speaker_tag_pattern`) is never written: those name boxes stay Japanese, because the game looks the character up by that name (`daunyasan`) or calls it as a macro (`[【澪】]`), and an English name breaks either. The speaker still reaches prompts, characters and Triage. A game that splits `name` on `/` (`莉愛/Ria`) could show English; not built.
 - The first import decides the speaker convention and message-end command by itself only for a new project with no lines; Detect speakers on an existing project proposes speakers only, never `boundary_tags` or `blank_line_ends_message`.
 - Detection never overwrites a key already in `parser_config` (a `null` counts as held); it then says the speaker is set by hand and offers nothing.
-- A candidate must name at least 20% of the messages and at least 50, with at least 2 names and no more than `max(50, 2%)` of the messages as distinct names; a game whose narration is under 20% by an unusual margin, or whose cast changes per line, gets nothing proposed and is edited by hand.
+- A candidate must name at least 20% of the messages and at least 50, with at least 2 names and no more than `max(50, 2%)` of the messages the candidate names as distinct names; a game whose narration is under 20% by an unusual margin, or whose cast changes per line, gets nothing proposed and is edited by hand.
 
 ## Dialogue quote marks
 
