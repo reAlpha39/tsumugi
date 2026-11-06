@@ -219,3 +219,43 @@ test('compact rows retain field and action order with errors under their entry',
   await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
   expect((await screen.findByRole('alert')).closest('tr')).toBe(row.nextElementSibling)
 })
+
+test('form mutations preserve drafts in other rows and expanded forms', async () => {
+  const first = { ...school, kind: 'flexible' as const }
+  const second = { ...sakura, kind: 'flexible' as const }
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([first, second])
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'addGlossaryForm').mockResolvedValue({ id: 9, text: 'academy', when_note: '', status: 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null })
+  render(<GlossaryEditor slug="s" />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Show forms for term 2' }))
+  await userEvent.type(screen.getByLabelText('Term 2 notes'), 'draft')
+  const forms = screen.getAllByLabelText('New form')
+  await userEvent.type(forms[1], 'other draft')
+  await userEvent.type(forms[0], 'academy')
+  await userEvent.click(screen.getAllByRole('button', { name: 'Add form' })[0])
+  await waitFor(() => expect(api.getGlossary).toHaveBeenCalledTimes(2))
+  expect(screen.getByLabelText('Term 2 notes')).toHaveValue('draft')
+  expect(screen.getAllByLabelText('New form')[1]).toHaveValue('other draft')
+})
+
+test('form drafts report dirty and cannot be hidden or invalidated by unsaved kind', async () => {
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([{ ...sakura, kind: 'flexible' }])
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  const onDirtyChange = vi.fn()
+  render(<GlossaryEditor slug="s" onDirtyChange={onDirtyChange} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
+  await userEvent.type(screen.getByLabelText('New form'), 'draft')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  expect(screen.getByRole('button', { name: 'Hide forms for term 1' })).toBeDisabled()
+  await userEvent.selectOptions(screen.getByLabelText('Term 1 kind'), 'fixed')
+  expect(screen.getByLabelText('New form')).toHaveValue('draft')
+})
+
+test('unsaved flexible kind does not expose form actions', async () => {
+  renderEditor([sakura])
+  await userEvent.selectOptions(await screen.findByLabelText('Term 1 kind'), 'flexible')
+  expect(screen.queryByRole('button', { name: 'Show forms for term 1' })).not.toBeInTheDocument()
+})

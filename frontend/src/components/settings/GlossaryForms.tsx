@@ -5,14 +5,16 @@ import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { input } from './fieldStyles'
+import { useReportDirty } from './useDirty'
 
-export function GlossaryForms({ slug, entry, onChanged }: { slug: string; entry: GlossaryOut; onChanged: () => void }) {
+export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug: string; entry: GlossaryOut; onChanged: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const [pending, setPending] = useState<PendingForm[]>([])
   const [notes, setNotes] = useState<TermNoteOut[]>([])
   const [values, setValues] = useState<Record<number, string>>({})
   const [text, setText] = useState('')
   const [whenNote, setWhenNote] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState<number | 'add' | null>(null)
 
   useEffect(() => {
@@ -26,13 +28,15 @@ export function GlossaryForms({ slug, entry, onChanged }: { slug: string; entry:
       (err) => current && setError(detailMessage(err, 'Could not load glossary notes.')),
     )
     return () => { current = false }
-  }, [slug, entry.id])
+  }, [slug, entry.id, refresh])
 
   const saveNote = async (form: GlossaryForm) => {
     setBusy(form.id)
     setError(null)
     try {
       await updateGlossaryForm(slug, form.id, { when_note: values[form.id] ?? form.when_note })
+      setValues((prev) => { const next = { ...prev }; delete next[form.id]; return next })
+      setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
       setError(detailMessage(err, 'Could not save the form note.'))
@@ -46,6 +50,9 @@ export function GlossaryForms({ slug, entry, onChanged }: { slug: string; entry:
     setError(null)
     try {
       await addGlossaryForm(slug, entry.id, { text, when_note: whenNote })
+      setText('')
+      setWhenNote('')
+      setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
       setError(detailMessage(err, 'Could not add the form.'))
@@ -59,6 +66,8 @@ export function GlossaryForms({ slug, entry, onChanged }: { slug: string; entry:
     setError(null)
     try {
       await keepGlossaryForm(slug, form.id, { when_note: values[form.id] ?? form.when_note })
+      setValues((prev) => { const next = { ...prev }; delete next[form.id]; return next })
+      setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
       setError(detailMessage(err, 'Could not keep the form.'))
@@ -72,6 +81,8 @@ export function GlossaryForms({ slug, entry, onChanged }: { slug: string; entry:
     setError(null)
     try {
       await removeGlossaryForm(slug, form.id)
+      setValues((prev) => { const next = { ...prev }; delete next[form.id]; return next })
+      setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
       setError(detailMessage(err, 'Could not remove the form.'))
@@ -81,6 +92,8 @@ export function GlossaryForms({ slug, entry, onChanged }: { slug: string; entry:
   }
 
   const forms = [...entry.forms, ...pending.filter((form) => !entry.forms.some((listed) => listed.id === form.id))]
+  const dirty = !!text || !!whenNote || forms.some((form) => values[form.id] !== undefined && values[form.id] !== form.when_note)
+  useReportDirty(dirty, onDirtyChange)
   return (
     <section aria-label={`Forms for ${entry.source_term}`} className="mt-2 space-y-2 rounded-card border border-rule bg-surface p-3">
       <h3 className="text-body font-medium">Forms for {entry.source_term}</h3>
