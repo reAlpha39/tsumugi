@@ -99,10 +99,27 @@ the script. The UTF-16 read, skip and write primitives already existed in `IoExt
 Measured on the owner's games: 虜ノ桜 `Scn.arc` reads 149 of 151 scripts (15,770 messages, was 0), every message
 round-trips through `insertlocal`, and 1.9.x eromanga / toriko / oreno are unchanged (4,636 / 3,577 / 17,753).
 
+SHA-256: superseded by the build below (the UTF-16LE strings are in it: the branch sits on tsumugi/advhd-wide-strings)
+
+### Our change: AdvHD opcodes 0xAF and 0xB0 (2026-11-06)
+
+Fork branch `tsumugi/advhd-two-opcodes`, commit `efb36e4`, on top of `tsumugi/advhd-wide-strings`. Two entries added to
+`AdvHdDisassemblerV3`'s table. 虜ノ桜's `T26_s1_15` and `T26_s4_05` were thought to open with a different header; they
+open with ordinary `0x01` conditional jumps, and each holds one opcode the table lacked: `0xAF` (`hhffff`, at `0x25b`
+in `T26_s1_15`) and `0xB0` (`shhffff`, at `0x113` in `T26_s4_05`). `0xB0` has `0x4B`'s shape and `0xAF` is the same
+without its string, the way `0x96` is `0x45` without its string. Each occurs once in the archive (values -1, 0, 0.75,
+0, 0, 0), so the meanings are inferred; the lengths are measured, since the disassembly stays in step to the end of
+both files, and no field can be a jump address.
+
+Measured on the owner's games: 虜ノ桜 `Scn.arc` reads 151 of 151 scripts (+337 messages: 114 and 223), every message
+of the two scripts round-trips through `insertlocal`, and eromanga 4,636, Toriko no Shirabe 3,577 and Ore no Ue de
+Agaku 19,539 messages are the same as with the previous build (all archives counted, so oreno's figure is larger than
+the 17,753 above).
+
 SHA-256:
 
 ```
-a408c54b1c917b6905077018a4f164a4af871533837ad5e18c1ff54bc9e0e104  tools/VNTextPatch/VNTextPatch.Shared.dll
+0b882efd9e50cf3c06e693a5d9ae8f11118eca558485ab8257ad1766336c2b4b  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
 
 ## Cxdec_Tools
