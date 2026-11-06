@@ -141,7 +141,7 @@ Measured on the owner's games, one `extractlocal` per script (709 scripts), agai
   unpinned `accepted` list, and the pinned read of the reader that was used equals the unpinned read.
 - 虜ノ桜 `T26_s1_03`: unpinned 189 (`utf16-2`), pinned `utf16-3` 191.
 - Toriko no Shirabe `RIO1.arc` `scene_A15.ws2` (original reads only with `cp932-3`), 106 invented English lines
-  written with `insertlocal`: read back unpinned it is 100 or 101 messages (`cp932-2` first, the bug); pinned to
+  written with `insertlocal`: read back unpinned it is 101 messages (`cp932-2` first, the bug); pinned to
   `cp932-3` it is 106, every line and name in place. The bytes `insertlocal` writes are identical to the previous
   build's. `T26_s1_03` pinned to `utf16-3` round-trips 191 lines and the file stays UTF-16LE.
 
