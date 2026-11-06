@@ -87,7 +87,7 @@ def test_imports_each_script_with_its_sidecar(tmp_path):
     assert [f.relative_path for f in res.files] == ["ysbin/yst00001.ybn", "ysbin/yst00002.ybn"]
     assert [len(f.messages) for f in res.files] == [2, 1]
     assert res.files[0].source_sha256 == hashlib.sha256(fake_ybn(ENTRIES)).hexdigest()
-    assert not res.needs_unencrypted_dll and res.blank_lines is None and res.unreadable == []
+    assert not res.needs_unencrypted_dll and res.parser_keys == {} and res.unreadable == []
     stage = tmp_path / "w/source.new"
     assert json.loads((stage / "ysbin/yst00001.ybn.json").read_text("utf-8")) == ENTRIES
     assert (stage / "ysbin/yst00001.ybn").read_bytes() == fake_ybn(ENTRIES)
