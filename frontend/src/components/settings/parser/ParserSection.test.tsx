@@ -1,0 +1,110 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import * as api from '../../../services/api'
+import { project } from '../../../test/factories'
+import { ParserSection } from './ParserSection'
+
+function renderSection(config: Record<string, unknown>, reads_ks = false) {
+  const p = { ...project(), reads_ks, parser_config: config }
+  return render(<MemoryRouter><ParserSection project={p} onSaved={() => {}} /></MemoryRouter>)
+}
+
+test('lists missing parser settings and adds the schema default', async () => {
+  renderSection({ speaker_tag_export: true, speaker_tag_shown_after_slash: false, speaker_tag_keep: [] })
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  const menu = screen.getByRole('menu', { name: 'Add a parser setting' })
+  expect(within(menu).getByText('All are added.')).toBeInTheDocument()
+  await userEvent.click(within(menu).getByRole('menuitem', { name: /Message ends/ }))
+  expect(within(screen.getByTestId('parser-block-boundary_tags')).getByText('p')).toBeInTheDocument()
+  expect(within(screen.getByTestId('parser-block-boundary_tags')).getByText('cm')).toBeInTheDocument()
+  expect(within(screen.getByTestId('parser-block-boundary_tags')).getByText('er')).toBeInTheDocument()
+})
+
+test('removing and re-adding a key restores its default', async () => {
+  renderSection({ speaker_tag_keep: ['Old name'] })
+  await userEvent.click(screen.getByRole('button', { name: 'Remove, back to the default' }))
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: /Names never written/ }))
+  expect(screen.queryByText('Old name')).not.toBeInTheDocument()
+})
+
+test('saves the full existing config unchanged, including hidden extraction keys', async () => {
+  const config = { boundary_tags: ['p', 'cm', 'er'], blank_line_ends_message: false, skip_blocks: [['iscript', 'endscript'], ['macro', 'endmacro']], speaker_pattern: '^【(.+?)】', speaker_tag: null, speaker_tag_pattern: null, speaker_tag_export: true, speaker_tag_shown_after_slash: false, speaker_tag_keep: [], choice_pairs: [['link', 'endlink']], text_attrs: [], tag_classes: { keep: ['voice'], reflow: ['r'], ruby: ['ruby'] }, siglus_font: 'ＭＳ ゴシック' }
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: config })
+  renderSection(config)
+  expect(screen.getAllByTestId(/^parser-block-/)).toHaveLength(12)
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: config }))
+})
+
+test('shows defaults when no parser override exists', () => {
+  renderSection({})
+  expect(screen.getByText('Every setting uses its default.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save parser' })).toBeDisabled()
+})
+
+test('menu Escape restores focus and ArrowDown then Enter adds the second option', async () => {
+  const user = userEvent.setup()
+  renderSection({})
+  const button = screen.getByRole('button', { name: '+ Add setting' })
+  await user.click(button)
+  await user.keyboard('{Escape}')
+  expect(button).toHaveFocus()
+  await user.click(button)
+  await user.keyboard('{ArrowDown}{Enter}')
+  expect(screen.getByTestId('parser-block-blank_line_ends_message')).toBeInTheDocument()
+})
+
+test('form saves preserve hidden keys and refuse empty values', async () => {
+  const config = { boundary_tags: ['p'], blank_line_ends_message: false, speaker_pattern: '^name$', siglus_const_profile: 2, siglus_font: 'ＭＳ ゴシック', siglus_game_font: 'Game font', advhd_reader: 'cp932-3' }
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: config })
+  renderSection(config)
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Blank line ends a message' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { ...config, blank_line_ends_message: true } }))
+  update.mockClear()
+  await userEvent.clear(screen.getByRole('textbox', { name: 'Speaker in the text' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Fill in or remove the empty values first.')
+  expect(update).not.toHaveBeenCalled()
+})
+
+test('server key refusals are shown on the corresponding block', async () => {
+  vi.spyOn(api, 'updateProject').mockRejectedValue(new api.ApiError(422, { detail: 'invalid value for parser_config key: speaker_pattern' }))
+  renderSection({ speaker_pattern: '^x' })
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await within(screen.getByTestId('parser-block-speaker_pattern')).findByText('invalid value for parser_config key: speaker_pattern')).toBeInTheDocument()
+})
+
+test('switches between form and JSON without losing edits and adds ruby in JSON mode', async () => {
+  renderSection({ blank_line_ends_message: false })
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Blank line ends a message' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
+  expect((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value).toContain('"blank_line_ends_message": true')
+  await userEvent.clear(screen.getByLabelText('Parser settings'))
+  await userEvent.paste('{"speaker_tag_keep": "x"}')
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as form' }))
+  expect(await screen.findByText('speaker_tag_keep must be a list of names')).toBeInTheDocument()
+  await userEvent.clear(screen.getByLabelText('Parser settings'))
+  await userEvent.paste('{')
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as form' }))
+  expect(await screen.findByText('The parser settings are not valid JSON.')).toBeInTheDocument()
+  await userEvent.clear(screen.getByLabelText('Parser settings'))
+  await userEvent.paste('{"speaker_tag_keep": []}')
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as form' }))
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: /Ruby tag class/ }))
+  expect((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value).toContain('"tag_classes"')
+})
+
+test('Detect speakers Apply merges into the form draft and saves once', async () => {
+  vi.spyOn(api, 'detectSpeakers').mockResolvedValue({ applies: true, keys: { speaker_tag_pattern: '^【(.+)】$' }, messages: 2, named: 2, names: 1, summary: 'Found speakers.', skipped: 0, reason: null })
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: { blank_line_ends_message: true, speaker_tag_pattern: '^【(.+)】$' } })
+  renderSection({ blank_line_ends_message: false }, true)
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Blank line ends a message' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Detect speakers' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(update).toHaveBeenCalledOnce())
+  expect(update).toHaveBeenCalledWith('s', { parser_config: { blank_line_ends_message: true, speaker_tag_pattern: '^【(.+)】$' } })
+})

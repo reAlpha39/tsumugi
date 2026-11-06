@@ -35,7 +35,8 @@ test('a bgi project is told the same: its scripts come from the bundled tools to
 
 test('a kirikiri project keeps the parser fields', async () => {
   renderPage('kirikiri')
-  expect(await screen.findByLabelText('Parser settings')).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: '+ Add setting' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Parser settings')).not.toBeInTheDocument()
   expect(screen.queryByText(/The parser settings are Kirikiri/)).not.toBeInTheDocument()
 })
 
@@ -94,7 +95,7 @@ test('clearing the font and saving sends the config without siglus_font', async 
 
 test('a kirikiri project has no Message font field', async () => {
   renderPage('kirikiri')
-  await screen.findByLabelText('Parser settings')
+  await screen.findByRole('button', { name: '+ Add setting' })
   expect(screen.queryByLabelText('Message font')).not.toBeInTheDocument()
 })
 
@@ -113,6 +114,7 @@ test('a font save refreshes the parser editor so it does not show a stale copy',
   await userEvent.type(await screen.findByLabelText('Message font'), 'ＭＳ ゴシック')
   vi.spyOn(api, 'getProject').mockResolvedValue(saved)
   await userEvent.click(screen.getByRole('button', { name: 'Save message font' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
   await waitFor(() => expect((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value).toContain('ＭＳ ゴシック'))
 })
 
@@ -122,6 +124,7 @@ test('a font saved through the Parser editor shows in the font field', async () 
   const withFont = { ...SIGLUS_CONFIG, siglus_font: 'Meiryo' }
   vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), engine: 'siglus', parser_config: withFont })
   vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), engine: 'siglus', parser_config: withFont })
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
   const editor = screen.getByLabelText('Parser settings')
   await userEvent.clear(editor)
   await userEvent.click(editor)
@@ -135,6 +138,7 @@ test('a font save leaves unsaved Parser JSON alone and the page stays dirty', as
   const withFont = { ...SIGLUS_CONFIG, siglus_font: 'Meiryo' }
   vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), engine: 'siglus', parser_config: withFont })
   renderSiglus(SIGLUS_CONFIG, setDirty)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const editor = (await screen.findByLabelText('Parser settings')) as HTMLTextAreaElement
   await userEvent.click(editor)
   await userEvent.paste(' ')
@@ -190,6 +194,7 @@ test('Apply merges into JSON the owner edited and has not saved', async () => {
   vi.spyOn(api, 'detectSpeakers').mockResolvedValue(found())
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
   renderDetect()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const editor = await screen.findByLabelText('Parser settings')
   await userEvent.clear(editor)
   await userEvent.click(editor)
@@ -203,6 +208,7 @@ test('Apply with JSON that does not parse shows the invalid-JSON failure and sav
   vi.spyOn(api, 'detectSpeakers').mockResolvedValue(found())
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
   renderDetect()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const editor = await screen.findByLabelText('Parser settings')
   await userEvent.type(editor, '{{')
   await userEvent.click(screen.getByRole('button', { name: 'Detect speakers' }))
@@ -237,7 +243,7 @@ test('a failed detection shows the failure and no Apply', async () => {
 
 test('a project that does not read .ks (a .scn game) has no Detect speakers button', async () => {
   renderDetect({}, false)
-  await screen.findByLabelText('Parser settings')
+  await screen.findByRole('button', { name: '+ Add setting' })
   expect(screen.queryByRole('button', { name: 'Detect speakers' })).not.toBeInTheDocument()
 })
 
@@ -245,6 +251,7 @@ test('saving a speaker tag pattern or export change says to import again', async
   const saved = { ...project(), parser_config: { speaker_tag_pattern: 'x' } }
   vi.spyOn(api, 'updateProject').mockResolvedValue(saved)
   renderDetect({})
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const editor = await screen.findByLabelText('Parser settings')
   await userEvent.clear(editor)
   await userEvent.click(editor)
