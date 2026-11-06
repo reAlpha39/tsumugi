@@ -23,6 +23,7 @@ from pathlib import Path
 
 from app.core.config import Settings
 from app.engines.advhd.markup import from_plain, to_plain
+from app.engines.advhd.reader import is_readers_line
 from app.engines.base import ExportMessage, StaleExport
 from app.engines.kirikiri import scn
 from app.engines.yuris.adapter import _nowrap_settings
@@ -141,5 +142,6 @@ def _tool_message(output: str, filenames: set[str]) -> str:
     """The tool's own error line: its output lists the files it looked at before saying what went wrong. A copy of
     `extract._tool_message`, because that module imports this one's adapter and the import would cycle."""
     lines = [line.strip() for line in output.splitlines() if line.strip()]
-    reason = [line for line in lines if not line.endswith((".ws2", ".scn")) and line not in filenames]
+    reason = [line for line in lines if not line.endswith((".ws2", ".scn")) and line not in filenames
+              and not is_readers_line(line)]
     return "; ".join(reason) or "VNTextPatch read no script"

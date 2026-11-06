@@ -13,6 +13,10 @@ import json
 import subprocess
 from pathlib import Path
 
+from tests import fake_advhd_readers as readers
+
+FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
+CONFIG = "VNTextPatch/VNTextPatch.exe.config"
 MAGIC = b"\x16\x00\x00\x64FAKE"  # not a fixture script, so a written one is always recognisable
 SPACE = " \r\n"  # what the real tool writes where the source had a break
 UNTRANSLATED = "UNTRANSLATED"  # what `MANGLED` writes in place of every message
@@ -21,15 +25,17 @@ TRUNCATE = False  # write only the first entry, as a truncated write does
 SKIP_WRITE = False  # write nothing at all
 MANGLED = False  # write every entry, with the source message instead of the translation
 WRONG_NAME = False  # write every entry, with a name that is not the speaker asked for
+WRITTEN_ACCEPTED = ("cp932-3",)  # the readers that reach the end of a script the fake wrote
 
 
 def run_tool(settings, name, args, cwd=None) -> subprocess.CompletedProcess:
     """The same signature as `scn.run_tool`, so a test can put one in place of the other."""
     command, *rest = args
+    pin = readers.pinned(Path(settings.tool_dir) / CONFIG)  # the copy's config, as the real tool reads its own
     if command == "insertlocal":
-        return _insert(*map(Path, rest))
+        return _insert(*map(Path, rest), pin=pin)
     if command == "extractlocal":
-        return _extract(*map(Path, rest))
+        return _extract(*map(Path, rest), pin=pin)
     return subprocess.CompletedProcess(args, 1, "", f"unknown command {command}")
 
 
@@ -38,9 +44,16 @@ def read_back(path: Path) -> list[dict]:
     return json.loads(path.read_bytes()[len(MAGIC):].decode("utf-8"))
 
 
-def _insert(script_dir: Path, json_dir: Path, out_dir: Path) -> subprocess.CompletedProcess:
+def _insert(script_dir: Path, json_dir: Path, out_dir: Path, pin: str = "") -> subprocess.CompletedProcess:
     out_dir.mkdir(parents=True, exist_ok=True)
+    lines = []
     for script in sorted(script_dir.glob("*.ws2")):
+        # a source that is no fixture is read by `cp932-3`, as every script was before readers were told apart
+        listed = readers.readers_to_report(readers.accepted_by(readers.fixture_for(FIXTURES, script.read_bytes())), pin)
+        if listed is None:  # the pinned reader cannot read the original: the real tool writes nothing
+            lines.append(readers.FAILED)
+            continue
+        lines.append(readers.readers_line(script.name, listed))
         if SKIP_WRITE:
             continue
         sidecar = json_dir / f"{script.stem}.json"
@@ -56,16 +69,18 @@ def _insert(script_dir: Path, json_dir: Path, out_dir: Path) -> subprocess.Compl
         if WRONG_NAME:
             written = [{**w, "name": "someone else"} for w in written]
         (out_dir / script.name).write_bytes(MAGIC + json.dumps(written, ensure_ascii=False).encode("utf-8"))
-    return subprocess.CompletedProcess(["insertlocal"], 0, "", "")
+    return subprocess.CompletedProcess(["insertlocal"], 0, "\n".join(lines), "")
 
 
-def _extract(script_dir: Path, json_dir: Path) -> subprocess.CompletedProcess:
+def _extract(script_dir: Path, json_dir: Path, pin: str = "") -> subprocess.CompletedProcess:
     json_dir.mkdir(parents=True, exist_ok=True)
     lines = []
     for script in sorted(script_dir.glob("*.ws2")):
-        if not script.read_bytes().startswith(MAGIC):
-            lines.append("Failed to read file")
+        listed = readers.readers_to_report(WRITTEN_ACCEPTED, pin)
+        if not script.read_bytes().startswith(MAGIC) or listed is None:
+            lines.append(readers.FAILED)
             continue
+        lines.append(readers.readers_line(script.name, listed))
         entries = read_back(script)
         (json_dir / f"{script.stem}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
         lines.append(f"Total lines: {len(entries)}")
