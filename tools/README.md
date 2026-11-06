@@ -30,6 +30,19 @@ SHA-256 of the release zip (`shasum -a 256`):
 37fc44f2c2fb73190b783df44bb58b60ce44e70131942f262ee3bf17dfa12439  VNTranslationTools.zip
 ```
 
+The source of our build is `VNTextPatch/patches/`: four `git format-patch` files, one per change below, in order,
+exported from the owner's fork (`D:\Code\oss\VNTranslationTools`, branch `tsumugi/advhd-pinned-reader` `52784d4`, which
+has no remote). They apply to upstream commit `36fbe90`:
+
+```
+git clone https://github.com/arcusmaximus/VNTranslationTools.git && cd VNTranslationTools
+git checkout 36fbe90 && git submodule update --init --recursive
+git am --keep-cr <tsumugi>/tools/VNTextPatch/patches/*.patch
+```
+
+`--keep-cr` matters: the sources are CRLF. Checked 2026-11-06: the result's tree is `bd2d8b52…`, the same as `52784d4`.
+Then build with the rebuild steps below.
+
 ### Our change: six BGI opcodes (2026-11-01)
 
 Fork lives at `D:\Code\oss\VNTranslationTools`, branch `tsumugi/bgi-opcodes`, commit `cb53d2e`, based on tag

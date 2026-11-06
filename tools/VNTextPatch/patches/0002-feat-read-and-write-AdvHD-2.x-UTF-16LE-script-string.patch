@@ -1,0 +1,218 @@
+From 7718cb4d22c1422754c0a6dab9ceecce03bba169 Mon Sep 17 00:00:00 2001
+From: reAlpha39 <yunusw718@gmail.com>
+Date: Wed, 4 Nov 2026 08:38:05 +0700
+Subject: [PATCH 2/4] feat: read and write AdvHD 2.x UTF-16LE script strings
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+AdvHD 2.1.x (measured on 虜ノ桜, engine 2.1.2.0) stores script strings as
+UTF-16LE where 1.9.x uses cp932. The opcode table is identical: V3 reads
+both. The bundled tool hardcoded cp932 in three places, so against a
+UTF-16LE script it read one byte per character, hit a NUL immediately and
+desynchronised - 'Failed to read file', exit 0, no JSON.
+
+The encoding is now a flag on the disassembler, tried cp932 first and then
+UTF-16LE only if no disassembler read the script. The UTF-16 read, skip
+and write primitives already existed in IoExtensions/BinaryPatcher.
+
+Measured:
+- 虜ノ桜 Scn.arc: 149 of 151 scripts, 15,770 messages (was 0)
+- every message translated, written, re-extracted and compared: round-trips
+- 1.9.x eromanga/toriko/oreno: identical counts, 4636/3577/17753 messages
+- two 虜ノ桜 scripts still fail (a different, numeric-header shape)
+---
+ .../Scripts/AdvHd/AdvHdDisassemblerBase.cs    | 15 +++++--
+ .../Scripts/AdvHd/AdvHdDisassemblerV1.cs      |  4 +-
+ .../Scripts/AdvHd/AdvHdDisassemblerV2.cs      |  4 +-
+ .../Scripts/AdvHd/AdvHdDisassemblerV3.cs      |  4 +-
+ .../Scripts/AdvHd/AdvHdScript.cs              | 42 +++++++++++++++----
+ 5 files changed, 52 insertions(+), 17 deletions(-)
+
+diff --git a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerBase.cs b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerBase.cs
+index a312a78..84ebe30 100644
+--- a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerBase.cs
++++ b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerBase.cs
+@@ -12,13 +12,15 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+     {
+         private readonly Stream _stream;
+         private readonly BinaryReader _reader;
++        private readonly bool _wideStrings;
+         private readonly Dictionary<byte, string> _operandTemplates;
+         private readonly Dictionary<byte, Action<List<object>>> _opcodeHandlers;
+ 
+-        protected AdvHdDisassemblerBase(Stream stream, Dictionary<byte, string> operandTemplates)
++        protected AdvHdDisassemblerBase(Stream stream, Dictionary<byte, string> operandTemplates, bool wideStrings)
+         {
+             _stream = stream;
+             _reader = new BinaryReader(stream);
++            _wideStrings = wideStrings;
+             _operandTemplates = operandTemplates;
+             _opcodeHandlers = new Dictionary<byte, Action<List<object>>>
+                               {
+@@ -71,7 +73,9 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+                 case Range range:
+                     long position = _stream.Position;
+                     _stream.Position = range.Offset;
+-                    string str = _reader.ReadZeroTerminatedSjisString();
++                    string str = _wideStrings
++                        ? _reader.ReadZeroTerminatedUtf16String()
++                        : _reader.ReadZeroTerminatedSjisString();
+                     _stream.Position = position;
+                     return "\"" + str + "\"";
+ 
+@@ -188,8 +192,13 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+ 
+                 case 's':
+                 {
++                    // Tsumugi: AdvHD 2.x stores its strings as UTF-16LE instead of cp932. Everything else about the
++                    // script is unchanged, so the encoding is a flag on the disassembler rather than a fourth one.
+                     int offset = (int)_stream.Position;
+-                    _reader.SkipZeroTerminatedSjisString();
++                    if (_wideStrings)
++                        _reader.SkipZeroTerminatedUtf16String();
++                    else
++                        _reader.SkipZeroTerminatedSjisString();
+                     int length = (int)_stream.Position - offset;
+                     return new Range(offset, length, ScriptStringType.Internal);
+                 }
+diff --git a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV1.cs b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV1.cs
+index d35cdea..b3347f5 100644
+--- a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV1.cs
++++ b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV1.cs
+@@ -113,8 +113,8 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+                 { 0xFF, "" }
+         };
+ 
+-        public AdvHdDisassemblerV1(Stream stream)
+-            : base(stream, OperandTemplates)
++        public AdvHdDisassemblerV1(Stream stream, bool wideStrings)
++            : base(stream, OperandTemplates, wideStrings)
+         {
+         }
+     }
+diff --git a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV2.cs b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV2.cs
+index 7dfd24a..f8dd876 100644
+--- a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV2.cs
++++ b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV2.cs
+@@ -144,8 +144,8 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+                 { 0xFF, "" }
+         };
+ 
+-        public AdvHdDisassemblerV2(Stream stream)
+-            : base(stream, OperandTemplates)
++        public AdvHdDisassemblerV2(Stream stream, bool wideStrings)
++            : base(stream, OperandTemplates, wideStrings)
+         {
+         }
+     }
+diff --git a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs
+index b5f0c2d..3afc572 100644
+--- a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs
++++ b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs
+@@ -175,8 +175,8 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+                 { 0xFF, "" }
+             };
+ 
+-        public AdvHdDisassemblerV3(Stream stream)
+-            : base(stream, OperandTemplates)
++        public AdvHdDisassemblerV3(Stream stream, bool wideStrings)
++            : base(stream, OperandTemplates, wideStrings)
+         {
+         }
+     }
+diff --git a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdScript.cs b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdScript.cs
+index 6fa57ea..d0886d3 100644
+--- a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdScript.cs
++++ b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdScript.cs
+@@ -12,6 +12,7 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+         private static readonly string[] NameControlCodes = { "%LC", "%LF", "%LR" };
+ 
+         private byte[] _data;
++        private bool _wideStrings;
+         private readonly List<int> _addressOffsets = new List<int>();
+         private readonly List<Range> _textRanges = new List<Range>();
+ 
+@@ -19,12 +20,28 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+         {
+             _data = File.ReadAllBytes(location.ToFilePath());
+ 
++            // Tsumugi: AdvHD 2.x (engine 2.1.x) stores script strings as UTF-16LE where 1.9.x uses cp932. The two are
++            // told apart by trying cp932 first and, only if no disassembler reads it, retrying as UTF-16LE; nothing
++            // else about the script differs, so the encoding is a flag rather than a fourth disassembler.
++            if (TryLoad(false))
++                return;
++            if (TryLoad(true))
++            {
++                _wideStrings = true;
++                return;
++            }
++
++            throw new InvalidDataException("Failed to read file");
++        }
++
++        private bool TryLoad(bool wideStrings)
++        {
+             Stream stream = new MemoryStream(_data);
+             AdvHdDisassemblerBase[] disassemblers =
+                 {
+-                    new AdvHdDisassemblerV1(stream),
+-                    new AdvHdDisassemblerV2(stream),
+-                    new AdvHdDisassemblerV3(stream)
++                    new AdvHdDisassemblerV1(stream, wideStrings),
++                    new AdvHdDisassemblerV2(stream, wideStrings),
++                    new AdvHdDisassemblerV3(stream, wideStrings)
+                 };
+             foreach (AdvHdDisassemblerBase disassembler in disassemblers)
+             {
+@@ -42,17 +59,23 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+                 {
+                     continue;
+                 }
+-                return;
++                return true;
+             }
++            return false;
++        }
+ 
+-            throw new InvalidDataException("Failed to read file");
++        private string ReadString(Range range)
++        {
++            return _wideStrings
++                ? System.Text.Encoding.Unicode.GetString(_data, range.Offset, range.Length - 2)
++                : StringUtil.SjisEncoding.GetString(_data, range.Offset, range.Length - 1);
+         }
+ 
+         public IEnumerable<ScriptString> GetStrings()
+         {
+             foreach (Range range in _textRanges)
+             {
+-                string text = StringUtil.SjisEncoding.GetString(_data, range.Offset, range.Length - 1);
++                string text = ReadString(range);
+                 text = RemoveControlCodes(text, range.Type);
+                 if (!string.IsNullOrWhiteSpace(text))
+                     yield return new ScriptString(text, range.Type);
+@@ -68,7 +91,7 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+             using IEnumerator<ScriptString> stringEnumerator = strings.GetEnumerator();
+             foreach (Range range in _textRanges)
+             {
+-                string origText = StringUtil.SjisEncoding.GetString(_data, range.Offset, range.Length - 1);
++                string origText = ReadString(range);
+                 if (string.IsNullOrWhiteSpace(RemoveControlCodes(origText, range.Type)))
+                     continue;
+ 
+@@ -82,7 +105,10 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+                 newText = AddControlCodes(origText, newText, range.Type);
+ 
+                 patcher.CopyUpTo(range.Offset);
+-                patcher.ReplaceZeroTerminatedSjisString(newText);
++                if (_wideStrings)
++                    patcher.ReplaceZeroTerminatedUtf16String(newText);
++                else
++                    patcher.ReplaceZeroTerminatedSjisString(newText);
+             }
+ 
+             if (stringEnumerator.MoveNext())
+-- 
+2.45.2.windows.1
+
