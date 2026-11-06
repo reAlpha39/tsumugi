@@ -17,3 +17,6 @@ are. A reader returns `<name>.<reader>.json` when it exists, else `<name>.json`.
 - `scene_g`: accepted by `cp932-1` and `utf16-1`, a script that never reads with `cp932-3`.
 - `scene_e`: accepted by `utf16-1` only and holds no text (`[]`): a script that does not vote, and one the game's reader
   cannot read.
+- `scene_h`: accepted by `cp932-1` and `cp932-3`, where the first reads more: `scene_h.cp932-1.json` has three entries,
+  `scene_h.json` (the `cp932-3` read) two. A pinned re-read that finds fewer entries keeps the first read.
+- `scene_i`: accepted by `utf16-1` and `utf16-2` only, so it shares no reader with `scene_c`.

@@ -16,11 +16,14 @@ SCENE_C = (FIXTURES / "scene_c.ws2").read_bytes()  # accepted by cp932-1 and cp9
 SCENE_D = (FIXTURES / "scene_d.ws2").read_bytes()  # accepted by utf16-2 only
 SCENE_E = (FIXTURES / "scene_e.ws2").read_bytes()  # no text, accepted by utf16-1 only
 SCENE_G = (FIXTURES / "scene_g.ws2").read_bytes()  # accepted by cp932-1 and utf16-1
+SCENE_H = (FIXTURES / "scene_h.ws2").read_bytes()  # cp932-1 and cp932-3; the first reads 3 entries, the second 2
+SCENE_I = (FIXTURES / "scene_i.ws2").read_bytes()  # accepted by utf16-1 and utf16-2
 EMPTY = b"\x16\x00\x00\x64EMPTY"
 BROKEN = b"\x00\x01not a script"
 ENTRIES_A = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
 ENTRIES_C3 = json.loads((FIXTURES / "scene_c.json").read_text(encoding="utf-8"))
 ENTRIES_G = json.loads((FIXTURES / "scene_g.json").read_text(encoding="utf-8"))
+ENTRIES_H1 = json.loads((FIXTURES / "scene_h.cp932-1.json").read_text(encoding="utf-8"))
 
 
 def test_each_script_is_read_and_keyed_by_its_archive(tools, tmp_path):
@@ -198,12 +201,33 @@ def test_scripts_that_name_two_readers_fail_naming_both(tools, tmp_path):
     assert "cp932-3" in reason and "utf16-2" in reason and "01_00.ws2" in reason and "02_00.ws2" in reason
 
 
-def test_no_unambiguous_script_fails(tools, tmp_path):
-    game = advhd_game(tmp_path, {"Rio1.arc": {"02_00.ws2": SCENE_C}})
+def test_no_unambiguous_script_falls_back_to_the_first_shared_reader_and_says_so(tools, tmp_path):
+    logged = []
+    game = advhd_game(tmp_path, {"Rio1.arc": {"02_00.ws2": SCENE_C, "03_00.ws2": SCENE_H}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, tools.run)
+    assert got.reader == "cp932-1"  # the tool's own first choice among cp932-1 and cp932-3
+    assert [m for m in logged if "cp932-1" in m and "not measured" in m and "02_00.ws2" in m and "03_00.ws2" in m]
+
+
+def test_a_fallback_reader_is_never_a_later_one_than_the_tool_picks(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"02_00.ws2": SCENE_C, "04_00.ws2": SCENE_G}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert got.reader == "cp932-1"
+
+
+def test_no_shared_reader_among_the_scripts_with_text_fails_naming_them(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"02_00.ws2": SCENE_C, "05_00.ws2": SCENE_I}})
     with pytest.raises(ImportFailed) as failed:
         extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
     reason = failed.value.reason
-    assert "02_00.ws2" in reason and "cp932-1" in reason and "cp932-3" in reason
+    assert "02_00.ws2" in reason and "05_00.ws2" in reason and "cp932-1" in reason and "utf16-2" in reason
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_no_script_with_text_fails(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"06_00.ws2": EMPTY}})
+    with pytest.raises(ImportFailed, match="no script with text"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
 
 
 def test_a_failed_choice_writes_nothing_and_leaves_no_copy(tools, tmp_path):
@@ -259,3 +283,22 @@ def test_no_pinned_copy_is_made_when_every_script_already_used_the_games_reader(
     extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, run)
     assert len(seen) == 2 and _pinned_calls(seen, tools) == []
 
+
+
+def test_a_pinned_read_with_fewer_entries_keeps_the_first_read_and_logs_both(tools, tmp_path):
+    logged = []
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "07_00.ws2": SCENE_H}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, tools.run)
+    assert got.reader == "cp932-3"
+    assert got.entries["Rio1/07_00.ws2"] == ENTRIES_H1  # three entries; the pinned cp932-3 read two
+    assert [m for m in logged if "07_00.ws2" in m and "cp932-1" in m and "cp932-3" in m and "3" in m and "2" in m
+            and "kept" in m]
+    assert not [m for m in logged if m.startswith("Read again") and "07_00.ws2" in m]
+
+
+def test_a_script_with_no_text_the_games_reader_cannot_read_is_not_said_to_refuse_a_build(tools, tmp_path):
+    logged = []
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "03_00.ws2": SCENE_E}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, tools.run)
+    assert got.entries["Rio1/03_00.ws2"] == []
+    assert not [m for m in logged if "refuse" in m]

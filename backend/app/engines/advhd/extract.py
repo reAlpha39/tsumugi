@@ -22,7 +22,7 @@ from app.core.config import Settings
 from app.core.tools import tool_path
 from app.engines.advhd.adapter import script_archives
 from app.engines.advhd.arc import ArcFormatError, is_script_file, parse_arc, read_bytes
-from app.engines.advhd.reader import Readers, is_readers_line, parse_readers, pinned_settings
+from app.engines.advhd.reader import READERS, Readers, is_readers_line, parse_readers, pinned_settings
 from app.engines.base import ImportFailed
 from app.engines.bgi.extract import subprocess_run
 from app.engines.kirikiri.adapter import _safe_relative
@@ -132,10 +132,11 @@ def _names(keys: list[str]) -> str:
     return ", ".join(keys[:_SHOWN]) + (f" and {len(keys) - _SHOWN} more" if len(keys) > _SHOWN else "")
 
 
-def choose_reader(voters: dict[str, Readers], undecided: dict[str, Readers] | None = None) -> str:
-    """The reader every script in `voters` (text, exactly one accepting reader) agrees on. Two readers, or no voter,
-    is an `ImportFailed` naming the scripts and readers: nothing is guessed. `undecided` (the scripts with text that
-    several readers accept) only fills in the message when there is no voter."""
+def choose_reader(voters: dict[str, Readers], with_text: dict[str, Readers]) -> tuple[str, bool]:
+    """The game's reader and whether it was measured. `voters` (scripts with text that exactly one reader accepts)
+    must agree on one reader: two readers is an `ImportFailed` naming the scripts and readers. With no voter the
+    reader is a fallback: the first reader (VNTextPatch's own order) that accepts every script of `with_text`, the
+    one the tool picks today. No such reader, or no script with text, is an `ImportFailed`: nothing is guessed."""
     by_reader: dict[str, list[str]] = {}
     for key, readers in voters.items():
         by_reader.setdefault(readers.used, []).append(key)
@@ -143,11 +144,15 @@ def choose_reader(voters: dict[str, Readers], undecided: dict[str, Readers] | No
         seen = "; ".join(f"{reader}: {_names(keys)}" for reader, keys in sorted(by_reader.items()))
         raise ImportFailed("", 0, f"the scripts only one reader accepts do not agree on one reader ({seen}); "
                                   "nothing was extracted")
-    if not by_reader:
-        seen = _names([f"{key} ({', '.join(r.accepted)})" for key, r in sorted((undecided or {}).items())])
-        raise ImportFailed("", 0, "no script with text is accepted by exactly one reader, so the game's reader cannot "
-                                  f"be told{': ' + seen if seen else ''}; nothing was extracted")
-    return next(iter(by_reader))
+    if by_reader:
+        return next(iter(by_reader)), True
+    shared = set.intersection(*(set(r.accepted) for r in with_text.values())) if with_text else set()
+    if not shared:
+        seen = _names([f"{key} ({', '.join(r.accepted)})" for key, r in sorted(with_text.items())])
+        raise ImportFailed("", 0, "no script with text is accepted by exactly one reader and no one reader accepts "
+                                  f"them all, so the game's reader cannot be told{': ' + seen if seen else ''}; "
+                                  "nothing was extracted")
+    return min(shared, key=READERS.index), False
 
 
 def _read_again(settings: Settings, reader: str, redo: list[str], scripts: dict[str, bytes], work: Path,
@@ -234,17 +239,28 @@ def _pin_game_reader(settings: Settings, first: dict[str, Readers], scripts: dic
     in place. A script the game's reader cannot read keeps its pass-1 read: dropping it would orphan its lines."""
     with_text = {key: r for key, r in first.items() if entries[key]}
     voters = {key: r for key, r in with_text.items() if len(r.accepted) == 1}
-    reader = choose_reader(voters, {key: r for key, r in with_text.items() if key not in voters})
-    log(f"The game's script reader is {reader}: {len(voters)} scripts decide it")
+    reader, measured = choose_reader(voters, with_text)
+    if measured:
+        log(f"The game's script reader is {reader}: {len(voters)} scripts decide it")
+    else:
+        log(f"The game's script reader is {reader}, a fallback, not measured: no script is accepted by exactly one "
+            f"reader, so it is the first reader that accepts every script with text ({_names(sorted(with_text))})")
     redo = sorted(key for key, r in first.items() if r.used != reader)
     if not redo:
         return reader
     again = _read_again(settings, reader, redo, scripts, work, run)
+    for key in sorted(k for k in redo if k not in again):
+        if entries[key]:
+            log(f"{key} cannot be read by {reader}; kept as {first[key].used} read it. A Build that includes a "
+                "translated line of it will refuse")
+        else:
+            log(f"{key} has no text and {reader} cannot read it; left as {first[key].used} read it")
+    for key in sorted(k for k, got in again.items() if len(got.entries) < len(entries[k])):
+        log(f"{key}: {reader} read {len(again[key].entries)} entries and {first[key].used} read {len(entries[key])}; "
+            f"kept the {first[key].used} read")
+        del again[key]  # replacing it could orphan lines on import
     for key, got in again.items():
         entries[key] = got.entries
     if again:
         log(f"Read again with {reader}: {_names(sorted(again))}")
-    for key in (k for k in redo if k not in again):
-        log(f"{key} cannot be read by {reader}; kept as {first[key].used} read it. A Build that includes a "
-            "translated line of it will refuse")
     return reader
