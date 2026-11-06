@@ -497,6 +497,7 @@ export interface GlossaryPayload {
   english: string
   category: GlossaryCategory
   entry_note: string
+  kind: GlossaryKind
   marker: 'drift' | 'stiff' | ''
   evidence: {
     form_lines: number
@@ -587,6 +588,7 @@ export interface ProposalEdit {
   english?: string
   category?: GlossaryCategory
   entry_note?: string
+  kind?: GlossaryKind
   name?: string
   style?: string
   text?: string

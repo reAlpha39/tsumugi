@@ -7,6 +7,7 @@ export function initialEdit(item: Proposal): ProposalEdit {
         english: item.payload.english,
         category: item.payload.category,
         entry_note: item.payload.entry_note,
+        kind: item.payload.kind,
       }
     case 'character':
       return item.payload.is_new
