@@ -137,11 +137,13 @@ class FakeReviewRunner:
                 action = act.get("action", "keep")
                 text = act.get("text", "")
                 note = act.get("note")
+                extra = {k: v for k, v in act.items() if k not in ("text", "note")}  # "ask", "new_form" pass through
             else:
                 action = "keep"
                 text = ""
                 note = None
-            replies[i] = Reply(text, note, extra={"action": action})
+                extra = {}
+            replies[i] = Reply(text, note, extra={**extra, "action": action})
         return RunnerResult(replies, 100, 20, 5, self.model)
 
 

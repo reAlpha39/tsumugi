@@ -1,10 +1,11 @@
 import sqlite3
 
-from app.db.models import GlossaryEntry, GlossaryForm, TermNote
+from app.db.models import Character, GlossaryEntry, GlossaryForm, TermNote
 from app.db.session import open_db
 from app.glossary_forms import (
     delete_entry_children, form_count, forms_of, note_for, notes_for_lines,
     write_term_notes, drop_term_notes, parse_term_notes, NewForm, parse_new_form, check_new_form, add_pending_form,
+    ENTRY_ACTIONS, JudgeWrite, judge_write, entry_hints,
 )
 
 
@@ -253,3 +254,181 @@ def test_parse_new_form_rejects_ids_outside_sqlite_integer_range():
     from app.glossary_forms import parse_new_form
     for entry in (2**63, -(2**63)-1):
         assert parse_new_form({'new_form': {'entry': entry, 'form': 'x', 'reason': 'x'}}) is None
+
+
+def _judge_entry(db, *, kind="flexible", source=None, forms=()):
+    index = db.query(GlossaryEntry).count()
+    entry = GlossaryEntry(source_term=source or f"jterm{index}", target_term=f"JTerm{index}", kind=kind)
+    db.add(entry); db.flush()
+    db.add_all(GlossaryForm(entry_id=entry.id, text=text, status=status, origin="test") for text, status in forms)
+    db.flush()
+    return entry
+
+
+def _judge_rows(db, entry, status):
+    return db.query(GlossaryForm).filter_by(entry_id=entry.id, status=status).order_by(GlossaryForm.id).all()
+
+
+def test_entry_actions_are_the_four_the_judge_may_name():
+    assert ENTRY_ACTIONS == ("add", "make_flexible", "suggest", "none")
+
+
+def test_judge_add_lists_the_form_with_its_when_note(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db)
+        result = judge_write(db, line, entry.id, "add", "the great me", "boasting", "a boast")
+        assert result == JudgeWrite(True, "")
+        (row,) = _judge_rows(db, entry, "listed")
+        assert (row.text, row.origin, row.when_note, row.reason, row.line_id) == ("the great me", "judge", "boasting", "a boast", line.id)
+        assert forms_of(db, entry) == (entry.target_term, "the great me")
+
+
+def test_judge_add_of_a_form_already_there_is_ok_and_writes_nothing(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, forms=(("Listed", "listed"), ("Waiting", "pending")))
+        for form in ("LISTED", "waiting", entry.target_term.upper()):
+            assert judge_write(db, line, entry.id, "add", form, "", "r") == JudgeWrite(True, "")
+        assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 2
+
+
+def test_judge_make_flexible_switches_a_fixed_entry_and_adds_the_form(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, kind="fixed")
+        result = judge_write(db, line, entry.id, "make_flexible", "Other", "when sarcastic", "why")
+        assert result == JudgeWrite(True, "")
+        assert entry.kind == "flexible"
+        (row,) = _judge_rows(db, entry, "listed")
+        assert (row.text, row.origin, row.when_note) == ("Other", "judge", "when sarcastic")
+
+
+def test_judge_make_flexible_on_a_characters_name_is_refused_and_flagged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        db.add(Character(name_jp="花子", aliases=["はなちゃん"])); db.flush()
+        for source in ("花子", "はなちゃん"):
+            entry = _judge_entry(db, kind="fixed", source=source)
+            result = judge_write(db, line, entry.id, "make_flexible", "Hana-chan", "", "reading")
+            assert result == JudgeWrite(False, "a character's name stays fixed")
+            assert entry.kind == "fixed"
+            assert _judge_rows(db, entry, "listed") == []
+            (flag,) = _judge_rows(db, entry, "flagged")
+            assert (flag.origin, flag.text, flag.reason, flag.line_id) == ("judge", "Hana-chan", "a character's name stays fixed", line.id)
+
+
+def test_judge_make_flexible_on_a_flexible_entry_that_is_not_a_character_works(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        db.add(Character(name_jp="花子", aliases=[])); db.flush()
+        entry = _judge_entry(db, kind="fixed", source="太郎")
+        assert judge_write(db, line, entry.id, "make_flexible", "Taro-kun", "", "r").ok
+
+
+def test_judge_add_at_the_cap_is_refused_and_flagged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, forms=(("A", "listed"), ("B", "listed"), ("C", "pending")))
+        result = judge_write(db, line, entry.id, "add", "Fourth", "", "r")
+        assert result == JudgeWrite(False, "entry already has 4 forms")
+        (flag,) = _judge_rows(db, entry, "flagged")
+        assert (flag.origin, flag.text, flag.reason, flag.line_id) == ("judge", "Fourth", "entry already has 4 forms", line.id)
+        assert form_count(db, entry) == 4
+
+
+def test_the_same_refusal_flags_an_entry_once(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        first, second = (db.get(type(line), line.id) for line in lines[:2])
+        entry = _judge_entry(db, forms=(("A", "listed"), ("B", "listed"), ("C", "pending")))
+        assert judge_write(db, first, entry.id, "add", "Fourth", "", "r").wrote == "flagged"
+        db.flush()
+        again = judge_write(db, second, entry.id, "add", "fourth", "", "r")
+        assert again == JudgeWrite(False, "entry already has 4 forms") and again.wrote == ""
+        db.flush()
+        assert len(_judge_rows(db, entry, "flagged")) == 1
+        assert judge_write(db, second, entry.id, "add", "Fifth", "", "r").wrote == "flagged"  # another form is a new flag
+
+
+def test_judge_suggest_stores_a_hint_that_is_not_a_form(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, forms=(("Known", "listed"),))
+        before = (forms_of(db, entry), form_count(db, entry))
+        assert judge_write(db, line, entry.id, "suggest", "Maybe This", "", "an idea") == JudgeWrite(True, "")
+        assert judge_write(db, line, entry.id, "suggest", "maybe this", "", "again") == JudgeWrite(True, "")
+        assert judge_write(db, line, entry.id, "suggest", "KNOWN", "", "dup") == JudgeWrite(True, "")
+        assert judge_write(db, line, entry.id, "suggest", "Second", "", "idea") == JudgeWrite(True, "")
+        assert (forms_of(db, entry), form_count(db, entry)) == before
+        assert entry_hints(db, entry) == ("Maybe This", "Second")
+        (first, _) = _judge_rows(db, entry, "suggested")
+        assert (first.origin, first.reason, first.line_id) == ("judge", "an idea", line.id)
+
+
+def test_flagged_rows_stay_out_of_forms_and_hints(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        entry = _judge_entry(db, forms=(("Flagged", "flagged"),))
+        assert forms_of(db, entry) == (entry.target_term,)
+        assert form_count(db, entry) == 1
+        assert entry_hints(db, entry) == ()
+
+
+def test_judge_none_is_ok_and_writes_nothing(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db)
+        assert judge_write(db, line, entry.id, "none", "", "", "") == JudgeWrite(True, "")
+        assert db.query(GlossaryForm).count() == 0
+
+
+def test_judge_write_on_a_missing_entry_is_refused(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        assert judge_write(db, line, 919191, "add", "Form", "", "r") == JudgeWrite(False, "entry 919191 does not exist")
+        assert judge_write(db, line, 919191, "none", "", "", "") == JudgeWrite(False, "entry 919191 does not exist")
+        assert db.query(GlossaryForm).count() == 0
+
+
+def test_add_on_a_fixed_entry_is_refused(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, kind="fixed")
+        assert judge_write(db, line, entry.id, "add", "Form", "", "r") == JudgeWrite(False, f"entry {entry.id} is fixed")
+        assert db.query(GlossaryForm).count() == 0
+
+
+def test_judge_write_refuses_an_empty_form_and_an_unknown_action(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, kind="fixed")
+        assert judge_write(db, line, entry.id, "make_flexible", "  ", "", "r") == JudgeWrite(False, "the form is empty")
+        assert entry.kind == "fixed"
+        assert judge_write(db, line, entry.id, "frobnicate", "x", "", "r") == JudgeWrite(False, "unknown action frobnicate")
+        assert db.query(GlossaryForm).count() == 0
+
+
+def test_judge_write_says_which_row_it_wrote(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, forms=(("A", "listed"), ("B", "listed"), ("C", "pending")))
+        fixed = _judge_entry(db, kind="fixed", source="太郎")
+        assert judge_write(db, line, entry.id, "suggest", "Idea", "", "r").wrote == "suggested"
+        assert judge_write(db, line, entry.id, "suggest", "idea", "", "r").wrote == ""  # already a hint
+        assert judge_write(db, line, entry.id, "add", "A", "", "r").wrote == ""  # already listed
+        assert judge_write(db, line, entry.id, "add", "Fourth", "", "r").wrote == "flagged"  # the cap
+        assert judge_write(db, line, fixed.id, "add", "Taro", "", "r").wrote == ""  # refused, no flag row
+        assert judge_write(db, line, fixed.id, "make_flexible", "Taro", "", "r").wrote == "listed"

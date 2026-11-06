@@ -129,7 +129,7 @@ def test_a_prepare_run_blocks_a_draft(client, project_slug, db_for):
 def test_get_proposals_lists_counts_samples_and_hides_declined(client, project_slug, db_for):
     seed(db_for, project_slug, [("甲", "pending"), ("乙", "accepted"), ("丙", "declined")])   # helper: rows with a payload and a sample line id
     body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
-    assert body["counts"] == {"pending": 1, "accepted": 1, "rejected": 0}
+    assert body["counts"] == {"pending": 1, "flagged": 0, "accepted": 1, "rejected": 0}
     assert [i["key"] for i in body["items"]] == ["甲", "乙"] and body["job"] is None
     assert body["items"][0]["samples"][0].keys() >= {"line_id", "file_path", "ordinal", "source", "translation"}
 
@@ -195,8 +195,9 @@ def test_get_proposals_lists_one_kind_with_pending_counts_by_kind_and_a_total(cl
     seed_character(db_for, project_slug, "愛乃亜"); seed_style_guide(db_for, project_slug, "rejected")
     body = client.get(f"/api/projects/{project_slug}/proposals?kind=character").json()
     assert [(i["key"], i["kind"]) for i in body["items"]] == [("愛乃亜", "character")]
-    assert body["counts"] == {"pending": 1, "accepted": 0, "rejected": 0}
+    assert body["counts"] == {"pending": 1, "flagged": 0, "accepted": 0, "rejected": 0}
     assert body["pending_by_kind"] == {"glossary": 1, "character": 1, "style_guide": 0} and body["total"] == 4
+    assert body["flagged_by_kind"] == {"glossary": 0, "character": 0, "style_guide": 0}
 
 
 def test_characters_are_listed_most_lines_first(client, project_slug, db_for):
@@ -465,3 +466,62 @@ def test_accept_glossary_rejects_invalid_kind_edit(client, project_slug, db_for)
     with db_for(project_slug) as db:
         assert db.query(GlossaryEntry).count() == 0
         assert db.get(Proposal, ids["甲"]).status == "pending"
+
+
+def set_judge(db_for, slug, name):
+    with db_for(slug) as db:
+        project = db.get(Project, slug)
+        project.stage_runners = {"judge": name}
+        db.commit()
+
+
+def test_prepare_with_a_missing_judge_runner_is_409(client, project_slug, db_for, monkeypatch):
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: None)
+    set_judge(db_for, project_slug, "gone")
+    res = client.post(f"/api/projects/{project_slug}/prepare")
+    assert res.status_code == 409 and res.json()["detail"] == "no judge runner"
+    with db_for(project_slug) as db:
+        assert db.query(Job).count() == 0
+
+
+def test_prepare_passes_the_judge_and_records_it(client, project_slug, db_for, monkeypatch):
+    judge = PrepareRunner(lambda r: {})
+    judge.name = "judge"
+    calls = []
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.runner_for", lambda settings, project, stage: judge)
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: calls.append(a))
+    set_judge(db_for, project_slug, "judge")
+    res = client.post(f"/api/projects/{project_slug}/prepare")
+    assert res.status_code == 201
+    assert calls[0][5] is judge
+    with db_for(project_slug) as db:
+        assert db.get(Job, res.json()["id"]).summary["runners"]["judge"] == {"name": "judge", "kind": "api"}
+
+
+def test_prepare_without_a_judge_passes_none(client, project_slug, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.api.setup.prepare_runner_for", lambda settings, project: PrepareRunner(lambda r: {}))
+    monkeypatch.setattr("app.api.setup.run_prepare", lambda *a, **k: calls.append(a))
+    assert client.post(f"/api/projects/{project_slug}/prepare").status_code == 201
+    assert calls[0][5] is None
+
+
+def test_flagged_proposals_are_listed_and_counted_apart_from_the_pending_ones(client, project_slug, db_for):
+    seed(db_for, project_slug, [("甲", "pending"), ("乙", "flagged"), ("丙", "flagged"), ("丁", "accepted")])
+    body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
+    assert body["counts"] == {"pending": 1, "flagged": 2, "accepted": 1, "rejected": 0}
+    assert body["pending_by_kind"] == {"glossary": 1, "character": 0, "style_guide": 0}
+    assert body["flagged_by_kind"] == {"glossary": 2, "character": 0, "style_guide": 0} and body["total"] == 4
+    assert {i["key"]: i["status"] for i in body["items"]} == {
+        "甲": "pending", "乙": "flagged", "丙": "flagged", "丁": "accepted",
+    }
+
+
+def test_a_flagged_proposal_can_be_accepted_rejected_and_restored_over_the_api(client, project_slug, db_for):
+    ids = seed(db_for, project_slug, [("甲", "flagged"), ("乙", "flagged")])
+    base = f"/api/projects/{project_slug}/proposals"
+    assert client.post(f"{base}/{ids['甲']}/accept", json={"english": "Kou"}).json()["status"] == "accepted"
+    assert client.post(f"{base}/{ids['乙']}/reject").json()["status"] == "rejected"
+    assert client.post(f"{base}/{ids['乙']}/restore").json()["status"] == "pending"

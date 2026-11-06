@@ -15,7 +15,7 @@ from app.translation.agy_runner import MAX_PROMPT_CHARS
 from app.translation.chunker import HISTORY_LINES, PREVIEW_LINES, ContextLine, _parses, build_context, format_context
 from app.translation.ladder import Step
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
 from app.translation.runners import ChunkRequest
 
 # The stages whose flags an Escalate keep or rewrite clears; a "spot-check" flag is the owner's and stays.
@@ -97,6 +97,7 @@ def build_escalate_request(
     history_lines: int | None = None,
     characters: bool = True,
     template: TemplateText | None = None,
+    judge_on: bool = False,
 ) -> ChunkRequest:
     """Renders the oldest active escalate template for the one line in chunk, with a wide window of its file.
     The window is up to window_caps(history_lines), then trimmed from the far end (the farthest lines before, then
@@ -115,8 +116,9 @@ def build_escalate_request(
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
         "style_guide": project.style_guide or "",
         "characters": characters_block(db, context) if characters else EMPTY,
-        "glossary": glossary_block(db, context),
+        "glossary": glossary_block(db, context, show_ids=judge_on),
         "box": f"{project.chars_per_line} characters per row, {project.lines_per_box} rows",
+        "term_rule": term_rule_text("escalate", judge_on),
         "lines": json.dumps(
             [
                 {

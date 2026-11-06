@@ -6,6 +6,7 @@ import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
 import { ProposalDetail } from '../components/setup/ProposalDetail'
 import { ProposalList } from '../components/setup/ProposalList'
+import { FlaggedItems } from '../components/setup/FlaggedItems'
 import { PendingForms } from '../components/setup/PendingForms'
 import { SetupHeader } from '../components/setup/SetupHeader'
 import {
@@ -21,6 +22,7 @@ import {
   stopJob,
 } from '../services/api'
 import type {
+  GlossaryProposal,
   PrepareJob,
   Proposal,
   ProposalEdit,
@@ -29,18 +31,21 @@ import type {
   ProposalStatus,
 } from '../types'
 
-type TabKey = ProposalKind | 'forms'
+type TabKey = ProposalKind | 'forms' | 'flagged'
+// These tabs list their own rows; the proposal queue and its detail pane stay out.
+const isOwnTab = (key: TabKey) => key === 'forms' || key === 'flagged'
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'glossary', label: 'Glossary' },
   { key: 'character', label: 'Characters' },
   { key: 'style_guide', label: 'Style guide' },
   { key: 'forms', label: 'Forms' },
+  { key: 'flagged', label: 'Flagged' },
 ]
 
 const PANEL_ID = 'setup-tabpanel'
 const tabId = (key: TabKey) => `setup-tab-${key}`
 
-const NO_COUNTS: Record<ProposalStatus, number> = { pending: 0, accepted: 0, rejected: 0 }
+const NO_COUNTS: Record<ProposalStatus, number> = { pending: 0, flagged: 0, accepted: 0, rejected: 0 }
 
 function nextSelection(
   prevFilter: string,
@@ -68,9 +73,14 @@ function errorMessage(err: unknown, fallback: string): string {
   return fallback
 }
 
+function isFlaggedGlossary(item: Proposal): item is GlossaryProposal {
+  return item.status === 'flagged' && item.kind === 'glossary'
+}
+
 function countStatuses(list: Proposal[]): Record<ProposalStatus, number> {
   return {
     pending: list.filter((i) => i.status === 'pending').length,
+    flagged: list.filter((i) => i.status === 'flagged').length,
     accepted: list.filter((i) => i.status === 'accepted').length,
     rejected: list.filter((i) => i.status === 'rejected').length,
   }
@@ -84,8 +94,16 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     character: 0,
     style_guide: 0,
   })
+  const [flaggedByKind, setFlaggedByKind] = useState<Record<ProposalKind, number>>({
+    glossary: 0,
+    character: 0,
+    style_guide: 0,
+  })
   const [total, setTotal] = useState(0)
   const [pendingFormsCount, setPendingFormsCount] = useState(0)
+  // ponytail: the judge only flags glossary proposals; read the other kinds too if it ever flags them.
+  const [flaggedProposals, setFlaggedProposals] = useState<GlossaryProposal[]>([])
+  const [entryFlagCount, setEntryFlagCount] = useState(0)
   const [items, setItems] = useState<Proposal[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [filter, setFilter] = useState<ProposalStatus>('pending')
@@ -114,6 +132,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setJob(data.job)
     setCounts(data.counts)
     setPendingByKind(data.pending_by_kind)
+    setFlaggedByKind(data.flagged_by_kind)
     setTotal(data.total)
     setItems(data.items)
     setSelectedId((prev) => {
@@ -133,13 +152,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   // request and still belongs to the active tab; otherwise it is dropped (null).
   const reload = useCallback(async (): Promise<ProposalsOut | null> => {
     const kind = activeTabRef.current
-    if (kind === 'forms') return null
+    if (isOwnTab(kind)) return null
     const seq = ++loadSeq.current
     const isCurrent = () => seq === loadSeq.current && kind === activeTabRef.current
     try {
       const data = await getProposals(slug, kind)
       if (!isCurrent()) return null
       applyProposals(data)
+      if (kind === 'glossary') setFlaggedProposals(data.items.filter(isFlaggedGlossary))
       setLoaded(true)
       setFailed(false)
       return data
@@ -268,6 +288,19 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const handleRollback = (id: number) =>
     changeProposal(id, (i) => rollbackProposal(slug, i), 'Could not roll back proposal.')
 
+  // Proposals settled on the Flagged tab move the badges; the queue itself reloads when its tab opens.
+  const refreshBadges = useCallback(async () => {
+    try {
+      const data = await getProposals(slug, 'glossary')
+      setPendingByKind(data.pending_by_kind)
+      setFlaggedByKind(data.flagged_by_kind)
+      setTotal(data.total)
+      setFlaggedProposals(data.items.filter(isFlaggedGlossary))
+    } catch {
+      // The badges catch up the next time a tab loads.
+    }
+  }, [slug])
+
   const handleAcceptAll = async () => {
     if (busy) return
     setBusy(true)
@@ -301,6 +334,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     if (nextTab === activeTabRef.current) return
     activeTabRef.current = nextTab
     setActiveTab(nextTab)
+    if (nextTab === 'flagged') void refreshBadges() // the queue behind it may have changed since it was last read
     setItems([])
     setCounts(NO_COUNTS)
     setSelectedId(null)
@@ -330,7 +364,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
       {TABS.map((tab, index) => {
         const isActive = activeTab === tab.key
-        const pending = tab.key === 'forms' ? pendingFormsCount : pendingByKind[tab.key] ?? 0
+        const pending = tab.key === 'forms' ? pendingFormsCount : tab.key === 'flagged' ? flaggedProposals.length + entryFlagCount : pendingByKind[tab.key] ?? 0
         return (
           <button
             key={tab.key}
@@ -364,7 +398,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   }
 
   // The proposal the detail pane shows (the one the assistant is told about).
-  const shownId = activeTab === 'forms' ? undefined : items.find((i) => i.id === selectedId && i.status === filter)?.id
+  const shownId = isOwnTab(activeTab) ? undefined : items.find((i) => i.id === selectedId && i.status === filter)?.id
   useAssistantFocus({ proposal_id: shownId })
   useAssistantChanges(() => void reload())
 
@@ -394,6 +428,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         {renderTabs()}
         <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(activeTab)} className="min-h-0 flex-1 overflow-y-auto">
           <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
+          <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
         </div>
         <div>
           <BusyButton
@@ -421,10 +456,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   ]
 
   const acceptAllCount = (pendingByKind.glossary ?? 0) + (pendingByKind.character ?? 0)
+  // Reject remaining takes the pending and the flagged ones alike.
   const pendingCount =
     (pendingByKind.glossary ?? 0) +
     (pendingByKind.character ?? 0) +
-    (pendingByKind.style_guide ?? 0)
+    (pendingByKind.style_guide ?? 0) +
+    (flaggedByKind.glossary ?? 0) +
+    (flaggedByKind.character ?? 0) +
+    (flaggedByKind.style_guide ?? 0)
 
   const filteredItems = items.filter((i) => i.status === filter)
   const selectedProposal = filteredItems.find((i) => i.id === selectedId) ?? null
@@ -467,7 +506,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}`}
       >
         <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
-        {activeTab !== 'forms' && <>
+        <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
+        {!isOwnTab(activeTab) && <>
         <ProposalList
           items={filteredItems}
           selectedId={selectedId}

@@ -370,3 +370,35 @@ test('a job with no summary.fallback shows no fallback count', () => {
   expect(screen.queryByText(/answered by fallback/)).toBeNull()
   expect(screen.queryByText(/blocked,/)).toBeNull()
 })
+
+test('a job with summary.judge shows its counts, leaving out zero parts but asked', () => {
+  const summary = { judge: { asked: 12, picked: 6, added: 5, made_flexible: 1, suggested: 2, flagged: 0, baseline: 4, failed: 0 } }
+  render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  expect(screen.getByText('Judge: 12 asked, 5 added, 1 made flexible, 4 baseline, 2 suggested')).toBeInTheDocument()
+})
+
+test('the judge line keeps asked at zero and lists flagged and failed last', () => {
+  const summary = { judge: { asked: 0, picked: 0, added: 0, made_flexible: 0, suggested: 0, flagged: 0, baseline: 0, failed: 0 } }
+  const { unmount } = render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  expect(screen.getByText('Judge: 0 asked')).toBeInTheDocument()
+  unmount()
+  const busy = { judge: { asked: 3, picked: 0, added: 0, made_flexible: 0, suggested: 0, flagged: 2, baseline: 0, failed: 1 } }
+  render(<PipelineStrip job={job({ status: 'done', summary: busy })} progress={null} />)
+  expect(screen.getByText('Judge: 3 asked, 2 flagged, 1 failed')).toBeInTheDocument()
+})
+
+test('a pick of a form the entry already lists shows as used a listed form', () => {
+  const summary = { judge: { asked: 5, picked: 3, added: 1, made_flexible: 0, suggested: 0, flagged: 0, baseline: 2, failed: 0 } }
+  render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  expect(screen.getByText('Judge: 5 asked, 1 added, 2 used a listed form, 2 baseline')).toBeInTheDocument()
+})
+
+test('a run without a judge shows no judge line', () => {
+  render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} progress={null} />)
+  expect(screen.queryByText(/Judge/)).not.toBeInTheDocument()
+})
+
+test('a malformed summary.judge shows no judge line', () => {
+  render(<PipelineStrip job={job({ status: 'done', summary: { judge: 'nope' } })} progress={null} />)
+  expect(screen.queryByText(/Judge/)).not.toBeInTheDocument()
+})

@@ -122,3 +122,69 @@ it('disables actions on every card while an update is in flight', async () => {
   await userEvent.click(buttons[0])
   expect(buttons[1]).toBeDisabled()
 })
+
+test('an entry with a judge-added form or a hint shows them, and a hint can be removed', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([{
+    id: 2, source_term: '桜', target_term: 'sakura', category: 'other', notes: '', kind: 'flexible', note_count: 0,
+    forms: [
+      { id: 5, text: 'cherry blossom', when_note: 'spring', status: 'listed', origin: 'judge', line_id: 31, reason: 'Draft used it for the flower', draft_note: null },
+      { id: 6, text: 'sakura tree', when_note: '', status: 'suggested', origin: 'judge', line_id: 32, reason: '', draft_note: null },
+      { id: 7, text: 'bloom', when_note: 'x', status: 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null },
+    ],
+  }])
+  const remove = vi.spyOn(api, 'removeGlossaryForm').mockResolvedValue()
+  render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+  const card = await screen.findByRole('article', { name: /桜/ })
+  expect(within(card).getByText('Added by the judge')).toBeInTheDocument()
+  expect(within(card).getByText(/cherry blossom/)).toBeInTheDocument()
+  expect(within(card).getByText('Draft used it for the flower')).toBeInTheDocument()
+  expect(within(card).getByRole('link', { name: '#31' })).toHaveAttribute('href', '/p/dc5/lines?line=31')
+  expect(within(card).getByText('Hint: sakura tree')).toBeInTheDocument()
+  expect(within(card).queryByText(/bloom/)).not.toBeInTheDocument()
+  expect(screen.queryByText('No pending forms.')).not.toBeInTheDocument()
+  await userEvent.click(within(card).getByRole('button', { name: 'Remove hint sakura tree' }))
+  expect(remove).toHaveBeenCalledWith('dc5', 6)
+})
+
+test('an entry with only owner forms gets no card', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([{
+    id: 2, source_term: '桜', target_term: 'sakura', category: 'other', notes: '', kind: 'flexible', note_count: 0,
+    forms: [{ id: 7, text: 'bloom', when_note: 'x', status: 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null }],
+  }])
+  render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+  expect(await screen.findByText('No pending forms.')).toBeInTheDocument()
+  expect(screen.queryByRole('article')).not.toBeInTheDocument()
+})
+
+const judgeEntry = {
+  id: 2, source_term: '桜', target_term: 'sakura', category: 'other', notes: '', kind: 'flexible' as const, note_count: 0,
+  forms: [{ id: 5, text: 'cherry blossom', when_note: 'spring', status: 'listed' as const, origin: 'judge', line_id: 31, reason: 'Draft used it', draft_note: null }],
+}
+
+test('Roll back on a judge-added form deletes it and refreshes the list', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  const glossary = vi.spyOn(api, 'getGlossary').mockResolvedValueOnce([judgeEntry]).mockResolvedValue([{ ...judgeEntry, forms: [] }])
+  const remove = vi.spyOn(api, 'removeGlossaryForm').mockResolvedValue()
+  render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Roll back cherry blossom' }))
+  expect(remove).toHaveBeenCalledWith('dc5', 5)
+  expect(await screen.findByText('No pending forms.')).toBeInTheDocument()
+  expect(glossary).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('article')).not.toBeInTheDocument()
+})
+
+test('Roll back on a judge-added form refreshes when another tab already removed it', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'getGlossary').mockResolvedValueOnce([judgeEntry]).mockResolvedValue([{ ...judgeEntry, forms: [] }])
+  vi.spyOn(api, 'removeGlossaryForm').mockRejectedValue(new api.ApiError(404, { detail: 'glossary form not found' }))
+  render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Roll back cherry blossom' }))
+  expect(await screen.findByText('No pending forms.')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})

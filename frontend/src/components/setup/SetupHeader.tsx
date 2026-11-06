@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import type { PrepareJob } from '../../types'
 import { BusyButton } from '../common/BusyButton'
+import { scanJudgeCounts } from '../common/judgeCounts'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { formatStarted } from '../logs/format'
 
@@ -62,7 +63,7 @@ export function SetupHeader({
 
   const summaryText = job ? (isRunning ? progressText(job) : lastRunText(job)) : null
   const summaryRunner = job ? runnerText(job) : null
-  const summaryLine = [summaryText, summaryRunner].filter(Boolean).join(' · ') || null
+  const summaryLine = [summaryText, summaryRunner, job ? scanJudgeCounts(job.summary) : null].filter(Boolean).join(' · ') || null
   const errorLine = errorText(job)
 
   return (

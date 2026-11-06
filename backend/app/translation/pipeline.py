@@ -65,6 +65,7 @@ from app.translation.escalate import (
 from app.translation.escalate_apply import EscalateOutcome, apply_blocked, apply_escalate
 from app.translation.events import figures_with_stages, prune_old_runs, record, record_naming_reply
 from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency_request, select_fluency_lines
+from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdicts, build_judge_request, collect_asks
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
@@ -169,9 +170,10 @@ def _build_review_request(
     characters: bool,
     *,
     ignore_reviews: bool = False,
+    judge_on: bool = False,
 ) -> ChunkRequest:
     return build_review_request(db, project, piece, config, history_lines=history_lines, characters=characters,
-                                ignore_reviews=ignore_reviews)
+                                ignore_reviews=ignore_reviews, judge_on=judge_on)
 
 
 def _build_fluency_request(
@@ -181,8 +183,11 @@ def _build_fluency_request(
     config: ParserConfig,
     history_lines: int | None,
     characters: bool,
+    *,
+    judge_on: bool = False,
 ) -> ChunkRequest:
-    return build_fluency_request(db, project, piece, config, history_lines=history_lines, characters=characters)
+    return build_fluency_request(db, project, piece, config, history_lines=history_lines, characters=characters,
+                                 judge_on=judge_on)
 
 
 def _build_escalate_request(
@@ -192,8 +197,11 @@ def _build_escalate_request(
     config: ParserConfig,
     history_lines: int | None,
     characters: bool,
+    *,
+    judge_on: bool = False,
 ) -> ChunkRequest:
-    return build_escalate_request(db, project, piece, config, history_lines=history_lines, characters=characters)
+    return build_escalate_request(db, project, piece, config, history_lines=history_lines, characters=characters,
+                                  judge_on=judge_on)
 
 
 def save_translation(
@@ -262,6 +270,8 @@ class _Run:
     blocked_steps: tuple[Step, ...] = BLOCKED_STEPS  # what a blocked prompt is retried with; Escalate has its own
     fallback: Runner | None = None  # the project's fallback runner, None when the stage's own runner is it
     fallback_gate: threading.Semaphore | None = None  # one per run, shared by every stage
+    judge: Runner | None = None  # the project's glossary judge; only review, fluency and escalate runs carry it
+    judge_gate: threading.Semaphore | None = None  # one per run, shared by those stages
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -723,7 +733,7 @@ def _writable(line: Line, job: Job) -> bool:
     return line.status not in LOCKED or bool(job.options.get("overwrite_reviewed"))
 
 
-def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
+def _record_reply(db: Session, run: _Run, result: RunnerResult, stage: str | None = None) -> None:
     count = len(result.replies)
     tokens = ""
     if result.tokens_in is not None and result.tokens_out is not None:
@@ -739,7 +749,7 @@ def _record_reply(db: Session, run: _Run, result: RunnerResult) -> None:
         data["fallback"] = True  # the fallback runner answered: its usage is told apart from the stage runner's
     took = "Reply" if result.latency_ms is None else f"Reply in {result.latency_ms / 1000:.1f} s"
     message = f"{took}: {count} lines{tokens}"
-    record(db, run.job_id, run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
+    record(db, run.job_id, stage or run.stage, "reply", message, data={**data, "lines": count}, chunk_index=run.chunk_index)
 
 
 STAGE_FAILURE_PREFIXES = {"review": "Review failed", "fluency": "Fluency failed"}
@@ -1025,6 +1035,80 @@ def _save_escalate(
             _record_outcome(db, run, line, outcome)
 
 
+JUDGE_ACCEPTED_OPTION = {"review": "review_accepted", "fluency": "fluency_accepted"}
+
+
+def _ask_judge(
+    db: Session, run: _Run, job: Job, project: Project, chunk: list[Line], config: ParserConfig,
+    results: list[RunnerResult],
+) -> Judged | None:
+    """The chunk's one judge call, made after the stage's own and before the save holds any write lock. Never a
+    retry, never a second round: a failed, stopped or too long call is a Judged without a result."""
+    if run.judge is None or run.stage not in ASKING_STAGES or run.repairs_only:  # a re-review never rewrites
+        return None
+    asks = collect_asks(db, run.stage, chunk, results, config)
+    if not asks:
+        return None
+    try:
+        request = build_judge_request(db, project, chunk, asks, config)
+    except ParseError as e:
+        return Judged(asks, None, reimport_message(e.reason))
+    if over_budget(request):
+        return Judged(asks, None, TOO_LONG)
+    with run.judge_gate or nullcontext():
+        db.refresh(job)
+        if job.status == "cancelled" or procs.is_cancelled():
+            return Judged(asks, None, "Run stopped before the judge was asked")
+        try:
+            return Judged(asks, run.judge.translate(request, _retry_hook(db, run.job_id, "judge", run.judge, run.chunk_index)))
+        except RunnerError as e:
+            return Judged(asks, None, f"Judge failed: {e}")
+
+
+def _apply_judge(
+    db: Session, run: _Run, job: Job, chunk: list[Line], results: list[RunnerResult], judged: Judged
+) -> dict[int, Reply]:
+    """Inside `_save`'s lock: the verdicts' entry writes and records; returns the stage replies they replace."""
+    if judged.result is not None:
+        _record_reply(db, run, judged.result, "judge")
+    include_accepted = bool((job.options or {}).get(JUDGE_ACCEPTED_OPTION.get(run.stage, "")))
+    swaps, tally = apply_verdicts(
+        db,
+        judged,
+        {line_id: reply for result in results for line_id, reply in result.replies.items()},
+        author=run.judge.author,
+        job_id=run.job_id,
+        selected={line.id: line.translation for line in chunk},
+        statuses=("drafted", "accepted") if include_accepted else ("drafted",),
+    )
+    total = Counter(job.summary.get("judge") or {})
+    total.update(tally)
+    job.summary = {**job.summary, "judge": dict(total)}
+    message = (
+        f"Judge: {tally['asked']} asked, {tally['picked']} picked, {tally['baseline']} kept, {tally['failed']} failed"
+    )
+    record(db, run.job_id, run.stage, "judged", message, line_ids=[a.line_id for a in judged.asks],
+           data=tally, chunk_index=run.chunk_index)
+    return swaps
+
+
+def _with_verdicts(run: _Run, results: list[RunnerResult], swaps: dict[int, Reply]) -> list[RunnerResult]:
+    """The stage's results with each picked option in place of its reply. While a judge is on, a Draft note no
+    longer backs a form, so Fluency and Escalate lose their `new_form`."""
+    drops_forms = run.judge is not None and run.stage in ("fluency", "escalate")
+
+    def final(line_id: int, reply: Reply) -> Reply:
+        if line_id in swaps:
+            return swaps[line_id]
+        if drops_forms and "new_form" in reply.extra:
+            return replace(reply, extra={k: v for k, v in reply.extra.items() if k != "new_form"})
+        return reply
+
+    if not swaps and not drops_forms:
+        return results
+    return [replace(r, replies={line_id: final(line_id, reply) for line_id, reply in r.replies.items()}) for r in results]
+
+
 def _save(
     db: Session,
     run: _Run,
@@ -1033,6 +1117,7 @@ def _save(
     config: ParserConfig,
     results: list[RunnerResult],
     failures: list[Failure],
+    judged: Judged | None = None,
 ) -> None:
     """One transaction: the chunk's translations, its events, its failures and its progress."""
     # The increment goes first: it takes SQLite's write lock, so no edit lands between the checks below and the commit.
@@ -1041,6 +1126,7 @@ def _save(
     for result in results:
         _record_reply(db, run, result)
     _count_fallback(job, results)
+    results = _with_verdicts(run, results, _apply_judge(db, run, job, chunk, results, judged) if judged else {})
     if run.stage == "autofix":
         _save_autofix(db, run, job, chunk, config, results)
     elif run.stage == "review":
@@ -1086,7 +1172,8 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
         return
     _announce(db, run, project, index, chunk, request, context)
     results, failures = _translate(db, run, job, project, chunk, config, request)
-    _save(db, run, job, chunk, config, results, failures)
+    judged = _ask_judge(db, run, job, project, chunk, config, results)
+    _save(db, run, job, chunk, config, results, failures, judged)
 
 
 def _work_file(ctx: ProjectContext, run: _Run, chunks: FileChunks) -> None:
@@ -1237,6 +1324,8 @@ def _start(
     repairs_only: bool = False,
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
+    judge: Runner | None = None,
+    judge_gate: threading.Semaphore | None = None,
 ) -> tuple[_Run, list[FileChunks], int]:
     """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
     with ctx.Session() as db:
@@ -1367,7 +1456,12 @@ def _start(
         logged = len(job.log)
     numbered = list(enumerate(chunks, start=start_index))
     by_file = [list(group) for _, group in groupby(numbered, key=lambda item: item[1][0].file_id)]
-    return _carry_fallback(run, runner, fallback, fallback_gate), by_file, logged
+    run = _carry_fallback(run, runner, fallback, fallback_gate)
+    if judge is not None and stage in ASKING_STAGES:
+        run = replace(run, judge=judge, judge_gate=judge_gate or threading.Semaphore(judge.max_concurrency))
+        if not run.repairs_only:  # a re-review never asks, so its prompt never invites an ask
+            run = replace(run, build_request=partial(run.build_request, judge_on=True))
+    return run, by_file, logged
 
 
 def _locked_job(db: Session, job_id: int) -> Job:
@@ -1454,6 +1548,8 @@ def _run(
     repairs_only: bool = False,
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
+    judge: Runner | None = None,
+    judge_gate: threading.Semaphore | None = None,
 ) -> Outcome:
     size = chunk_size if chunk_size is not None else runner.chunk_size
     run, by_file, logged = _start(
@@ -1466,6 +1562,8 @@ def _run(
         repairs_only=repairs_only,
         fallback=fallback,
         fallback_gate=fallback_gate,
+        judge=judge,
+        judge_gate=judge_gate,
     )
     from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
 
@@ -1507,6 +1605,8 @@ def run_job(
     repairs_only: bool = False,
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
+    judge: Runner | None = None,
+    judge_gate: threading.Semaphore | None = None,
 ) -> Outcome:
     def run() -> Outcome:
         return _run(
@@ -1519,6 +1619,8 @@ def run_job(
             repairs_only=repairs_only,
             fallback=fallback,
             fallback_gate=fallback_gate,
+            judge=judge,
+            judge_gate=judge_gate,
         )
 
     if not finish:  # run_pipeline finishes the job, and fails it on an error
@@ -1731,6 +1833,8 @@ def _run_escalate(
     require_polished: bool,
     fallback: Runner | None = None,
     fallback_gate: threading.Semaphore | None = None,
+    judge: Runner | None = None,
+    judge_gate: threading.Semaphore | None = None,
 ) -> tuple[bool, Outcome]:
     """Runs the Escalate stage and settles it. A Stop ends the run cancelled with nothing accepted. A halt ends it
     failed but still accepts the clean drafts, as an auto-fix halt does: Escalate only touches lines accept_clean
@@ -1746,6 +1850,8 @@ def _run_escalate(
         stage="escalate",
         fallback=fallback,
         fallback_gate=fallback_gate,
+        judge=judge,
+        judge_gate=judge_gate,
     )
     with ctx.Session() as db:
         job = _locked_job(db, job_id)
@@ -1770,12 +1876,17 @@ def run_pipeline(
     fluency_runner: Runner | None = None,
     escalate_runner: Runner | None = None,
     fallback_runner: Runner | None = None,
+    judge_runner: Runner | None = None,
     chunk_size: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     fb = {
         "fallback": fallback_runner,
         "fallback_gate": threading.Semaphore(fallback_runner.max_concurrency) if fallback_runner else None,
+    }
+    jb = {  # only the stages that ask get it: review, fluency, the re-review and escalate
+        "judge": judge_runner,
+        "judge_gate": threading.Semaphore(judge_runner.max_concurrency) if judge_runner else None,
     }
     with _fails_job_on_error(ctx, job_id):
         with ctx.Session() as db:
@@ -1811,6 +1922,7 @@ def run_pipeline(
                 finish=False,
                 stage="review",
                 **fb,
+                **jb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
             if stopped:
@@ -1826,6 +1938,7 @@ def run_pipeline(
                 finish=False,
                 stage="fluency",
                 **fb,
+                **jb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, stage_outcome, outcome)
             if stopped:
@@ -1923,6 +2036,7 @@ def run_pipeline(
                 stage="review",
                 repairs_only=True,
                 **fb,
+                **jb,
             )
             stopped, outcome = _settle_stage(ctx, job_id, rereview_outcome, outcome)
             if stopped:
@@ -1939,6 +2053,7 @@ def run_pipeline(
                 require_reviewed=review_runner is not None,
                 require_polished=fluency_runner is not None,
                 **fb,
+                **jb,
             )
             if finished:
                 return

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.db.models import AiResponse, Job, Line, Proposal, Revision
 from app.db.session import INTERRUPTED_STATUSES  # the statuses of a job that is still live
 from app.importer import ORPHANED
+from app.proposals import OPEN_STATUSES
 
 
 PIPELINE_RUN = Job.options["pipeline"].as_boolean()
@@ -218,5 +219,5 @@ def progress(db: Session) -> dict[str, int]:
 
 
 def pending_proposal_count(db: Session) -> int:
-    query = select(func.count()).select_from(Proposal).where(Proposal.status == "pending")
+    query = select(func.count()).select_from(Proposal).where(Proposal.status.in_(OPEN_STATUSES))
     return db.scalar(query) or 0

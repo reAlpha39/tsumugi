@@ -284,6 +284,33 @@ def test_owner_forms_have_conflicts_keep_patch_delete_and_pending_list(client, p
     assert client.get(_url(project_slug, "/pending-forms")).json() == []
 
 
+def test_entry_flags_lists_only_flagged_rows(client, project_slug):
+    from datetime import datetime
+
+    from app.core.config import load_settings
+    from app.db.models import GlossaryForm
+    from app.projects import open_project
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    assert client.get(_url(project_slug, "/flags")).json() == []
+    with open_project(load_settings(), project_slug).Session() as db:
+        db.add(GlossaryForm(entry_id=entry["id"], text="the Cup", status="flagged", origin="judge", reason="entry already has 4 forms", line_id=7))
+        db.add(GlossaryForm(entry_id=entry["id"], text="the Chalice", status="flagged", origin="judge", reason="earlier", line_id=3, created_at=datetime(2020, 1, 1)))
+        db.add(GlossaryForm(entry_id=entry["id"], text="grand Grail", status="pending", origin="fluency", reason="context", line_id=1))
+        db.add(GlossaryForm(entry_id=entry["id"], text="hint", status="suggested", origin="judge", reason="", line_id=2))
+        db.commit()
+    flags = client.get(_url(project_slug, "/flags"))
+    assert flags.status_code == 200
+    assert [f["text"] for f in flags.json()] == ["the Chalice", "the Cup"]  # oldest first
+    flag = flags.json()[1]
+    assert flag["entry_id"] == entry["id"] and flag["source_term"] == "聖杯" and flag["main_form"] == "Grail"
+    assert flag["text"] == "the Cup" and flag["reason"] == "entry already has 4 forms" and flag["line_id"] == 7
+    assert flag["created_at"] and set(flag) == {"id", "entry_id", "source_term", "main_form", "text", "reason", "line_id", "created_at"}
+    assert client.delete(_url(project_slug, f"/forms/{flag['id']}")).status_code == 204
+    assert client.delete(_url(project_slug, f"/forms/{flag['id']}")).status_code == 404
+    assert [f["text"] for f in client.get(_url(project_slug, "/flags")).json()] == ["the Chalice"]
+
+
 def test_owner_form_rejections_missing_entry_and_cap(client, project_slug):
     entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail"}).json()
     fixed = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "Grail-ish"})
@@ -352,3 +379,33 @@ def test_concurrent_owner_forms_are_serialized(client, project_slug, texts):
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(submit, texts))
     assert sorted(response.status_code for response in responses) == [201, 409]
+
+
+def test_an_entry_lists_listed_pending_and_suggested_forms_but_not_flagged_ones(client, project_slug):
+    from app.core.config import load_settings
+    from app.db.models import GlossaryForm
+    from app.projects import open_project
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    with open_project(load_settings(), project_slug).Session() as db:
+        for text, status, origin in (("the Cup", "listed", "judge"), ("grand Grail", "pending", "fluency"),
+                                     ("a hint", "suggested", "judge"), ("the Chalice", "flagged", "judge")):
+            db.add(GlossaryForm(entry_id=entry["id"], text=text, status=status, origin=origin, reason="why", line_id=4))
+        db.commit()
+    (listed,) = client.get(_url(project_slug)).json()
+    assert [(f["text"], f["status"]) for f in listed["forms"]] == [("the Cup", "listed"), ("grand Grail", "pending"), ("a hint", "suggested")]
+    assert listed["forms"][0]["origin"] == "judge" and listed["forms"][0]["reason"] == "why" and listed["forms"][0]["line_id"] == 4
+
+
+def test_a_hint_does_not_count_toward_the_form_cap(client, project_slug):
+    from app.core.config import load_settings
+    from app.db.models import GlossaryForm
+    from app.projects import open_project
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    with open_project(load_settings(), project_slug).Session() as db:
+        db.add(GlossaryForm(entry_id=entry["id"], text="a hint", status="suggested", origin="judge", line_id=2))
+        db.commit()
+    for text in ("one", "two", "three"):
+        assert client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": text}).status_code == 201
+    assert client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "four"}).status_code == 409

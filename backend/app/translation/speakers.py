@@ -105,6 +105,17 @@ def is_placeholder(text: str) -> bool:
     return not any(ch.isalnum() for ch in text) or text.strip().lower() in PLACEHOLDERS
 
 
+def usable_english(raw_text: str) -> str | None:
+    """The cleaned reply, or None when it is too long to be a term, has no letter or digit, or is a placeholder.
+
+    A reply is never truncated: a cut sentence would be stored as a term the owner might accept.
+    """
+    if len(_flat(raw_text)) > NAME_CUT:
+        return None
+    cleaned = clean_speaker_name(raw_text)
+    return None if is_placeholder(cleaned) else cleaned
+
+
 def _ascii_marks(name: str) -> str:
     """A name of only question marks, full-width or not, as the same number of ASCII ones: the reply for `？？？`."""
     return "?" * len(name) if name and not name.strip("?？") else name

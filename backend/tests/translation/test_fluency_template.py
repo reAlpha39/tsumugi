@@ -14,7 +14,7 @@ def test_default_templates_have_a_fluency_entry_that_validates():
     validate(user)
     assert "{{box}}" not in system
     assert "{{box}}" not in user
-    allowed = {"style_guide", "characters", "glossary", "history", "preview", "lines", "source_lang", "target_lang"}
+    allowed = {"style_guide", "characters", "glossary", "history", "preview", "lines", "source_lang", "target_lang", "term_rule"}
     used = set(re.findall(r"\{\{(\w+)\}\}", user))
     assert used <= allowed
     expected_vars = {"style_guide", "characters", "glossary", "history", "lines", "preview"}
