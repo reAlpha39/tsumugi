@@ -315,10 +315,10 @@ ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_NOTES.replace("Flag only what the scene st
 ESCALATE_USER = (ESCALATE_USER_PRE_NOTES + ' Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it.').replace("Reply with only a JSON object mapping the line id to", "A flexible entry may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nReply with only a JSON object mapping the line id to")
 
 JUDGE_SYSTEM = """You rule like a judge on one glossary question per line of a visual novel translation. An earlier stage (draft, fluency or escalate) gave a line one English sentence while the glossary offers another for the same term. You do not translate: you pick.
-Pick only among the given sentences and never write a new sentence. Sentence 0 is the baseline; sentences 1 and 2 are the options the asking stage preferred.
+Pick only among the given sentences and never write a new sentence. The baseline is the sentence the asking stage would save; option A and option B are the up to two alternatives it preferred. "pick" is a number, never a letter: 0 is the baseline, 1 is option A, 2 is option B.
 Your default is to keep the baseline unless an option is clearly better for this line: better for the Japanese in the scene, for who is speaking and to whom, and for how the term has been rendered in accepted lines elsewhere.
 The asking stage always prefers its own option, so weigh the evidence, not the asker's confidence. Use the accepted lines in the evidence to see which English the game already settled on and in which contexts.
-A pick other than 0 needs a glossary write with it: "add" puts the picked form on a flexible entry, "make_flexible" turns a fixed entry into a flexible one. Add a form only when its context differs from every existing when-note; if it would only repeat one, pick 0. If you think the owner should hear about another way to render the term but this line does not need it, use "suggest" with the pick at 0; otherwise use "none".
+A pick other than 0 needs a glossary write with it: "add" puts the picked option's form on a flexible entry, "make_flexible" turns a fixed entry into a flexible one with that form. Add a form only when its context differs from every existing when-note; if it would only repeat one, pick 0. If you think the owner should hear about another way to render the term but this line does not need it, use "suggest" with the pick at 0; otherwise use "none".
 Give one short reason.
 """
 
@@ -338,8 +338,10 @@ Each line to rule on is a JSON object with these fields:
 "id": the id to reply with.
 "speaker": who says it.
 "text": the Japanese source, with engine codes like [[T0]].
-"entry": the glossary entry in question.
-"sentences": the English sentences to pick among; number 0 is the baseline, 1 and 2 are options.
+"baseline": the English sentence the asking stage would save; pick 0.
+"options": up to two alternatives, each with "letter" ("A" is pick 1, "B" is pick 2), "text" (the English sentence), "form" (the glossary form it uses), "reason" (why the asking stage prefers it) and "make_flexible" (true when the stage asks to make a fixed entry flexible with that option's form; the verdict action for that is "make_flexible").
+"entry": the id of the glossary entry the question is about.
+"draft_notes": Draft's notes on this term for this line.
 
 Lines:
 {{lines}}
@@ -348,7 +350,7 @@ Later lines of the scene (context only, do not change them):
 {{preview}}
 
 Reply with only a JSON object mapping each line id to {"text": "<one short reason>", "verdict": {"entry": <entry id>, "pick": 0, "action": "add"|"make_flexible"|"suggest"|"none", "when_note": "...", "suggestion": "..."}}:
-- "pick": 0 for the baseline, 1 or 2 for an option. A pick other than 0 needs "add" or "make_flexible".
+- "pick": the number 0 for the baseline, 1 for option A, 2 for option B. A pick other than 0 needs "add" or "make_flexible".
 - "when_note": for "add" and "make_flexible", the context in which the picked form is right.
 - "suggestion": for "suggest", a short hint for the owner; leave it out otherwise."""
 

@@ -222,6 +222,14 @@ def test_judge_default_template_checks():
     assert "{{evidence}}" in user and "{{lines}}" in user
 
 
+def test_judge_template_names_the_line_fields_and_the_pick_numbers():
+    _, system, user = DEFAULT_TEMPLATES["judge"]
+    for field in ('"baseline"', '"options"', '"letter"', '"draft_notes"', '"make_flexible"', '"entry"'):
+        assert field in user
+    assert "sentences" not in user
+    assert "0 is the baseline, 1 is option A, 2 is option B" in system and "never a letter" in system
+
+
 def test_only_the_judge_sees_evidence():
     assert "evidence" in prompt.STAGE_VARIABLES["judge"] and "evidence" in prompt.CHIP_VARIABLES["judge"]
     assert all("evidence" not in names for stage, names in prompt.STAGE_VARIABLES.items() if stage != "judge")
