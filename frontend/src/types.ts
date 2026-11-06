@@ -439,6 +439,18 @@ export interface PendingForm extends GlossaryForm {
   main_form: string
 }
 
+/** A form a stage wanted that the judge refused to apply; the owner reads the reason and dismisses it. */
+export interface EntryFlag {
+  id: number
+  entry_id: number
+  source_term: string
+  main_form: string
+  text: string
+  reason: string
+  line_id: number | null
+  created_at: string
+}
+
 export interface TermNoteOut {
   line_id: number
   note: string
@@ -483,7 +495,7 @@ export interface SpotCheck {
 
 // Proposals and prepare
 export type ProposalKind = 'glossary' | 'character' | 'style_guide'
-export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
+export type ProposalStatus = 'pending' | 'flagged' | 'accepted' | 'rejected'
 
 export interface ProposalSample {
   line_id: number
@@ -504,6 +516,8 @@ export interface GlossaryPayload {
     term_lines: number
   }
   sample_line_ids: number[]
+  /** Set when the judge looked at the proposal; a flagged one carries its doubt here. */
+  judged?: { verdict: string; reason: string; runner?: string; gate?: string }
 }
 
 export interface CharacterPayload {

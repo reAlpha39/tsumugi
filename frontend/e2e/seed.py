@@ -56,6 +56,25 @@ def seed(root: Path) -> None:
             ],
         },
     }
+    long_english = "Hakarigoto" * 12  # no space to break at
+    layout_forms["flagged"] = {
+        "proposals": {
+            "job": None, "counts": {"pending": 0, "flagged": 1, "accepted": 0, "rejected": 0},
+            "pending_by_kind": {"glossary": 1, "character": 0, "style_guide": 0}, "total": 1,
+            "items": [{
+                "id": 301, "kind": "glossary", "key": japanese, "status": "flagged", "note": None, "samples": [],
+                "payload": {
+                    "english": long_english, "category": "concept", "entry_note": "", "kind": "flexible", "marker": "",
+                    "evidence": {"form_lines": 1, "term_lines": 3}, "sample_line_ids": [],
+                    "judged": {"verdict": "flag", "reason": long_reason, "runner": "judge"},
+                },
+            }],
+        },
+        "entry_flags": [{
+            "id": 93, "entry_id": 1, "source_term": japanese, "main_form": "Hakarigoto", "text": long_english,
+            "reason": long_reason, "line_id": 123456789012, "created_at": "2026-11-06T00:00:00",
+        }],
+    }
     (root / "layout-forms.json").write_text(json.dumps(layout_forms, ensure_ascii=False), encoding="utf-8")
 
 

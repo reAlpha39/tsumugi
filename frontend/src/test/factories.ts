@@ -290,6 +290,7 @@ export function proposalsOut(
 ): ProposalsOut {
   const counts: Record<ProposalStatus, number> = {
     pending: items.filter((p) => p.status === 'pending').length,
+    flagged: items.filter((p) => p.status === 'flagged').length,
     accepted: items.filter((p) => p.status === 'accepted').length,
     rejected: items.filter((p) => p.status === 'rejected').length,
   }

@@ -184,6 +184,17 @@ def list_pending_forms(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]
         return result
 
 
+@router.get("/glossary/flags")
+def list_entry_flags(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
+    with ctx.Session() as db:
+        rows = db.execute(select(GlossaryForm, GlossaryEntry).join(GlossaryEntry).where(GlossaryForm.status == "flagged").order_by(GlossaryForm.created_at, GlossaryForm.id)).all()
+        return [
+            {"id": form.id, "entry_id": entry.id, "source_term": entry.source_term, "main_form": entry.target_term,
+             "text": form.text, "reason": form.reason, "line_id": form.line_id, "created_at": form.created_at.isoformat()}
+            for form, entry in rows
+        ]
+
+
 @router.post("/glossary/forms/{form_id}/keep")
 def keep_glossary_form(form_id: int, body: WhenBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
