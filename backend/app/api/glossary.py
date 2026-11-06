@@ -1,23 +1,26 @@
 """Glossary routes (spec 2.1, 2.7). The session requirement is added where main_app includes the router.
 Text is trimmed; source_term is unique, and the database's constraint is what reports a duplicate."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, StringConstraints, model_validator
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.characters import Required, Trimmed
 from app.api.projects import project_ctx
-from app.db.models import GlossaryEntry
-from app.glossary_forms import delete_entry_children
+from app.db.models import GlossaryEntry, GlossaryForm, Line, TermNote
+from app.glossary_forms import FORM_CAP, add_owner_form, delete_entry_children, form_count, keep_form, remove_form
 from app.projects import ProjectContext
 from app.qc.recheck import recheck_terms
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
 Category = Literal["location", "item", "concept", "other"]
+Kind = Literal["fixed", "flexible"]
+NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class GlossaryBody(BaseModel):
@@ -25,6 +28,7 @@ class GlossaryBody(BaseModel):
     target_term: Required
     category: Category = "other"
     notes: Trimmed = ""
+    kind: Kind = "fixed"
 
 
 class GlossaryPatch(BaseModel):
@@ -34,6 +38,7 @@ class GlossaryPatch(BaseModel):
     target_term: Required | None = None
     category: Category | None = None
     notes: Trimmed | None = None
+    kind: Kind | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -50,13 +55,55 @@ def _out(entry: GlossaryEntry) -> dict:
         "target_term": entry.target_term,
         "category": entry.category,
         "notes": entry.notes,
+        "kind": entry.kind,
+        "forms": [_form_out(form) for form in _forms(entry)],
+        "note_count": entry._note_count if hasattr(entry, "_note_count") else 0,
     }
+
+
+def _form_out(form: GlossaryForm) -> dict:
+    return {"id": form.id, "text": form.text, "when_note": form.when_note, "status": form.status,
+            "origin": form.origin, "line_id": form.line_id, "reason": form.reason, "draft_note": form.draft_note}
+
+
+def _forms(entry: GlossaryEntry) -> list[GlossaryForm]:
+    return list(getattr(entry, "_forms", ()))
+
+
+def _populate(db: Session, entries: list[GlossaryEntry]) -> list[dict]:
+    if not entries:
+        return []
+    ids = [entry.id for entry in entries]
+    forms = db.scalars(select(GlossaryForm).where(GlossaryForm.entry_id.in_(ids)).order_by(GlossaryForm.id)).all()
+    counts = dict(db.execute(select(TermNote.entry_id, func.count()).where(TermNote.entry_id.in_(ids)).group_by(TermNote.entry_id)).all())
+    grouped: dict[int, list[GlossaryForm]] = {}
+    for form in forms:
+        grouped.setdefault(form.entry_id, []).append(form)
+    for entry in entries:
+        entry._forms = grouped.get(entry.id, [])
+        entry._note_count = counts.get(entry.id, 0)
+    return [_out(entry) for entry in entries]
+
+
+class FormBody(BaseModel):
+    text: NonEmpty
+    when_note: Trimmed = ""
+
+
+class WhenBody(BaseModel):
+    when_note: Trimmed = ""
 
 
 def _entry(db: Session, entry_id: int) -> GlossaryEntry:
     if (entry := db.get(GlossaryEntry, entry_id)) is None:
         raise HTTPException(status_code=404, detail="glossary entry not found")
     return entry
+
+
+def _form(db: Session, form_id: int) -> GlossaryForm:
+    if (form := db.get(GlossaryForm, form_id)) is None:
+        raise HTTPException(status_code=404, detail="glossary form not found")
+    return form
 
 
 def _flush_unique(db: Session, source_term: str) -> None:
@@ -69,7 +116,7 @@ def _flush_unique(db: Session, source_term: str) -> None:
 @router.get("/glossary")
 def list_glossary(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
     with ctx.Session() as db:
-        return [_out(e) for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id)]
+        return _populate(db, db.scalars(select(GlossaryEntry).order_by(GlossaryEntry.id)).all())
 
 
 @router.post("/glossary", status_code=201)
@@ -80,7 +127,7 @@ def create_entry(body: GlossaryBody, ctx: ProjectContext = Depends(project_ctx))
         _flush_unique(db, entry.source_term)
         recheck_terms(db, [entry.source_term], "glossary entry")
         db.commit()
-        return _out(entry)
+        return _populate(db, [entry])[0]
 
 
 @router.patch("/glossary/{entry_id}")
@@ -91,9 +138,10 @@ def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends
         for field, value in body.model_dump(exclude_unset=True).items():
             setattr(entry, field, value)
         _flush_unique(db, entry.source_term)
-        recheck_terms(db, {old_source_term, entry.source_term}, "glossary entry")
+        cause = "Glossary kind" if "kind" in body.model_fields_set else "glossary entry"
+        recheck_terms(db, {old_source_term, entry.source_term}, cause)
         db.commit()
-        return _out(entry)
+        return _populate(db, [entry])[0]
 
 
 @router.delete("/glossary/{entry_id}", status_code=204)
@@ -106,3 +154,73 @@ def delete_entry(entry_id: int, ctx: ProjectContext = Depends(project_ctx)) -> N
         db.flush()
         recheck_terms(db, [source_term], "glossary entry")
         db.commit()
+
+
+@router.post("/glossary/{entry_id}/forms", status_code=201)
+def create_form(entry_id: int, body: FormBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        entry = _entry(db, entry_id)
+        if entry.kind != "flexible":
+            raise HTTPException(status_code=409, detail="entry is fixed")
+        if form_count(db, entry) >= FORM_CAP:
+            raise HTTPException(status_code=409, detail=f"entry already has {FORM_CAP} forms")
+        forms = db.scalars(select(GlossaryForm.text).where(GlossaryForm.entry_id == entry.id, GlossaryForm.status.in_(("listed", "pending")))).all()
+        if body.text.casefold() == entry.target_term.casefold() or body.text.casefold() in {text.casefold() for text in forms}:
+            raise HTTPException(status_code=409, detail="form already exists")
+        form = add_owner_form(db, entry, body.text, body.when_note)
+        recheck_terms(db, [entry.source_term], "Glossary form")
+        db.commit()
+        return _form_out(form)
+
+
+@router.get("/glossary/pending-forms")
+def list_pending_forms(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
+    with ctx.Session() as db:
+        rows = db.execute(select(GlossaryForm, GlossaryEntry).join(GlossaryEntry).where(GlossaryForm.status == "pending").order_by(GlossaryForm.created_at, GlossaryForm.id)).all()
+        result = []
+        for form, entry in rows:
+            result.append({**_form_out(form), "entry_id": entry.id, "source_term": entry.source_term, "main_form": entry.target_term})
+        return result
+
+
+@router.post("/glossary/forms/{form_id}/keep")
+def keep_glossary_form(form_id: int, body: WhenBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        form = _form(db, form_id)
+        try:
+            keep_form(form, body.when_note)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        entry = _entry(db, form.entry_id)
+        recheck_terms(db, [entry.source_term], "Glossary form")
+        db.commit()
+        return _form_out(form)
+
+
+@router.patch("/glossary/forms/{form_id}")
+def edit_glossary_form(form_id: int, body: WhenBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        form = _form(db, form_id)
+        form.when_note = body.when_note
+        entry = _entry(db, form.entry_id)
+        recheck_terms(db, [entry.source_term], "Glossary form")
+        db.commit()
+        return _form_out(form)
+
+
+@router.delete("/glossary/forms/{form_id}", status_code=204)
+def delete_glossary_form(form_id: int, ctx: ProjectContext = Depends(project_ctx)) -> None:
+    with ctx.Session() as db:
+        form = _form(db, form_id)
+        entry = _entry(db, form.entry_id)
+        remove_form(db, form)
+        recheck_terms(db, [entry.source_term], "Glossary form")
+        db.commit()
+
+
+@router.get("/glossary/{entry_id}/notes")
+def list_term_notes(entry_id: int, ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
+    with ctx.Session() as db:
+        _entry(db, entry_id)
+        rows = db.execute(select(TermNote, Line).join(Line, Line.id == TermNote.line_id).where(TermNote.entry_id == entry_id).order_by(TermNote.created_at.desc(), TermNote.id.desc())).all()
+        return [{"line_id": note.line_id, "note": note.note, "created_at": note.created_at} for note, _line in rows]
