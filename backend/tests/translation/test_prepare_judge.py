@@ -4,6 +4,7 @@ import pytest
 
 import app.translation.prepare_judge as prepare_judge
 from app.db.models import GlossaryEntry, Job, JobEvent, Proposal
+from app.proposals import reject, restore, rollback
 from app.translation.prepare import JUDGE_SCAN_SYSTEM
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
@@ -99,7 +100,9 @@ def test_an_unbacked_name_reading_is_flagged(project_ctx):
     job = run(project_ctx, [], PrepareRunner(by_kind()), judge_of(), setup=seed_name)
     p = proposals(project_ctx)["愛乃亜"]
     reason = "name reading does not match the character's English name"
-    assert p.status == "flagged" and p.payload["judged"] == {"verdict": "flag", "reason": reason, "runner": "judge"}
+    assert p.status == "flagged" and p.payload["judged"] == {
+        "verdict": "flag", "reason": "fine", "gate": reason, "runner": "judge",
+    }
     assert p.note.endswith(f"(Flagged by the judge: {reason})")
     with project_ctx.Session() as db:
         assert db.query(GlossaryEntry).count() == 0
@@ -122,7 +125,8 @@ def test_an_edited_english_found_in_no_sample_is_flagged(project_ctx):
         judge_of({term(0): verdict}),
     )
     p = proposals(project_ctx)[term(0)]
-    assert p.status == "flagged" and p.payload["judged"]["reason"] == "edited English appears in no translated sample"
+    assert p.status == "flagged" and p.payload["judged"]["gate"] == "edited English appears in no translated sample"
+    assert p.payload["judged"]["reason"] == "better" and p.note.endswith("(Flagged by the judge: edited English appears in no translated sample)")
     assert p.payload["english"] == "Hyouji"  # the proposal itself is left as the Scan wrote it
     assert job.summary["judge"]["flagged"] == 1 and job.summary["judge"]["edited"] == 0
 
@@ -190,6 +194,46 @@ def test_old_pending_proposals_are_judged_and_accepted_ones_never_again(project_
     assert len(judge.requests) == 1 and "甲" in judge.requests[0].user
     assert not any(k in judge.requests[0].user for k in "乙丙丁")
     assert "judged" not in stored["乙"].payload and job.summary["judge"]["asked"] == 1
+
+
+def rescan(ctx, judge):
+    return run_prepare_job(ctx, [], PrepareRunner(by_kind()), judge=judge)
+
+
+def test_a_proposal_the_owner_rolled_back_is_not_judged_again(project_ctx):
+    run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge_of())
+    with project_ctx.Session() as db:
+        p = db.query(Proposal).filter_by(kind="glossary").one()
+        rollback(db, p)
+        db.commit()
+    judge = judge_of()
+    job = rescan(project_ctx, judge)
+    assert judge.requests == [] and job.summary["judge"]["asked"] == 0
+    assert proposals(project_ctx)[term(0)].status == "pending"
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).count() == 0
+
+
+def test_a_proposal_the_judge_flagged_and_the_owner_restored_is_not_judged_again(project_ctx):
+    flagging = judge_of({term(0): {"text": "unsure", "verdict": "flag"}})
+    run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), flagging)
+    with project_ctx.Session() as db:
+        p = db.query(Proposal).filter_by(kind="glossary").one()
+        reject(db, p)
+        restore(db, p)
+        db.commit()
+    judge = judge_of()
+    rescan(project_ctx, judge)
+    assert judge.requests == [] and proposals(project_ctx)[term(0)].status == "pending"
+
+
+def test_a_proposal_whose_judge_call_failed_is_asked_again_on_the_next_scan(project_ctx):
+    failing = PrepareRunner(lambda req: RunnerError("boom", reason="failed"))
+    failing.name = "judge"
+    run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), failing)
+    judge = judge_of()
+    rescan(project_ctx, judge)
+    assert len(judge.requests) == 1 and proposals(project_ctx)[term(0)].status == "accepted"
 
 
 def test_proposals_go_to_the_judge_ten_at_a_time(project_ctx):
