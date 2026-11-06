@@ -303,3 +303,27 @@ def test_without_a_judge_nothing_changes(project_ctx):
     assert p.status == "pending" and "judged" not in p.payload and "judge" not in job.summary
     with project_ctx.Session() as db:
         assert db.query(GlossaryEntry).count() == 0 and db.query(Job).count() == 1
+
+
+def judge_events(ctx, kind="judged"):
+    with ctx.Session() as db:
+        return [(e.message, e.decision) for e in db.query(JobEvent).filter_by(kind=kind).order_by(JobEvent.id)]
+
+
+def test_each_scan_verdict_is_a_decision_in_the_log(project_ctx):
+    judge = judge_of({
+        term(0): {"text": "a setting term", "verdict": "accept"},
+        term(1): {"text": "the samples use it", "verdict": "edit", "english": "Hakarigoto"},
+        term(2): {"text": "two renderings fit", "verdict": "flag"},
+    })
+    rows = translated_rows(0, "The Hyouji story") + translated_rows(1, "The Hakarigoto story") + translated_rows(2, "x")
+    found = {term(0): ("Hyouji", "fixed"), term(1): ("Hyouji", "fixed"), term(2): ("Scheme", "fixed")}
+    run(project_ctx, rows, scan(found), judge)
+
+    assert judge_events(project_ctx) == [
+        (f'Judge accepted "{term(0)}" as "Hyouji": a setting term', True),
+        (f'Judge changed "{term(1)}" to "Hakarigoto" and accepted it: the samples use it', True),
+        (f'Judge flagged "{term(2)}" ("Scheme") for you: two renderings fit', True),
+    ]
+    ((summary, decision),) = judge_events(project_ctx, "judge_summary")
+    assert summary.startswith("Judge: 3 asked") and not decision
