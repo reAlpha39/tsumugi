@@ -310,3 +310,22 @@ test('an older form refresh cannot overwrite a newer mutation', async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(screen.getByLabelText('When to use another')).toBeInTheDocument()
 })
+
+test('a stale form refresh preserves drafts while removing the missing form', async () => {
+  const form = { id: 9, text: 'flower', when_note: '', status: 'pending' as const, origin: 'agent', line_id: null, reason: null, draft_note: null }
+  const original = { ...sakura, kind: 'flexible' as const, forms: [form] }
+  vi.spyOn(api, 'getGlossary').mockResolvedValueOnce([original]).mockResolvedValueOnce([{ ...original, forms: [] }])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'keepGlossaryForm').mockRejectedValue(new api.ApiError(404, { detail: 'form not found' }))
+  const onDirtyChange = vi.fn()
+  render(<GlossaryEditor slug="s" onDirtyChange={onDirtyChange} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
+  await userEvent.type(screen.getByLabelText('Term 1 notes'), 'row draft')
+  await userEvent.type(screen.getByLabelText('New form'), 'form draft')
+  await userEvent.click(screen.getByRole('button', { name: 'Keep flower' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('That form was already removed.')
+  await waitFor(() => expect(screen.queryByLabelText('When to use flower')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Term 1 notes')).toHaveValue('row draft')
+  expect(screen.getByLabelText('New form')).toHaveValue('form draft')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+})
