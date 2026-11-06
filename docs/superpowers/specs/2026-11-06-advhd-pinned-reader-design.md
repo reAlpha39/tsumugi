@@ -59,8 +59,11 @@ call on the game removes both failures at their root, instead of guessing per fi
 
 - **The extraction job** (`app/advhd_extract.py`, `engines/advhd/extract.py`) runs its one `extractlocal` per script
   unpinned, as now, and collects each script's accepting readers from the new output line. The game's reader is the
-  one every script accepted by exactly one reader agrees on. If those scripts name two different readers, or none
-  exists (every script with text is ambiguous), the job fails naming the scripts and the readers; it does not guess.
+  one every script accepted by exactly one reader agrees on. If those scripts name two different readers, the job
+  fails naming the scripts and the readers; it does not guess. If none exists (every script with text is ambiguous),
+  the reader is the first one in VNTextPatch's order (`cp932-1` to `utf16-3`) that accepts every script with text,
+  which is the reader the tool picks today, and the job log says it is a fallback, not measured; with no such reader,
+  or no script with text, the job fails naming the scripts and readers.
   Every script whose first reader is not the game's reader is extracted again with the game's reader pinned, and a
   script the game's reader cannot read is reported unreadable, as now. The job log names the reader and the scripts
   read again.
