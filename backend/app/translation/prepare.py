@@ -62,6 +62,7 @@ from app.translation.prepare_style import (
 from app.translation.prepare_judge import (
     JUDGE_BATCH,
     JUDGE_SCAN_SYSTEM,  # noqa: F401 (the Scan's judge prompt, beside SYSTEM for whoever reads either)
+    Settled,
     judge_scan_request,
     settle,
     split_to_fit,
@@ -815,7 +816,15 @@ def _add_judge_tally(db: Session, env: _Env, tally: Counter[str], message: str |
         f"Judge: {tally['asked']} asked, {tally['accepted']} accepted, {tally['edited']} edited, "
         f"{tally['flagged']} flagged, {tally['failed']} failed"
     )
-    record(db, env.job_id, PREPARE_STAGE, "judged", text, data={k: tally[k] for k in JUDGE_KEYS})
+    record(db, env.job_id, PREPARE_STAGE, "judge_summary", text, data={k: tally[k] for k in JUDGE_KEYS})
+
+
+def _scan_verdict_line(key: str, before: Mapping, settled: Settled) -> str:
+    """The live log's line for an accepted or edited proposal."""
+    if settled.verdict == "accept":
+        return f'Judge accepted "{key}" as "{before.get("english", "")}": {settled.reason}'
+    change = f'to "{settled.edits["english"]}"' if "english" in settled.edits else f"({', '.join(settled.edits)})"
+    return f'Judge changed "{key}" {change} and accepted it: {settled.reason}'
 
 
 def _judge_failed(env: _Env, count: int, reason: str) -> None:
@@ -847,6 +856,8 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
         if settled.verdict == "flag":
             flag(db, prop, settled.gate or settled.reason)
             tally["flagged"] += 1
+            record(db, env.job_id, PREPARE_STAGE, "judged",
+                   f'Judge flagged "{prop.key}" ("{before.get("english", "")}") for you: {settled.gate or settled.reason}')
             continue
         try:
             with db.begin_nested():
@@ -859,6 +870,7 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
         prop.note = f"{prop.note or ''} (Accepted by the judge: {settled.reason})".strip()
         accepted_keys.append(prop.key)
         tally["edited" if settled.verdict == "edit" else "accepted"] += 1
+        record(db, env.job_id, PREPARE_STAGE, "judged", _scan_verdict_line(prop.key, before, settled))
     if accepted_keys:
         recheck_terms(db, accepted_keys, "glossary entry")  # as the owner's Accept does
     return tally
