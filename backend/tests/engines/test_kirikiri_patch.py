@@ -321,3 +321,65 @@ def test_build_patch_without_output_reports_tool_output(tmp_path, monkeypatch, f
                         lambda s, n, a, cwd=None: subprocess.CompletedProcess(a, 0, "packed 0 files", "no input"))
     with pytest.raises(RuntimeError, match="packed 0 files.*no input"):
         KirikiriAdapter(load_settings()).build_patch(scripts, tmp_path / "build", tmp_path)
+
+
+def _xor_game(tmp_path, key=0x76, names=("story.ks",)):
+    """A game like Daunya-san: data.xp3 keeps its entry names but XORs every script byte with one key."""
+    from tests.helpers.xp3 import write_xp3
+
+    game = tmp_path / "g"; game.mkdir(parents=True)
+    script = "[Talk name=莉愛]\n本文\n".encode("utf-16")
+    write_xp3(game / "data.xp3", {n: bytes(b ^ key for b in script) for n in names})
+    return game
+
+
+def test_an_xor_game_installs_patch_xp3_beside_the_dll(tmp_path, fake_tools):
+    game = _xor_game(tmp_path)
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    r = KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None)
+    assert r.name == "patch.xp3" and r.dll_installed
+    assert (game / "patch.xp3").read_bytes() == b"ours" and (game / "version.dll").exists()
+    assert not (game / "unencrypted.xp3").exists()
+
+
+def test_an_xor_game_replaces_our_old_unencrypted_xp3_with_patch_xp3(tmp_path, fake_tools):
+    game = _xor_game(tmp_path)
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    old = game / "unencrypted.xp3"; old.write_bytes(b"ours")
+    import hashlib
+    r = KirikiriAdapter(load_settings()).install_patch(patch, game, True, "unencrypted.xp3", hashlib.sha256(b"ours").hexdigest())
+    assert r.name == "patch.xp3" and (game / "patch.xp3").exists() and not old.exists()
+
+
+def test_an_xor_game_never_overwrites_a_patch_xp3_that_is_not_ours(tmp_path, fake_tools):
+    game = _xor_game(tmp_path)
+    (game / "patch.xp3").write_bytes(b"copied by hand")
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    r = KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None)
+    assert r.name == "patch2.xp3" and (game / "patch.xp3").read_bytes() == b"copied by hand"
+
+
+def test_a_game_whose_scripts_read_plain_or_hide_their_names_keeps_unencrypted_xp3(tmp_path, fake_tools):
+    from tests.helpers.xp3 import write_xp3
+
+    plain = _xor_game(tmp_path / "plain", key=0)
+    hidden = tmp_path / "hidden" / "g"; hidden.mkdir(parents=True)
+    write_xp3(hidden / "data.xp3", {"0123456789abcdef0123456789abcdef": bytes(b ^ 0x76 for b in "本文".encode("utf-16"))})
+    patch = tmp_path / "patch.xp3"; patch.write_bytes(b"ours")
+    for game in (plain, hidden):
+        assert KirikiriAdapter(load_settings()).install_patch(patch, game, True, None, None).name == "unencrypted.xp3"
+
+
+def test_our_installed_patch_does_not_change_the_route(tmp_path, fake_tools):
+    import hashlib
+
+    from tests.helpers.xp3 import write_xp3
+
+    game = _xor_game(tmp_path, names=())  # data.xp3 holds no script; zscenario.xp3 sorts after unencrypted.xp3
+    write_xp3(game / "zscenario.xp3", {"story.ks": bytes(b ^ 0x76 for b in "本文".encode("utf-16"))})
+    patch = tmp_path / "patch.xp3"
+    write_xp3(patch, {"story.ks": "本文".encode("utf-16")})  # plain scripts, as our builds are
+    shutil.copyfile(patch, game / "unencrypted.xp3")  # what an install before this route wrote
+    sha = hashlib.sha256(patch.read_bytes()).hexdigest()
+    r = KirikiriAdapter(load_settings()).install_patch(patch, game, True, "unencrypted.xp3", sha)
+    assert r.name == "patch.xp3" and not (game / "unencrypted.xp3").exists()

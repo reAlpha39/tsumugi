@@ -348,9 +348,13 @@ class KirikiriAdapter(EngineAdapter):
         new_dll = dll_to_place(self.settings, game_path) if needs_dll else None
         if needs_dll:
             _refuse_loose_scripts(game_path / OVERRIDE_DIR)
-        if installed_name and _is_ours(game_path / installed_name, installed_sha):
-            name = installed_name
-        elif needs_dll:
+        # A game that only XORs its scripts loads a plain patch.xp3 once the DLL is in, but not the DLL's override
+        # archive (Daunya-san); the protected Kirikiri Z games need the override archive.
+        override = needs_dll and not _scripts_only_xored(game_path)
+        ours = installed_name if installed_name and _is_ours(game_path / installed_name, installed_sha) else None
+        if ours and (ours == OVERRIDE_ARCHIVE) == override:
+            name = ours
+        elif override:
             if (game_path / OVERRIDE_ARCHIVE).exists():
                 raise InstallConflict(f"the game folder already has an {OVERRIDE_ARCHIVE} that is not ours")
             name = OVERRIDE_ARCHIVE
@@ -367,6 +371,8 @@ class KirikiriAdapter(EngineAdapter):
             if new_dll:
                 game_dll.unlink(missing_ok=True)
             raise
+        if ours and ours != name:  # our patch under the other route's name would load beside the new one
+            (game_path / ours).unlink(missing_ok=True)
         return InstallResult(name, _sha256(target), new_dll is not None)
 
     def uninstall_patch(
@@ -389,6 +395,32 @@ def _sha256(path: Path) -> str | None:
         return None
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+_XOR_KEYS = range(1, 256)
+
+
+def _scripts_only_xored(game_path: Path) -> bool:
+    """True when the first script entry of the game's archives, read in load order, keeps its name and reads as
+    text under one XOR key (Daunya-san: 0x76). An archive that hides its names, cannot be read, or holds a
+    plain script says no."""
+    for archive in sorted(game_path.glob("*.xp3"), key=archive_order):
+        if _PATCH_NAME.fullmatch(archive.name.lower()) or archive.name.lower() == OVERRIDE_ARCHIVE:
+            continue  # a patch (ours, likely) holds plain scripts and says nothing about the game's own
+        try:
+            entries = read_index(archive)
+            if _hides_names(entries):
+                return False
+            script = next((e for e in entries if e.name.lower().endswith(".ks")), None)
+            if script is None:
+                continue
+            data = read_entry(archive, script)
+        except Xp3FormatError:
+            return False
+        if data.startswith(_SCRAMBLED) or _is_text(data):
+            return False
+        return any(_is_text(data.translate(bytes(b ^ key for b in range(256)))) for key in _XOR_KEYS)
+    return False
 
 
 def _is_ours(path: Path, sha256: str | None) -> bool:
