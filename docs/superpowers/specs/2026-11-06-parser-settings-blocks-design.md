@@ -15,7 +15,7 @@ The Parser card becomes a list of **blocks**, one per key the project stores, pl
 - One block per stored key, in the order of the schema (below), never two blocks for one key.
 - A block shows: the label; `Default: <value>` (one line, plain words); the key name in small monospace; the control for the key's type; a pill saying when it takes effect (`After a re-import`, or `On the next Build` in the indigo tint); and **×**, which removes the block and so returns the key to its default (aria-label and title "Remove, back to the default").
 - A key stored with its default value still shows as a block. Stored means held: speaker detection never writes a held key (`detect.py`, spec `2026-11-06-ks-speaker-detection-design.md` section 4), so the screen must not hide or drop one.
-- Below the blocks: "Everything else uses the defaults.", the existing **Detect speakers** control (its Apply still saves the keys it found, which then show as blocks), and **Save parser** on the right.
+- Below the blocks: the existing **Detect speakers** control (its Apply still saves the keys it found, which then show as blocks), and **Save parser** on the right.
 - With no block: "Every setting uses its default." followed by the defaults in one sentence ("Messages end at p, cm or er; a speaker is read from 【name】 at the start of a line; choices are link … endlink."), Detect speakers, and Save parser disabled until something changes.
 
 ### The Add setting menu
@@ -63,6 +63,10 @@ Chips and fields use monospace for tag names and patterns only; Japanese names (
 ### Where the card shows
 
 Unchanged: the Parser card shows for every engine it shows for today, and BGI and Artemis keep their one-line note. The Siglus message font section keeps writing `siglus_font` beside it; the blocks never show the extraction keys.
+
+## Changed after the field check (2026-11-07)
+
+The owner removed the card's second heading ("Parser settings"), the line "Everything else uses the defaults." and the Edit as JSON item at the foot of the Add setting menu. The Edit as JSON link beside + Add setting stays.
 
 ## Not in this part
 

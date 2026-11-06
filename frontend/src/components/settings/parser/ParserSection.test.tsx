@@ -122,7 +122,7 @@ test('switching views keeps unsaved edits dirty until saved', async () => {
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })
 
-test('reopening the menu resets keyboard selection and Enter activates the focused JSON item', async () => {
+test('reopening the menu resets keyboard selection; the menu has no JSON item and the card one heading', async () => {
   const user = userEvent.setup()
   renderSection({})
   const button = screen.getByRole('button', { name: '+ Add setting' })
@@ -132,10 +132,9 @@ test('reopening the menu resets keyboard selection and Enter activates the focus
   await user.keyboard('{Enter}')
   expect(screen.getByTestId('parser-block-boundary_tags')).toBeInTheDocument()
   await user.click(button)
-  const jsonItem = screen.getByRole('menuitem', { name: 'Edit as JSON' })
-  jsonItem.focus()
-  await user.keyboard('{Enter}')
-  expect(screen.getByLabelText('Parser settings')).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Edit as JSON' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Parser settings' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Everything else uses the defaults.')).not.toBeInTheDocument()
 })
 
 
