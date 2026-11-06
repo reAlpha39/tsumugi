@@ -111,6 +111,23 @@ def form_count(db: Session, entry: GlossaryEntry) -> int:
     return 1 + (count or 0)
 
 
+def add_owner_form(db: Session, entry: GlossaryEntry, text: str, when_note: str = "") -> GlossaryForm:
+    form = GlossaryForm(entry_id=entry.id, text=text, when_note=when_note, status="listed", origin="owner")
+    db.add(form)
+    return form
+
+
+def keep_form(form: GlossaryForm, when_note: str) -> None:
+    if form.status != "pending":
+        raise ValueError("form is not pending")
+    form.when_note = when_note
+    form.status = "listed"
+
+
+def remove_form(db: Session, form: GlossaryForm) -> None:
+    db.delete(form)
+
+
 def delete_entry_children(db: Session, entry_id: int) -> None:
     db.execute(delete(GlossaryForm).where(GlossaryForm.entry_id == entry_id))
     db.execute(delete(TermNote).where(TermNote.entry_id == entry_id))

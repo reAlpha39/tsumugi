@@ -11,7 +11,7 @@ def test_glossary_crud(client, project_slug):
     created = client.post(_url(project_slug), json={"source_term": " 聖杯 ", "target_term": " Holy Grail "})
     assert created.status_code == 201
     entry = created.json()
-    assert entry == {"id": entry["id"], "source_term": "聖杯", "target_term": "Holy Grail", "category": "other", "notes": ""}
+    assert entry == {"id": entry["id"], "source_term": "聖杯", "target_term": "Holy Grail", "category": "other", "notes": "", "kind": "fixed", "forms": [], "note_count": 0}
 
     patched = client.patch(_url(project_slug, f"/{entry['id']}"), json={"category": "item", "notes": " the cup "})
     assert patched.status_code == 200
@@ -130,7 +130,7 @@ def test_edit_rechecks_the_old_and_the_new_term(client, project_slug, db_for):
         grail_id, shirou_id = grail_line.id, shirou_line.id
 
     # the old term flags the grail line (and sends it back) when the entry is created
-    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Holy Grail"}).json()
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "the great me"}).json()
     with db_for(project_slug) as db:
         g, s = db.get(Line, grail_id), db.get(Line, shirou_id)
         assert [i["key"] for i in g.qc_issues] == ["聖杯"]
@@ -206,3 +206,117 @@ def test_deleting_an_entry_with_forms_and_notes_removes_them(client, project_slu
     with db_for(project_slug) as db:
         assert db.query(GlossaryForm).filter_by(entry_id=entry["id"]).count() == 0
         assert db.query(TermNote).filter_by(entry_id=entry["id"]).count() == 0
+
+
+def test_glossary_items_include_kind_forms_and_note_count(client, project_slug, db_for):
+    from app.db.models import GlossaryForm, TermNote
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Holy Grail"}).json()
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        db.add(GlossaryForm(entry_id=entry["id"], text="the Grail", status="listed", origin="owner"))
+        db.add(TermNote(entry_id=entry["id"], line_id=line.id, note="boast"))
+        db.commit()
+    item = client.get(_url(project_slug)).json()[0]
+    assert item["kind"] == "fixed" and item["note_count"] == 1
+    assert item["forms"][0]["text"] == "the Grail"
+    assert set(item["forms"][0]) == {"id", "text", "when_note", "status", "origin", "line_id", "reason", "draft_note"}
+
+
+def test_kind_is_validated_and_rechecking_sends_line_back(client, project_slug, db_for):
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "the great me"}).json()
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.source_raw.contains("聖杯")).first()
+        line.translation, line.status, line.qc_status = "the great me", "accepted", "clean"
+        db.commit()
+        line_id = line.id
+    bad = client.patch(_url(project_slug, f"/{entry['id']}"), json={"kind": "maybe"})
+    assert bad.status_code == 422
+    changed = client.patch(_url(project_slug, f"/{entry['id']}"), json={"kind": "flexible"})
+    assert changed.status_code == 200 and changed.json()["kind"] == "flexible"
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_id).status == "accepted"
+
+
+def test_switching_to_fixed_sends_lines_using_a_form_back(client, project_slug, db_for):
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Atashi-chan-sama", "kind": "flexible"}).json()
+    added = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "the great me", "when_note": "boasting"})
+    assert added.status_code == 201
+    with db_for(project_slug) as db:
+        line = db.query(Line).filter(Line.source_raw.contains("聖杯")).first()
+        line.translation, line.status, line.qc_status = "the great me", "accepted", "clean"
+        db.commit()
+        line_id = line.id
+    fixed = client.patch(_url(project_slug, f"/{entry['id']}"), json={"kind": "fixed"})
+    assert fixed.status_code == 200
+    with db_for(project_slug) as db:
+        line = db.get(Line, line_id)
+        assert line.status == "drafted" and any(i["rule"] == "GLOSSARY_CONSISTENCY" for i in line.qc_issues)
+    flexible = client.patch(_url(project_slug, f"/{entry['id']}"), json={"kind": "flexible"})
+    assert flexible.status_code == 200 and flexible.json()["forms"][0]["status"] == "listed"
+
+
+def test_owner_forms_have_conflicts_keep_patch_delete_and_pending_list(client, project_slug):
+    from app.db.models import GlossaryForm
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    form = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "the Grail", "when_note": "formal"})
+    assert form.status_code == 201
+    assert form.json() == {"id": form.json()["id"], "text": "the Grail", "when_note": "formal", "status": "listed", "origin": "owner", "line_id": None, "reason": "", "draft_note": ""}
+    duplicate = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "THE GRAIL"})
+    assert duplicate.status_code == 409 and duplicate.json() == {"detail": "form already exists"}
+    pending_id = None
+    from app.projects import open_project
+    from app.core.config import load_settings
+    with open_project(load_settings(), project_slug).Session() as db:
+        db.add(GlossaryForm(entry_id=entry["id"], text="grand Grail", status="pending", origin="fluency", reason="context", line_id=1, draft_note="a note"))
+        db.commit()
+        pending_id = db.query(GlossaryForm).filter_by(entry_id=entry["id"], status="pending").one().id
+    pending = client.get(_url(project_slug, "/pending-forms"))
+    assert pending.status_code == 200 and pending.json()[0]["entry_id"] == entry["id"]
+    kept = client.post(_url(project_slug, f"/forms/{pending_id}/keep"), json={"when_note": "grand context"})
+    assert kept.status_code == 200 and kept.json()["status"] == "listed"
+    conflict = client.post(_url(project_slug, f"/forms/{pending_id}/keep"), json={"when_note": ""})
+    assert conflict.status_code == 409 and conflict.json() == {"detail": "form is not pending"}
+    edited = client.patch(_url(project_slug, f"/forms/{pending_id}"), json={"when_note": "updated"})
+    assert edited.status_code == 200 and edited.json()["when_note"] == "updated"
+    assert client.delete(_url(project_slug, f"/forms/{pending_id}")).status_code == 204
+    assert client.get(_url(project_slug, "/pending-forms")).json() == []
+
+
+def test_owner_form_rejections_missing_entry_and_cap(client, project_slug):
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail"}).json()
+    fixed = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "Grail-ish"})
+    assert fixed.status_code == 409 and fixed.json() == {"detail": "entry is fixed"}
+    assert client.post(_url(project_slug, "/999/forms"), json={"text": "x"}).status_code == 404
+    assert client.get(_url(project_slug, "/999/notes")).status_code == 404
+    client.patch(_url(project_slug, f"/{entry['id']}"), json={"kind": "flexible"})
+    for text in ("one", "two", "three"):
+        assert client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": text}).status_code == 201
+    fifth = client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "four"})
+    assert fifth.status_code == 409 and fifth.json() == {"detail": "entry already has 4 forms"}
+
+
+def test_term_notes_and_pending_form_rollback_recheck(client, project_slug, db_for):
+    from app.db.models import GlossaryForm, TermNote
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    with db_for(project_slug) as db:
+        matching = db.query(Line).filter(Line.source_raw.contains("聖杯")).order_by(Line.id).first()
+        other = db.query(Line).filter(~Line.source_raw.contains("聖杯")).order_by(Line.id).first()
+        lines = [matching, other]
+        lines[0].translation, lines[0].status, lines[0].qc_status = "alt form", "accepted", "clean"
+        lines[1].translation, lines[1].status, lines[1].qc_status = "Grail", "accepted", "clean"
+        for line in lines:
+            db.add(TermNote(entry_id=entry["id"], line_id=line.id, note="support"))
+        db.add(GlossaryForm(entry_id=entry["id"], text="alt form", status="pending", origin="fluency", line_id=lines[0].id, reason="because", draft_note="support"))
+        db.commit()
+        line_ids = [line.id for line in lines]
+        form_id = db.query(GlossaryForm).filter_by(status="pending").one().id
+    notes = client.get(_url(project_slug, f"/{entry['id']}/notes"))
+    assert notes.status_code == 200 and [row["line_id"] for row in notes.json()] == list(reversed(line_ids))
+    assert client.delete(_url(project_slug, f"/forms/{form_id}")).status_code == 204
+    assert client.post(_url(project_slug, f"/forms/{form_id}/keep"), json={}).status_code == 404
+    with db_for(project_slug) as db:
+        assert db.get(Line, line_ids[0]).status == "drafted"
+        assert db.get(Line, line_ids[1]).status == "accepted"
