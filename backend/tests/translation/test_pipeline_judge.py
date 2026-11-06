@@ -116,7 +116,8 @@ def test_a_picked_option_is_saved_and_its_form_listed(ctx_with_lines, make_job_c
         line = db.get(Line, line_id)
         assert not line.qc_issues and not line.flags
         assert stage_figures(db, job_id)["judge"]["calls"] == 1  # the judge's reply is booked under its own stage
-        assert db.query(JobEvent).filter_by(job_id=job_id, kind="judged").count() == 1
+        (tally,) = db.query(JobEvent).filter_by(job_id=job_id, kind="judge_summary").all()
+        assert not tally.decision and tally.message.startswith("Judge: 1 asked")
     summary = _summary(ctx, job_id)["judge"]
     assert (summary["asked"], summary["picked"], summary["added"], summary["baseline"], summary["failed"]) == (1, 1, 1, 0, 0)
     (row,) = _judge_rows(ctx)
@@ -137,6 +138,8 @@ def test_baseline_when_the_judge_keeps_it(ctx_with_lines, make_job_ctx):
     assert _judge_rows(ctx)[0].action == "baseline"
     summary = _summary(ctx, job_id)["judge"]
     assert (summary["baseline"], summary["picked"], summary["suggested"]) == (1, 0, 1)
+    ((message, _, _),) = _verdict_events(ctx, job_id)
+    assert message == f'Judge kept the baseline for #{line_id} (あたし): once is not a pattern; hint for you: "{FORM}"'
 
 
 @pytest.mark.parametrize("how", ["raises", "no entry for the line", "unusable"])
@@ -442,3 +445,41 @@ def test_a_re_review_prompt_never_invites_an_ask(ctx_with_lines, make_job_ctx):
 
     assert repair.requests and '"ask"' not in repair.requests[0].user
     assert '"ask"' in first.requests[0].user
+
+
+def _verdict_events(ctx, job_id):
+    with ctx.Session() as db:
+        return [(e.message, e.line_ids, e.decision)
+                for e in db.query(JobEvent).filter_by(job_id=job_id, kind="judged").order_by(JobEvent.id)]
+
+
+def test_each_verdict_is_a_decision_in_the_log(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (picked, kept) = _world(ctx, files=2)
+    judge = FakeJudgeRunner(by_line={
+        picked: PICK_ADD,
+        kept: {"pick": 0, "action": "none", "reason": "the boast fits the main form"},
+    })
+
+    job_id, _ = _go(ctx, make_job_ctx, _fluency([picked, kept], entry_id), judge, "fluency")
+
+    events = {line_ids[0]: (message, decision) for message, line_ids, decision in _verdict_events(ctx, job_id)}
+    assert events[picked] == (
+        f'Judge picked "{FORM}" for #{picked} (あたし, form added): she is boasting', True)
+    assert events[kept] == (f"Judge kept the baseline for #{kept} (あたし): the boast fits the main form", True)
+
+
+def test_a_refused_pick_and_a_failed_call_say_so_in_the_log(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx, listed=[f"form {n}" for n in range(FORM_CAP - 1)])
+
+    job_id, _ = _go(ctx, make_job_ctx, _fluency([line_id], entry_id), FakeJudgeRunner(PICK_ADD), "fluency")
+
+    ((message, _, _),) = _verdict_events(ctx, job_id)
+    assert message == (f"Judge picked a form for #{line_id} (あたし), refused: entry already has 4 forms, "
+                       "flagged for you; the baseline is kept")
+
+    ctx2_entry, (other,) = entry_id, [line_id]
+    job_id, _ = _go(ctx, make_job_ctx, _fluency([other], ctx2_entry), FakeJudgeRunner(PICK_ADD, fail=True), "fluency")
+    ((message, _, _),) = _verdict_events(ctx, job_id)
+    assert message.startswith(f"Judge could not rule on #{other} (あたし): Judge failed")

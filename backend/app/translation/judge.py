@@ -246,24 +246,30 @@ def apply_verdicts(
     job_id: int,
     selected: Mapping[int, str],
     statuses: Sequence[str],
-) -> tuple[dict[int, Reply], dict[str, int]]:
+) -> tuple[dict[int, Reply], dict[str, int], list[tuple[int, str]]]:
     """Rules on every ask of a chunk: the entry write, one `AiResponse(stage="judge")` per ask, and the stage reply
     that replaces the baseline where the pick stands. A line a person took over, a failed call and an unusable
     answer keep the baseline and write nothing. The line rows are read by column, so the objects the stage's own
-    save compares against stay as they were selected."""
+    save compares against stay as they were selected. Also returns one log line per ask, by line id."""
     asked = [ask.line_id for ask in judged.asks]
     now = {row.id: row for row in db.execute(select(Line.id, Line.status, Line.translation).where(Line.id.in_(asked)))}
     swaps: dict[int, Reply] = {}
     tally = dict.fromkeys(("asked", "picked", "added", "made_flexible", "suggested", "flagged", "baseline", "failed"), 0)
+    events: list[tuple[int, str]] = []
     for ask in judged.asks:
         tally["asked"] += 1
         row, action, note = now.get(ask.line_id), "baseline", ""
+        entry = db.get(GlossaryEntry, ask.entry_id)
+        term = entry.source_term if entry else f"entry {ask.entry_id}"
+        about = f"#{ask.line_id} ({term})"
         reply = judged.result.replies.get(ask.line_id) if judged.result else None
         verdict = parse_verdict(ask, reply) if judged.result else None
         if verdict is None or verdict.reason.startswith(UNUSABLE):
             action, note = "failed", verdict.reason if verdict else judged.error
+            event = f"Judge could not rule on {about}: {note}"
         elif row is None or row.translation != selected.get(ask.line_id) or row.status not in statuses:
             note = "The line changed while the judge was asked; nothing was written."
+            event = f"Judge left {about} alone: the line changed while it was asked"
         else:
             hint, written = _rule(db, ask, verdict)
             tally["suggested"] += bool(hint and hint.wrote == "suggested")
@@ -276,10 +282,20 @@ def apply_verdicts(
                 swaps[ask.line_id] = _picked_reply(stage_replies[ask.line_id], option, reason)
                 if written.wrote == "listed":  # a pick of a form the entry already lists writes nothing
                     tally["added" if verdict.action == "add" else "made_flexible"] += 1
+                change = {"listed": "form added" if verdict.action == "add" else "made flexible"}.get(written.wrote, "listed form")
+                event = f'Judge picked "{option.form}" for #{ask.line_id} ({term}, {change}): {reason}'
+            elif refused:
+                note = f"{reason} Refused: {refused}."
+                flagged = ", flagged for you" if written.wrote == "flagged" else ""
+                event = f"Judge picked a form for {about}, refused: {refused}{flagged}; the baseline is kept"
             else:
-                note = f"{reason} Refused: {refused}." if refused else reason
+                note = reason
+                event = f"Judge kept the baseline for {about}: {reason}"
+            if hint and hint.wrote == "suggested":
+                event = f'{event}; hint for you: "{verdict.suggestion}"'
         if action != "picked":
             note = f"{note} Baseline kept: {ask.baseline}"
         tally[action] += 1
+        events.append((ask.line_id, event))
         db.add(AiResponse(line_id=ask.line_id, job_id=job_id, stage="judge", author=author, action=action, note=note))
-    return swaps, tally
+    return swaps, tally, events
