@@ -12,14 +12,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, BeforeValidator, Field
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.characters import resolve_speakers
 from app.core.config import Settings
 from app.core.security import require_host_action
 from app.core.tools import ToolMissing
-from app.db.models import Job, Line, Project
+from app.db.models import Job, Line, Project, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES, close_db  # the statuses of a job that is still live
 from app.engines import detect
 from app.engines.base import (
@@ -32,7 +32,8 @@ from app.engines.base import (
     promote_source,
 )
 from app.engines.kirikiri.adapter import _is_ours
-from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.kirikiri.detect import SPEAKER_KEYS, detect_speakers
+from app.engines.kirikiri.ks_parser import NotText, ParseError, ParserConfig, decode_script, parse
 from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
 from app.qc.recheck import recheck_lines, translated_lines
@@ -122,6 +123,8 @@ def project_out(db: Session, project: Project) -> dict:
         "progress": progress(db),
         "last_run": last_run,
         "pending_proposals": pending_proposal_count(db),
+        "reads_ks": project.engine == "kirikiri"
+        and db.query(ScriptFile.id).filter(~func.lower(ScriptFile.relative_path).endswith(".scn")).first() is not None,
     }
 
 
@@ -166,6 +169,39 @@ def create(body: ProjectIn, request: Request) -> dict:
 def get_one(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         return project_out(db, _project(db, ctx))
+
+
+def _ks_texts(source: Path, config: ParserConfig) -> tuple[list[str], int]:
+    """The decoded `.ks` scripts staged in source/ that the parser can read, and how many it cannot."""
+    texts, skipped = [], 0
+    for path in sorted(p for p in source.rglob("*") if p.suffix.lower() == ".ks" and p.is_file()):
+        try:
+            text, _ = decode_script(path.read_bytes())
+            parse(text, config)
+        except (NotText, ParseError, OSError):
+            skipped += 1
+            continue
+        texts.append(text)
+    return texts, skipped
+
+
+@router.get("/{slug}/speakers/detect")
+def detect_speakers_again(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """What the first import would decide for the speaker convention, read from source/. Writes nothing."""
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        engine, stored, config = project.engine, dict(project.parser_config), parser_config(project)
+    answer = {"applies": False, "keys": {}, "messages": 0, "named": 0, "names": 0, "summary": "", "skipped": 0,
+              "reason": None}
+    if engine != "kirikiri":
+        return {**answer, "reason": "this game's engine has no .ks scripts"}
+    if any(key in stored for key in SPEAKER_KEYS):  # present with any value, null included: the owner chose
+        return {**answer, "reason": "set by hand"}
+    texts, skipped = _ks_texts(ctx.dir / "source", config)
+    if not texts:
+        return {**answer, "skipped": skipped, "reason": "no .ks scripts in the project's source"}
+    finding = detect_speakers(texts, config)
+    return {**answer, **asdict(finding), "applies": True, "skipped": skipped}
 
 
 @router.delete("/{slug}", status_code=204, dependencies=[Depends(require_host_action)])
