@@ -132,3 +132,26 @@ def test_the_slash_name_is_off_by_default_and_round_trips():
     assert ParserConfig.from_dict(on).speaker_tag_shown_after_slash is True
     with pytest.raises(ValueError):
         ParserConfig.from_dict({"speaker_tag_shown_after_slash": "yes"})
+
+
+@pytest.mark.parametrize("shown_after_slash", [True, False])
+def test_a_kept_speaker_tag_is_never_written(shown_after_slash):
+    text = "@Talk name=心の声\n本文\n@Hitret\n"
+    c = ParserConfig(boundary_tags=["Hitret"], speaker_tag="Talk.name", speaker_tag_keep=["心の声"],
+                     speaker_tag_shown_after_slash=shown_after_slash)
+    (r,) = parse(text, c)
+    out = decode_script(render_script(encode_utf16(text), c, {0: Edit(r.source_hash, "Inner Voice", "Body")}))[0]
+    assert out == "@Talk name=心の声\nBody\n@Hitret\n"
+
+
+def test_only_the_kept_speakers_stay_as_they_are():
+    out = _render_talk("莉愛", "Ria", speaker_tag_shown_after_slash=True, speaker_tag_keep=["心の声"])
+    assert out == "@Talk name=莉愛/Ria\nBody\n@Hitret\n"
+
+
+def test_the_kept_speakers_round_trip_and_are_checked():
+    assert "speaker_tag_keep" not in ParserConfig().to_dict()
+    d = ParserConfig(speaker_tag_keep=["心の声"]).to_dict()
+    assert ParserConfig.from_dict(d).speaker_tag_keep == ["心の声"]
+    with pytest.raises(ValueError):
+        ParserConfig.from_dict({"speaker_tag_keep": "心の声"})
