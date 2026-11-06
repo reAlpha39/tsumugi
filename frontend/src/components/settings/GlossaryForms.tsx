@@ -4,7 +4,7 @@ import type { GlossaryForm, GlossaryOut, PendingForm, TermNoteOut } from '../../
 import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
-import { input } from './fieldStyles'
+import { input, textarea } from './fieldStyles'
 import { useReportDirty } from './useDirty'
 
 export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug: string; entry: GlossaryOut; onChanged: () => void; onDirtyChange?: (dirty: boolean) => void }) {
@@ -105,7 +105,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
         <li className="flex flex-wrap items-center gap-2">
           <span className="min-w-24 font-medium">{entry.target_term}</span>
           <label className="min-w-0 flex-1 text-meta text-muted">When to use {entry.target_term}
-            <input className={input} aria-label={`When to use ${entry.target_term}`} value={entry.notes} readOnly />
+            <textarea rows={3} className={textarea} aria-label={`When to use ${entry.target_term}`} value={entry.notes} readOnly />
           </label>
         </li>
         {notes.map((note) => <li key={`${note.line_id}-${note.created_at}`} className="text-meta text-muted">Line {note.line_id}: {note.note}</li>)}
@@ -114,7 +114,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
             <span className="min-w-24 font-medium">{form.text}</span>
             {form.status === 'pending' && <span className="rounded-full border border-rule px-2 py-0.5 text-meta text-muted">Pending</span>}
             <label className="min-w-0 flex-1 text-meta text-muted">When to use {form.text}
-              <input className={input} aria-label={`When to use ${form.text}`} disabled={busy === form.id} value={values[form.id] ?? form.when_note} onChange={(event) => setValues((prev) => ({ ...prev, [form.id]: event.target.value }))} />
+              <textarea rows={3} className={textarea} aria-label={`When to use ${form.text}`} disabled={busy === form.id} value={values[form.id] ?? form.when_note} onChange={(event) => setValues((prev) => ({ ...prev, [form.id]: event.target.value }))} />
             </label>
             {form.status === 'pending' && <BusyButton className={secondaryButton} disabled={busy !== null} onClick={() => keep(form as PendingForm)}>Keep {form.text}</BusyButton>}
             {form.status === 'listed' && <BusyButton className={secondaryButton} disabled={busy !== null} onClick={() => saveNote(form)}>Save note</BusyButton>}
@@ -124,7 +124,7 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
       </ul>
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <label className="text-meta text-muted">New form<input className={input} aria-label="New form" disabled={busy === 'add'} value={text} onChange={(event) => setText(event.target.value)} /></label>
-        <label className="text-meta text-muted">When to use new form<input className={input} aria-label="When to use new form" disabled={busy === 'add'} value={whenNote} onChange={(event) => setWhenNote(event.target.value)} /></label>
+        <label className="text-meta text-muted">When to use new form<textarea rows={3} className={textarea} aria-label="When to use new form" disabled={busy === 'add'} value={whenNote} onChange={(event) => setWhenNote(event.target.value)} /></label>
         <BusyButton className={secondaryButton} disabled={busy !== null || !text.trim()} onClick={add}>Add form</BusyButton>
       </div>
       {error && <p role="alert" className="text-crimson">{error}</p>}

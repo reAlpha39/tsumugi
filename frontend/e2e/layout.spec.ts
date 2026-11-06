@@ -239,6 +239,17 @@ test.describe('layout sweep', () => {
         await page.getByRole('button', { name: 'Show forms for term 1' }).click()
         await expect(page.getByRole('region', { name: `Forms for ${japanese}` })).toBeVisible()
         await expect(page.getByLabel('When to use Hakarigoto ritual')).toHaveValue(longNote)
+        const whenNote = page.getByLabel('When to use Hakarigoto ritual')
+        const noteLayout = await whenNote.evaluate((field) => ({
+          tag: field.tagName,
+          lines: field.scrollHeight / parseFloat(getComputedStyle(field).lineHeight),
+          overflow: field.scrollWidth - field.clientWidth,
+        }))
+        expect(noteLayout.tag).toBe('TEXTAREA')
+        expect(noteLayout.lines).toBeGreaterThan(2)
+        expect(noteLayout.overflow).toBeLessThanOrEqual(2)
+        const formsCard = page.getByRole('region', { name: `Forms for ${japanese}` })
+        expect(await formsCard.evaluate((card) => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(2)
         await expect(page.getByLabel('Term 1 Japanese')).toHaveValue(japanese)
         const japaneseField = page.getByLabel('Term 1 Japanese')
         expect(await japaneseField.evaluate((field) => {
