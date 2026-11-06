@@ -5,7 +5,7 @@ import { textarea } from '../fieldStyles'
 import { PartCard } from '../PartCard'
 import { SaveRow, useProjectSave } from '../projectSave'
 import { useBaseline, useReportDirty } from '../useDirty'
-import { detectSpeakers, updateProject } from '../../../services/api'
+import { detectSpeakers, getProject, updateProject } from '../../../services/api'
 import type { ProjectOut, SpeakerDetection } from '../../../types'
 import { AddSettingMenu } from './AddSettingMenu'
 import { emptyProblems, formProblem, keyFromSaveError } from './parserForm'
@@ -53,13 +53,17 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
     let next: Record<string,unknown>
     if (mode === 'json') { const parsed = parse(); if (typeof parsed === 'string') { state.fail(parsed); return } next = {...parsed,...apply} }
     else { next = {...draft,...apply}; const empty = emptyProblems(next); setProblems(empty); if (Object.keys(empty).length) { state.fail('Fill in or remove the empty values first.'); return } }
-    for (const key of EXTRACTION_KEYS) {
-      if (Object.hasOwn(next, key) === Object.hasOwn(current, key) && JSON.stringify(next[key]) === JSON.stringify(current[key])) {
-        if (Object.hasOwn(project.parser_config, key)) next[key] = project.parser_config[key]
-        else delete next[key]
+    const saved = await state.save(async () => {
+      // An extraction job may have rewritten these keys since the page loaded; keep the stored value unless this page changed it.
+      const latest = (await getProject(project.id)).parser_config
+      for (const key of EXTRACTION_KEYS) {
+        if (Object.hasOwn(next, key) === Object.hasOwn(current, key) && JSON.stringify(next[key]) === JSON.stringify(current[key])) {
+          if (Object.hasOwn(latest, key)) next[key] = latest[key]
+          else delete next[key]
+        }
       }
-    }
-    const saved = await state.save(() => updateProject(project.id,{parser_config:next})); if (saved) finish(saved)
+      return updateProject(project.id,{parser_config:next})
+    }); if (saved) finish(saved)
   }
   const detect = async () => { setFound(null); try { setFound(await detectSpeakers(project.id)) } catch (err) { state.fail(detailMessage(err,'Could not detect speakers.')) } }
   const toJson = () => { const next = JSON.stringify(draft,null,2); setText(next); markSaved(JSON.stringify(current,null,2)); setMode('json') }
