@@ -13,7 +13,6 @@ import {
   acceptProposal,
   ApiError,
   getProposals,
-  getPendingForms,
   rejectProposal,
   rejectRemaining,
   restoreProposal,
@@ -157,13 +156,6 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     }
   }, [reload, activeTab])
 
-  useEffect(() => {
-    let current = true
-    void getPendingForms(slug).then((forms) => {
-      if (current) setPendingFormsCount(forms.length)
-    }).catch(() => {})
-    return () => { current = false }
-  }, [slug])
 
   useEffect(() => {
     const isRunning = job?.status === 'queued' || job?.status === 'running'
@@ -401,7 +393,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         </div>
         {renderTabs()}
         <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(activeTab)} className="min-h-0 flex-1 overflow-y-auto">
-          {activeTab === 'forms' ? <PendingForms slug={slug} /> : null}
+          <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
         </div>
         <div>
           <BusyButton
@@ -474,7 +466,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         aria-labelledby={tabId(activeTab)}
         className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}`}
       >
-        {activeTab === 'forms' ? <PendingForms slug={slug} /> : <>
+        <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
+        {activeTab !== 'forms' && <>
         <ProposalList
           items={filteredItems}
           selectedId={selectedId}

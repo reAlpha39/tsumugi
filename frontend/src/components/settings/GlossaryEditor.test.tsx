@@ -213,7 +213,7 @@ test('compact rows retain field and action order with errors under their entry',
   expect(table.querySelector('thead')).toHaveClass('@max-[760px]:hidden')
   const row = japanese.closest('tr')!
   expect(row).toHaveClass('@max-[760px]:grid', '@max-[760px]:grid-cols-6')
-  expect(Array.from(row.querySelectorAll('input, select, button')).map((el) => el.getAttribute('aria-label'))).toEqual([
+  expect(Array.from(row.querySelectorAll('input, textarea, select, button')).map((el) => el.getAttribute('aria-label'))).toEqual([
     'Term 1 Japanese', 'Term 1 English', 'Term 1 category', 'Term 1 kind', 'Term 1 notes', 'Save term 1', 'Delete term 1',
   ])
   await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))

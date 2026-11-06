@@ -27,6 +27,8 @@ describe('SetupPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+    vi.spyOn(api, 'getGlossary').mockResolvedValue([])
+    vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -611,6 +613,23 @@ describe('SetupPage', () => {
     expect(within(tab).getByText('1')).toBeInTheDocument()
     await userEvent.click(tab)
     expect(await screen.findByText('New form: Hakarigoto ritual')).toBeInTheDocument()
+  })
+
+  it('retains a when-note across tabs and updates the badge after rollback', async () => {
+    const form = { id: 10, entry_id: 1, source_term: '秤事', main_form: 'Hakarigoto', text: 'ritual', when_note: '', status: 'pending' as const, origin: 'draft', line_id: 42, reason: 'Context', draft_note: '' }
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([], { pending_by_kind: { glossary: 1, character: 0, style_guide: 0 }, total: 1 }))
+    const pending = vi.spyOn(api, 'getPendingForms').mockResolvedValue([form])
+    vi.spyOn(api, 'removeGlossaryForm').mockImplementation(async () => { pending.mockResolvedValue([]) })
+    render(<MemoryRouter><SetupPage slug="s" /></MemoryRouter>)
+    const tab = await screen.findByRole('tab', { name: /forms/i })
+    await userEvent.click(tab)
+    const when = await screen.findByLabelText('When should this form be used?')
+    await userEvent.type(when, 'Keep this text')
+    await userEvent.click(screen.getByRole('tab', { name: /characters/i }))
+    await userEvent.click(tab)
+    expect(screen.getByLabelText('When should this form be used?')).toHaveValue('Keep this text')
+    await userEvent.click(screen.getByRole('button', { name: 'Roll back' }))
+    expect(await within(tab).findByText('0')).toBeInTheDocument()
   })
 
   it('switching to Characters clears the old rows, loads that kind and lists its rows', async () => {

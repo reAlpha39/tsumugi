@@ -14,7 +14,7 @@ const listed: PendingForm = {
 const nextForm: PendingForm = { ...listed, id: 11, text: 'Hakarigoto ceremony', line_id: 43, reason: 'A better fit' }
 
 describe('PendingForms', () => {
-  beforeEach(() => vi.restoreAllMocks())
+  beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(api, 'getGlossary').mockResolvedValue([]) })
 
   it('shows pending details and requires a when-note before keeping the form', async () => {
     vi.spyOn(api, 'getPendingForms').mockResolvedValue([listed, nextForm])
@@ -79,4 +79,31 @@ describe('PendingForms', () => {
     expect(await screen.findByText('No pending forms.')).toBeInTheDocument()
     expect(api.getPendingForms).toHaveBeenCalledTimes(2)
   })
+})
+
+
+it('shows notes for flexible entries with no pending forms', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([{ id: 2, source_term: '桜', target_term: 'sakura', category: 'other', notes: '', kind: 'flexible', forms: [], note_count: 1 }])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([{ line_id: 1, note: 'A note without pending forms', created_at: '2026-11-01' }])
+  render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+  expect(await screen.findByText('A note without pending forms')).toBeInTheDocument()
+})
+
+it('shows initial loading errors instead of the empty state', async () => {
+  vi.spyOn(api, 'getPendingForms').mockRejectedValue(new Error('offline'))
+  render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load pending forms')
+  expect(screen.queryByText('No pending forms.')).not.toBeInTheDocument()
+})
+
+it('disables actions on every card while an update is in flight', async () => {
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([])
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([listed, { ...nextForm, entry_id: 2, source_term: '桜' }])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'removeGlossaryForm').mockReturnValue(new Promise(() => {}))
+  render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+  const buttons = await screen.findAllByRole('button', { name: 'Roll back' })
+  await userEvent.click(buttons[0])
+  expect(buttons[1]).toBeDisabled()
 })

@@ -5,7 +5,7 @@ import type { GlossaryBody, GlossaryCategory, GlossaryKind, GlossaryOut } from '
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
-import { control, input } from './fieldStyles'
+import { control, input, textarea } from './fieldStyles'
 import { useReportDirty } from './useDirty'
 import { GlossaryForms } from './GlossaryForms'
 
@@ -172,7 +172,7 @@ export function GlossaryEditor({
             <tbody key={row.key} className="border-t border-rule @max-[760px]:block">
               <tr className="align-top @max-[760px]:grid @max-[760px]:grid-cols-6">
                 <td className="py-2 pr-2 @max-[760px]:col-span-3 @max-[760px]:min-w-0">
-                  <input aria-label={`Term ${n} Japanese`} className={input} value={row.source_term} onChange={(e) => edit(row.key, { source_term: e.target.value })} />
+                  <textarea rows={3} aria-label={`Term ${n} Japanese`} className={textarea} value={row.source_term} onChange={(e) => edit(row.key, { source_term: e.target.value })} />
                 </td>
                 <td className="py-2 pr-2 @max-[760px]:col-span-3 @max-[760px]:min-w-0">
                   <input aria-label={`Term ${n} English`} className={input} value={row.target_term} onChange={(e) => edit(row.key, { target_term: e.target.value })} />

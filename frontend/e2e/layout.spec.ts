@@ -240,6 +240,12 @@ test.describe('layout sweep', () => {
         await expect(page.getByRole('region', { name: `Forms for ${japanese}` })).toBeVisible()
         await expect(page.getByLabel('When to use Hakarigoto ritual')).toHaveValue(longNote)
         await expect(page.getByLabel('Term 1 Japanese')).toHaveValue(japanese)
+        const japaneseField = page.getByLabel('Term 1 Japanese')
+        expect(await japaneseField.evaluate((field) => {
+          const style = getComputedStyle(field)
+          return { tag: field.tagName, height: field.scrollHeight, line: parseFloat(style.lineHeight) }
+        })).toMatchObject({ tag: 'TEXTAREA' })
+        expect(await japaneseField.evaluate((field) => field.scrollHeight / parseFloat(getComputedStyle(field).lineHeight))).toBeGreaterThan(2)
         await expect(page.getByRole('button', { name: 'Keep Hakarigoto ceremony' })).toBeVisible()
         await expect(page.getByText('Pending', { exact: true })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)

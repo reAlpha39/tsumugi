@@ -1,39 +1,39 @@
 import { useEffect, useState, type JSX } from 'react'
 import { Link } from 'react-router'
-import { ApiError, getPendingForms, getTermNotes, keepGlossaryForm, removeGlossaryForm } from '../../services/api'
-import { STAGE_LABELS, type PendingForm, type PromptStage, type TermNoteOut } from '../../types'
+import { ApiError, getGlossary, getPendingForms, getTermNotes, keepGlossaryForm, removeGlossaryForm } from '../../services/api'
+import { STAGE_LABELS, type GlossaryOut, type PendingForm, type PromptStage, type TermNoteOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
 
-export function PendingForms({ slug }: { slug: string }): JSX.Element {
+export function PendingForms({ slug, onCountChange }: { slug: string; onCountChange?: (count: number) => void }): JSX.Element {
   const [forms, setForms] = useState<PendingForm[]>([])
+  const [glossary, setGlossary] = useState<GlossaryOut[]>([])
   const [notes, setNotes] = useState<Record<number, TermNoteOut[]>>({})
   const [whenNotes, setWhenNotes] = useState<Record<number, string>>({})
   const [busyId, setBusyId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
 
-  const refresh = async () => {
-    const next = await getPendingForms(slug)
-    setForms(next)
-    setLoaded(true)
-    const entryIds = [...new Set(next.map((form) => form.entry_id))]
+  const refresh = async (current: () => boolean = () => true) => {
+    const [next, allEntries] = await Promise.all([getPendingForms(slug), getGlossary(slug)])
+    const flexible = allEntries.filter((entry) => entry.kind === 'flexible')
+    const entryIds = [...new Set([...next.map((form) => form.entry_id), ...flexible.map((entry) => entry.id)])]
     const entries = await Promise.all(entryIds.map(async (id) => [id, await getTermNotes(slug, id)] as const))
+    if (!current()) return
+    setForms(next)
+    setGlossary(flexible)
     setNotes(Object.fromEntries(entries))
+    onCountChange?.(next.length)
+    setLoaded(true)
   }
 
   useEffect(() => {
     let current = true
-    void getPendingForms(slug).then(async (next) => {
-      if (!current) return
-      setForms(next)
-      setLoaded(true)
-      const entryIds = [...new Set(next.map((form) => form.entry_id))]
-      const entries = await Promise.all(entryIds.map(async (id) => [id, await getTermNotes(slug, id)] as const))
-      if (current) setNotes(Object.fromEntries(entries))
-    }).catch(() => { if (current) { setError('Could not load pending forms.'); setLoaded(true) } })
+    void refresh(() => current).catch(() => { if (current) { setError('Could not load pending forms.'); setLoaded(true) } })
     return () => { current = false }
+    // Refresh on project change; the count callback is a stable state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug])
 
   const actOnForm = async (form: PendingForm, action: 'keep' | 'remove') => {
@@ -60,16 +60,19 @@ export function PendingForms({ slug }: { slug: string }): JSX.Element {
   }
 
   if (!loaded) return <p className="text-body text-muted">Loading pending forms…</p>
-  if (forms.length === 0) return <p className="text-body text-muted">No pending forms.</p>
+  if (error && forms.length === 0 && glossary.length === 0) return <p role="alert" className="text-body text-crimson">{error}</p>
 
   const grouped = new Map<number, PendingForm[]>()
+  for (const entry of glossary) if ((notes[entry.id] ?? []).length) grouped.set(entry.id, [])
   for (const form of forms) grouped.set(form.entry_id, [...(grouped.get(form.entry_id) ?? []), form])
 
   return (
     <section aria-label="Pending glossary forms" className="flex min-h-0 flex-col gap-3 overflow-y-auto">
       {error && <p role="alert" className="text-body text-crimson">{error}</p>}
+      {forms.length === 0 && <p className="text-body text-muted">No pending forms.</p>}
       {[...grouped].map(([entryId, entryForms]) => {
-        const first = entryForms[0]
+        const entry = glossary.find((item) => item.id === entryId)
+        const first = entryForms[0] ?? { source_term: entry!.source_term, main_form: entry!.target_term }
         const entryNotes = [...(notes[entryId] ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))
         return (
           <Card as="section" role="article" aria-label={`${first.source_term} glossary forms`} key={entryId} className="min-w-0 p-4">
@@ -93,8 +96,8 @@ export function PendingForms({ slug }: { slug: string }): JSX.Element {
                       onChange={(event) => setWhenNotes((prev) => ({ ...prev, [form.id]: event.target.value }))}
                       className="w-full min-w-0 rounded-control border border-rule bg-input px-3 py-1.5 text-body" />
                     <div className="flex flex-wrap gap-2">
-                      <BusyButton className={secondaryButton} disabled={busyId === form.id || !(whenNotes[form.id] ?? '').trim()} onClick={() => void actOnForm(form, 'keep')}>Keep</BusyButton>
-                      <BusyButton className={secondaryButton} disabled={busyId === form.id} onClick={() => void actOnForm(form, 'remove')}>Roll back</BusyButton>
+                      <BusyButton className={secondaryButton} disabled={busyId !== null || !(whenNotes[form.id] ?? '').trim()} onClick={() => void actOnForm(form, 'keep')}>Keep</BusyButton>
+                      <BusyButton className={secondaryButton} disabled={busyId !== null} onClick={() => void actOnForm(form, 'remove')}>Roll back</BusyButton>
                     </div>
                   </div>
                 </div>
