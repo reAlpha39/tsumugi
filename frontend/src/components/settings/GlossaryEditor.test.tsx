@@ -282,3 +282,31 @@ test('a late form refresh does not replace a newer saved row snapshot', async ()
   await waitFor(() => expect(screen.getByLabelText('Term 1 English')).toHaveValue('new name'))
   await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
 })
+
+test('an older form refresh cannot overwrite a newer mutation', async () => {
+  const original = { ...sakura, kind: 'flexible' as const }
+  const form = { id: 9, text: 'flower', when_note: '', status: 'listed' as const, origin: 'owner' as const, line_id: null, reason: null, draft_note: null }
+  let resolveFirst!: (value: GlossaryOut[]) => void
+  let resolveSecond!: (value: GlossaryOut[]) => void
+  vi.spyOn(api, 'getGlossary').mockResolvedValueOnce([original])
+    .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
+    .mockReturnValueOnce(new Promise((resolve) => { resolveSecond = resolve }))
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'addGlossaryForm').mockResolvedValue(form)
+  render(<GlossaryEditor slug="s" />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
+  await userEvent.type(screen.getByLabelText('New form'), 'flower')
+  await userEvent.click(screen.getByRole('button', { name: 'Add form' }))
+  await waitFor(() => expect(api.getGlossary).toHaveBeenCalledTimes(2))
+  await userEvent.type(screen.getByLabelText('New form'), 'another')
+  await userEvent.click(screen.getByRole('button', { name: 'Add form' }))
+  await waitFor(() => expect(api.getGlossary).toHaveBeenCalledTimes(3))
+  const another = { ...form, id: 10, text: 'another' }
+  resolveSecond([{ ...original, forms: [form, another] }])
+  expect(await screen.findByLabelText('When to use another')).toBeInTheDocument()
+  resolveFirst([{ ...original, forms: [form] }])
+  await waitFor(() => expect(screen.getByLabelText('When to use another')).toBeInTheDocument())
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(screen.getByLabelText('When to use another')).toBeInTheDocument()
+})

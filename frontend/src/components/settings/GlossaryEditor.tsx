@@ -64,6 +64,7 @@ export function GlossaryEditor({
   onCountChange?: (count: number) => void
 }) {
   const nextKey = useRef(0)
+  const formReads = useRef(new Map<number, number>())
   const [rows, setRows] = useState<Row[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -104,8 +105,11 @@ export function GlossaryEditor({
   const edit = (key: number, patch: Partial<GlossaryBody>) => patchRow(key, { ...patch, justSaved: false })
 
   const refreshForms = async (row: Row) => {
+    const sequence = (formReads.current.get(row.key) ?? 0) + 1
+    formReads.current.set(row.key, sequence)
     try {
       const entries = await getGlossary(slug)
+      if (formReads.current.get(row.key) !== sequence) return
       const saved = entries.find((entry) => entry.id === row.saved?.id)
       if (saved) setRows((previous) => previous.map((current) =>
         current.key === row.key && current.saved
@@ -113,7 +117,7 @@ export function GlossaryEditor({
           : current,
       ))
     } catch (err) {
-      patchRow(row.key, { error: detailMessage(err, 'Could not refresh the forms.') })
+      if (formReads.current.get(row.key) === sequence) patchRow(row.key, { error: detailMessage(err, 'Could not refresh the forms.') })
     }
   }
 
