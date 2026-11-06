@@ -162,9 +162,9 @@ class AdvhdAdapter(EngineAdapter):
     # The build route reads a ValueError as "nothing to export", so the build's refusals are RuntimeErrors (424, with
     # the message); the install routes turn a RuntimeError into a 500, so theirs stay ValueErrors (422).
     def export_scripts(self, workdir, config, messages, out_dir, names=None):
-        """`export.export_scripts`. `config` and `names` do not apply: the speaker travels in the sidecar's own
-        `name`, not in a separate name map."""
-        return export.export_scripts(self.settings, workdir, messages, out_dir)
+        """`export.export_scripts`, pinned to the project's `advhd_reader`. `names` does not apply: the speaker travels
+        in the sidecar's own `name`, not in a separate name map."""
+        return export.export_scripts(self.settings, workdir, messages, out_dir, config.get("advhd_reader"))
 
     def build_patch(self, scripts_dir, out_dir, workdir):
         """`build.build_archives`: the exported scripts' archives repacked into `scripts_dir/arc/`, with the record

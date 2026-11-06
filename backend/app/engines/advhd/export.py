@@ -13,6 +13,10 @@ game draws that as a plain break, so both sides normalise it away instead of fig
 
 The export runs a copy of the tool with `MonospaceCharactersPerLine` off (`yuris.adapter._nowrap_settings`), so a
 message nobody translated is not re-wrapped behind the owner's back. The bundled folder is never touched.
+
+The same copy pins the game's reader (`AdvHdReader`, stored by the extraction), so `insertlocal` and the read-back
+`extractlocal` both use the reader that read the script's original. Unpinned, the read-back takes the first reader that
+reaches the end of the written file, which may read it with fewer entries than were written.
 """
 
 import json
@@ -23,36 +27,42 @@ from pathlib import Path
 
 from app.core.config import Settings
 from app.engines.advhd.markup import from_plain, to_plain
-from app.engines.advhd.reader import is_readers_line
+from app.engines.advhd.reader import READERS, is_readers_line, set_reader
 from app.engines.base import ExportMessage, StaleExport
 from app.engines.kirikiri import scn
 from app.engines.yuris.adapter import _nowrap_settings
 
 
 def export_scripts(
-    settings: Settings, workdir: Path, messages: dict[str, list[ExportMessage]], out_dir: Path
+    settings: Settings, workdir: Path, messages: dict[str, list[ExportMessage]], out_dir: Path, reader: str | None
 ) -> list[Path]:
     """Write each script with a translated message to `out_dir/<stem>/<name>.ws2`, and return those paths.
 
     `messages` is keyed `<archive stem>/<entry name>`, the key the import staged the script under, so the folder the
     build repacks is the key's first segment. A script with no translated message is not written: its archive is not
-    rebuilt and the game keeps the original.
+    rebuilt and the game keeps the original. `reader` is the project's pinned reader; a project without one is refused
+    before any tool runs (after the nothing-to-export check, which stays a `ValueError`).
     """
+    rels = sorted(rel for rel, msgs in messages.items() if msgs)
+    if not rels:
+        raise ValueError("nothing to export")  # ValueError, not RuntimeError: the build route reads it as 409, like Siglus
+    if reader not in READERS:
+        raise RuntimeError("no AdvHD script reader is pinned for this project; extract again: "
+                           "run Extract with bundled tools, then import")
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
     written: list[Path] = []
     nowrap, stage = _nowrap_settings(settings)  # once per export: the copy is the whole tool folder
     try:
-        for rel in sorted(rel for rel, msgs in messages.items() if msgs):
+        set_reader(nowrap.tool_dir / f"{scn.VNTEXTPATCH}.config", reader)  # the copy's config, before the first call
+        for rel in rels:
             target = out_dir / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             _write_one(nowrap, workdir, rel, messages[rel], target)
             written.append(target)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    if not written:
-        raise ValueError("nothing to export")  # ValueError, not RuntimeError: the build route reads it as 409, like Siglus
     return written
 
 
