@@ -566,3 +566,28 @@ def test_dismiss_judges_by_the_settings_at_the_time_it_holds_the_lock(
 
     assert res.status_code == 200
     assert res.json()["qc_issues"] == []
+
+
+def test_fix_dialogue_quotes_adds_missing_quotes_but_never_to_a_persons_line(client, project_slug, db_for):
+    with db_for(project_slug) as db:
+        speech, done, person, narration = db.query(Line).order_by(Line.ordinal).limit(4).all()
+        for line, source, status, text in (
+            (speech, "「ね？」", "accepted", "See?"),
+            (done, "「うん」", "accepted", '"Yes."'),
+            (person, "「いや」", "approved", "No."),  # a person approved it: never touched
+            (narration, "朝だ。", "accepted", "Morning."),
+        ):
+            line.source_raw, line.status, line.translation = source, status, text
+        db.commit()
+        ids = [speech.id, done.id, person.id, narration.id]
+
+    res = client.post(f"/api/projects/{project_slug}/qc/fix-dialogue-quotes")
+    assert res.status_code == 200
+    assert res.json() == {"fixed": 1, "line_ids": [ids[0]]}
+    with db_for(project_slug) as db:
+        assert [db.get(Line, i).translation for i in ids] == ['"See?"', '"Yes."', "No.", "Morning."]
+        rev = db.query(Revision).filter_by(line_id=ids[0]).order_by(Revision.id.desc()).first()
+        assert (rev.stage, rev.author, rev.text) == ("qc", "rule", '"See?"')
+        why = db.query(AiResponse).filter_by(line_id=ids[0], revision_id=rev.id).one()
+        assert (why.action, why.note) == ("fixed", "Added the speech's quote marks")
+    assert client.post(f"/api/projects/{project_slug}/qc/fix-dialogue-quotes").json() == {"fixed": 0, "line_ids": []}

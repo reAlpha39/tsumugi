@@ -19,6 +19,7 @@ from typing import Any, Literal, NamedTuple
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.qc.punctuation import with_dialogue_quotes
 from app.core import proc as procs
 from app.core.agy import NO_AGY, AgyPathError, resolve_agy
 from app.core.config import RunnerConfig, Settings
@@ -198,7 +199,7 @@ def _build_escalate_request(
 def save_translation(
     db: Session, line: Line, reply: Reply, *, stage: str, author: str, job_id: int | None, config: ParserConfig
 ) -> None:
-    text = unmask(reply.text, mask(line.source_raw, config))  # the reply is raw LLM output
+    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, mask(line.source_raw, config)))  # raw LLM output
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
     db.flush()  # for revision.id

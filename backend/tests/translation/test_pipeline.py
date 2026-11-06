@@ -1492,3 +1492,15 @@ def test_draft_ignores_out_of_range_term_note_ids_when_saving(ctx_with_lines):
                          stage="draft", author="fake", job_id=None, config=SAMPLE_CONFIG)
         db.commit()
         assert note_for(db, entry.id, line.id) == "valid"
+
+
+def test_a_draft_of_a_speech_keeps_its_quote_marks(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.source_raw = "「ね？　大丈夫なのよ」"
+        save_translation(db, line, Reply(text="See? You'll be fine.", note=None),
+                         stage="draft", author="fake", job_id=None, config=SAMPLE_CONFIG)
+        db.commit()
+        assert line.translation == '"See? You\'ll be fine."'
+        assert db.query(Revision).filter_by(line_id=line.id).order_by(Revision.id.desc()).first().text == line.translation

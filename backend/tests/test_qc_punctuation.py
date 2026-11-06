@@ -1,3 +1,5 @@
+import pytest
+
 from app.qc.punctuation import punctuation_chars, to_ascii
 
 
@@ -38,3 +40,24 @@ def test_unmapped_character_reported_but_not_replaced():
 def test_plain_ascii_no_changes():
     assert punctuation_chars("plain ASCII") == []
     assert to_ascii("plain ASCII") == ("plain ASCII", [])
+
+
+from app.qc.punctuation import with_dialogue_quotes
+
+
+@pytest.mark.parametrize(("source", "text", "expected"), [
+    ("「ね？　大丈夫なのよ」", "See? You'll be fine.", '"See? You\'ll be fine."'),  # both quotes missing
+    ("「ね？」", '"See?', '"See?"'),  # the closing one missing
+    ("「ね？」", 'See?"', '"See?"'),  # the opening one missing
+    ("『秘密』", "It's a secret.", '"It\'s a secret."'),  # 『』 marks speech too
+    ("「ね？」", '"See?"', '"See?"'),  # already quoted
+    ("「ね？」", "“See?”", "“See?”"),  # typographic quotes count (QC flags them separately)
+    ("「あ」「い」", '"Ah." "Eh."', '"Ah." "Eh."'),  # two speeches, both quoted
+    ("　「ね？」　", "See?", '"See?"'),  # spaces around the source
+    ("「ね？", "See?", "See?"),  # the speech goes on in the next line: leave it
+    ("ね？", "See?", "See?"),  # narration
+    ("「ね？」", "[l]See?[r]", '[l]"See?"[r]'),  # quotes go inside the engine codes
+    ("「ね？」", "", ""),
+])
+def test_with_dialogue_quotes(source, text, expected):
+    assert with_dialogue_quotes(source, text) == expected
