@@ -8,6 +8,7 @@ from typing import Literal
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.qc.punctuation import with_dialogue_quotes
 from app.db.models import AiResponse, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
@@ -165,7 +166,7 @@ def apply_review(
             text = earlier.text
         else:
             masked = mask(line.source_raw, config)
-            text = unmask(reply.text, masked)
+            text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
         if action == "rewrite" and text == selected:
             ai_resp = AiResponse(
                 line_id=line.id,

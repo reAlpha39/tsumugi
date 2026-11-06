@@ -1,5 +1,7 @@
 """CJK and typographic punctuation detection and ASCII normalisation."""
 
+import re
+
 from app.wrap import map_visible, visible_text
 
 _TYPOGRAPHIC = set("…—–‘’“”")
@@ -66,3 +68,29 @@ def to_ascii(text: str) -> tuple[str, list[str]]:
 
     replaced = map_visible(text, replace_stretch)
     return replaced, [f"{old} to {new}" for old, new in changes.items()]
+
+
+_SPEECH_OPEN, _SPEECH_CLOSE = "「『", "」』"
+_TAG = r"\[(?!\[)[^\]\r\n]*\]"  # an engine code; `[[` is an escaped bracket, which is text
+_EDGES = re.compile(rf"^((?:{_TAG})*)(.*?)((?:{_TAG})*)$", re.S)
+
+
+def with_dialogue_quotes(source_raw: str, text: str) -> str:
+    """English for a line of speech keeps its quote marks: when the Japanese is one line wrapped in 「」 or 『』, a
+    translation that lost its opening or closing `"` (or both) gets it back, inside any engine codes at its edges.
+    A speech that runs on into the next line, or English with typographic quotes or several quoted parts, is left
+    as it is."""
+    source = visible_text(source_raw).strip(" 　\t")
+    if not (source[:1] in _SPEECH_OPEN and source[-1:] in _SPEECH_CLOSE) or not text.strip():
+        return text
+    lead, core, trail = _EDGES.match(text).groups()
+    if not core.strip() or "“" in core or "”" in core:
+        return text
+    count = core.count('"')
+    if count == 0:
+        core = f'"{core}"'
+    elif count % 2 and core.startswith('"'):
+        core = f'{core}"'
+    elif count % 2 and core.endswith('"'):
+        core = f'"{core}'
+    return f"{lead}{core}{trail}"

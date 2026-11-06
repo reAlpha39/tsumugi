@@ -7,6 +7,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
+from app.qc.punctuation import with_dialogue_quotes
 from app.db.models import AiResponse, Line, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
@@ -167,7 +168,7 @@ def apply_fix(
 ) -> FixOutcome:
     """Applies a fix candidate to a line if it makes strict progress; otherwise keeps the old text. The caller commits."""
     masked = mask(line.source_raw, config)
-    text = unmask(reply.text, masked)
+    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
     env = qc_env(db)
     old_issues = line.qc_issues or []
     new_issues_raw = run_qc(line.source_raw, text, config, line.qc_ignored, env=env)

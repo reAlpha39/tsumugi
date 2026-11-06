@@ -7,6 +7,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
+from app.qc.punctuation import with_dialogue_quotes
 from app.db.models import AiResponse, GlossaryEntry, Line, Revision
 from app.glossary_forms import parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
@@ -117,7 +118,7 @@ def apply_escalate(
         if not reply.text.strip():
             return None
         masked = mask(line.source_raw, config)
-        text = unmask(reply.text, masked)
+        text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
         if text == selected or reply.text in (selected, mask_translation(selected, masked)):
             action = "keep"  # nothing to rewrite
 

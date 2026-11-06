@@ -895,3 +895,19 @@ def test_oversized_new_form_id_is_ignored_through_fluency(ctx_with_lines):
         result = apply_fluency(db, line, Reply('Hello again', 'Edit', {'action': 'rewrite', 'new_form': {'entry': 2**100, 'form': 'again', 'reason': 'x'}}), selected=line.translation, author='polisher', job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), standalone_honorifics=True)
         assert result.action == 'rewrote'
         assert db.query(GlossaryForm).count() == 0
+
+
+def test_a_rewrite_that_drops_a_speechs_quotes_gets_them_back(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.source_raw = "「ね？　大丈夫なのよ」"
+        line.status, line.translation = "drafted", '"See? You will be fine."'
+        apply_qc(line, SAMPLE_CONFIG)
+        db.commit()
+        kwargs = dict(selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG,
+                      include_accepted=False, glossary_targets=(), standalone_honorifics=True)
+        same = apply_fluency(db, line, Reply("See? You will be fine.", "", {"action": "rewrite"}), **kwargs)
+        assert same.action == "kept"  # only the quotes differed
+        rewritten = apply_fluency(db, line, Reply("See? You'll be fine.", "Smoother", {"action": "rewrite"}), **kwargs)
+        assert rewritten.action == "rewrote" and line.translation == '"See? You\'ll be fine."'

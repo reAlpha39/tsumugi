@@ -253,7 +253,7 @@ def test_a_clearing_reply_saves_revision_and_response_and_keeps_qc_ignored(ctx_w
     config = SAMPLE_CONFIG
     with ctx.Session() as db:
         line = db.get(Line, lines[6].id)
-        line.status, line.translation = "drafted", "Line with punctuation …"
+        line.status, line.translation = "drafted", '"Line with punctuation …"'
         line.qc_ignored = ["SOME_RULE"]
         apply_qc(line, config, env=qc_env(db))
         assert line.qc_status != "clean"
@@ -262,7 +262,7 @@ def test_a_clearing_reply_saves_revision_and_response_and_keeps_qc_ignored(ctx_w
         outcome = apply_fix(
             db,
             line,
-            Reply(text="Line with punctuation...", note="Changed ellipsis to dots"),
+            Reply(text='"Line with punctuation..."', note="Changed ellipsis to dots"),
             author="fake_runner",
             job_id=None,
             config=config,
@@ -273,17 +273,17 @@ def test_a_clearing_reply_saves_revision_and_response_and_keeps_qc_ignored(ctx_w
         assert outcome.note == "Changed ellipsis to dots"
         assert outcome.cleared == ["Punctuation"]
         assert outcome.remaining == []
-        assert outcome.before == "Line with punctuation …"
-        assert outcome.after == "Line with punctuation..."
+        assert outcome.before == '"Line with punctuation …"'
+        assert outcome.after == '"Line with punctuation..."'
 
-        assert line.translation == "Line with punctuation..."
+        assert line.translation == '"Line with punctuation..."'
         assert line.status == "drafted"
         assert line.qc_ignored == ["SOME_RULE"]
         assert line.qc_status == "clean"
         assert line.qc_issues == []
 
         rev = db.query(Revision).filter_by(line_id=line.id, stage="autofix").one()
-        assert rev.text == "Line with punctuation..."
+        assert rev.text == '"Line with punctuation..."'
         assert rev.author == "fake_runner"
         assert rev.job_id is None
 
@@ -527,7 +527,7 @@ def test_an_identical_reply_is_kept_even_when_the_stored_issues_are_stale(ctx_wi
     config = SAMPLE_CONFIG
     with ctx.Session() as db:
         line = db.get(Line, lines[6].id)
-        line.status, line.translation = "drafted", "Clean short text"
+        line.status, line.translation = "drafted", '"Clean short text"'
         apply_qc(line, config, env=qc_env(db))
         assert line.qc_issues == []
         # a glossary entry deleted since the last check leaves an issue QC would no longer find
@@ -538,7 +538,7 @@ def test_an_identical_reply_is_kept_even_when_the_stored_issues_are_stale(ctx_wi
         outcome = apply_fix(
             db,
             line,
-            Reply(text="Clean short text", note="Same"),
+            Reply(text='"Clean short text"', note="Same"),
             author="fake_runner",
             job_id=None,
             config=config,
@@ -546,7 +546,7 @@ def test_an_identical_reply_is_kept_even_when_the_stored_issues_are_stale(ctx_wi
         db.commit()
 
         assert outcome.action == "kept"
-        assert line.translation == "Clean short text"
+        assert line.translation == '"Clean short text"'
         assert db.query(Revision).filter_by(line_id=line.id, stage="autofix").count() == 0
         resp = db.query(AiResponse).filter_by(line_id=line.id, stage="autofix").one()
         assert resp.action == "flagged"
