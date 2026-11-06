@@ -190,3 +190,19 @@ def test_duplicate_409_writes_no_record(client, project_slug, db_for):
         assert db.get(Line, line_id).status == "accepted"
         assert db.query(Project).one().last_qc_recheck == known_record
     assert client.get(f"/api/projects/{project_slug}").json()["last_qc_recheck"] == known_record
+
+
+def test_deleting_an_entry_with_forms_and_notes_removes_them(client, project_slug, db_for):
+    from app.db.models import GlossaryForm, TermNote
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Holy Grail"}).json()
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        db.add(GlossaryForm(entry_id=entry["id"], text="the Grail", status="listed", origin="owner"))
+        db.add(TermNote(entry_id=entry["id"], line_id=line.id, note="reads stiff here"))
+        db.commit()
+
+    assert client.delete(_url(project_slug, f"/{entry['id']}")).status_code == 204
+    with db_for(project_slug) as db:
+        assert db.query(GlossaryForm).filter_by(entry_id=entry["id"]).count() == 0
+        assert db.query(TermNote).filter_by(entry_id=entry["id"]).count() == 0

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.characters import Required, Trimmed
 from app.api.projects import project_ctx
 from app.db.models import GlossaryEntry
+from app.glossary_forms import delete_entry_children
 from app.projects import ProjectContext
 from app.qc.recheck import recheck_terms
 
@@ -100,6 +101,7 @@ def delete_entry(entry_id: int, ctx: ProjectContext = Depends(project_ctx)) -> N
     with ctx.Session() as db:
         entry = _entry(db, entry_id)
         source_term = entry.source_term
+        delete_entry_children(db, entry.id)
         db.delete(entry)
         db.flush()
         recheck_terms(db, [source_term], "glossary entry")
