@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { addGlossaryForm, ApiError, getTermNotes, keepGlossaryForm, removeGlossaryForm, updateGlossaryForm } from '../../services/api'
-import type { GlossaryForm, GlossaryOut, TermNoteOut } from '../../types'
+import type { GlossaryForm, GlossaryOut, PendingForm, TermNoteOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
