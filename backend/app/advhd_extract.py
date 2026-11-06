@@ -99,6 +99,14 @@ def _write_stage(stage: Path, got: extract.Extracted, game_path: Path) -> None:
     (stage / MANIFEST).write_text(json.dumps({"archives": record}), encoding="utf-8")
 
 
+def _store_reader(ctx: ProjectContext, reader: str) -> None:
+    """Merges the game's reader into `parser_config` (a new dict: every other key stays)."""
+    with ctx.Session() as db:
+        project = db.get_one(Project, ctx.slug)
+        project.parser_config = {**project.parser_config, "advhd_reader": reader}
+        db.commit()
+
+
 def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Path, work: Path,
              installed_files: dict) -> tuple[str, list[str]]:
     """Runs the tool and moves the tree into dump/. Returns "import" (dump/ is ready) or a final status, and the names
@@ -134,6 +142,7 @@ def _extract(ctx: ProjectContext, settings: Settings, job_id: int, game_path: Pa
     # `_publish` swaps the whole tree in, so a re-extraction leaves no stale archive folder or pair behind.
     if not _publish(stage, dump_dir(ctx), ctx, job_id):
         return "cancelled", got.unreadable
+    _store_reader(ctx, got.reader)  # only now: a failed or stopped run leaves the project's reader as it was
     return "import", got.unreadable
 
 

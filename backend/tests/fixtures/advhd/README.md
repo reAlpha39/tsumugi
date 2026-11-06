@@ -20,3 +20,5 @@ are. A reader returns `<name>.<reader>.json` when it exists, else `<name>.json`.
 - `scene_h`: accepted by `cp932-1` and `cp932-3`, where the first reads more: `scene_h.cp932-1.json` has three entries,
   `scene_h.json` (the `cp932-3` read) two. A pinned re-read that finds fewer entries keeps the first read.
 - `scene_i`: accepted by `utf16-1` and `utf16-2` only, so it shares no reader with `scene_c`.
+- `scene_j`: accepted by `cp932-1` and `cp932-3`, where the later reader finds a message in the middle:
+  `scene_j.cp932-1.json` has two entries (the first and last of the three in `scene_j.json`, the `cp932-3` read).
