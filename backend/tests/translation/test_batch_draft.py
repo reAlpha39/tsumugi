@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import update
 
+from app.qc.punctuation import with_dialogue_quotes
 from app.core.config import RunnerConfig
 from app.db.models import AiResponse, Job, JobEvent, Line, Revision, ScriptFile
 from app.qc.rules import apply_qc
@@ -486,7 +487,7 @@ def test_results_out_of_order_save_to_their_chunks(two_files, make_job_ctx):
     _run(ctx, job_id, BatchRunner(FakeRunner(), client))
 
     lines = _lines(ctx, [i for ids in chunks for i in ids])
-    assert all(line.translation == f"EN{line.id}" for line in lines.values())
+    assert all(line.translation == with_dialogue_quotes(line.source_raw, f"EN{line.id}") for line in lines.values())
 
 
 def test_file_chunks_saved_in_order(two_files, make_job_ctx):
@@ -515,7 +516,8 @@ def test_missing_ids_retried_as_a_normal_call(two_files, make_job_ctx):
 
     assert outcome == "done"
     assert [req.line_ids for req in inner.requests] == [(gap,)]  # only the left-out line, through translate
-    assert _lines(ctx, [gap])[gap].translation == f"EN{gap}"
+    line = _lines(ctx, [gap])[gap]
+    assert line.translation == with_dialogue_quotes(line.source_raw, f"EN{gap}")
     assert client.deletes == ["batch-1"]
 
 
