@@ -159,11 +159,21 @@ def test_blocked_and_fallback_fails_runs_the_ladder(ctx_with_lines, make_job_ctx
 
     assert outcome == "done"
     assert len(fb.requests) == 1
+    assert any("fb failed" in message and "boom 1" in message for message in _events(ctx, job_id, "warning"))
     assert len(runner.requests) == 3  # the first call, then ladder steps 1 and 2
     retries = _events(ctx, job_id, "retry")
     assert "with 4 lines of history" in retries[0] and "with no history" in retries[1]
     results, _ = _flatten(captured)
     assert [r.fallback for r in results] == [None]
+
+
+def test_failed_then_blocked_retry_records_blocked_fallback(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, _ = ctx_with_lines
+    runner = FlakyRunner(fail=lambda req, n: "failed" if n == 1 else "blocked")
+    fb = FB(fail=lambda req, n: None)
+    _, _, captured = _go(ctx, make_job_ctx, monkeypatch, runner, fb)
+    results, _ = _flatten(captured)
+    assert results[0].fallback == "blocked"
 
 
 def test_escalate_blocked_everywhere_still_marks_blocked(ctx_with_lines, make_job_ctx, monkeypatch):

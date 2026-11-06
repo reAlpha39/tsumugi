@@ -578,13 +578,20 @@ def _hand_off(
                             reason=result.diagnostic_reason,
                             missing={line.id for line in piece if line.id not in result.replies})
         if not result.replies:
-            return RunnerError(f"{fallback.name} answered none of the asked lines")
+            error = RunnerError(f"{fallback.name} answered none of the asked lines")
+            record(db, run.job_id, run.stage, "warning", f"Fallback {fallback.name} failed: {error}",
+                   line_ids=ids, chunk_index=run.chunk_index)
+            db.commit()
+            return error
         results = [result]
         left = [line.id for line in piece if line.id not in result.replies]
         failures = [Failure([lid], MISSING_ERROR) for lid in left]
     except RunnerError as e:
         _capture_diagnostic(diagnostics, ids, e.diagnostic_response, runner=fallback.name,
                             error=str(e), reason=e.diagnostic_reason)
+        record(db, run.job_id, run.stage, "warning", f"Fallback {fallback.name} failed: {str(e)[:300]}",
+               line_ids=ids, chunk_index=run.chunk_index)
+        db.commit()
         return e
     tagged = [
         replace(
@@ -678,7 +685,8 @@ def _solve(
                 _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
                                     runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
         if fallback:
-            handed = _hand_off(db, run, job, project, config, piece, request, "failed", error, diagnostics)
+            kind = "blocked" if error.reason == "blocked" else "failed"
+            handed = _hand_off(db, run, job, project, config, piece, request, kind, error, diagnostics)
             if isinstance(handed, tuple):
                 return handed
             fallback_error = (fallback.name, handed)

@@ -405,12 +405,13 @@ def test_a_blocked_prompt_is_recognised(agy):
 
 
 @pytest.mark.parametrize("status", ["ERROR", "SUCCESS"])
-def test_an_agy_refusal_is_blocked(agy, status):
-    agy.fake = FakeProc((envelope("I cannot fulfill this request.", status=status), ""))
+@pytest.mark.parametrize("refusal", ["I cannot fulfill this request.", "I cannot provide a direct translation for this passage."])
+def test_an_agy_refusal_is_blocked(agy, status, refusal):
+    agy.fake = FakeProc((envelope(refusal, status=status), ""))
     with pytest.raises(RunnerError) as raised:
         runner().translate(REQ)
     assert raised.value.reason == "blocked"
-    assert "I cannot fulfill this request" in raised.value.detail
+    assert refusal in raised.value.detail
 
 
 def test_a_translation_containing_the_refusal_phrase_is_not_blocked(agy):
