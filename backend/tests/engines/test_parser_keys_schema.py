@@ -13,5 +13,5 @@ def test_every_parser_key_has_a_block_or_is_an_extraction_key():
     expected = set(ks_parser._CHECKS)
     assert block_keys | extraction_keys == expected, (
         f"missing: {sorted(expected - block_keys - extraction_keys)}; "
-        f"extra: {sorted(block_keys | extraction_keys - expected)}"
+        f"extra: {sorted((block_keys | extraction_keys) - expected)}"
     )
