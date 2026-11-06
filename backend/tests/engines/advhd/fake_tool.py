@@ -26,6 +26,7 @@ SKIP_WRITE = False  # write nothing at all
 MANGLED = False  # write every entry, with the source message instead of the translation
 WRONG_NAME = False  # write every entry, with a name that is not the speaker asked for
 WRITTEN_ACCEPTED = ("cp932-3",)  # the readers that reach the end of a script the fake wrote
+SHORT_READER = "cp932-2"  # reads one entry fewer than the script holds (the real `scene_A15`: 101 of 106)
 
 
 def run_tool(settings, name, args, cwd=None) -> subprocess.CompletedProcess:
@@ -82,6 +83,8 @@ def _extract(script_dir: Path, json_dir: Path, pin: str = "") -> subprocess.Comp
             continue
         lines.append(readers.readers_line(script.name, listed))
         entries = read_back(script)
+        if listed[0] == SHORT_READER:
+            entries = entries[:-1]
         (json_dir / f"{script.stem}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
         lines.append(f"Total lines: {len(entries)}")
     return subprocess.CompletedProcess(["extractlocal"], 0, "\n".join(lines), "")
