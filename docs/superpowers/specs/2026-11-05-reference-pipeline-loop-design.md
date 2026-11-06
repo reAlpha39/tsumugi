@@ -378,6 +378,8 @@ Without the judge, the owner rules on each new form once, after the lines have s
 
 Claude's call: the judge is its own runner slot in project settings, **Judge**, beside Review, Fluency and Escalate: Off by default, no fallback.
 
+Amended 2026-11-06 (owner): a failed judge call, one that raises or answers none of the asked lines, goes once to the project's Fallback runner, as a failed stage call does; only when that fails too does the line keep its baseline or the proposals stay pending. The slot itself still never borrows another runner when it is empty.
+
 - **Why a setting:** every judge call costs a model call; a project may not want it, or may want to try it on one file first (the same reason the other stage slots are optional).
 - **Why its own slot and not the Review slot:** it is a different role. The owner may want a stronger reasoning level for judging than for reviewing (on `dc5`, `agy-gemini-medium` or `-high`), or the same runner for both; a slot of its own allows either. The same runner as the asking stage is allowed: the role and the evidence differ, so it is not a model checking its own work.
 - **Judge Off** runs the notes layer alone (see "Judge Off" under "How it would work"):

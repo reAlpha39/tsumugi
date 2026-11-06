@@ -196,7 +196,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 
 - A line's reply carries at most one question for the judge, so a line with two doubtful terms asks about one; the other keeps the form the stage wrote.
 - The Scan's judge runs only as its last phase. A Stop before it leaves the proposals pending for the owner, and a re-run judges them then.
-- A judge reply that cannot be read, or a judge call that fails, saves the baseline sentence, changes nothing on the entry and records a note. The line is never held for the judge.
+- A judge reply that cannot be read, or a judge call that fails and whose Fallback runner (when the project has one) fails too, saves the baseline sentence, changes nothing on the entry and records a note. The line is never held for the judge. A reply that answers some asked lines but not others is not sent to the Fallback: the lines without a verdict keep their baseline.
 - A form the judge added stays listed even when the stage's guard or QC then refuses the picked sentence, so the entry can hold a form no line uses yet. Roll it back on Reference > Forms or Settings > Glossary.
 - A judge pick is recorded as picked even when the stage's save keeps the baseline for another reason (the guard or QC refuses it); the History note on the line says what shipped.
 - An entry is flagged once per form and reason; a refusal of the same form for the same reason waits on that flag. A different form for the same entry is a new flag.

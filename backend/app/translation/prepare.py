@@ -4,6 +4,7 @@ import threading
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal, TypeVar
@@ -912,22 +913,51 @@ def _judge_batch(env: _Env, judge: Runner, ids: Sequence[int]) -> bool:
             continue
         if _is_stopped(env):
             return False
-        res, failure, detail = None, "no usable answer", None
-        with env.ctx.Session() as db:
-            try:
-                res = judge.translate(request, on_retry=_retry_hook(db, env.job_id, PREPARE_STAGE, judge))
-            except RunnerError as exc:
-                failure, detail = f"failed ({_error_text(exc)[:120]})", exc.detail
+        res, failure, detail = _judge_ask(env, judge, request)
         if _is_stopped(env):
             return False
+        answered_by = judge
+        if (res is None or not res.replies) and env.fallback is not None:
+            fallback = env.fallback
+            if res is not None:
+                _record_reply_event(env, res, stage="judge")  # the empty answer still cost tokens
+            _record_judge_fallback(env, judge, len(chunk_ids), failure)
+            with env.fallback_gate or nullcontext():
+                if _is_stopped(env):
+                    return False
+                res, fb_failure, fb_detail = _judge_ask(env, fallback, request)
+            if _is_stopped(env):
+                return False
+            if res is None or not res.replies:
+                failure, detail = f"{failure} (fallback {fallback.name} also failed: {fb_failure})", fb_detail or detail
+            else:
+                answered_by = fallback
         if res is None or not res.replies:
             _judge_failed(env, len(chunk_ids), f"{judge.name} {failure}", detail)
             continue
-        _record_reply_event(env, res, stage="judge")  # booked apart from the Scan's own calls
+        # booked apart from the Scan's own calls; a fallback's under fallback, as everywhere
+        _record_reply_event(env, res, stage="judge", fallback=None if answered_by is judge else answered_by)
         with env.shared.lock, env.ctx.Session() as db:
-            _add_judge_tally(db, env, _settle_batch(db, env, judge, chunk_ids, res))
+            _add_judge_tally(db, env, _settle_batch(db, env, answered_by, chunk_ids, res))
             db.commit()
     return True
+
+
+def _judge_ask(env: _Env, runner: Runner, request: ChunkRequest) -> tuple[RunnerResult | None, str, str | None]:
+    """One judge request: the result (None when it raised), why it failed, and the runner's detail."""
+    with env.ctx.Session() as db:
+        try:
+            return runner.translate(request, on_retry=_retry_hook(db, env.job_id, PREPARE_STAGE, runner)), "no usable answer", None
+        except RunnerError as exc:
+            return None, f"failed ({_error_text(exc)[:120]})", exc.detail
+
+
+def _record_judge_fallback(env: _Env, judge: Runner, count: int, failure: str) -> None:
+    what = "1 proposal" if count == 1 else f"{count} proposals"
+    with env.ctx.Session() as db:
+        record(db, env.job_id, "judge", "fallback", f"{judge.name} {failure}. Asking {env.fallback.name} about {what}",
+               data={"kind": "failed", "fallback": env.fallback.name})
+        db.commit()
 
 
 def _judge_proposals(env: _Env, judge: Runner) -> None:
@@ -977,5 +1007,7 @@ def run_prepare(
                 env = replace(env, guide=written)
         hit_failed_limit = _run_batches(env, batches)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
-            _judge_proposals(env, judge)
+            judge_fallback = _fallback_for(judge, fallback)  # its own: the Scan runner may be the fallback
+            gate = env.fallback_gate or (threading.Semaphore(judge_fallback.max_concurrency) if judge_fallback else None)
+            _judge_proposals(replace(env, fallback=judge_fallback, fallback_gate=gate), judge)
         _finish(ctx, job_id, hit_failed_limit)

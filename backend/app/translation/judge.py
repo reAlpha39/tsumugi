@@ -199,6 +199,7 @@ class Judged:
     asks: tuple[Ask, ...]
     result: RunnerResult | None
     error: str = ""
+    author: str = ""  # the fallback runner's author when it answered; empty for the judge itself
 
 
 def collect_asks(

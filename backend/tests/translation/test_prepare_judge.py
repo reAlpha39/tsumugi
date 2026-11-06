@@ -372,3 +372,40 @@ def test_a_failed_judge_call_keeps_the_runner_detail(project_ctx):
     with project_ctx.Session() as db:
         (warning,) = db.query(JobEvent).filter_by(kind="warning").all()
         assert warning.data["detail"] == "x" * 600
+
+
+def _failing_judge():
+    judge = PrepareRunner(lambda req: RunnerError("boom", reason="failed"))
+    judge.name = "judge"
+    return judge
+
+
+def test_the_fallback_settles_proposals_when_the_judge_call_fails(project_ctx):
+    judge, fallback = _failing_judge(), judge_of({term(0): {"text": "a setting term", "verdict": "accept"}})
+    fallback.name = "backup"
+    job = run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge,
+              fallback=fallback)
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "accepted" and p.payload["judged"]["runner"] == "backup"
+    assert len(judge.requests) == 1 and len(fallback.requests) == 1
+    assert job.summary["judge"] == {"asked": 1, "accepted": 1, "edited": 0, "flagged": 0, "failed": 0}
+    with project_ctx.Session() as db:
+        (handoff,) = db.query(JobEvent).filter_by(kind="fallback").all()
+        assert handoff.stage == "judge" and handoff.message == "judge failed (boom). Asking backup about 1 proposal"
+
+
+def test_a_failing_judge_fallback_leaves_proposals_pending(project_ctx):
+    fallback = _failing_judge()
+    fallback.name = "backup"
+    job = run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), _failing_judge(),
+              fallback=fallback)
+    assert proposals(project_ctx)[term(0)].status == "pending" and job.summary["judge"]["failed"] == 1
+    with project_ctx.Session() as db:
+        (warning,) = db.query(JobEvent).filter_by(kind="warning").all()
+        assert "fallback backup also failed" in warning.message
+
+
+def test_the_scan_judge_is_not_asked_twice_when_it_is_the_fallback(project_ctx):
+    judge = _failing_judge()
+    run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge, fallback=judge)
+    assert len(judge.requests) == 1
