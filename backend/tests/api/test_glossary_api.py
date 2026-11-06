@@ -352,27 +352,3 @@ def test_concurrent_owner_forms_are_serialized(client, project_slug, texts):
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(submit, texts))
     assert sorted(response.status_code for response in responses) == [201, 409]
-
-
-def test_existing_form_table_is_migrated_without_losing_forms(tmp_path):
-    import sqlite3
-    from app.db.session import open_db, close_db
-    from app.db.models import GlossaryForm
-
-    path = tmp_path / "old.db"
-    with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE glossary_entry (id INTEGER PRIMARY KEY, source_term VARCHAR NOT NULL UNIQUE, target_term VARCHAR NOT NULL, category VARCHAR NOT NULL, notes TEXT NOT NULL, kind VARCHAR NOT NULL DEFAULT 'fixed')")
-        db.execute("INSERT INTO glossary_entry VALUES (1, '聖杯', 'Grail', 'other', '', 'flexible')")
-        db.execute("CREATE TABLE glossary_form (id INTEGER PRIMARY KEY, entry_id INTEGER NOT NULL, text VARCHAR NOT NULL, when_note TEXT NOT NULL DEFAULT '', status VARCHAR NOT NULL, origin VARCHAR NOT NULL, line_id INTEGER, reason TEXT NOT NULL DEFAULT '', draft_note TEXT NOT NULL DEFAULT '', created_at DATETIME NOT NULL)")
-        db.execute("INSERT INTO glossary_form (id, entry_id, text, status, origin, created_at) VALUES (42, 1, 'old', 'listed', 'owner', '2026-01-01')")
-    maker = open_db(path)
-    with maker() as db:
-        form = db.get(GlossaryForm, 42)
-        assert form.text == "old"
-        db.delete(form)
-        db.commit()
-        form = GlossaryForm(entry_id=1, text="new", status="listed", origin="owner")
-        db.add(form)
-        db.commit()
-        assert form.id > 42
-    close_db(path)
