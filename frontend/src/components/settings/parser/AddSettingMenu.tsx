@@ -6,9 +6,11 @@ export function AddSettingMenu({ config, onAdd, onEditJson }: { config: Record<s
   const [active, setActive] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const options = PARSER_KEYS.filter(({ key }) => !Object.hasOwn(config, key))
   useEffect(() => {
     if (!open) return
+    if (menu.current) menu.current.style.maxHeight = `${Math.max(0, Math.min(window.innerHeight * 0.7, window.innerHeight - menu.current.getBoundingClientRect().top - 8))}px`
     root.current?.querySelector<HTMLElement>('[role=menuitem]:not([data-json])')?.focus()
     const outside = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(false); button.current?.focus() } }
     document.addEventListener('mousedown', outside)
@@ -17,7 +19,7 @@ export function AddSettingMenu({ config, onAdd, onEditJson }: { config: Record<s
   const add = (key: string) => { setOpen(false); onAdd(key) }
   return <div ref={root} className="relative">
     <button ref={button} type="button" className="rounded-control border border-rule bg-surface px-3 py-1.5" aria-expanded={open} onClick={() => { setActive(0); setOpen(!open) }}>+ Add setting</button>
-    {open && <div role="menu" aria-label="Add a parser setting" className="absolute right-0 z-20 mt-1 max-h-[70vh] w-80 overflow-auto rounded-card border border-rule bg-surface p-2 shadow-lg" onKeyDown={(event) => {
+    {open && <div ref={menu} role="menu" aria-label="Add a parser setting" className="absolute right-0 z-20 mt-1 max-h-[70vh] w-80 overflow-auto rounded-card border border-rule bg-surface p-2 shadow-lg" onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); setOpen(false); button.current?.focus() }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const next = (active + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % Math.max(1, options.length); setActive(next); root.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not([data-json])')[next]?.focus() }
     }}>
