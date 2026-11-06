@@ -3,6 +3,7 @@
 Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; remove it when it is fixed.
 
 - xp3-brute runs with `--no-hx-name-bootstrap`: Hxv4 names remain hashed and nameless output fails the script check; Cxdec_Tools is tried first.
+- Parser patterns are validated by the server only; a pattern Python refuses shows its error after Save, under its block.
 
 - A family name stays with the first sibling when VNDB later adds a second; aliases are never removed.
 - A glossary term with an inner line break can match across two lines.

@@ -520,4 +520,40 @@ test.describe('layout sweep', () => {
       })
     }
   }
+  test('parser blocks and the add setting menu fit at both widths and themes', async ({ page }) => {
+    const headers = { origin: 'http://127.0.0.1:8765' }
+    await page.request.post('/api/session', { headers, data: { token: 'e2e-token' } })
+    const original = await page.request.get('/api/projects/layout')
+    expect(original.ok()).toBeTruthy()
+    const oldConfig = (await original.json()).parser_config
+    const config = { speaker_tag: 'Talk.name', speaker_tag_export: false, speaker_tag_shown_after_slash: true, speaker_tag_keep: ['心の声', '女子生徒Ａ・Ｂ'] }
+    try {
+      const saved = await page.request.patch('/api/projects/layout', { headers, data: { parser_config: config } })
+      expect(saved.ok(), await saved.text()).toBeTruthy()
+      for (const theme of ['light', 'dark']) {
+        for (const width of [896, 1440]) {
+          await page.setViewportSize({ width, height: 900 })
+          await page.goto('/p/layout/settings/text-box')
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await expect(page.locator('[data-testid^="parser-block-"]')).toHaveCount(4)
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `page overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+          await page.getByRole('button', { name: '+ Add setting' }).click()
+          const menu = page.getByRole('menu', { name: 'Add a parser setting' })
+          await expect(menu).toBeVisible()
+          const bounds = await menu.evaluate((el) => {
+            const { left, right, top, bottom } = el.getBoundingClientRect()
+            return { left, right, top, bottom, width: window.innerWidth, height: window.innerHeight }
+          })
+          expect(bounds.left, `menu left at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+          expect(bounds.right, `menu right at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.width)
+          expect(bounds.top, `menu top at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+          expect(bounds.bottom, `menu bottom at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.height)
+          await page.screenshot({ path: `/tmp/task4-parser-${theme}-${width}.png`, fullPage: true })
+        }
+      }
+    } finally {
+      const restored = await page.request.patch('/api/projects/layout', { headers, data: { parser_config: oldConfig } })
+      expect(restored.ok(), await restored.text()).toBeTruthy()
+    }
+  })
 })
