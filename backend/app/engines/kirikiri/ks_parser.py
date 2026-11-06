@@ -105,6 +105,12 @@ def _check_font(v: Any) -> bool:
     return True
 
 
+def _check_advhd_reader(v: Any) -> bool:
+    from app.engines.advhd.reader import READERS  # not at module level: keeps this module free of engine imports
+
+    return isinstance(v, str) and v in READERS
+
+
 _CHECKS = {
     "boundary_tags": _is_str_list,
     "blank_line_ends_message": lambda v: isinstance(v, bool),
@@ -117,6 +123,7 @@ _CHECKS = {
     "siglus_const_profile": _check_const_profile,
     "siglus_font": _check_font,
     "siglus_game_font": lambda v: v is None or _check_font(v),
+    "advhd_reader": _check_advhd_reader,
 }
 
 
@@ -138,6 +145,8 @@ class ParserConfig:
     # the one the game's own `Gameexe.dat` names, read by the extraction.
     siglus_font: str | None = None
     siglus_game_font: str | None = None
+    # An AdvHD game's script reader, found by its extraction; every VNTextPatch call on the game pins it.
+    advhd_reader: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ParserConfig":
@@ -170,6 +179,8 @@ class ParserConfig:
         for key in ("siglus_font", "siglus_game_font"):
             if getattr(self, key) is not None:
                 out[key] = getattr(self, key)
+        if self.advhd_reader is not None:
+            out["advhd_reader"] = self.advhd_reader
         return out
 
 

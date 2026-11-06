@@ -21,6 +21,7 @@ from app.core.config import Settings
 from app.core.tools import tool_path
 from app.engines.advhd.adapter import script_archives
 from app.engines.advhd.arc import ArcFormatError, is_script_file, parse_arc, read_bytes
+from app.engines.advhd.reader import is_readers_line
 from app.engines.base import ImportFailed
 from app.engines.bgi.extract import subprocess_run
 from app.engines.kirikiri.adapter import _safe_relative
@@ -105,7 +106,8 @@ def _read_one(settings: Settings, rel: str, data: bytes, work: Path, run: Run) -
 def _tool_message(output: str, filenames: set[str]) -> str:
     """The tool's own error line: its output lists the files it looked at before saying what went wrong."""
     lines = [line.strip() for line in output.splitlines() if line.strip()]
-    reason = [line for line in lines if not line.endswith((".ws2", ".scn")) and line not in filenames]
+    reason = [line for line in lines if not line.endswith((".ws2", ".scn")) and line not in filenames
+              and not is_readers_line(line)]
     return "; ".join(reason) or "VNTextPatch read no script"
 
 

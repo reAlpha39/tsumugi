@@ -19,7 +19,7 @@ from app.core.tools import ToolMissing
 from app.db.models import Job, JobEvent, Line, Project, ScriptFile
 from app.dumping import dump_dir
 from app.projects import create_project
-from tests.engines.advhd.helpers import FIXTURES, advhd_game, build_arc
+from tests.engines.advhd.helpers import FIXTURES, UNPINNED_CONFIG, advhd_game, build_arc
 
 FAKE_VNTEXTPATCH = Path(__file__).parents[2] / "fake_advhd_vntextpatch.py"
 SCENE_A = (FIXTURES / "scene_a.ws2").read_bytes()
@@ -36,6 +36,7 @@ def tools(tmp_path, monkeypatch):
     tool_dir = tmp_path / "tools"
     (tool_dir / "VNTextPatch").mkdir(parents=True)
     (tool_dir / "VNTextPatch" / "VNTextPatch.exe").write_bytes(b"")
+    (tool_dir / "VNTextPatch" / "VNTextPatch.exe.config").write_text(UNPINNED_CONFIG, encoding="utf-8")
     return SimpleNamespace(settings=Settings(tool_dir=tool_dir))
 
 
@@ -51,6 +52,7 @@ def faked_tools(tools, monkeypatch):
         spy.kwargs.append(kw)
         if spy.before:
             spy.before(command)
+        monkeypatch.setenv("FAKE_VNTEXTPATCH_CONFIG", str(Path(command[0]).with_name("VNTextPatch.exe.config")))
         return real(ctx, job_id, [sys.executable, str(FAKE_VNTEXTPATCH), *command[1:]], **kw)
 
     monkeypatch.setattr(cx, "_run_tool", wrapper)
