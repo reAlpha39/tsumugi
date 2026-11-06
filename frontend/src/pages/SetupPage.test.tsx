@@ -483,6 +483,21 @@ describe('SetupPage', () => {
     expect(screen.getByRole('button', { name: 'Scan' })).toBeInTheDocument()
   })
 
+  it('puts Scan in the header beside the title, above the tabs, on the empty page', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([], { job: null }))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    const header = await screen.findByRole('banner')
+    const scan = within(header).getByRole('button', { name: 'Scan' })
+    expect(within(header).getByRole('heading', { name: 'Reference' })).toBeInTheDocument()
+    expect(scan.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('J and K move the selection', async () => {
     const p1 = proposal(1, { status: 'pending', key: 'Term1' })
     const p2 = proposal(2, { status: 'pending', key: 'Term2' })

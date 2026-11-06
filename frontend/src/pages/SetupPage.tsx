@@ -421,30 +421,31 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   if (total === 0 && !job) {
     return (
       <div className="flex h-full min-h-0 flex-col gap-3.5 p-5">
-        <div>
-          <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
-          <p className="mt-2 text-body text-muted">No proposals yet.</p>
-        </div>
-        {renderTabs()}
-        <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(activeTab)} className="min-h-0 flex-1 overflow-y-auto">
-          <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
-          <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
-        </div>
-        <div>
+        {/* Same row as SetupHeader, so Scan sits where Rescan will once proposals arrive. */}
+        <header className="flex flex-wrap items-center gap-4 border-b border-rule pb-4">
+          <div>
+            <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
+            <p className="text-meta text-muted">No proposals yet.</p>
+          </div>
           <BusyButton
-            className={primaryButton}
+            className={`${primaryButton} ml-auto`}
             onClick={() => handleRun(false)}
             disabled={busy}
           >
             Scan
           </BusyButton>
-        </div>
+        </header>
         {actionError && (
           <p role="alert" className="text-body text-crimson">
             {actionError}
           </p>
         )}
         {loadAlert}
+        {renderTabs()}
+        <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(activeTab)} className="min-h-0 flex-1 overflow-y-auto">
+          <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
+          <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
+        </div>
       </div>
     )
   }
