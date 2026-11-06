@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import Integer, bindparam, delete, func, select
 from sqlalchemy.orm import Session
@@ -70,6 +70,7 @@ def add_pending_form(db: Session, line: Line, new: NewForm, origin: str) -> Glos
 class JudgeWrite:
     ok: bool
     reason: str  # empty when ok
+    wrote: str = field(default="", compare=False)  # status of the GlossaryForm row this call added, "" when none
 
 
 def _is_character_key(db: Session, term: str) -> bool:
@@ -83,7 +84,7 @@ def _judge_row(line: Line, entry_id: int, status: str, text: str, when_note: str
 
 def _refuse_and_flag(db: Session, line: Line, entry_id: int, text: str, reason: str) -> JudgeWrite:
     db.add(_judge_row(line, entry_id, "flagged", text, "", reason))
-    return JudgeWrite(False, reason)
+    return JudgeWrite(False, reason, "flagged")
 
 
 def judge_write(db: Session, line: Line, entry_id: int, action: str, form: str, when_note: str, reason: str) -> JudgeWrite:
@@ -102,6 +103,7 @@ def judge_write(db: Session, line: Line, entry_id: int, action: str, form: str, 
         known = {*(t.casefold() for t in forms_of(db, entry)), *(t.casefold() for t in entry_hints(db, entry))}
         if text.casefold() not in known:
             db.add(_judge_row(line, entry_id, "suggested", text, "", reason))
+            return JudgeWrite(True, "", "suggested")
         return JudgeWrite(True, "")
     if action == "add" and entry.kind != KIND_FLEXIBLE:
         return JudgeWrite(False, f"entry {entry_id} is fixed")
@@ -113,7 +115,7 @@ def judge_write(db: Session, line: Line, entry_id: int, action: str, form: str, 
         return _refuse_and_flag(db, line, entry_id, text, f"entry already has {FORM_CAP} forms")
     entry.kind = KIND_FLEXIBLE
     db.add(_judge_row(line, entry_id, "listed", text, when_note.strip(), reason))
-    return JudgeWrite(True, "")
+    return JudgeWrite(True, "", "listed")
 
 
 def entry_hints(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:

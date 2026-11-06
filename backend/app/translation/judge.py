@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, GlossaryEntry, GlossaryForm, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.glossary_forms import ENTRY_ACTIONS, KIND_FLEXIBLE, entry_hints, forms_of, judge_write, notes_for_lines
+from app.glossary_forms import ENTRY_ACTIONS, KIND_FLEXIBLE, JudgeWrite, entry_hints, forms_of, judge_write, notes_for_lines
 from app.translation.chunker import build_context, format_context
 from app.translation.escalate import over_budget
 from app.translation.judge_evidence import judge_evidence
@@ -216,17 +216,17 @@ def _picked_reply(reply: Reply, option: Option, reason: str) -> Reply:
     return replace(reply, text=option.text, note=note, extra={**extra, "action": "rewrite"})
 
 
-def _rule(db: Session, ask: Ask, verdict: Verdict) -> tuple[bool, str]:
-    """The entry write a verdict asks for, and whether the pick stands; the refusal's reason when it does not."""
+def _rule(db: Session, ask: Ask, verdict: Verdict) -> tuple[JudgeWrite | None, JudgeWrite | None]:
+    """The writes a verdict asks for: (the suggestion's, the pick's). None for a write it did not ask for."""
     line = db.get(Line, ask.line_id)
     reason = verdict.reason or NO_REASON
+    hint = None
     if verdict.action == "suggest" and verdict.suggestion:
-        judge_write(db, line, ask.entry_id, "suggest", verdict.suggestion, "", reason)
+        hint = judge_write(db, line, ask.entry_id, "suggest", verdict.suggestion, "", reason)
     if verdict.pick == 0:
-        return False, ""
+        return hint, None
     option = ask.options[verdict.pick - 1]
-    written = judge_write(db, line, ask.entry_id, verdict.action, option.form, verdict.when_note, reason)
-    return written.ok, written.reason
+    return hint, judge_write(db, line, ask.entry_id, verdict.action, option.form, verdict.when_note, reason)
 
 
 def apply_verdicts(
@@ -257,16 +257,17 @@ def apply_verdicts(
         elif row is None or row.translation != selected.get(ask.line_id) or row.status not in statuses:
             note = "The line changed while the judge was asked; nothing was written."
         else:
-            holds, refused = _rule(db, ask, verdict)
-            tally["suggested"] += verdict.action == "suggest" and bool(verdict.suggestion)
+            hint, written = _rule(db, ask, verdict)
+            tally["suggested"] += bool(hint and hint.wrote == "suggested")
+            tally["flagged"] += bool(written and written.wrote == "flagged")
             reason = verdict.reason or NO_REASON
-            if holds:
+            refused = written.reason if written and not written.ok else ""
+            if written and written.ok:
                 option = ask.options[verdict.pick - 1]
                 action, note = "picked", f"{reason} Baseline: {ask.baseline} Picked: {option.text}"
                 swaps[ask.line_id] = _picked_reply(stage_replies[ask.line_id], option, reason)
                 tally["added" if verdict.action == "add" else "made_flexible"] += 1
             else:
-                tally["flagged"] += bool(refused)
                 note = f"{reason} Refused: {refused}." if refused else reason
         if action != "picked":
             note = f"{note} Baseline kept: {ask.baseline}"

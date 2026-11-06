@@ -352,3 +352,64 @@ def test_the_judge_reaches_only_the_asking_stages(ctx_with_lines, make_job_ctx, 
     assert by_stage["review"] is by_stage["fluency"] is by_stage["escalate"] is judge
     assert all(run.judge is None for run in seen if run.stage in ("draft", "autofix"))
     assert len({id(run.judge_gate) for run in seen if run.judge}) == 1
+
+
+def test_a_re_review_never_asks_the_judge(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx, listed=[FORM])
+    job_id = make_job_ctx(ctx, stage="review", options={"review_again": True})
+    with ctx.Session() as db:  # the line was repaired in this job, which is what a re-review selects
+        db.add(AiResponse(line_id=line_id, job_id=job_id, stage="fluency", author="a", action="rewrote"))
+        db.commit()
+    runner = FakeReviewRunner({line_id: {"action": "keep", "note": "fine", "ask": _ask(entry_id)}})
+    judge = FakeJudgeRunner(PICK_ADD)
+
+    run_job(ctx, job_id, runner, stage="review", repairs_only=True, judge=judge, judge_gate=threading.Semaphore(1))
+
+    assert len(runner.requests) == 1  # the re-review did run
+    assert not judge.requests and not _judge_rows(ctx)
+    assert _translation(ctx, line_id) == f"{MAIN} is here" and len(_forms(ctx, entry_id)) == 1
+    assert "judge" not in _summary(ctx, job_id)
+
+
+def test_a_refusal_that_wrote_no_flag_row_is_not_counted_as_flagged(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx, kind="fixed")  # `add` on a fixed entry is refused without a flag row
+
+    job_id, _ = _go(ctx, make_job_ctx, _fluency([line_id], entry_id), FakeJudgeRunner(PICK_ADD), "fluency")
+
+    assert _translation(ctx, line_id) == BASELINE and not _forms(ctx, entry_id)
+    summary = _summary(ctx, job_id)["judge"]
+    assert (summary["flagged"], summary["baseline"], summary["picked"]) == (0, 1, 0)
+    assert "fixed" in _judge_rows(ctx)[0].note
+
+
+def test_a_suggestion_of_a_known_hint_is_not_counted_as_suggested(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx)
+    with ctx.Session() as db:
+        db.add(GlossaryForm(entry_id=entry_id, text=FORM, status="suggested", origin="judge"))
+        db.commit()
+    verdict = {"pick": 0, "action": "suggest", "suggestion": "THE GREAT ME", "reason": "again"}
+
+    job_id, _ = _go(ctx, make_job_ctx, _fluency([line_id], entry_id), FakeJudgeRunner(verdict), "fluency")
+
+    assert len(_forms(ctx, entry_id, "suggested")) == 1
+    assert _summary(ctx, job_id)["judge"]["suggested"] == 0
+
+
+def test_a_translation_changed_while_the_line_stays_drafted_gets_the_baseline(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx)
+
+    def edit_text():
+        with ctx.Session() as db:
+            db.get(Line, line_id).translation = "Edited meanwhile"  # still drafted
+            db.commit()
+
+    _go(ctx, make_job_ctx, _fluency([line_id], entry_id), FakeJudgeRunner(PICK_ADD, on_call=edit_text), "fluency")
+
+    assert _translation(ctx, line_id) == "Edited meanwhile"
+    assert not _forms(ctx, entry_id)
+    (row,) = _judge_rows(ctx)
+    assert row.action == "baseline" and "changed" in row.note

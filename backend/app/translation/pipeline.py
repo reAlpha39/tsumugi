@@ -1037,7 +1037,7 @@ def _ask_judge(
 ) -> Judged | None:
     """The chunk's one judge call, made after the stage's own and before the save holds any write lock. Never a
     retry, never a second round: a failed, stopped or too long call is a Judged without a result."""
-    if run.judge is None or run.stage not in ASKING_STAGES:
+    if run.judge is None or run.stage not in ASKING_STAGES or run.repairs_only:  # a re-review never rewrites
         return None
     asks = collect_asks(db, run.stage, chunk, results)
     if not asks:

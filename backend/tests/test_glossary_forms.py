@@ -404,3 +404,17 @@ def test_judge_write_refuses_an_empty_form_and_an_unknown_action(ctx_with_lines)
         assert entry.kind == "fixed"
         assert judge_write(db, line, entry.id, "frobnicate", "x", "", "r") == JudgeWrite(False, "unknown action frobnicate")
         assert db.query(GlossaryForm).count() == 0
+
+
+def test_judge_write_says_which_row_it_wrote(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(type(lines[0]), lines[0].id)
+        entry = _judge_entry(db, forms=(("A", "listed"), ("B", "listed"), ("C", "pending")))
+        fixed = _judge_entry(db, kind="fixed", source="太郎")
+        assert judge_write(db, line, entry.id, "suggest", "Idea", "", "r").wrote == "suggested"
+        assert judge_write(db, line, entry.id, "suggest", "idea", "", "r").wrote == ""  # already a hint
+        assert judge_write(db, line, entry.id, "add", "A", "", "r").wrote == ""  # already listed
+        assert judge_write(db, line, entry.id, "add", "Fourth", "", "r").wrote == "flagged"  # the cap
+        assert judge_write(db, line, fixed.id, "add", "Taro", "", "r").wrote == ""  # refused, no flag row
+        assert judge_write(db, line, fixed.id, "make_flexible", "Taro", "", "r").wrote == "listed"
