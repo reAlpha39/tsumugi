@@ -44,6 +44,20 @@ describe('FlaggedItems', () => {
     expect(screen.queryByText('Nothing flagged.')).not.toBeInTheDocument()
   })
 
+  it('shows the check that flagged an edit, the English the judge proposed and its own reason', async () => {
+    const base = flaggedProposal(2)
+    const gated = { ...base, payload: { ...base.payload, judged: { verdict: 'flag', reason: 'Should be lowercase', runner: 'judge-runner', gate: 'edited English appears in no translated sample', english: 'sports festival faction' } } }
+    mount([gated])
+    const card = await screen.findByRole('article', { name: /秤事2 flagged proposal/ })
+    expect(within(card).getByText('Why it was flagged')).toBeInTheDocument()
+    expect(within(card).getByText('edited English appears in no translated sample')).toBeInTheDocument()
+    expect(within(card).getByText('The judge proposed')).toBeInTheDocument()
+    expect(within(card).getByText('sports festival faction')).toBeInTheDocument()
+    expect(within(card).getByText("The judge's reason")).toBeInTheDocument()
+    expect(within(card).getByText('Should be lowercase')).toBeInTheDocument()
+    expect(within(card).queryByText('Why the judge flagged it')).not.toBeInTheDocument()
+  })
+
   it('accepts a flagged proposal as it stands and tells the page to re-read', async () => {
     const accept = vi.spyOn(api, 'acceptProposal').mockResolvedValue({ ...flaggedProposal(1), status: 'accepted' })
     const { onProposalsChange } = mount([flaggedProposal(1)])
