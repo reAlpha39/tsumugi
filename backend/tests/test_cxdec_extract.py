@@ -1203,6 +1203,38 @@ def test_other_script_archive_reached_by_garbro_and_xp3brute(worker, sample_game
     assert [p.name for p in dump_dir(ctx).iterdir()] == ['s01.ks']
 
 
+def test_single_byte_xor_scripts_skip_the_emulation(worker, sample_game, tmp_path):
+    """Daunya-san: data.xp3's names are visible and every script is XORed with one byte (0x76)."""
+    from tests.helpers.xp3 import write_xp3
+    from app.dumping import dump_dir
+    ctx, _, run, result = worker
+    plain = '@Talk name=心の声\r\n雨は好きじゃない。\r\n'.encode('cp932')
+    write_xp3(sample_game / 'data.xp3', {
+        'scenario/01_01.ks': bytes(b ^ 0x76 for b in plain),
+        'system/charData.csv': bytes(b ^ 0x76 for b in b'index,name\r\n'),
+    })
+    argv = tmp_path / 'argv.json'
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'argv_file': str(argv)}))
+    run(exit_code=1)
+    job, events = result()
+    assert job.status == 'done'
+    assert 'Scripts in data.xp3 are XORed with 0x76' in messages(events)
+    assert not argv.exists()  # the emulation never ran
+    assert (dump_dir(ctx) / '01_01.ks').read_bytes() == plain
+
+
+def test_scripts_no_single_byte_key_reads_go_to_the_emulation(worker, sample_game, tmp_path):
+    from tests.helpers.xp3 import write_xp3
+    ctx, _, run, result = worker
+    write_xp3(sample_game / 'data.xp3', {'scenario/a.ks': bytes(range(256)) * 4})
+    argv = tmp_path / 'argv.json'
+    (tmp_path / 'brute-plan.json').write_text(json.dumps({'argv_file': str(argv), 'data.xp3': {'entries': {'a.ks': '[s]\nHello'}}}))
+    run(exit_code=1)
+    job, events = result()
+    assert job.status == 'done' and argv.exists()
+    assert not messages(events, 'Scripts in data.xp3 are XORed')
+
+
 def _python(code):
     return [sys.executable, '-c', code]
 

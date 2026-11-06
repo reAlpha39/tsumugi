@@ -170,8 +170,25 @@ def copy_modules(r: Run, game_path: Path, into: Path) -> bool:
     return cx._status(r.ctx, r.job_id) != "cancelled"
 
 
-def _extract_unencrypted_scripts(archive: Path, out: Path) -> int:
-    """Extracts `.ks`/`.scn` directly if archive index and script segments are already unencrypted."""
+_XOR_TABLES = [bytes(b ^ key for b in range(256)) for key in range(256)]
+
+
+def _reads(name: str, data: bytes) -> bool:
+    if name.lower().endswith(".scn"):
+        return data.startswith(script_check.PSB_MAGICS)
+    return data.startswith(_SCRAMBLED) or _is_text(data)
+
+
+def _xor_key(name: str, data: bytes, keys: range) -> int | None:
+    """The one-byte XOR key (0: none) under which a script reads, or None. Some games' filters XOR every byte with
+    one constant (Daunya-san: 0x76), which the emulation search does not reach within the job's 30 minutes."""
+    return next((key for key in keys if _reads(name, data.translate(_XOR_TABLES[key]))), None)
+
+
+def _extract_unencrypted_scripts(r: Run, archive: Path, out: Path) -> int:
+    """Extracts `.ks`/`.scn` directly if the index is plain and every script reads under one XOR key. A plain
+    (key 0) `data*` archive GARbro could not read is left to the emulation, as before the XOR keys."""
+    keys = range(1, 256) if archive.name.lower().startswith("data") else range(256)
     try:
         entries = read_index(archive)
     except Xp3FormatError:
@@ -182,23 +199,22 @@ def _extract_unencrypted_scripts(archive: Path, out: Path) -> int:
     if not scripts or garbro.unsafe_names(e.name for e in scripts):
         return 0
     try:
-        first = read_entry(archive, scripts[0])
-    except Xp3FormatError:
-        return 0
-    if scripts[0].name.lower().endswith(".scn"):
-        if not first.startswith(script_check.PSB_MAGICS):
+        key = _xor_key(scripts[0].name, read_entry(archive, scripts[0]), keys)
+        if key is None:
             return 0
-    elif not first.startswith(_SCRAMBLED) and not _is_text(first):
-        return 0
-    try:
-        for e in scripts:
-            target = (out / e.name).resolve()
-            if not target.is_relative_to(out.resolve()):
-                return 0
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(read_entry(archive, e))
+        files = {e.name: read_entry(archive, e).translate(_XOR_TABLES[key]) for e in scripts}
     except Xp3FormatError:
         return 0
+    if not all(_reads(name, data) for name, data in files.items()):
+        return 0
+    for name, data in files.items():
+        target = (out / name).resolve()
+        if not target.is_relative_to(out.resolve()):
+            return 0
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    if key:
+        r.log("info", f"Scripts in {archive.name} are XORed with 0x{key:02x}")
     return len(scripts)
 
 
@@ -210,10 +226,10 @@ def attempt_xp3brute(r: Run, game_path: Path, game_exe: Path, archives: list[Pat
         return Attempt(label, [], "cancelled")
     if not copy_modules(r, game_path, into):
         return Attempt(label, [], "cancelled")
-    extra = [a for a in archives if not a.name.lower().startswith("data")]
-    unpacked_extra = sum(_extract_unencrypted_scripts(into / a.name, (r.work / "out" / a.name)) for a in extra)
-    if unpacked_extra:
-        r.log("info", f"xp3-brute solved {unpacked_extra} of {unpacked_extra} entries in {_names(extra)}")
+    solved = {a: _extract_unencrypted_scripts(r, into / a.name, r.work / "out" / a.name) for a in archives}
+    if unpacked := [a for a, count in solved.items() if count]:
+        total = sum(solved.values())
+        r.log("info", f"xp3-brute solved {total} of {total} entries in {_names(unpacked)}")
         taken, _, left = cx._select_scripts(r.work / "out", archives)
         return Attempt(label, list(taken.values()), None, left)
     for archive in archives:
