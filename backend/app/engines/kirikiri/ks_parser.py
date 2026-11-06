@@ -122,6 +122,7 @@ _CHECKS = {
     "speaker_tag_pattern": lambda v: v is None or _check_pattern(v),
     "speaker_tag_export": lambda v: isinstance(v, bool),
     "speaker_tag_shown_after_slash": lambda v: isinstance(v, bool),
+    "speaker_tag_keep": _is_str_list,
     "tag_classes": _check_tag_classes,
     "siglus_const_profile": _check_const_profile,
     "siglus_font": _check_font,
@@ -145,6 +146,9 @@ class ParserConfig:
     # True writes a `speaker_tag` value as `<lookup>/<English>` for a game whose handler splits it on `/` (the part
     # before is the character it looks up, the part after the name it shows); wins over `speaker_tag_export`.
     speaker_tag_shown_after_slash: bool = False
+    # `speaker_tag` values the export never writes, whatever the keys above say: a speaker the game hides (its
+    # `心の声` shows no name box, but `心の声/Inner Voice` would show one).
+    speaker_tag_keep: list[str] = field(default_factory=list)
     choice_pairs: list[list[str]] = field(default_factory=lambda: [["link", "endlink"]])
     text_attrs: list[str] = field(default_factory=list)
     tag_classes: dict[str, list[str]] = field(default_factory=_default_tag_classes)
@@ -188,6 +192,8 @@ class ParserConfig:
         }
         if self.speaker_tag_shown_after_slash:  # written only when on, so other games' saved configs stay as they are
             out["speaker_tag_shown_after_slash"] = True
+        if self.speaker_tag_keep:  # written only when set, like the key above
+            out["speaker_tag_keep"] = list(self.speaker_tag_keep)
         if self.siglus_const_profile is not None:  # written only when set: `0` is a real profile, None is not
             out["siglus_const_profile"] = self.siglus_const_profile
         for key in ("siglus_font", "siglus_game_font"):
@@ -562,6 +568,8 @@ def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> 
                 body = _guard_line_start(text, region.body_start, body)
             splices.append((region.body_start, region.end, body))
         if edit.speaker is not None and region.speaker_span is not None:
+            if speaker_attr is not None and speaker_attr.value in config.speaker_tag_keep:
+                continue
             if speaker_attr is not None and config.speaker_tag_shown_after_slash:
                 if shown := _shown_after_slash(speaker_attr.value, edit.speaker):
                     splices.append((speaker_attr.start, speaker_attr.end, _quote_attr(shown, speaker_attr.quote)))
