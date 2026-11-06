@@ -389,7 +389,7 @@ class SiglusAdapter(EngineAdapter):
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)  # workdir/source is never touched
             raise
-        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, None, sorted(unreadable))
+        return ImportResult(sorted(files, key=lambda f: f.relative_path), False, unreadable=sorted(unreadable))
 
     def _stage_scenes(
         self, stage: Path, folder: Path, story: list[str]

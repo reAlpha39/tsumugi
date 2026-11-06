@@ -31,7 +31,7 @@ from app.engines.base import (
     NeedsExtraction,
     promote_source,
 )
-from app.engines.kirikiri.adapter import PARSER_NOTE, _is_ours
+from app.engines.kirikiri.adapter import _is_ours
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED, ImportSummary, apply_import
 from app.projects import ProjectContext, check_inputs, create_project, list_projects, open_project, parser_config
@@ -340,8 +340,8 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
         try:
             _refuse_if_job_active(db, except_job_id)  # a job may have been queued while the scripts were staged
             summary = _apply(db, project, result, adapter)
-            if result.blank_lines is not None:
-                project.parser_config = {**project.parser_config, "blank_line_ends_message": result.blank_lines}
+            if result.parser_keys:
+                project.parser_config = {**project.parser_config, **result.parser_keys}
             db.commit()
         except BaseException:
             db.rollback()
@@ -353,8 +353,8 @@ def _import(ctx: ProjectContext, settings: Settings, encrypted: bool | None, exc
         "needs_unencrypted_dll": result.needs_unencrypted_dll,
         "unreadable": list(result.unreadable),  # always present: an import must not look complete while dropping scenes
     }
-    if result.blank_lines is True:
-        answer["parser_note"] = PARSER_NOTE
+    if result.parser_note is not None:
+        answer["parser_note"] = result.parser_note
     return answer
 
 
