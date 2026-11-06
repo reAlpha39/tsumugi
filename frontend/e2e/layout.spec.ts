@@ -223,6 +223,8 @@ test.describe('layout sweep', () => {
     const japanese = fixture.japanese as string
     const longNote = fixture.long_note as string
     const longReason = fixture.long_reason as string
+    const judgeReason = fixture.judge_reason as string
+    const longHint = fixture.long_hint as string
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.route('**/api/projects/layout/glossary/pending-forms', route => route.fulfill({ json: fixture.pending_forms }))
     await page.route('**/api/projects/layout/glossary/flags', route => route.fulfill({ json: fixture.flagged.entry_flags }))
@@ -257,6 +259,12 @@ test.describe('layout sweep', () => {
         expect(await japaneseField.evaluate((field) => field.tagName)).toBe('INPUT')  // a term never holds a line break
         await expect(page.getByRole('button', { name: 'Keep Hakarigoto ceremony' })).toBeVisible()
         await expect(page.getByText('Pending', { exact: true })).toBeVisible()
+        // The judge's form and hint wrap inside the card; the hint is not a form, so it has no note box.
+        await expect(formsCard.getByText('Added by the judge')).toBeVisible()
+        await expect(formsCard.getByText(judgeReason)).toBeVisible()
+        await expect(formsCard.getByText(`Hint: ${longHint}`)).toBeVisible()
+        expect(await formsCard.getByText(`Hint: ${longHint}`).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
+        expect(await formsCard.getByText(judgeReason).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
         await page.screenshot({ path: `/tmp/task3-glossary-${theme}-${width}.png`, fullPage: true })
       }
@@ -273,6 +281,19 @@ test.describe('layout sweep', () => {
         await expect(card.getByText(longReason)).toBeVisible()
         await expect(card.getByText(longNote).first()).toBeVisible()
         await expect(card.getByText('Fluency', { exact: true })).toBeVisible()  // pending forms come from Fluency or Escalate
+        // The judge's form and hint: pill, reason, line link, Roll back and Remove stay inside the card.
+        await expect(card.getByText('Added by the judge')).toBeVisible()
+        await expect(card.getByText(judgeReason)).toBeVisible()
+        await expect(card.getByText(`Hint: ${longHint}`)).toBeVisible()
+        await expect(card.getByRole('button', { name: 'Roll back Hakarigoto rite' })).toBeVisible()
+        const judgeFit = await card.evaluate((article) => {
+          const box = article.getBoundingClientRect()
+          return [...article.querySelectorAll('li, li *')].every((el) => {
+            const rect = el.getBoundingClientRect()
+            return rect.left >= box.left - 1 && rect.right <= box.right + 1
+          })
+        })
+        expect(judgeFit, `judge rows stay inside the card at ${width}px in ${theme}`).toBe(true)
         const measured = await card.evaluate((article) => {
           const term = article.querySelector('h2[lang="ja"]')!.getBoundingClientRect()
           const box = article.getBoundingClientRect()
