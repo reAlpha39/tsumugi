@@ -128,6 +128,8 @@ main job: prompts, characters and Triage.
 `daunyasan`'s `talk` splits `name` on `/` (`name[0]` is the character, `name[1]` the shown name), so `莉愛/Ria` would
 show English and keep the lookup. That is one game's convention. Not in this part; a later part can add it.
 
+Built 2026-11-06: `speaker_tag_shown_after_slash: bool` (default `false`, written to the stored config only when `true`, not a speaker key for detection). With it on, the export writes a tag speaker as `<the value before its first />/<the English after the last / of the speaker's English name>` for every translated line, whatever `speaker_tag_export` says; with no English to show it leaves the tag as it is.
+
 ### 4. What "held" means, and what gates each decision
 
 A key is held when it is present in the project's stored `parser_config`, whatever its value (`null` included: an

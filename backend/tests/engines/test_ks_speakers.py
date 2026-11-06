@@ -97,3 +97,38 @@ def test_leads_are_the_tokens_before_each_message():
     assert len(leads) == len(parsed) == 2
     assert any(t.kind == "cmd" and t.name == "Talk" for t in leads[0])
     assert not any(t.kind == "cmd" and t.name == "Talk" for t in leads[1])
+
+
+def _render_talk(name: str, speaker: str | None, **kw) -> str:
+    text = f"@Talk name={name}\n本文\n@Hitret\n"
+    c = ParserConfig(boundary_tags=["Hitret"], speaker_tag="Talk.name", speaker_tag_export=False, **kw)
+    (r,) = parse(text, c)
+    return decode_script(render_script(encode_utf16(text), c, {0: Edit(r.source_hash, speaker, "Body")}))[0]
+
+
+@pytest.mark.parametrize(
+    ("name", "speaker", "written"),
+    [
+        ("莉愛", "Ria", "name=莉愛/Ria"),  # the game looks up 莉愛 and shows Ria
+        ("女子生徒Ａ", "Female Student A", 'name="女子生徒Ａ/Female Student A"'),  # a space needs quotes
+        ("トモコさん/？？？", "Tomoko-san/???", "name=トモコさん/???"),  # the game's own split: the shown part only
+        ("無音/莉愛", "Silence/Ria", "name=無音/Ria"),
+    ],
+)
+def test_render_writes_the_english_shown_name_after_a_slash(name, speaker, written):
+    out = _render_talk(name, speaker, speaker_tag_shown_after_slash=True)
+    assert out == f"@Talk {written}\nBody\n@Hitret\n"
+
+
+@pytest.mark.parametrize("speaker", [None, "", "Tomoko-san/"])
+def test_render_keeps_the_tag_when_there_is_no_english_to_show(speaker):
+    assert _render_talk("莉愛", speaker, speaker_tag_shown_after_slash=True) == "@Talk name=莉愛\nBody\n@Hitret\n"
+
+
+def test_the_slash_name_is_off_by_default_and_round_trips():
+    assert _render_talk("莉愛", "Ria") == "@Talk name=莉愛\nBody\n@Hitret\n"
+    assert "speaker_tag_shown_after_slash" not in ParserConfig().to_dict()
+    on = ParserConfig(speaker_tag_shown_after_slash=True).to_dict()
+    assert ParserConfig.from_dict(on).speaker_tag_shown_after_slash is True
+    with pytest.raises(ValueError):
+        ParserConfig.from_dict({"speaker_tag_shown_after_slash": "yes"})
