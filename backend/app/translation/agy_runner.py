@@ -33,7 +33,7 @@ REAP_WAIT_S = 5  # how long a killed process is waited for; it never blocks long
 BLOCKED = "the prompt could not be submitted"
 NO_USABLE_ENTRY = "agy reply had no usable entry"
 BLOCKED_MESSAGE = "blocked by agy's prompt filter"
-REFUSAL = "i cannot fulfill this request"
+REFUSALS = ("i cannot fulfill this request", "i cannot provide a direct translation")
 DETAIL_MAX = 2_000
 ERROR_TEXT_MAX = 300
 logger = logging.getLogger(__name__)
@@ -143,7 +143,7 @@ class AgyRunner:
         if data.get("status") != "SUCCESS":
             own = _agy_error(stderr)  # agy's own reason, which the envelope does not carry
             text = f"status {data.get('status')!r}: {own + ' ' if own else ''}{data.get('response') or ''}"
-            if isinstance(response, str) and response.strip().lower().startswith(REFUSAL):
+            if isinstance(response, str) and response.strip().lower().startswith(REFUSALS):
                 raise _error("agy refused the request", text, prompt, reason="blocked")
             raise _error("agy did not succeed", text, prompt, reason=reason)
         if not isinstance(response, str) or not response.strip():  # a stalled agy answers SUCCESS with nothing
@@ -156,7 +156,7 @@ class AgyRunner:
         else:
             diagnostic_reason = None
         if not replies:
-            if response.strip().lower().startswith(REFUSAL):
+            if response.strip().lower().startswith(REFUSALS):
                 raise _error("agy refused the request", response, prompt, reason="blocked")
             if BLOCKED in response.lower():
                 cleaned = response.replace(prompt, "<prompt>").strip()
