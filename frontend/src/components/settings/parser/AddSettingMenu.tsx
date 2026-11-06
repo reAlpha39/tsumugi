@@ -10,11 +10,18 @@ export function AddSettingMenu({ config, onAdd, onEditJson }: { config: Record<s
   const options = PARSER_KEYS.filter(({ key }) => !Object.hasOwn(config, key))
   useEffect(() => {
     if (!open) return
-    if (menu.current) menu.current.style.maxHeight = `${Math.max(0, Math.min(window.innerHeight * 0.7, window.innerHeight - menu.current.getBoundingClientRect().top - 8))}px`
+    const resize = () => { if (menu.current) menu.current.style.maxHeight = `${Math.max(0, Math.min(window.innerHeight * 0.7, window.innerHeight - menu.current.getBoundingClientRect().top - 8))}px` }
+    resize()
+    window.addEventListener('resize', resize)
+    window.addEventListener('scroll', resize, true)
     root.current?.querySelector<HTMLElement>('[role=menuitem]:not([data-json])')?.focus()
     const outside = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(false); button.current?.focus() } }
     document.addEventListener('mousedown', outside)
-    return () => document.removeEventListener('mousedown', outside)
+    return () => {
+      document.removeEventListener('mousedown', outside)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('scroll', resize, true)
+    }
   }, [open])
   const add = (key: string) => { setOpen(false); onAdd(key) }
   return <div ref={root} className="relative">

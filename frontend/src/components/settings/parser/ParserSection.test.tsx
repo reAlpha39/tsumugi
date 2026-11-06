@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import * as api from '../../../services/api'
@@ -135,4 +135,21 @@ test('reopening the menu resets keyboard selection and Enter activates the focus
   jsonItem.focus()
   await user.keyboard('{Enter}')
   expect(screen.getByLabelText('Parser settings')).toBeInTheDocument()
+})
+
+
+test('updates the open menu height when the viewport or its position changes', async () => {
+  let top = 100
+  const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top } as DOMRect))
+  renderSection({})
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  const menu = screen.getByRole('menu', { name: 'Add a parser setting' })
+  const height = window.innerHeight
+  top = height - 108
+  fireEvent.resize(window)
+  expect(menu.style.maxHeight).toBe('100px')
+  top = height - 58
+  fireEvent.scroll(window)
+  expect(menu.style.maxHeight).toBe('50px')
+  rect.mockRestore()
 })

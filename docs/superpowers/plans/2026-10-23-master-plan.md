@@ -515,7 +515,7 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 
 ### Parser settings blocks (2026-11-06)
 
-**Status: built on `feat/parser-blocks`, not merged; Windows field check outstanding.** Spec `docs/superpowers/specs/2026-11-06-parser-blocks-design.md`, plans `docs/superpowers/plans/2026-11-06-parser-blocks-task1.md` through `task4.md`.
+**Status: built on `feat/parser-blocks`, not merged; Windows field check outstanding.** Spec `specs/2026-11-06-parser-settings-blocks-design.md`, plan `plans/2026-11-06-parser-settings-blocks.md`.
 
 - **Task 4 layout check:** the e2e configures the layout project's four parser overrides, verifies no horizontal overflow and checks the Add setting popover bounds at 896 and 1440 px in Light and Dark. Screenshot artifacts are `/tmp/task4-parser-{light,dark}-{896,1440}.png`; the popover limits its height to the viewport space below its trigger. Mockup comparison found the flat cards, readable controls, chips and popover styling consistent at all four sizes/themes.
 - **Windows field check on `daunyasan`:** Settings > Text box shows its five blocks; remove `speaker_tag_keep`, Save, Build, and `心の声/Inner Voice` is written again; add it back from the menu with `心の声`, Save, Build, and `心の声` stays; Edit as JSON and back; a new Kirikiri project shows the empty state; Light and Dark at 896 and 1440 px.
