@@ -1,12 +1,13 @@
 """QC rules: tag preservation, empty translation, residual Japanese, punctuation, box overflow, glossary."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import re
 from typing import Literal
 
 from sqlalchemy.orm import Session, object_session
 
 from app.db.models import GlossaryEntry, Line, Project
+from app.glossary_forms import KIND_FLEXIBLE, forms_of
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import keep_tags, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
@@ -35,6 +36,7 @@ def reimport_message(reason: str) -> str:
 class GlossaryTerm:
     source: str
     target: str
+    forms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,17 @@ class QcEnv:
     chars_per_line: int = 60
     lines_per_box: int = 3
     glossary: tuple[GlossaryTerm, ...] = ()
+
+
+def with_form(env: QcEnv, source: str, form: str) -> QcEnv:
+    """Return an environment whose matching glossary term also accepts form."""
+    terms = tuple(
+        replace(term, forms=(*term.forms, form))
+        if term.source == source and form not in (term.target, *term.forms)
+        else term
+        for term in env.glossary
+    )
+    return replace(env, glossary=terms) if terms != env.glossary else env
 
 
 @dataclass(frozen=True)
@@ -145,7 +158,8 @@ def run_qc(
                     continue
                 if f"{GLOSSARY_CONSISTENCY}:{term.source}" in ignored:
                     continue
-                if term.target.casefold() in vis_lower:
+                forms = (term.target, *term.forms)
+                if any(form and form.casefold() in vis_lower for form in forms):
                     continue
                 # A term inside a longer term (魔法 in 魔法使) is not a mention: only where the longer one is.
                 bare = source_plain
@@ -153,10 +167,15 @@ def run_qc(
                     if other.source != term.source and term.source in other.source:
                         bare = bare.replace(other.source, "\0")
                 if term.source in bare:
+                    expected = (
+                        f"should be one of {', '.join(forms)}"
+                        if term.forms
+                        else f"should be {term.target}"
+                    )
                     issues.append(
                         Issue(
                             GLOSSARY_CONSISTENCY,
-                            f"Glossary: {term.source} should be {term.target}",
+                            f"Glossary: {term.source} {expected}",
                             "warning",
                             key=term.source,
                         )
@@ -198,7 +217,11 @@ def qc_env(db: Session) -> QcEnv:
     cpl = project.chars_per_line if project is not None else 60
     lpb = project.lines_per_box if project is not None else 3
     terms = tuple(
-        GlossaryTerm(e.source_term, e.target_term)
+        GlossaryTerm(
+            e.source_term,
+            e.target_term,
+            forms_of(db, e)[1:] if e.kind == KIND_FLEXIBLE else (),
+        )
         for e in db.query(GlossaryEntry).all()
         if e.source_term and e.target_term
     )

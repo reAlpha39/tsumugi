@@ -35,6 +35,7 @@ from app.db.models import (
 )
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import mask, unmask
+from app.glossary_forms import guard_terms, parse_term_notes, write_term_notes
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
@@ -201,6 +202,7 @@ def save_translation(
     revision = Revision(line_id=line.id, stage=stage, author=author, job_id=job_id, text=text)
     db.add(revision)
     db.flush()  # for revision.id
+    write_term_notes(db, line.id, parse_term_notes(reply.extra))
     line.translation = text
     line.status = "drafted"
     line.flags = [f for f in (line.flags or []) if f.get("stage") not in AGENT_FLAG_STAGES]
@@ -973,14 +975,10 @@ def _save_fluency(
     ids = [line.id for line in chunk if line.id in replies]
     fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
     include_accepted = bool((job.options or {}).get("fluency_accepted"))
-    glossary_targets = [
-        g.target_term
-        for g in db.scalars(select(GlossaryEntry).order_by(GlossaryEntry.id)).all()
-        if g.target_term
-    ]
     for line in fresh:
         if line.id not in replies or line.id not in selected_translations:
             continue
+        glossary_targets, form_groups = guard_terms(db)
         outcome = apply_fluency(
             db,
             line,
@@ -991,6 +989,7 @@ def _save_fluency(
             config=config,
             include_accepted=include_accepted,
             glossary_targets=glossary_targets,
+            form_groups=form_groups,
             standalone_honorifics=run.standalone_honorifics,
         )
         if outcome is not None:

@@ -7,10 +7,11 @@ from sqlalchemy import delete, event, update
 
 import app.core.proc as procs
 from app.core.config import RunnerConfig, Settings
-from app.db.models import Job, JobEvent, Project, Proposal
+from app.db.models import Character, Job, JobEvent, Project, Proposal
 from app.queries import latest_prepare_job
 from app.translation.events import stage_figures
-from app.translation.prepare import prepare_runner_for
+from app.translation.prepare import _glossary_proposal, prepare_runner_for, parse_glossary_reply
+from app.translation.candidates import Candidate
 from app.translation.runners import Reply, RunnerError
 from tests.fakes import PrepareRunner
 from tests.prepare_helpers import (
@@ -37,6 +38,16 @@ def _set_ctx(project_ctx):
 
 def run(rows, runner, options=None):
     return run_prepare_job(_current_ctx, rows, runner, options)
+
+
+@pytest.mark.parametrize("term_attr", ["name_jp", "alias"])
+def test_a_term_that_is_a_character_name_is_fixed(project_ctx, term_attr):
+    term_text = "愛乃亜" if term_attr == "name_jp" else "あゆちゃん"
+    character = Character(name_jp="愛乃亜", aliases=["あゆちゃん"])
+    cand = Candidate(term_text, ("kanji",), (1,))
+    parsed = parse_glossary_reply(Reply("Flexible", "why", {"kind": "flexible"}))
+    proposal = _glossary_proposal(1, cand, parsed, [], {}, [character])
+    assert proposal.payload["kind"] == "fixed"
 
 
 def test_proposals_declines_and_unusable_replies_are_stored_apart(project_ctx):

@@ -6,6 +6,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.db.models import Line, Project
+from app.glossary_forms import notes_for_lines
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.projects import parser_config
 from app.qc.rules import qc_label
@@ -107,6 +108,7 @@ def build_escalate_request(
     context = build_context(db, chunk, config, history_lines=before_cap, preview_lines=after_cap)
     target = chunk[0]
     (target_line,) = context.lines
+    term_notes = notes_for_lines(db, [target_line.id]).get(target_line.id, [])
 
     base = {
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
@@ -122,6 +124,7 @@ def build_escalate_request(
                     "speaker": target_line.speaker,
                     "text": target_line.source,
                     "draft": target_line.translation or "",
+                    **({"term_notes": [{"entry": entry_id, "note": note} for entry_id, note in term_notes]} if term_notes else {}),
                     "flags": [
                         {"stage": flag.get("stage"), "author": flag.get("author"), "note": flag.get("note")}
                         for flag in target.flags or []

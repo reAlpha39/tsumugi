@@ -1,5 +1,5 @@
 import { useId, type JSX } from 'react'
-import type { GlossaryCategory, GlossaryProposal, ProposalEdit } from '../../../types'
+import type { GlossaryCategory, GlossaryKind, GlossaryProposal, ProposalEdit } from '../../../types'
 
 export interface FieldsProps<P> {
   item: P
@@ -22,10 +22,12 @@ export function GlossaryFields({
   const englishId = useId()
   const categoryId = useId()
   const noteId = useId()
+  const kindId = useId()
 
   const english = edit.english ?? item.payload.english
   const category = edit.category ?? item.payload.category
   const entryNote = edit.entry_note ?? item.payload.entry_note
+  const kind = edit.kind ?? item.payload.kind ?? 'fixed'  // a proposal from before kinds has none
 
   return (
     <>
@@ -65,6 +67,21 @@ export function GlossaryFields({
                 {cat}
               </option>
             ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={kindId} className="mb-1 block text-meta text-muted">
+            Glossary kind
+          </label>
+          <select
+            id={kindId}
+            value={kind}
+            onChange={(e) => onChange({ kind: e.target.value as GlossaryKind })}
+            disabled={readOnly}
+            className={FIELD_CLASS}
+          >
+            <option value="fixed">Fixed</option>
+            <option value="flexible">Flexible</option>
           </select>
         </div>
         <div>

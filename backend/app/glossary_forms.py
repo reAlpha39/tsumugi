@@ -1,0 +1,174 @@
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+
+from sqlalchemy import Integer, bindparam, delete, func, select
+from sqlalchemy.orm import Session
+
+from app.db.models import GlossaryEntry, GlossaryForm, Line, TermNote
+
+KIND_FIXED = "fixed"
+KIND_FLEXIBLE = "flexible"
+KINDS = (KIND_FIXED, KIND_FLEXIBLE)
+FORM_CAP = 4
+NOTE_CUT = 300
+
+
+
+@dataclass(frozen=True)
+class NewForm:
+    entry_id: int
+    form: str
+    reason: str
+
+
+def parse_new_form(extra: Mapping | None) -> NewForm | None:
+    if not isinstance(extra, Mapping):
+        return None
+    value = extra.get("new_form")
+    if not isinstance(value, Mapping):
+        return None
+    entry_id, form, reason = value.get("entry"), value.get("form"), value.get("reason")
+    if isinstance(entry_id, bool) or not isinstance(entry_id, int) or not -(2**63) <= entry_id < 2**63 or not isinstance(form, str) or not isinstance(reason, str):
+        return None
+    return NewForm(entry_id, form, reason)
+
+
+def check_new_form(db: Session, line: Line, new: NewForm, text: str) -> str | None:
+    entry = db.get(GlossaryEntry, new.entry_id)
+    if entry is None:
+        return f"entry {new.entry_id} does not exist"
+    if entry.kind != KIND_FLEXIBLE:
+        return f"entry {new.entry_id} is fixed"
+    if not new.form.strip():
+        return "the form is empty"
+    if new.form.casefold() in {form.casefold() for form in forms_of(db, entry)}:
+        return None
+    if new.form.casefold() not in text.casefold():
+        return "the form is not in the rewrite"
+    if not new.reason.strip():
+        return "no reason given"
+    if note_for(db, entry.id, line.id) is None:
+        return "no Draft note on this line backs it"
+    if form_count(db, entry) >= FORM_CAP:
+        return f"entry {new.entry_id} already has {FORM_CAP} forms"
+    return None
+
+
+def add_pending_form(db: Session, line: Line, new: NewForm, origin: str) -> GlossaryForm | None:
+    entry = db.get(GlossaryEntry, new.entry_id)
+    if entry is None or new.form.casefold() in {form.casefold() for form in forms_of(db, entry)}:
+        return None
+    form = GlossaryForm(entry_id=new.entry_id, text=new.form.strip(), status="pending", origin=origin,
+                        line_id=line.id, draft_note=note_for(db, new.entry_id, line.id) or "", reason=new.reason.strip())
+    db.add(form)
+    return form
+
+
+def parse_term_notes(extra: Mapping | None) -> dict[int, str]:
+    if not isinstance(extra, Mapping) or not isinstance(extra.get("term_notes"), Mapping):
+        return {}
+    result = {}
+    for key, note in extra["term_notes"].items():
+        try:
+            entry_id = int(key)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(note, str) and -(2**63) <= entry_id < 2**63:
+            result[entry_id] = note
+    return result
+
+
+def forms_of(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:
+    if entry.kind == KIND_FIXED:
+        return (entry.target_term,)
+    forms = db.scalars(
+        select(GlossaryForm.text)
+        .where(GlossaryForm.entry_id == entry.id, GlossaryForm.status.in_(("listed", "pending")))
+        .order_by(GlossaryForm.id)
+    ).all()
+    return (entry.target_term, *forms)
+
+
+def guard_terms(db: Session) -> tuple[list[str], list[tuple[str, ...]]]:
+    """Return fixed targets and flexible form groups for the fluency guard."""
+    fixed: list[str] = []
+    flexible: list[tuple[str, ...]] = []
+    for entry in db.scalars(select(GlossaryEntry).order_by(GlossaryEntry.id)).all():
+        if not entry.target_term:
+            continue
+        if entry.kind == KIND_FLEXIBLE:
+            flexible.append(forms_of(db, entry))
+        else:
+            fixed.append(entry.target_term)
+    return fixed, flexible
+
+
+def form_count(db: Session, entry: GlossaryEntry) -> int:
+    count = db.scalar(
+        select(func.count())
+        .where(GlossaryForm.entry_id == entry.id, GlossaryForm.status.in_(("listed", "pending")))
+    )
+    return 1 + (count or 0)
+
+
+def add_owner_form(db: Session, entry: GlossaryEntry, text: str, when_note: str = "") -> GlossaryForm:
+    form = GlossaryForm(entry_id=entry.id, text=text, when_note=when_note, status="listed", origin="owner")
+    db.add(form)
+    return form
+
+
+def keep_form(form: GlossaryForm, when_note: str) -> None:
+    if form.status != "pending":
+        raise ValueError("form is not pending")
+    form.when_note = when_note
+    form.status = "listed"
+
+
+def remove_form(db: Session, form: GlossaryForm) -> None:
+    db.delete(form)
+
+
+def delete_entry_children(db: Session, entry_id: int) -> None:
+    db.execute(delete(GlossaryForm).where(GlossaryForm.entry_id == entry_id))
+    db.execute(delete(TermNote).where(TermNote.entry_id == entry_id))
+
+
+def write_term_notes(db: Session, line_id: int, notes: Mapping[int, str]) -> None:
+    db.execute(delete(TermNote).where(TermNote.line_id == line_id))
+    entry_ids = set(notes)
+    if entry_ids:
+        existing = set(db.scalars(select(GlossaryEntry.id).where(GlossaryEntry.id.in_(entry_ids))).all())
+        db.add_all(
+            TermNote(entry_id=entry_id, line_id=line_id, note=note.strip()[:NOTE_CUT])
+            for entry_id, note in notes.items()
+            if entry_id in existing and note.strip()
+        )
+
+
+def drop_term_notes(db: Session, line_ids: Iterable[int]) -> None:
+    ids = tuple(line_ids)
+    if ids:
+        param = bindparam("line_ids", ids, type_=Integer, expanding=True, literal_execute=True)
+        db.execute(delete(TermNote).where(TermNote.line_id.in_(param)))
+
+
+def note_for(db: Session, entry_id: int, line_id: int) -> str | None:
+    return db.scalar(
+        select(TermNote.note).where(TermNote.entry_id == entry_id, TermNote.line_id == line_id)
+    )
+
+
+def notes_for_lines(db: Session, line_ids: Iterable[int]) -> dict[int, list[tuple[int, str]]]:
+    ids = tuple(line_ids)
+    if not ids:
+        return {}
+    param = bindparam("line_ids", ids, type_=Integer, expanding=True, literal_execute=True)
+    rows = db.execute(
+        select(TermNote.line_id, TermNote.entry_id, TermNote.note)
+        .where(TermNote.line_id.in_(param))
+        .order_by(TermNote.line_id, TermNote.entry_id)
+    ).all()
+    result: dict[int, list[tuple[int, str]]] = {}
+    for line_id, entry_id, note in rows:
+        result.setdefault(line_id, []).append((entry_id, note))
+    return result

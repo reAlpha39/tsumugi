@@ -148,6 +148,34 @@ class GlossaryEntry(Base):
     target_term: Mapped[str] = mapped_column(String)
     category: Mapped[str] = mapped_column(String, default="other")  # location | item | concept | other
     notes: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String, default="fixed", server_default="fixed")
+
+
+class GlossaryForm(Base):
+    __tablename__ = "glossary_form"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("glossary_entry.id"), index=True)
+    text: Mapped[str] = mapped_column(String)
+    when_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    status: Mapped[str] = mapped_column(String)  # listed | pending
+    origin: Mapped[str] = mapped_column(String)  # owner | fluency | escalate
+    line_id: Mapped[int | None] = mapped_column(ForeignKey("line.id"), default=None)
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    draft_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+
+class TermNote(Base):
+    __tablename__ = "term_note"
+    __table_args__ = (UniqueConstraint("entry_id", "line_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("glossary_entry.id"), index=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("line.id"), index=True)
+    note: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
 
 class Proposal(Base):

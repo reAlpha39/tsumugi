@@ -7,10 +7,11 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from app.db.models import AiResponse, Line, Revision
+from app.db.models import AiResponse, GlossaryEntry, Line, Revision
+from app.glossary_forms import parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
-from app.qc.rules import apply_qc, qc_env, qc_label, run_qc
+from app.qc.rules import apply_qc, qc_env, qc_label, run_qc, with_form
 from app.translation.autofix import _minus, is_progress, issue_ids
 from app.translation.escalate import AGENT_FLAG_STAGES, BLOCKED_KIND
 from app.translation.runners import Reply, with_answered
@@ -120,6 +121,8 @@ def apply_escalate(
         if text == selected or reply.text in (selected, mask_translation(selected, masked)):
             action = "keep"  # nothing to rewrite
 
+    proposed_form = parse_new_form(reply.extra) if action == "rewrite" else None
+    refusal = check_new_form(db, line, proposed_form, text) if proposed_form else None
     now = datetime.now(UTC)  # one tick for the revision, the response and the line: the selection compares them
     ids = {"author": author, "job_id": job_id, "now": now}
 
@@ -139,7 +142,12 @@ def apply_escalate(
         _record(db, line, "kept", with_window(reply.note), **ids)
         return EscalateOutcome("kept", with_window(reply.note), selected, selected)
 
+    if refusal:
+        return flag(with_window(f"Not applied: new form refused: {refusal}. Proposed: {reply.text}"))
     env = qc_env(db)
+    if proposed_form:
+        entry = db.get(GlossaryEntry, proposed_form.entry_id)
+        env = with_form(env, entry.source_term, proposed_form.form)
     old = line.qc_issues or []
     new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=env)]
     # A line holding a flag needs only no new issue (the flag is what the rewrite fixes); a line that is only
@@ -153,6 +161,8 @@ def apply_escalate(
             reason = f"it does not clear {', '.join(qc_label(i) for i in old)}"
         return flag(with_window(f"{reply.note} Not applied: {reason}. Proposed: {reply.text}"))
 
+    if proposed_form:
+        add_pending_form(db, line, proposed_form, "escalate")
     revision = Revision(line_id=line.id, stage="escalate", author=author, job_id=job_id, text=text, created_at=now)
     db.add(revision)
     db.flush()

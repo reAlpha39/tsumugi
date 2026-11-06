@@ -105,6 +105,27 @@ describe('ProposalDetail', () => {
     })
   })
 
+  it('glossary proposal kind is editable and included in the accepted edit', async () => {
+    const item = proposal(1, { payload: {
+      english: 'Hakarigoto', category: 'concept', entry_note: '', marker: '', kind: 'fixed',
+      evidence: { form_lines: 1, term_lines: 1 }, sample_line_ids: [1],
+    } })
+    const onAccept = vi.fn()
+    render(<ProposalDetail item={item} busy={false} error={null} onAccept={onAccept} onReject={vi.fn()} onRestore={vi.fn()} onRollback={vi.fn()} />)
+    await userEvent.selectOptions(screen.getByLabelText('Glossary kind'), 'flexible')
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(onAccept).toHaveBeenCalledWith(1, expect.objectContaining({ kind: 'flexible' }))
+  })
+
+  it('a glossary proposal from before kinds existed shows Fixed', async () => {
+    const item = proposal(1, { payload: {
+      english: 'Hakarigoto', category: 'concept', entry_note: '', marker: '',
+      evidence: { form_lines: 1, term_lines: 1 }, sample_line_ids: [1],
+    } as never })
+    render(<ProposalDetail item={item} busy={false} error={null} onAccept={vi.fn()} onReject={vi.fn()} onRestore={vi.fn()} onRollback={vi.fn()} />)
+    expect(screen.getByLabelText('Glossary kind')).toHaveValue('fixed')
+  })
+
   it('ProposalDetail shows an error and keeps the edits', async () => {
     const item = proposal(1, {
       payload: {
@@ -248,7 +269,7 @@ describe('ProposalDetail', () => {
     const onAccept = vi.fn()
     const onReject = vi.fn()
     const onRestore = vi.fn()
-    const edit = { english: 'Hakarigoto', category: 'concept', entry_note: '' }
+    const edit = { english: 'Hakarigoto', category: 'concept', entry_note: '', kind: 'fixed' }
     const renderItem = (item: ReturnType<typeof proposal>) => (
       <ProposalDetail
         item={item}

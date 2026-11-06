@@ -297,3 +297,97 @@ def test_glossary_term_is_not_matched_inside_a_longer_word():
     # Leading boundary: "ann" is not inside "Joann", so the term was not in the draft
     res = check_rewrite("Joann is here.", "She is here.", ["ann"], standalone_honorifics=True)
     assert res.ok
+
+
+def test_a_swap_between_forms_of_one_entry_passes():
+    group = ("Atashi-chan-sama", "the great me")
+    result = check_rewrite(
+        "That's why Atashi-chan-sama got asked.",
+        "That's why the great me got dragged into this.",
+        [], standalone_honorifics=True, form_groups=[group],
+    )
+    assert result.ok
+
+
+def test_dropping_every_form_of_a_group_is_refused():
+    group = ("Atashi-chan-sama", "the great me")
+    result = check_rewrite(
+        "That's why Atashi-chan-sama got asked.",
+        "That's why I got dragged into this.",
+        [], standalone_honorifics=True, form_groups=[group],
+    )
+    assert set(result.dropped) == {"glossary term Atashi-chan-sama", "honorific Atashi-chan", "honorific chan-sama"}
+
+
+def test_an_honorific_outside_the_swapped_form_is_still_protected():
+    group = ("Atashi-chan-sama", "the great me")
+    result = check_rewrite(
+        "Atashi-chan-sama told Kiriko-san.", "The great me told Kiriko.",
+        [], standalone_honorifics=True, form_groups=[group],
+    )
+    assert not result.ok
+    assert "honorific Kiriko-san" in result.dropped
+
+
+def test_without_groups_the_swap_is_refused_as_today():
+    result = check_rewrite(
+        "That's why Atashi-chan-sama got asked.",
+        "That's why the great me got dragged into this.",
+        ["Atashi-chan-sama"], standalone_honorifics=True, form_groups=(),
+    )
+    assert not result.ok
+
+
+def test_a_group_absent_from_the_draft_asks_nothing():
+    result = check_rewrite(
+        "The day is sunny.", "It is bright outside.", [],
+        standalone_honorifics=True,
+        form_groups=[("Atashi-chan-sama", "the great me")],
+    )
+    assert result.ok
+
+
+def test_same_honorific_outside_swapped_form_is_protected():
+    result = check_rewrite(
+        "Kiriko-san the leader met Kiriko-san.", "The chief met Kiriko.", [],
+        standalone_honorifics=True, form_groups=[("Kiriko-san the leader", "the chief")],
+    )
+    assert "honorific Kiriko-san" in result.dropped
+
+
+def test_standalone_honorific_outside_swapped_form_is_protected():
+    result = check_rewrite(
+        "Senpai the leader met Senpai.", "The chief met her.", [],
+        standalone_honorifics=True, form_groups=[("Senpai the leader", "the chief")],
+    )
+    assert "standalone honorific Senpai" in result.dropped
+
+
+def test_honorific_extending_beyond_swapped_form_is_protected():
+    result = check_rewrite(
+        "Kiriko-san spoke.", "The chief spoke.", [],
+        standalone_honorifics=True, form_groups=[("Kiriko", "the chief")],
+    )
+    assert "honorific Kiriko-san" in result.dropped
+
+
+def test_honorifics_inside_swapped_form_with_hyphenated_continuation_are_exempt():
+    result = check_rewrite(
+        "Atashi-chan-sama-like behavior", "the great me-like behavior", [],
+        standalone_honorifics=True, form_groups=[("Atashi-chan-sama", "the great me")],
+    )
+    assert result.ok
+
+
+def test_a_flexible_form_matches_in_any_case():
+    # The form was recorded from a sentence-initial use; a mid-sentence use is still that form.
+    result = check_rewrite(
+        "The great me is here.", "And the great me is here.",
+        [], standalone_honorifics=False, form_groups=[("Atashi-chan-sama", "The great me")],
+    )
+    assert result.ok
+
+
+def test_a_fixed_target_with_a_capital_stays_case_sensitive():
+    result = check_rewrite("Kiriko is here.", "kiriko is here.", ["Kiriko"], standalone_honorifics=False)
+    assert result.dropped == ("glossary term Kiriko",)

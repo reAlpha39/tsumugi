@@ -1,5 +1,6 @@
 import json
-from app.db.models import Character, GlossaryEntry, Line, Project, PromptTemplate
+import re
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, Project, PromptTemplate, TermNote
 from app.translation.fluency import build_fluency_request
 from app.translation.names import NOTES_CUT
 from tests.fixtures import SAMPLE_CONFIG
@@ -321,6 +322,42 @@ def test_glossary_block_lists_matching_target_terms_and_none_when_empty(ctx_with
         assert empty_glossary_section == "(none)"
 
 
+def test_a_flexible_entry_shows_its_forms_and_id_in_english_only(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        entry = GlossaryEntry(id=12, source_term="秘密日本語", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry)
+        db.flush()
+        db.add(GlossaryForm(entry_id=entry.id, text="the great me", when_note="boasting", status="listed", origin="owner"))
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "The great me arrives."
+        db.commit()
+        request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
+        assert "- Atashi-chan-sama | the great me (entry 12, flexible)" in request.user
+        assert "秘密日本語" not in request.user
+
+
+def test_a_line_with_term_notes_carries_them(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        entry = GlossaryEntry(id=12, source_term="秘密", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry)
+        db.flush()
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Atashi-chan-sama arrives."
+        db.add(TermNote(entry_id=entry.id, line_id=line.id, note="a boast here"))
+        db.commit()
+        other = db.get(Line, lines[2].id)
+        other.status, other.translation = "drafted", "Another line."
+        db.commit()
+        request = build_fluency_request(db, project, [line, other], SAMPLE_CONFIG)
+        data = json.loads(re.search(r"^\[.*\]$", request.user, re.M).group(0))
+        assert data[0]["term_notes"] == [{"entry": 12, "note": "a boast here"}]
+        assert "term_notes" not in data[1]
+
+
 def test_history_lines_zero_empties_history(ctx_with_lines):
     ctx, lines = ctx_with_lines
     config = SAMPLE_CONFIG
@@ -374,3 +411,18 @@ def test_custom_template_without_preview_still_renders(ctx_with_lines):
         assert "Lines:" in req.user
         assert "Line without preview." in req.user
         assert req.line_ids == (l1.id,)
+
+
+def test_a_flexible_form_is_found_in_any_case(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        entry = GlossaryEntry(id=12, source_term="秘密日本語", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry)
+        db.flush()
+        db.add(GlossaryForm(entry_id=entry.id, text="The great me", status="pending", origin="fluency"))
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "So the great me arrives."
+        db.commit()
+        request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
+        assert "- Atashi-chan-sama | The great me (entry 12, flexible)" in request.user
