@@ -12,7 +12,7 @@ import { emptyProblems, formProblem, keyFromSaveError } from './parserForm'
 import { EXTRACTION_KEYS, PARSER_KEYS, DEFAULTS_SENTENCE, specFor } from './parserKeys'
 import { ParserBlocks } from './ParserBlocks'
 
-const REGION_SETTINGS: [string, string][] = [['boundary_tags','boundary tags'],['blank_line_ends_message','blank-line messages'],['skip_blocks','skip blocks'],['speaker_pattern','speaker pattern'],['speaker_tag','speaker tag'],['speaker_tag_pattern','speaker tag pattern'],['speaker_tag_export','speaker tag export'],['choice_pairs','choice pairs'],['text_attrs','text attributes']]
+const REGION_SETTINGS: [string, string][] = [['boundary_tags','boundary tags'],['blank_line_ends_message','blank-line messages'],['skip_blocks','skip blocks'],['speaker_pattern','speaker pattern'],['speaker_tag','speaker tag'],['speaker_tag_pattern','speaker tag pattern'],['choice_pairs','choice pairs'],['text_attrs','text attributes']]
 function regionChanges(before: Record<string, unknown>, after: Record<string, unknown>): string | null {
   const differs = (a: unknown,b: unknown) => JSON.stringify(a) !== JSON.stringify(b)
   const ruby = (c: Record<string, unknown>) => (c.tag_classes as {ruby?: unknown}|undefined)?.ruby
@@ -53,6 +53,12 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
     let next: Record<string,unknown>
     if (mode === 'json') { const parsed = parse(); if (typeof parsed === 'string') { state.fail(parsed); return } next = {...parsed,...apply} }
     else { next = {...draft,...apply}; const empty = emptyProblems(next); setProblems(empty); if (Object.keys(empty).length) { state.fail('Fill in or remove the empty values first.'); return } }
+    for (const key of EXTRACTION_KEYS) {
+      if (Object.hasOwn(next, key) === Object.hasOwn(current, key) && JSON.stringify(next[key]) === JSON.stringify(current[key])) {
+        if (Object.hasOwn(project.parser_config, key)) next[key] = project.parser_config[key]
+        else delete next[key]
+      }
+    }
     const saved = await state.save(() => updateProject(project.id,{parser_config:next})); if (saved) finish(saved)
   }
   const detect = async () => { setFound(null); try { setFound(await detectSpeakers(project.id)) } catch (err) { state.fail(detailMessage(err,'Could not detect speakers.')) } }
@@ -60,7 +66,6 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
   const toForm = () => { const value = parse(); if (typeof value === 'string') { setTextProblem(value); return } const issue = formProblem(value); if (issue) { setTextProblem(issue); return } setTextProblem(null); setDraft(value); markSaved(JSON.stringify(current)); setMode('form') }
   const add = (key: string) => {
     const next = {...draft,[key]: structuredClone(specFor(key)?.defaultValue)}
-    if (key === 'speaker_tag') next[key] = '.'
     setDraft(next)
     pendingFocus.current = key
     if (key === 'tag_classes') { setText(JSON.stringify(next,null,2)); markSaved(JSON.stringify(current,null,2)); setMode('json') }
