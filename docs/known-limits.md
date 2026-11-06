@@ -185,7 +185,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A pending form is usable at once and a line is never held for it; rolling it back sends the lines using it back through the re-check.
 - A flexible form matches in any case (its capital may only mark where it was first used); a fixed term starting with a capital still matches case-sensitively. QC's glossary check matches a form inside a longer word ("Ms. K" in "Ms. Kat") where the Fluency guard needs a whole word, so such a rewrite is refused by the guard.
 - Switching a flexible entry to fixed keeps its forms in the database (switching back restores them); pending forms of a fixed entry still show on Reference > Forms.
-- The Judge (part 2 of the spec) is not built: with forms of equal fit, the runner picks.
+- With the Judge Off, a line whose flexible entry has forms of equal fit gets whichever form the runner picks.
 - e2e `log prose stays whole while paths wrap inside a narrow pane` (`e2e/layout.spec.ts`) fails on `main` (`b649890`) and on this branch alike (`Cannot read properties of undefined (reading 'textContent')`); not investigated.
 
 ## Glossary judge
@@ -195,12 +195,14 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - A judge reply that cannot be read, or a judge call that fails, saves the baseline sentence, changes nothing on the entry and records a note. The line is never held for the judge.
 - A form the judge added stays listed even when the stage's guard or QC then refuses the picked sentence, so the entry can hold a form no line uses yet. Roll it back on Reference > Forms or Settings > Glossary.
 - A judge pick is recorded as picked even when the stage's save keeps the baseline for another reason (the guard or QC refuses it); the History note on the line says what shipped.
-- Flag rows are not de-duplicated: a rerun that is refused again for the same entry adds another flag, so Reference > Flagged can show the same reason twice until the owner dismisses them.
+- An entry is flagged once per form and reason; a refusal of the same form for the same reason waits on that flag. A different form for the same entry is a new flag.
 - A fixed entry that names a known character is never made flexible by the judge; the request is flagged instead. A fifth form is never added: the judge picks the baseline and flags the entry.
 - The judge is not asked in the re-review, and character proposals from the Scan are not judged; both keep waiting for the owner or the stage.
-- With no flexible entry in a line the Prompt Studio Judge tab renders a sample question with an empty entry; a line with no translation gives "line has no translation" (409), as the other stages do.
+- The Prompt Studio Judge tab asks about the first glossary entry found in the sample line, and shows `(no entry in this line)` when there is none; a line with no translation answers 409, as the other stages do.
 - Form usage in the judge's evidence counts a form by substring match, so a short form ("me") can be counted inside a longer word ("some").
 - The Judge's Try in Prompt Studio shows the judge's reason as text, with no action chip.
+- With the Judge On, the Fluency and Escalate prompts still carry part 1's line that a new form needs Draft's note behind it, beside the new instruction to ask the judge. A runner that answers with `new_form` instead of `ask` gets no judge call and no new form (the pipeline drops `new_form` while the judge is on); the run's Judge counts show how often the stages ask.
+- The strip's "used a listed form" is a judge pick of a form the entry already listed: the line changes, the entry does not.
 
 ## Dialogue quote marks
 

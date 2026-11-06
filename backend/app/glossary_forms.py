@@ -83,6 +83,11 @@ def _judge_row(line: Line, entry_id: int, status: str, text: str, when_note: str
 
 
 def _refuse_and_flag(db: Session, line: Line, entry_id: int, text: str, reason: str) -> JudgeWrite:
+    """One flag per entry, form and reason: a refusal the owner has not dismissed yet is not flagged again."""
+    flagged = db.scalars(select(GlossaryForm.text).where(
+        GlossaryForm.entry_id == entry_id, GlossaryForm.status == "flagged", GlossaryForm.reason == reason)).all()
+    if text.casefold() in {t.casefold() for t in flagged}:
+        return JudgeWrite(False, reason)
     db.add(_judge_row(line, entry_id, "flagged", text, "", reason))
     return JudgeWrite(False, reason, "flagged")
 

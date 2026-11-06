@@ -239,7 +239,8 @@ def test_review_asks_within_listed_forms(ctx_with_lines, make_job_ctx):
     assert len(_forms(ctx, entry_id)) == 1  # `add` of an already listed form writes nothing
     (row,) = _judge_rows(ctx)
     assert row.action == "picked"
-    assert _summary(ctx, job_id)["judge"]["picked"] == 1
+    summary = _summary(ctx, job_id)["judge"]
+    assert (summary["picked"], summary["added"], summary["made_flexible"]) == (1, 0, 0)  # nothing was added
 
 
 def test_review_ask_with_an_unlisted_form_is_never_asked(ctx_with_lines, make_job_ctx):
