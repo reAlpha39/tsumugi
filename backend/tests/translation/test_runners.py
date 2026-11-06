@@ -194,7 +194,7 @@ def test_gives_up_after_five_attempts(status):
     r = _runner(lambda req: httpx.Response(status), sleep=sleeps.append)
     with pytest.raises(RunnerError, match="gave up after 5 attempts"):
         r.translate(ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append((a, w, why)))
-    assert sleeps == [1, 2, 4, 8] and [h[0] for h in hooks] == [1, 2, 3, 4] and hooks[0][2] == str(status)
+    assert sleeps == [10, 30, 60, 120] and [h[0] for h in hooks] == [1, 2, 3, 4] and hooks[0][2] == str(status)
 
 
 @pytest.mark.parametrize("exc,reason", [(httpx.ReadTimeout("t"), "timeout"), (httpx.ConnectError("c"), "network")])
@@ -208,7 +208,7 @@ def test_retries_timeouts_and_network_errors(exc, reason):
         return _ok('{"1": "A"}')
     r = _runner(handler, sleep=sleeps.append)
     res = r.translate(ChunkRequest("s", "u", (1,)), on_retry=lambda a, w, why: hooks.append((a, w, why)))
-    assert res.replies == {1: Reply("A", None)} and sleeps == [1] and hooks == [(1, 1, reason)]
+    assert res.replies == {1: Reply("A", None)} and sleeps == [10] and hooks == [(1, 10, reason)]
 
 
 def test_bad_retry_after_falls_back_to_backoff():
@@ -220,10 +220,10 @@ def test_bad_retry_after_falls_back_to_backoff():
             return httpx.Response(429, headers={"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"})
         return _ok("{}")
     _runner(handler, sleep=sleeps.append).translate(ChunkRequest("s", "u", (1,)))
-    assert sleeps == [1]
+    assert sleeps == [10]
 
 
-@pytest.mark.parametrize("header,expected", [("inf", 1), ("nan", 1), ("-5", 1), ("3600", 60)])
+@pytest.mark.parametrize("header,expected", [("inf", 10), ("nan", 10), ("-5", 10), ("3600", 60)])
 def test_retry_after_is_finite_and_capped(header, expected):
     calls, sleeps = [], []
 

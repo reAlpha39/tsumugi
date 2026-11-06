@@ -271,7 +271,7 @@ def send_with_retry(
     for attempt in range(1, MAX_ATTEMPTS + 1):
         if proc.is_cancelled():
             raise make_error("run stopped by user", None)
-        wait = float(2 ** (attempt - 1))
+        wait = (10, 30, 60, 120)[min(attempt - 1, 3)]
         started = clock()
         try:
             if stream:
