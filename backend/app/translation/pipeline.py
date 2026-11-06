@@ -1072,7 +1072,7 @@ def _apply_judge(
     if judged.result is not None:
         _record_reply(db, run, judged.result, "judge")
     include_accepted = bool((job.options or {}).get(JUDGE_ACCEPTED_OPTION.get(run.stage, "")))
-    swaps, tally = apply_verdicts(
+    swaps, tally, events = apply_verdicts(
         db,
         judged,
         {line_id: reply for result in results for line_id, reply in result.replies.items()},
@@ -1087,7 +1087,9 @@ def _apply_judge(
     message = (
         f"Judge: {tally['asked']} asked, {tally['picked']} picked, {tally['baseline']} kept, {tally['failed']} failed"
     )
-    record(db, run.job_id, run.stage, "judged", message, line_ids=[a.line_id for a in judged.asks],
+    for line_id, event in events:
+        record(db, run.job_id, run.stage, "judged", event, line_ids=[line_id], chunk_index=run.chunk_index)
+    record(db, run.job_id, run.stage, "judge_summary", message, line_ids=[a.line_id for a in judged.asks],
            data=tally, chunk_index=run.chunk_index)
     return swaps
 
