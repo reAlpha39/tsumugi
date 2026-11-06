@@ -426,7 +426,7 @@ export interface GlossaryForm {
   id: number
   text: string
   when_note: string
-  status: 'listed' | 'pending'
+  status: 'listed' | 'pending' | 'suggested'
   origin: string
   line_id: number | null
   reason: string | null
@@ -585,6 +585,8 @@ export interface PrepareJob {
     asked?: number
     proposed?: number
     declined?: number
+    /** Set when the Judge slot ran in this scan: asked, accepted, edited, flagged, failed. */
+    judge?: Record<string, number>
   }
   errors: number
   error: string | null

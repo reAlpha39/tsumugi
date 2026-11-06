@@ -74,7 +74,8 @@ def _populate(db: Session, entries: list[GlossaryEntry]) -> list[dict]:
     if not entries:
         return []
     ids = [entry.id for entry in entries]
-    forms = db.scalars(select(GlossaryForm).where(GlossaryForm.entry_id.in_(ids)).order_by(GlossaryForm.id)).all()
+    # Flagged rows belong to the Flagged tab (GET /glossary/flags), not to the entry's forms.
+    forms = db.scalars(select(GlossaryForm).where(GlossaryForm.entry_id.in_(ids), GlossaryForm.status != "flagged").order_by(GlossaryForm.id)).all()
     counts = dict(db.execute(select(TermNote.entry_id, func.count()).where(TermNote.entry_id.in_(ids)).group_by(TermNote.entry_id)).all())
     grouped: dict[int, list[GlossaryForm]] = {}
     for form in forms:

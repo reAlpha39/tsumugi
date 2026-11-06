@@ -2,6 +2,7 @@ import { Fragment } from 'react'
 import { Check } from 'lucide-react'
 import type { JobOut, JobStage, Progress } from '../../types'
 import { Card } from '../common/Card'
+import { pipelineJudgeCounts } from '../common/judgeCounts'
 import { batchWait, batchWaitText, type BatchWait } from './stages'
 
 function stageText(s: JobStage, wait: BatchWait | null = null): string {
@@ -40,6 +41,9 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
     </span>
   ) : null
 
+  const judge = pipelineJudgeCounts(job?.summary)
+  const judgeBlock = judge ? <span className="text-indigo">{judge}</span> : null
+
   if (!job?.stages || job.stages.length === 0) {
     const processed = (job?.stats.lines_processed ?? 0).toLocaleString('en-US')
     const total = (job?.files.reduce((sum, file) => sum + file.total, 0) ?? 0).toLocaleString('en-US')
@@ -61,6 +65,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
         </span>
         <span className="rounded-control px-2.5 py-0.5 text-muted">{`QC ${processed} checked`}</span>
         {fallbackBlock}
+        {judgeBlock}
         {progressBlock}
       </Card>
     )
@@ -94,6 +99,7 @@ export function PipelineStrip({ job, progress }: { job: JobOut | null; progress:
         )
       })}
       {fallbackBlock}
+      {judgeBlock}
       {progressBlock}
     </Card>
   )

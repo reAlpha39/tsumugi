@@ -1,10 +1,13 @@
 import { useEffect, useState, type JSX } from 'react'
 import { Link } from 'react-router'
 import { ApiError, getGlossary, getPendingForms, getTermNotes, keepGlossaryForm, removeGlossaryForm } from '../../services/api'
-import { STAGE_LABELS, type GlossaryOut, type PendingForm, type PromptStage, type TermNoteOut } from '../../types'
+import { STAGE_LABELS, type GlossaryForm, type GlossaryOut, type PendingForm, type PromptStage, type TermNoteOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
+import { HintRow, JudgeAddedNote } from '../common/JudgeFormNote'
+
+const isJudgeForm = (form: GlossaryForm) => form.status === 'suggested' || (form.origin === 'judge' && form.status === 'listed')
 
 export function PendingForms({ slug, onCountChange }: { slug: string; onCountChange?: (count: number) => void }): JSX.Element {
   const [forms, setForms] = useState<PendingForm[]>([])
@@ -60,11 +63,26 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
     }
   }
 
+  const actOnJudgeHint = async (hint: GlossaryForm) => {
+    setBusyId(hint.id)
+    setError(null)
+    try {
+      await removeGlossaryForm(slug, hint.id)
+      await refresh()
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        try { await refresh() } catch { setError('Could not refresh pending forms.') }
+      } else setError(err instanceof Error ? err.message : 'Could not remove the hint.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   if (!loaded) return <p className="text-body text-muted">Loading pending forms…</p>
   if (error && forms.length === 0 && glossary.length === 0) return <p role="alert" className="text-body text-crimson">{error}</p>
 
   const grouped = new Map<number, PendingForm[]>()
-  for (const entry of glossary) if ((notes[entry.id] ?? []).length) grouped.set(entry.id, [])
+  for (const entry of glossary) if ((notes[entry.id] ?? []).length || entry.forms.some(isJudgeForm)) grouped.set(entry.id, [])
   for (const form of forms) grouped.set(form.entry_id, [...(grouped.get(form.entry_id) ?? []), form])
 
   return (
@@ -74,6 +92,7 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
       {[...grouped].map(([entryId, entryForms]) => {
         const entry = glossary.find((item) => item.id === entryId)
         const first = entryForms[0] ?? { source_term: entry!.source_term, main_form: entry!.target_term }
+        const judgeForms = entry?.forms.filter(isJudgeForm) ?? []
         const entryNotes = [...(notes[entryId] ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))
         return (
           <Card as="section" role="article" aria-label={`${first.source_term} glossary forms`} key={entryId} className="min-w-0 p-4">
@@ -105,6 +124,21 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
                 </div>
               ))}
             </div>
+            {judgeForms.length > 0 && (
+              <div className="mt-4 border-t border-rule pt-3">
+                <h3 className="text-meta font-medium text-muted">From the judge</h3>
+                <ul className="mt-2 flex min-w-0 flex-col gap-2">
+                  {judgeForms.map((form) => form.status === 'suggested'
+                    ? <HintRow key={form.id} form={form} busy={busyId !== null} onRemove={() => actOnJudgeHint(form)} />
+                    : (
+                      <li key={form.id} className="flex min-w-0 flex-wrap items-baseline gap-2">
+                        <span className="min-w-0 break-words text-body font-medium [overflow-wrap:anywhere]">{form.text}</span>
+                        <JudgeAddedNote slug={slug} form={form} />
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
             {entryNotes.length > 0 && (
               <div className="mt-4 border-t border-rule pt-3">
                 <h3 className="text-meta font-medium text-muted">Draft notes</h3>

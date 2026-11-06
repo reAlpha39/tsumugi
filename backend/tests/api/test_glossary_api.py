@@ -379,3 +379,33 @@ def test_concurrent_owner_forms_are_serialized(client, project_slug, texts):
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(submit, texts))
     assert sorted(response.status_code for response in responses) == [201, 409]
+
+
+def test_an_entry_lists_listed_pending_and_suggested_forms_but_not_flagged_ones(client, project_slug):
+    from app.core.config import load_settings
+    from app.db.models import GlossaryForm
+    from app.projects import open_project
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    with open_project(load_settings(), project_slug).Session() as db:
+        for text, status, origin in (("the Cup", "listed", "judge"), ("grand Grail", "pending", "fluency"),
+                                     ("a hint", "suggested", "judge"), ("the Chalice", "flagged", "judge")):
+            db.add(GlossaryForm(entry_id=entry["id"], text=text, status=status, origin=origin, reason="why", line_id=4))
+        db.commit()
+    (listed,) = client.get(_url(project_slug)).json()
+    assert [(f["text"], f["status"]) for f in listed["forms"]] == [("the Cup", "listed"), ("grand Grail", "pending"), ("a hint", "suggested")]
+    assert listed["forms"][0]["origin"] == "judge" and listed["forms"][0]["reason"] == "why" and listed["forms"][0]["line_id"] == 4
+
+
+def test_a_hint_does_not_count_toward_the_form_cap(client, project_slug):
+    from app.core.config import load_settings
+    from app.db.models import GlossaryForm
+    from app.projects import open_project
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    with open_project(load_settings(), project_slug).Session() as db:
+        db.add(GlossaryForm(entry_id=entry["id"], text="a hint", status="suggested", origin="judge", line_id=2))
+        db.commit()
+    for text in ("one", "two", "three"):
+        assert client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": text}).status_code == 201
+    assert client.post(_url(project_slug, f"/{entry['id']}/forms"), json={"text": "four"}).status_code == 409

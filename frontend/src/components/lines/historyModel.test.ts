@@ -21,6 +21,9 @@ describe('entryTitle', () => {
     expect(entryTitle('fixed')).toBe('Fixed');
     expect(entryTitle('approved')).toBe('Approved');
     expect(entryTitle('sent_back')).toBe('Sent back');
+    expect(entryTitle('picked')).toBe('Picked an option');
+    expect(entryTitle('baseline')).toBe('Kept the baseline');
+    expect(entryTitle('failed')).toBe('Failed');
     expect(entryTitle('')).toBe('');
     expect(entryTitle('custom_action')).toBe('Custom_action');
   });

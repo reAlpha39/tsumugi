@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { addGlossaryForm, ApiError, getTermNotes, keepGlossaryForm, removeGlossaryForm, updateGlossaryForm } from '../../services/api'
 import type { GlossaryForm, GlossaryOut, PendingForm, TermNoteOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
+import { HintRow, JudgeAddedNote } from '../common/JudgeFormNote'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { input, textarea } from './fieldStyles'
@@ -95,7 +96,9 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
     }
   }
 
-  const forms = entry.forms
+  // A hint is the judge's idea, not one of the entry's forms: it has no note box and does not count toward the cap.
+  const forms = entry.forms.filter((form) => form.status !== 'suggested')
+  const hints = entry.forms.filter((form) => form.status === 'suggested')
   const dirty = !!text || !!whenNote || forms.some((form) => values[form.id] !== undefined && values[form.id] !== form.when_note)
   useReportDirty(dirty, onDirtyChange)
   return (
@@ -119,9 +122,11 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
             {form.status === 'pending' && <BusyButton className={secondaryButton} disabled={busy !== null} onClick={() => keep(form as PendingForm)}>Keep {form.text}</BusyButton>}
             {form.status === 'listed' && <BusyButton className={secondaryButton} disabled={busy !== null} onClick={() => saveNote(form)}>Save note</BusyButton>}
             <BusyButton className={secondaryButton} aria-label={`Remove ${form.text}`} disabled={busy !== null} onClick={() => remove(form)}>Remove</BusyButton>
+            {form.origin === 'judge' && form.status === 'listed' && <JudgeAddedNote slug={slug} form={form} />}
           </li>
         ))}
       </ul>
+      {hints.length > 0 && <ul aria-label={`Hints for ${entry.source_term}`} className="space-y-2">{hints.map((hint) => <HintRow key={hint.id} form={hint} busy={busy !== null} onRemove={() => remove(hint)} />)}</ul>}
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <label className="text-meta text-muted">New form<input className={input} aria-label="New form" disabled={busy === 'add'} value={text} onChange={(event) => setText(event.target.value)} /></label>
         <label className="text-meta text-muted">When to use new form<textarea rows={3} className={textarea} aria-label="When to use new form" disabled={busy === 'add'} value={whenNote} onChange={(event) => setWhenNote(event.target.value)} /></label>

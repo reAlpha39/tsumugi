@@ -30,6 +30,9 @@ const ACTION_TITLES: Record<string, string> = {
   fixed: 'Fixed',
   approved: 'Approved',
   sent_back: 'Sent back',
+  picked: 'Picked an option',
+  baseline: 'Kept the baseline',
+  failed: 'Failed',
 };
 
 export function entryTitle(action: string): string {
