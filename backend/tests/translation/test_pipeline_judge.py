@@ -483,3 +483,65 @@ def test_a_refused_pick_and_a_failed_call_say_so_in_the_log(ctx_with_lines, make
     job_id, _ = _go(ctx, make_job_ctx, _fluency([other], ctx2_entry), FakeJudgeRunner(PICK_ADD, fail=True), "fluency")
     ((message, _, _),) = _verdict_events(ctx, job_id)
     assert message.startswith(f"Judge could not rule on #{other} (あたし): Judge failed")
+
+
+class FallbackJudgeRunner(FakeJudgeRunner):
+    author, name, model = "api:fallback-judge", "fallback-judge", "fallback-judge-model"
+
+
+def _go_with_fallback(ctx, make_job_ctx, runner, judge, fallback, stage="fluency"):
+    job_id = make_job_ctx(ctx, stage=stage, options={f"{stage}_again": True})
+    outcome = run_job(ctx, job_id, runner, stage=stage, judge=judge, judge_gate=threading.Semaphore(2),
+                      fallback=fallback, fallback_gate=threading.Semaphore(1))
+    return job_id, outcome
+
+
+@pytest.mark.parametrize("how", ["raises", "answers nothing"])
+def test_the_fallback_rules_when_the_judge_call_fails(ctx_with_lines, make_job_ctx, how):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx)
+    judge = FakeJudgeRunner(PICK_ADD, fail=how == "raises", drop=[line_id] if how == "answers nothing" else ())
+    fallback = FallbackJudgeRunner(PICK_ADD)
+
+    job_id, outcome = _go_with_fallback(ctx, make_job_ctx, _fluency([line_id], entry_id), judge, fallback)
+
+    assert outcome == "done" and len(judge.requests) == 1 and len(fallback.requests) == 1
+    assert _translation(ctx, line_id) == OPTION_TEXT
+    (form,) = _forms(ctx, entry_id, "listed")
+    assert form.origin == "judge"
+    (row,) = _judge_rows(ctx)
+    assert (row.action, row.author) == ("picked", fallback.author)
+    summary = _summary(ctx, job_id)["judge"]
+    assert (summary["picked"], summary["failed"]) == (1, 0)
+    with ctx.Session() as db:
+        (handoff,) = db.query(JobEvent).filter_by(job_id=job_id, kind="fallback").all()
+        assert handoff.stage == "judge" and handoff.line_ids == [line_id]
+        assert handoff.message.startswith("fake-judge") and handoff.message.endswith("Asking fallback-judge")
+        figures = stage_figures(db, job_id)  # the fallback's reply counts under fallback, as a stage's does
+        assert figures["fallback"]["calls"] == 1
+        assert figures.get("judge", {}).get("calls", 0) == (0 if how == "raises" else 1)  # an empty answer still cost
+
+
+def test_a_failing_fallback_still_saves_the_baseline(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx)
+    fallback = FallbackJudgeRunner(PICK_ADD, fail=True)
+
+    job_id, _ = _go_with_fallback(ctx, make_job_ctx, _fluency([line_id], entry_id),
+                                  FakeJudgeRunner(PICK_ADD, fail=True), fallback)
+
+    assert _translation(ctx, line_id) == BASELINE and not _forms(ctx, entry_id)
+    assert len(fallback.requests) == 1
+    (row,) = _judge_rows(ctx)
+    assert row.action == "failed" and "fallback fallback-judge also failed" in row.note
+    assert _summary(ctx, job_id)["judge"]["failed"] == 1
+
+
+def test_the_judge_is_not_asked_twice_when_it_is_the_fallback(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx)
+    judge = FakeJudgeRunner(PICK_ADD, fail=True)
+
+    _go_with_fallback(ctx, make_job_ctx, _fluency([line_id], entry_id), judge, judge)
+
+    assert len(judge.requests) == 1 and _translation(ctx, line_id) == BASELINE

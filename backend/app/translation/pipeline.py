@@ -271,6 +271,7 @@ class _Run:
     fallback: Runner | None = None  # the project's fallback runner, None when the stage's own runner is it
     fallback_gate: threading.Semaphore | None = None  # one per run, shared by every stage
     judge: Runner | None = None  # the project's glossary judge; only review, fluency and escalate runs carry it
+    judge_fallback: Runner | None = None  # asked once when a judge call fails; shares the run's fallback gate
     judge_gate: threading.Semaphore | None = None  # one per run, shared by those stages
 
 
@@ -1067,10 +1068,37 @@ def _ask_judge(
         db.refresh(job)
         if job.status == "cancelled" or procs.is_cancelled():
             return Judged(asks, None, "Run stopped before the judge was asked")
-        try:
-            return Judged(asks, run.judge.translate(request, _retry_hook(db, run.job_id, "judge", run.judge, run.chunk_index)))
-        except RunnerError as e:
-            return Judged(asks, None, f"Judge failed: {e}")
+        result, error = _judge_call(db, run, run.judge, request)
+    fallback = run.judge_fallback
+    if (result is not None and result.replies) or fallback is None:
+        return Judged(asks, result, error)
+    db.refresh(job)
+    if job.status == "cancelled" or procs.is_cancelled():  # a Stop that killed the call is no failure to hand on
+        return Judged(asks, result, error)
+    if result is not None:
+        _record_reply(db, run, result, "judge")  # the empty answer still cost tokens
+    why = f"failed ({error.removeprefix('Judge failed: ')[:120]})" if result is None else "answered none of the asked lines"
+    record(db, run.job_id, "judge", "fallback", f"{run.judge.name} {why}. Asking {fallback.name}",
+           line_ids=[ask.line_id for ask in asks], data={"kind": "failed", "fallback": fallback.name},
+           chunk_index=run.chunk_index)
+    db.commit()
+    with run.fallback_gate or nullcontext():
+        db.refresh(job)
+        if job.status == "cancelled" or procs.is_cancelled():
+            return Judged(asks, None, "Run stopped before the fallback was asked")
+        answer, fallback_error = _judge_call(db, run, fallback, request)
+    if answer is None or not answer.replies:
+        failure = fallback_error or f"{fallback.name} answered none of the asked lines"
+        return Judged(asks, None, f"{error or 'Judge answered none of the asked lines'} (fallback {fallback.name} also failed: {failure})")
+    return Judged(asks, replace(answer, fallback="failed"), author=fallback.author)
+
+
+def _judge_call(db: Session, run: _Run, runner: Runner, request: ChunkRequest) -> tuple[RunnerResult | None, str]:
+    """One judge request to `runner`: its result, or None and why."""
+    try:
+        return runner.translate(request, _retry_hook(db, run.job_id, "judge", runner, run.chunk_index)), ""
+    except RunnerError as e:
+        return None, f"Judge failed: {e}"
 
 
 def _apply_judge(
@@ -1084,7 +1112,7 @@ def _apply_judge(
         db,
         judged,
         {line_id: reply for result in results for line_id, reply in result.replies.items()},
-        author=run.judge.author,
+        author=judged.author or run.judge.author,
         job_id=run.job_id,
         selected={line.id: line.translation for line in chunk},
         statuses=("drafted", "accepted") if include_accepted else ("drafted",),
@@ -1469,6 +1497,9 @@ def _start(
     run = _carry_fallback(run, runner, fallback, fallback_gate)
     if judge is not None and stage in ASKING_STAGES:
         run = replace(run, judge=judge, judge_gate=judge_gate or threading.Semaphore(judge.max_concurrency))
+        if judge_fallback := _fallback_for(judge, fallback):
+            gate = run.fallback_gate or fallback_gate or threading.Semaphore(judge_fallback.max_concurrency)
+            run = replace(run, judge_fallback=judge_fallback, fallback_gate=gate)
         if not run.repairs_only:  # a re-review never asks, so its prompt never invites an ask
             run = replace(run, build_request=partial(run.build_request, judge_on=True))
     return run, by_file, logged

@@ -713,7 +713,7 @@ test('a prepare runner missing from the runners list is flagged like any other',
 test('the Judge row says what it rules on, starts Off and has no fallback', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local', fallback: 'local' }} runners={[local]} />)
   expect(
-    screen.getByText('Rules once on term questions from Review, Fluency and Escalate, and on Scan proposals. No fallback.')
+    screen.getByText('Rules once on term questions from Review, Fluency and Escalate, and on Scan proposals. A failed call goes once to the Fallback.')
   ).toBeInTheDocument()
   const select = screen.getByLabelText('Judge runner')
   expect(select).toHaveValue('')
