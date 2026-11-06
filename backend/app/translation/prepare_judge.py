@@ -1,6 +1,7 @@
 """The judge's pass over the Scan's glossary proposals: its prompt, its request, its verdicts and the code gate
 every verdict passes. Pure: the run in `prepare.py` asks the judge and writes what this settles."""
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
@@ -45,6 +46,7 @@ class Settled:
     reason: str  # the judge's own
     edits: Mapping[str, str]
     gate: str = ""  # why the code gate turned the verdict into a flag, when it did
+    proposed: str = ""  # the English the judge proposed in an edit the gate turned into a flag
 
 
 def judge_scan_request(
@@ -146,9 +148,9 @@ def settle(proposal: Proposal, reply: Reply | None, characters: Sequence[Charact
     english = edits.get("english", payload.get("english", ""))
     if holder is not None and (name := (holder.name_en or "").strip()):
         if english.casefold() != name.casefold():
-            return Settled("flag", reason, {}, NAME_MISMATCH)
+            return Settled("flag", reason, {}, NAME_MISMATCH, edits.get("english", ""))
     elif "english" in edits:
-        pattern = _word_pattern(english)
+        pattern = re.compile(_word_pattern(english).pattern, re.IGNORECASE)  # a change of case alone is backed
         if not any(pattern.search(_flat(t)) for t in translations):
-            return Settled("flag", reason, {}, UNBACKED_EDIT)
+            return Settled("flag", reason, {}, UNBACKED_EDIT, english)
     return Settled("edit" if edits else "accept", reason, edits)

@@ -327,3 +327,48 @@ def test_each_scan_verdict_is_a_decision_in_the_log(project_ctx):
     ]
     ((summary, decision),) = judge_events(project_ctx, "judge_summary")
     assert summary.startswith("Judge: 3 asked") and not decision
+
+
+@pytest.mark.parametrize(("edits", "says"), [
+    ({"kind": "flexible"}, 'Judge made "{t}" flexible and accepted it: why'),
+    ({"english": "Hakarigoto", "kind": "flexible"}, 'Judge changed "{t}" to "Hakarigoto", made it flexible, and accepted it: why'),
+    ({"entry_note": "Use it."}, 'Judge rewrote the note on "{t}" and accepted it: why'),
+])
+def test_the_log_says_what_the_judge_changed(project_ctx, edits, says):
+    judge = judge_of({term(0): {"text": "why", "verdict": "edit", **edits}})
+    run(project_ctx, translated_rows(0, "The Hakarigoto story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert judge_events(project_ctx) == [(says.format(t=term(0)), True)]
+
+
+def test_an_edit_that_only_changes_case_passes_the_gate(project_ctx):
+    judge = judge_of({term(0): {"text": "match the samples", "verdict": "edit", "english": "the hyouji"}})
+    run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert proposals(project_ctx)[term(0)].status == "accepted"
+
+
+def test_a_gated_edit_keeps_the_english_the_judge_proposed(project_ctx):
+    judge = judge_of({term(0): {"text": "better", "verdict": "edit", "english": "Scheme"}})
+    run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "flagged" and p.payload["judged"]["english"] == "Scheme"
+    assert judge_events(project_ctx) == [(
+        f'Judge flagged "{term(0)}" ("Hyouji") for you: it proposed "Scheme", but edited English appears in no '
+        "translated sample (judge: better)", True)]
+
+
+def test_the_judge_reply_is_counted_under_its_own_stage(project_ctx):
+    job = run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge_of())
+    from app.translation.events import stage_figures
+    with project_ctx.Session() as db:
+        figures = stage_figures(db, job.id)
+    assert figures["judge"]["calls"] == 1 and "prepare" in figures
+
+
+def test_a_failed_judge_call_keeps_the_runner_detail(project_ctx):
+    error = RunnerError("agy did not succeed: status 'ERROR'", reason="failed", detail="x" * 600)
+    judge = PrepareRunner(lambda req: error)
+    judge.name = "judge"
+    run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    with project_ctx.Session() as db:
+        (warning,) = db.query(JobEvent).filter_by(kind="warning").all()
+        assert warning.data["detail"] == "x" * 600

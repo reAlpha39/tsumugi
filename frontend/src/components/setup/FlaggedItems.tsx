@@ -20,6 +20,24 @@ interface FlaggedItemsProps {
   onProposalsChange: () => Promise<void> | void
 }
 
+/** The judge's reason; when the code check turned the judge's edit into a flag, the check's reason first. */
+function JudgedReasons({ judged, note }: { judged: GlossaryProposal['payload']['judged']; note: string | null }) {
+  const row = (label: string, text: string) => (
+    <div key={label} className="mt-2 first:mt-0">
+      <dt className="text-meta text-muted">{label}</dt>
+      <dd className={WRAP}>{text}</dd>
+    </div>
+  )
+  if (!judged?.gate) return <dl className="mt-3 text-body">{row('Why the judge flagged it', judged?.reason ?? note ?? '')}</dl>
+  return (
+    <dl className="mt-3 text-body">
+      {row('Why it was flagged', judged.gate)}
+      {judged.english ? row('The judge proposed', judged.english) : null}
+      {judged.reason ? row("The judge's reason", judged.reason) : null}
+    </dl>
+  )
+}
+
 export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }: FlaggedItemsProps): JSX.Element {
   const [flags, setFlags] = useState<EntryFlag[]>([])
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -97,10 +115,7 @@ export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }
             <Pill tone="neutral">{item.payload.kind === 'flexible' ? 'Flexible' : 'Fixed'}</Pill>
           </div>
           <p className={`mt-1 text-body ${WRAP}`}>{item.payload.english}</p>
-          <dl className="mt-3 text-body">
-            <dt className="text-meta text-muted">Why the judge flagged it</dt>
-            <dd className={WRAP}>{item.payload.judged?.reason ?? item.note ?? ''}</dd>
-          </dl>
+          <JudgedReasons judged={item.payload.judged} note={item.note} />
           {editingId === item.id ? (
             <div className="mt-3 flex min-w-0 flex-col gap-2">
               <ProposalDetail item={item} busy={busy} error={null} onAccept={accept} onReject={reject} onRestore={() => undefined} onRollback={() => undefined} />

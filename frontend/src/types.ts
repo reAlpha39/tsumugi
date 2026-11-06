@@ -517,7 +517,7 @@ export interface GlossaryPayload {
   }
   sample_line_ids: number[]
   /** Set when the judge looked at the proposal; a flagged one carries its doubt here. */
-  judged?: { verdict: string; reason: string; runner?: string; gate?: string }
+  judged?: { verdict: string; reason: string; runner?: string; gate?: string; english?: string }
 }
 
 export interface CharacterPayload {
