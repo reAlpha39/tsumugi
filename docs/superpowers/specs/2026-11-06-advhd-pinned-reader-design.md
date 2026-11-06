@@ -65,7 +65,7 @@ call on the game removes both failures at their root, instead of guessing per fi
   which is the reader the tool picks today, and the job log says it is a fallback, not measured; with no such reader,
   or no script with text, the job fails naming the scripts and readers.
   Every script whose first reader is not the game's reader is extracted again with the game's reader pinned, and a
-  script the game's reader cannot read is reported unreadable, as now. The job log names the reader and the scripts
+  script the game's reader cannot read keeps the read of the reader that could (see "As built"). The job log names the reader and the scripts
   read again.
 - **The reader is stored** in `Project.parser_config["advhd_reader"]`, the way the Siglus const profile is stored,
   and declared on `ParserConfig`, so every route that reads the config still works.
