@@ -1,0 +1,82 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as api from '../../services/api'
+import type { PendingForm, TermNoteOut } from '../../types'
+import { PendingForms } from './PendingForms'
+
+const listed: PendingForm = {
+  id: 10, entry_id: 1, source_term: '秤事', main_form: 'Hakarigoto', text: 'Hakarigoto ritual',
+  when_note: '', status: 'pending', origin: 'draft', line_id: 42,
+  reason: 'Used in a different context', draft_note: 'This refers to the ceremony.',
+}
+const nextForm: PendingForm = { ...listed, id: 11, text: 'Hakarigoto ceremony', line_id: 43, reason: 'A better fit' }
+
+describe('PendingForms', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('shows pending details and requires a when-note before keeping the form', async () => {
+    vi.spyOn(api, 'getPendingForms').mockResolvedValue([listed, nextForm])
+    vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+    const keep = vi.spyOn(api, 'keepGlossaryForm').mockResolvedValue({ ...listed, status: 'listed' })
+    vi.spyOn(api, 'removeGlossaryForm').mockResolvedValue()
+    render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+
+    const card = await screen.findByRole('article', { name: /秤事/ })
+    expect(within(card).getByText('Main form: Hakarigoto')).toBeInTheDocument()
+    expect(within(card).getByText('New form: Hakarigoto ritual')).toBeInTheDocument()
+    expect(within(card).getAllByText('Draft')).toHaveLength(2)
+    expect(within(card).getByText('Used in a different context')).toBeInTheDocument()
+    expect(within(card).getAllByText('This refers to the ceremony.')).toHaveLength(2)
+    expect(within(card).getByRole('link', { name: '#42' })).toHaveAttribute('href', '/p/dc5/lines?line=42')
+
+    const when = within(card).getAllByLabelText('When should this form be used?')[0]
+    expect(within(card).getAllByRole('button', { name: 'Keep' })[0]).toBeDisabled()
+    expect(keep).not.toHaveBeenCalled()
+    await userEvent.type(when, 'In the ritual context')
+    await userEvent.click(within(card).getAllByRole('button', { name: 'Keep' })[0])
+    expect(keep).toHaveBeenCalledWith('dc5', 10, { when_note: 'In the ritual context' })
+
+    await userEvent.click(within(card).getAllByRole('button', { name: 'Roll back' })[0])
+    expect(api.removeGlossaryForm).toHaveBeenCalledWith('dc5', 10)
+  })
+
+  it('loads Draft notes newest first under each flexible entry', async () => {
+    vi.spyOn(api, 'getPendingForms').mockResolvedValue([listed])
+    const notes: TermNoteOut[] = [
+      { line_id: 40, note: 'Older note', created_at: '2026-11-01T00:00:00Z' },
+      { line_id: 42, note: 'Newer note', created_at: '2026-11-02T00:00:00Z' },
+    ]
+    vi.spyOn(api, 'getTermNotes').mockResolvedValue(notes)
+    render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+    const card = await screen.findByRole('article', { name: /秤事/ })
+    const text = await within(card).findByText('Newer note')
+    expect(text.compareDocumentPosition(within(card).getByText('Older note')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(api.getTermNotes).toHaveBeenCalledWith('dc5', 1)
+  })
+
+  it('shows an empty state when there are no pending forms', async () => {
+    vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+    render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+    expect(await screen.findByText('No pending forms.')).toBeInTheDocument()
+  })
+
+  it.each(['keep', 'remove'] as const)('refreshes the list after a stale %s', async action => {
+    vi.spyOn(api, 'getPendingForms').mockResolvedValueOnce([listed]).mockResolvedValueOnce([])
+    vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+    const stale = new api.ApiError(404, { detail: 'Form no longer exists' })
+    vi.spyOn(api, 'keepGlossaryForm').mockRejectedValue(stale)
+    vi.spyOn(api, 'removeGlossaryForm').mockRejectedValue(stale)
+    render(<MemoryRouter><PendingForms slug="dc5" /></MemoryRouter>)
+    const card = await screen.findByRole('article', { name: /秤事/ })
+    if (action === 'keep') {
+      await userEvent.type(within(card).getByLabelText('When should this form be used?'), 'In this case')
+      await userEvent.click(within(card).getByRole('button', { name: 'Keep' }))
+    } else {
+      await userEvent.click(within(card).getByRole('button', { name: 'Roll back' }))
+    }
+    expect(await screen.findByText('No pending forms.')).toBeInTheDocument()
+    expect(api.getPendingForms).toHaveBeenCalledTimes(2)
+  })
+})

@@ -26,6 +26,7 @@ function deferred<T>(): Deferred<T> {
 describe('SetupPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -568,7 +569,7 @@ describe('SetupPage', () => {
     expect(english).toHaveValue('Hakarigotojk')
   })
 
-  it('shows the three tabs with their pending counts from pending_by_kind', async () => {
+  it('shows proposal tabs with their pending counts from pending_by_kind', async () => {
     const p1 = proposal(1, { status: 'pending', key: 'Glossary1' })
     const out = proposalsOut([p1], {
       pending_by_kind: { glossary: 1, character: 3, style_guide: 2 },
@@ -595,6 +596,21 @@ describe('SetupPage', () => {
     const styleTab = screen.getByRole('tab', { name: /style guide/i })
     expect(styleTab).toBeInTheDocument()
     expect(within(styleTab).getByText('2')).toBeInTheDocument()
+  })
+
+  it('shows a Forms tab with the pending glossary form count', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([], {
+      pending_by_kind: { glossary: 1, character: 0, style_guide: 0 }, total: 1,
+    }))
+    vi.spyOn(api, 'getPendingForms').mockResolvedValue([{
+      id: 10, entry_id: 1, source_term: '秤事', main_form: 'Hakarigoto', text: 'Hakarigoto ritual',
+      when_note: '', status: 'pending', origin: 'draft', line_id: 42, reason: 'Context', draft_note: 'Draft note',
+    }])
+    render(<MemoryRouter><SetupPage slug="s" /></MemoryRouter>)
+    const tab = await screen.findByRole('tab', { name: /forms/i })
+    expect(within(tab).getByText('1')).toBeInTheDocument()
+    await userEvent.click(tab)
+    expect(await screen.findByText('New form: Hakarigoto ritual')).toBeInTheDocument()
   })
 
   it('switching to Characters clears the old rows, loads that kind and lists its rows', async () => {
@@ -1073,19 +1089,19 @@ describe('SetupPage', () => {
     expect(within(panel).getByRole('region', { name: 'Proposal detail' })).toBeInTheDocument()
 
     const tabs = screen.getAllByRole('tab')
-    expect(tabs).toHaveLength(3)
+    expect(tabs).toHaveLength(4)
     for (const tab of tabs) {
       expect(tab).toHaveAttribute('id')
       expect(tab).toHaveAttribute('aria-controls', panel.id)
     }
     const [glossaryTab, charactersTab] = tabs
     expect(panel).toHaveAttribute('aria-labelledby', glossaryTab.id)
-    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
+    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1'])
 
     fireEvent.click(charactersTab)
     await screen.findByRole('heading', { level: 3, name: '愛乃亜2' })
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', charactersTab.id)
-    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '0', '-1'])
+    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '0', '-1', '-1'])
   })
 
   it('arrow keys, Home and End move focus and selection between the tabs and load that kind', async () => {
@@ -1109,6 +1125,7 @@ describe('SetupPage', () => {
     const glossaryTab = screen.getByRole('tab', { name: /glossary/i })
     const charactersTab = screen.getByRole('tab', { name: /characters/i })
     const styleTab = screen.getByRole('tab', { name: /style guide/i })
+    const formsTab = screen.getByRole('tab', { name: /forms/i })
     act(() => glossaryTab.focus())
 
     await userEvent.keyboard('{ArrowRight}')
@@ -1122,17 +1139,20 @@ describe('SetupPage', () => {
     expect(styleTab).toHaveFocus()
     expect(await screen.findByRole('heading', { level: 3, name: 'Style guide' })).toBeInTheDocument()
 
-    // the strip wraps around at both ends
+    // The Forms tab is part of the keyboard tab order and does not load proposals.
+    await userEvent.keyboard('{ArrowRight}')
+    expect(formsTab).toHaveAttribute('aria-selected', 'true')
+    expect(formsTab).toHaveFocus()
     await userEvent.keyboard('{ArrowRight}')
     expect(glossaryTab).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{ArrowLeft}')
-    expect(styleTab).toHaveAttribute('aria-selected', 'true')
+    expect(formsTab).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Home}')
     expect(glossaryTab).toHaveAttribute('aria-selected', 'true')
     expect(glossaryTab).toHaveFocus()
     await userEvent.keyboard('{End}')
-    expect(styleTab).toHaveAttribute('aria-selected', 'true')
-    expect(styleTab).toHaveFocus()
+    expect(formsTab).toHaveAttribute('aria-selected', 'true')
+    expect(formsTab).toHaveFocus()
 
     // J and K still move the row selection from a focused tab
     await userEvent.keyboard('{Home}')

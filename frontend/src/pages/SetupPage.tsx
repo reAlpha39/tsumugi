@@ -6,12 +6,14 @@ import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
 import { ProposalDetail } from '../components/setup/ProposalDetail'
 import { ProposalList } from '../components/setup/ProposalList'
+import { PendingForms } from '../components/setup/PendingForms'
 import { SetupHeader } from '../components/setup/SetupHeader'
 import {
   acceptAllProposals,
   acceptProposal,
   ApiError,
   getProposals,
+  getPendingForms,
   rejectProposal,
   rejectRemaining,
   restoreProposal,
@@ -28,12 +30,13 @@ import type {
   ProposalStatus,
 } from '../types'
 
-const TABS: { key: ProposalKind; label: string }[] = [
+type TabKey = ProposalKind | 'forms'
+const TABS: { key: TabKey; label: string }[] = [
   { key: 'glossary', label: 'Glossary' },
   { key: 'character', label: 'Characters' },
   { key: 'style_guide', label: 'Style guide' },
+  { key: 'forms', label: 'Forms' },
 ]
-type TabKey = ProposalKind
 
 const PANEL_ID = 'setup-tabpanel'
 const tabId = (key: TabKey) => `setup-tab-${key}`
@@ -83,6 +86,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     style_guide: 0,
   })
   const [total, setTotal] = useState(0)
+  const [pendingFormsCount, setPendingFormsCount] = useState(0)
   const [items, setItems] = useState<Proposal[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [filter, setFilter] = useState<ProposalStatus>('pending')
@@ -130,6 +134,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   // request and still belongs to the active tab; otherwise it is dropped (null).
   const reload = useCallback(async (): Promise<ProposalsOut | null> => {
     const kind = activeTabRef.current
+    if (kind === 'forms') return null
     const seq = ++loadSeq.current
     const isCurrent = () => seq === loadSeq.current && kind === activeTabRef.current
     try {
@@ -151,6 +156,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       loadSeq.current += 1
     }
   }, [reload, activeTab])
+
+  useEffect(() => {
+    let current = true
+    void getPendingForms(slug).then((forms) => {
+      if (current) setPendingFormsCount(forms.length)
+    }).catch(() => {})
+    return () => { current = false }
+  }, [slug])
 
   useEffect(() => {
     const isRunning = job?.status === 'queued' || job?.status === 'running'
@@ -321,6 +334,34 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     document.getElementById(tabId(TABS[target].key))?.focus()
   }
 
+  const renderTabs = () => (
+    <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
+      {TABS.map((tab, index) => {
+        const isActive = activeTab === tab.key
+        const pending = tab.key === 'forms' ? pendingFormsCount : pendingByKind[tab.key] ?? 0
+        return (
+          <button
+            key={tab.key}
+            id={tabId(tab.key)}
+            role="tab"
+            aria-selected={isActive}
+            aria-controls={PANEL_ID}
+            tabIndex={isActive ? 0 : -1}
+            type="button"
+            className={`flex items-center gap-2 border-b-2 px-3 py-2 text-body font-medium ${isActive ? 'border-indigo-solid text-indigo' : 'border-transparent text-muted hover:text-ink'}`}
+            onClick={() => handleTabClick(tab.key)}
+            onKeyDown={(e) => handleTabKeyDown(e, index)}
+          >
+            <span>{tab.label}</span>
+            <span className={`min-w-5 rounded-full px-1.5 text-center text-meta font-semibold ${pending > 0 ? 'bg-ochre-tint text-ochre-ink' : 'bg-paper text-muted'}`}>
+              {pending}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+
   const handleFilterChange = (nextFilter: string) => {
     setError(null)
     const newFilter = nextFilter as ProposalStatus
@@ -331,7 +372,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   }
 
   // The proposal the detail pane shows (the one the assistant is told about).
-  const shownId = items.find((i) => i.id === selectedId && i.status === filter)?.id
+  const shownId = activeTab === 'forms' ? undefined : items.find((i) => i.id === selectedId && i.status === filter)?.id
   useAssistantFocus({ proposal_id: shownId })
   useAssistantChanges(() => void reload())
 
@@ -357,6 +398,10 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         <div>
           <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
           <p className="mt-2 text-body text-muted">No proposals yet.</p>
+        </div>
+        {renderTabs()}
+        <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(activeTab)} className="min-h-0 flex-1 overflow-y-auto">
+          {activeTab === 'forms' ? <PendingForms slug={slug} /> : null}
         </div>
         <div>
           <BusyButton
@@ -419,39 +464,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         </div>
       )}
 
-      <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
-        {TABS.map((tab, index) => {
-          const isActive = activeTab === tab.key
-          const pending = pendingByKind[tab.key] ?? 0
-          return (
-            <button
-              key={tab.key}
-              id={tabId(tab.key)}
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={PANEL_ID}
-              tabIndex={isActive ? 0 : -1}
-              type="button"
-              className={`flex items-center gap-2 border-b-2 px-3 py-2 text-body font-medium ${
-                isActive
-                  ? 'border-indigo-solid text-indigo'
-                  : 'border-transparent text-muted hover:text-ink'
-              }`}
-              onClick={() => handleTabClick(tab.key)}
-              onKeyDown={(e) => handleTabKeyDown(e, index)}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`min-w-5 rounded-full px-1.5 text-center text-meta font-semibold ${
-                  pending > 0 ? 'bg-ochre-tint text-ochre-ink' : 'bg-paper text-muted'
-                }`}
-              >
-                {pending}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      {renderTabs()}
 
       {loadAlert}
 
@@ -461,6 +474,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         aria-labelledby={tabId(activeTab)}
         className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}`}
       >
+        {activeTab === 'forms' ? <PendingForms slug={slug} /> : <>
         <ProposalList
           items={filteredItems}
           selectedId={selectedId}
@@ -484,6 +498,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
             onRollback={handleRollback}
           />
         ) : null}
+        </>}
       </div>
     </div>
   )

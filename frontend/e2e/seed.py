@@ -34,6 +34,30 @@ def seed(root: Path) -> None:
     (config / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
     (root / "workspace").mkdir()
 
+    japanese = "秤事" * 150
+    long_note = "あ" * 300
+    long_reason = "理由" * 150
+    layout_forms = {
+        "japanese": japanese,
+        "long_note": long_note,
+        "long_reason": long_reason,
+        "pending_forms": [{
+            "id": 91, "entry_id": 1, "source_term": japanese, "main_form": "Hakarigoto",
+            "text": "Hakarigoto ritual", "when_note": "", "status": "pending", "origin": "draft",
+            "line_id": 42, "reason": long_reason, "draft_note": long_note,
+        }],
+        "term_notes": [{"line_id": 42, "note": long_note, "created_at": "2026-11-06T00:00:00Z"}],
+        "glossary": {
+            "id": 1, "source_term": japanese, "target_term": "Hakarigoto", "category": "concept",
+            "notes": "", "kind": "flexible", "note_count": 1,
+            "forms": [
+                {"id": 91, "text": "Hakarigoto ritual", "when_note": long_note, "status": "listed", "origin": "owner", "line_id": None, "reason": None, "draft_note": None},
+                {"id": 92, "text": "Hakarigoto ceremony", "when_note": long_note, "status": "pending", "origin": "draft", "line_id": 42, "reason": long_reason, "draft_note": long_note},
+            ],
+        },
+    }
+    (root / "layout-forms.json").write_text(json.dumps(layout_forms, ensure_ascii=False), encoding="utf-8")
+
 
 if __name__ == "__main__":
     seed(Path(sys.argv[1]))
