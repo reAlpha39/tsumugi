@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PARSER_GROUPS, PARSER_KEYS } from './parserKeys'
 
-export function AddSettingMenu({ config, onAdd, onEditJson }: { config: Record<string, unknown>; onAdd: (key: string) => void; onEditJson: () => void }) {
+export function AddSettingMenu({ config, onAdd }: { config: Record<string, unknown>; onAdd: (key: string) => void }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const root = useRef<HTMLDivElement>(null)
@@ -14,7 +14,7 @@ export function AddSettingMenu({ config, onAdd, onEditJson }: { config: Record<s
     resize()
     window.addEventListener('resize', resize)
     window.addEventListener('scroll', resize, true)
-    root.current?.querySelector<HTMLElement>('[role=menuitem]:not([data-json])')?.focus()
+    root.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
     const outside = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(false); button.current?.focus() } }
     document.addEventListener('mousedown', outside)
     return () => {
@@ -28,7 +28,7 @@ export function AddSettingMenu({ config, onAdd, onEditJson }: { config: Record<s
     <button ref={button} type="button" className="rounded-control border border-rule bg-surface px-3 py-1.5" aria-expanded={open} onClick={() => { setActive(0); setOpen(!open) }}>+ Add setting</button>
     {open && <div ref={menu} role="menu" aria-label="Add a parser setting" className="absolute right-0 z-20 mt-1 max-h-[70vh] w-80 overflow-auto rounded-card border border-rule bg-surface p-2 shadow-lg" onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); setOpen(false); button.current?.focus() }
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const next = (active + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % Math.max(1, options.length); setActive(next); root.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not([data-json])')[next]?.focus() }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const next = (active + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % Math.max(1, options.length); setActive(next); root.current?.querySelectorAll<HTMLElement>('[role=menuitem]')[next]?.focus() }
     }}>
       {PARSER_GROUPS.map((group) => {
         const keys = options.filter((spec) => spec.group === group.id)
@@ -37,7 +37,6 @@ export function AddSettingMenu({ config, onAdd, onEditJson }: { config: Record<s
           {keys.length ? keys.map((spec) => <button key={spec.key} role="menuitem" type="button" tabIndex={-1} className={`block w-full rounded-control px-2 py-1.5 text-left ${options[active]?.key === spec.key ? 'bg-paper' : ''}`} onFocus={() => setActive(options.indexOf(spec))} onMouseEnter={() => setActive(options.indexOf(spec))} onClick={() => add(spec.key)}><span className="block">{spec.label}</span><span className="block text-xs text-muted">{spec.help} Default: {spec.defaultWords}</span></button>) : <p className="px-2 py-1 text-xs text-muted">All are added.</p>}
         </div>
       })}
-      <button role="menuitem" data-json="true" type="button" className="w-full border-t border-rule px-2 py-2 text-left text-indigo" onClick={() => { setOpen(false); onEditJson() }}>Edit as JSON</button>
     </div>}
   </div>
 }
