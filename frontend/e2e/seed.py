@@ -60,7 +60,8 @@ def seed(root: Path) -> None:
     layout_forms["flagged"] = {
         "proposals": {
             "job": None, "counts": {"pending": 0, "flagged": 1, "accepted": 0, "rejected": 0},
-            "pending_by_kind": {"glossary": 1, "character": 0, "style_guide": 0}, "total": 1,
+            "pending_by_kind": {"glossary": 0, "character": 0, "style_guide": 0},
+            "flagged_by_kind": {"glossary": 1, "character": 0, "style_guide": 0}, "total": 1,
             "items": [{
                 "id": 301, "kind": "glossary", "key": japanese, "status": "flagged", "note": None, "samples": [],
                 "payload": {

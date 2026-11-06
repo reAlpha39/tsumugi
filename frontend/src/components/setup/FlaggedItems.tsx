@@ -32,6 +32,7 @@ export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }
     const next = await getEntryFlags(slug)
     if (!current()) return
     setFlags(next)
+    setLoadFailed(false)
     onFlagCount?.(next.length)
     setLoaded(true)
   }
@@ -44,26 +45,32 @@ export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug])
 
+  // Re-reads what the write may have changed; a failure here says the list is stale, not that the write failed.
+  const reload = async (changesProposals: boolean) => {
+    try {
+      await Promise.all([refresh(), changesProposals ? onProposalsChange() : undefined])
+    } catch {
+      setError('Could not refresh the list.')
+    }
+  }
+
   // Runs one write, then reloads. A 404 or 409 means someone else already settled it: reload and show why.
   const act = async (call: () => Promise<unknown>, fallback: string, changesProposals: boolean) => {
     if (busy) return
     setBusy(true)
     setError(null)
-    const reload = async () => {
-      await Promise.all([refresh(), changesProposals ? onProposalsChange() : undefined])
-    }
     try {
       await call()
-      await reload()
     } catch (err) {
       const settledElsewhere = err instanceof ApiError && (err.status === 404 || err.status === 409)
-      if (settledElsewhere) await reload().catch(() => undefined)
+      if (settledElsewhere) await reload(changesProposals)
       // A 404 says only that it is already gone, and the reload shows that.
-      const quiet = err instanceof ApiError && err.status === 404
-      setError(quiet ? null : err instanceof ApiError && err.detail ? err.detail : fallback)
-    } finally {
+      if (!(err instanceof ApiError && err.status === 404)) setError(err instanceof ApiError && err.detail ? err.detail : fallback)
       setBusy(false)
+      return
     }
+    await reload(changesProposals)
+    setBusy(false)
   }
 
   const accept = (id: number, edit?: ProposalEdit) => act(() => acceptProposal(slug, id, edit), 'Could not accept proposal.', true)
@@ -71,12 +78,18 @@ export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }
   const dismiss = (flag: EntryFlag) => act(() => removeGlossaryForm(slug, flag.id), 'Could not dismiss the flag.', false)
 
   if (!loaded) return <p className="text-body text-muted">Loading flagged items…</p>
-  if (loadFailed) return <p role="alert" className="text-body text-crimson">Could not load flagged items.</p>
+  const retry = () => refresh().catch(() => setLoadFailed(true))
 
   return (
     <section aria-label="Flagged by the judge" className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+      {loadFailed && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-body text-crimson">Could not load flagged items.</p>
+          <BusyButton className={secondaryButton} onClick={retry}>Retry</BusyButton>
+        </div>
+      )}
       {error && <p role="alert" className="text-body text-crimson">{error}</p>}
-      {proposals.length === 0 && flags.length === 0 && <p className="text-body text-muted">Nothing flagged.</p>}
+      {!loadFailed && proposals.length === 0 && flags.length === 0 && <p className="text-body text-muted">Nothing flagged.</p>}
       {proposals.map((item) => (
         <Card as="section" role="article" aria-label={`${item.key} flagged proposal`} key={`p${item.id}`} className="min-w-0 p-4">
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">

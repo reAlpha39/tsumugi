@@ -285,6 +285,8 @@ def test_owner_forms_have_conflicts_keep_patch_delete_and_pending_list(client, p
 
 
 def test_entry_flags_lists_only_flagged_rows(client, project_slug):
+    from datetime import datetime
+
     from app.core.config import load_settings
     from app.db.models import GlossaryForm
     from app.projects import open_project
@@ -293,18 +295,20 @@ def test_entry_flags_lists_only_flagged_rows(client, project_slug):
     assert client.get(_url(project_slug, "/flags")).json() == []
     with open_project(load_settings(), project_slug).Session() as db:
         db.add(GlossaryForm(entry_id=entry["id"], text="the Cup", status="flagged", origin="judge", reason="entry already has 4 forms", line_id=7))
+        db.add(GlossaryForm(entry_id=entry["id"], text="the Chalice", status="flagged", origin="judge", reason="earlier", line_id=3, created_at=datetime(2020, 1, 1)))
         db.add(GlossaryForm(entry_id=entry["id"], text="grand Grail", status="pending", origin="fluency", reason="context", line_id=1))
         db.add(GlossaryForm(entry_id=entry["id"], text="hint", status="suggested", origin="judge", reason="", line_id=2))
         db.commit()
     flags = client.get(_url(project_slug, "/flags"))
     assert flags.status_code == 200
-    [flag] = flags.json()
+    assert [f["text"] for f in flags.json()] == ["the Chalice", "the Cup"]  # oldest first
+    flag = flags.json()[1]
     assert flag["entry_id"] == entry["id"] and flag["source_term"] == "聖杯" and flag["main_form"] == "Grail"
     assert flag["text"] == "the Cup" and flag["reason"] == "entry already has 4 forms" and flag["line_id"] == 7
     assert flag["created_at"] and set(flag) == {"id", "entry_id", "source_term", "main_form", "text", "reason", "line_id", "created_at"}
     assert client.delete(_url(project_slug, f"/forms/{flag['id']}")).status_code == 204
     assert client.delete(_url(project_slug, f"/forms/{flag['id']}")).status_code == 404
-    assert client.get(_url(project_slug, "/flags")).json() == []
+    assert [f["text"] for f in client.get(_url(project_slug, "/flags")).json()] == ["the Chalice"]
 
 
 def test_owner_form_rejections_missing_entry_and_cap(client, project_slug):

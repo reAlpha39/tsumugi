@@ -197,6 +197,7 @@ def test_get_proposals_lists_one_kind_with_pending_counts_by_kind_and_a_total(cl
     assert [(i["key"], i["kind"]) for i in body["items"]] == [("愛乃亜", "character")]
     assert body["counts"] == {"pending": 1, "flagged": 0, "accepted": 0, "rejected": 0}
     assert body["pending_by_kind"] == {"glossary": 1, "character": 1, "style_guide": 0} and body["total"] == 4
+    assert body["flagged_by_kind"] == {"glossary": 0, "character": 0, "style_guide": 0}
 
 
 def test_characters_are_listed_most_lines_first(client, project_slug, db_for):
@@ -507,11 +508,12 @@ def test_prepare_without_a_judge_passes_none(client, project_slug, monkeypatch):
     assert calls[0][5] is None
 
 
-def test_flagged_proposals_are_listed_and_counted_with_the_pending_ones(client, project_slug, db_for):
+def test_flagged_proposals_are_listed_and_counted_apart_from_the_pending_ones(client, project_slug, db_for):
     seed(db_for, project_slug, [("甲", "pending"), ("乙", "flagged"), ("丙", "flagged"), ("丁", "accepted")])
     body = client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()
     assert body["counts"] == {"pending": 1, "flagged": 2, "accepted": 1, "rejected": 0}
-    assert body["pending_by_kind"]["glossary"] == 3 and body["total"] == 4
+    assert body["pending_by_kind"] == {"glossary": 1, "character": 0, "style_guide": 0}
+    assert body["flagged_by_kind"] == {"glossary": 2, "character": 0, "style_guide": 0} and body["total"] == 4
     assert {i["key"]: i["status"] for i in body["items"]} == {
         "甲": "pending", "乙": "flagged", "丙": "flagged", "丁": "accepted",
     }

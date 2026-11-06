@@ -94,6 +94,11 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     character: 0,
     style_guide: 0,
   })
+  const [flaggedByKind, setFlaggedByKind] = useState<Record<ProposalKind, number>>({
+    glossary: 0,
+    character: 0,
+    style_guide: 0,
+  })
   const [total, setTotal] = useState(0)
   const [pendingFormsCount, setPendingFormsCount] = useState(0)
   // ponytail: the judge only flags glossary proposals; read the other kinds too if it ever flags them.
@@ -127,6 +132,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setJob(data.job)
     setCounts(data.counts)
     setPendingByKind(data.pending_by_kind)
+    setFlaggedByKind(data.flagged_by_kind)
     setTotal(data.total)
     setItems(data.items)
     setSelectedId((prev) => {
@@ -282,11 +288,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const handleRollback = (id: number) =>
     changeProposal(id, (i) => rollbackProposal(slug, i), 'Could not roll back proposal.')
 
-  // Proposals settled on the Flagged tab move the pending badges; the queue itself reloads when its tab opens.
+  // Proposals settled on the Flagged tab move the badges; the queue itself reloads when its tab opens.
   const refreshBadges = useCallback(async () => {
     try {
       const data = await getProposals(slug, 'glossary')
       setPendingByKind(data.pending_by_kind)
+      setFlaggedByKind(data.flagged_by_kind)
       setTotal(data.total)
       setFlaggedProposals(data.items.filter(isFlaggedGlossary))
     } catch {
@@ -449,10 +456,14 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   ]
 
   const acceptAllCount = (pendingByKind.glossary ?? 0) + (pendingByKind.character ?? 0)
+  // Reject remaining takes the pending and the flagged ones alike.
   const pendingCount =
     (pendingByKind.glossary ?? 0) +
     (pendingByKind.character ?? 0) +
-    (pendingByKind.style_guide ?? 0)
+    (pendingByKind.style_guide ?? 0) +
+    (flaggedByKind.glossary ?? 0) +
+    (flaggedByKind.character ?? 0) +
+    (flaggedByKind.style_guide ?? 0)
 
   const filteredItems = items.filter((i) => i.status === filter)
   const selectedProposal = filteredItems.find((i) => i.id === selectedId) ?? null
