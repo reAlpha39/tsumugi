@@ -306,6 +306,20 @@ test.describe('layout sweep', () => {
           expect(fit.overflow, `document overflow on Flagged at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         }
         await expect(page.getByRole('link', { name: '#123456789012' })).toBeVisible()
+        // The editor is the full proposal detail inside the card; it must not widen the page either.
+        const proposalCard = page.getByRole('article', { name: `${japanese} flagged proposal` })
+        await proposalCard.getByRole('button', { name: 'Edit' }).click()
+        const detail = proposalCard.getByRole('region', { name: 'Proposal detail' })
+        await expect(detail).toBeVisible()
+        const editing = await proposalCard.evaluate((article) => ({
+          cardOverflow: article.scrollWidth - article.clientWidth,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }))
+        expect(editing.cardOverflow, `editor card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(editing.overflow, `document overflow in the editor at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `editor detail overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        await page.screenshot({ path: `/tmp/task2-flagged-edit-${theme}-${width}.png`, fullPage: true })
+        await proposalCard.getByRole('button', { name: 'Close editor' }).click()
         await page.screenshot({ path: `/tmp/task2-flagged-${theme}-${width}.png`, fullPage: true })
       }
     }

@@ -594,6 +594,8 @@ export interface ProposalsOut {
   job: PrepareJob | null
   counts: Record<ProposalStatus, number>
   pending_by_kind: Record<ProposalKind, number>
+  /** Proposals the judge doubted; they wait on the Flagged tab, apart from the pending ones. */
+  flagged_by_kind: Record<ProposalKind, number>
   total: number
   items: Proposal[]
 }

@@ -235,6 +235,7 @@ test('getProposals asks for the kind it is given and defaults to glossary', asyn
         job: null,
         counts: { pending: 0, accepted: 0, rejected: 0 },
         pending_by_kind: { glossary: 0, character: 0, style_guide: 0 },
+        flagged_by_kind: { glossary: 0, character: 0, style_guide: 0 },
         total: 0,
         items: [],
       }),

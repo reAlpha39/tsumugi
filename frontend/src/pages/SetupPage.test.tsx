@@ -618,7 +618,7 @@ describe('SetupPage', () => {
 
   it('shows a Flagged tab counting flagged proposals plus entry flags', async () => {
     const flagged = proposal(1, { status: 'flagged', key: '秤事1' })
-    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([flagged], { pending_by_kind: { glossary: 1, character: 0, style_guide: 0 }, total: 1 }))
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([flagged]))
     vi.spyOn(api, 'getEntryFlags').mockResolvedValue([{
       id: 5, entry_id: 1, source_term: '聖杯', main_form: 'Grail', text: 'the Cup',
       reason: 'entry already has 4 forms', line_id: 7, created_at: '2026-11-06T00:00:00',
@@ -626,6 +626,9 @@ describe('SetupPage', () => {
     render(<MemoryRouter><SetupPage slug="s" /></MemoryRouter>)
     const tab = await screen.findByRole('tab', { name: /flagged/i })
     expect(await within(tab).findByText('2')).toBeInTheDocument()
+    expect(within(screen.getByRole('tab', { name: /glossary/i })).getByText('0')).toBeInTheDocument() // flagged is not pending
+    expect(screen.getByRole('button', { name: 'Accept all 0' })).toBeDisabled() // nothing pending to accept
+    expect(screen.getByRole('button', { name: /Reject remaining/ })).toBeEnabled() // but it would reject the flagged one
     await userEvent.click(tab)
     expect(await screen.findByRole('article', { name: /秤事1 flagged proposal/ })).toBeInTheDocument()
     expect(screen.getByRole('article', { name: /聖杯 entry flag/ })).toBeInTheDocument()
@@ -633,9 +636,7 @@ describe('SetupPage', () => {
 
   it('an accepted flagged proposal leaves the Flagged tab, shows under accepted and the counts follow without a reload', async () => {
     let status: 'flagged' | 'accepted' = 'flagged'
-    const out = () => proposalsOut([proposal(1, { status, key: '秤事1' })], {
-      pending_by_kind: { glossary: status === 'flagged' ? 1 : 0, character: 0, style_guide: 0 }, total: 1,
-    })
+    const out = () => proposalsOut([proposal(1, { status, key: '秤事1' })])
     vi.spyOn(api, 'getProposals').mockImplementation(async () => out())
     vi.spyOn(api, 'getEntryFlags').mockResolvedValue([])
     vi.spyOn(api, 'acceptProposal').mockImplementation(async () => { status = 'accepted'; return proposal(1, { status: 'accepted', key: '秤事1' }) })
@@ -643,12 +644,12 @@ describe('SetupPage', () => {
     const flaggedTab = await screen.findByRole('tab', { name: /flagged/i })
     const glossaryTab = screen.getByRole('tab', { name: /glossary/i })
     expect(await within(flaggedTab).findByText('1')).toBeInTheDocument()
-    expect(within(glossaryTab).getByText('1')).toBeInTheDocument()
+    expect(within(glossaryTab).getByText('0')).toBeInTheDocument()
     await userEvent.click(flaggedTab)
     await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
     expect(await screen.findByText('Nothing flagged.')).toBeInTheDocument()
     expect(within(flaggedTab).getByText('0')).toBeInTheDocument()
-    expect(await within(glossaryTab).findByText('0')).toBeInTheDocument()
+    expect(within(glossaryTab).getByText('0')).toBeInTheDocument()
     await userEvent.click(glossaryTab)
     expect(await screen.findByRole('button', { name: /accepted 1/i })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /accepted 1/i }))

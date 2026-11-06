@@ -16,7 +16,6 @@ from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
     KINDS,
-    OPEN_STATUSES,
     ProposalConflict,
     ProposalInvalid,
     accept,
@@ -256,13 +255,16 @@ def get_proposals(
 
         counts = {"pending": 0, "flagged": 0, "accepted": 0, "rejected": 0}
         pending_by_kind = {k: 0 for k in KINDS}
+        flagged_by_kind = {k: 0 for k in KINDS}
         total = 0
         for k, status, count in grouped:
             total += count
             if k == kind and status in counts:
                 counts[status] = count
-            if status in OPEN_STATUSES and k in pending_by_kind:  # a flagged proposal waits like a pending one
+            if status == "pending" and k in pending_by_kind:
                 pending_by_kind[k] += count
+            elif status == "flagged" and k in flagged_by_kind:  # waits for the owner on the Flagged tab, apart from the pending ones
+                flagged_by_kind[k] += count
 
         props = (
             db.query(Proposal)
@@ -275,6 +277,7 @@ def get_proposals(
             "job": job_out,
             "counts": counts,
             "pending_by_kind": pending_by_kind,
+            "flagged_by_kind": flagged_by_kind,
             "total": total,
             "items": items,
         }

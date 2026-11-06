@@ -112,10 +112,28 @@ describe('FlaggedItems', () => {
     expect(onProposalsChange).toHaveBeenCalledTimes(1)
   })
 
-  it('shows a load error when the flags cannot be read', async () => {
-    vi.spyOn(api, 'getEntryFlags').mockRejectedValue(new Error('boom'))
-    mount()
+  it('keeps the flagged proposals visible above a load error and clears it on retry', async () => {
+    const get = vi.spyOn(api, 'getEntryFlags').mockRejectedValue(new Error('boom'))
+    mount([flaggedProposal(1)])
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load flagged items.')
+    expect(screen.getByRole('article', { name: /秤事1/ })).toBeInTheDocument()
+    expect(screen.queryByText('Nothing flagged.')).not.toBeInTheDocument()
+    get.mockResolvedValue([flag])
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('article', { name: /聖杯 entry flag/ })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('says the list could not be refreshed, not that the accept failed, when only the reload fails', async () => {
+    const get = vi.spyOn(api, 'getEntryFlags').mockResolvedValue([])
+    vi.spyOn(api, 'acceptProposal').mockImplementation(async () => {
+      get.mockRejectedValue(new Error('boom'))
+      return { ...flaggedProposal(1), status: 'accepted' }
+    })
+    mount([flaggedProposal(1)])
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh the list.')
+    expect(screen.queryByText('Could not accept proposal.')).not.toBeInTheDocument()
   })
 
   it('wraps a 300-character reason and a long term inside the card', async () => {

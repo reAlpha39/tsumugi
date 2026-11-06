@@ -299,10 +299,16 @@ export function proposalsOut(
     character: items.filter((p) => p.kind === 'character' && p.status === 'pending').length,
     style_guide: items.filter((p) => p.kind === 'style_guide' && p.status === 'pending').length,
   }
+  const flagged_by_kind: Record<ProposalKind, number> = {
+    glossary: items.filter((p) => p.kind === 'glossary' && p.status === 'flagged').length,
+    character: items.filter((p) => p.kind === 'character' && p.status === 'flagged').length,
+    style_guide: items.filter((p) => p.kind === 'style_guide' && p.status === 'flagged').length,
+  }
   return {
     job: null,
     counts,
     pending_by_kind,
+    flagged_by_kind,
     total: items.length,
     items,
     ...overrides,
