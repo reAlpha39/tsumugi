@@ -4,14 +4,16 @@ from dataclasses import dataclass
 from sqlalchemy import Integer, bindparam, delete, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import GlossaryEntry, GlossaryForm, Line, TermNote
+from app.characters import character_keys
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Line, TermNote
 
 KIND_FIXED = "fixed"
 KIND_FLEXIBLE = "flexible"
 KINDS = (KIND_FIXED, KIND_FLEXIBLE)
 FORM_CAP = 4
 NOTE_CUT = 300
-
+ENTRY_ACTIONS = ("add", "make_flexible", "suggest", "none")
+CHARACTER_NAME_REASON = "a character's name stays fixed"
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,64 @@ def add_pending_form(db: Session, line: Line, new: NewForm, origin: str) -> Glos
                         line_id=line.id, draft_note=note_for(db, new.entry_id, line.id) or "", reason=new.reason.strip())
     db.add(form)
     return form
+
+
+@dataclass(frozen=True)
+class JudgeWrite:
+    ok: bool
+    reason: str  # empty when ok
+
+
+def _is_character_key(db: Session, term: str) -> bool:
+    return any(term in character_keys(character) for character in db.scalars(select(Character)))
+
+
+def _judge_row(line: Line, entry_id: int, status: str, text: str, when_note: str, reason: str) -> GlossaryForm:
+    return GlossaryForm(entry_id=entry_id, text=text, when_note=when_note, status=status, origin="judge",
+                        line_id=line.id, reason=reason.strip())
+
+
+def _refuse_and_flag(db: Session, line: Line, entry_id: int, text: str, reason: str) -> JudgeWrite:
+    db.add(_judge_row(line, entry_id, "flagged", text, "", reason))
+    return JudgeWrite(False, reason)
+
+
+def judge_write(db: Session, line: Line, entry_id: int, action: str, form: str, when_note: str, reason: str) -> JudgeWrite:
+    """Apply the one entry write a judge verdict asks for; a refusal says why and writes at most a flag."""
+    entry = db.get(GlossaryEntry, entry_id)
+    if entry is None:
+        return JudgeWrite(False, f"entry {entry_id} does not exist")
+    if action == "none":
+        return JudgeWrite(True, "")
+    if action not in ENTRY_ACTIONS:
+        return JudgeWrite(False, f"unknown action {action}")
+    text = form.strip()
+    if not text:
+        return JudgeWrite(False, "the form is empty")
+    if action == "suggest":
+        known = {*(t.casefold() for t in forms_of(db, entry)), *(t.casefold() for t in entry_hints(db, entry))}
+        if text.casefold() not in known:
+            db.add(_judge_row(line, entry_id, "suggested", text, "", reason))
+        return JudgeWrite(True, "")
+    if action == "add" and entry.kind != KIND_FLEXIBLE:
+        return JudgeWrite(False, f"entry {entry_id} is fixed")
+    if action == "make_flexible" and entry.kind != KIND_FLEXIBLE and _is_character_key(db, entry.source_term):
+        return _refuse_and_flag(db, line, entry_id, text, CHARACTER_NAME_REASON)
+    if text.casefold() in {t.casefold() for t in forms_of(db, entry)}:
+        return JudgeWrite(True, "")
+    if form_count(db, entry) >= FORM_CAP:
+        return _refuse_and_flag(db, line, entry_id, text, f"entry already has {FORM_CAP} forms")
+    entry.kind = KIND_FLEXIBLE
+    db.add(_judge_row(line, entry_id, "listed", text, when_note.strip(), reason))
+    return JudgeWrite(True, "")
+
+
+def entry_hints(db: Session, entry: GlossaryEntry) -> tuple[str, ...]:
+    return tuple(db.scalars(
+        select(GlossaryForm.text)
+        .where(GlossaryForm.entry_id == entry.id, GlossaryForm.status == "suggested")
+        .order_by(GlossaryForm.id)
+    ).all())
 
 
 def parse_term_notes(extra: Mapping | None) -> dict[int, str]:
