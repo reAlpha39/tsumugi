@@ -55,3 +55,20 @@ test('removes a listed form then notifies the editor', async () => {
   await waitFor(() => expect(remove).toHaveBeenCalledWith('s', 3))
   expect(onChanged).toHaveBeenCalledOnce()
 })
+
+test.each(['Save note', 'Keep bloom', 'Add form'])('%s protects its submitted inputs while the request is pending', async (action) => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  let resolve!: (value: typeof entry.forms[number]) => void
+  const response = new Promise<typeof entry.forms[number]>((done) => { resolve = done })
+  vi.spyOn(api, 'updateGlossaryForm').mockReturnValue(response)
+  vi.spyOn(api, 'keepGlossaryForm').mockReturnValue(response)
+  vi.spyOn(api, 'addGlossaryForm').mockReturnValue(response)
+  render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
+  if (action === 'Add form') await userEvent.type(screen.getByLabelText('New form'), 'draft')
+  await userEvent.click(screen.getByRole('button', { name: action }))
+  const inputs = action === 'Add form' ? ['New form', 'When to use new form'] : [action === 'Save note' ? 'When to use sakura' : 'When to use bloom']
+  for (const label of inputs) expect(screen.getByLabelText(label)).toBeDisabled()
+  resolve(entry.forms[0])
+  await waitFor(() => expect(screen.getByLabelText(inputs[0])).toBeEnabled())
+})

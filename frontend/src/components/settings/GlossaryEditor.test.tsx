@@ -259,3 +259,26 @@ test('unsaved flexible kind does not expose form actions', async () => {
   await userEvent.selectOptions(await screen.findByLabelText('Term 1 kind'), 'flexible')
   expect(screen.queryByRole('button', { name: 'Show forms for term 1' })).not.toBeInTheDocument()
 })
+
+test('a late form refresh does not replace a newer saved row snapshot', async () => {
+  const original = { ...sakura, kind: 'flexible' as const }
+  let resolveRefresh!: (value: GlossaryOut[]) => void
+  vi.spyOn(api, 'getGlossary').mockResolvedValueOnce([original]).mockReturnValueOnce(new Promise((resolve) => { resolveRefresh = resolve }))
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'addGlossaryForm').mockResolvedValue({ id: 9, text: 'flower', when_note: '', status: 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null })
+  vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ ...original, target_term: 'new name' })
+  const onDirtyChange = vi.fn()
+  render(<GlossaryEditor slug="s" onDirtyChange={onDirtyChange} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
+  await userEvent.type(screen.getByLabelText('New form'), 'flower')
+  await userEvent.click(screen.getByRole('button', { name: 'Add form' }))
+  await waitFor(() => expect(api.getGlossary).toHaveBeenCalledTimes(2))
+  await userEvent.clear(screen.getByLabelText('Term 1 English'))
+  await userEvent.type(screen.getByLabelText('Term 1 English'), 'new name')
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  await screen.findByRole('status')
+  resolveRefresh([original])
+  await waitFor(() => expect(screen.getByLabelText('Term 1 English')).toHaveValue('new name'))
+  await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+})
