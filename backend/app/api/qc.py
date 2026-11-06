@@ -1,4 +1,4 @@
-"""QC API routes: re-check preview and apply, punctuation fix, and per-issue dismiss."""
+"""QC API routes: re-check preview and apply, punctuation fix, dialogue quotes fix, and per-issue dismiss."""
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -10,10 +10,11 @@ from app.db.models import AiResponse, Project, Revision
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.qc.punctuation import to_ascii
+from app.qc.punctuation import to_ascii, with_dialogue_quotes
 from app.qc.recheck import preview, recheck_lines, translated_lines
 from app.qc.rules import GLOSSARY_CONSISTENCY, QcEnv, apply_qc, qc_env
 from app.queries import refuse_if_pipeline_running
+from app.translation.pipeline import LOCKED
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
@@ -52,6 +53,30 @@ def apply_qc_recheck(ctx: ProjectContext = Depends(project_ctx)) -> dict:
             "sent_back": report.sent_back,
             "by_reason": report.by_reason,
         }
+
+
+@router.post("/qc/fix-dialogue-quotes")
+def fix_dialogue_quotes(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """One pass over lines translated before every stage kept a speech's quote marks. A line a person reviewed or
+    approved is theirs and stays as it is."""
+    with ctx.Session() as db:
+        refuse_if_pipeline_running(db)
+        _, config, env = _settings(db, ctx)
+        fixed: list[int] = []
+        for line in translated_lines(db):
+            text = with_dialogue_quotes(line.source_raw, line.translation)
+            if line.status in LOCKED or text == line.translation:
+                continue
+            line.translation = text
+            rev = Revision(line_id=line.id, stage="qc", author="rule", text=text)
+            db.add(rev)
+            db.flush()
+            db.add(AiResponse(line_id=line.id, stage="qc", author="rule", action="fixed",
+                              note="Added the speech's quote marks", revision_id=rev.id))
+            apply_qc(line, config, env)
+            fixed.append(line.id)
+        db.commit()
+        return {"fixed": len(fixed), "line_ids": fixed}
 
 
 @router.post("/lines/{line_id}/qc/fix-punctuation")
