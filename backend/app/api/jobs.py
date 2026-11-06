@@ -175,6 +175,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
             fluency_runner = None
             escalate_runner = None
             fallback_runner = None
+            judge_runner = None
             if pipeline:
                 try:
                     autofix_runner = runner_for(request.app.state.settings, project, "autofix")
@@ -210,6 +211,13 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                         raise HTTPException(status_code=409, detail=str(e)) from None
                     except LookupError:
                         raise HTTPException(status_code=409, detail="no fallback runner") from None
+                if (project.stage_runners or {}).get("judge"):
+                    try:
+                        judge_runner = runner_for(request.app.state.settings, project, "judge")
+                    except AgyPathError as e:
+                        raise HTTPException(status_code=409, detail=str(e)) from None
+                    except LookupError:
+                        raise HTTPException(status_code=409, detail="no judge runner") from None
             options = body.options.model_dump() | (
                 {
                     "pipeline": True,
@@ -217,6 +225,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                     "fluency": fluency_runner is not None,
                     "escalate": escalate_runner is not None,
                     "fallback": fallback_runner is not None,
+                    "judge": judge_runner is not None,
                 }
                 if pipeline
                 else {}
@@ -228,6 +237,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 "fluency": fluency_runner,
                 "escalate": escalate_runner,
                 "fallback": fallback_runner,
+                "judge": judge_runner,
                 **({"names": runner} if pipeline else {}),
             }
             job = Job(
@@ -252,6 +262,7 @@ def _start(request: Request, ctx: ProjectContext, body: RunIn, *, pipeline: bool
                 "fluency_runner": fluency_runner,
                 "escalate_runner": escalate_runner,
                 "fallback_runner": fallback_runner,
+                "judge_runner": judge_runner,
             },
             daemon=True,
         ).start()

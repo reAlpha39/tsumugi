@@ -9,7 +9,7 @@ from app.assistant.usage import assistant_usage
 from app.db.models import Job
 from app.translation.events import figures_with_stages, stage_figures
 
-STAGE_ORDER = ["draft", "autofix", "review", "fluency", "escalate", "fallback"]
+STAGE_ORDER = ["draft", "autofix", "review", "fluency", "escalate", "judge", "fallback"]
 SPECIAL = {"prepare": ("scan", "Scan"), "names": ("naming", "Speaker naming")}
 EARLIER = ("earlier", "Earlier runs (runner not recorded)")
 TAIL = ["scan", "naming", "assistant", "earlier"]

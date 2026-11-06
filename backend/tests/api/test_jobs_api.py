@@ -783,6 +783,7 @@ def test_a_pipeline_run_hands_the_autofix_runner_to_the_pipeline_thread(client, 
         "fluency_runner": None,
         "escalate_runner": None,
         "fallback_runner": None,
+        "judge_runner": None,
     }
 
 
@@ -873,6 +874,7 @@ def test_pipeline_run_hands_review_runner_to_pipeline_thread(client, project_slu
         "fluency_runner": None,
         "escalate_runner": None,
         "fallback_runner": None,
+        "judge_runner": None,
     }
 
 
@@ -908,6 +910,7 @@ def test_pipeline_run_passes_none_when_review_runner_unset_or_empty(client, proj
         "fluency_runner": None,
         "escalate_runner": None,
         "fallback_runner": None,
+        "judge_runner": None,
     }
 
 
@@ -1028,6 +1031,7 @@ def test_pipeline_run_hands_fluency_runner_to_pipeline_thread(client, project_sl
         "fluency_runner": fluency_runner,
         "escalate_runner": None,
         "fallback_runner": None,
+        "judge_runner": None,
     }
 
 
@@ -1065,6 +1069,7 @@ def test_pipeline_run_passes_none_when_fluency_runner_unset_or_empty(
         "fluency_runner": None,
         "escalate_runner": None,
         "fallback_runner": None,
+        "judge_runner": None,
     }
 
 
@@ -1181,6 +1186,7 @@ def test_pipeline_run_hands_escalate_runner_to_pipeline_thread(client, project_s
         "fluency_runner": None,
         "escalate_runner": escalate_runner,
         "fallback_runner": None,
+        "judge_runner": None,
     }
 
 
@@ -1218,6 +1224,7 @@ def test_pipeline_run_passes_none_when_escalate_runner_unset_or_empty(
         "fluency_runner": None,
         "escalate_runner": None,
         "fallback_runner": None,
+        "judge_runner": None,
     }
 
 
@@ -1349,3 +1356,58 @@ def test_a_batch_reply_without_latency_does_not_count_in_the_average_reply(
     stats = client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["stats"]
     assert stats["avg_latency_ms"] == 2000
     assert stats["tokens_in"] == 2
+
+
+def test_start_resolves_the_judge_runner_or_answers_409(client, project_slug, db_for, monkeypatch):
+    draft_runner, autofix_runner, judge_runner = FakeRunner(), FakeRunner(), FakeRunner()
+    runners = {"draft": draft_runner, "autofix": autofix_runner, "judge": judge_runner}
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    started = threading.Event()
+    calls = []
+
+    def fake_run_pipeline(*args, **kwargs):
+        calls.append(kwargs)
+        started.set()
+
+    monkeypatch.setattr("app.api.jobs.run_pipeline", fake_run_pipeline)
+    assert client.patch(
+        f"/api/projects/{project_slug}",
+        json={"stage_runners": {"draft": "fake", "judge": "fake-judge"}},
+    ).status_code == 200
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 201
+    assert started.wait(5)
+    assert calls[0]["judge_runner"] is judge_runner
+    with db_for(project_slug) as db:
+        job = db.get(Job, r.json()["id"])
+        assert job.options["judge"] is True
+        assert job.summary["runners"]["judge"]["name"] == "fake"
+        job.status = "done"
+        db.commit()
+
+    def lookup(settings, project, stage):
+        if stage == "judge":
+            raise LookupError("no runner named unknown-runner")
+        return runners[stage]
+
+    monkeypatch.setattr("app.api.jobs.runner_for", lookup)
+    bad = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+    assert bad.status_code == 409
+    assert bad.json()["detail"] == "no judge runner"
+
+
+def test_judge_runner_is_off_when_unset(client, project_slug, db_for, monkeypatch):
+    runners = {"draft": FakeRunner(), "autofix": FakeRunner()}  # a lookup of "judge" would KeyError
+    monkeypatch.setattr("app.api.jobs.runner_for", lambda settings, project, stage: runners[stage])
+    calls = []
+    monkeypatch.setattr("app.api.jobs.run_pipeline", lambda *args, **kwargs: calls.append(kwargs))
+
+    r = client.post(f"/api/projects/{project_slug}/pipeline", json={"scope": {}, "options": {}})
+
+    assert r.status_code == 201
+    with db_for(project_slug) as db:
+        job = db.get(Job, r.json()["id"])
+        assert job.options["judge"] is False
+        assert "judge" not in job.summary["runners"]
