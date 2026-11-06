@@ -1,0 +1,66 @@
+import { useState, type KeyboardEvent } from 'react'
+import type { ParserKeySpec } from './parserKeys'
+
+function AddInput({ label, add }: { label: string; add: (value: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState('')
+  if (!open) return <button type="button" className="text-indigo underline underline-offset-2" onClick={() => setOpen(true)}>{label}</button>
+  return <input autoFocus aria-label={label} className="w-32 rounded-md border border-rule bg-paper px-2 py-1 text-sm" value={value}
+    onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => {
+      if (event.key === 'Enter') { event.preventDefault(); const next = value.trim(); if (next) { add(next); setValue('') } }
+      if (event.key === 'Escape') { event.preventDefault(); setOpen(false); setValue('') }
+    }} />
+}
+
+function Chips({ values, addLabel, onChange }: { values: string[]; addLabel: string; onChange: (next: string[]) => void }) {
+  return <div className="flex flex-wrap items-center gap-2">
+    {values.map((value, index) => <span key={`${value}-${index}`} className="inline-flex items-center gap-1 rounded-full border border-rule bg-paper px-2 py-1 text-sm">
+      {value}<button type="button" aria-label={`Remove ${value}`} className="text-muted" onClick={() => onChange(values.filter((_, i) => i !== index))}>×</button>
+    </span>)}
+    <AddInput label={addLabel} add={(value) => { if (!values.includes(value)) onChange([...values, value]) }} />
+  </div>
+}
+
+function Pairs({ value, addLabel, onChange }: { value: string[][]; addLabel: string; onChange: (next: string[][]) => void }) {
+  const [open, setOpen] = useState(false)
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const submit = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    const first = start.trim(), second = end.trim()
+    if (first && second) { onChange([...value, [first, second]]); setStart(''); setEnd('') }
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    {value.map(([first, second], index) => <span key={`${first}-${second}-${index}`} className="inline-flex items-center gap-1 rounded-full border border-rule bg-paper px-2 py-1 text-sm">
+      {first} … {second}<button type="button" aria-label={`Remove ${first} … ${second}`} className="text-muted" onClick={() => onChange(value.filter((_, i) => i !== index))}>×</button>
+    </span>)}
+    {open ? <><input autoFocus aria-label="Start tag" className="w-28 rounded-md border border-rule bg-paper px-2 py-1 text-sm font-mono" value={start} onChange={(event) => setStart(event.target.value)} onKeyDown={submit} /><input aria-label="End tag" className="w-28 rounded-md border border-rule bg-paper px-2 py-1 text-sm font-mono" value={end} onChange={(event) => setEnd(event.target.value)} onKeyDown={(event) => { submit(event); if (event.key === 'Enter' && start.trim() && end.trim()) setOpen(false) }} /></>
+      : <button type="button" className="text-indigo underline underline-offset-2" onClick={() => setOpen(true)}>{addLabel}</button>}
+  </div>
+}
+
+function TagAttr({ value, onChange }: { value: string | null; onChange: (next: string) => void }) {
+  const [tag = '', attribute = ''] = value?.split('.') ?? []
+  return <div className="flex items-center gap-1"><input aria-label="Tag" className="w-24 rounded-md border border-rule bg-paper px-2 py-1 text-sm font-mono" value={tag} onChange={(event) => onChange(`${event.target.value}.${attribute}`)} /><span>.</span><input aria-label="Attribute" className="w-24 rounded-md border border-rule bg-paper px-2 py-1 text-sm font-mono" value={attribute} onChange={(event) => onChange(`${tag}.${event.target.value}`)} /></div>
+}
+
+export function BlockControl({ spec, value, onChange, onEditJson }: {
+  spec: ParserKeySpec
+  value: unknown
+  onChange: (next: unknown) => void
+  onEditJson: () => void
+}) {
+  switch (spec.control) {
+    case 'toggle': return <label className="inline-flex items-center gap-2"><input type="checkbox" className="accent-indigo-solid" aria-label={spec.label} checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} /><span>On</span></label>
+    case 'tags': case 'names': return <Chips values={Array.isArray(value) ? value as string[] : []} addLabel={spec.addLabel ?? '+ Add'} onChange={onChange} />
+    case 'pairs': return <Pairs value={Array.isArray(value) ? value as string[][] : []} addLabel={spec.addLabel ?? '+ Pair'} onChange={onChange} />
+    case 'pattern': return <input aria-label={spec.label} className="w-full rounded-md border border-rule bg-paper px-2 py-1 text-sm font-mono" value={typeof value === 'string' ? value : ''} onChange={(event) => onChange(event.target.value === '' && spec.key === 'speaker_tag_pattern' ? null : event.target.value)} />
+    case 'tagAttr': return <TagAttr value={typeof value === 'string' ? value : null} onChange={onChange} />
+    case 'object': {
+      const ruby = value && typeof value === 'object' ? (value as Record<string, unknown>).ruby : null
+      const summary = Array.isArray(ruby) ? `ruby: ${ruby.join(', ')}` : 'custom'
+      return <div className="flex items-center gap-3"><span>{summary}</span><button type="button" className="text-indigo underline underline-offset-2" onClick={onEditJson}>Edit as JSON</button></div>
+    }
+  }
+}
