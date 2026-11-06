@@ -39,13 +39,14 @@ export interface SaveRowProps {
   onSave: () => void
   /** Said after "Saved.", e.g. that a re-import is needed. */
   note?: string | null
+  disabled?: boolean
 }
 
-export function SaveRow({ label, state, onSave, note }: SaveRowProps) {
+export function SaveRow({ label, state, onSave, note, disabled = false }: SaveRowProps) {
   return (
     <div className="mt-2">
       <div className="flex items-center gap-3">
-        <button type="button" className={primaryButton} disabled={state.busy} aria-busy={state.busy} onClick={onSave}>
+        <button type="button" className={primaryButton} disabled={state.busy || disabled} aria-busy={state.busy} onClick={onSave}>
           <ButtonSpinner on={state.busy} />
           {label}
         </button>

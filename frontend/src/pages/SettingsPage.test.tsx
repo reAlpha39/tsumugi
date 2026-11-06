@@ -379,6 +379,7 @@ test('saving a region-shaping parser change says a re-import is needed', async (
   vi.spyOn(api, 'updateProject')
     .mockResolvedValueOnce({ ...project(), parser_config: saved })
     .mockResolvedValueOnce({ ...project(), parser_config: saved })
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const box = await screen.findByLabelText('Parser settings')
   await userEvent.clear(box)
   await userEvent.click(box)
@@ -393,6 +394,7 @@ test('saving a region-shaping parser change says a re-import is needed', async (
 
 test('invalid parser JSON is not sent', async () => {
   renderSettings('text-box', { isHost: false })
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const box = await screen.findByLabelText('Parser settings')
   expect(box).toHaveValue(JSON.stringify({ boundary_tags: ['p'] }, null, 2))
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
@@ -406,6 +408,7 @@ test('invalid parser JSON is not sent', async () => {
 test('valid parser JSON is sent as an object', async () => {
   renderSettings('text-box', { isHost: false })
   const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const box = await screen.findByLabelText('Parser settings')
   await userEvent.clear(box)
   await userEvent.click(box)
@@ -540,6 +543,7 @@ describe('unsaved edits', () => {
     c.stub?.()
     const rendered = renderSettings(c.id, { isHost: true })
     await screen.findByRole('heading', { level: 2, name: c.returnHeading })
+    if (c.fieldLabel === 'Parser settings') await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
     await waitFor(() => expect(getField(c.fieldLabel)).not.toBeNull())
     const input = getField(c.fieldLabel)!
     if (c.clearFirst) await userEvent.clear(input)
@@ -562,6 +566,7 @@ describe('unsaved edits', () => {
     expect(await screen.findByRole('heading', { level: 2, name: c.targetHeading })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('link', { name: new RegExp(`^${c.returnLink}`) }))
     expect(await screen.findByRole('heading', { level: 2, name: c.returnHeading })).toBeInTheDocument()
+    if (c.fieldLabel === 'Parser settings') await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
     await waitFor(() => expect(getField(c.fieldLabel)).not.toBeNull())
     expect(getField(c.fieldLabel)).toHaveDisplayValue(c.originalValue)
 
@@ -580,6 +585,7 @@ describe('unsaved edits', () => {
   test('two edited parts of one page both count', async () => {
     renderSettings('text-box', { isHost: true })
     const chars = await screen.findByLabelText('Characters per line')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
     const parser = screen.getByLabelText('Parser settings')
 
     vi.spyOn(api, 'updateProject')
@@ -754,6 +760,7 @@ test('changing blank-line messages says to re-import', async () => {
   renderSettings('text-box', { isHost: false })
   const saved = { blank_line_ends_message: true }
   vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: saved })
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit as JSON' }))
   const box = await screen.findByLabelText('Parser settings')
   await userEvent.clear(box)
   await userEvent.paste(JSON.stringify(saved))
