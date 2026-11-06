@@ -27,7 +27,7 @@ export function GlossaryFields({
   const english = edit.english ?? item.payload.english
   const category = edit.category ?? item.payload.category
   const entryNote = edit.entry_note ?? item.payload.entry_note
-  const kind = edit.kind ?? item.payload.kind
+  const kind = edit.kind ?? item.payload.kind ?? 'fixed'  // a proposal from before kinds has none
 
   return (
     <>

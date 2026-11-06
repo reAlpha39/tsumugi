@@ -117,6 +117,15 @@ describe('ProposalDetail', () => {
     expect(onAccept).toHaveBeenCalledWith(1, expect.objectContaining({ kind: 'flexible' }))
   })
 
+  it('a glossary proposal from before kinds existed shows Fixed', async () => {
+    const item = proposal(1, { payload: {
+      english: 'Hakarigoto', category: 'concept', entry_note: '', marker: '',
+      evidence: { form_lines: 1, term_lines: 1 }, sample_line_ids: [1],
+    } as never })
+    render(<ProposalDetail item={item} busy={false} error={null} onAccept={vi.fn()} onReject={vi.fn()} onRestore={vi.fn()} onRollback={vi.fn()} />)
+    expect(screen.getByLabelText('Glossary kind')).toHaveValue('fixed')
+  })
+
   it('ProposalDetail shows an error and keeps the edits', async () => {
     const item = proposal(1, {
       payload: {
