@@ -12,6 +12,12 @@ import {
   getOverview,
   getPrompts, savePrompt, renderPrompt, randomLines, startTry, getTry, stopTry,
   getProposals,
+  addGlossaryForm,
+  keepGlossaryForm,
+  updateGlossaryForm,
+  removeGlossaryForm,
+  getPendingForms,
+  getTermNotes,
   getSpotCheck,
   judgeLine,
   listJobs,
@@ -25,6 +31,25 @@ import {
   startPrepare,
   startSpotSample,
 } from './api'
+
+test('glossary form functions use the glossary routes and methods', async () => {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({})))
+  vi.stubGlobal('fetch', fetchMock)
+  await addGlossaryForm('s', 2, { text: 'the great me', when_note: 'boasting' })
+  await keepGlossaryForm('s', 4, { when_note: 'grand context' })
+  await updateGlossaryForm('s', 4, { when_note: 'updated' })
+  await removeGlossaryForm('s', 4)
+  await getPendingForms('s')
+  await getTermNotes('s', 2)
+  expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
+    ['/api/projects/s/glossary/2/forms', 'POST', JSON.stringify({ text: 'the great me', when_note: 'boasting' })],
+    ['/api/projects/s/glossary/forms/4/keep', 'POST', JSON.stringify({ when_note: 'grand context' })],
+    ['/api/projects/s/glossary/forms/4', 'PATCH', JSON.stringify({ when_note: 'updated' })],
+    ['/api/projects/s/glossary/forms/4', 'DELETE', undefined],
+    ['/api/projects/s/glossary/pending-forms', 'GET', undefined],
+    ['/api/projects/s/glossary/2/notes', 'GET', undefined],
+  ])
+})
 
 test('listJobs fetches /api/projects/:slug/jobs with query params, keeping zero', async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ total: 0, items: [] }))

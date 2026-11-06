@@ -4,8 +4,8 @@ import * as api from '../../services/api'
 import type { GlossaryOut } from '../../types'
 import { GlossaryEditor } from './GlossaryEditor'
 
-const school: GlossaryOut = { id: 1, source_term: '学園', target_term: 'the academy', category: 'location', notes: 'Where the story starts' }
-const sakura: GlossaryOut = { id: 2, source_term: '桜', target_term: 'cherry tree', category: 'other', notes: '' }
+const school: GlossaryOut = { id: 1, source_term: '学園', target_term: 'the academy', category: 'location', notes: 'Where the story starts', kind: 'fixed', forms: [], note_count: 0 }
+const sakura: GlossaryOut = { id: 2, source_term: '桜', target_term: 'cherry tree', category: 'other', notes: '', kind: 'fixed', forms: [], note_count: 0 }
 
 function renderEditor(entries: GlossaryOut[]) {
   vi.spyOn(api, 'getGlossary').mockResolvedValue(entries)
@@ -31,6 +31,27 @@ test('the category can be one of location, item, concept and other', async () =>
   expect(options.map((o) => o.getAttribute('value'))).toEqual(['location', 'item', 'concept', 'other'])
 })
 
+test('kind is editable, saved, and marks the row dirty', async () => {
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([sakura])
+  const onDirtyChange = vi.fn()
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ ...sakura, kind: 'flexible' })
+  render(<GlossaryEditor slug="s" onDirtyChange={onDirtyChange} />)
+  const kind = await screen.findByLabelText('Term 1 kind')
+  expect(within(kind).getAllByRole('option').map((option) => option.textContent)).toEqual(['Fixed', 'Flexible'])
+  await userEvent.selectOptions(kind, 'flexible')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  expect(update).toHaveBeenCalledWith('s', 2, expect.objectContaining({ kind: 'flexible' }))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test('a flexible term can expand its forms', async () => {
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([{ ...sakura, kind: 'flexible' }])
+  render(<GlossaryEditor slug="s" />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
+  expect(await screen.findByText('Forms for 桜')).toBeInTheDocument()
+})
+
 test('saving a row sends all four fields and the row takes the server answer', async () => {
   const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ ...sakura, target_term: 'sakura tree', category: 'item', notes: 'Trimmed' })
   renderEditor([school, sakura])
@@ -39,7 +60,7 @@ test('saving a row sends all four fields and the row takes the server answer', a
   await userEvent.selectOptions(screen.getByLabelText('Term 2 category'), 'item')
   await userEvent.type(screen.getByLabelText('Term 2 notes'), '  Trimmed ')
   await userEvent.click(screen.getByRole('button', { name: 'Save term 2' }))
-  expect(update).toHaveBeenCalledWith('s', 2, { source_term: '桜', target_term: 'sakura tree', category: 'item', notes: '  Trimmed ' })
+  expect(update).toHaveBeenCalledWith('s', 2, { source_term: '桜', target_term: 'sakura tree', category: 'item', notes: '  Trimmed ', kind: 'fixed' })
   expect(await rowOf(2).findByRole('status')).toHaveTextContent('Saved')
   expect(screen.getByLabelText('Term 2 notes')).toHaveValue('Trimmed')
 })
@@ -76,7 +97,7 @@ test('saving one row does not throw away what is typed in another', async () => 
 })
 
 test('Add term appends an empty row in category other, whose save creates the term', async () => {
-  const create = vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
+  const create = vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '', kind: 'fixed', forms: [], note_count: 0 })
   renderEditor([school, sakura])
   await userEvent.click(await screen.findByRole('button', { name: 'Add term' }))
   expect(screen.getByLabelText('Term 3 Japanese')).toHaveValue('')
@@ -85,14 +106,14 @@ test('Add term appends an empty row in category other, whose save creates the te
   await userEvent.type(screen.getByLabelText('Term 3 Japanese'), '部室')
   await userEvent.type(screen.getByLabelText('Term 3 English'), 'club room')
   await userEvent.click(screen.getByRole('button', { name: 'Save term 3' }))
-  expect(create).toHaveBeenCalledWith('s', { source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
+  expect(create).toHaveBeenCalledWith('s', { source_term: '部室', target_term: 'club room', category: 'other', notes: '', kind: 'fixed' })
   expect(await rowOf(3).findByRole('status')).toHaveTextContent('Saved')
   expect(screen.getByRole('button', { name: 'Delete term 3' })).toBeInTheDocument()
 })
 
 test('a saved new row saves again as an update, not a second create', async () => {
-  vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
-  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'location', notes: '' })
+  vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '', kind: 'fixed', forms: [], note_count: 0 })
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'location', notes: '', kind: 'fixed', forms: [], note_count: 0 })
   renderEditor([])
   await userEvent.click(await screen.findByRole('button', { name: 'Add term' }))
   await userEvent.type(screen.getByLabelText('Term 1 Japanese'), '部室')
@@ -162,7 +183,7 @@ test('onDirtyChange tracks changes against saved and empty rows', async () => {
 test('onCountChange gets loaded count, then +1 after created term and -1 after delete', async () => {
   const onCountChange = vi.fn()
   vi.spyOn(api, 'getGlossary').mockResolvedValue([school, sakura])
-  vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '' })
+  vi.spyOn(api, 'createGlossaryEntry').mockResolvedValue({ id: 3, source_term: '部室', target_term: 'club room', category: 'other', notes: '', kind: 'fixed', forms: [], note_count: 0 })
   vi.spyOn(api, 'deleteGlossaryEntry').mockResolvedValue(undefined)
   render(<GlossaryEditor slug="s" onCountChange={onCountChange} />)
 
@@ -193,7 +214,7 @@ test('compact rows retain field and action order with errors under their entry',
   const row = japanese.closest('tr')!
   expect(row).toHaveClass('@max-[760px]:grid', '@max-[760px]:grid-cols-6')
   expect(Array.from(row.querySelectorAll('input, select, button')).map((el) => el.getAttribute('aria-label'))).toEqual([
-    'Term 1 Japanese', 'Term 1 English', 'Term 1 category', 'Term 1 notes', 'Save term 1', 'Delete term 1',
+    'Term 1 Japanese', 'Term 1 English', 'Term 1 category', 'Term 1 kind', 'Term 1 notes', 'Save term 1', 'Delete term 1',
   ])
   await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
   expect((await screen.findByRole('alert')).closest('tr')).toBe(row.nextElementSibling)
