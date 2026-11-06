@@ -16,6 +16,7 @@ test('shows the main form and listed and pending forms with editable notes', asy
   vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
   vi.spyOn(api, 'getTermNotes').mockResolvedValue([{ line_id: 5, note: 'Use for the plant', created_at: '2026-11-06T00:00:00Z' }])
   render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
+  expect(api.getPendingForms).not.toHaveBeenCalled()
   expect(await screen.findByText('cherry tree')).toBeInTheDocument()
   expect(screen.getByLabelText('When to use cherry tree')).toHaveValue('Use for the plant')
   expect(screen.getByLabelText('When to use sakura')).toHaveValue('Use when retaining the Japanese term')
@@ -24,7 +25,6 @@ test('shows the main form and listed and pending forms with editable notes', asy
 })
 
 test('Add form posts the text and when note', async () => {
-  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
   vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
   const add = vi.spyOn(api, 'addGlossaryForm').mockResolvedValue(entry.forms[0])
   render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
@@ -35,7 +35,6 @@ test('Add form posts the text and when note', async () => {
 })
 
 test('shows the server reason when the form cap is reached', async () => {
-  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
   vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
   vi.spyOn(api, 'addGlossaryForm').mockRejectedValue(new api.ApiError(409, { detail: 'entry already has 4 forms' }))
   render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
@@ -45,7 +44,6 @@ test('shows the server reason when the form cap is reached', async () => {
 })
 
 test('removes a listed form then notifies the editor', async () => {
-  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
   vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
   const remove = vi.spyOn(api, 'removeGlossaryForm').mockResolvedValue(undefined)
   const onChanged = vi.fn()
@@ -56,8 +54,22 @@ test('removes a listed form then notifies the editor', async () => {
   expect(onChanged).toHaveBeenCalledOnce()
 })
 
+test.each([
+  ['Keep bloom', 'bloom', 'keepGlossaryForm'],
+  ['Remove sakura', 'sakura', 'removeGlossaryForm'],
+] as const)('%s refreshes a form removed in another tab', async (action, staleText, method) => {
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, method).mockRejectedValue(new api.ApiError(404, { detail: 'form not found' }))
+  const onChanged = vi.fn()
+  const { rerender } = render(<GlossaryForms slug="s" entry={entry} onChanged={onChanged} />)
+  await userEvent.click(screen.getByRole('button', { name: action }))
+  await waitFor(() => expect(onChanged).toHaveBeenCalledOnce())
+  rerender(<GlossaryForms slug="s" entry={{ ...entry, forms: entry.forms.filter((form) => form.text !== staleText) }} onChanged={onChanged} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('That form was already removed.')
+  expect(screen.queryByText(staleText)).not.toBeInTheDocument()
+})
+
 test.each(['Save note', 'Keep bloom', 'Add form'])('%s protects its submitted inputs while the request is pending', async (action) => {
-  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
   vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
   let resolve!: (value: typeof entry.forms[number]) => void
   const response = new Promise<typeof entry.forms[number]>((done) => { resolve = done })
