@@ -202,41 +202,36 @@ def _update_review_template(maker: sessionmaker[Session]) -> None:
         db.commit()
 
 
+def _upgrade_defaults(maker: sessionmaker[Session], old: dict[str, tuple[str, str]]) -> None:
+    """Each stage whose active template is exactly its old default (system and user) takes the current default."""
+    with maker() as db:
+        for stage, (old_system, old_user) in old.items():
+            _, system, user = DEFAULT_TEMPLATES[stage]
+            db.execute(update(PromptTemplate).where(
+                PromptTemplate.stage == stage, PromptTemplate.is_active,
+                PromptTemplate.system_prompt == old_system,
+                PromptTemplate.user_prompt_template == old_user,
+            ).values(system_prompt=system, user_prompt_template=user))
+        db.commit()
+
+
 def _upgrade_notes_templates(maker: sessionmaker[Session]) -> None:
-    old = {
+    _upgrade_defaults(maker, {
         "draft": (DRAFT_SYSTEM_PRE_NOTES, DRAFT_USER_PRE_NOTES),
         "fluency": (FLUENCY_SYSTEM_PRE_NOTES, FLUENCY_USER_PRE_NOTES),
         "escalate": (ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES),
         "autofix": (AUTOFIX_SYSTEM_PRE_NOTES, AUTOFIX_USER),  # the user prompt did not change
         "review": (REVIEW_SYSTEM_PRE_NOTES, REVIEW_USER_PRE_JUDGE),  # the user prompt did not change in part 1
-    }
-    with maker() as db:
-        for stage, (old_system, old_user) in old.items():
-            _, system, user = DEFAULT_TEMPLATES[stage]
-            db.execute(update(PromptTemplate).where(
-                PromptTemplate.stage == stage, PromptTemplate.is_active,
-                PromptTemplate.system_prompt == old_system,
-                PromptTemplate.user_prompt_template == old_user,
-            ).values(system_prompt=system, user_prompt_template=user))
-        db.commit()
+    })
 
 
 def _upgrade_judge_templates(maker: sessionmaker[Session]) -> None:
     """A part 1 default review, fluency or escalate template gets `{{term_rule}}`; an edited one stays."""
-    old = {
+    _upgrade_defaults(maker, {
         "review": (REVIEW_SYSTEM_PRE_JUDGE, REVIEW_USER_PRE_JUDGE),
         "fluency": (FLUENCY_SYSTEM_PRE_JUDGE, FLUENCY_USER_PRE_JUDGE),
         "escalate": (ESCALATE_SYSTEM_PRE_JUDGE, ESCALATE_USER_PRE_JUDGE),
-    }
-    with maker() as db:
-        for stage, (old_system, old_user) in old.items():
-            _, system, user = DEFAULT_TEMPLATES[stage]
-            db.execute(update(PromptTemplate).where(
-                PromptTemplate.stage == stage, PromptTemplate.is_active,
-                PromptTemplate.system_prompt == old_system,
-                PromptTemplate.user_prompt_template == old_user,
-            ).values(system_prompt=system, user_prompt_template=user))
-        db.commit()
+    })
 
 
 def _add_ruby_emphasis_rule(maker: sessionmaker[Session]) -> None:

@@ -343,3 +343,22 @@ def test_an_edited_template_without_term_rule_renders_and_never_asks(db, project
     for build in (build_review_request, build_fluency_request, build_escalate_request):
         request = build(db, project, [line], SAMPLE_CONFIG, template=template, judge_on=True)
         assert '"ask"' not in request.system + request.user
+
+
+def test_part_one_review_and_escalate_with_the_pre_emphasis_ruby_line_reopen_as_the_current_default(tmp_path):
+    frozen = _frozen()
+    for stage in ("review", "escalate"):
+        system, user = frozen[f"{stage}_pre_judge"]
+        assert prompt.RUBY_RULE in system
+        path = tmp_path / f"{stage}.sqlite"
+        _stage_rows(open_db(path), [(stage, system.replace(prompt.RUBY_RULE, prompt.RUBY_RULE_BEFORE_EMPHASIS), user)])
+        open_db.cache_clear()
+        with open_db(path)() as db:
+            row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == stage, PromptTemplate.is_active))
+            assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES[stage][1:]
+
+
+def test_the_ask_rule_says_an_option_must_differ_from_the_stages_own_sentence():
+    for stage in ("review", "fluency", "escalate"):
+        assert "must differ from" in prompt.term_rule_text(stage, True)
+        assert "entry id shown in the glossary" in prompt.term_rule_text(stage, True)

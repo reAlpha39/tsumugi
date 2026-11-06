@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AiResponse, GlossaryEntry, GlossaryForm, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
+from app.engines.kirikiri.tags import mask
 from app.glossary_forms import ENTRY_ACTIONS, KIND_FLEXIBLE, JudgeWrite, entry_hints, forms_of, judge_write, notes_for_lines
 from app.translation.chunker import build_context, format_context
 from app.translation.escalate import over_budget
 from app.translation.judge_evidence import judge_evidence
-from app.translation.names import EMPTY, _glossary_line, characters_block
+from app.translation.names import EMPTY, _glossary_line, characters_block, plain_source
 from app.translation.prompt import LANG_NAMES, active_template, render
 from app.translation.runners import ChunkRequest, Reply, RunnerResult
 
@@ -71,7 +72,9 @@ def _parse_option(raw: object, baseline: str) -> Option | None:
     return Option(text, form.strip(), reason.strip(), raw.get("make_flexible") is True)
 
 
-def parse_ask(db: Session, line: Line, reply: Reply, *, stage: str, baseline: str) -> Ask | None:
+def parse_ask(
+    db: Session, line: Line, reply: Reply, *, stage: str, baseline: str, config: ParserConfig | None = None
+) -> Ask | None:
     """The stage's question about one entry in one line, or None when it is malformed or breaks a rule."""
     raw = reply.extra.get("ask") if isinstance(reply.extra, Mapping) else None
     if stage not in ("review", "fluency", "escalate") or not isinstance(raw, Mapping):
@@ -80,8 +83,8 @@ def parse_ask(db: Session, line: Line, reply: Reply, *, stage: str, baseline: st
     if not _is_id(entry_id) or not isinstance(raw_options, list) or not 1 <= len(raw_options) <= MAX_OPTIONS:
         return None
     entry = db.get(GlossaryEntry, entry_id)
-    if entry is None:
-        return None
+    if entry is None or not entry.source_term or entry.source_term not in plain_source(mask(line.source_raw, config or ParserConfig()).view):
+        return None  # a guessed id: the question is only about a term the line holds
     options = tuple(_parse_option(item, baseline) for item in raw_options)
     if None in options:
         return None
@@ -195,7 +198,9 @@ class Judged:
     error: str = ""
 
 
-def collect_asks(db: Session, stage: str, chunk: Sequence[Line], results: Sequence[RunnerResult]) -> tuple[Ask, ...]:
+def collect_asks(
+    db: Session, stage: str, chunk: Sequence[Line], results: Sequence[RunnerResult], config: ParserConfig | None = None
+) -> tuple[Ask, ...]:
     """The stage's questions of one chunk: a keep or rewrite reply that carries a valid `ask`."""
     by_id = {line.id: line for line in chunk}
     asks = []
@@ -205,7 +210,7 @@ def collect_asks(db: Session, stage: str, chunk: Sequence[Line], results: Sequen
             if line_id not in by_id or action not in ("keep", "rewrite"):
                 continue
             baseline = reply.text if action == "rewrite" else by_id[line_id].translation
-            if ask := parse_ask(db, by_id[line_id], reply, stage=stage, baseline=baseline or ""):
+            if ask := parse_ask(db, by_id[line_id], reply, stage=stage, baseline=baseline or "", config=config):
                 asks.append(ask)
     return tuple(asks)
 

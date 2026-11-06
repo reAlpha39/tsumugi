@@ -325,15 +325,16 @@ _ASK_RULE = (
     ' sentence for the whole line that uses the form>", "form": "<the English form used>", "reason": "<one sentence>",'
     ' "make_flexible": false}]}. Give up to 2 options, each a full sentence whose "text" contains its "form". Set'
     ' "make_flexible" to true only on a fixed entry, to ask that it become flexible with that form. Ask about one entry'
-    ' per line. Your own action and text are the baseline the judge compares the options with; it picks, so send your'
-    ' best answer as well.'
+    ' per line, using the entry id shown in the glossary. Your own action and text are the baseline the judge compares'
+    ' the options with: an option\'s "text" must differ from your own sentence, and you should send your best answer as well.'
 )
 _REVIEW_ASK_RULE = (
     '\nIf the line uses a different English form of a flexible glossary entry than its listed forms and a note fits, you may'
     ' ask a judge which listed form fits: include "ask": {"entry": <id>, "options": [{"text": "<the full English sentence'
     ' for the whole line that uses the form>", "form": "<the listed form>", "reason": "<one sentence>",'
     ' "make_flexible": false}]} with exactly one option, whose "form" is a listed form of that entry. Ask about listed'
-    ' forms only, one entry per line. Your own action is the baseline: the current line when you keep it.\n'
+    ' forms only, one entry per line, using the entry id shown in the glossary. Your own action is the baseline: the current'
+    ' line when you keep it, so the option\'s "text" must differ from the current line.\n'
 )
 
 

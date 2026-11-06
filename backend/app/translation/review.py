@@ -89,7 +89,7 @@ def build_review_request(
         context = with_history(context, history_lines)
 
     characters_text = characters_block(db, context) if characters else EMPTY
-    glossary_text = glossary_block(db, context)
+    glossary_text = glossary_block(db, context, show_ids=judge_on)
 
     lines_data = [
         {
