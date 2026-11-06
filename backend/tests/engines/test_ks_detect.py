@@ -1,3 +1,5 @@
+import pytest
+
 from app.engines.kirikiri.detect import (
     PARSER_NOTE,
     TAG_NAME_SPEAKER,
@@ -82,6 +84,19 @@ def test_per_line_japanese_attribute_loses_to_the_cast():
 def test_r_is_never_a_message_end():
     texts = [f"本文{n}a[r]\n本文{n}b[r]\n\n" for n in range(12)]
     assert detect_message_end(texts, ParserConfig()) == {"blank_line_ends_message": True}
+
+
+def blank_separated(per_script: int, ending: str) -> list[str]:
+    msgs = [f"【{NAMES[i % 3]}】本文{i}" for i in range(per_script)]
+    return ["\n\n".join(msgs) + f"\n{ending}\n" for _ in range(20)]
+
+
+@pytest.mark.parametrize(("per_script", "ending"), [(30, "@jump storage=next.ks"), (8, "@fadeout time=500")])
+def test_a_scene_command_after_blank_line_messages_is_not_a_message_end(per_script, ending):
+    texts = blank_separated(per_script, ending)
+    assert detect_message_end(texts, ParserConfig()) == {"blank_line_ends_message": True}
+    keys, _ = first_import_keys(texts, {})
+    assert "boundary_tags" not in keys
 
 
 def end_corpus(with_hitret: int) -> list[str]:

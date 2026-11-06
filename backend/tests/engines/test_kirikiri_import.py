@@ -329,6 +329,19 @@ def test_first_import_detects_blank_line_messages(tmp_path, count, boundary, exp
     if expected:
         assert len(result.files[0].messages) == 3
 
+@pytest.mark.parametrize(('per_script', 'ending', 'total'), [(30, '@jump storage=next.ks', 600), (8, '@fadeout time=500', 160)])
+def test_first_import_keeps_blank_line_messages_before_a_scene_command(tmp_path, per_script, ending, total):
+    game = tmp_path / 'game'
+    game.mkdir()
+    ext = tmp_path / 'ext'
+    ext.mkdir()
+    for i in range(20):
+        body = '\n\n'.join(f'【澪】本文{n}' for n in range(per_script))
+        (ext / f'{i}.ks').write_text(f'{body}\n{ending}\n', encoding='utf-8')
+    result = KirikiriAdapter(load_settings()).import_scripts(game, ext, tmp_path / 'w', {}, frozenset(), None, first_import=True)
+    assert 'boundary_tags' not in result.parser_keys
+    assert sum(len(f.messages) for f in result.files) == total
+
 @pytest.mark.parametrize(('first', 'config'), [(False, {}), (True, {'blank_line_ends_message': False})])
 def test_existing_or_explicit_config_makes_no_decision(tmp_path, first, config):
     game = tmp_path / 'game'
