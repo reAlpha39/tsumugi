@@ -8,6 +8,7 @@ Every script here is invented text (`tests/fixtures/advhd`), never a line from a
 """
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from app.engines.advhd import export as advhd_export
 from app.engines.advhd.adapter import AdvhdAdapter
 from app.engines.base import ExportMessage, StaleExport, promote_source
 from app.engines.kirikiri import scn
+from tests import fake_advhd_readers as readers
 from tests.engines.advhd import fake_tool as fake
 from tests.engines.advhd.helpers import FIXTURES, advhd_game
 from tests.engines.advhd.test_import import dump
@@ -50,8 +52,8 @@ def workdir(tmp_path):
     return work
 
 
-def export(workdir: Path, out: Path, messages: dict[str, list[ExportMessage]]) -> list[Path]:
-    return advhd_export.export_scripts(load_settings(), workdir, messages, out)
+def export(workdir: Path, out: Path, messages: dict[str, list[ExportMessage]], reader: str | None = "cp932-3") -> list[Path]:
+    return advhd_export.export_scripts(load_settings(), workdir, messages, out, reader)
 
 
 def message(entries: list[dict], ordinal: int, body: str, speaker: str | None = None) -> ExportMessage:
@@ -151,3 +153,97 @@ def test_the_bundled_tool_folder_is_untouched(tmp_path, workdir):
     before = config.read_bytes()
     export(workdir, tmp_path / "build/scripts", {REL: [message(ENTRIES_A, 0, "Good morning.")]})
     assert config.read_bytes() == before
+
+
+def spy_on_pins(monkeypatch) -> list[tuple[str, str]]:
+    """Every tool call the export makes, as (subcommand, the `AdvHdReader` the copy's config pinned at that call)."""
+    calls: list[tuple[str, str]] = []
+
+    def spy(settings, name, args, cwd=None):
+        calls.append((args[0], readers.pinned(Path(settings.tool_dir) / fake.CONFIG)))
+        return fake.run_tool(settings, name, args, cwd)
+
+    monkeypatch.setattr(scn, "run_tool", spy)
+    return calls
+
+
+def track_stages(monkeypatch) -> list[Path]:
+    """The tool copies `_nowrap_settings` makes during the test."""
+    stages: list[Path] = []
+    real = advhd_export._nowrap_settings
+
+    def keep_track(settings):
+        nowrap, stage = real(settings)
+        stages.append(stage)
+        return nowrap, stage
+
+    monkeypatch.setattr(advhd_export, "_nowrap_settings", keep_track)
+    return stages
+
+
+def test_the_write_and_the_read_back_both_see_the_pinned_reader(tmp_path, workdir, monkeypatch):
+    calls = spy_on_pins(monkeypatch)
+    shutil.copyfile(FIXTURES / "scene_d.ws2", workdir / "source" / REL)  # accepted by utf16-2, as its sidecar says
+    entries = json.loads((FIXTURES / "scene_d.json").read_text(encoding="utf-8"))
+    (workdir / "source" / f"{REL}.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(fake, "WRITTEN_ACCEPTED", ("utf16-2",))
+    out = tmp_path / "build/scripts"
+    assert export(workdir, out, {REL: [message(entries, 0, "Good morning.")]}, reader="utf16-2") == [out / REL]
+    assert calls == [("insertlocal", "utf16-2"), ("extractlocal", "utf16-2")]
+
+
+def test_the_bundled_config_stays_unpinned_and_the_copy_is_deleted(tmp_path, workdir, monkeypatch):
+    stages = track_stages(monkeypatch)
+    bundled = load_settings().tool_dir / fake.CONFIG
+    before = bundled.read_bytes()
+    export(workdir, tmp_path / "build/scripts", {REL: [message(ENTRIES_A, 0, "Good morning.")]})
+    assert bundled.read_bytes() == before and readers.pinned(bundled) == ""
+    assert len(stages) == 1 and not stages[0].exists()
+
+
+def test_the_copy_is_deleted_when_the_export_fails(tmp_path, workdir, monkeypatch):
+    stages = track_stages(monkeypatch)
+    fake.SKIP_WRITE = True
+    with pytest.raises(RuntimeError):
+        export(workdir, tmp_path / "build/scripts", {REL: [message(ENTRIES_A, 0, "Good morning.")]})
+    assert stages and not any(stage.exists() for stage in stages)
+
+
+def test_a_script_the_pinned_reader_cannot_read_fails_naming_the_script(tmp_path, workdir):
+    with pytest.raises(RuntimeError, match=r"01_00\.ws2"):  # scene_a is accepted by cp932-3 only
+        export(workdir, tmp_path / "build/scripts", {REL: [message(ENTRIES_A, 0, "Good morning.")]}, reader="cp932-1")
+    assert not (tmp_path / "build/scripts" / REL).exists()
+
+
+def test_the_read_back_uses_the_pinned_reader(tmp_path, workdir, monkeypatch):
+    """The `scene_A15` case: the written script is also accepted by cp932-2, which reads one entry fewer. Unpinned, the
+    read-back takes cp932-2 (the first that reaches the end) and the count check fails; pinned, cp932-3 reads it."""
+    monkeypatch.setattr(fake, "WRITTEN_ACCEPTED", ("cp932-2", "cp932-3"))
+    out = tmp_path / "build/scripts"
+    assert export(workdir, out, {REL: [message(ENTRIES_A, 0, "Good morning.")]}, reader="cp932-3") == [out / REL]
+    assert len(fake.read_back(out / REL)) == len(ENTRIES_A)
+
+
+@pytest.mark.parametrize("reader", [None, "", "cp932-9"])
+def test_without_a_known_reader_the_export_says_extract_again_and_runs_no_tool(tmp_path, workdir, monkeypatch, reader):
+    calls = spy_on_pins(monkeypatch)
+    out = tmp_path / "build/scripts"
+    with pytest.raises(RuntimeError, match="extract again"):
+        export(workdir, out, {REL: [message(ENTRIES_A, 0, "Good morning.")]}, reader=reader)
+    assert calls == [] and not out.exists()
+
+
+def test_nothing_translated_without_a_reader_is_still_nothing_to_export(tmp_path, workdir):
+    with pytest.raises(ValueError, match="nothing to export"):
+        export(workdir, tmp_path / "build/scripts", {REL: [], REL_B: []}, reader=None)
+
+
+def test_the_shared_nowrap_copy_leaves_the_reader_unpinned():
+    """Yu-ris shares `_nowrap_settings`: it must not pin an AdvHD reader."""
+    from app.engines.yuris.adapter import _nowrap_settings
+
+    nowrap, stage = _nowrap_settings(load_settings())
+    try:
+        assert readers.pinned(Path(nowrap.tool_dir) / fake.CONFIG) == ""
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
