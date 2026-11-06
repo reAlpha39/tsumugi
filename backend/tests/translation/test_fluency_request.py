@@ -411,3 +411,18 @@ def test_custom_template_without_preview_still_renders(ctx_with_lines):
         assert "Lines:" in req.user
         assert "Line without preview." in req.user
         assert req.line_ids == (l1.id,)
+
+
+def test_a_flexible_form_is_found_in_any_case(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        entry = GlossaryEntry(id=12, source_term="秘密日本語", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry)
+        db.flush()
+        db.add(GlossaryForm(entry_id=entry.id, text="The great me", status="pending", origin="fluency"))
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "So the great me arrives."
+        db.commit()
+        request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
+        assert "- Atashi-chan-sama | The great me (entry 12, flexible)" in request.user

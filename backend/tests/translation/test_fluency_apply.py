@@ -768,7 +768,7 @@ def test_a_backed_new_form_is_saved_and_pending(ctx_with_lines):
         db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
         line.status, line.translation = "drafted", "Atashi-chan-sama is here"
         db.flush(); apply_qc(line, SAMPLE_CONFIG); db.commit()
-        outcome = apply_fluency(db, line, Reply("the great me is here", "More natural", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=("Atashi-chan-sama",), form_groups=(("Atashi-chan-sama",),), standalone_honorifics=True)
+        outcome = apply_fluency(db, line, Reply("the great me is here", "More natural", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(("Atashi-chan-sama",),), standalone_honorifics=True)
         assert outcome.action == "rewrote"
         form = db.query(GlossaryForm).filter_by(entry_id=entry.id).one()
         assert (form.status, form.origin, form.line_id, form.draft_note) == ("pending", "fluency", line.id, "boasting")
@@ -784,7 +784,7 @@ def test_an_unbacked_new_form_flags_the_line(ctx_with_lines):
         db.add(entry); db.flush()
         line.status, line.translation = "drafted", "Atashi-chan-sama is here"
         apply_qc(line, SAMPLE_CONFIG); db.commit()
-        result = apply_fluency(db, line, Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=("Atashi-chan-sama",), form_groups=(("Atashi-chan-sama",),), standalone_honorifics=True)
+        result = apply_fluency(db, line, Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(("Atashi-chan-sama",),), standalone_honorifics=True)
         assert result.action == "flagged"
         assert "New form refused: no Draft note on this line backs it" in result.note
         assert line.translation == "Atashi-chan-sama is here"
@@ -805,10 +805,10 @@ def test_a_second_chunk_sees_the_first_chunks_form(ctx_with_lines):
             apply_qc(line, SAMPLE_CONFIG)
         db.commit()
         first = db.get(Line, lines[1].id)
-        first_result = apply_fluency(db, first, Reply("the great me is here", "Boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=first.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(entry.target_term,), form_groups=(forms_of(db, entry),), standalone_honorifics=True)
+        first_result = apply_fluency(db, first, Reply("the great me is here", "Boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=first.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(forms_of(db, entry),), standalone_honorifics=True)
         assert first_result.action == "rewrote"
         second = db.get(Line, lines[2].id)
-        second_result = apply_fluency(db, second, Reply("The Great Me is here", "Same boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"THE GREAT ME","reason":"a boast"}}), selected=second.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(entry.target_term,), form_groups=(forms_of(db, entry),), standalone_honorifics=True)
+        second_result = apply_fluency(db, second, Reply("The Great Me is here", "Same boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"THE GREAT ME","reason":"a boast"}}), selected=second.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=(forms_of(db, entry),), standalone_honorifics=True)
         assert second_result.action == "rewrote"
         assert db.query(GlossaryForm).filter_by(entry_id=entry.id).count() == 1
 
@@ -829,7 +829,7 @@ def test_a_fifth_form_flags_the_line_and_keeps_its_existing_wording(ctx_with_lin
         db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boasting"))
         line.status, line.translation = "drafted", "Atashi-chan-sama is here"
         apply_qc(line, SAMPLE_CONFIG); db.commit()
-        result = apply_fluency(db, line, Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(entry.target_term,), form_groups=((entry.target_term,),), standalone_honorifics=True)
+        result = apply_fluency(db, line, Reply("the great me is here", "A boast", {"action":"rewrite", "new_form":{"entry":entry.id,"form":"the great me","reason":"a boast"}}), selected=line.translation, author="polisher", job_id=None, config=SAMPLE_CONFIG, include_accepted=False, glossary_targets=(), form_groups=((entry.target_term,),), standalone_honorifics=True)
         assert result.action == "flagged"
         assert line.translation == "Atashi-chan-sama is here"
         assert "New form refused: entry " + str(entry.id) + " already has 4 forms" in result.note

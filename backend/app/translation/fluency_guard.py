@@ -185,8 +185,9 @@ def check_rewrite(
 
 
 def _term_pattern(raw_term: str) -> re.Pattern[str] | None:
+    """A flexible form in any case: its capital may only mark the sentence start it was recorded from."""
     term = _normalize(raw_term).strip()
     if not term:
         return None
-    flags = 0 if term[0].isupper() else re.IGNORECASE
+    flags = re.IGNORECASE
     return re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", flags)
