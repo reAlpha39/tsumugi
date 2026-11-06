@@ -12,9 +12,15 @@ from tests.engines.advhd.helpers import advhd_game, build_arc
 FIXTURES = Path(__file__).parents[2] / "fixtures/advhd"
 SCENE_A = (FIXTURES / "scene_a.ws2").read_bytes()
 SCENE_B = (FIXTURES / "scene_b.ws2").read_bytes()
+SCENE_C = (FIXTURES / "scene_c.ws2").read_bytes()  # accepted by cp932-1 and cp932-3, which read it differently
+SCENE_D = (FIXTURES / "scene_d.ws2").read_bytes()  # accepted by utf16-2 only
+SCENE_E = (FIXTURES / "scene_e.ws2").read_bytes()  # no text, accepted by utf16-1 only
+SCENE_G = (FIXTURES / "scene_g.ws2").read_bytes()  # accepted by cp932-1 and utf16-1
 EMPTY = b"\x16\x00\x00\x64EMPTY"
 BROKEN = b"\x00\x01not a script"
 ENTRIES_A = json.loads((FIXTURES / "scene_a.json").read_text(encoding="utf-8"))
+ENTRIES_C3 = json.loads((FIXTURES / "scene_c.json").read_text(encoding="utf-8"))
+ENTRIES_G = json.loads((FIXTURES / "scene_g.json").read_text(encoding="utf-8"))
 
 
 def test_each_script_is_read_and_keyed_by_its_archive(tools, tmp_path):
@@ -34,9 +40,9 @@ def test_a_script_the_tool_cannot_read_is_reported_not_written(tools, tmp_path):
 
 
 def test_a_script_with_no_text_keeps_its_bytes_and_gets_no_entries(tools, tmp_path):
-    game = advhd_game(tmp_path, {"Rio1.arc": {"CG_PAGE.ws2": EMPTY}})
+    game = advhd_game(tmp_path, {"Rio1.arc": {"CG_PAGE.ws2": EMPTY, "01_00.ws2": SCENE_A}})  # A decides the reader
     got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
-    assert got.entries == {"Rio1/CG_PAGE.ws2": []}
+    assert got.entries["Rio1/CG_PAGE.ws2"] == []
     assert got.scripts["Rio1/CG_PAGE.ws2"] == EMPTY
 
 
@@ -132,3 +138,124 @@ def test_an_entry_named_only_ws2_is_not_a_script(tools, tmp_path, name):
     game = advhd_game(tmp_path, {"Rio1.arc": {name: SCENE_A, "01_00.ws2": SCENE_B}})
     got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
     assert sorted(got.scripts) == ["Rio1/01_00.ws2"]
+
+
+# --- the game's reader (one pinned reader per game) ---
+
+
+def _watching(tools):
+    """A `run` that notes, for each call, the config it reads with (the pin) and where the tool sits."""
+    seen = []
+
+    def run(command, cwd):
+        config = Path(command[0]).with_name("VNTextPatch.exe.config")
+        seen.append((Path(command[0]), config.read_text(encoding="utf-8")))
+        return tools.run(command, cwd)
+
+    return seen, run
+
+
+def _pinned_calls(seen, tools):
+    bundled = tools.settings.tool_dir / "VNTextPatch" / "VNTextPatch.exe"
+    return [(exe, text) for exe, text in seen if exe != bundled]
+
+
+def test_the_game_reader_is_the_one_the_unambiguous_scripts_agree_on(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_B}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert got.reader == "cp932-3"
+
+
+def test_a_script_whose_first_reader_differs_is_read_again_pinned(tools, tmp_path):
+    logged = []
+    seen, run = _watching(tools)
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_C}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, run)
+    assert got.entries["Rio1/02_00.ws2"] == ENTRIES_C3  # three entries, where its first reader (cp932-1) read two
+    assert got.entries["Rio1/01_00.ws2"] == ENTRIES_A
+    pinned = _pinned_calls(seen, tools)
+    assert len(pinned) == 1 and 'value="cp932-3"' in pinned[0][1]
+    assert [m for m in logged if "cp932-3" in m and "02_00.ws2" in m]
+    assert got.unreadable == []
+
+
+def test_a_script_the_games_reader_cannot_read_keeps_its_first_read_and_is_named(tools, tmp_path):
+    logged = []
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_G}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, tools.run)
+    assert got.entries["Rio1/02_00.ws2"] == ENTRIES_G  # its cp932-1 read
+    assert got.scripts["Rio1/02_00.ws2"] == SCENE_G
+    assert got.unreadable == []
+    assert got.originals["Rio1"]
+    assert [m for m in logged if "02_00.ws2" in m and "cp932-1" in m and "Build" in m]
+
+
+def test_scripts_that_name_two_readers_fail_naming_both(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_D}})
+    with pytest.raises(ImportFailed) as failed:
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    reason = failed.value.reason
+    assert "cp932-3" in reason and "utf16-2" in reason and "01_00.ws2" in reason and "02_00.ws2" in reason
+
+
+def test_no_unambiguous_script_fails(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"02_00.ws2": SCENE_C}})
+    with pytest.raises(ImportFailed) as failed:
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    reason = failed.value.reason
+    assert "02_00.ws2" in reason and "cp932-1" in reason and "cp932-3" in reason
+
+
+def test_a_failed_choice_writes_nothing_and_leaves_no_copy(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_D}})
+    with pytest.raises(ImportFailed):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, tools.run)
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_a_script_with_no_text_does_not_vote(tools, tmp_path):
+    """scene_e has no text and only utf16-1 reads it: were it a voter, it would name a second reader."""
+    logged = []
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "03_00.ws2": SCENE_E}})
+    got = extract_scripts(tools.settings, game, tmp_path / "work", logged.append, tools.run)
+    assert got.reader == "cp932-3"
+    assert got.entries["Rio1/03_00.ws2"] == []
+    assert got.unreadable == []
+
+
+def test_a_missing_readers_line_fails_naming_the_dll(tools, tmp_path):
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A}})
+    with pytest.raises(ImportFailed, match="VNTextPatch.Shared.dll") as failed:
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, lambda c, cwd: (0, ["Total lines: 3"]))
+    assert failed.value.relative_path.endswith("01_00.ws2")
+
+
+def test_the_pinned_copy_is_deleted_and_the_bundled_folder_is_untouched(tools, tmp_path):
+    config = tools.settings.tool_dir / "VNTextPatch" / "VNTextPatch.exe.config"
+    before = config.read_bytes()
+    seen, run = _watching(tools)
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_C}})
+    extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, run)
+    assert _pinned_calls(seen, tools)
+    assert list((tmp_path / "work").iterdir()) == []
+    assert config.read_bytes() == before
+
+
+def test_the_pinned_copy_is_deleted_when_a_pinned_call_raises(tools, tmp_path):
+    def run(command, cwd):
+        if Path(command[0]).parent.parent.parent.parent == tmp_path / "work":  # the copy under the work folder
+            raise OSError("boom")
+        return tools.run(command, cwd)
+
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_C}})
+    with pytest.raises(OSError, match="boom"):
+        extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, run)
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_no_pinned_copy_is_made_when_every_script_already_used_the_games_reader(tools, tmp_path):
+    seen, run = _watching(tools)
+    game = advhd_game(tmp_path, {"Rio1.arc": {"01_00.ws2": SCENE_A, "02_00.ws2": SCENE_B}})
+    extract_scripts(tools.settings, game, tmp_path / "work", lambda _: None, run)
+    assert len(seen) == 2 and _pinned_calls(seen, tools) == []
+
