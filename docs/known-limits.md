@@ -187,3 +187,8 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - Switching a flexible entry to fixed keeps its forms in the database (switching back restores them); pending forms of a fixed entry still show on Reference > Forms.
 - The Judge (part 2 of the spec) is not built: with forms of equal fit, the runner picks.
 - e2e `log prose stays whole while paths wrap inside a narrow pane` (`e2e/layout.spec.ts`) fails on `main` (`b649890`) and on this branch alike (`Cannot read properties of undefined (reading 'textContent')`); not investigated.
+
+## Dialogue quote marks
+
+- Every stage write puts back a `"` a runner dropped from a line whose Japanese is one speech in 「」 or 『』 (`with_dialogue_quotes`). A speech that runs on into the next line, English with typographic quotes (QC flags those separately), and English with several quoted parts are left alone. A person's edit is never changed.
+- Lines translated earlier are fixed once with `POST /api/projects/{slug}/qc/fix-dialogue-quotes` (no button; it skips reviewed and approved lines and writes a History entry per line). The two added characters can push a line already at the box limit over it; the line keeps its status and QC shows the overflow.
