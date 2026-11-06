@@ -8,10 +8,10 @@ from sqlalchemy import create_engine, event, exists, insert, literal, select, up
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.schema import CreateColumn, CreateTable, Table
+from sqlalchemy.schema import CreateColumn, Table
 
 from app.characters import clear_stale_speaker_names, fill_name_parts
-from app.db.models import Base, GlossaryForm, Job, PromptTemplate
+from app.db.models import Base, Job, PromptTemplate
 from app.translation.prompt import (
     DEFAULT_TEMPLATES,
     REVIEW_SYSTEM_M3A,
@@ -50,7 +50,6 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
 
     _create_tables(engine)
     _add_missing_columns(engine)
-    _migrate_glossary_form_ids(engine)
     _add_missing_indexes(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     _migrate_character_names(maker)
@@ -137,20 +136,6 @@ def _add_missing_columns(engine: Engine) -> None:
                     # Another thread opening the same database added it between our read and this ALTER.
                     if "duplicate column name" not in str(exc.orig):
                         raise
-
-
-def _migrate_glossary_form_ids(engine: Engine) -> None:
-    """Preserve existing forms while preventing future reuse of their IDs."""
-    with engine.connect() as conn:
-        conn.exec_driver_sql("BEGIN IMMEDIATE")
-        ddl = conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='table' AND name='glossary_form'").scalar_one()
-        if "AUTOINCREMENT" not in ddl.upper():
-            conn.exec_driver_sql("ALTER TABLE glossary_form RENAME TO glossary_form_old")
-            conn.exec_driver_sql(str(CreateTable(GlossaryForm.__table__).compile(dialect=engine.dialect)))
-            columns = ", ".join(col.name for col in GlossaryForm.__table__.columns)
-            conn.exec_driver_sql(f"INSERT INTO glossary_form ({columns}) SELECT {columns} FROM glossary_form_old")
-            conn.exec_driver_sql("DROP TABLE glossary_form_old")
-        conn.commit()
 
 
 def _add_missing_indexes(engine: Engine) -> None:
