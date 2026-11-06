@@ -27,6 +27,7 @@ from app.engines.base import (
     StaleExport,
 )
 from app.engines.kirikiri import scn
+from app.engines.kirikiri.detect import PARSER_NOTE, blank_line_fallback  # noqa: F401  (PARSER_NOTE is re-exported)
 from app.engines.kirikiri.ks_parser import (
     Edit,
     NotText,
@@ -38,8 +39,6 @@ from app.engines.kirikiri.ks_parser import (
     render_script,
 )
 from app.engines.kirikiri.xp3_reader import Xp3Entry, Xp3FormatError, read_entry, read_index
-
-PARSER_NOTE = "Most scripts have no [p], [cm] or [er]: a blank line ends a message (Settings › Text box)"
 
 DESCRAMBLER = "KirikiriDescrambler.exe"
 XP3PACK = "Xp3Pack.exe"
@@ -84,16 +83,6 @@ def _is_text(data: bytes) -> bool:
     except NotText:
         return False
     return True
-
-
-def _has_text_line(text: str) -> bool:
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith((";", "@", "*")):
-            continue
-        if re.sub(r"\[[^\]]*\]", "", line).strip():
-            return True
-    return False
 
 
 class KirikiriAdapter(EngineAdapter):
@@ -188,11 +177,7 @@ class KirikiriAdapter(EngineAdapter):
         else:
             decoded = [self._stage_and_decode(stage, rel, data, extracted_dir is None) for rel, data in scripts]
             if decide_blank_lines:
-                texts = [text for _, _, text in decoded if _has_text_line(text)]
-                tags = "|".join(re.escape(tag) for tag in config.boundary_tags)
-                boundary = re.compile(r"\[(?:" + tags + r")(?:\s[^\]]*)?\s*\]", re.IGNORECASE) if tags else None
-                with_boundary = sum(bool(boundary and boundary.search(text)) for text in texts)
-                decision = len(texts) >= 10 and with_boundary * 10 < len(texts)
+                decision = blank_line_fallback([text for _, _, text in decoded], config)
                 config = replace(config, blank_line_ends_message=decision)
             files = [
                 f for rel, data, text in decoded
