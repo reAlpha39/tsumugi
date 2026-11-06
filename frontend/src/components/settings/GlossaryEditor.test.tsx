@@ -329,3 +329,8 @@ test('a stale form refresh preserves drafts while removing the missing form', as
   expect(screen.getByLabelText('New form')).toHaveValue('form draft')
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })
+
+test('the Japanese term is a single-line field, so a term cannot hold a line break', async () => {
+  renderEditor([school])
+  expect((await screen.findByLabelText('Term 1 Japanese')).tagName).toBe('INPUT')
+})
