@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { addGlossaryForm, getPendingForms, getTermNotes, keepGlossaryForm, removeGlossaryForm, updateGlossaryForm } from '../../services/api'
-import type { GlossaryForm, GlossaryOut, PendingForm, TermNoteOut } from '../../types'
+import { addGlossaryForm, ApiError, getTermNotes, keepGlossaryForm, removeGlossaryForm, updateGlossaryForm } from '../../services/api'
+import type { GlossaryForm, GlossaryOut, TermNoteOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
@@ -8,7 +8,6 @@ import { input } from './fieldStyles'
 import { useReportDirty } from './useDirty'
 
 export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug: string; entry: GlossaryOut; onChanged: () => void; onDirtyChange?: (dirty: boolean) => void }) {
-  const [pending, setPending] = useState<PendingForm[]>([])
   const [notes, setNotes] = useState<TermNoteOut[]>([])
   const [values, setValues] = useState<Record<number, string>>({})
   const [text, setText] = useState('')
@@ -19,10 +18,9 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
 
   useEffect(() => {
     let current = true
-    Promise.all([getPendingForms(slug), getTermNotes(slug, entry.id)]).then(
-      ([allPending, termNotes]) => {
+    getTermNotes(slug, entry.id).then(
+      (termNotes) => {
         if (!current) return
-        setPending(allPending.filter((form) => form.entry_id === entry.id))
         setNotes(termNotes)
       },
       (err) => current && setError(detailMessage(err, 'Could not load glossary notes.')),
@@ -70,7 +68,10 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
       setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
-      setError(detailMessage(err, 'Could not keep the form.'))
+      if (err instanceof ApiError && err.status === 404) {
+        onChanged()
+        setError('That form was already removed.')
+      } else setError(detailMessage(err, 'Could not keep the form.'))
     } finally {
       setBusy(null)
     }
@@ -85,13 +86,16 @@ export function GlossaryForms({ slug, entry, onChanged, onDirtyChange }: { slug:
       setRefresh((n) => n + 1)
       onChanged()
     } catch (err) {
-      setError(detailMessage(err, 'Could not remove the form.'))
+      if (err instanceof ApiError && err.status === 404) {
+        onChanged()
+        setError('That form was already removed.')
+      } else setError(detailMessage(err, 'Could not remove the form.'))
     } finally {
       setBusy(null)
     }
   }
 
-  const forms = [...entry.forms, ...pending.filter((form) => !entry.forms.some((listed) => listed.id === form.id))]
+  const forms = entry.forms
   const dirty = !!text || !!whenNote || forms.some((form) => values[form.id] !== undefined && values[form.id] !== form.when_note)
   useReportDirty(dirty, onDirtyChange)
   return (
