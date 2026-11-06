@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from sqlalchemy import select
 
 from app.db.models import PromptTemplate
@@ -210,3 +212,24 @@ def test_historical_autofix_and_review_defaults_upgrade(tmp_path):
 def test_pre_emphasis_autofix_and_review_defaults_upgrade_to_the_current_ones(tmp_path):
     for stage in ("autofix", "review"):
         assert _historical_row(tmp_path / f"{stage}-ruby.sqlite", stage, pre_emphasis=True) == DEFAULT_TEMPLATES[stage][1:]
+
+
+def test_judge_default_template_checks():
+    _, system, user = DEFAULT_TEMPLATES["judge"]
+    check_template("judge", system, user)
+    for phrase in ("never write a new sentence", "keep the baseline unless", "weigh the evidence"):
+        assert phrase in system
+    assert "{{evidence}}" in user and "{{lines}}" in user
+
+
+def test_only_the_judge_sees_evidence():
+    assert "evidence" in prompt.STAGE_VARIABLES["judge"] and "evidence" in prompt.CHIP_VARIABLES["judge"]
+    assert all("evidence" not in names for stage, names in prompt.STAGE_VARIABLES.items() if stage != "judge")
+    with pytest.raises(prompt.TemplateError):
+        check_template("draft", "system", "{{evidence}} {{lines}}")
+
+
+def test_a_new_database_seeds_the_judge_template(tmp_path):
+    with open_db(tmp_path / "judge.sqlite")() as db:
+        row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "judge", PromptTemplate.is_active))
+        assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["judge"][1:]
