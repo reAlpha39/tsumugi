@@ -42,8 +42,9 @@ class Settled:
     """What a usable verdict decides: `verdict` accept or edit (with `edits` for `accept()`), or flag."""
 
     verdict: str
-    reason: str
+    reason: str  # the judge's own
     edits: Mapping[str, str]
+    gate: str = ""  # why the code gate turned the verdict into a flag, when it did
 
 
 def judge_scan_request(
@@ -145,9 +146,9 @@ def settle(proposal: Proposal, reply: Reply | None, characters: Sequence[Charact
     english = edits.get("english", payload.get("english", ""))
     if holder is not None and (name := (holder.name_en or "").strip()):
         if english.casefold() != name.casefold():
-            return Settled("flag", NAME_MISMATCH, {})
+            return Settled("flag", reason, {}, NAME_MISMATCH)
     elif "english" in edits:
         pattern = _word_pattern(english)
         if not any(pattern.search(_flat(t)) for t in translations):
-            return Settled("flag", UNBACKED_EDIT, {})
+            return Settled("flag", reason, {}, UNBACKED_EDIT)
     return Settled("edit" if edits else "accept", reason, edits)

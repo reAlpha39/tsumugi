@@ -842,9 +842,10 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
             tally["failed"] += 1
             continue
         before = prop.payload
-        prop.payload = {**before, "judged": {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name}}
+        judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name}
+        prop.payload = {**before, "judged": {**judged, **({"gate": settled.gate} if settled.gate else {})}}
         if settled.verdict == "flag":
-            flag(db, prop, settled.reason)
+            flag(db, prop, settled.gate or settled.reason)
             tally["flagged"] += 1
             continue
         try:
@@ -902,10 +903,12 @@ def _judge_batch(env: _Env, judge: Runner, ids: Sequence[int]) -> bool:
 
 def _judge_proposals(env: _Env, judge: Runner) -> None:
     """The judge phase (spec, Scan): once, over every glossary proposal still pending, the older ones too, in
-    batches of JUDGE_BATCH. Accepted, rejected and flagged proposals are never asked again."""
+    batches of JUDGE_BATCH. Accepted, rejected and flagged proposals are never asked again, and neither is one the
+    judge already judged that the owner rolled back or restored: the judge never overrides the owner (Settled 1).
+    A failed or unusable call writes no "judged", so those are asked again."""
     with env.ctx.Session() as db:
-        rows = db.query(Proposal.id).filter(Proposal.kind == "glossary", Proposal.status == "pending").order_by(Proposal.id)
-        ids = [pid for (pid,) in rows]
+        rows = db.query(Proposal.id, Proposal.payload).filter(Proposal.kind == "glossary", Proposal.status == "pending").order_by(Proposal.id)
+        ids = [pid for pid, payload in rows if "judged" not in (payload or {})]
         job = db.get(Job, env.job_id)
         job.summary = {**job.summary, "judge": dict.fromkeys(JUDGE_KEYS, 0)}
         db.commit()
