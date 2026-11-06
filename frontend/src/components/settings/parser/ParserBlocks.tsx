@@ -1,0 +1,25 @@
+import { PARSER_GROUPS, PARSER_KEYS, specFor } from './parserKeys'
+import { BlockControl } from './blockControls'
+
+export function ParserBlocks({ config, problems, onChange, onEditJson }: {
+  config: Record<string, unknown>
+  problems: Record<string, string>
+  onChange: (next: Record<string, unknown>) => void
+  onEditJson: () => void
+}) {
+  const order = PARSER_KEYS.filter(({ key }) => Object.hasOwn(config, key))
+  return <div className="grid gap-3">
+    {order.map(({ key }) => {
+      const spec = specFor(key)!
+      const group = PARSER_GROUPS.find(({ id }) => id === spec.group)!
+      const change = (value: unknown) => onChange({ ...config, [key]: value })
+      return <section key={key} data-testid={`parser-block${key ? `-${key}` : ''}`} data-parser-key={key} className="grid grid-cols-1 items-start gap-3 rounded-[10px] border border-rule bg-surface p-4 xl:grid-cols-[minmax(13rem,1fr)_minmax(18rem,2fr)_auto_auto]">
+        <div><h3 className="font-medium">{spec.label}</h3><p className="text-xs text-muted">Default: {spec.defaultWords}</p><p className="font-mono text-[11px] text-muted">{spec.key}</p></div>
+        <div className="xl:pt-1"><BlockControl spec={spec} value={config[key]} onChange={change} onEditJson={onEditJson} /></div>
+        <span className={group.when === 'reimport' ? 'inline-flex w-fit rounded-full border border-rule bg-paper px-2 py-1 text-xs text-muted' : 'inline-flex w-fit rounded-full border border-indigo-line bg-indigo-tint px-2 py-1 text-xs text-indigo'}>{group.when === 'reimport' ? 'After a re-import' : 'On the next Build'}</span>
+        <button type="button" title="Remove, back to the default" aria-label="Remove, back to the default" className="text-muted" onClick={() => { const next = { ...config }; delete next[key]; onChange(next) }}>×</button>
+        {problems[key] && <p className="text-sm text-crimson xl:col-start-2">{problems[key]}</p>}
+      </section>
+    })}
+  </div>
+}
