@@ -343,6 +343,20 @@ def test_judge_add_at_the_cap_is_refused_and_flagged(ctx_with_lines):
         assert form_count(db, entry) == 4
 
 
+def test_the_same_refusal_flags_an_entry_once(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        first, second = (db.get(type(line), line.id) for line in lines[:2])
+        entry = _judge_entry(db, forms=(("A", "listed"), ("B", "listed"), ("C", "pending")))
+        assert judge_write(db, first, entry.id, "add", "Fourth", "", "r").wrote == "flagged"
+        db.flush()
+        again = judge_write(db, second, entry.id, "add", "fourth", "", "r")
+        assert again == JudgeWrite(False, "entry already has 4 forms") and again.wrote == ""
+        db.flush()
+        assert len(_judge_rows(db, entry, "flagged")) == 1
+        assert judge_write(db, second, entry.id, "add", "Fifth", "", "r").wrote == "flagged"  # another form is a new flag
+
+
 def test_judge_suggest_stores_a_hint_that_is_not_a_form(ctx_with_lines):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:

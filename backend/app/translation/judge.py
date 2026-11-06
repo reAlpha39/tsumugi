@@ -274,7 +274,8 @@ def apply_verdicts(
                 option = ask.options[verdict.pick - 1]
                 action, note = "picked", f"{reason} Baseline: {ask.baseline} Picked: {option.text}"
                 swaps[ask.line_id] = _picked_reply(stage_replies[ask.line_id], option, reason)
-                tally["added" if verdict.action == "add" else "made_flexible"] += 1
+                if written.wrote == "listed":  # a pick of a form the entry already lists writes nothing
+                    tally["added" if verdict.action == "add" else "made_flexible"] += 1
             else:
                 note = f"{reason} Refused: {refused}." if refused else reason
         if action != "picked":

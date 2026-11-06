@@ -387,6 +387,12 @@ test('the judge line keeps asked at zero and lists flagged and failed last', () 
   expect(screen.getByText('Judge: 3 asked, 2 flagged, 1 failed')).toBeInTheDocument()
 })
 
+test('a pick of a form the entry already lists shows as used a listed form', () => {
+  const summary = { judge: { asked: 5, picked: 3, added: 1, made_flexible: 0, suggested: 0, flagged: 0, baseline: 2, failed: 0 } }
+  render(<PipelineStrip job={job({ status: 'done', summary })} progress={null} />)
+  expect(screen.getByText('Judge: 5 asked, 1 added, 2 used a listed form, 2 baseline')).toBeInTheDocument()
+})
+
 test('a run without a judge shows no judge line', () => {
   render(<PipelineStrip job={job({ status: 'done', summary: { draft: { selected: 1 } } })} progress={null} />)
   expect(screen.queryByText(/Judge/)).not.toBeInTheDocument()
