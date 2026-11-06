@@ -121,6 +121,7 @@ _CHECKS = {
     "speaker_tag": lambda v: v is None or isinstance(v, str),
     "speaker_tag_pattern": lambda v: v is None or _check_pattern(v),
     "speaker_tag_export": lambda v: isinstance(v, bool),
+    "speaker_tag_shown_after_slash": lambda v: isinstance(v, bool),
     "tag_classes": _check_tag_classes,
     "siglus_const_profile": _check_const_profile,
     "siglus_font": _check_font,
@@ -141,6 +142,9 @@ class ParserConfig:
     speaker_tag_pattern: str | None = None
     # False keeps a `speaker_tag` attribute's value as the game wrote it, so the export never translates it.
     speaker_tag_export: bool = True
+    # True writes a `speaker_tag` value as `<lookup>/<English>` for a game whose handler splits it on `/` (the part
+    # before is the character it looks up, the part after the name it shows); wins over `speaker_tag_export`.
+    speaker_tag_shown_after_slash: bool = False
     choice_pairs: list[list[str]] = field(default_factory=lambda: [["link", "endlink"]])
     text_attrs: list[str] = field(default_factory=list)
     tag_classes: dict[str, list[str]] = field(default_factory=_default_tag_classes)
@@ -182,6 +186,8 @@ class ParserConfig:
             "text_attrs": list(self.text_attrs),
             "tag_classes": {k: list(v) for k, v in self.tag_classes.items()},
         }
+        if self.speaker_tag_shown_after_slash:  # written only when on, so other games' saved configs stay as they are
+            out["speaker_tag_shown_after_slash"] = True
         if self.siglus_const_profile is not None:  # written only when set: `0` is a real profile, None is not
             out["siglus_const_profile"] = self.siglus_const_profile
         for key in ("siglus_font", "siglus_game_font"):
@@ -530,6 +536,14 @@ def _quote_attr(value: str, quote: str | None) -> str:
     return quote + value + quote
 
 
+def _shown_after_slash(value: str, english: str) -> str | None:
+    """`莉愛` + `Ria` gives `莉愛/Ria`. A value the game already splits keeps its lookup part and an English name
+    split the same way gives only its shown part (`トモコさん/？？？` + `Tomoko-san/???` gives `トモコさん/???`).
+    None when there is no English to show."""
+    shown = english.rsplit("/", 1)[-1].strip()
+    return f"{value.split('/', 1)[0]}/{shown}" if shown else None
+
+
 def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> bytes:
     if not edits:
         return data
@@ -548,6 +562,10 @@ def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> 
                 body = _guard_line_start(text, region.body_start, body)
             splices.append((region.body_start, region.end, body))
         if edit.speaker is not None and region.speaker_span is not None:
+            if speaker_attr is not None and config.speaker_tag_shown_after_slash:
+                if shown := _shown_after_slash(speaker_attr.value, edit.speaker):
+                    splices.append((speaker_attr.start, speaker_attr.end, _quote_attr(shown, speaker_attr.quote)))
+                continue
             if speaker_attr is not None and not config.speaker_tag_export:
                 continue
             if speaker_attr is not None:  # tag form: requote like an attribute choice
