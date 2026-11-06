@@ -274,7 +274,7 @@ test('proposalsOut derives pending_by_kind and total from the items', () => {
     styleGuideProposal(3, { status: 'pending' }),
   ]
   const out = proposalsOut(items)
-  expect(out.counts).toEqual({ pending: 2, accepted: 1, rejected: 0 })
+  expect(out.counts).toEqual({ pending: 2, flagged: 0, accepted: 1, rejected: 0 })
   expect(out.pending_by_kind).toEqual({ glossary: 1, character: 0, style_guide: 1 })
   expect(out.total).toBe(3)
 })

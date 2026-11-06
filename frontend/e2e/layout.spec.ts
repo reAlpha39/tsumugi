@@ -225,6 +225,8 @@ test.describe('layout sweep', () => {
     const longReason = fixture.long_reason as string
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.route('**/api/projects/layout/glossary/pending-forms', route => route.fulfill({ json: fixture.pending_forms }))
+    await page.route('**/api/projects/layout/glossary/flags', route => route.fulfill({ json: fixture.flagged.entry_flags }))
+    await page.route('**/api/projects/layout/proposals?*', route => route.fulfill({ json: fixture.flagged.proposals }))
     await page.route('**/api/projects/layout/glossary/1/notes', route => route.fulfill({ json: fixture.term_notes }))
     await page.route('**/api/projects/layout/glossary', route => {
       if (route.request().method() === 'GET') return route.fulfill({ json: [fixture.glossary] })
@@ -284,6 +286,27 @@ test.describe('layout sweep', () => {
         expect(measured.overflow, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         expect(measured.cardOverflow, `card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         await page.screenshot({ path: `/tmp/task3-reference-${theme}-${width}.png`, fullPage: true })
+
+        // The judge's flags: a 300-character reason, a Japanese term and a long English form stay inside their cards.
+        await page.getByRole('tab', { name: /flagged/i }).click()
+        for (const name of [`${japanese} flagged proposal`, `${japanese} entry flag`]) {
+          const flagged = page.getByRole('article', { name })
+          await expect(flagged).toBeVisible()
+          await expect(flagged.getByText(longReason)).toBeVisible()
+          const fit = await flagged.evaluate((article) => {
+            const box = article.getBoundingClientRect()
+            const inside = [...article.querySelectorAll('h2, dd, p, a')].every((el) => {
+              const rect = el.getBoundingClientRect()
+              return rect.left >= box.left - 1 && rect.right <= box.right + 1
+            })
+            return { inside, cardOverflow: article.scrollWidth - article.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+          })
+          expect(fit.inside, `${name} text stays inside the card at ${width}px in ${theme}`).toBe(true)
+          expect(fit.cardOverflow, `${name} overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+          expect(fit.overflow, `document overflow on Flagged at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        }
+        await expect(page.getByRole('link', { name: '#123456789012' })).toBeVisible()
+        await page.screenshot({ path: `/tmp/task2-flagged-${theme}-${width}.png`, fullPage: true })
       }
     }
   })
