@@ -37,10 +37,14 @@ def seed(root: Path) -> None:
     japanese = "秤事" * 10  # a realistic term; the 300-character texts are the note, the reason and the when-note
     long_note = "あ" * 300
     long_reason = "理由" * 150
+    judge_reason = "判断" * 150  # a different text from long_reason, so each can be found on its own
+    long_hint = "桜の木" * 30
     layout_forms = {
         "japanese": japanese,
         "long_note": long_note,
         "long_reason": long_reason,
+        "judge_reason": judge_reason,
+        "long_hint": long_hint,
         "pending_forms": [{
             "id": 92, "entry_id": 1, "source_term": japanese, "main_form": "Hakarigoto",
             "text": "Hakarigoto ceremony", "when_note": "", "status": "pending", "origin": "fluency",
@@ -53,6 +57,8 @@ def seed(root: Path) -> None:
             "forms": [
                 {"id": 91, "text": "Hakarigoto ritual", "when_note": long_note, "status": "listed", "origin": "owner", "line_id": None, "reason": "", "draft_note": ""},
                 {"id": 92, "text": "Hakarigoto ceremony", "when_note": "", "status": "pending", "origin": "fluency", "line_id": 42, "reason": long_reason, "draft_note": long_note},
+                {"id": 94, "text": "Hakarigoto rite", "when_note": "In formal scenes", "status": "listed", "origin": "judge", "line_id": 77, "reason": judge_reason, "draft_note": ""},
+                {"id": 95, "text": long_hint, "when_note": "", "status": "suggested", "origin": "judge", "line_id": 78, "reason": "", "draft_note": ""},
             ],
         },
     }

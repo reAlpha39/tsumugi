@@ -5,7 +5,7 @@ import { STAGE_LABELS, type GlossaryForm, type GlossaryOut, type PendingForm, ty
 import { BusyButton } from '../common/BusyButton'
 import { secondaryButton } from '../common/buttons'
 import { Card } from '../common/Card'
-import { HintRow, JudgeAddedNote } from '../common/JudgeFormNote'
+import { HintRow, JudgeAddedNote } from '../common/JudgeForms'
 
 const isJudgeForm = (form: GlossaryForm) => form.status === 'suggested' || (form.origin === 'judge' && form.status === 'listed')
 
@@ -40,17 +40,12 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug])
 
-  const actOnForm = async (form: PendingForm, action: 'keep' | 'remove') => {
-    setBusyId(form.id)
+  // One path for every change to a form: a 404 means another tab already removed it, so the list refreshes instead of failing.
+  const act = async (id: number, run: () => Promise<unknown>) => {
+    setBusyId(id)
     setError(null)
     try {
-      if (action === 'keep') {
-        const when_note = whenNotes[form.id]?.trim() ?? ''
-        if (!when_note) return
-        await keepGlossaryForm(slug, form.id, { when_note })
-      } else {
-        await removeGlossaryForm(slug, form.id)
-      }
+      await run()
       await refresh()
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -63,20 +58,15 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
     }
   }
 
-  const actOnJudgeHint = async (hint: GlossaryForm) => {
-    setBusyId(hint.id)
-    setError(null)
-    try {
-      await removeGlossaryForm(slug, hint.id)
-      await refresh()
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        try { await refresh() } catch { setError('Could not refresh pending forms.') }
-      } else setError(err instanceof Error ? err.message : 'Could not remove the hint.')
-    } finally {
-      setBusyId(null)
-    }
+  const actOnForm = (form: PendingForm, action: 'keep' | 'remove') => {
+    if (action === 'remove') return act(form.id, () => removeGlossaryForm(slug, form.id))
+    const when_note = whenNotes[form.id]?.trim() ?? ''
+    if (!when_note) return
+    return act(form.id, () => keepGlossaryForm(slug, form.id, { when_note }))
   }
+
+  // Rolling back a judge-added form or removing a hint is the same delete as rolling back a pending form.
+  const removeJudgeForm = (form: GlossaryForm) => act(form.id, () => removeGlossaryForm(slug, form.id))
 
   if (!loaded) return <p className="text-body text-muted">Loading pending forms…</p>
   if (error && forms.length === 0 && glossary.length === 0) return <p role="alert" className="text-body text-crimson">{error}</p>
@@ -88,7 +78,7 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
   return (
     <section aria-label="Pending glossary forms" className="flex min-h-0 flex-col gap-3 overflow-y-auto">
       {error && <p role="alert" className="text-body text-crimson">{error}</p>}
-      {forms.length === 0 && <p className="text-body text-muted">No pending forms.</p>}
+      {forms.length === 0 && grouped.size === 0 && <p className="text-body text-muted">No pending forms.</p>}
       {[...grouped].map(([entryId, entryForms]) => {
         const entry = glossary.find((item) => item.id === entryId)
         const first = entryForms[0] ?? { source_term: entry!.source_term, main_form: entry!.target_term }
@@ -129,10 +119,11 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
                 <h3 className="text-meta font-medium text-muted">From the judge</h3>
                 <ul className="mt-2 flex min-w-0 flex-col gap-2">
                   {judgeForms.map((form) => form.status === 'suggested'
-                    ? <HintRow key={form.id} form={form} busy={busyId !== null} onRemove={() => actOnJudgeHint(form)} />
+                    ? <HintRow key={form.id} form={form} busy={busyId !== null} onRemove={() => removeJudgeForm(form)} />
                     : (
                       <li key={form.id} className="flex min-w-0 flex-wrap items-baseline gap-2">
                         <span className="min-w-0 break-words text-body font-medium [overflow-wrap:anywhere]">{form.text}</span>
+                        <BusyButton className={secondaryButton} aria-label={`Roll back ${form.text}`} disabled={busyId !== null} onClick={() => removeJudgeForm(form)}>Roll back</BusyButton>
                         <JudgeAddedNote slug={slug} form={form} />
                       </li>
                     ))}
