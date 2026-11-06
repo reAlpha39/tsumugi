@@ -37,10 +37,14 @@ def seed(root: Path) -> None:
     japanese = "秤事" * 10  # a realistic term; the 300-character texts are the note, the reason and the when-note
     long_note = "あ" * 300
     long_reason = "理由" * 150
+    judge_reason = "判断" * 150  # a different text from long_reason, so each can be found on its own
+    long_hint = "桜の木" * 30
     layout_forms = {
         "japanese": japanese,
         "long_note": long_note,
         "long_reason": long_reason,
+        "judge_reason": judge_reason,
+        "long_hint": long_hint,
         "pending_forms": [{
             "id": 92, "entry_id": 1, "source_term": japanese, "main_form": "Hakarigoto",
             "text": "Hakarigoto ceremony", "when_note": "", "status": "pending", "origin": "fluency",
@@ -53,8 +57,30 @@ def seed(root: Path) -> None:
             "forms": [
                 {"id": 91, "text": "Hakarigoto ritual", "when_note": long_note, "status": "listed", "origin": "owner", "line_id": None, "reason": "", "draft_note": ""},
                 {"id": 92, "text": "Hakarigoto ceremony", "when_note": "", "status": "pending", "origin": "fluency", "line_id": 42, "reason": long_reason, "draft_note": long_note},
+                {"id": 94, "text": "Hakarigoto rite", "when_note": "In formal scenes", "status": "listed", "origin": "judge", "line_id": 77, "reason": judge_reason, "draft_note": ""},
+                {"id": 95, "text": long_hint, "when_note": "", "status": "suggested", "origin": "judge", "line_id": 78, "reason": "", "draft_note": ""},
             ],
         },
+    }
+    long_english = "Hakarigoto" * 12  # no space to break at
+    layout_forms["flagged"] = {
+        "proposals": {
+            "job": None, "counts": {"pending": 0, "flagged": 1, "accepted": 0, "rejected": 0},
+            "pending_by_kind": {"glossary": 0, "character": 0, "style_guide": 0},
+            "flagged_by_kind": {"glossary": 1, "character": 0, "style_guide": 0}, "total": 1,
+            "items": [{
+                "id": 301, "kind": "glossary", "key": japanese, "status": "flagged", "note": None, "samples": [],
+                "payload": {
+                    "english": long_english, "category": "concept", "entry_note": "", "kind": "flexible", "marker": "",
+                    "evidence": {"form_lines": 1, "term_lines": 3}, "sample_line_ids": [],
+                    "judged": {"verdict": "flag", "reason": long_reason, "runner": "judge"},
+                },
+            }],
+        },
+        "entry_flags": [{
+            "id": 93, "entry_id": 1, "source_term": japanese, "main_form": "Hakarigoto", "text": long_english,
+            "reason": long_reason, "line_id": 123456789012, "created_at": "2026-11-06T00:00:00",
+        }],
     }
     (root / "layout-forms.json").write_text(json.dumps(layout_forms, ensure_ascii=False), encoding="utf-8")
 

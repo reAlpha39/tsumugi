@@ -5,7 +5,7 @@ from app.db.models import Job, Line
 def test_read_save_validation(client, project_slug):
     url = f"/api/projects/{project_slug}/prompts"
     stages = client.get(url).json()["stages"]
-    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate"}
+    assert set(stages) == {"draft", "review", "fluency", "autofix", "escalate", "judge"}
     assert all(x["is_default"] for x in stages.values())
     body = {"system": "edited", "user": "{{lines}}"}
     assert not client.put(f"{url}/review", json=body).json()["is_default"]

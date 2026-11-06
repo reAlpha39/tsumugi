@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import * as api from '../../services/api'
 import type { GlossaryOut } from '../../types'
 import { GlossaryForms } from './GlossaryForms'
@@ -83,4 +84,39 @@ test.each(['Save note', 'Keep bloom', 'Add form'])('%s protects its submitted in
   for (const label of inputs) expect(screen.getByLabelText(label)).toBeDisabled()
   resolve(entry.forms[0])
   await waitFor(() => expect(screen.getByLabelText(inputs[0])).toBeEnabled())
+})
+
+const judged: GlossaryOut = {
+  ...entry,
+  forms: [
+    { id: 5, text: 'cherry blossom', when_note: 'In spring scenes', status: 'listed', origin: 'judge', line_id: 31, reason: 'Draft used it for the flower', draft_note: null },
+    { id: 6, text: 'sakura tree', when_note: '', status: 'suggested', origin: 'judge', line_id: 32, reason: '', draft_note: null },
+  ],
+}
+
+test('a judge-added form says so, with its reason and a link to the line', async () => {
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  render(<MemoryRouter><GlossaryForms slug="s" entry={judged} onChanged={() => {}} /></MemoryRouter>)
+  const form = screen.getByLabelText('When to use cherry blossom').closest('li')!
+  expect(within(form).getByText('Added by the judge')).toBeInTheDocument()
+  expect(within(form).getByText('Draft used it for the flower')).toBeInTheDocument()
+  expect(within(form).getByRole('link', { name: '#31' })).toHaveAttribute('href', '/p/s/lines?line=31')
+})
+
+test('an owner form shows no judge text', async () => {
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
+  expect(screen.queryByText('Added by the judge')).not.toBeInTheDocument()
+})
+
+test('a hint shows as a hint with Remove, not as a form with a note box', async () => {
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  const remove = vi.spyOn(api, 'removeGlossaryForm').mockResolvedValue(undefined)
+  const onChanged = vi.fn()
+  render(<MemoryRouter><GlossaryForms slug="s" entry={judged} onChanged={onChanged} /></MemoryRouter>)
+  expect(screen.getByText('Hint: sakura tree')).toBeInTheDocument()
+  expect(screen.queryByLabelText('When to use sakura tree')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove hint sakura tree' }))
+  await waitFor(() => expect(remove).toHaveBeenCalledWith('s', 6))
+  expect(onChanged).toHaveBeenCalledOnce()
 })

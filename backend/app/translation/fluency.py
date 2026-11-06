@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
 from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, Revision
-from app.glossary_forms import KIND_FLEXIBLE, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
+from app.glossary_forms import KIND_FLEXIBLE, entry_hints, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.projects import parser_config
@@ -31,9 +31,10 @@ from app.translation.names import (
     MAX_CHARACTERS,
     _flat,
     _sentence,
+    hint_suffix,
     _speakers,
 )
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
 from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
@@ -109,7 +110,7 @@ def _fluency_characters_block(context: ChunkContext, characters: dict[int, Chara
     return "\n".join(lines) or EMPTY
 
 
-def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
+def _fluency_glossary_block(db: Session, context: ChunkContext, *, show_ids: bool = False) -> str:
     """English-only glossary block: target terms that occur in the chunk's English translations."""
     chunk_text = "\n".join(cl.translation for cl in context.lines if cl.translation)
     if not chunk_text.strip():
@@ -131,13 +132,13 @@ def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
                 key = f"entry:{e.id}"
                 if key not in seen:
                     seen.add(key)
-                    matched_terms.append(f"{' | '.join(_flat(term) for term in terms)} (entry {e.id}, flexible)")
+                    matched_terms.append(f"{' | '.join(_flat(term) for term in terms)} (entry {e.id}, flexible){hint_suffix(entry_hints(db, e))}")
             else:
                 norm_term = normalized[0]
                 key = norm_term.lower()
                 if key not in seen:
                     seen.add(key)
-                    matched_terms.append(_flat(terms[0]))
+                    matched_terms.append(_flat(terms[0]) + (f" (entry {e.id}, fixed)" if show_ids else ""))
     if not matched_terms:
         return EMPTY
     return "\n".join(f"- {term}" for term in matched_terms)
@@ -152,6 +153,7 @@ def build_fluency_request(
     history_lines: int | None = None,
     characters: bool = True,
     template: TemplateText | None = None,
+    judge_on: bool = False,
 ) -> ChunkRequest:
     """Renders the active fluency template with the chunk lines, history, preview, characters and glossary.
     The stage sees English only: no line's source text, no Character.name_jp, no GlossaryEntry.source_term."""
@@ -163,7 +165,7 @@ def build_fluency_request(
 
     characters_by_id = {c.id: c for c in db.query(Character).order_by(Character.id)}
     characters_text = _fluency_characters_block(context, characters_by_id) if characters else EMPTY
-    glossary_text = _fluency_glossary_block(db, context)
+    glossary_text = _fluency_glossary_block(db, context, show_ids=judge_on)
 
     lines_data: list[dict[str, Any]] = []
     term_notes_by_line = notes_for_lines(db, [line.id for line in context.lines])
@@ -189,6 +191,7 @@ def build_fluency_request(
         "history": _format_fluency_context(context.history, characters_by_id),
         "preview": _format_fluency_context(context.preview, characters_by_id),
         "lines": json.dumps(lines_data, ensure_ascii=False),
+        "term_rule": term_rule_text("fluency", judge_on),
     }
 
     return ChunkRequest(

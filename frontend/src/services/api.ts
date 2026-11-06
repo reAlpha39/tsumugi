@@ -12,6 +12,7 @@ import type {
   GlossaryBody,
   GlossaryForm,
   GlossaryOut,
+  EntryFlag,
   PendingForm,
   TermNoteOut,
   HistoryEntry,
@@ -210,6 +211,7 @@ export const keepGlossaryForm = (slug: string, formId: number, body: { when_note
 export const updateGlossaryForm = (slug: string, formId: number, body: { when_note: string }) =>
   request<GlossaryForm>('PATCH', `${base(slug)}/glossary/forms/${formId}`, body)
 export const removeGlossaryForm = (slug: string, formId: number) => request<void>('DELETE', `${base(slug)}/glossary/forms/${formId}`)
+export const getEntryFlags = (slug: string) => request<EntryFlag[]>('GET', `${base(slug)}/glossary/flags`)
 export const getPendingForms = (slug: string) => request<PendingForm[]>('GET', `${base(slug)}/glossary/pending-forms`)
 export const getTermNotes = (slug: string, entryId: number) => request<TermNoteOut[]>('GET', `${base(slug)}/glossary/${entryId}/notes`)
 

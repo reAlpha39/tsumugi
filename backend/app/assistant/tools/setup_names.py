@@ -3,6 +3,7 @@ from sqlalchemy import func
 from app.api import characters, glossary, projects, setup, vndb
 from app.assistant.tools.base import AppRequest, CardText, ToolError, ToolResult, action_tool, bounded_id as _id, build_body, call_route, started
 from app.db.models import Character, GlossaryEntry, Project, Proposal
+from app.proposals import OPEN_STATUSES
 
 _BASE = '/api/projects/{slug}'
 
@@ -76,8 +77,8 @@ def _rollback(env, args):
     return _proposal_result(call_route(setup.rollback_proposal, proposal_id=_id(args['proposal_id'], 'proposal_id'), ctx=env.ctx), 'Rolled back')
 
 
-def _pending(db, *kinds):
-    count = db.query(func.count(Proposal.id)).filter(Proposal.status == 'pending')
+def _pending(db, *kinds, statuses=('pending',)):
+    count = db.query(func.count(Proposal.id)).filter(Proposal.status.in_(statuses))
     return (count.filter(Proposal.kind.in_(kinds)) if kinds else count).scalar()
 
 
@@ -228,7 +229,7 @@ def setup_names_tools():
               describe=lambda db, args: CardText(f"Accept all pending glossary and character proposals ({_pending(db, 'glossary', 'character')})")),
         _tool('reject_remaining_proposals', 'Reject remaining proposals', 'Reject every pending proposal of every kind',
               _reject_remaining, ('POST', f'{_BASE}/proposals/reject-remaining'),
-              describe=lambda db, args: CardText(f'Reject all {_pending(db)} pending proposals')),
+              describe=lambda db, args: CardText(f'Reject all {_pending(db, statuses=OPEN_STATUSES)} pending proposals')),
         _tool('add_glossary_entry', 'Add glossary entry', 'Add a glossary entry; the source term must not already be in the glossary',
               _add_entry, ('POST', f'{_BASE}/glossary'), _properties(glossary.GlossaryBody), glossary_body['required'], describe=_describe_add),
         _tool('edit_glossary_entry', 'Edit glossary entry', 'Change the given fields of a glossary entry; the others stay',

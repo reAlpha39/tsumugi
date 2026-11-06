@@ -30,6 +30,9 @@ function highlightTerm(text: string, term: string): ReactNode {
   return elements
 }
 
+// A flagged proposal waits for the owner like a pending one.
+const isOpen = (item: Proposal) => item.status === 'pending' || item.status === 'flagged'
+
 export interface ProposalDetailProps {
   item: Proposal
   busy: boolean
@@ -72,7 +75,7 @@ export function ProposalDetail({
       if (latest.busy) return
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (isTyping(e.target)) return
-      if (latest.item.status !== 'pending') return
+      if (!isOpen(latest.item)) return
 
       const key = e.key.toLowerCase()
       if (key === 'a') {
@@ -87,7 +90,7 @@ export function ProposalDetail({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const isSettled = item.status !== 'pending'
+  const isSettled = !isOpen(item)
 
   let titleElement: JSX.Element
   let linesSubtitle: string | null = null
@@ -209,7 +212,7 @@ export function ProposalDetail({
         </div>
       )}
 
-      {item.status === 'pending' && (
+      {isOpen(item) && (
         <div className="flex items-center justify-between gap-2 border-t border-rule bg-surface px-5 py-3">
           <div className="flex items-center gap-2">
             <BusyButton

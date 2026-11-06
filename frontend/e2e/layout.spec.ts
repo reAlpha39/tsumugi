@@ -223,8 +223,12 @@ test.describe('layout sweep', () => {
     const japanese = fixture.japanese as string
     const longNote = fixture.long_note as string
     const longReason = fixture.long_reason as string
+    const judgeReason = fixture.judge_reason as string
+    const longHint = fixture.long_hint as string
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.route('**/api/projects/layout/glossary/pending-forms', route => route.fulfill({ json: fixture.pending_forms }))
+    await page.route('**/api/projects/layout/glossary/flags', route => route.fulfill({ json: fixture.flagged.entry_flags }))
+    await page.route('**/api/projects/layout/proposals?*', route => route.fulfill({ json: fixture.flagged.proposals }))
     await page.route('**/api/projects/layout/glossary/1/notes', route => route.fulfill({ json: fixture.term_notes }))
     await page.route('**/api/projects/layout/glossary', route => {
       if (route.request().method() === 'GET') return route.fulfill({ json: [fixture.glossary] })
@@ -255,6 +259,12 @@ test.describe('layout sweep', () => {
         expect(await japaneseField.evaluate((field) => field.tagName)).toBe('INPUT')  // a term never holds a line break
         await expect(page.getByRole('button', { name: 'Keep Hakarigoto ceremony' })).toBeVisible()
         await expect(page.getByText('Pending', { exact: true })).toBeVisible()
+        // The judge's form and hint wrap inside the card; the hint is not a form, so it has no note box.
+        await expect(formsCard.getByText('Added by the judge')).toBeVisible()
+        await expect(formsCard.getByText(judgeReason)).toBeVisible()
+        await expect(formsCard.getByText(`Hint: ${longHint}`)).toBeVisible()
+        expect(await formsCard.getByText(`Hint: ${longHint}`).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
+        expect(await formsCard.getByText(judgeReason).evaluate((el) => el.getBoundingClientRect().right <= el.closest('section')!.getBoundingClientRect().right + 1)).toBe(true)
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
         await page.screenshot({ path: `/tmp/task3-glossary-${theme}-${width}.png`, fullPage: true })
       }
@@ -271,6 +281,19 @@ test.describe('layout sweep', () => {
         await expect(card.getByText(longReason)).toBeVisible()
         await expect(card.getByText(longNote).first()).toBeVisible()
         await expect(card.getByText('Fluency', { exact: true })).toBeVisible()  // pending forms come from Fluency or Escalate
+        // The judge's form and hint: pill, reason, line link, Roll back and Remove stay inside the card.
+        await expect(card.getByText('Added by the judge')).toBeVisible()
+        await expect(card.getByText(judgeReason)).toBeVisible()
+        await expect(card.getByText(`Hint: ${longHint}`)).toBeVisible()
+        await expect(card.getByRole('button', { name: 'Roll back Hakarigoto rite' })).toBeVisible()
+        const judgeFit = await card.evaluate((article) => {
+          const box = article.getBoundingClientRect()
+          return [...article.querySelectorAll('li, li *')].every((el) => {
+            const rect = el.getBoundingClientRect()
+            return rect.left >= box.left - 1 && rect.right <= box.right + 1
+          })
+        })
+        expect(judgeFit, `judge rows stay inside the card at ${width}px in ${theme}`).toBe(true)
         const measured = await card.evaluate((article) => {
           const term = article.querySelector('h2[lang="ja"]')!.getBoundingClientRect()
           const box = article.getBoundingClientRect()
@@ -284,6 +307,41 @@ test.describe('layout sweep', () => {
         expect(measured.overflow, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         expect(measured.cardOverflow, `card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         await page.screenshot({ path: `/tmp/task3-reference-${theme}-${width}.png`, fullPage: true })
+
+        // The judge's flags: a 300-character reason, a Japanese term and a long English form stay inside their cards.
+        await page.getByRole('tab', { name: /flagged/i }).click()
+        for (const name of [`${japanese} flagged proposal`, `${japanese} entry flag`]) {
+          const flagged = page.getByRole('article', { name })
+          await expect(flagged).toBeVisible()
+          await expect(flagged.getByText(longReason)).toBeVisible()
+          const fit = await flagged.evaluate((article) => {
+            const box = article.getBoundingClientRect()
+            const inside = [...article.querySelectorAll('h2, dd, p, a')].every((el) => {
+              const rect = el.getBoundingClientRect()
+              return rect.left >= box.left - 1 && rect.right <= box.right + 1
+            })
+            return { inside, cardOverflow: article.scrollWidth - article.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+          })
+          expect(fit.inside, `${name} text stays inside the card at ${width}px in ${theme}`).toBe(true)
+          expect(fit.cardOverflow, `${name} overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+          expect(fit.overflow, `document overflow on Flagged at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        }
+        await expect(page.getByRole('link', { name: '#123456789012' })).toBeVisible()
+        // The editor is the full proposal detail inside the card; it must not widen the page either.
+        const proposalCard = page.getByRole('article', { name: `${japanese} flagged proposal` })
+        await proposalCard.getByRole('button', { name: 'Edit' }).click()
+        const detail = proposalCard.getByRole('region', { name: 'Proposal detail' })
+        await expect(detail).toBeVisible()
+        const editing = await proposalCard.evaluate((article) => ({
+          cardOverflow: article.scrollWidth - article.clientWidth,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }))
+        expect(editing.cardOverflow, `editor card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(editing.overflow, `document overflow in the editor at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth), `editor detail overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        await page.screenshot({ path: `/tmp/task2-flagged-edit-${theme}-${width}.png`, fullPage: true })
+        await proposalCard.getByRole('button', { name: 'Close editor' }).click()
+        await page.screenshot({ path: `/tmp/task2-flagged-${theme}-${width}.png`, fullPage: true })
       }
     }
   })

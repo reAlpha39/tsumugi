@@ -74,7 +74,8 @@ def _populate(db: Session, entries: list[GlossaryEntry]) -> list[dict]:
     if not entries:
         return []
     ids = [entry.id for entry in entries]
-    forms = db.scalars(select(GlossaryForm).where(GlossaryForm.entry_id.in_(ids)).order_by(GlossaryForm.id)).all()
+    # Flagged rows belong to the Flagged tab (GET /glossary/flags), not to the entry's forms.
+    forms = db.scalars(select(GlossaryForm).where(GlossaryForm.entry_id.in_(ids), GlossaryForm.status != "flagged").order_by(GlossaryForm.id)).all()
     counts = dict(db.execute(select(TermNote.entry_id, func.count()).where(TermNote.entry_id.in_(ids)).group_by(TermNote.entry_id)).all())
     grouped: dict[int, list[GlossaryForm]] = {}
     for form in forms:
@@ -182,6 +183,17 @@ def list_pending_forms(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]
         for form, entry in rows:
             result.append({**_form_out(form), "entry_id": entry.id, "source_term": entry.source_term, "main_form": entry.target_term})
         return result
+
+
+@router.get("/glossary/flags")
+def list_entry_flags(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
+    with ctx.Session() as db:
+        rows = db.execute(select(GlossaryForm, GlossaryEntry).join(GlossaryEntry).where(GlossaryForm.status == "flagged").order_by(GlossaryForm.created_at, GlossaryForm.id)).all()
+        return [
+            {"id": form.id, "entry_id": entry.id, "source_term": entry.source_term, "main_form": entry.target_term,
+             "text": form.text, "reason": form.reason, "line_id": form.line_id, "created_at": form.created_at.isoformat()}
+            for form, entry in rows
+        ]
 
 
 @router.post("/glossary/forms/{form_id}/keep")

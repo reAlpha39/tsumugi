@@ -426,7 +426,7 @@ export interface GlossaryForm {
   id: number
   text: string
   when_note: string
-  status: 'listed' | 'pending'
+  status: 'listed' | 'pending' | 'suggested'
   origin: string
   line_id: number | null
   reason: string | null
@@ -437,6 +437,18 @@ export interface PendingForm extends GlossaryForm {
   entry_id: number
   source_term: string
   main_form: string
+}
+
+/** A form a stage wanted that the judge refused to apply; the owner reads the reason and dismisses it. */
+export interface EntryFlag {
+  id: number
+  entry_id: number
+  source_term: string
+  main_form: string
+  text: string
+  reason: string
+  line_id: number | null
+  created_at: string
 }
 
 export interface TermNoteOut {
@@ -483,7 +495,7 @@ export interface SpotCheck {
 
 // Proposals and prepare
 export type ProposalKind = 'glossary' | 'character' | 'style_guide'
-export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
+export type ProposalStatus = 'pending' | 'flagged' | 'accepted' | 'rejected'
 
 export interface ProposalSample {
   line_id: number
@@ -504,6 +516,8 @@ export interface GlossaryPayload {
     term_lines: number
   }
   sample_line_ids: number[]
+  /** Set when the judge looked at the proposal; a flagged one carries its doubt here. */
+  judged?: { verdict: string; reason: string; runner?: string; gate?: string }
 }
 
 export interface CharacterPayload {
@@ -571,6 +585,8 @@ export interface PrepareJob {
     asked?: number
     proposed?: number
     declined?: number
+    /** Set when the Judge slot ran in this scan: asked, accepted, edited, flagged, failed. */
+    judge?: Record<string, number>
   }
   errors: number
   error: string | null
@@ -580,6 +596,8 @@ export interface ProposalsOut {
   job: PrepareJob | null
   counts: Record<ProposalStatus, number>
   pending_by_kind: Record<ProposalKind, number>
+  /** Proposals the judge doubted; they wait on the Flagged tab, apart from the pending ones. */
+  flagged_by_kind: Record<ProposalKind, number>
   total: number
   items: Proposal[]
 }
@@ -595,10 +613,10 @@ export interface ProposalEdit {
 }
 
 
-export type PromptStage = 'draft' | 'review' | 'fluency' | 'autofix' | 'escalate'
-export const PROMPT_STAGES: PromptStage[] = ['draft', 'review', 'fluency', 'autofix', 'escalate']
+export type PromptStage = 'draft' | 'review' | 'fluency' | 'autofix' | 'escalate' | 'judge'
+export const PROMPT_STAGES: PromptStage[] = ['draft', 'review', 'fluency', 'autofix', 'escalate', 'judge']
 export const STAGE_LABELS: Record<PromptStage, string> = {
-  draft: 'Draft', review: 'Review', fluency: 'Fluency', autofix: 'Auto-fix', escalate: 'Escalate',
+  draft: 'Draft', review: 'Review', fluency: 'Fluency', autofix: 'Auto-fix', escalate: 'Escalate', judge: 'Judge',
 }
 export interface TemplateText { system: string; user: string }
 export interface PromptStageOut extends TemplateText {

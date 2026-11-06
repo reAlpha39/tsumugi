@@ -19,7 +19,7 @@ from app.queries import needs_review_filter
 from app.translation.chunker import _parses, build_context, format_context, with_history
 from app.translation.earlier import earlier_text
 from app.translation.names import EMPTY, characters_block, glossary_block
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
 from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
@@ -78,6 +78,7 @@ def build_review_request(
     characters: bool = True,
     ignore_reviews: bool = False,
     template: TemplateText | None = None,
+    judge_on: bool = False,
 ) -> ChunkRequest:
     """Renders the oldest active review template with the chunk lines, history, preview, characters and glossary.
     history_lines and characters can shorten the prompt as part of the retry ladder."""
@@ -88,7 +89,7 @@ def build_review_request(
         context = with_history(context, history_lines)
 
     characters_text = characters_block(db, context) if characters else EMPTY
-    glossary_text = glossary_block(db, context)
+    glossary_text = glossary_block(db, context, show_ids=judge_on)
 
     lines_data = [
         {
@@ -114,6 +115,7 @@ def build_review_request(
         "history": format_context(context.history, with_translation=True),
         "preview": format_context(context.preview, with_translation=False),
         "lines": json.dumps(lines_data, ensure_ascii=False),
+        "term_rule": term_rule_text("review", judge_on),
     }
     return ChunkRequest(
         system=render(template.system, values),

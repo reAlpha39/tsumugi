@@ -578,7 +578,7 @@ test('the Reference row draws no rule under its heading', () => {
   expect(screen.getByLabelText('Fallback runner').closest('.grid')).toHaveClass('border-t')
 })
 
-test('the Fallback row follows Escalate with the filter copy, a meta line and "Off (no fallback)" by default', () => {
+test('the Fallback row follows Judge with the filter copy, a meta line and "Off (no fallback)" by default', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   expect(screen.getByText('Fallback')).toBeInTheDocument()
   expect(
@@ -592,7 +592,7 @@ test('the Fallback row follows Escalate with the filter copy, a meta line and "O
   expect(screen.getByText('Lines it answers say so in their note and History.')).toBeInTheDocument()
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
   expect(names[names.length - 2]).toBe('Fallback')
-  expect(names[names.length - 3]).toBe('Escalate')
+  expect(names[names.length - 3]).toBe('Judge')
 })
 
 test('choosing a runner for Fallback saves stage_runners.fallback, and Off saves an empty string', async () => {
@@ -618,7 +618,7 @@ test('a saved fallback runner missing from the runners list warns', () => {
 test('stage rows read in pipeline order', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   const names = screen.getAllByTestId('stage-name').map((el) => el.textContent)
-  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Re-review', 'Escalate', 'Fallback', 'Reference'])
+  expect(names).toEqual(['Draft', 'Review', 'Fluency', 'QC', 'Auto-fix', 'Re-review', 'Escalate', 'Judge', 'Fallback', 'Reference'])
 })
 
 test('a stage row carries no number and no on or off label', () => {
@@ -708,4 +708,28 @@ test('a prepare runner missing from the runners list is flagged like any other',
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ prepare: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Reference runner')).toHaveValue('gone')
   expect(screen.getAllByText('Missing runner').length).toBeGreaterThan(0)
+})
+
+test('the Judge row says what it rules on, starts Off and has no fallback', () => {
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local', fallback: 'local' }} runners={[local]} />)
+  expect(
+    screen.getByText('Rules once on term questions from Review, Fluency and Escalate, and on Scan proposals. No fallback.')
+  ).toBeInTheDocument()
+  const select = screen.getByLabelText('Judge runner')
+  expect(select).toHaveValue('')
+  expect(within(select).getByRole('option', { name: 'Off, new forms wait for you' })).toBeInTheDocument()
+})
+
+test('choosing a Judge runner saves stage_runners.judge and Off saves an empty string', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local', judge: 'senior' }} runners={[local, { ...local, name: 'senior' }]} />)
+  await userEvent.selectOptions(screen.getByLabelText('Judge runner'), 'Off, new forms wait for you')
+  expect(upd).toHaveBeenLastCalledWith('s', { stage_runners: { draft: 'local', judge: '' } })
+})
+
+test('choosing a runner for the Judge saves it as stage_runners.judge', async () => {
+  const upd = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local, { ...local, name: 'senior' }]} />)
+  await userEvent.selectOptions(screen.getByLabelText('Judge runner'), 'senior')
+  expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', judge: 'senior' } })
 })

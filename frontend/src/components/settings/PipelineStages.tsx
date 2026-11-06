@@ -114,6 +114,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
   const review = current.review ?? ''
   const fluency = current.fluency ?? ''
   const escalate = current.escalate ?? ''
+  const judge = current.judge ?? ''
   const fallback = current.fallback ?? ''
   const needsReview = fluency !== '' && review === ''
 
@@ -254,6 +255,19 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
             runners={runners}
             onChange={(name) => void choose('escalate', name)}
             defaultOption={{ value: '', label: 'Off, skip escalation' }}
+          />
+        </StageRow>
+        <StageRow
+          name="Judge"
+          description="Rules once on term questions from Review, Fluency and Escalate, and on Scan proposals. No fallback."
+        >
+          <StageRunnerSelect
+            label="Judge runner"
+            value={judge}
+            disabled={busy}
+            runners={runners}
+            onChange={(name) => void choose('judge', name)}
+            defaultOption={{ value: '', label: 'Off, new forms wait for you' }}
           />
         </StageRow>
         <StageRow

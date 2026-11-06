@@ -402,4 +402,14 @@ describe('SetupHeader', () => {
     expect(screen.queryByText(/^with /)).not.toBeInTheDocument()
     expect(screen.getByText(/1 proposed/)).toBeInTheDocument()
   })
+
+  it('SetupHeader shows the judge counts of the last scan, leaving out zero parts but asked', () => {
+    const props = { pendingCount: 0, acceptAllCount: 0, hasProposals: true, busy: false, onRun: vi.fn(), onRunDeclined: vi.fn(), onStop: vi.fn(), onAcceptAll: vi.fn(), onRejectRemaining: vi.fn() }
+    const judge = { asked: 8, accepted: 6, edited: 0, flagged: 2, failed: 0 }
+    const { unmount } = render(<SetupHeader {...props} job={prepareJob({ status: 'done', summary: { proposed: 8, judge } })} />)
+    expect(screen.getByText(/Judge: 8 asked, 6 accepted, 2 flagged/)).toBeInTheDocument()
+    unmount()
+    render(<SetupHeader {...props} job={prepareJob({ status: 'done', summary: { proposed: 8 } })} />)
+    expect(screen.queryByText(/Judge/)).toBeNull()
+  })
 })
