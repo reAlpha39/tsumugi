@@ -159,6 +159,7 @@ def delete_entry(entry_id: int, ctx: ProjectContext = Depends(project_ctx)) -> N
 @router.post("/glossary/{entry_id}/forms", status_code=201)
 def create_form(entry_id: int, body: FormBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         entry = _entry(db, entry_id)
         if entry.kind != "flexible":
             raise HTTPException(status_code=409, detail="entry is fixed")
