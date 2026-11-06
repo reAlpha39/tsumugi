@@ -405,6 +405,7 @@ export interface VndbImportOut {
 }
 
 export type GlossaryCategory = 'location' | 'item' | 'concept' | 'other'
+export type GlossaryKind = 'fixed' | 'flexible'
 
 /** The four fields a person edits on a glossary term. The server trims the text. */
 export interface GlossaryBody {
@@ -412,10 +413,36 @@ export interface GlossaryBody {
   target_term: string
   category: GlossaryCategory
   notes: string
+  kind: GlossaryKind
 }
 
 export interface GlossaryOut extends GlossaryBody {
   id: number
+  forms: GlossaryForm[]
+  note_count: number
+}
+
+export interface GlossaryForm {
+  id: number
+  text: string
+  when_note: string
+  status: 'listed' | 'pending'
+  origin: string
+  line_id: number | null
+  reason: string | null
+  draft_note: string | null
+}
+
+export interface PendingForm extends GlossaryForm {
+  entry_id: number
+  source_term: string
+  main_form: string
+}
+
+export interface TermNoteOut {
+  line_id: number
+  note: string
+  created_at: string
 }
 
 export interface HistoryEntry {

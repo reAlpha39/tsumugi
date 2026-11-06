@@ -1,0 +1,57 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import * as api from '../../services/api'
+import type { GlossaryOut } from '../../types'
+import { GlossaryForms } from './GlossaryForms'
+
+const entry: GlossaryOut = {
+  id: 2, source_term: '桜', target_term: 'cherry tree', category: 'other', notes: 'Use for the plant', kind: 'flexible',
+  forms: [
+    { id: 3, text: 'sakura', when_note: 'Use when retaining the Japanese term', status: 'listed', origin: 'owner', line_id: null, reason: null, draft_note: null },
+    { id: 4, text: 'bloom', when_note: 'A pending context', status: 'pending', origin: 'agent', line_id: 8, reason: 'The line describes a flower', draft_note: 'flowering' },
+  ], note_count: 1,
+}
+
+test('shows the main form and listed and pending forms with editable notes', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([{ line_id: 5, note: 'Use for the plant', created_at: '2026-11-06T00:00:00Z' }])
+  render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
+  expect(await screen.findByText('cherry tree')).toBeInTheDocument()
+  expect(screen.getByLabelText('When to use cherry tree')).toHaveValue('Use for the plant')
+  expect(screen.getByLabelText('When to use sakura')).toHaveValue('Use when retaining the Japanese term')
+  expect(screen.getByLabelText('When to use bloom')).toHaveValue('A pending context')
+  expect(screen.getByText('Pending')).toBeInTheDocument()
+})
+
+test('Add form posts the text and when note', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  const add = vi.spyOn(api, 'addGlossaryForm').mockResolvedValue(entry.forms[0])
+  render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
+  await userEvent.type(await screen.findByLabelText('New form'), ' sakura blossom ')
+  await userEvent.type(screen.getByLabelText('When to use new form'), ' in poetry ')
+  await userEvent.click(screen.getByRole('button', { name: 'Add form' }))
+  expect(add).toHaveBeenCalledWith('s', 2, { text: ' sakura blossom ', when_note: ' in poetry ' })
+})
+
+test('shows the server reason when the form cap is reached', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  vi.spyOn(api, 'addGlossaryForm').mockRejectedValue(new api.ApiError(409, { detail: 'entry already has 4 forms' }))
+  render(<GlossaryForms slug="s" entry={entry} onChanged={() => {}} />)
+  await userEvent.type(await screen.findByLabelText('New form'), 'another form')
+  await userEvent.click(screen.getByRole('button', { name: 'Add form' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('entry already has 4 forms')
+})
+
+test('removes a listed form then notifies the editor', async () => {
+  vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+  vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+  const remove = vi.spyOn(api, 'removeGlossaryForm').mockResolvedValue(undefined)
+  const onChanged = vi.fn()
+  render(<GlossaryForms slug="s" entry={entry} onChanged={onChanged} />)
+  const form = screen.getByLabelText('When to use sakura').closest('li')!
+  await userEvent.click(within(form).getByRole('button', { name: 'Remove sakura' }))
+  await waitFor(() => expect(remove).toHaveBeenCalledWith('s', 3))
+  expect(onChanged).toHaveBeenCalledOnce()
+})

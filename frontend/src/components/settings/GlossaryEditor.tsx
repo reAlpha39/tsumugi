@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { createGlossaryEntry, deleteGlossaryEntry, getGlossary, updateGlossaryEntry } from '../../services/api'
 import { useAssistantChanges } from '../assistant/assistantContext'
-import type { GlossaryBody, GlossaryCategory, GlossaryOut } from '../../types'
+import type { GlossaryBody, GlossaryCategory, GlossaryKind, GlossaryOut } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
 import { control, input } from './fieldStyles'
 import { useReportDirty } from './useDirty'
+import { GlossaryForms } from './GlossaryForms'
 
 const CATEGORIES: GlossaryCategory[] = ['location', 'item', 'concept', 'other']
 
@@ -17,15 +18,16 @@ interface Row extends GlossaryBody {
   busy: boolean
   error: string | null
   justSaved: boolean
+  expanded: boolean
 }
 
-const fieldsOf = ({ source_term, target_term, category, notes }: GlossaryOut): GlossaryBody => ({ source_term, target_term, category, notes })
+const fieldsOf = ({ source_term, target_term, category, notes, kind }: GlossaryOut): GlossaryBody => ({ source_term, target_term, category, notes, kind })
 
-const EMPTY: GlossaryBody = { source_term: '', target_term: '', category: 'other', notes: '' }
+const EMPTY: GlossaryBody = { source_term: '', target_term: '', category: 'other', notes: '', kind: 'fixed' }
 
-const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false })
+const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false, expanded: false })
 
-const toBody = ({ source_term, target_term, category, notes }: Row): GlossaryBody => ({ source_term, target_term, category, notes })
+const toBody = ({ source_term, target_term, category, notes, kind }: Row): GlossaryBody => ({ source_term, target_term, category, notes, kind })
 
 function isRowDirty(row: Row): boolean {
   if (row.saved) {
@@ -34,14 +36,16 @@ function isRowDirty(row: Row): boolean {
       row.source_term !== saved.source_term ||
       row.target_term !== saved.target_term ||
       row.category !== saved.category ||
-      row.notes !== saved.notes
+      row.notes !== saved.notes ||
+      row.kind !== saved.kind
     )
   }
   return (
     row.source_term !== EMPTY.source_term ||
     row.target_term !== EMPTY.target_term ||
     row.category !== EMPTY.category ||
-    row.notes !== EMPTY.notes
+    row.notes !== EMPTY.notes ||
+    row.kind !== EMPTY.kind
   )
 }
 
@@ -135,6 +139,7 @@ export function GlossaryEditor({
             <th className="py-1 pr-2 font-medium">Japanese</th>
             <th className="py-1 pr-2 font-medium">English</th>
             <th className="py-1 pr-2 font-medium">Category</th>
+            <th className="py-1 pr-2 font-medium">Kind</th>
             <th className="py-1 pr-2 font-medium">Notes</th>
             <th />
           </tr>
@@ -165,6 +170,12 @@ export function GlossaryEditor({
                     ))}
                   </select>
                 </td>
+                <td className="w-28 py-2 pr-2 @max-[760px]:col-span-2 @max-[760px]:min-w-0">
+                  <select aria-label={`Term ${n} kind`} className={`${control} w-full`} value={row.kind} onChange={(e) => edit(row.key, { kind: e.target.value as GlossaryKind })}>
+                    <option value="fixed">Fixed</option>
+                    <option value="flexible">Flexible</option>
+                  </select>
+                </td>
                 <td className="py-2 pr-2 @max-[760px]:col-span-2 @max-[760px]:min-w-0">
                   <input aria-label={`Term ${n} notes`} className={input} value={row.notes} onChange={(e) => edit(row.key, { notes: e.target.value })} />
                 </td>
@@ -182,9 +193,19 @@ export function GlossaryEditor({
                   </div>
                 </td>
               </tr>
+              {row.saved && row.kind === 'flexible' && (
+                <tr className="@max-[760px]:block">
+                  <td colSpan={6} className="pb-2 @max-[760px]:block">
+                    <button type="button" className={secondaryButton} aria-expanded={row.expanded} aria-label={`${row.expanded ? 'Hide' : 'Show'} forms for term ${n}`} onClick={() => patchRow(row.key, { expanded: !row.expanded })}>
+                      {row.expanded ? 'Hide forms' : 'Show forms'}
+                    </button>
+                    {row.expanded && <GlossaryForms slug={slug} entry={row.saved} onChanged={() => setReads((value) => value + 1)} />}
+                  </td>
+                </tr>
+              )}
               {row.error && (
                 <tr className="@max-[760px]:block">
-                  <td colSpan={5} className="pb-2 @max-[760px]:block">
+                  <td colSpan={6} className="pb-2 @max-[760px]:block">
                     <p role="alert" className="text-crimson">
                       {row.error}
                     </p>
