@@ -49,6 +49,14 @@ def _error(what: str, text: str, prompt: str, reason: Reason = "failed",
                        diagnostic_reason=diagnostic_reason)
 
 
+def _agy_error(stderr: str) -> str:
+    """The `AGY_ERROR: {...}` line agy prints to stderr when a turn fails, or ""."""
+    for line in reversed((stderr or "").splitlines()):
+        if line.startswith("AGY_ERROR:"):
+            return line.strip()
+    return ""
+
+
 def _command_units(argv: list[str]) -> int:
     """The length of the command line Windows gets for argv, in UTF-16 units; the same on every platform."""
     return len(subprocess.list2cmdline(argv).encode("utf-16-le", "surrogatepass")) // 2
@@ -131,7 +139,9 @@ class AgyRunner:
         if not isinstance(data, dict):
             raise _error("agy printed no JSON envelope", stdout, prompt, reason=reason)
         if data.get("status") != "SUCCESS":
-            raise _error("agy did not succeed", f"status {data.get('status')!r}: {data.get('response') or ''}", prompt, reason=reason)
+            own = _agy_error(stderr)  # agy's own reason, which the envelope does not carry
+            text = f"status {data.get('status')!r}: {own + ' ' if own else ''}{data.get('response') or ''}"
+            raise _error("agy did not succeed", text, prompt, reason=reason)
         response = data.get("response")
         if not isinstance(response, str) or not response.strip():  # a stalled agy answers SUCCESS with nothing
             raise _error("agy returned an empty response", response if isinstance(response, str) else "", prompt, reason=reason)

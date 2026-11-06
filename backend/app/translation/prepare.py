@@ -513,7 +513,7 @@ def _log_failed_request(
         db.commit()
 
 
-def _record_reply_event(env: _Env, res: RunnerResult, *, fallback: Runner | None = None) -> None:
+def _record_reply_event(env: _Env, res: RunnerResult, *, fallback: Runner | None = None, stage: str = PREPARE_STAGE) -> None:
     data: dict[str, float | int | bool] = {
         "tokens_in": res.tokens_in,
         "tokens_out": res.tokens_out,
@@ -526,7 +526,7 @@ def _record_reply_event(env: _Env, res: RunnerResult, *, fallback: Runner | None
         data["fallback"] = True
         text += f" from {fallback.name}"
     with env.ctx.Session() as db:
-        record(db, env.job_id, PREPARE_STAGE, "reply", text, data=data)
+        record(db, env.job_id, stage, "reply", text, data=data)
         db.commit()
 
 
@@ -821,16 +821,33 @@ def _add_judge_tally(db: Session, env: _Env, tally: Counter[str], message: str |
 
 def _scan_verdict_line(key: str, before: Mapping, settled: Settled) -> str:
     """The live log's line for an accepted or edited proposal."""
+    edits = settled.edits
     if settled.verdict == "accept":
         return f'Judge accepted "{key}" as "{before.get("english", "")}": {settled.reason}'
-    change = f'to "{settled.edits["english"]}"' if "english" in settled.edits else f"({', '.join(settled.edits)})"
-    return f'Judge changed "{key}" {change} and accepted it: {settled.reason}'
+    kind = f"made it {edits['kind']}" if "kind" in edits else ""
+    if "english" in edits:
+        change = f'changed "{key}" to "{edits["english"]}", {kind}, and' if kind else f'changed "{key}" to "{edits["english"]}" and'
+    elif kind:
+        change = f'made "{key}" {edits["kind"]} and'
+    else:
+        change = f'rewrote the note on "{key}" and'
+    return f"Judge {change} accepted it: {settled.reason}"
 
 
-def _judge_failed(env: _Env, count: int, reason: str) -> None:
+def _scan_flag_line(key: str, before: Mapping, settled: Settled) -> str:
+    """The live log's line for a flagged proposal: the judge's reason, or the gate's with the judge's beside it."""
+    head = f'Judge flagged "{key}" ("{before.get("english", "")}") for you: '
+    if not settled.gate:
+        return head + settled.reason
+    proposed = f'it proposed "{settled.proposed}", but ' if settled.proposed else ""
+    return f"{head}{proposed}{settled.gate} (judge: {settled.reason})"
+
+
+def _judge_failed(env: _Env, count: int, reason: str, detail: str | None = None) -> None:
     """`count` proposals stay pending: the judge's call failed or could not be made. One verdict, no second round."""
     with env.shared.lock, env.ctx.Session() as db:
-        record(db, env.job_id, PREPARE_STAGE, "warning", f"Judge left {count} proposals pending: {reason}")
+        record(db, env.job_id, PREPARE_STAGE, "warning", f"Judge left {count} proposals pending: {reason}",
+               data={"detail": detail} if detail else None)  # the runner's whole answer, for a later look
         _add_judge_tally(db, env, Counter(asked=count, failed=count))
         db.commit()
 
@@ -851,13 +868,13 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
             tally["failed"] += 1
             continue
         before = prop.payload
-        judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name}
+        judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
+                  **({"english": settled.proposed} if settled.proposed else {})}
         prop.payload = {**before, "judged": {**judged, **({"gate": settled.gate} if settled.gate else {})}}
         if settled.verdict == "flag":
             flag(db, prop, settled.gate or settled.reason)
             tally["flagged"] += 1
-            record(db, env.job_id, PREPARE_STAGE, "judged",
-                   f'Judge flagged "{prop.key}" ("{before.get("english", "")}") for you: {settled.gate or settled.reason}')
+            record(db, env.job_id, PREPARE_STAGE, "judged", _scan_flag_line(prop.key, before, settled))
             continue
         try:
             with db.begin_nested():
@@ -895,18 +912,18 @@ def _judge_batch(env: _Env, judge: Runner, ids: Sequence[int]) -> bool:
             continue
         if _is_stopped(env):
             return False
-        res, failure = None, "no usable answer"
+        res, failure, detail = None, "no usable answer", None
         with env.ctx.Session() as db:
             try:
                 res = judge.translate(request, on_retry=_retry_hook(db, env.job_id, PREPARE_STAGE, judge))
             except RunnerError as exc:
-                failure = f"failed ({_error_text(exc)[:120]})"
+                failure, detail = f"failed ({_error_text(exc)[:120]})", exc.detail
         if _is_stopped(env):
             return False
         if res is None or not res.replies:
-            _judge_failed(env, len(chunk_ids), f"{judge.name} {failure}")
+            _judge_failed(env, len(chunk_ids), f"{judge.name} {failure}", detail)
             continue
-        _record_reply_event(env, res)
+        _record_reply_event(env, res, stage="judge")  # booked apart from the Scan's own calls
         with env.shared.lock, env.ctx.Session() as db:
             _add_judge_tally(db, env, _settle_batch(db, env, judge, chunk_ids, res))
             db.commit()

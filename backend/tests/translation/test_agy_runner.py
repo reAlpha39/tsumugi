@@ -424,3 +424,12 @@ def test_detail_is_cut_to_2000_and_hides_the_prompt(agy):
 
 def test_agy_runner_carries_chunk_size():
     assert runner().chunk_size == 30
+
+
+def test_a_status_error_names_agys_own_error_first(agy):
+    agy_error = 'AGY_ERROR: {"short_error":"tool call denied","status":"PERMISSION_DENIED","reason":"tool"}'
+    agy.fake = FakeProc((envelope('{"1": "Hello"', status="ERROR"), f"[agy] something\n{agy_error}\n"))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert "tool call denied" in str(raised.value)
+    assert agy_error in raised.value.detail and '{"1": "Hello"' in raised.value.detail
