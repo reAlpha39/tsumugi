@@ -153,3 +153,57 @@ test('updates the open menu height when the viewport or its position changes', a
   expect(menu.style.maxHeight).toBe('50px')
   rect.mockRestore()
 })
+
+test.each(['save', 'apply'])('preserves updated extraction keys on form %s', async (action) => {
+  const initial = { blank_line_ends_message: false, siglus_font: 'old', advhd_reader: 'old' }
+  const latest = { blank_line_ends_message: false, siglus_font: 'new', siglus_game_font: 'game' }
+  const p = { ...project(), reads_ks: true, parser_config: initial }
+  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...p, ...body }))
+  vi.spyOn(api, 'detectSpeakers').mockResolvedValue({ applies: true, keys: { speaker_tag_pattern: 'x' }, messages: 2, named: 2, names: 1, summary: 'Found speakers.', skipped: 0, reason: null })
+  const view = render(<MemoryRouter><ParserSection project={p} onSaved={() => {}} /></MemoryRouter>)
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Blank line ends a message' }))
+  view.rerender(<MemoryRouter><ParserSection project={{ ...p, parser_config: latest }} onSaved={() => {}} /></MemoryRouter>)
+  if (action === 'apply') { await userEvent.click(screen.getByRole('button', { name: 'Detect speakers' })); await userEvent.click(await screen.findByRole('button', { name: 'Apply' })) }
+  else await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(update).toHaveBeenCalledWith('s', { parser_config: { ...latest, blank_line_ends_message: true, ...(action === 'apply' ? { speaker_tag_pattern: 'x' } : {}) } })
+})
+
+test('JSON edits to hidden keys are respected', async () => {
+  const p = { ...project(), parser_config: { siglus_font: 'old', advhd_reader: 'old' } }
+  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...p, ...body }))
+  const view = render(<MemoryRouter><ParserSection project={p} onSaved={() => {}} /></MemoryRouter>)
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
+  fireEvent.change(screen.getByLabelText('Parser settings'), { target: { value: '{"advhd_reader":"edited"}' } })
+  view.rerender(<MemoryRouter><ParserSection project={{ ...p, parser_config: { siglus_font: 'new', advhd_reader: 'new' } }} onSaved={() => {}} /></MemoryRouter>)
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(update).toHaveBeenCalledWith('s', { parser_config: { advhd_reader: 'edited' } })
+})
+
+test('speaker export changes do not ask for reimport', async () => {
+  vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: { speaker_tag_export: false } })
+  renderSection({ speaker_tag_export: true })
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Write English into the speaker tag' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
+  expect(screen.queryByText(/Import again below/)).not.toBeInTheDocument()
+})
+
+test('adding speaker tag uses null and allows saving the default', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue({ ...project(), parser_config: { speaker_tag: null } })
+  renderSection({})
+  await userEvent.click(screen.getByRole('button', { name: '+ Add setting' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: /The tag and attribute that name the speaker/  }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(update).toHaveBeenCalledWith('s', { parser_config: { speaker_tag: null } })
+})
+
+test('JSON preserves newer hidden keys that were not edited', async () => {
+  const p = { ...project(), parser_config: { siglus_font: 'old', blank_line_ends_message: false } }
+  const update = vi.spyOn(api, 'updateProject').mockImplementation(async (_id, body) => ({ ...p, ...body }))
+  const view = render(<MemoryRouter><ParserSection project={p} onSaved={() => {}} /></MemoryRouter>)
+  await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
+  fireEvent.change(screen.getByLabelText('Parser settings'), { target: { value: '{"siglus_font":"old","blank_line_ends_message":true}' } })
+  view.rerender(<MemoryRouter><ParserSection project={{ ...p, parser_config: { ...p.parser_config, siglus_font: 'new' } }} onSaved={() => {}} /></MemoryRouter>)
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(update).toHaveBeenCalledWith('s', { parser_config: { siglus_font: 'new', blank_line_ends_message: true } })
+})

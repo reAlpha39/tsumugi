@@ -187,7 +187,7 @@ test('Detect speakers shows what it found, and Apply saves the merged parser con
   await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
   expect(update).toHaveBeenCalledWith('s', { parser_config: { boundary_tags: ['p'], ...found().keys } })
-  expect(await screen.findByText(/Import again below to apply the new speaker tag pattern and speaker tag export\./)).toBeInTheDocument()
+  expect(await screen.findByText(/Import again below to apply the new speaker tag pattern\./)).toBeInTheDocument()
 })
 
 test('Apply merges into JSON the owner edited and has not saved', async () => {
