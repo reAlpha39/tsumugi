@@ -139,3 +139,9 @@ def test_first_import_note_for_blank_line_fallback_and_for_nothing():
     keys, note = first_import_keys(scripts([f"本文{n}[p]\n" for n in range(100)]), {})
     assert keys == {"blank_line_ends_message": False}
     assert note is None
+
+
+def test_a_held_speaker_tag_export_is_a_held_speaker_key():
+    texts = scripts([talk(n) for n in range(80)], per_script=5)
+    keys, _ = first_import_keys(texts, {"speaker_tag_export": True})
+    assert not {"speaker_pattern", "speaker_tag", "speaker_tag_pattern", "speaker_tag_export"} & keys.keys()

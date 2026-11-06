@@ -11,7 +11,7 @@ from app.engines.kirikiri.ks_parser import ParseError, ParserConfig, _parse, _tr
 
 PARSER_NOTE = "Most scripts have no [p], [cm] or [er]: a blank line ends a message (Settings › Text box)"
 
-SPEAKER_KEYS = ("speaker_pattern", "speaker_tag", "speaker_tag_pattern")
+SPEAKER_KEYS = ("speaker_pattern", "speaker_tag", "speaker_tag_pattern", "speaker_tag_export")  # any one held = by hand
 SPEAKER_MIN_SHARE = 0.20
 SPEAKER_MIN_MESSAGES = 50
 SPEAKER_MIN_NAMES = 2
