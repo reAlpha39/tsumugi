@@ -56,14 +56,14 @@ export function ParserSection({ project, onSaved, onDirtyChange }: { project: Pr
     const saved = await state.save(() => updateProject(project.id,{parser_config:next})); if (saved) finish(saved)
   }
   const detect = async () => { setFound(null); try { setFound(await detectSpeakers(project.id)) } catch (err) { state.fail(detailMessage(err,'Could not detect speakers.')) } }
-  const toJson = () => { const next = JSON.stringify(draft,null,2); setText(next); markSaved(next); setMode('json') }
-  const toForm = () => { const value = parse(); if (typeof value === 'string') { setTextProblem(value); return } const issue = formProblem(value); if (issue) { setTextProblem(issue); return } setTextProblem(null); setDraft(value); markSaved(JSON.stringify(value)); setMode('form') }
+  const toJson = () => { const next = JSON.stringify(draft,null,2); setText(next); markSaved(JSON.stringify(current,null,2)); setMode('json') }
+  const toForm = () => { const value = parse(); if (typeof value === 'string') { setTextProblem(value); return } const issue = formProblem(value); if (issue) { setTextProblem(issue); return } setTextProblem(null); setDraft(value); markSaved(JSON.stringify(current)); setMode('form') }
   const add = (key: string) => {
     const next = {...draft,[key]: structuredClone(specFor(key)?.defaultValue)}
     if (key === 'speaker_tag') next[key] = '.'
     setDraft(next)
     pendingFocus.current = key
-    if (key === 'tag_classes') { setText(JSON.stringify(next,null,2)); setMode('json') }
+    if (key === 'tag_classes') { setText(JSON.stringify(next,null,2)); markSaved(JSON.stringify(current,null,2)); setMode('json') }
   }
   const extracted = new Set(EXTRACTION_KEYS)
   const visibleDraft = Object.fromEntries(Object.entries(draft).filter(([key]) => !extracted.has(key)))
