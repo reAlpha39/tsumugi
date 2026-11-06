@@ -99,7 +99,7 @@ def test_429_retries_then_answers():
         attempts.append(request)
         return httpx.Response(429) if len(attempts) == 1 else answer({'content': 'ok'})
     assert runner(handler).chat(REQUEST, on_retry=lambda *args: retries.append(args)).text == 'ok'
-    assert len(attempts) == 2 and retries == [(1, 1.0, '429')]
+    assert len(attempts) == 2 and retries == [(1, 10, '429')]
 
 def test_400_error_redacts_the_key():
     with pytest.raises(RunnerError) as error:
