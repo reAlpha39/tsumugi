@@ -1,7 +1,7 @@
 # Kirikiri `.ks`: detect the speaker and message-end conventions
 
 **Date:** 2026-11-06
-**Status:** spec, not built
+**Status:** built on branch `feat/ks-speaker-detection`, not merged; field check outstanding
 **Test games:** `daunyasan` (ダウニャーさんと飼い主くん, `E:\OFFICELOVE\[v60462] Daunya-san to Kainushi-kun\ダウニャーさんと飼い主くん`,
 not imported yet), `clayedpain`, `s-tran-c-xe`, `rearo` (control)
 
