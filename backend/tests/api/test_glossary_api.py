@@ -304,6 +304,7 @@ def test_term_notes_and_pending_form_rollback_recheck(client, project_slug, db_f
     with db_for(project_slug) as db:
         matching = db.query(Line).filter(Line.source_raw.contains("聖杯")).order_by(Line.id).first()
         other = db.query(Line).filter(~Line.source_raw.contains("聖杯")).order_by(Line.id).first()
+        other.source_raw = "聖杯"
         lines = [matching, other]
         lines[0].translation, lines[0].status, lines[0].qc_status = "alt form", "accepted", "clean"
         lines[1].translation, lines[1].status, lines[1].qc_status = "Grail", "accepted", "clean"
@@ -320,3 +321,58 @@ def test_term_notes_and_pending_form_rollback_recheck(client, project_slug, db_f
     with db_for(project_slug) as db:
         assert db.get(Line, line_ids[0]).status == "drafted"
         assert db.get(Line, line_ids[1]).status == "accepted"
+
+
+def test_deleted_form_id_is_not_reused(client, project_slug):
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    url = _url(project_slug, f"/{entry['id']}/forms")
+    old = client.post(url, json={"text": "old"}).json()["id"]
+    assert client.delete(_url(project_slug, f"/forms/{old}")).status_code == 204
+    new = client.post(url, json={"text": "new"}).json()["id"]
+    assert new != old
+    assert client.post(_url(project_slug, f"/forms/{old}/keep"), json={}).status_code == 404
+    assert client.patch(_url(project_slug, f"/forms/{old}"), json={}).status_code == 404
+    assert client.delete(_url(project_slug, f"/forms/{old}")).status_code == 404
+
+
+@pytest.mark.parametrize("texts", [("same", "SAME"), ("one", "two")])
+def test_concurrent_owner_forms_are_serialized(client, project_slug, texts):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    entry = client.post(_url(project_slug), json={"source_term": "聖杯", "target_term": "Grail", "kind": "flexible"}).json()
+    url = _url(project_slug, f"/{entry['id']}/forms")
+    if texts[0] != texts[1].lower():
+        for text in ("existing1", "existing2"):
+            assert client.post(url, json={"text": text}).status_code == 201
+    barrier = Barrier(2)
+    def submit(text):
+        barrier.wait(timeout=5)
+        return client.post(url, json={"text": text})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(submit, texts))
+    assert sorted(response.status_code for response in responses) == [201, 409]
+
+
+def test_existing_form_table_is_migrated_without_losing_forms(tmp_path):
+    import sqlite3
+    from app.db.session import open_db, close_db
+    from app.db.models import GlossaryForm
+
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE glossary_entry (id INTEGER PRIMARY KEY, source_term VARCHAR NOT NULL UNIQUE, target_term VARCHAR NOT NULL, category VARCHAR NOT NULL, notes TEXT NOT NULL, kind VARCHAR NOT NULL DEFAULT 'fixed')")
+        db.execute("INSERT INTO glossary_entry VALUES (1, '聖杯', 'Grail', 'other', '', 'flexible')")
+        db.execute("CREATE TABLE glossary_form (id INTEGER PRIMARY KEY, entry_id INTEGER NOT NULL, text VARCHAR NOT NULL, when_note TEXT NOT NULL DEFAULT '', status VARCHAR NOT NULL, origin VARCHAR NOT NULL, line_id INTEGER, reason TEXT NOT NULL DEFAULT '', draft_note TEXT NOT NULL DEFAULT '', created_at DATETIME NOT NULL)")
+        db.execute("INSERT INTO glossary_form (id, entry_id, text, status, origin, created_at) VALUES (42, 1, 'old', 'listed', 'owner', '2026-01-01')")
+    maker = open_db(path)
+    with maker() as db:
+        form = db.get(GlossaryForm, 42)
+        assert form.text == "old"
+        db.delete(form)
+        db.commit()
+        form = GlossaryForm(entry_id=1, text="new", status="listed", origin="owner")
+        db.add(form)
+        db.commit()
+        assert form.id > 42
+    close_db(path)

@@ -153,6 +153,7 @@ class GlossaryEntry(Base):
 
 class GlossaryForm(Base):
     __tablename__ = "glossary_form"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     entry_id: Mapped[int] = mapped_column(ForeignKey("glossary_entry.id"), index=True)
