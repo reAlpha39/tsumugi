@@ -377,3 +377,17 @@ def test_honorifics_inside_swapped_form_with_hyphenated_continuation_are_exempt(
         standalone_honorifics=True, form_groups=[("Atashi-chan-sama", "the great me")],
     )
     assert result.ok
+
+
+def test_a_flexible_form_matches_in_any_case():
+    # The form was recorded from a sentence-initial use; a mid-sentence use is still that form.
+    result = check_rewrite(
+        "The great me is here.", "And the great me is here.",
+        [], standalone_honorifics=False, form_groups=[("Atashi-chan-sama", "The great me")],
+    )
+    assert result.ok
+
+
+def test_a_fixed_target_with_a_capital_stays_case_sensitive():
+    result = check_rewrite("Kiriko is here.", "kiriko is here.", ["Kiriko"], standalone_honorifics=False)
+    assert result.dropped == ("glossary term Kiriko",)

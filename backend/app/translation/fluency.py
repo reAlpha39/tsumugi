@@ -122,8 +122,8 @@ def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
             continue
         terms = forms_of(db, e) if e.kind == KIND_FLEXIBLE else (e.target_term,)
         normalized = [_normalize_hyphens(term.strip()) for term in terms if term and term.strip()]
-        def occurs(term: str) -> bool:
-            flags = 0 if term[0].isupper() else re.IGNORECASE
+        def occurs(term: str) -> bool:  # a flexible form in any case, as the guard matches it
+            flags = re.IGNORECASE if e.kind == KIND_FLEXIBLE or not term[0].isupper() else 0
             return bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", norm_text, flags))
         if any(occurs(term) for term in normalized):
             if e.kind == KIND_FLEXIBLE:
@@ -279,12 +279,9 @@ def apply_fluency(
         proposed_form = parse_new_form(reply.extra)
         proposed_entry = db.get(GlossaryEntry, proposed_form.entry_id) if proposed_form else None
         refusal = check_new_form(db, line, proposed_form, text) if proposed_form else None
-        guard_targets = glossary_targets
         guard_groups = form_groups
         if proposed_form and proposed_entry:
             entries = db.query(GlossaryEntry).order_by(GlossaryEntry.id).all()
-            fixed = {entry.target_term.casefold() for entry in entries if entry.kind != KIND_FLEXIBLE and entry.target_term}
-            guard_targets = tuple(target for target in glossary_targets if target.casefold() != proposed_entry.target_term.casefold() or target.casefold() in fixed)
             guard_groups = tuple(
                 (*forms_of(db, entry), proposed_form.form) if entry.id == proposed_entry.id else forms_of(db, entry)
                 for entry in entries if entry.kind == KIND_FLEXIBLE and entry.target_term
@@ -293,7 +290,7 @@ def apply_fluency(
             guard = None
         else:
             guard = check_rewrite(
-                masked_selected, reply.text, guard_targets,
+                masked_selected, reply.text, glossary_targets,
                 standalone_honorifics=standalone_honorifics,
                 form_groups=guard_groups,
             )
