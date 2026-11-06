@@ -582,3 +582,36 @@ def test_the_game_folder_cannot_change_while_a_patch_is_installed(client, projec
     body = client.get(f"/api/projects/{project_slug}").json()
     assert body["engine"] == "kirikiri" and body["game_path"] != str(other)
     assert client.patch(url, json={"game_exe": "game.exe"}).status_code == 200  # the same folder is still editable
+
+
+def test_import_api_saves_the_decided_keys(client, sample_game, tmp_path):
+    ext = tmp_path / 'scripts'
+    ext.mkdir()
+    names = ['莉愛', '澪', '忍']
+    for i in range(16):
+        body = ''.join(f'@Talk name={names[(i + j) % 3]}\n本文{i}_{j}\n@Hitret id={j}\n\n' for j in range(5))
+        (ext / f'{i}.ks').write_text(body, encoding='utf-8')
+    slug = client.post('/api/projects', json={'title': 'Keys', 'game_path': str(sample_game), 'extracted_dir': str(ext)}).json()['id']
+    result = client.post(f'/api/projects/{slug}/import', json={}).json()
+    assert 'Hitret' in result['parser_note'] and 'Talk' in result['parser_note']
+    config = client.get(f'/api/projects/{slug}').json()['parser_config']
+    assert config['speaker_tag'] == 'Talk.name' and config['speaker_tag_export'] is False
+    assert config['boundary_tags'][-1] == 'Hitret' and config['blank_line_ends_message'] is False
+    again = client.post(f'/api/projects/{slug}/import', json={}).json()
+    assert again['kept'] == result['new'] and again['new'] == 0
+    assert client.get(f'/api/projects/{slug}').json()['parser_config'] == config
+
+
+def test_import_api_keeps_a_speaker_key_held_as_null(client, sample_game, tmp_path):
+    ext = tmp_path / 'scripts'
+    ext.mkdir()
+    names = ['莉愛', '澪', '忍']
+    for i in range(16):
+        body = ''.join(f'@Talk name={names[(i + j) % 3]}\n本文{i}_{j}\n@Hitret id={j}\n\n' for j in range(5))
+        (ext / f'{i}.ks').write_text(body, encoding='utf-8')
+    slug = client.post('/api/projects', json={'title': 'Held', 'game_path': str(sample_game), 'extracted_dir': str(ext)}).json()['id']
+    assert client.patch(f'/api/projects/{slug}', json={'parser_config': {'speaker_tag': None}}).status_code == 200
+    client.post(f'/api/projects/{slug}/import', json={})
+    config = client.get(f'/api/projects/{slug}').json()['parser_config']
+    assert 'speaker_tag' in config and config['speaker_tag'] is None
+    assert 'speaker_tag_export' not in config or config['speaker_tag_export'] is True

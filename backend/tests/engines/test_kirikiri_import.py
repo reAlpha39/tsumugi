@@ -325,9 +325,22 @@ def test_first_import_detects_blank_line_messages(tmp_path, count, boundary, exp
     for i in range(count):
         (ext / f'{i}.ks').write_text(f'first{boundary}\n\nsecond\n\nthird\n', encoding='utf-8')
     result = KirikiriAdapter(load_settings()).import_scripts(game, ext, tmp_path / 'w', {}, frozenset(), None, first_import=True)
-    assert result.blank_lines is expected
+    assert result.parser_keys.get('blank_line_ends_message') is expected
     if expected:
         assert len(result.files[0].messages) == 3
+
+@pytest.mark.parametrize(('per_script', 'ending', 'total'), [(30, '@jump storage=next.ks', 600), (8, '@fadeout time=500', 160)])
+def test_first_import_keeps_blank_line_messages_before_a_scene_command(tmp_path, per_script, ending, total):
+    game = tmp_path / 'game'
+    game.mkdir()
+    ext = tmp_path / 'ext'
+    ext.mkdir()
+    for i in range(20):
+        body = '\n\n'.join(f'【澪】本文{n}' for n in range(per_script))
+        (ext / f'{i}.ks').write_text(f'{body}\n{ending}\n', encoding='utf-8')
+    result = KirikiriAdapter(load_settings()).import_scripts(game, ext, tmp_path / 'w', {}, frozenset(), None, first_import=True)
+    assert 'boundary_tags' not in result.parser_keys
+    assert sum(len(f.messages) for f in result.files) == total
 
 @pytest.mark.parametrize(('first', 'config'), [(False, {}), (True, {'blank_line_ends_message': False})])
 def test_existing_or_explicit_config_makes_no_decision(tmp_path, first, config):
@@ -338,7 +351,7 @@ def test_existing_or_explicit_config_makes_no_decision(tmp_path, first, config):
     for i in range(10):
         (ext / f'{i}.ks').write_text('one\n\ntwo\n', encoding='utf-8')
     result = KirikiriAdapter(load_settings()).import_scripts(game, ext, tmp_path / 'w', config, frozenset(), None, first_import=first)
-    assert result.blank_lines is None
+    assert result.parser_keys == {}
     assert len(result.files[0].messages) == 1
 
 @pytest.mark.parametrize(('text_count', 'tagged', 'expected'), [(11, 1, True), (10, 1, False), (9, 0, False)])
@@ -351,11 +364,50 @@ def test_detection_counts_text_files_and_boundary_attributes(tmp_path, text_coun
         (ext / f'{i}.ks').write_text('text' + ('[P foo=1]' if i < tagged else '') + '\n', encoding='utf-8')
     (ext / 'nontext.ks').write_text('; comment\n@command\n*label\n[tag]\n', encoding='utf-8')
     result = KirikiriAdapter(load_settings()).import_scripts(game_dir, ext, tmp_path / 'w', {}, frozenset(), None, True)
-    assert result.blank_lines is expected
+    assert result.parser_keys.get('blank_line_ends_message') is expected
 
 
 def test_scn_first_import_makes_no_blank_line_decision(tmp_path, vntextpatch):
     g = game(tmp_path, {})
     ext = scn_folder(tmp_path, {'a.ks.scn': fake_scn(SCN_ENTRIES)})
     result = KirikiriAdapter(load_settings()).import_scripts(g, ext, tmp_path / 'w', {}, frozenset(), None, True)
-    assert result.blank_lines is None
+    assert result.parser_keys == {} and result.parser_note is None
+
+
+def _daunyasan_folder(tmp_path):
+    ext = tmp_path / 'ext'
+    ext.mkdir()
+    names = ['莉愛', '澪', '忍']
+    for i in range(16):
+        body = ''.join(
+            f'@Talk name={names[(i + j) % 3]} voice=V{i}{j}\n本文{i}_{j}\n@Hitret id={j}\n\n' for j in range(5)
+        )
+        (ext / f'{i}.ks').write_text(body, encoding='utf-8')
+    return ext
+
+
+def test_first_import_writes_talk_and_hitret(tmp_path):
+    game_dir = tmp_path / 'game'
+    game_dir.mkdir()
+    ext = _daunyasan_folder(tmp_path)
+    result = KirikiriAdapter(load_settings()).import_scripts(game_dir, ext, tmp_path / 'w', {}, frozenset(), None, True)
+    assert result.parser_keys == {
+        'boundary_tags': ['p', 'cm', 'er', 'Hitret'],
+        'blank_line_ends_message': False,
+        'speaker_tag': 'Talk.name',
+        'speaker_tag_export': False,
+    }
+    messages = [m for f in result.files for m in f.messages]
+    assert len(messages) == 80 and all(m.speaker_raw for m in messages)
+    assert 'Hitret' in result.parser_note and 'Talk' in result.parser_note
+
+
+def test_first_import_keeps_a_held_null_speaker_tag(tmp_path):
+    game_dir = tmp_path / 'game'
+    game_dir.mkdir()
+    ext = _daunyasan_folder(tmp_path)
+    result = KirikiriAdapter(load_settings()).import_scripts(
+        game_dir, ext, tmp_path / 'w', {'speaker_tag': None}, frozenset(), None, True
+    )
+    assert 'speaker_tag' not in result.parser_keys and 'speaker_tag_export' not in result.parser_keys
+    assert result.parser_keys['boundary_tags'][-1] == 'Hitret'

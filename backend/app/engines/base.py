@@ -27,7 +27,8 @@ class ExtractedFile:
 class ImportResult:
     files: list[ExtractedFile]
     needs_unencrypted_dll: bool
-    blank_lines: bool | None = None
+    parser_keys: dict = field(default_factory=dict)  # parser_config keys a first import decided
+    parser_note: str | None = None
     # Scripts the import could not read: skipped, never fatal, and reported so nothing is dropped silently.
     unreadable: list[str] = field(default_factory=list)
 

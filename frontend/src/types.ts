@@ -35,6 +35,7 @@ export interface ProjectOut {
   chars_per_line: number
   lines_per_box: number
   parser_config: Record<string, unknown>
+  reads_ks: boolean // the import reads .ks scripts, so Detect speakers applies
   style_guide: string
   stage_runners: Record<string, string>
   fluency_guard_standalone_honorifics: boolean
@@ -199,6 +200,18 @@ export interface FileOut {
   id: number
   relative_path: string
   lines: number
+}
+
+/** What the first import would decide for the .ks speaker convention (GET /speakers/detect). */
+export interface SpeakerDetection {
+  applies: boolean
+  keys: Record<string, unknown>
+  messages: number
+  named: number
+  names: number
+  summary: string
+  skipped: number
+  reason: string | null
 }
 
 export interface ImportSummary {

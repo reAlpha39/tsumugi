@@ -119,6 +119,8 @@ _CHECKS = {
     "choice_pairs": _is_pair_list,
     "speaker_pattern": _check_pattern,
     "speaker_tag": lambda v: v is None or isinstance(v, str),
+    "speaker_tag_pattern": lambda v: v is None or _check_pattern(v),
+    "speaker_tag_export": lambda v: isinstance(v, bool),
     "tag_classes": _check_tag_classes,
     "siglus_const_profile": _check_const_profile,
     "siglus_font": _check_font,
@@ -135,6 +137,10 @@ class ParserConfig:
     )
     speaker_pattern: str = r"^【(.+?)】"
     speaker_tag: str | None = None
+    # A game whose speaker is a tag's name (`[【澪】]`): group 1 of this pattern, matched against the whole name.
+    speaker_tag_pattern: str | None = None
+    # False keeps a `speaker_tag` attribute's value as the game wrote it, so the export never translates it.
+    speaker_tag_export: bool = True
     choice_pairs: list[list[str]] = field(default_factory=lambda: [["link", "endlink"]])
     text_attrs: list[str] = field(default_factory=list)
     tag_classes: dict[str, list[str]] = field(default_factory=_default_tag_classes)
@@ -170,6 +176,8 @@ class ParserConfig:
             "skip_blocks": [list(p) for p in self.skip_blocks],
             "speaker_pattern": self.speaker_pattern,
             "speaker_tag": self.speaker_tag,
+            "speaker_tag_pattern": self.speaker_tag_pattern,
+            "speaker_tag_export": self.speaker_tag_export,
             "choice_pairs": [list(p) for p in self.choice_pairs],
             "text_attrs": list(self.text_attrs),
             "tag_classes": {k: list(v) for k, v in self.tag_classes.items()},
@@ -367,14 +375,31 @@ def _tag_attr(item: str) -> tuple[str, str]:
     return tag, attr
 
 
-def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
-    """Regions in file order, each with the speaker-tag attribute it took its speaker from."""
+def _tag_name_speaker(lead: list[Token], pattern: re.Pattern | None) -> str | None:
+    """The last tag before the text whose whole name matches `pattern`: its group 1 is the speaker."""
+    if pattern is None:
+        return None
+    speaker = None
+    for t in lead:
+        m = pattern.fullmatch(t.name) if t.kind == "tag" else None
+        if m and m.group(1):
+            speaker = m.group(1)
+    return speaker
+
+
+def _parse(
+    text: str, config: ParserConfig, leads: list | None = None
+) -> list[tuple[Region, Attr | None]]:
+    """Regions in file order, each with the speaker-tag attribute it took its speaker from.
+
+    A `leads` list is filled with one tuple per region: the tokens before its first text."""
     boundary_tags = set(config.boundary_tags)
     closer_of = dict(config.choice_pairs)
     text_attrs = {_tag_attr(x) for x in config.text_attrs}
     speaker_tag = _tag_attr(config.speaker_tag) if config.speaker_tag else None
     ruby_tags = set(config.tag_classes.get("ruby", ()))
     speaker_re = re.compile(config.speaker_pattern)
+    tag_name_re = re.compile(config.speaker_tag_pattern) if config.speaker_tag_pattern else None
     out: list[tuple[Region, Attr | None]] = []
 
     def close(seg: list[Token], in_choice: bool) -> None:
@@ -392,6 +417,8 @@ def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
         if in_choice:
             region = Region(len(out), "choice_pair", "choice", start, end, raw, None, None, start, raw)
             out.append((region, None))
+            if leads is not None:
+                leads.append(tuple(seg[:first]))
             return
         tag_attr = None
         if speaker_tag:  # Decision 4: the last speaker tag before the text
@@ -407,11 +434,13 @@ def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
         elif tag_attr is not None:
             speaker, span, body_start = tag_attr.value, _value_span(tag_attr), start
         else:
-            speaker, span, body_start = None, None, start
+            speaker, span, body_start = _tag_name_speaker(seg[:first], tag_name_re), None, start
         line_type: LineType = "dialogue" if speaker else "narration"
         body = text[body_start:end]
         region = Region(len(out), "message", line_type, start, end, raw, speaker, span, body_start, body)
         out.append((region, tag_attr))
+        if leads is not None:
+            leads.append(tuple(seg[:first]))
 
     seg: list[Token] = []
     closer: str | None = None
@@ -431,6 +460,8 @@ def _parse(text: str, config: ParserConfig) -> list[tuple[Region, Attr | None]]:
                     region = Region(len(out), "attr", "choice", a.start, a.end, text[a.start : a.end],
                                     None, None, _value_span(a)[0], a.value, a.quote)
                     out.append((region, None))
+                    if leads is not None:
+                        leads.append(())
             seg, closer = [], closer_of.get(tok.name) if named else None
         else:
             seg.append(tok)
@@ -517,6 +548,8 @@ def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> 
                 body = _guard_line_start(text, region.body_start, body)
             splices.append((region.body_start, region.end, body))
         if edit.speaker is not None and region.speaker_span is not None:
+            if speaker_attr is not None and not config.speaker_tag_export:
+                continue
             if speaker_attr is not None:  # tag form: requote like an attribute choice
                 quoted = _quote_attr(edit.speaker, speaker_attr.quote)
                 splices.append((speaker_attr.start, speaker_attr.end, quoted))

@@ -81,7 +81,7 @@ def test_sana_scene(tmp_path):
         0, "dialogue", "サナ", "「さむっ…」")
     assert (narration.ordinal, narration.line_type, narration.speaker_raw, narration.source_raw) == (
         1, "narration", None, "地の文")
-    assert res.needs_unencrypted_dll is False and res.blank_lines is None and res.unreadable == []
+    assert res.needs_unencrypted_dll is False and res.parser_keys == {} and res.unreadable == []
     staged = stage(tmp_path)
     for rel in ("sana.ss", "sana.dat.csv", "x.dat", "x.inc", "暗号.dat", "Scene.original.pck",
                 "Gameexe.original.dat"):

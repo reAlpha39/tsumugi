@@ -43,6 +43,7 @@ export function project(
     chars_per_line: 60,
     lines_per_box: 3,
     parser_config: {},
+    reads_ks: true,
     style_guide: '',
     stage_runners: {},
     fluency_guard_standalone_honorifics: true,
