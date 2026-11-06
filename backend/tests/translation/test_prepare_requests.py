@@ -91,3 +91,8 @@ def test_a_reply_without_a_letter_or_a_placeholder_is_unusable(text):
 def test_the_agents_note_is_flattened_and_capped():
     assert len(parse_glossary_reply(Reply("term", "n" * 100_000, {})).note) <= NOTE_CUT
     assert parse_glossary_reply(Reply("term", " a\n b\r\n  c ", {})).note == "a b c"
+
+
+def test_the_glossary_system_prompt_explains_a_flexible_kind():
+    assert '"stiff" marker on a way of speaking is a strong hint for "flexible"' in SYSTEM
+    assert 'when "kind" is "flexible", say why in "note"' in SYSTEM

@@ -177,3 +177,36 @@ def test_escalate_pre_emphasis_system_upgrades_even_with_edited_user_prompt(tmp_
         row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "escalate", PromptTemplate.is_active))
         assert row.system_prompt == ESCALATE_SYSTEM_PRE_NOTES
         assert row.user_prompt_template == "owner-edited"
+
+
+def test_autofix_and_review_defaults_explain_flexible_forms():
+    _, autofix, _ = DEFAULT_TEMPLATES["autofix"]
+    _, review, _ = DEFAULT_TEMPLATES["review"]
+    assert "whose when-note fits" in autofix and "Follow fixed glossary entries exactly" in autofix
+    assert "not a glossary violation" in review
+    for stage in ("autofix", "review"):
+        check_template(stage, *DEFAULT_TEMPLATES[stage][1:])
+
+
+def _historical_row(path, stage, *, pre_emphasis=False):
+    historical = json.loads(Path(__file__).with_name('historical_notes_templates.json').read_text(encoding='utf-8'))
+    system, user = historical[stage]
+    if pre_emphasis:
+        system = system.replace(prompt.RUBY_RULE, prompt.RUBY_RULE_BEFORE_EMPHASIS)
+    with open_db(path)() as db:
+        db.add(PromptTemplate(stage=stage, name='historical', is_active=True, system_prompt=system, user_prompt_template=user))
+        db.commit()
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.query(PromptTemplate).filter_by(stage=stage, name='historical').one()
+        return row.system_prompt, row.user_prompt_template
+
+
+def test_historical_autofix_and_review_defaults_upgrade(tmp_path):
+    for stage in ("autofix", "review"):
+        assert _historical_row(tmp_path / f"{stage}.sqlite", stage) == DEFAULT_TEMPLATES[stage][1:]
+
+
+def test_pre_emphasis_autofix_and_review_defaults_upgrade_to_the_current_ones(tmp_path):
+    for stage in ("autofix", "review"):
+        assert _historical_row(tmp_path / f"{stage}-ruby.sqlite", stage, pre_emphasis=True) == DEFAULT_TEMPLATES[stage][1:]

@@ -78,7 +78,7 @@ Reply with only one JSON object from each candidate number to:
 - "category": one of "location", "item", "concept", "other".
 - "marker": "drift" if translations in the samples are inconsistent, "stiff" if the current rendering is overly literal, or "" otherwise.
 - "entry_note": guidance to put in the glossary notes, or "".
-- "kind": "fixed" for a term that names one thing (person, place, organisation, item, setting term), "flexible" for a way of speaking (a self-reference, a form of address, a title used as a nickname, a catchphrase); "fixed" when unsure.
+- "kind": "fixed" for a term that names one thing (person, place, organisation, item, setting term), "flexible" for a way of speaking (a self-reference, a form of address, a title used as a nickname, a catchphrase); "fixed" when unsure. A "stiff" marker on a way of speaking is a strong hint for "flexible"; when "kind" is "flexible", say why in "note".
 Write no other text.
 Example reply: {{"1": {{"text": "Hyouji", "note": "Setting term, samples drift between Hyouji and Hakarigoto.", "category": "concept", "marker": "drift", "entry_note": "Keep Hyouji.", "kind": "fixed"}}, "2": {{"text": "-", "note": "Ordinary word.", "category": "other", "marker": "", "entry_note": "", "kind": "fixed"}}}}"""
 

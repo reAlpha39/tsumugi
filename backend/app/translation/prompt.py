@@ -112,7 +112,7 @@ DRAFT_USER = DRAFT_USER_PRE_NOTES.replace(
     'term_notes is optional; include it only for a flexible entry whose listed forms read stiff or wrong in this line, or a fixed entry that seems to need more than one English. Otherwise omit it.',
 )
 
-AUTOFIX_SYSTEM = """You are an expert visual novel translator repairing localized dialogue.
+AUTOFIX_SYSTEM_PRE_NOTES = """You are an expert visual novel translator repairing localized dialogue.
 Make the smallest change that clears the listed issues.
 Keep every fact, name, honorific, and [[T0]] placeholder unchanged in a sensible position.
 Never drop a sentence to fit the box.
@@ -143,6 +143,13 @@ Lines:
 {{lines}}
 
 Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
+
+AUTOFIX_SYSTEM = AUTOFIX_SYSTEM_PRE_NOTES.replace(
+    "Follow the glossary and the style guide exactly.",
+    "Follow fixed glossary entries exactly. For a flexible entry, use the listed or pending form whose when-note fits this line; "
+    "never use a form that is not listed. Follow the style guide exactly.",
+)
+assert AUTOFIX_SYSTEM != AUTOFIX_SYSTEM_PRE_NOTES
 
 REVIEW_SYSTEM_M3A = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
 Compare meaning, names, speaker, tone, character voice, honorifics, glossary, and style guide with the Japanese.
@@ -181,7 +188,7 @@ Reply with only a JSON object mapping each line id to {"action": "keep"|"rewrite
 - "rewrite": repair a real error (dropped or invented meaning, wrong subject or voice, glossary or style guide violation); provide corrected English in "text" and one short sentence in "note". Keep every [[T0]] placeholder.
 - "flag": what you cannot settle alone; note is one short sentence (required on flag) explaining the issue."""
 
-REVIEW_SYSTEM = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
+REVIEW_SYSTEM_PRE_NOTES = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
 Compare meaning, names, speaker, tone, character voice, honorifics, glossary, and style guide with the Japanese.
 For a line without earlier English: Default to keep. Keep any accurate line even if stiff or better phrasing is possible. Rewrite only to repair a real error: dropped or invented meaning, wrong subject or voice, or a glossary or style guide violation. Flag what you cannot settle alone (an ambiguous subject, a possible mistranslation, a wordplay choice).
 For a line with earlier English, never rewrite: answer keep, restore or flag. Compare the current English with the earlier English and the Japanese. Flag only when the earlier English is wrong as well.
@@ -189,6 +196,14 @@ When changed_by does not name auto-fix, restore whenever the current English los
 When changed_by names auto-fix, lost filler and tighter phrasing are fine. Restore only when a fact, a name, who does what to whom, a yes or no, or a number changed, was dropped or was invented.
 Keep every [[T0]] placeholder unchanged in a sensible position.
 """ + RUBY_RULE
+
+REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_NOTES.replace(
+    "Keep every [[T0]] placeholder unchanged in a sensible position.\n",
+    "Keep every [[T0]] placeholder unchanged in a sensible position.\n"
+    "A flexible glossary entry lists several English forms, each with a note on when it fits; a line using any listed or "
+    "pending form of it is not a glossary violation.\n",
+)
+assert REVIEW_SYSTEM != REVIEW_SYSTEM_PRE_NOTES
 
 REVIEW_USER = """Style guide:
 {{style_guide}}
