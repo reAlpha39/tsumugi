@@ -17,12 +17,13 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
 
   const refresh = async (current: () => boolean = () => true) => {
     const [next, allEntries] = await Promise.all([getPendingForms(slug), getGlossary(slug)])
-    const flexible = allEntries.filter((entry) => entry.kind === 'flexible')
-    const entryIds = [...new Set([...next.map((form) => form.entry_id), ...flexible.map((entry) => entry.id)])]
+    // Draft's notes are shown for any entry that has them: on a fixed entry they say it may need another English.
+    const withNotes = allEntries.filter((entry) => entry.note_count > 0)
+    const entryIds = [...new Set([...next.map((form) => form.entry_id), ...withNotes.map((entry) => entry.id)])]
     const entries = await Promise.all(entryIds.map(async (id) => [id, await getTermNotes(slug, id)] as const))
     if (!current()) return
     setForms(next)
-    setGlossary(flexible)
+    setGlossary(allEntries)
     setNotes(Object.fromEntries(entries))
     onCountChange?.(next.length)
     setLoaded(true)
@@ -79,6 +80,7 @@ export function PendingForms({ slug, onCountChange }: { slug: string; onCountCha
             <div className="min-w-0">
               <h2 lang="ja" className="break-words text-pane font-semibold [overflow-wrap:anywhere]">{first.source_term}</h2>
               <p className="mt-1 break-words text-meta text-muted [overflow-wrap:anywhere]">Main form: {first.main_form}</p>
+              {entry?.kind === 'fixed' && <p className="mt-1 text-meta text-muted">Fixed entry: make it flexible in Settings &gt; Glossary to give it more forms.</p>}
             </div>
             <div className="mt-3 flex flex-col gap-3">
               {entryForms.map((form) => (
