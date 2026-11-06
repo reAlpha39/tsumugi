@@ -61,6 +61,10 @@ export function NewProjectForm({ onCreated }: { onCreated: (project: ProjectOut)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (!gameExe.trim()) {
+      setError('Enter the game exe inside the game folder.')
+      return
+    }
     const body: ProjectIn = { title: title.trim(), game_path: gamePath.trim() }
     if (extractedDir.trim()) body.extracted_dir = extractedDir.trim()
     if (gameExe.trim()) body.game_exe = gameExe.trim()
@@ -87,6 +91,7 @@ export function NewProjectForm({ onCreated }: { onCreated: (project: ProjectOut)
           disabled={creating}
           onChange={setGamePath}
         />
+        <Field id="game-exe" label="Game exe" help="Inside the game folder, for example game.exe. You can change it later in Settings → Game." value={gameExe} required disabled={creating} onChange={setGameExe} />
         <details>
           <summary className="w-fit cursor-pointer text-indigo">More options</summary>
           <div className="mt-3 flex flex-col gap-3">
@@ -99,7 +104,6 @@ export function NewProjectForm({ onCreated }: { onCreated: (project: ProjectOut)
               disabled={creating}
               onChange={setExtractedDir}
             />
-            <Field id="game-exe" label="Game exe" value={gameExe} disabled={creating} onChange={setGameExe} />
           </div>
         </details>
         {error && (

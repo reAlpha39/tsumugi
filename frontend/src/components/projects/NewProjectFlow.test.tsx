@@ -27,6 +27,7 @@ function renderFlow(isHost = true, hostActions = isHost) {
 async function fillRequired() {
   await userEvent.type(screen.getByLabelText(/^title/i), 'Sample')
   await userEvent.type(screen.getByLabelText(/^game folder/i), 'C:/games/sample')
+  await userEvent.type(screen.getByLabelText('Game exe'), 'game.exe')
 }
 
 const create = () => userEvent.click(screen.getByRole('button', { name: 'Create project' }))
@@ -63,11 +64,26 @@ test('the game folder help names no archive format, since the engine is not know
   expect(screen.queryByText(/\.xp3/)).toBeNull()
 })
 
-test('the raw scripts folder and the game exe sit under More options', () => {
+test('the game exe is visible and the raw scripts folder sits under More options', () => {
   renderFlow()
   const details = screen.getByText('More options').closest('details')!
   expect(within(details).getByLabelText('Raw scripts folder')).toHaveAttribute('placeholder', 'Leave empty to get them in the next step')
-  expect(within(details).getByLabelText('Game exe')).toBeInTheDocument()
+  expect(screen.getByLabelText('Game exe')).toBeVisible()
+  expect(within(details).queryByLabelText('Game exe')).toBeNull()
+})
+
+test('the game exe is required before project creation', async () => {
+  const created = vi.spyOn(api, 'createProject')
+  renderFlow()
+  await userEvent.type(screen.getByLabelText(/^title/i), 'Sample')
+  await userEvent.type(screen.getByLabelText(/^game folder/i), 'C:/games/sample')
+  await create()
+  expect(screen.getByLabelText('Game exe')).toBeInvalid()
+  expect(created).not.toHaveBeenCalled()
+  await userEvent.type(screen.getByLabelText('Game exe'), '   ')
+  await create()
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter the game exe')
+  expect(created).not.toHaveBeenCalled()
 })
 
 test('before create, steps 2 and 3 wait', () => {
@@ -77,7 +93,7 @@ test('before create, steps 2 and 3 wait', () => {
 })
 
 test('a Kirikiri import shows Open project and does not leave', async () => {
-  const created = vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  const created = vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { extracted_dir: 'D:/scripts' }))
   const imp = vi.spyOn(api, 'importProject').mockResolvedValue(summary)
   vi.spyOn(api, 'getProject').mockResolvedValue(project({ total: 29382 }))
   vi.spyOn(api, 'getFiles').mockResolvedValue(files(283))
@@ -89,13 +105,13 @@ test('a Kirikiri import shows Open project and does not leave', async () => {
   expect(screen.getByRole('link', { name: 'Open project' })).toHaveAttribute('href', '/p/s/overview')
   expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute('href', '/')
   expect(screen.queryByText('overview page')).not.toBeInTheDocument()
-  expect(created).toHaveBeenCalledWith({ title: 'Sample', game_path: 'C:/games/sample' })
+  expect(created).toHaveBeenCalledWith({ title: 'Sample', game_path: 'C:/games/sample', game_exe: 'game.exe' })
   expect(imp).toHaveBeenCalledWith('s', undefined)
   expect(step('Get the raw scripts').getByText('Done')).toBeInTheDocument()
 })
 
 test('step 3 keeps Open project when the project cannot be loaded', async () => {
-  vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { extracted_dir: 'D:/scripts' }))
   vi.spyOn(api, 'importProject').mockResolvedValue(summary)
   vi.spyOn(api, 'getProject').mockRejectedValue(new Error('down'))
   vi.spyOn(api, 'getFiles').mockResolvedValue([])
@@ -107,7 +123,7 @@ test('step 3 keeps Open project when the project cannot be loaded', async () => 
 })
 
 test('step 1 folds to the title, engine and folder after create', async () => {
-  vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { extracted_dir: 'D:/scripts' }))
   vi.spyOn(api, 'importProject').mockReturnValue(new Promise(() => {}))
   renderFlow()
   await fillRequired()
@@ -116,12 +132,13 @@ test('step 1 folds to the title, engine and folder after create', async () => {
   expect(await first.findByText('Sample')).toBeInTheDocument()
   expect(first.getByText('Kirikiri')).toBeInTheDocument()
   expect(first.getByText('C:/games/sample')).toBeInTheDocument()
+  expect(first.getByRole('link', { name: 'Edit game paths' })).toHaveAttribute('href', '/p/s/settings/game')
   expect(first.getByText('Done')).toBeInTheDocument()
   expect(screen.queryByLabelText(/^game folder/i)).toBeNull()
 })
 
 test('a failed Kirikiri import shows the failure step with Delete project…', async () => {
-  vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { extracted_dir: 'D:/scripts' }))
   vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
   vi.spyOn(api, 'importProject').mockRejectedValue(encrypted)
   renderFlow()
@@ -137,7 +154,7 @@ test('a failed Kirikiri import shows the failure step with Delete project…', a
 })
 
 test('Delete project… deletes and goes back to the list', async () => {
-  vi.spyOn(api, 'createProject').mockResolvedValue(project())
+  vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { extracted_dir: 'D:/scripts' }))
   vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
   vi.spyOn(api, 'importProject').mockRejectedValue(encrypted)
   const del = vi.spyOn(api, 'deleteProject').mockResolvedValue(undefined as never)
@@ -163,6 +180,7 @@ test('a 422 on create shows the detail and stays on the form', async () => {
 async function startBgi(engine = 'bgi') {
   vi.spyOn(api, 'createProject').mockResolvedValue(project({}, { id: 'b', engine }))
   vi.spyOn(api, 'getExtract').mockResolvedValue({ job_id: null, runner: null, mode: 'approval', approval: null })
+  vi.spyOn(api, 'getDump').mockResolvedValue({ running: false, started_at: null, scripts_seen: 0 })
   const start = vi.spyOn(api, 'startCxdecExtract').mockResolvedValue({ job_id: 7 })
   const imp = vi.spyOn(api, 'importProject')
   let stream!: Parameters<typeof api.openJobStream>[3]
@@ -174,7 +192,7 @@ async function startBgi(engine = 'bgi') {
   return { start, imp, stream: () => stream }
 }
 
-test.each(['bgi', 'yuris', 'siglus'])('a new %s project starts Extract with bundled tools by itself', async (engine) => {
+test.each(['bgi', 'yuris', 'siglus', 'kirikiri'])('a new %s project starts Extract with bundled tools by itself', async (engine) => {
   const { start, imp } = await startBgi(engine)
   expect(start).toHaveBeenCalledTimes(1)
   expect(start).toHaveBeenCalledWith('b')

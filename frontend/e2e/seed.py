@@ -23,6 +23,9 @@ def seed(root: Path) -> None:
     game.mkdir(parents=True)
     (game / "game.exe").write_bytes(b"MZ")
     write_xp3(game / "data.xp3", {"scenario/first.ks": ks_bytes(SAMPLE_KS, "cp932")})
+    scripts = root / "scripts" / "scenario"
+    scripts.mkdir(parents=True)
+    (scripts / "first.ks").write_bytes(ks_bytes(SAMPLE_KS, "cp932"))
     config = root / "config"
     config.mkdir()
     settings = {

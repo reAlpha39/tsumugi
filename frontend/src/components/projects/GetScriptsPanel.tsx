@@ -360,7 +360,7 @@ export function GetScriptsPanel({ slug, onImported, autoStart = false, onFailed 
   if (engine === 'siglus') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={SIGLUS_INTRO} />
   if (engine === 'advhd') return <JobWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} intro={ADVHD_INTRO} />
   if (engine !== 'kirikiri') return null
-  return <KirikiriWays slug={slug} onImported={onImported} onFailed={onFailed} />
+  return <KirikiriWays slug={slug} onImported={onImported} onFailed={onFailed} autoStart={autoStart} />
 }
 
 const BGI_INTRO = "Reads the game's archives with GARbro and VNTextPatch and saves each story script for import, without running the game. The game folder is not changed."
@@ -396,7 +396,7 @@ function JobWays({ slug, onImported, onFailed, autoStart, intro }: { slug: strin
 }
 
 /** Dump by playing, the bundled tools, and the agent: none of them reads another engine's archive. */
-function KirikiriWays({ slug, onImported, onFailed }: { slug: string; onImported: (summary: ImportSummary) => void; onFailed?: () => void }) {
+function KirikiriWays({ slug, onImported, onFailed, autoStart }: { slug: string; onImported: (summary: ImportSummary) => void; onFailed?: () => void; autoStart: boolean }) {
   const kirikiri = true
   const [runners, setRunners] = useState<RunnerView[] | null>(null)
   const [controlsSaving, setControlsSaving] = useState(false)
@@ -407,6 +407,7 @@ function KirikiriWays({ slug, onImported, onFailed }: { slug: string; onImported
   const [dumpReady, setDumpReady] = useState(false)
   const [loading, setLoading] = useState(true)
   const [follow, setFollow] = useState<{ job_id: number | null; method?: 'agent' | 'cxdec' | null }>({ job_id: null })
+  const [idle, setIdle] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
@@ -415,7 +416,7 @@ function KirikiriWays({ slug, onImported, onFailed }: { slug: string; onImported
     setRunners(null)
     setControlsSaving(false)
     getExtract(slug).then(
-      (result) => { if (live) { setFollow(result); setExtractSettings({ runner: result.runner ?? null, mode: result.mode ?? 'approval' }) } },
+      (result) => { if (live) { setFollow(result); setIdle(result.job_id === null); setExtractSettings({ runner: result.runner ?? null, mode: result.mode ?? 'approval' }) } },
       (err) => { if (live) setError(detailMessage(err, 'Could not check whether an agent is working.')) },
     ).finally(() => { if (live) setLoading(false) })
     getSettings().then((result) => { if (live) setRunners(result.runners) }, (err) => { if (live) setError(detailMessage(err, 'Could not load runners.')) })
@@ -431,7 +432,7 @@ function KirikiriWays({ slug, onImported, onFailed }: { slug: string; onImported
   return (
     <div className="flex flex-col gap-4">
       {kirikiri && <DumpByPlaying slug={slug} onImported={onImported} onFailed={onFailed} locked={loading || agentBusy || cxdecBusy || !!follow.job_id} onRunningChange={setDumping} onReady={markDumpReady} ready={!loading && dumpReady} />}
-      {!loading && (dumpReady || !kirikiri) && <>{kirikiri && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} startJob={(slug) => startCxdecExtract(slug)}
+      {!loading && (dumpReady || !kirikiri) && <>{kirikiri && <ExtractJob method="cxdec" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setCxdecBusy} locked={loading || dumping || agentBusy || agentId !== null} followJobId={cxdecId} autoStart={autoStart && idle && !dumping && follow.job_id === null} startJob={(slug) => startCxdecExtract(slug)}
         intro="Tries GARbro, then Cxdec_Tools, then xp3-brute, without running the game."
         buttonLabel="Extract with bundled tools" workingText="The bundled tools are working. Stop ends it without importing anything." failureText="No bundled tool could extract the raw scripts." showNotes={false} />}
       <ExtractJob controlsSaving={controlsSaving || runners === null} controls={(disabled) => <ExtractAgentControls slug={slug} runners={runners ?? []} runnersLoaded={runners !== null} {...extractSettings} disabled={disabled} onChanged={setExtractSettings} onSavingChange={setControlsSaving} />} method="agent" slug={slug} onImported={onImported} onFailed={onFailed} onBusyChange={setAgentBusy} locked={loading || dumping || cxdecBusy || cxdecId !== null} followJobId={agentId} startJob={(slug) => startExtract(slug)}
