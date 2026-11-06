@@ -318,6 +318,8 @@ Validation for that fix: backend 1,972 passed (2 skipped); frontend 1,304 passed
 
 ### AdvHD pinned reader (2026-11-06)
 
+**Field check:** field-checked 2026-11-06 on `main` `95dde8c`: `torikoifshirabe` re-extracted with `cp932-3` (21 scripts decide it), 3,577 kept and 0 orphaned, and its Build, which refused `RIO1/scene_A15.ws2` before, succeeds with all 3,577 lines; `toriko` re-extracted with `utf16-3` (166 decide it), 18,447 messages, `T26_s1_03` gaining 「さあ着いたぞ」 and its narration line, plus one line re-read with its speaker (「きゃっ……！」, which `utf16-2` read with no name and `utf16-3` reads as 涼子's: the old untranslated row orphaned, a new one added); `eromanga` re-extracted with `cp932-3` (25), 4,636 kept, 0 orphaned, Build, Install (`Rio1.arc` `478B2A64…`, the same bytes as before the part) and Uninstall back to `D77ADB15…` with no backup left.
+
 **Status: built on branch `feat/advhd-pinned-reader`, not merged; field check outstanding.** Spec `specs/2026-11-06-advhd-pinned-reader-design.md`; plan `plans/2026-11-06-advhd-pinned-reader.md`. Backend 4,969 passed, 10 failed, 3 skipped under `-n auto` on macOS (the nine known Siglus failures and `test_post_routes_honour_after`, which passes alone).
 
 - **Why:** VNTextPatch keeps the first of six script readers that reaches the end of a file, which can read less than a later one and made `torikoifshirabe`'s Build refuse `RIO1/scene_A15.ws2`. A game is built by one engine version, so one reader serves all its scripts.
