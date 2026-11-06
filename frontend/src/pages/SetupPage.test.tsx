@@ -610,7 +610,7 @@ describe('SetupPage', () => {
     }])
     render(<MemoryRouter><SetupPage slug="s" /></MemoryRouter>)
     const tab = await screen.findByRole('tab', { name: /forms/i })
-    expect(within(tab).getByText('1')).toBeInTheDocument()
+    expect(await within(tab).findByText('1')).toBeInTheDocument()
     await userEvent.click(tab)
     expect(await screen.findByText('New form: Hakarigoto ritual')).toBeInTheDocument()
   })
