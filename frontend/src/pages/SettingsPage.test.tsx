@@ -623,6 +623,17 @@ describe('unsaved edits', () => {
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
   })
 
+  test('a glossary form draft prompts before navigation', async () => {
+    vi.spyOn(api, 'getGlossary').mockResolvedValue([{ id: 1, source_term: '学園', target_term: 'academy', category: 'location', notes: '', kind: 'flexible', forms: [], note_count: 0 }])
+    vi.spyOn(api, 'getPendingForms').mockResolvedValue([])
+    vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+    renderSettings('glossary', { isHost: true })
+    await userEvent.click(await screen.findByRole('button', { name: 'Show forms for term 1' }))
+    await userEvent.type(screen.getByLabelText('New form'), 'draft')
+    await userEvent.click(screen.getByRole('link', { name: 'Style guide' }))
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeInTheDocument()
+  })
+
   test('back asks too', async () => {
     const { router } = renderSettings('text-box', {
       isHost: true,

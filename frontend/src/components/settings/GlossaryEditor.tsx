@@ -19,13 +19,14 @@ interface Row extends GlossaryBody {
   error: string | null
   justSaved: boolean
   expanded: boolean
+  formsDirty: boolean
 }
 
 const fieldsOf = ({ source_term, target_term, category, notes, kind }: GlossaryOut): GlossaryBody => ({ source_term, target_term, category, notes, kind })
 
 const EMPTY: GlossaryBody = { source_term: '', target_term: '', category: 'other', notes: '', kind: 'fixed' }
 
-const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false, expanded: false })
+const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false, expanded: false, formsDirty: false })
 
 const toBody = ({ source_term, target_term, category, notes, kind }: Row): GlossaryBody => ({ source_term, target_term, category, notes, kind })
 
@@ -73,7 +74,9 @@ export function GlossaryEditor({
     getGlossary(slug).then(
       (entries) => {
         if (!current) return
-        setRows(entries.map((e) => rowOf(nextKey.current++, fieldsOf(e), e)))
+        setRows((previous) => previous.some((row) => isRowDirty(row) || row.formsDirty)
+          ? previous
+          : entries.map((e) => rowOf(nextKey.current++, fieldsOf(e), e)))
         setLoaded(true)
       },
       (err) => current && setLoadError(detailMessage(err, 'Could not load the glossary.')),
@@ -90,7 +93,7 @@ export function GlossaryEditor({
     }
   }, [loaded, savedCount, onCountChange])
 
-  const dirty = rows.some(isRowDirty)
+  const dirty = rows.some((row) => isRowDirty(row) || row.formsDirty)
   useReportDirty(dirty, onDirtyChange)
   // An assistant change is read only while nothing is typed here: an unsaved edit is never replaced.
   useAssistantChanges(() => {
@@ -99,6 +102,16 @@ export function GlossaryEditor({
 
   const patchRow = (key: number, patch: Partial<Row>) => setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)))
   const edit = (key: number, patch: Partial<GlossaryBody>) => patchRow(key, { ...patch, justSaved: false })
+
+  const refreshForms = async (row: Row) => {
+    try {
+      const entries = await getGlossary(slug)
+      const saved = entries.find((entry) => entry.id === row.saved?.id)
+      if (saved) patchRow(row.key, { saved })
+    } catch (err) {
+      patchRow(row.key, { error: detailMessage(err, 'Could not refresh the forms.') })
+    }
+  }
 
   const add = () => {
     const key = nextKey.current++
@@ -181,11 +194,11 @@ export function GlossaryEditor({
                 </td>
                 <td className="py-2 @max-[760px]:col-span-2">
                   <div className="flex items-center gap-2">
-                    <BusyButton className={primaryButton} aria-label={`Save term ${n}`} disabled={row.busy} onClick={() => save(row)}>
+                    <BusyButton className={primaryButton} aria-label={`Save term ${n}`} disabled={row.busy || (row.formsDirty && row.kind !== row.saved?.kind)} onClick={() => save(row)}>
                       Save
                     </BusyButton>
                     {savedId !== undefined && (
-                      <BusyButton className={secondaryButton} aria-label={`Delete term ${n}`} disabled={row.busy} onClick={() => remove(row.key, savedId)}>
+                      <BusyButton className={secondaryButton} aria-label={`Delete term ${n}`} disabled={row.busy || row.formsDirty} onClick={() => remove(row.key, savedId)}>
                         Delete
                       </BusyButton>
                     )}
@@ -193,13 +206,13 @@ export function GlossaryEditor({
                   </div>
                 </td>
               </tr>
-              {row.saved && row.kind === 'flexible' && (
+              {row.saved && row.saved.kind === 'flexible' && (
                 <tr className="@max-[760px]:block">
                   <td colSpan={6} className="pb-2 @max-[760px]:block">
-                    <button type="button" className={secondaryButton} aria-expanded={row.expanded} aria-label={`${row.expanded ? 'Hide' : 'Show'} forms for term ${n}`} onClick={() => patchRow(row.key, { expanded: !row.expanded })}>
+                    <button type="button" className={secondaryButton} aria-expanded={row.expanded} disabled={row.formsDirty} aria-label={`${row.expanded ? 'Hide' : 'Show'} forms for term ${n}`} onClick={() => patchRow(row.key, { expanded: !row.expanded })}>
                       {row.expanded ? 'Hide forms' : 'Show forms'}
                     </button>
-                    {row.expanded && <GlossaryForms slug={slug} entry={row.saved} onChanged={() => setReads((value) => value + 1)} />}
+                    {row.expanded && <GlossaryForms slug={slug} entry={row.saved} onDirtyChange={(formsDirty) => patchRow(row.key, { formsDirty })} onChanged={() => void refreshForms(row)} />}
                   </td>
                 </tr>
               )}
