@@ -1,0 +1,52 @@
+From efb36e4d8044c4786a16a853caec8d63d3e70131 Mon Sep 17 00:00:00 2001
+From: reAlpha39 <yunusw718@gmail.com>
+Date: Fri, 6 Nov 2026 10:58:42 +0700
+Subject: [PATCH 3/4] fix: add AdvHD opcodes 0xAF and 0xB0 to the V3 table
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+虜ノ桜 (AdvHD 2.1.x) Scn.arc had two scripts no disassembler read,
+T26_s1_15 and T26_s4_05. They do not have a different header: both open
+with ordinary 0x01 conditional jumps (bhfaa). Each holds one opcode the
+V3 table lacks:
+
+- T26_s1_15 at 0x25b: 0xAF, then ffff 0000 0000403f 00000000 00000000 00000000
+- T26_s4_05 at 0x113: 0xB0, then the string "ev01" and the same 20 bytes
+
+0xB0 has 0x4B's shape (shhffff); 0xAF is the same without the string
+(hhffff), the way 0x96 (hffff) is 0x45 (shffff) without its string.
+Values: -1, 0, 0.75, 0, 0, 0. Each opcode occurs once in the archive, so
+the field meanings are inferred from the sibling opcodes, but the
+lengths are measured: disassembly stays in step to the end of both
+files. No field can be a jump address (an h is 2 bytes, 0.75 is no
+offset, and a 0 would point at offset 0, which a patch never moves).
+
+Measured with this build:
+- Scn.arc: 151 of 151 scripts read (was 149); +337 messages (114 + 223)
+- every message of both scripts round-trips through insertlocal
+- eromanga 4,636, Toriko no Shirabe 3,577 and Ore no Ue de Agaku
+  19,539 messages, the same as the previous build
+---
+ VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs
+index 3afc572..3b49485 100644
+--- a/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs
++++ b/VNTextPatch.Shared/Scripts/AdvHd/AdvHdDisassemblerV3.cs
+@@ -148,6 +148,11 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
+                 { 0x9D, "s" },
+                 { 0x9E, "sb" },
+                 { 0x9F, "sb" },
++                // Tsumugi: 0xAF and 0xB0 are in 虜ノ桜 (engine 2.1.x), once each, in T26_s1_15 and T26_s4_05. 0xB0
++                // has 0x4B's shape and 0xAF is the same without its string, the way 0x96 is 0x45 without its string.
++                // Measured: all 151 Scn.arc scripts then disassemble to the end. No field can be a jump address.
++                { 0xAF, "hhffff" },
++                { 0xB0, "shhffff" },
+                 { 0xC8, "" },
+                 { 0xC9, "sshhhh" },
+                 { 0xCA, "ss" },
+-- 
+2.45.2.windows.1
+
