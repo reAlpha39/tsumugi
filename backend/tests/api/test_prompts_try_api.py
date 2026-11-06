@@ -55,7 +55,7 @@ def test_validation(client, project_slug, db_for, monkeypatch):
         assert client.post(url, json={**body, **changes}).status_code == 422
     r = client.post(url, json={**body, 'line_ids': [999999]})
     assert (r.status_code, r.json()['detail']) == (404, 'line not found')
-    for stage in ('review', 'fluency', 'autofix', 'escalate'):
+    for stage in ('review', 'fluency', 'autofix', 'escalate', 'judge'):
         r = client.post(url.replace('/draft/', f'/{stage}/'), json=body)
         assert (r.status_code, r.json()['detail']) == (409, f'#{line}: line has no translation')
     def missing(settings, name):

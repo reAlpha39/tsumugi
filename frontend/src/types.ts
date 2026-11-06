@@ -595,10 +595,10 @@ export interface ProposalEdit {
 }
 
 
-export type PromptStage = 'draft' | 'review' | 'fluency' | 'autofix' | 'escalate'
-export const PROMPT_STAGES: PromptStage[] = ['draft', 'review', 'fluency', 'autofix', 'escalate']
+export type PromptStage = 'draft' | 'review' | 'fluency' | 'autofix' | 'escalate' | 'judge'
+export const PROMPT_STAGES: PromptStage[] = ['draft', 'review', 'fluency', 'autofix', 'escalate', 'judge']
 export const STAGE_LABELS: Record<PromptStage, string> = {
-  draft: 'Draft', review: 'Review', fluency: 'Fluency', autofix: 'Auto-fix', escalate: 'Escalate',
+  draft: 'Draft', review: 'Review', fluency: 'Fluency', autofix: 'Auto-fix', escalate: 'Escalate', judge: 'Judge',
 }
 export interface TemplateText { system: string; user: string }
 export interface PromptStageOut extends TemplateText {

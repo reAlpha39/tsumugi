@@ -15,7 +15,7 @@ from app.translation.chunker import build_context, format_context
 from app.translation.escalate import over_budget
 from app.translation.judge_evidence import judge_evidence
 from app.translation.names import EMPTY, _glossary_line, characters_block, plain_source
-from app.translation.prompt import LANG_NAMES, active_template, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest, Reply, RunnerResult
 
 JUDGE_HISTORY, JUDGE_PREVIEW = 3, 2
@@ -126,7 +126,7 @@ def parse_verdict(ask: Ask, reply: Reply | None) -> Verdict:
     return Verdict(ask.line_id, ask.entry_id, pick, action, when_note.strip(), suggestion.strip(), reason)
 
 
-def _glossary_text(db: Session, entries: Sequence[GlossaryEntry]) -> str:
+def _glossary_text(db: Session, entries: Sequence[GlossaryEntry], empty: str = EMPTY) -> str:
     rows = []
     for entry in entries:
         forms = (
@@ -136,7 +136,7 @@ def _glossary_text(db: Session, entries: Sequence[GlossaryEntry]) -> str:
             else None
         )
         rows.append(_glossary_line(entry, forms, entry_hints(db, entry)))
-    return "\n".join(rows) or EMPTY
+    return "\n".join(rows) or empty
 
 
 def _line_item(ask: Ask, context_line, draft_notes: str) -> dict:
@@ -156,10 +156,13 @@ def _line_item(ask: Ask, context_line, draft_notes: str) -> dict:
 
 
 def build_judge_request(
-    db: Session, project: Project, lines: Sequence[Line], asks: Sequence[Ask], config: ParserConfig
+    db: Session, project: Project, lines: Sequence[Line], asks: Sequence[Ask], config: ParserConfig,
+    template: TemplateText | None = None, no_entry: str = EMPTY,
 ) -> ChunkRequest:
-    """One request for every ask of a chunk. Over the agy command-line limit the evidence is the part that goes."""
-    template = active_template(db, "judge")
+    """One request for every ask of a chunk. Over the agy command-line limit the evidence is the part that goes.
+    Prompt Studio passes the template being edited, and the glossary text for a sample line with no entry;
+    a run reads the active template."""
+    template = template or active_template(db, "judge")
     asked = {ask.line_id for ask in asks}
     chunk = [line for line in lines if line.id in asked]
     context = build_context(db, chunk, config, history_lines=JUDGE_HISTORY, preview_lines=JUDGE_PREVIEW)
@@ -175,7 +178,7 @@ def build_judge_request(
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
         "characters": characters_block(db, context),
-        "glossary": _glossary_text(db, entries),
+        "glossary": _glossary_text(db, entries, no_entry),
         "history": format_context(context.history, with_translation=True),
         "preview": format_context(context.preview, with_translation=True),
         "lines": json.dumps(items, ensure_ascii=False),
