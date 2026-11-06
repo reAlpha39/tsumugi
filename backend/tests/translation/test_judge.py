@@ -198,3 +198,10 @@ def test_the_baseline_with_no_write_is_kept():
 def test_an_unusable_answer_keeps_the_baseline(reply):
     verdict = parse_verdict(_verdict_ask(), reply)
     assert (verdict.pick, verdict.action) == (0, "none") and verdict.reason.startswith(UNUSABLE)
+
+
+def test_an_ask_naming_a_real_entry_the_line_does_not_hold_is_refused(db):
+    held = _entry(db)
+    other = _entry(db, term="別の言葉", target="another word")
+    assert _ask(db, _reply(held.id, [_opt()])) is not None
+    assert _ask(db, _reply(other.id, [_opt()])) is None  # the line says あたしちゃん様, not 別の言葉

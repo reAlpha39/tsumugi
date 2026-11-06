@@ -116,7 +116,7 @@ def build_escalate_request(
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
         "style_guide": project.style_guide or "",
         "characters": characters_block(db, context) if characters else EMPTY,
-        "glossary": glossary_block(db, context),
+        "glossary": glossary_block(db, context, show_ids=judge_on),
         "box": f"{project.chars_per_line} characters per row, {project.lines_per_box} rows",
         "term_rule": term_rule_text("escalate", judge_on),
         "lines": json.dumps(

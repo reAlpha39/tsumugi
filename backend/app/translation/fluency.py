@@ -110,7 +110,7 @@ def _fluency_characters_block(context: ChunkContext, characters: dict[int, Chara
     return "\n".join(lines) or EMPTY
 
 
-def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
+def _fluency_glossary_block(db: Session, context: ChunkContext, *, show_ids: bool = False) -> str:
     """English-only glossary block: target terms that occur in the chunk's English translations."""
     chunk_text = "\n".join(cl.translation for cl in context.lines if cl.translation)
     if not chunk_text.strip():
@@ -138,7 +138,7 @@ def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
                 key = norm_term.lower()
                 if key not in seen:
                     seen.add(key)
-                    matched_terms.append(_flat(terms[0]))
+                    matched_terms.append(_flat(terms[0]) + (f" (entry {e.id}, fixed)" if show_ids else ""))
     if not matched_terms:
         return EMPTY
     return "\n".join(f"- {term}" for term in matched_terms)
@@ -165,7 +165,7 @@ def build_fluency_request(
 
     characters_by_id = {c.id: c for c in db.query(Character).order_by(Character.id)}
     characters_text = _fluency_characters_block(context, characters_by_id) if characters else EMPTY
-    glossary_text = _fluency_glossary_block(db, context)
+    glossary_text = _fluency_glossary_block(db, context, show_ids=judge_on)
 
     lines_data: list[dict[str, Any]] = []
     term_notes_by_line = notes_for_lines(db, [line.id for line in context.lines])

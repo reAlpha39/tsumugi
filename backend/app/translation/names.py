@@ -81,7 +81,9 @@ def hint_suffix(hints: tuple[str, ...]) -> str:
     return f" (hint: {'; '.join(_flat(hint) for hint in hints)})" if hints else ""
 
 
-def _glossary_line(entry: GlossaryEntry, forms: list[GlossaryForm] | None = None, hints: tuple[str, ...] = ()) -> str:
+def _glossary_line(
+    entry: GlossaryEntry, forms: list[GlossaryForm] | None = None, hints: tuple[str, ...] = (), *, show_ids: bool = False
+) -> str:
     notes = _flat(entry.notes)[:NOTES_CUT]
     line = f"{_flat(entry.source_term)} → {_flat(entry.target_term)}"
     if entry.kind == KIND_FLEXIBLE:
@@ -97,10 +99,11 @@ def _glossary_line(entry: GlossaryEntry, forms: list[GlossaryForm] | None = None
         if alternatives:
             line += " | " + " | ".join(alternatives)
         return f"{line}{hint_suffix(hints)} [entry {entry.id}, flexible]"
-    return line + (f" ({notes})" if notes else "") + hint_suffix(hints)
+    return line + (f" ({notes})" if notes else "") + hint_suffix(hints) + (f" [entry {entry.id}, fixed]" if show_ids else "")
 
 
-def glossary_block(db: Session, context: ChunkContext) -> str:
+def glossary_block(db: Session, context: ChunkContext, *, show_ids: bool = False) -> str:
+    """show_ids puts the id on a fixed entry too, so a stage can name it in a question to the judge."""
     text = _chunk_text(context)
     entries = [e for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id) if e.source_term and e.source_term in text]
     entries.sort(key=lambda e: text.find(e.source_term))  # stable: a tie stays in id order
@@ -112,5 +115,5 @@ def glossary_block(db: Session, context: ChunkContext) -> str:
             if entry.kind == KIND_FLEXIBLE
             else None
         )
-        lines.append(_glossary_line(entry, forms, entry_hints(db, entry)))
+        lines.append(_glossary_line(entry, forms, entry_hints(db, entry), show_ids=show_ids))
     return "\n".join(lines) or EMPTY

@@ -455,3 +455,18 @@ def test_the_judge_slot_swaps_new_form_for_ask(ctx_with_lines):
     assert 'Include optional "new_form"' in off.user and '"ask"' not in off.user
     assert '"ask": {"entry": <id>' in on.user and 'Include optional "new_form"' not in on.user
     assert "{{" not in on.user
+
+
+def test_the_fluency_glossary_shows_a_fixed_entrys_id_only_with_the_judge_on(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term="宝具", target_term="Noble Phantasm")
+        db.add(entry)
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Use the Noble Phantasm."
+        db.flush()
+        project = db.query(Project).one()
+        off = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
+        on = build_fluency_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
+        assert "- Noble Phantasm\n" in off.user and "entry" not in off.user.split("Glossary")[1].split("Previous lines")[0]
+        assert f"- Noble Phantasm (entry {entry.id}, fixed)" in on.user

@@ -218,3 +218,15 @@ def test_a_fixed_entry_shows_its_hints_after_the_notes_and_none_without(db):
     db.add(GlossaryForm(entry_id=entry.id, text="the Weighing", status="suggested", origin="judge"))
     db.flush()
     assert glossary_block(db, _context(lines=[_line("秤事")])) == "秤事 → Hakarigoto (setting term) (hint: the Weighing)"
+
+
+def test_a_fixed_entry_shows_its_id_only_when_ids_are_asked_for(db):
+    fixed = GlossaryEntry(source_term="聖杯", target_term="Holy Grail", notes="the prize")
+    flexible = GlossaryEntry(source_term="剣", target_term="sword", kind="flexible")
+    db.add_all([fixed, flexible])
+    db.flush()
+    context = _context(lines=[_line("聖杯と剣")])
+    off = glossary_block(db, context)
+    on = glossary_block(db, context, show_ids=True)
+    assert off == f"聖杯 → Holy Grail (the prize)\n剣 → sword [entry {flexible.id}, flexible]"  # part 1, byte for byte
+    assert on == f"聖杯 → Holy Grail (the prize) [entry {fixed.id}, fixed]\n剣 → sword [entry {flexible.id}, flexible]"

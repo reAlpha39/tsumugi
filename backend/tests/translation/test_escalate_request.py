@@ -304,3 +304,16 @@ def test_the_judge_slot_swaps_new_form_for_ask(db, imported_lines):
     assert 'Include optional "new_form"' in off.user and '"ask"' not in off.user
     assert '"ask": {"entry": <id>' in on.user and 'Include optional "new_form"' not in on.user
     assert "{{" not in on.user
+
+
+def test_the_escalate_glossary_shows_a_fixed_entrys_id_only_with_the_judge_on(db, imported_lines):
+    line = imported_lines[0]
+    line.status, line.translation = "drafted", "Stand back!"
+    entry = GlossaryEntry(source_term="下がって", target_term="back off")
+    db.add(entry)
+    db.flush()
+    project = db.query(Project).one()
+    off = build_escalate_request(db, project, [line], SAMPLE_CONFIG)
+    on = build_escalate_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
+    assert "下がって → back off\n" in off.user and "fixed]" not in off.user
+    assert f"下がって → back off [entry {entry.id}, fixed]" in on.user

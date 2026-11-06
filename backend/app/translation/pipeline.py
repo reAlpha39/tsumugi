@@ -1046,7 +1046,7 @@ def _ask_judge(
     retry, never a second round: a failed, stopped or too long call is a Judged without a result."""
     if run.judge is None or run.stage not in ASKING_STAGES or run.repairs_only:  # a re-review never rewrites
         return None
-    asks = collect_asks(db, run.stage, chunk, results)
+    asks = collect_asks(db, run.stage, chunk, results, config)
     if not asks:
         return None
     try:
