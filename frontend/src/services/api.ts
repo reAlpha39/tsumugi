@@ -18,6 +18,7 @@ import type {
   HistoryEntry,
   HostSettings,
   ImportSummary,
+  SpeakerDetection,
   JobOut,
   LineDetail,
   LineOut,
@@ -96,6 +97,7 @@ export const createProject = (body: ProjectIn) => request<ProjectOut>('POST', '/
 export const getProject = (slug: string) => request<ProjectOut>('GET', base(slug))
 export const updateProject = (slug: string, body: ProjectPatch) => request<ProjectOut>('PATCH', base(slug), body)
 export const updateGame = (slug: string, body: GamePatch) => request<ProjectOut>('PATCH', `${base(slug)}/game`, body)
+export const detectSpeakers = (slug: string) => request<SpeakerDetection>('GET', `${base(slug)}/speakers/detect`)
 export const importProject = (slug: string, encrypted?: boolean) =>
   request<ImportSummary>('POST', `${base(slug)}/import`, { encrypted: encrypted ?? null })
 export const getFiles = (slug: string) => request<FileOut[]>('GET', `${base(slug)}/files`)

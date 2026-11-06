@@ -4,6 +4,7 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { EngineContext } from '../../context'
 import * as api from '../../services/api'
 import { project } from '../../test/factories'
+import type { SpeakerDetection } from '../../types'
 import { TextBoxPage } from './TextBoxPage'
 
 const settings = { runners: [], host: {} as import('../../types').HostSettings }
@@ -145,4 +146,109 @@ test('a font save leaves unsaved Parser JSON alone and the page stays dirty', as
   await waitFor(() => expect(api.getProject).toHaveBeenCalledTimes(3)) // page open, the save's re-read, the refresh
   expect((screen.getByLabelText('Parser settings') as HTMLTextAreaElement).value).toBe(typed)
   expect(setDirty).toHaveBeenLastCalledWith(true)
+})
+
+const found = (overrides: Partial<SpeakerDetection> = {}): SpeakerDetection => ({
+  applies: true,
+  keys: { speaker_tag_pattern: '^【(.+)】$', speaker_tag_export: false },
+  messages: 40,
+  named: 38,
+  names: 6,
+  summary: '38 of 40 messages follow a 【name】 line.',
+  skipped: 0,
+  reason: null,
+  ...overrides,
+})
+
+function renderDetect(parserConfig: Record<string, unknown> = { boundary_tags: ['p'] }, reads_ks = true) {
+  vi.spyOn(api, 'getProject').mockResolvedValue({ ...project(), reads_ks, parser_config: parserConfig })
+  vi.spyOn(api, 'getSettings').mockResolvedValue(settings)
+  return render(
+    <EngineContext.Provider value="kirikiri">
+      <MemoryRouter initialEntries={['/p/s/settings/text-box']}>
+        <TextBoxPage />
+      </MemoryRouter>
+    </EngineContext.Provider>,
+  )
+}
+
+test('Detect speakers shows what it found, and Apply saves the merged parser config once', async () => {
+  const detect = vi.spyOn(api, 'detectSpeakers').mockResolvedValue(found())
+  const saved = { ...project(), parser_config: { boundary_tags: ['p'], ...found().keys } }
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(saved)
+  renderDetect()
+  await userEvent.click(await screen.findByRole('button', { name: 'Detect speakers' }))
+  expect(await screen.findByText('38 of 40 messages follow a 【name】 line.')).toBeInTheDocument()
+  expect(detect).toHaveBeenCalledWith('s')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+  expect(update).toHaveBeenCalledWith('s', { parser_config: { boundary_tags: ['p'], ...found().keys } })
+  expect(await screen.findByText(/Import again below to apply the new speaker tag pattern and speaker tag export\./)).toBeInTheDocument()
+})
+
+test('Apply merges into JSON the owner edited and has not saved', async () => {
+  vi.spyOn(api, 'detectSpeakers').mockResolvedValue(found())
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderDetect()
+  const editor = await screen.findByLabelText('Parser settings')
+  await userEvent.clear(editor)
+  await userEvent.click(editor)
+  await userEvent.paste('{"skip_blocks": ["x"]}')
+  await userEvent.click(screen.getByRole('button', { name: 'Detect speakers' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith('s', { parser_config: { skip_blocks: ['x'], ...found().keys } }))
+})
+
+test('Apply with JSON that does not parse shows the invalid-JSON failure and saves nothing', async () => {
+  vi.spyOn(api, 'detectSpeakers').mockResolvedValue(found())
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project())
+  renderDetect()
+  const editor = await screen.findByLabelText('Parser settings')
+  await userEvent.type(editor, '{{')
+  await userEvent.click(screen.getByRole('button', { name: 'Detect speakers' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+  expect(await screen.findByText('The parser settings are not valid JSON.')).toBeInTheDocument()
+  expect(update).not.toHaveBeenCalled()
+})
+
+test('a finding with no keys shows the summary and no Apply', async () => {
+  vi.spyOn(api, 'detectSpeakers').mockResolvedValue(found({ keys: {}, summary: 'Nothing to change.' }))
+  renderDetect()
+  await userEvent.click(await screen.findByRole('button', { name: 'Detect speakers' }))
+  expect(await screen.findByText('Nothing to change.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+})
+
+test('a finding that does not apply shows its reason and no Apply', async () => {
+  vi.spyOn(api, 'detectSpeakers').mockResolvedValue(found({ applies: false, keys: {}, summary: '', reason: 'set by hand' }))
+  renderDetect()
+  await userEvent.click(await screen.findByRole('button', { name: 'Detect speakers' }))
+  expect(await screen.findByText('set by hand')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+})
+
+test('a failed detection shows the failure and no Apply', async () => {
+  vi.spyOn(api, 'detectSpeakers').mockRejectedValue(new Error('boom'))
+  renderDetect()
+  await userEvent.click(await screen.findByRole('button', { name: 'Detect speakers' }))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+})
+
+test('a project that does not read .ks (a .scn game) has no Detect speakers button', async () => {
+  renderDetect({}, false)
+  await screen.findByLabelText('Parser settings')
+  expect(screen.queryByRole('button', { name: 'Detect speakers' })).not.toBeInTheDocument()
+})
+
+test('saving a speaker tag pattern or export change says to import again', async () => {
+  const saved = { ...project(), parser_config: { speaker_tag_pattern: 'x' } }
+  vi.spyOn(api, 'updateProject').mockResolvedValue(saved)
+  renderDetect({})
+  const editor = await screen.findByLabelText('Parser settings')
+  await userEvent.clear(editor)
+  await userEvent.click(editor)
+  await userEvent.paste('{"speaker_tag_pattern": "x"}')
+  await userEvent.click(screen.getByRole('button', { name: 'Save parser' }))
+  expect(await screen.findByText(/Import again below to apply the new speaker tag pattern\./)).toBeInTheDocument()
 })
