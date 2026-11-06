@@ -426,3 +426,19 @@ def test_a_flexible_form_is_found_in_any_case(ctx_with_lines):
         db.commit()
         request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
         assert "- Atashi-chan-sama | The great me (entry 12, flexible)" in request.user
+
+
+def test_a_flexible_entrys_hints_show_in_english_only_and_a_fixed_entrys_do_not(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        entry = GlossaryEntry(id=12, source_term="秘密日本語", target_term="Atashi-chan-sama", kind="flexible")
+        db.add(entry)
+        db.flush()
+        db.add(GlossaryForm(entry_id=entry.id, text="yours truly", status="suggested", origin="judge"))
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Atashi-chan-sama arrives."
+        db.commit()
+        request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
+        assert "- Atashi-chan-sama (entry 12, flexible) (hint: yours truly)" in request.user
+        assert "秘密日本語" not in request.user

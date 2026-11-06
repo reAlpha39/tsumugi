@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.qc.punctuation import with_dialogue_quotes
 from app.db.models import AiResponse, Character, GlossaryEntry, Line, Project, Revision
-from app.glossary_forms import KIND_FLEXIBLE, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
+from app.glossary_forms import KIND_FLEXIBLE, entry_hints, forms_of, notes_for_lines, parse_new_form, check_new_form, add_pending_form
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.projects import parser_config
@@ -31,6 +31,7 @@ from app.translation.names import (
     MAX_CHARACTERS,
     _flat,
     _sentence,
+    hint_suffix,
     _speakers,
 )
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
@@ -131,7 +132,7 @@ def _fluency_glossary_block(db: Session, context: ChunkContext) -> str:
                 key = f"entry:{e.id}"
                 if key not in seen:
                     seen.add(key)
-                    matched_terms.append(f"{' | '.join(_flat(term) for term in terms)} (entry {e.id}, flexible)")
+                    matched_terms.append(f"{' | '.join(_flat(term) for term in terms)} (entry {e.id}, flexible){hint_suffix(entry_hints(db, e))}")
             else:
                 norm_term = normalized[0]
                 key = norm_term.lower()

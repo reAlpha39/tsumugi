@@ -192,3 +192,29 @@ def test_flexible_form_status_is_independent_of_when_note():
     assert _glossary_line(entry, forms) == (
         "原文 → main | listed form | pending form (when: sometimes) (pending) [entry 12, flexible]"
     )
+
+
+def test_a_flexible_entry_shows_its_hints(db):
+    entry = GlossaryEntry(id=12, source_term="あたしちゃん様", target_term="Atashi-chan-sama", notes="", kind="flexible")
+    db.add(entry)
+    db.flush()
+    db.add_all([
+        GlossaryForm(entry_id=entry.id, text="the great me", status="listed", origin="owner"),
+        GlossaryForm(entry_id=entry.id, text="yours truly", status="suggested", origin="judge"),
+        GlossaryForm(entry_id=entry.id, text="her majesty", status="suggested", origin="judge"),
+        GlossaryForm(entry_id=entry.id, text="flagged one", status="flagged", origin="judge"),
+    ])
+    db.flush()
+    assert glossary_block(db, _context(lines=[_line("あたしちゃん様が来た")])) == (
+        "あたしちゃん様 → Atashi-chan-sama | the great me (hint: yours truly; her majesty) [entry 12, flexible]"
+    )
+
+
+def test_a_fixed_entry_shows_its_hints_after_the_notes_and_none_without(db):
+    entry = GlossaryEntry(source_term="秤事", target_term="Hakarigoto", notes="setting term", kind="fixed")
+    db.add(entry)
+    db.flush()
+    assert glossary_block(db, _context(lines=[_line("秤事")])) == "秤事 → Hakarigoto (setting term)"
+    db.add(GlossaryForm(entry_id=entry.id, text="the Weighing", status="suggested", origin="judge"))
+    db.flush()
+    assert glossary_block(db, _context(lines=[_line("秤事")])) == "秤事 → Hakarigoto (setting term) (hint: the Weighing)"

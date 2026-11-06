@@ -5,15 +5,17 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "history", "preview", "lines", "box"}
+VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box"}
 # Stable display order follows the builders' values dictionaries.
-_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "history", "preview", "lines", "box")
+_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box")
+_TRANSLATING = VARIABLES - {"evidence"}  # only the judge sees evidence
 STAGE_VARIABLES = {
-    "draft": frozenset(VARIABLES - {"box"}),
-    "review": frozenset(VARIABLES - {"box"}),
-    "fluency": frozenset(VARIABLES - {"box"}),
-    "autofix": frozenset(VARIABLES),
-    "escalate": frozenset(VARIABLES),
+    "draft": frozenset(_TRANSLATING - {"box"}),
+    "review": frozenset(_TRANSLATING - {"box"}),
+    "fluency": frozenset(_TRANSLATING - {"box"}),
+    "autofix": frozenset(_TRANSLATING),
+    "escalate": frozenset(_TRANSLATING),
+    "judge": frozenset({"source_lang", "target_lang", "characters", "glossary", "evidence", "history", "preview", "lines"}),
 }
 CHIP_VARIABLES = {
     stage: tuple(name for name in _VARIABLE_ORDER if name in names and not (stage == "autofix" and name in {"history", "preview"}))
@@ -312,6 +314,44 @@ FLUENCY_USER = (FLUENCY_USER_PRE_NOTES + ' Include optional "new_form": {"entry"
 ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_NOTES.replace("Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved.", "Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved. Use flexible glossary forms when their notes fit.")
 ESCALATE_USER = (ESCALATE_USER_PRE_NOTES + ' Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it.').replace("Reply with only a JSON object mapping the line id to", "A flexible entry may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nReply with only a JSON object mapping the line id to")
 
+JUDGE_SYSTEM = """You rule like a judge on one glossary question per line of a visual novel translation. An earlier stage (draft, fluency or escalate) gave a line one English sentence while the glossary offers another for the same term. You do not translate: you pick.
+Pick only among the given sentences and never write a new sentence. Sentence 0 is the baseline; sentences 1 and 2 are the options the asking stage preferred.
+Your default is to keep the baseline unless an option is clearly better for this line: better for the Japanese in the scene, for who is speaking and to whom, and for how the term has been rendered in accepted lines elsewhere.
+The asking stage always prefers its own option, so weigh the evidence, not the asker's confidence. Use the accepted lines in the evidence to see which English the game already settled on and in which contexts.
+A pick other than 0 needs a glossary write with it: "add" puts the picked form on a flexible entry, "make_flexible" turns a fixed entry into a flexible one. Add a form only when its context differs from every existing when-note; if it would only repeat one, pick 0. If you think the owner should hear about another way to render the term but this line does not need it, use "suggest" with the pick at 0; otherwise use "none".
+Give one short reason.
+"""
+
+JUDGE_USER = """Characters:
+{{characters}}
+
+Glossary:
+{{glossary}}
+
+Evidence from accepted lines:
+{{evidence}}
+
+Earlier lines of the scene (context only, do not change them):
+{{history}}
+
+Each line to rule on is a JSON object with these fields:
+"id": the id to reply with.
+"speaker": who says it.
+"text": the Japanese source, with engine codes like [[T0]].
+"entry": the glossary entry in question.
+"sentences": the English sentences to pick among; number 0 is the baseline, 1 and 2 are options.
+
+Lines:
+{{lines}}
+
+Later lines of the scene (context only, do not change them):
+{{preview}}
+
+Reply with only a JSON object mapping each line id to {"text": "<one short reason>", "verdict": {"entry": <entry id>, "pick": 0, "action": "add"|"make_flexible"|"suggest"|"none", "when_note": "...", "suggestion": "..."}}:
+- "pick": 0 for the baseline, 1 or 2 for an option. A pick other than 0 needs "add" or "make_flexible".
+- "when_note": for "add" and "make_flexible", the context in which the picked form is right.
+- "suggestion": for "suggest", a short hint for the owner; leave it out otherwise."""
+
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {
     "draft": ("Default draft", DRAFT_SYSTEM, DRAFT_USER),
@@ -319,4 +359,5 @@ DEFAULT_TEMPLATES = {
     "review": ("Default review", REVIEW_SYSTEM, REVIEW_USER),
     "fluency": ("Default fluency", FLUENCY_SYSTEM, FLUENCY_USER),
     "escalate": ("Default escalate", ESCALATE_SYSTEM, ESCALATE_USER),
+    "judge": ("Default judge", JUDGE_SYSTEM, JUDGE_USER),
 }

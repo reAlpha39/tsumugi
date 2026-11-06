@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.characters import character_keys
 from app.db.models import Character, GlossaryEntry, GlossaryForm
-from app.glossary_forms import KIND_FLEXIBLE
+from app.glossary_forms import KIND_FLEXIBLE, entry_hints
 from app.translation.chunker import ChunkContext, ContextLine
 
 MAX_CHARACTERS = 25
@@ -76,7 +76,12 @@ def characters_block(db: Session, context: ChunkContext) -> str:
     return "\n".join(_character_line(characters[i]) for i in chosen) or EMPTY
 
 
-def _glossary_line(entry: GlossaryEntry, forms: list[GlossaryForm] | None = None) -> str:
+def hint_suffix(hints: tuple[str, ...]) -> str:
+    """The judge's suggestions for an entry; hints are never forms, so QC and the guard ignore them."""
+    return f" (hint: {'; '.join(_flat(hint) for hint in hints)})" if hints else ""
+
+
+def _glossary_line(entry: GlossaryEntry, forms: list[GlossaryForm] | None = None, hints: tuple[str, ...] = ()) -> str:
     notes = _flat(entry.notes)[:NOTES_CUT]
     line = f"{_flat(entry.source_term)} → {_flat(entry.target_term)}"
     if entry.kind == KIND_FLEXIBLE:
@@ -91,9 +96,8 @@ def _glossary_line(entry: GlossaryEntry, forms: list[GlossaryForm] | None = None
         line = f"{_flat(entry.source_term)} → {main}"
         if alternatives:
             line += " | " + " | ".join(alternatives)
-        line += f" [entry {entry.id}, flexible]"
-        return line
-    return line + (f" ({notes})" if notes else "")
+        return f"{line}{hint_suffix(hints)} [entry {entry.id}, flexible]"
+    return line + (f" ({notes})" if notes else "") + hint_suffix(hints)
 
 
 def glossary_block(db: Session, context: ChunkContext) -> str:
@@ -103,9 +107,10 @@ def glossary_block(db: Session, context: ChunkContext) -> str:
     lines = []
     for entry in entries:
         forms = (
-            db.query(GlossaryForm).filter_by(entry_id=entry.id).order_by(GlossaryForm.id).all()
+            db.query(GlossaryForm).filter_by(entry_id=entry.id).filter(GlossaryForm.status.in_(("listed", "pending")))
+            .order_by(GlossaryForm.id).all()
             if entry.kind == KIND_FLEXIBLE
             else None
         )
-        lines.append(_glossary_line(entry, forms))
+        lines.append(_glossary_line(entry, forms, entry_hints(db, entry)))
     return "\n".join(lines) or EMPTY
