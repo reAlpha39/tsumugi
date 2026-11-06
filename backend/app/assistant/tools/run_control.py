@@ -10,7 +10,7 @@ from app.db.models import Line, Project
 MAX_FILES = 100
 # `overwrite_reviewed` is left out on purpose: an assistant run never replaces a line a person reviewed.
 RUN_OPTIONS = ('include_drafted', 'review_accepted', 'review_again', 'fluency_accepted', 'fluency_again', 'escalate_again')
-OPTIONAL_STAGES = ('review', 'fluency', 'escalate')
+OPTIONAL_STAGES = ('review', 'fluency', 'escalate', 'judge')
 
 
 def _run_body(args):

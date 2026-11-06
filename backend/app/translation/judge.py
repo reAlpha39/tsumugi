@@ -2,24 +2,28 @@
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import GlossaryEntry, GlossaryForm, Line, Project
+from app.db.models import AiResponse, GlossaryEntry, GlossaryForm, Line, Project
 from app.engines.kirikiri.ks_parser import ParserConfig
-from app.glossary_forms import ENTRY_ACTIONS, KIND_FLEXIBLE, entry_hints, forms_of, notes_for_lines
+from app.glossary_forms import ENTRY_ACTIONS, KIND_FLEXIBLE, entry_hints, forms_of, judge_write, notes_for_lines
 from app.translation.chunker import build_context, format_context
 from app.translation.escalate import over_budget
 from app.translation.judge_evidence import judge_evidence
 from app.translation.names import EMPTY, _glossary_line, characters_block
 from app.translation.prompt import LANG_NAMES, active_template, render
-from app.translation.runners import ChunkRequest, Reply
+from app.translation.runners import ChunkRequest, Reply, RunnerResult
 
 JUDGE_HISTORY, JUDGE_PREVIEW = 3, 2
 MAX_OPTIONS = 2
 LETTERS = ("A", "B")
 UNUSABLE = "Judge answer unusable"
+NO_REASON = "no reason given"
+TOO_LONG = "Judge request too long"
+ASKING_STAGES = ("review", "fluency", "escalate")
 EVIDENCE_CUT = "(evidence left out: the request would be too long)"
 
 
@@ -180,3 +184,92 @@ def build_judge_request(
 
     request = render_request(judge_evidence(db, entries, asked))
     return render_request(EVIDENCE_CUT) if over_budget(request) else request
+
+
+@dataclass(frozen=True)
+class Judged:
+    """One chunk's judge call: what was asked, and either the judge's result or why there is none."""
+
+    asks: tuple[Ask, ...]
+    result: RunnerResult | None
+    error: str = ""
+
+
+def collect_asks(db: Session, stage: str, chunk: Sequence[Line], results: Sequence[RunnerResult]) -> tuple[Ask, ...]:
+    """The stage's questions of one chunk: a keep or rewrite reply that carries a valid `ask`."""
+    by_id = {line.id: line for line in chunk}
+    asks = []
+    for result in results:
+        for line_id, reply in result.replies.items():
+            action = reply.extra.get("action")
+            if line_id not in by_id or action not in ("keep", "rewrite"):
+                continue
+            baseline = reply.text if action == "rewrite" else by_id[line_id].translation
+            if ask := parse_ask(db, by_id[line_id], reply, stage=stage, baseline=baseline or ""):
+                asks.append(ask)
+    return tuple(asks)
+
+
+def _picked_reply(reply: Reply, option: Option, reason: str) -> Reply:
+    note = " ".join(part for part in (reply.note, f"Judge: {reason}") if part)
+    extra = {k: v for k, v in reply.extra.items() if k not in ("ask", "new_form")}
+    return replace(reply, text=option.text, note=note, extra={**extra, "action": "rewrite"})
+
+
+def _rule(db: Session, ask: Ask, verdict: Verdict) -> tuple[bool, str]:
+    """The entry write a verdict asks for, and whether the pick stands; the refusal's reason when it does not."""
+    line = db.get(Line, ask.line_id)
+    reason = verdict.reason or NO_REASON
+    if verdict.action == "suggest" and verdict.suggestion:
+        judge_write(db, line, ask.entry_id, "suggest", verdict.suggestion, "", reason)
+    if verdict.pick == 0:
+        return False, ""
+    option = ask.options[verdict.pick - 1]
+    written = judge_write(db, line, ask.entry_id, verdict.action, option.form, verdict.when_note, reason)
+    return written.ok, written.reason
+
+
+def apply_verdicts(
+    db: Session,
+    judged: Judged,
+    stage_replies: Mapping[int, Reply],
+    *,
+    author: str,
+    job_id: int,
+    selected: Mapping[int, str],
+    statuses: Sequence[str],
+) -> tuple[dict[int, Reply], dict[str, int]]:
+    """Rules on every ask of a chunk: the entry write, one `AiResponse(stage="judge")` per ask, and the stage reply
+    that replaces the baseline where the pick stands. A line a person took over, a failed call and an unusable
+    answer keep the baseline and write nothing. The line rows are read by column, so the objects the stage's own
+    save compares against stay as they were selected."""
+    asked = [ask.line_id for ask in judged.asks]
+    now = {row.id: row for row in db.execute(select(Line.id, Line.status, Line.translation).where(Line.id.in_(asked)))}
+    swaps: dict[int, Reply] = {}
+    tally = dict.fromkeys(("asked", "picked", "added", "made_flexible", "suggested", "flagged", "baseline", "failed"), 0)
+    for ask in judged.asks:
+        tally["asked"] += 1
+        row, action, note = now.get(ask.line_id), "baseline", ""
+        reply = judged.result.replies.get(ask.line_id) if judged.result else None
+        verdict = parse_verdict(ask, reply) if judged.result else None
+        if verdict is None or verdict.reason.startswith(UNUSABLE):
+            action, note = "failed", verdict.reason if verdict else judged.error
+        elif row is None or row.translation != selected.get(ask.line_id) or row.status not in statuses:
+            note = "The line changed while the judge was asked; nothing was written."
+        else:
+            holds, refused = _rule(db, ask, verdict)
+            tally["suggested"] += verdict.action == "suggest" and bool(verdict.suggestion)
+            reason = verdict.reason or NO_REASON
+            if holds:
+                option = ask.options[verdict.pick - 1]
+                action, note = "picked", f"{reason} Baseline: {ask.baseline} Picked: {option.text}"
+                swaps[ask.line_id] = _picked_reply(stage_replies[ask.line_id], option, reason)
+                tally["added" if verdict.action == "add" else "made_flexible"] += 1
+            else:
+                tally["flagged"] += bool(refused)
+                note = f"{reason} Refused: {refused}." if refused else reason
+        if action != "picked":
+            note = f"{note} Baseline kept: {ask.baseline}"
+        tally[action] += 1
+        db.add(AiResponse(line_id=ask.line_id, job_id=job_id, stage="judge", author=author, action=action, note=note))
+    return swaps, tally
