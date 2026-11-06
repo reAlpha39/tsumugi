@@ -1,0 +1,261 @@
+import re
+
+import pytest
+
+import app.translation.prepare_judge as prepare_judge
+from app.db.models import GlossaryEntry, Job, JobEvent, Proposal
+from app.translation.prepare import JUDGE_SCAN_SYSTEM
+from app.translation.runners import Reply, RunnerError
+from tests.fakes import PrepareRunner
+from tests.prepare_helpers import (
+    add_character,
+    add_lines,
+    by_kind,
+    glossary_proposal,
+    proposals,
+    run_prepare_job,
+    stop_running,
+    term,
+)
+
+JUDGE_OPENING = JUDGE_SCAN_SYSTEM.split(".")[0]
+NUMBERED = re.compile(r"^(\d+)\. (\S+)", re.M)
+
+
+def numbered(req):
+    return {term_: int(n) for n, term_ in NUMBERED.findall(req.user)}
+
+
+def scan(spec):
+    """The Scan runner: each term answered as (english, kind) from `spec`."""
+
+    def glossary(req):
+        return {
+            n: Reply(spec[t][0], "why", {"category": "concept", "kind": spec[t][1]}) for t, n in numbered(req).items()
+        }
+
+    return PrepareRunner(by_kind(glossary=glossary))
+
+
+def judge_of(verdicts=None, *, default=None):
+    """The judge: each term answered from `verdicts` (term -> verdict fields, "text" is the reason), else `default`."""
+    default = default or {"text": "fine", "verdict": "accept"}
+
+    def answer(req):
+        assert req.system.startswith(JUDGE_OPENING)
+        out = {}
+        for t, n in numbered(req).items():
+            fields = dict((verdicts or {}).get(t, default))
+            out[n] = Reply(fields.pop("text"), None, fields)
+        return out
+
+    runner = PrepareRunner(answer)
+    runner.name = "judge"
+    return runner
+
+
+def translated_rows(i, translation):
+    return [("file1.ks", f"{term(i)}の話", translation) for _ in range(5)]
+
+
+def run(ctx, rows, runner, judge, **kw):
+    return run_prepare_job(ctx, rows, runner, judge=judge, **kw)
+
+
+def test_the_judge_accepts_a_proposal(project_ctx):
+    judge = judge_of({term(0): {"text": "a setting term", "verdict": "accept"}})
+    job = run(project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "accepted" and p.note.endswith("(Accepted by the judge: a setting term)")
+    assert p.payload["judged"] == {"verdict": "accept", "reason": "a setting term", "runner": "judge"}
+    with project_ctx.Session() as db:
+        entry = db.query(GlossaryEntry).one()
+        assert (entry.source_term, entry.target_term, entry.kind) == (term(0), "Hyouji", "fixed")
+    assert job.summary["judge"] == {"asked": 1, "accepted": 1, "edited": 0, "flagged": 0, "failed": 0}
+    assert len(judge.requests) == 1 and judge.requests[0].system == JUDGE_SCAN_SYSTEM
+
+
+def test_the_judge_edits_then_accepts(project_ctx):
+    verdict = {"text": "better", "verdict": "edit", "english": "Hakarigoto", "kind": "flexible", "entry_note": "Use it."}
+    job = run(
+        project_ctx, translated_rows(0, "The Hakarigoto story"), scan({term(0): ("Hyouji", "fixed")}),
+        judge_of({term(0): verdict}),
+    )
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "accepted" and p.payload["judged"]["verdict"] == "edit"
+    with project_ctx.Session() as db:
+        entry = db.query(GlossaryEntry).one()
+        assert (entry.target_term, entry.kind, entry.notes) == ("Hakarigoto", "flexible", "Use it.")
+    assert job.summary["judge"]["edited"] == 1 and job.summary["judge"]["accepted"] == 0
+
+
+def seed_name(db):
+    add_character(db, "愛乃亜", name_en="Menoa")
+    add_lines(db, [("file1.ks", "愛乃亜の話", "Menoa's story")])
+    glossary_proposal(db, "愛乃亜", english="Menowa", sample_line_ids=[1])
+
+
+def test_an_unbacked_name_reading_is_flagged(project_ctx):
+    job = run(project_ctx, [], PrepareRunner(by_kind()), judge_of(), setup=seed_name)
+    p = proposals(project_ctx)["愛乃亜"]
+    reason = "name reading does not match the character's English name"
+    assert p.status == "flagged" and p.payload["judged"] == {"verdict": "flag", "reason": reason, "runner": "judge"}
+    assert p.note.endswith(f"(Flagged by the judge: {reason})")
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).count() == 0
+    assert job.summary["judge"]["flagged"] == 1 and job.summary["judge"]["accepted"] == 0
+
+
+def test_a_name_reading_that_matches_the_character_is_accepted(project_ctx):
+    def setup(db):
+        seed_name(db)
+        db.query(Proposal).one().payload = {**db.query(Proposal).one().payload, "english": "menoa"}
+
+    run(project_ctx, [], PrepareRunner(by_kind()), judge_of(), setup=setup)
+    assert proposals(project_ctx)["愛乃亜"].status == "accepted"
+
+
+def test_an_edited_english_found_in_no_sample_is_flagged(project_ctx):
+    verdict = {"text": "better", "verdict": "edit", "english": "Hakarigoto"}
+    job = run(
+        project_ctx, translated_rows(0, "The Hyouji story"), scan({term(0): ("Hyouji", "fixed")}),
+        judge_of({term(0): verdict}),
+    )
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "flagged" and p.payload["judged"]["reason"] == "edited English appears in no translated sample"
+    assert p.payload["english"] == "Hyouji"  # the proposal itself is left as the Scan wrote it
+    assert job.summary["judge"]["flagged"] == 1 and job.summary["judge"]["edited"] == 0
+
+
+def test_the_judge_flags_a_proposal(project_ctx):
+    judge = judge_of({term(0): {"text": "two renderings fit", "verdict": "flag"}})
+    job = run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "flagged" and p.payload["judged"] == {
+        "verdict": "flag", "reason": "two renderings fit", "runner": "judge",
+    }
+    assert p.note.endswith("(Flagged by the judge: two renderings fit)")
+    assert job.summary["judge"] == {"asked": 1, "accepted": 0, "edited": 0, "flagged": 1, "failed": 0}
+
+
+def test_a_failed_judge_call_leaves_proposals_pending(project_ctx):
+    judge = PrepareRunner(lambda req: RunnerError("boom", reason="failed"))
+    judge.name = "judge"
+    job = run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert proposals(project_ctx)[term(0)].status == "pending" and job.status == "done"
+    assert job.summary["judge"] == {"asked": 1, "accepted": 0, "edited": 0, "flagged": 0, "failed": 1}
+    assert len(judge.requests) == 1  # one verdict, no second round
+    with project_ctx.Session() as db:
+        assert db.query(JobEvent).filter_by(kind="warning").count() == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"text": "ok", "verdict": "maybe"}, {"text": "ok"}, {"text": "ok", "verdict": "edit", "english": "x" * 200}],
+    ids=["unknown verdict", "no verdict", "unusable english"],
+)
+def test_an_unusable_verdict_leaves_the_proposal_pending(project_ctx, answer):
+    job = run(
+        project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}),
+        judge_of({term(0): answer}),
+    )
+    assert proposals(project_ctx)[term(0)].status == "pending" and job.summary["judge"]["failed"] == 1
+
+
+def test_a_missing_answer_for_one_number_leaves_only_that_proposal_pending(project_ctx):
+    rows = translated_rows(0, "A tale") + translated_rows(1, "A tale")
+    spec = {term(0): ("One", "fixed"), term(1): ("Two", "fixed")}
+    judge = judge_of()
+    answer = judge.answer
+    judge.answer = lambda req: {n: r for n, r in answer(req).items() if n != 2}
+    job = run(project_ctx, rows, scan(spec), judge)
+    statuses = sorted(p.status for p in proposals(project_ctx).values())
+    assert statuses == ["accepted", "pending"] and job.summary["judge"]["failed"] == 1
+
+
+def test_old_pending_proposals_are_judged_and_accepted_ones_never_again(project_ctx):
+    def setup(db):
+        add_lines(db, [("file1.ks", "甲の話", "A Kou story")])
+        glossary_proposal(db, "甲", english="Kou")
+        glossary_proposal(db, "乙", english="Otsu").status = "accepted"
+        glossary_proposal(db, "丙", english="Hei").status = "rejected"
+        glossary_proposal(db, "丁", english="Tei").status = "flagged"
+
+    judge = judge_of()
+    job = run(project_ctx, [], PrepareRunner(by_kind()), judge, setup=setup)
+    stored = proposals(project_ctx)
+    assert {k: p.status for k, p in stored.items()} == {
+        "甲": "accepted", "乙": "accepted", "丙": "rejected", "丁": "flagged",
+    }
+    assert len(judge.requests) == 1 and "甲" in judge.requests[0].user
+    assert not any(k in judge.requests[0].user for k in "乙丙丁")
+    assert "judged" not in stored["乙"].payload and job.summary["judge"]["asked"] == 1
+
+
+def test_proposals_go_to_the_judge_ten_at_a_time(project_ctx):
+    rows = [row for i in range(12) for row in translated_rows(i, "A tale")]
+    spec = {term(i): (f"E{i}", "fixed") for i in range(12)}
+    judge = judge_of()
+    job = run(project_ctx, rows, scan(spec), judge)
+    assert [len(r.line_ids) for r in judge.requests] == [10, 2]
+    assert job.summary["judge"]["accepted"] == 12 and job.chunks_total == 2  # the scan's own batches, not the judge's
+
+
+def test_a_request_over_the_budget_is_split_in_halves(project_ctx, monkeypatch):
+    monkeypatch.setattr(prepare_judge, "over_budget", lambda req: len(req.line_ids) > 3)
+    rows = [row for i in range(4) for row in translated_rows(i, "A tale")]
+    judge = judge_of()
+    job = run(project_ctx, rows, scan({term(i): (f"E{i}", "fixed") for i in range(4)}), judge)
+    assert [len(r.line_ids) for r in judge.requests] == [2, 2] and job.summary["judge"]["accepted"] == 4
+
+
+def test_a_single_proposal_over_the_budget_stays_pending(project_ctx, monkeypatch):
+    monkeypatch.setattr(prepare_judge, "over_budget", lambda req: True)
+    judge = judge_of()
+    job = run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert judge.requests == [] and proposals(project_ctx)[term(0)].status == "pending"
+    assert job.summary["judge"]["failed"] == 1
+
+
+def test_a_character_name_stays_fixed_when_the_judge_edits_its_kind(project_ctx):
+    def setup(db):
+        seed_name(db)
+        db.query(Proposal).one().payload = {**db.query(Proposal).one().payload, "english": "Menoa"}
+
+    verdict = {"text": "a way of speaking", "verdict": "edit", "kind": "flexible"}
+    run(project_ctx, [], PrepareRunner(by_kind()), judge_of({"愛乃亜": verdict}), setup=setup)
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).one().kind == "fixed"
+
+
+def test_a_stopped_job_is_not_judged(project_ctx):
+    def glossary(req):
+        stop_running(project_ctx)
+        return {n: Reply("Hyouji", "why", {"category": "concept"}) for n in req.line_ids}
+
+    judge = judge_of()
+    job = run(project_ctx, translated_rows(0, "A tale"), PrepareRunner(by_kind(glossary=glossary)), judge)
+    assert job.status == "cancelled" and judge.requests == []
+
+
+def test_a_stop_during_the_judge_call_writes_nothing_of_that_batch(project_ctx):
+    judge = judge_of()
+    answer = judge.answer
+
+    def stopping(req):
+        stop_running(project_ctx)
+        return answer(req)
+
+    judge.answer = stopping
+    run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge)
+    assert proposals(project_ctx)[term(0)].status == "pending"
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).count() == 0
+
+
+def test_without_a_judge_nothing_changes(project_ctx):
+    job = run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), None)
+    p = proposals(project_ctx)[term(0)]
+    assert p.status == "pending" and "judged" not in p.payload and "judge" not in job.summary
+    with project_ctx.Session() as db:
+        assert db.query(GlossaryEntry).count() == 0 and db.query(Job).count() == 1

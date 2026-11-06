@@ -20,6 +20,7 @@ from app.glossary_forms import KINDS as GLOSSARY_KINDS, KIND_FIXED, delete_entry
 CATEGORIES = ("location", "item", "concept", "other")
 KINDS = ("glossary", "character", "style_guide")
 STYLE_GUIDE_KEY = "style_guide"
+OPEN_STATUSES = ("pending", "flagged")  # waiting for the owner; a flagged one is a pending one the judge doubted
 
 
 class ProposalConflict(Exception):
@@ -162,7 +163,7 @@ def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, str
 
 
 def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = None) -> None:
-    if proposal.status != "pending":
+    if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
 
     payload = dict(proposal.payload or {})
@@ -181,9 +182,18 @@ def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = No
 
 
 def reject(db: Session, proposal: Proposal) -> None:
-    if proposal.status != "pending":
+    if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
     proposal.status = "rejected"
+    db.flush()
+
+
+def flag(db: Session, proposal: Proposal, reason: str) -> None:
+    """The judge doubts a pending proposal: it waits for the owner, with the reason on its note."""
+    if proposal.status != "pending":
+        raise ProposalConflict(f"proposal is already {proposal.status}")
+    proposal.status = "flagged"
+    proposal.note = f"{proposal.note or ''} (Flagged by the judge: {reason})".strip()
     db.flush()
 
 
@@ -272,8 +282,8 @@ def accept_all(db: Session, kinds: Sequence[str] = ("glossary", "character")) ->
 
 
 def reject_remaining(db: Session) -> int:
-    """Rejects every pending proposal of every kind."""
-    props = db.query(Proposal).filter(Proposal.status == "pending").all()
+    """Rejects every pending or flagged proposal of every kind."""
+    props = db.query(Proposal).filter(Proposal.status.in_(OPEN_STATUSES)).all()
     for p in props:
         reject(db, p)
     return len(props)

@@ -16,6 +16,7 @@ from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
     KINDS,
+    OPEN_STATUSES,
     ProposalConflict,
     ProposalInvalid,
     accept,
@@ -37,7 +38,7 @@ from app.translation.speakers import unnamed_tags
 
 router = APIRouter(prefix="/api/projects/{slug}")
 
-NON_DECLINED_STATUSES = ("pending", "accepted", "rejected")
+NON_DECLINED_STATUSES = ("pending", "flagged", "accepted", "rejected")
 Kind = Literal["glossary", "character", "style_guide"]
 
 
@@ -148,7 +149,19 @@ def start_prepare(
                     raise HTTPException(status_code=409, detail=str(e)) from None
                 except LookupError:
                     raise HTTPException(status_code=409, detail="no fallback runner") from None
-            runners = {"prepare": runner_record(runner)} | ({"fallback": runner_record(fallback)} if fallback else {})
+            judge = None
+            if (project.stage_runners or {}).get("judge"):
+                try:
+                    judge = runner_for(request.app.state.settings, project, "judge")
+                except AgyPathError as e:
+                    raise HTTPException(status_code=409, detail=str(e)) from None
+                except LookupError:
+                    raise HTTPException(status_code=409, detail="no judge runner") from None
+            runners = (
+                {"prepare": runner_record(runner)}
+                | ({"fallback": runner_record(fallback)} if fallback else {})
+                | ({"judge": runner_record(judge)} if judge else {})
+            )
 
             job = Job(
                 stage="prepare",
@@ -169,7 +182,7 @@ def start_prepare(
         lock.release()
 
     base_style = base_style_guide_text(request.app.state.settings)
-    threading.Thread(target=run_prepare, args=(ctx, job_id, runner, fallback, base_style), daemon=True).start()
+    threading.Thread(target=run_prepare, args=(ctx, job_id, runner, fallback, base_style, judge), daemon=True).start()
     return {"id": job_id}
 
 
@@ -241,15 +254,15 @@ def get_proposals(
             .all()
         )
 
-        counts = {"pending": 0, "accepted": 0, "rejected": 0}
+        counts = {"pending": 0, "flagged": 0, "accepted": 0, "rejected": 0}
         pending_by_kind = {k: 0 for k in KINDS}
         total = 0
         for k, status, count in grouped:
             total += count
             if k == kind and status in counts:
                 counts[status] = count
-            if status == "pending" and k in pending_by_kind:
-                pending_by_kind[k] = count
+            if status in OPEN_STATUSES and k in pending_by_kind:  # a flagged proposal waits like a pending one
+                pending_by_kind[k] += count
 
         props = (
             db.query(Proposal)
