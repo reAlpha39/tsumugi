@@ -404,11 +404,21 @@ def test_a_blocked_prompt_is_recognised(agy):
     assert err.detail is not None and "sensitive words" in err.detail
 
 
+@pytest.mark.parametrize("status", ["ERROR", "SUCCESS"])
+def test_an_agy_refusal_is_blocked(agy, status):
+    agy.fake = FakeProc((envelope("I cannot fulfill this request.", status=status), ""))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason == "blocked"
+    assert "I cannot fulfill this request" in raised.value.detail
+
+
 def test_a_translation_containing_the_refusal_phrase_is_not_blocked(agy):
-    reply = '{"1": "The prompt could not be submitted.", "2": "Bye"}'
+    reply = '{"1": "The prompt could not be submitted.", "2": "I cannot fulfill this request."}'
     agy.fake = FakeProc((envelope(reply), ""))
     result = runner().translate(REQ)
-    assert result.replies == {1: Reply("The prompt could not be submitted.", None), 2: Reply("Bye", None)}
+    assert result.replies == {1: Reply("The prompt could not be submitted.", None),
+                              2: Reply("I cannot fulfill this request.", None)}
 
 
 def test_detail_is_cut_to_2000_and_hides_the_prompt(agy):
