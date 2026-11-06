@@ -442,3 +442,16 @@ def test_a_flexible_entrys_hints_show_in_english_only_and_a_fixed_entrys_do_not(
         request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
         assert "- Atashi-chan-sama (entry 12, flexible) (hint: yours truly)" in request.user
         assert "秘密日本語" not in request.user
+
+
+def test_the_judge_slot_swaps_new_form_for_ask(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "Saber fights."
+        off = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
+        on = build_fluency_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
+    assert 'Include optional "new_form"' in off.user and '"ask"' not in off.user
+    assert '"ask": {"entry": <id>' in on.user and 'Include optional "new_form"' not in on.user
+    assert "{{" not in on.user

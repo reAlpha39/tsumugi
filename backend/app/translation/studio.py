@@ -10,6 +10,7 @@ from app.translation.autofix import build_autofix_request
 from app.translation.escalate import build_escalate_request
 from app.translation.fluency import build_fluency_request
 from app.translation.pipeline import build_request
+from app.translation.judge import ASKING_STAGES
 from app.translation.prompt import TemplateText
 from app.translation.review import build_review_request
 from app.translation.runners import ChunkRequest
@@ -29,6 +30,8 @@ def build_studio_request(db: Session, project: Project, stage: str, line: Line, 
     if stage != "draft" and not line.translation:
         raise NotRenderable("line has no translation")
     kwargs = {"template": template}
+    if stage in ASKING_STAGES:
+        kwargs["judge_on"] = bool((project.stage_runners or {}).get("judge"))
     if stage == "review":
         kwargs["ignore_reviews"] = True
     return _BUILDERS[stage](db, project, [line], parser_config(project), **kwargs)

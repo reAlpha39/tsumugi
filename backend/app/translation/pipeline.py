@@ -170,9 +170,10 @@ def _build_review_request(
     characters: bool,
     *,
     ignore_reviews: bool = False,
+    judge_on: bool = False,
 ) -> ChunkRequest:
     return build_review_request(db, project, piece, config, history_lines=history_lines, characters=characters,
-                                ignore_reviews=ignore_reviews)
+                                ignore_reviews=ignore_reviews, judge_on=judge_on)
 
 
 def _build_fluency_request(
@@ -182,8 +183,11 @@ def _build_fluency_request(
     config: ParserConfig,
     history_lines: int | None,
     characters: bool,
+    *,
+    judge_on: bool = False,
 ) -> ChunkRequest:
-    return build_fluency_request(db, project, piece, config, history_lines=history_lines, characters=characters)
+    return build_fluency_request(db, project, piece, config, history_lines=history_lines, characters=characters,
+                                 judge_on=judge_on)
 
 
 def _build_escalate_request(
@@ -193,8 +197,11 @@ def _build_escalate_request(
     config: ParserConfig,
     history_lines: int | None,
     characters: bool,
+    *,
+    judge_on: bool = False,
 ) -> ChunkRequest:
-    return build_escalate_request(db, project, piece, config, history_lines=history_lines, characters=characters)
+    return build_escalate_request(db, project, piece, config, history_lines=history_lines, characters=characters,
+                                  judge_on=judge_on)
 
 
 def save_translation(
@@ -1452,6 +1459,8 @@ def _start(
     run = _carry_fallback(run, runner, fallback, fallback_gate)
     if judge is not None and stage in ASKING_STAGES:
         run = replace(run, judge=judge, judge_gate=judge_gate or threading.Semaphore(judge.max_concurrency))
+        if not run.repairs_only:  # a re-review never asks, so its prompt never invites an ask
+            run = replace(run, build_request=partial(run.build_request, judge_on=True))
     return run, by_file, logged
 
 

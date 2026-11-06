@@ -34,7 +34,7 @@ from app.translation.names import (
     hint_suffix,
     _speakers,
 )
-from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
+from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
 from app.translation.runners import ChunkRequest, Reply, with_answered
 
 
@@ -153,6 +153,7 @@ def build_fluency_request(
     history_lines: int | None = None,
     characters: bool = True,
     template: TemplateText | None = None,
+    judge_on: bool = False,
 ) -> ChunkRequest:
     """Renders the active fluency template with the chunk lines, history, preview, characters and glossary.
     The stage sees English only: no line's source text, no Character.name_jp, no GlossaryEntry.source_term."""
@@ -190,6 +191,7 @@ def build_fluency_request(
         "history": _format_fluency_context(context.history, characters_by_id),
         "preview": _format_fluency_context(context.preview, characters_by_id),
         "lines": json.dumps(lines_data, ensure_ascii=False),
+        "term_rule": term_rule_text("fluency", judge_on),
     }
 
     return ChunkRequest(

@@ -413,3 +413,31 @@ def test_a_translation_changed_while_the_line_stays_drafted_gets_the_baseline(ct
     assert not _forms(ctx, entry_id)
     (row,) = _judge_rows(ctx)
     assert row.action == "baseline" and "changed" in row.note
+
+
+def test_the_stage_prompt_invites_an_ask_only_while_the_judge_is_on(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx)
+    on, off = _fluency([line_id], entry_id), _fluency([line_id], entry_id)
+
+    _go(ctx, make_job_ctx, on, FakeJudgeRunner(PICK_ADD), "fluency")
+    _go(ctx, make_job_ctx, off, None, "fluency")
+
+    assert '"ask": {"entry": <id>' in on.requests[0].user and 'Include optional "new_form"' not in on.requests[0].user
+    assert 'Include optional "new_form"' in off.requests[0].user and '"ask"' not in off.requests[0].user
+
+
+def test_a_re_review_prompt_never_invites_an_ask(ctx_with_lines, make_job_ctx):
+    ctx, _ = ctx_with_lines
+    entry_id, (line_id,) = _world(ctx, listed=[FORM])
+    job_id = make_job_ctx(ctx, stage="review", options={"review_again": True})
+    with ctx.Session() as db:
+        db.add(AiResponse(line_id=line_id, job_id=job_id, stage="fluency", author="a", action="rewrote"))
+        db.commit()
+    repair, first = FakeReviewRunner({line_id: {"action": "keep", "note": "fine"}}), FakeReviewRunner({line_id: {"action": "keep", "note": "fine"}})
+
+    run_job(ctx, job_id, repair, stage="review", repairs_only=True, judge=FakeJudgeRunner(PICK_ADD), judge_gate=threading.Semaphore(1))
+    _go(ctx, make_job_ctx, first, FakeJudgeRunner(PICK_ADD), "review")
+
+    assert repair.requests and '"ask"' not in repair.requests[0].user
+    assert '"ask"' in first.requests[0].user

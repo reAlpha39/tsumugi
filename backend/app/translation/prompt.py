@@ -5,16 +5,16 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box"}
+VARIABLES = {"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule"}
 # Stable display order follows the builders' values dictionaries.
-_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box")
-_TRANSLATING = VARIABLES - {"evidence"}  # only the judge sees evidence
+_VARIABLE_ORDER = ("source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines", "box", "term_rule")
+_TRANSLATING = VARIABLES - {"evidence", "term_rule"}  # only the judge sees evidence; term_rule is review, fluency and escalate only
 STAGE_VARIABLES = {
     "draft": frozenset(_TRANSLATING - {"box"}),
-    "review": frozenset(_TRANSLATING - {"box"}),
-    "fluency": frozenset(_TRANSLATING - {"box"}),
+    "review": frozenset(_TRANSLATING - {"box"} | {"term_rule"}),
+    "fluency": frozenset(_TRANSLATING - {"box"} | {"term_rule"}),
     "autofix": frozenset(_TRANSLATING),
-    "escalate": frozenset(_TRANSLATING),
+    "escalate": frozenset(_TRANSLATING | {"term_rule"}),
     "judge": frozenset({"source_lang", "target_lang", "characters", "glossary", "evidence", "history", "preview", "lines"}),
 }
 CHIP_VARIABLES = {
@@ -199,15 +199,17 @@ When changed_by names auto-fix, lost filler and tighter phrasing are fine. Resto
 Keep every [[T0]] placeholder unchanged in a sensible position.
 """ + RUBY_RULE
 
-REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_NOTES.replace(
+REVIEW_SYSTEM_PRE_JUDGE = REVIEW_SYSTEM_PRE_NOTES.replace(
     "Keep every [[T0]] placeholder unchanged in a sensible position.\n",
     "Keep every [[T0]] placeholder unchanged in a sensible position.\n"
     "A flexible glossary entry lists several English forms, each with a note on when it fits; a line using any listed or "
     "pending form of it is not a glossary violation.\n",
 )
-assert REVIEW_SYSTEM != REVIEW_SYSTEM_PRE_NOTES
+assert REVIEW_SYSTEM_PRE_JUDGE != REVIEW_SYSTEM_PRE_NOTES
 
-REVIEW_USER = """Style guide:
+REVIEW_SYSTEM = REVIEW_SYSTEM_PRE_JUDGE
+
+REVIEW_USER_PRE_JUDGE = """Style guide:
 {{style_guide}}
 
 Characters:
@@ -309,10 +311,51 @@ Reply with only a JSON object mapping the line id to {"action": "keep"|"rewrite"
 - "flag": the scene still cannot settle it; say in the note what is unresolved.
 The note is required on all three actions: one short sentence."""
 
-FLUENCY_SYSTEM = FLUENCY_SYSTEM_PRE_NOTES.replace("If a line seems wrong but you can't fix it without the original, flag it instead of guessing.", "If a line seems wrong but you can't fix it without the original, flag it instead of guessing. Use flexible glossary forms when their notes fit.")
-FLUENCY_USER = (FLUENCY_USER_PRE_NOTES + ' Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it.').replace("Lines to edit:", "Flexible entries may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nLines to edit:")
-ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_NOTES.replace("Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved.", "Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved. Use flexible glossary forms when their notes fit.")
-ESCALATE_USER = (ESCALATE_USER_PRE_NOTES + ' Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it.').replace("Reply with only a JSON object mapping the line id to", "A flexible entry may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nReply with only a JSON object mapping the line id to")
+FLUENCY_SYSTEM_PRE_JUDGE = FLUENCY_SYSTEM_PRE_NOTES.replace("If a line seems wrong but you can't fix it without the original, flag it instead of guessing.", "If a line seems wrong but you can't fix it without the original, flag it instead of guessing. Use flexible glossary forms when their notes fit.")
+FLUENCY_USER_PRE_JUDGE = (FLUENCY_USER_PRE_NOTES + ' Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it.').replace("Lines to edit:", "Flexible entries may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nLines to edit:")
+ESCALATE_SYSTEM_PRE_JUDGE = ESCALATE_SYSTEM_PRE_NOTES.replace("Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved.", "Flag only what the scene still cannot settle (an ambiguous subject, a possible mistranslation, a wordplay choice), and say what is unresolved. Use flexible glossary forms when their notes fit.")
+ESCALATE_USER_PRE_JUDGE = (ESCALATE_USER_PRE_NOTES + ' Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it.').replace("Reply with only a JSON object mapping the line id to", "A flexible entry may have forms for different contexts. Draft term_notes belong to their line; a new form is allowed only when that line's note backs it.\n\nReply with only a JSON object mapping the line id to")
+
+# The part of each stage's instructions about glossary forms that depends on the judge slot. The defaults hold
+# `{{term_rule}}` where it goes; `term_rule_text` fills it, so an owner's template without it still renders.
+_NEW_FORM_RULE = ' Include optional "new_form": {"entry": <id>, "form": "<English used>", "reason": "<one sentence>"} only for a flexible entry when a term note on that line backs it.'
+_ASK_RULE = (
+    ' Do not send "new_form". When a term note on that line or the scene backs a different English form of a glossary'
+    ' entry, you may ask a judge to settle it: include "ask": {"entry": <id>, "options": [{"text": "<the full English'
+    ' sentence for the whole line that uses the form>", "form": "<the English form used>", "reason": "<one sentence>",'
+    ' "make_flexible": false}]}. Give up to 2 options, each a full sentence whose "text" contains its "form". Set'
+    ' "make_flexible" to true only on a fixed entry, to ask that it become flexible with that form. Ask about one entry'
+    ' per line. Your own action and text are the baseline the judge compares the options with; it picks, so send your'
+    ' best answer as well.'
+)
+_REVIEW_ASK_RULE = (
+    '\nIf the line uses a different English form of a flexible glossary entry than its listed forms and a note fits, you may'
+    ' ask a judge which listed form fits: include "ask": {"entry": <id>, "options": [{"text": "<the full English sentence'
+    ' for the whole line that uses the form>", "form": "<the listed form>", "reason": "<one sentence>",'
+    ' "make_flexible": false}]} with exactly one option, whose "form" is a listed form of that entry. Ask about listed'
+    ' forms only, one entry per line. Your own action is the baseline: the current line when you keep it.\n'
+)
+
+
+def term_rule_text(stage: str, judge_on: bool) -> str:
+    """What `{{term_rule}}` renders to in a review, fluency or escalate template."""
+    if stage == "review":
+        return _REVIEW_ASK_RULE if judge_on else ""
+    if stage in ("fluency", "escalate"):
+        return _ASK_RULE if judge_on else _NEW_FORM_RULE
+    raise KeyError(stage)
+
+
+def _with_term_rule(text: str, old: str, new: str) -> str:
+    assert old in text
+    return text.replace(old, new)
+
+
+REVIEW_USER = _with_term_rule(REVIEW_USER_PRE_JUDGE, "{{preview}}\n\nReply with only", "{{preview}}\n{{term_rule}}\nReply with only")
+FLUENCY_SYSTEM = FLUENCY_SYSTEM_PRE_JUDGE
+FLUENCY_USER = _with_term_rule(FLUENCY_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")
+ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_JUDGE
+ESCALATE_USER = _with_term_rule(ESCALATE_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")
 
 JUDGE_SYSTEM = """You rule like a judge on one glossary question per line of a visual novel translation. An earlier stage (draft, fluency or escalate) gave a line one English sentence while the glossary offers another for the same term. You do not translate: you pick.
 Pick only among the given sentences and never write a new sentence. The baseline is the sentence the asking stage would save; option A and option B are the up to two alternatives it preferred. "pick" is a number, never a letter: 0 is the baseline, 1 is option A, 2 is option B.
