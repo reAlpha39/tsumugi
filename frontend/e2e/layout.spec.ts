@@ -252,11 +252,7 @@ test.describe('layout sweep', () => {
         expect(await formsCard.evaluate((card) => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(2)
         await expect(page.getByLabel('Term 1 Japanese')).toHaveValue(japanese)
         const japaneseField = page.getByLabel('Term 1 Japanese')
-        expect(await japaneseField.evaluate((field) => {
-          const style = getComputedStyle(field)
-          return { tag: field.tagName, height: field.scrollHeight, line: parseFloat(style.lineHeight) }
-        })).toMatchObject({ tag: 'TEXTAREA' })
-        expect(await japaneseField.evaluate((field) => field.scrollHeight / parseFloat(getComputedStyle(field).lineHeight))).toBeGreaterThan(2)
+        expect(await japaneseField.evaluate((field) => field.tagName)).toBe('INPUT')  // a term never holds a line break
         await expect(page.getByRole('button', { name: 'Keep Hakarigoto ceremony' })).toBeVisible()
         await expect(page.getByText('Pending', { exact: true })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
@@ -274,17 +270,17 @@ test.describe('layout sweep', () => {
         await expect(card).toBeVisible()
         await expect(card.getByText(longReason)).toBeVisible()
         await expect(card.getByText(longNote).first()).toBeVisible()
+        await expect(card.getByText('Fluency', { exact: true })).toBeVisible()  // pending forms come from Fluency or Escalate
         const measured = await card.evaluate((article) => {
-          const term = article.querySelector('h2[lang="ja"]')!
-          const range = document.createRange()
-          range.selectNodeContents(term)
+          const term = article.querySelector('h2[lang="ja"]')!.getBoundingClientRect()
+          const box = article.getBoundingClientRect()
           return {
-            termLines: range.getClientRects().length,
+            termInside: term.left >= box.left && term.right <= box.right + 1,
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             cardOverflow: article.scrollWidth - article.clientWidth,
           }
         })
-        expect(measured.termLines, `Japanese source wraps at ${width}px in ${theme}`).toBeGreaterThan(1)
+        expect(measured.termInside, `Japanese source stays inside the card at ${width}px in ${theme}`).toBe(true)
         expect(measured.overflow, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         expect(measured.cardOverflow, `card overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
         await page.screenshot({ path: `/tmp/task3-reference-${theme}-${width}.png`, fullPage: true })
