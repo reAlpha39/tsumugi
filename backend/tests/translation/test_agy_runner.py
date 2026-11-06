@@ -131,14 +131,14 @@ def test_translate_starts_the_joined_prompt_in_its_own_group_and_reads_with_a_ha
 
 
 def test_a_reply_with_no_usable_entry_is_a_failed_error_with_the_raw_text(agy):
-    agy.fake = FakeProc((envelope("I cannot help with that."), ""))
+    agy.fake = FakeProc((envelope("Here is an incomplete answer."), ""))
     with pytest.raises(RunnerError) as raised:
         runner().translate(REQ)
     err = raised.value
     assert err.reason == "failed"
     assert str(err).startswith("agy reply had no usable entry")
-    assert err.detail == "I cannot help with that."
-    assert err.diagnostic_response == "I cannot help with that."
+    assert err.detail == "Here is an incomplete answer."
+    assert err.diagnostic_response == "Here is an incomplete answer."
     assert err.diagnostic_reason == "reply is not JSON"
 
 
@@ -405,13 +405,25 @@ def test_a_blocked_prompt_is_recognised(agy):
 
 
 @pytest.mark.parametrize("status", ["ERROR", "SUCCESS"])
-@pytest.mark.parametrize("refusal", ["I cannot fulfill this request.", "I cannot provide a direct translation for this passage."])
+@pytest.mark.parametrize("refusal", [
+    "I cannot fulfill this request.",
+    "I cannot provide a direct translation for this passage.",
+    "I cannot assist with translating this text, as it contains explicit content.",
+    "I am unable to translate these lines because they contain explicit content.",
+])
 def test_an_agy_refusal_is_blocked(agy, status, refusal):
     agy.fake = FakeProc((envelope(refusal, status=status), ""))
     with pytest.raises(RunnerError) as raised:
         runner().translate(REQ)
     assert raised.value.reason == "blocked"
     assert refusal in raised.value.detail
+
+
+def test_an_unrelated_agy_error_is_not_blocked(agy):
+    agy.fake = FakeProc((envelope("I cannot find the requested model.", status="ERROR"), ""))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason == "failed"
 
 
 def test_a_translation_containing_the_refusal_phrase_is_not_blocked(agy):
