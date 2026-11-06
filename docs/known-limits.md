@@ -206,6 +206,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - The Judge's Try in Prompt Studio shows the judge's reason as text, with no action chip.
 - With the Judge On, the Fluency and Escalate prompts still carry part 1's line that a new form needs Draft's note behind it, beside the new instruction to ask the judge. A runner that answers with `new_form` instead of `ask` gets no judge call and no new form (the pipeline drops `new_form` while the judge is on); the run's Judge counts show how often the stages ask.
 - The strip's "used a listed form" is a judge pick of a form the entry already listed: the line changes, the entry does not.
+- A Scan judge batch of 10 proposals on `agy-gemini-medium` took 253 s and about 39,000 thinking tokens on `dc5` (2026-11-06), close to the runner's 300 s timeout. One such batch came back with agy's status `ERROR` and was left pending; the next Scan asks the judge about those proposals again. The warning now carries agy's own `AGY_ERROR` line and the whole reply.
 
 ## Dialogue quote marks
 
