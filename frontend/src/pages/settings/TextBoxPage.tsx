@@ -1,5 +1,7 @@
 import { useContext, useState, type JSX } from 'react'
 import { useParams } from 'react-router'
+import { primaryButton, secondaryButton } from '../../components/common/buttons'
+import { detailMessage } from '../../components/common/errors'
 import { control, fieldLabel, input, textarea } from '../../components/settings/fieldStyles'
 import { PartCard } from '../../components/settings/PartCard'
 import { SaveRow, useProjectSave } from '../../components/settings/projectSave'
@@ -8,8 +10,8 @@ import { useSettings } from '../../components/settings/settingsContext'
 import { useBaseline, useReportDirty } from '../../components/settings/useDirty'
 import { useSettingsData } from '../../components/settings/useSettingsData'
 import { EngineContext } from '../../context'
-import { getProject, updateProject } from '../../services/api'
-import type { ProjectOut } from '../../types'
+import { detectSpeakers, getProject, updateProject } from '../../services/api'
+import type { ProjectOut, SpeakerDetection } from '../../types'
 
 // The parser settings that decide where messages start and end; the lines only follow them after a re-import.
 const REGION_SETTINGS: [key: string, words: string][] = [
@@ -18,6 +20,8 @@ const REGION_SETTINGS: [key: string, words: string][] = [
   ['skip_blocks', 'skip blocks'],
   ['speaker_pattern', 'speaker pattern'],
   ['speaker_tag', 'speaker tag'],
+  ['speaker_tag_pattern', 'speaker tag pattern'],
+  ['speaker_tag_export', 'speaker tag export'],
   ['choice_pairs', 'choice pairs'],
   ['text_attrs', 'text attributes'],
 ]
@@ -135,6 +139,34 @@ function MessageFontSection({
   )
 }
 
+/** Reads the speaker convention out of the project's scripts and offers to save it; the finding is advice, not a save. */
+function DetectSpeakers({
+  found,
+  onDetect,
+  onApply,
+}: {
+  found: SpeakerDetection | null
+  onDetect: () => void
+  onApply: (keys: Record<string, unknown>) => void
+}) {
+  const hasKeys = found !== null && found.applies && Object.keys(found.keys).length > 0
+  return (
+    <div className="mt-3">
+      <div className="flex items-center gap-3">
+        <button type="button" className={secondaryButton} onClick={onDetect}>
+          Detect speakers
+        </button>
+        {hasKeys && (
+          <button type="button" className={primaryButton} onClick={() => onApply(found.keys)}>
+            Apply
+          </button>
+        )}
+      </div>
+      {found && <p className="mt-1 text-muted">{found.applies ? found.summary : found.reason}</p>}
+    </div>
+  )
+}
+
 function ParserSection({
   project,
   onSaved,
@@ -148,23 +180,33 @@ function ParserSection({
   const [text, setText] = useState(JSON.stringify(project.parser_config, null, 2))
   const [current, setCurrent] = useState(project.parser_config) // as last saved
   const [reimport, setReimport] = useState<string | null>(null)
+  const [found, setFound] = useState<SpeakerDetection | null>(null)
 
   const { dirty, markSaved } = useBaseline(text)
   useReportDirty(dirty, onDirtyChange)
 
-  const onSave = async () => {
+  /** The editor's JSON as an object, or the reason it is not one (shown as the save failure). */
+  const parseEditor = (): Record<string, unknown> | string => {
     let parsed: unknown
     try {
       parsed = JSON.parse(text)
     } catch {
-      state.fail('The parser settings are not valid JSON.')
-      return
+      return 'The parser settings are not valid JSON.'
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      state.fail('The parser settings must be a JSON object.')
+      return 'The parser settings must be a JSON object.'
+    }
+    return parsed as Record<string, unknown>
+  }
+
+  const onSave = async (apply?: Record<string, unknown>) => {
+    const editor = parseEditor()
+    if (typeof editor === 'string') {
+      state.fail(editor)
       return
     }
-    const saved = await state.save(() => updateProject(project.id, { parser_config: parsed as Record<string, unknown> }))
+    const parsed = { ...editor, ...apply }
+    const saved = await state.save(() => updateProject(project.id, { parser_config: parsed }))
     if (!saved) return
     const normalized = JSON.stringify(saved.parser_config, null, 2)
     setText(normalized)
@@ -172,7 +214,17 @@ function ParserSection({
     const changed = regionChanges(current, saved.parser_config)
     setReimport(changed && `Import again below to apply the new ${changed}.`)
     setCurrent(saved.parser_config)
+    setFound(null)
     onSaved()
+  }
+
+  const onDetect = async () => {
+    setFound(null)
+    try {
+      setFound(await detectSpeakers(project.id))
+    } catch (err) {
+      state.fail(detailMessage(err, 'Could not detect speakers.'))
+    }
   }
 
   return (
@@ -189,6 +241,7 @@ function ParserSection({
         Boundary tags, skip blocks, the speaker pattern and tag, choice pairs, text attributes and the ruby tag class take
         effect after a re-import.
       </p>
+      {project.reads_ks && <DetectSpeakers found={found} onDetect={() => void onDetect()} onApply={(keys) => void onSave(keys)} />}
       <SaveRow label="Save parser" state={state} onSave={() => void onSave()} note={reimport} />
     </PartCard>
   )
