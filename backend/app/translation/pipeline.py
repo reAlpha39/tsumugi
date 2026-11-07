@@ -619,19 +619,21 @@ def _solve(
     use_fallback: bool = True,
     fallback_error: tuple[str, RunnerError] | None = None,
     diagnostics: list[dict] | None = None,
+    first: bool = True,
 ) -> tuple[list[RunnerResult], list[Failure]]:
     """Solves one piece. The fallback runner is asked at most once per piece `_solve` is first given: split parts
-    are solved with `use_fallback=False` and carry the fallback's error only for the failure text."""
+    are solved with `use_fallback=False` and carry the fallback's error only for the failure text. The blocked
+    steps run on that first piece and on a single line, never on the halves between."""
     diagnostics = diagnostics if diagnostics is not None else []
     if run.streaks.halted.is_set():
         return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
     try:
         return _finish(db, run, job, project, config, piece, _call(db, run, job, request), diagnostics=diagnostics,
                        use_fallback=use_fallback)
-    except RunnerError as first:
-        error = first
-        _capture_diagnostic(diagnostics, [line.id for line in piece], first.diagnostic_response,
-                            runner=run.runner.name, error=str(first), reason=first.diagnostic_reason)
+    except RunnerError as e:
+        error = e
+        _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
+                            runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
     fallback = run.fallback if use_fallback else None
     if error.reason is None and not fallback:
         return [], [_failure(piece, error)]
@@ -641,7 +643,8 @@ def _solve(
             handed = _hand_off(db, run, job, project, config, piece, request, "blocked", error, diagnostics)
             if isinstance(handed, tuple):
                 return handed
-        for attempt, step in enumerate(run.blocked_steps, 1):
+        steps = run.blocked_steps if first or len(piece) == 1 else ()
+        for attempt, step in enumerate(steps, 1):
             if run.streaks.halted.is_set():
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
             if not _proceed(db, job, run):
@@ -668,7 +671,7 @@ def _solve(
                     break
         else:
             # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
-            ladder_exhausted = bool(run.blocked_steps) and not run.streaks.halted.is_set()
+            ladder_exhausted = bool(steps) and not run.streaks.halted.is_set()
     else:
         if error.reason in ("failed", "quota"):
             if run.streaks.halted.is_set():
@@ -712,7 +715,7 @@ def _solve(
             f"sending {describe_lines(ids_part)}"
         )
         _note(db, run, ids_part, text, req, "split", 1)
-        r, f = _solve(db, run, job, project, config, part, req, False, fallback_error, diagnostics)
+        r, f = _solve(db, run, job, project, config, part, req, False, fallback_error, diagnostics, first=False)
         results.extend(r)
         failures.extend(f)
     return results, failures

@@ -798,3 +798,35 @@ def test_a_line_left_out_after_a_failed_retry_goes_to_the_fallback_once(ctx_with
     assert [list(req.line_ids) for req in fb.requests] == [[left]]  # not asked for the failed call, once for the line
     _, failures = _flatten(captured)
     assert [(f.line_ids, f.error) for f in failures] == [([left], f"{MISSING_ERROR} (fallback fb also failed: boom 1)")]
+
+
+def test_one_blocked_line_in_thirty_takes_the_steps_only_on_the_first_piece_and_that_line(
+    ctx_with_lines, make_job_ctx, monkeypatch
+):
+    ctx, _ = ctx_with_lines
+    with ctx.Session() as db:
+        script = ScriptFile(relative_path="thirty.ks", source_sha256="x")
+        db.add(script)
+        db.flush()
+        rows = [
+            Line(file_id=script.id, ordinal=i, line_type="narration", source_raw=f"行{i:02d}", source_hash=f"t{i}")
+            for i in range(30)
+        ]
+        db.add_all(rows)
+        db.commit()
+        ids, bad = [r.id for r in rows], rows[7].id
+    runner = FlakyRunner(fail=lambda req, n: "blocked" if bad in req.line_ids else None)
+
+    job_id, outcome, captured = _go(ctx, make_job_ctx, monkeypatch, runner, None)
+
+    ours = [r for r in runner.requests if set(r.line_ids) & set(ids)]
+    # 30 + 3 steps; 15, 8, 4, 2 and 1 blocked halves each one plain call (5); the clean halves 7, 4, 2, 1 and 15
+    # one each (5); the single line's 3 steps: 4 + 5 + 5 + 3 = 17 (it was 29 with the steps on every blocked half)
+    assert len(ours) == 17
+    retries = [m for m in _events(ctx, job_id, "retry") if "blocked the prompt. Retrying" in m]
+    assert len(retries) == 6  # 3 on the 30-line piece, 3 on the single line
+    _, failures = _flatten(captured)
+    assert [(f.line_ids, f.blocked) for f in failures] == [([bad], True)]
+    with ctx.Session() as db:
+        drafted = {l.id for l in db.query(Line).filter(Line.id.in_(ids), Line.status == "drafted")}
+    assert drafted == set(ids) - {bad}
