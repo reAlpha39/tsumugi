@@ -18,9 +18,9 @@ Names and address
 
 Honorifics
 - After a name, keep honorifics attached with a hyphen and lowercase: -san, -kun, -chan, -sama, -senpai, -sensei, -dono, -nee, -nii (Yuuto-kun, Aya-nee). Never replace them with "Mr." or "Miss".
-- Used alone as a form of address, capitalize them: Senpai, Sensei, Nii-san, Onii-chan, Onee-chan. Family address follows the source word (兄さん is Nii-san, お姉ちゃん is Onee-chan, never "big brother" or "big sister"). Used as a plain noun about someone ("she's my 先輩", "the 先生 said"), translate naturally ("my senior", "the teacher").
+- Used alone as a form of address, capitalize them: Senpai, Sensei, Nii-san, Onii-chan, Onee-chan. Sibling address stays romanized, as is usual in visual novels (兄さん is Nii-san, お姉ちゃん is Onee-chan, never "big brother" or "big sister"). Translate family address English has a natural word for, by who the person is: "Dad", "Mom", "Auntie", "Grandpa". Said to a stranger, these words mean an age, not family ("ma'am", "mister", "old lady" when rude). Never Otou-san, Okaa-san or Oba-san. Used as a plain noun about someone ("she's my 先輩", "the 先生 said"), translate naturally ("my senior", "the teacher").
 - Self-styled titles take priority over fluency. When a character coins a title or name for themselves (a first-person pronoun or boast plus an honorific), keep its romanized form as one fixed glossary term in every line. Do not smooth it into "the great me", "Lady Me", or similar. Keep the surrounding English natural, and keep distinct titles distinct.
-- Render a repeated address noun the same way every time (one English word, plus the honorific when the source adds one). Do not vary it with synonyms.
+- Render a repeated address noun the same way every time; do not vary it with synonyms. Keep an honorific only where the address stays Japanese: after a name or a romanized address word. A translated address noun ("Auntie", "my owner") drops it.
 
 Japanese terms
 - Keep romanized: names, honorifics, glossary terms, and Japanese words common in English (ramen, sushi, mochi, onigiri, bento, kotatsu, yukata, miso soup).
