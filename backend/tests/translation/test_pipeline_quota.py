@@ -364,3 +364,34 @@ def test_one_gate_serves_every_stage_of_a_pipeline_run(ctx_with_lines, make_job_
                           fluency_runner=FakeFluencyRunner())
 
     assert len(seen) >= 2 and len({id(run.quota) for run in seen}) == 1 and seen[0].quota is not None
+
+
+class BrokenFallback(Fallback):
+    def __init__(self, reason):
+        super().__init__()
+        self.reason, self.calls = reason, []
+
+    def translate(self, req, on_retry=None):
+        self.calls.append(req)
+        raise RunnerError(f"fb says {self.reason}", reason=self.reason, detail="raw text")
+
+
+@pytest.mark.parametrize("reason", ["blocked", "failed"])
+def test_a_fallback_that_fails_a_quota_reroute_ends_that_piece_once_and_is_named(
+    ctx_with_lines, make_job_ctx, monkeypatch, reason
+):
+    ctx, lines = ctx_with_lines
+    w = World(ctx, make_job_ctx, monkeypatch, action="fallback")
+    runner, fb = QuotaRunner(w.clock, 600), BrokenFallback(reason)
+
+    assert w.run(runner, fallback=fb) == "done_with_errors"
+
+    assert len(fb.calls) == 1  # no blocked steps, no retry unchanged, no split, no second hand-off
+    assert len(runner.calls) == 1 and w.sleeps == []  # the stage runner was not called again before the reset
+    _, failures = w.results()
+    (failure,) = failures
+    assert failure.error == f"Runner error: Fallback fb failed: fb says {reason}"
+    assert not failure.blocked and "agy" not in failure.error
+    assert {a["runner"] for a in failure.diagnostics["attempts"]} == {"fb"}  # not mislabelled as agy
+    assert [e.message for e in w.events("warning")] == [f"Fallback fb failed: fb says {reason}"]
+    assert w.events("retry") == [] and w.events("fallback") == []
