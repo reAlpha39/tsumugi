@@ -103,30 +103,30 @@ _SKIP = re.compile(r"[\s,]*")
 _COLON = re.compile(r"\s*:\s*")
 
 
-def _walk(content: str, start: int) -> dict:
+def _walk(content: str, start: int) -> tuple[dict, int]:
     """The complete key/value pairs of a map that never closes (a reply cut off at the model's output limit), read
-    until the first key or value that does not decode."""
+    until the first key or value that does not decode, with the position where it stopped."""
     decoder = json.JSONDecoder()
     pairs: dict = {}
     pos = start + 1
     while True:
         pos = _SKIP.match(content, pos).end()
         if content[pos : pos + 1] != '"':
-            return pairs
+            return pairs, pos
         try:
             key, pos = decoder.raw_decode(content, pos)
             colon = _COLON.match(content, pos)
             if colon is None:
-                return pairs
+                return pairs, pos
             value, pos = decoder.raw_decode(content, colon.end())
         except ValueError:
-            return pairs
+            return pairs, pos
         pairs[key] = value
 
 
 def _objects(content: str) -> list[dict]:
     """Every top-level JSON object in the reply, in order; fences, prose, list brackets and commas around them are
-    ignored. A map that never closes yields its complete pairs and ends the scan."""
+    ignored. A map that never closes yields its complete pairs and the scan goes on after them."""
     decoder = json.JSONDecoder()
     found: list[dict] = []
     start = content.find("{")
@@ -134,10 +134,10 @@ def _objects(content: str) -> list[dict]:
         try:
             obj, end = decoder.raw_decode(content, start)
         except ValueError:
-            if pairs := _walk(content, start):
+            pairs, end = _walk(content, start)
+            if pairs:
                 found.append(pairs)
-                break
-            start = content.find("{", start + 1)
+            start = content.find("{", end if pairs else start + 1)
             continue
         found.append(obj)
         start = content.find("{", end)

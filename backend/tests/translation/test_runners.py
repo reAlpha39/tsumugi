@@ -378,3 +378,13 @@ def test_a_complete_entry_that_fails_the_stage_check_is_skipped_and_the_walk_goe
 
 def test_a_cut_reply_inside_a_code_fence_is_walked_too():
     assert set(parse_reply('```json\n{"1": {"text": "a"}, "2": {"te', [1, 2])) == {1}
+
+
+def test_a_stray_fragment_before_the_reply_does_not_hide_it():
+    text = 'Note {"a": 1, oops} below:\n{"1": {"text": "a"}}'
+    assert set(parse_reply(text, [1])) == {1}
+
+
+def test_a_stray_unclosed_fragment_before_a_fenced_reply_does_not_hide_it():
+    text = '{"x": 1 stray\n```json\n{"1": {"text": "a"}}\n```'
+    assert set(parse_reply(text, [1])) == {1}
