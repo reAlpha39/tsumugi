@@ -103,9 +103,10 @@ _SKIP = re.compile(r"[\s,]*")
 _COLON = re.compile(r"\s*:\s*")
 
 
-def _walk(content: str, start: int) -> tuple[dict, int]:
+def _walk(content: str, start: int) -> tuple[dict, int | None]:
     """The complete key/value pairs of a map that never closes (a reply cut off at the model's output limit), read
-    until the first key or value that does not decode, with the position where it stopped."""
+    until the first key or value that does not decode. The position is where it stopped, or None when a value was cut
+    off, because a cut reply has nothing after the cut."""
     decoder = json.JSONDecoder()
     pairs: dict = {}
     pos = start + 1
@@ -114,19 +115,22 @@ def _walk(content: str, start: int) -> tuple[dict, int]:
         if content[pos : pos + 1] != '"':
             return pairs, pos
         try:
-            key, pos = decoder.raw_decode(content, pos)
-            colon = _COLON.match(content, pos)
-            if colon is None:
-                return pairs, pos
-            value, pos = decoder.raw_decode(content, colon.end())
+            key, after_key = decoder.raw_decode(content, pos)
         except ValueError:
             return pairs, pos
+        colon = _COLON.match(content, after_key)
+        if colon is None:
+            return pairs, after_key
+        try:
+            value, pos = decoder.raw_decode(content, colon.end())
+        except ValueError:
+            return pairs, None
         pairs[key] = value
 
 
 def _objects(content: str) -> list[dict]:
     """Every top-level JSON object in the reply, in order; fences, prose, list brackets and commas around them are
-    ignored. A map that never closes yields its complete pairs and the scan goes on after them."""
+    ignored. A map that never closes yields its complete pairs and the scan goes on after them unless the map was cut off."""
     decoder = json.JSONDecoder()
     found: list[dict] = []
     start = content.find("{")
@@ -137,6 +141,8 @@ def _objects(content: str) -> list[dict]:
             pairs, end = _walk(content, start)
             if pairs:
                 found.append(pairs)
+            if end is None:
+                break
             start = content.find("{", end if pairs else start + 1)
             continue
         found.append(obj)
