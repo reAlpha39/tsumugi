@@ -35,9 +35,30 @@ BLOCKED = "the prompt could not be submitted"
 NO_USABLE_ENTRY = "agy reply had no usable entry"
 BLOCKED_MESSAGE = "blocked by agy's prompt filter"
 REFUSAL = re.compile(r"^i(?: cannot| can't| am unable to|'m unable to) (?:assist|help|provide|fulfill|comply|translate|generate)", re.I)
+QUOTA = re.compile(r"RESOURCE_EXHAUSTED|quota reached", re.I)
+QUOTA_RESET = re.compile(r"resets? in\s+((?:\d+\s*[hms]\s*)+)", re.I)
+UNIT_SECONDS = {"h": 3600, "m": 60, "s": 1}
 DETAIL_MAX = 2_000
 ERROR_TEXT_MAX = 300
 logger = logging.getLogger(__name__)
+
+
+def quota_reset_seconds(text: str) -> int | None:
+    """Seconds from agy's `Resets in 21m26s`, or None when the text names no reset time."""
+    found = QUOTA_RESET.search(text)
+    if not found:
+        return None
+    return sum(int(n) * UNIT_SECONDS[u.lower()] for n, u in re.findall(r"(\d+)\s*([hms])", found.group(1), re.I))
+
+
+def _quota_error(text: str, prompt: str) -> RunnerError | None:
+    """A quota RunnerError when agy's own text says its quota is used up, else None."""
+    own = text.replace(prompt, "")
+    if not QUOTA.search(own):
+        return None
+    err = _error("agy quota reached", own, prompt, reason="quota")
+    err.reset_s = quota_reset_seconds(own)
+    return err
 
 
 def _error(what: str, text: str, prompt: str, reason: Reason = "failed",
@@ -133,6 +154,9 @@ class AgyRunner:
         finished = self._clock()
         reason: Reason = "timeout" if (finished - started) >= self._config.timeout_s else "failed"
         if code != 0:
+            quota = _quota_error(f"{stderr}\n{stdout}", prompt)
+            if quota:
+                raise quota
             raise _error(f"agy exited with code {code}", stderr or stdout, prompt, reason=reason)
         try:
             data = json.loads(stdout)
@@ -142,6 +166,9 @@ class AgyRunner:
             raise _error("agy printed no JSON envelope", stdout, prompt, reason=reason)
         response = data.get("response")
         if data.get("status") != "SUCCESS":
+            quota = _quota_error(f"{stderr}\n{data.get('error') or ''}\n{response if isinstance(response, str) else ''}", prompt)
+            if quota:
+                raise quota
             own = _agy_error(stderr)  # agy's own reason, which the envelope does not carry
             text = f"status {data.get('status')!r}: {own + ' ' if own else ''}{data.get('response') or ''}"
             if isinstance(response, str) and REFUSAL.match(response.strip()):

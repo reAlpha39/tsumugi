@@ -23,7 +23,7 @@ MAX_RETRY_AFTER_S = 60
 USER_AGENT = "Tsumugi/1.0"  # bilibili's Index-Translate WAF answers 412 to httpx's python-httpx default
 DIAGNOSTIC_MAX = 2_000
 
-Reason = Literal["failed", "timeout", "too_long", "blocked"]
+Reason = Literal["failed", "timeout", "too_long", "blocked", "quota"]
 
 
 @dataclass(frozen=True)
@@ -73,12 +73,14 @@ def with_answered(note: str | None, reply: Reply) -> str | None:
 
 class RunnerError(Exception):
     def __init__(self, message: str = "", *, reason: Reason | None = None, detail: str | None = None,
-                 diagnostic_response: str | None = None, diagnostic_reason: str | None = None) -> None:
+                 diagnostic_response: str | None = None, diagnostic_reason: str | None = None,
+                 reset_s: int | None = None) -> None:
         super().__init__(message)
         self.reason = reason
         self.detail = detail
         self.diagnostic_response = diagnostic_response
         self.diagnostic_reason = diagnostic_reason
+        self.reset_s = reset_s  # seconds until a quota resets; set only for reason="quota"
 
 
 
