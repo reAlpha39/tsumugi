@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -98,9 +99,34 @@ class Runner(Protocol):
     def translate(self, req: ChunkRequest, on_retry: RetryHook | None = None) -> RunnerResult: ...
 
 
+_SKIP = re.compile(r"[\s,]*")
+_COLON = re.compile(r"\s*:\s*")
+
+
+def _walk(content: str, start: int) -> dict:
+    """The complete key/value pairs of a map that never closes (a reply cut off at the model's output limit), read
+    until the first key or value that does not decode."""
+    decoder = json.JSONDecoder()
+    pairs: dict = {}
+    pos = start + 1
+    while True:
+        pos = _SKIP.match(content, pos).end()
+        if content[pos : pos + 1] != '"':
+            return pairs
+        try:
+            key, pos = decoder.raw_decode(content, pos)
+            colon = _COLON.match(content, pos)
+            if colon is None:
+                return pairs
+            value, pos = decoder.raw_decode(content, colon.end())
+        except ValueError:
+            return pairs
+        pairs[key] = value
+
+
 def _objects(content: str) -> list[dict]:
     """Every top-level JSON object in the reply, in order; fences, prose, list brackets and commas around them are
-    ignored."""
+    ignored. A map that never closes yields its complete pairs and ends the scan."""
     decoder = json.JSONDecoder()
     found: list[dict] = []
     start = content.find("{")
@@ -108,6 +134,9 @@ def _objects(content: str) -> list[dict]:
         try:
             obj, end = decoder.raw_decode(content, start)
         except ValueError:
+            if pairs := _walk(content, start):
+                found.append(pairs)
+                break
             start = content.find("{", start + 1)
             continue
         found.append(obj)
