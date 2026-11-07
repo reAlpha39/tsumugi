@@ -388,3 +388,13 @@ def test_a_stray_fragment_before_the_reply_does_not_hide_it():
 def test_a_stray_unclosed_fragment_before_a_fenced_reply_does_not_hide_it():
     text = '{"x": 1 stray\n```json\n{"1": {"text": "a"}}\n```'
     assert set(parse_reply(text, [1])) == {1}
+
+
+def test_a_cut_entry_holding_an_id_is_not_read_as_a_line_of_its_own():
+    text = '{"1": {"text": "a"}, "2": {"id": 3, "text": "b", "no'
+    assert set(parse_reply(text, [1, 2, 3])) == {1}
+
+
+def test_a_cut_review_entry_holding_an_id_is_not_read_as_a_line_of_its_own():
+    text = '{"1": {"action": "keep", "note": ""}, "2": {"action": "keep", "note": "x", "id": 3, "te'
+    assert set(parse_reply(text, [1, 2, 3], review=True)) == {1}
