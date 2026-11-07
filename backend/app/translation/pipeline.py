@@ -364,6 +364,22 @@ class _Stopped(Exception):
     """Raised when a job is cancelled between runner calls or during a runner error."""
 
 
+class FallbackFailed(RunnerError):
+    """The fallback runner failed on a piece the quota gate sent it. The piece is over: `_solve` neither walks its
+    ladder nor asks the fallback again, because the stage's own runner is not what failed. `reason="quota"` is
+    the reason `_solve` already ends a piece on."""
+
+    def __init__(self, message: str, runner: str, cause: RunnerError) -> None:
+        super().__init__(message, reason="quota", detail=cause.detail, diagnostic_response=cause.diagnostic_response,
+                         diagnostic_reason=cause.diagnostic_reason)
+        self.runner = runner
+
+
+def _ran(error: RunnerError, default: str) -> str:
+    """Whose error it is: the fallback's name for a `FallbackFailed`, else the runner that was called."""
+    return error.runner if isinstance(error, FallbackFailed) else default
+
+
 def _call_once(
     db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runner, is_fallback: bool
 ) -> RunnerResult:
@@ -408,7 +424,14 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runne
         return result
     fallback = run.fallback
     sentence = f"(Answered by {fallback.name}: {runner.name} reached its quota.)"
-    answered = _call(db, run, job, request, fallback)
+    try:
+        answered = _call(db, run, job, request, fallback)
+    except RunnerError as e:  # the fallback's own error ends the piece, as a failed hand-off does
+        ids = list(request.line_ids)
+        record(db, run.job_id, run.stage, "warning", f"Fallback {fallback.name} failed: {str(e)[:300]}",
+               line_ids=ids, chunk_index=run.chunk_index)
+        db.commit()
+        raise FallbackFailed(f"Fallback {fallback.name} failed: {e}", fallback.name, e) from e
     return replace(
         answered,
         fallback="failed",
@@ -577,7 +600,7 @@ def _resend_missing(
         try:
             result = _call(db, run, job, request, runner)
         except RunnerError as error:
-            _capture_diagnostic(diagnostics, ids, error.diagnostic_response, runner=runner.name,
+            _capture_diagnostic(diagnostics, ids, error.diagnostic_response, runner=_ran(error, runner.name),
                                 error=str(error), reason=error.diagnostic_reason)
             failures.append(_failure(part, error))
             return
@@ -772,7 +795,7 @@ def _solve(
     except RunnerError as e:
         error = e
         _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
-                            runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
+                            runner=_ran(e, run.runner.name), error=str(e), reason=e.diagnostic_reason)
     if error.reason == "quota":  # the gate had no wait or fallback to give: these lines fail with it
         return [], [_failure(piece, error, fallback_error)]
     fallback = run.fallback if use_fallback else None
@@ -805,7 +828,7 @@ def _solve(
             except RunnerError as e:
                 error = e
                 _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
-                                    runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
+                                    runner=_ran(e, run.runner.name), error=str(e), reason=e.diagnostic_reason)
                 if e.reason in (None, "quota"):
                     return [], [_failure(piece, e)]
                 if e.reason != "blocked":
@@ -828,7 +851,9 @@ def _solve(
             except RunnerError as e:
                 error = e
                 _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
-                                    runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
+                                    runner=_ran(e, run.runner.name), error=str(e), reason=e.diagnostic_reason)
+                if isinstance(e, FallbackFailed):  # the fallback already had this piece
+                    return [], [_failure(piece, e)]
         if fallback:
             kind = "blocked" if error.reason == "blocked" else "failed"
             handed = _hand_off(db, run, job, project, config, piece, request, kind, error, diagnostics)
