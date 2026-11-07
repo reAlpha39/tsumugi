@@ -25,6 +25,11 @@ describe('runStatusOf', () => {
     expect(runStatusOf(job({ status: 'paused' })).state).toBe('paused')
   })
 
+  it('carries the job id and quota', () => {
+    const quota = { runner: 'agy-gemini-medium', resets_at: '2026-11-07T07:32:00Z', fallback: 'deepseek-4-1-1017', decided: null }
+    expect(runStatusOf(job({ id: 12, quota }))).toMatchObject({ jobId: 12, quota })
+  })
+
   it('maps done, done_with_errors, failed, and cancelled to idle', () => {
     expect(runStatusOf(job({ status: 'done' })).state).toBe('idle')
     expect(runStatusOf(job({ status: 'done_with_errors' })).state).toBe('idle')
@@ -252,6 +257,8 @@ describe('useRunStatus', () => {
       stage: 'draft',
       processed: 10,
       total: 50,
+      jobId: 1,
+      quota: null,
     })
   })
 
