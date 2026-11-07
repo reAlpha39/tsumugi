@@ -19,7 +19,7 @@ from app.translation.prompt import (
     DRAFT_SYSTEM_PRE_NOTES,
     DRAFT_USER_PRE_NOTES,
     ESCALATE_SYSTEM_PRE_JUDGE, ESCALATE_USER_PRE_JUDGE,
-    FLUENCY_SYSTEM_PRE_JUDGE, FLUENCY_USER_PRE_JUDGE,
+    FLUENCY_SYSTEM_PRE_JUDGE, FLUENCY_USER_PRE_JUDGE, FLUENCY_SYSTEM_PRE_SOURCE, FLUENCY_USER,
     REVIEW_SYSTEM_PRE_JUDGE, REVIEW_USER_PRE_JUDGE,
     FLUENCY_SYSTEM_PRE_NOTES, FLUENCY_USER_PRE_NOTES,
     ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
@@ -67,6 +67,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _seed_template(maker, "judge")
     _upgrade_notes_templates(maker)
     _upgrade_judge_templates(maker)
+    _upgrade_source_fluency_template(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -223,6 +224,10 @@ def _upgrade_notes_templates(maker: sessionmaker[Session]) -> None:
         "autofix": (AUTOFIX_SYSTEM_PRE_NOTES, AUTOFIX_USER),  # the user prompt did not change
         "review": (REVIEW_SYSTEM_PRE_NOTES, REVIEW_USER_PRE_JUDGE),  # the user prompt did not change in part 1
     })
+
+
+def _upgrade_source_fluency_template(maker: sessionmaker[Session]) -> None:
+    _upgrade_defaults(maker, {"fluency": (FLUENCY_SYSTEM_PRE_SOURCE, FLUENCY_USER)})
 
 
 def _upgrade_judge_templates(maker: sessionmaker[Session]) -> None:

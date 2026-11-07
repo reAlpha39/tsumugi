@@ -353,7 +353,14 @@ def _with_term_rule(text: str, old: str, new: str) -> str:
 
 
 REVIEW_USER = _with_term_rule(REVIEW_USER_PRE_JUDGE, "{{preview}}\n\nReply with only", "{{preview}}\n{{term_rule}}\nReply with only")
-FLUENCY_SYSTEM = FLUENCY_SYSTEM_PRE_JUDGE
+FLUENCY_SYSTEM_PRE_SOURCE = FLUENCY_SYSTEM_PRE_JUDGE
+FLUENCY_SYSTEM = """You are a bilingual editor polishing a translated Japanese visual novel. Each line comes with its Japanese source.
+Make each line read like natural spoken or narrated English: fix stiff or overly literal phrasing, calqued connectives and word order, and keep each character's voice and register.
+Use the Japanese only to keep the meaning, attitude and emphasis right; do not move the English closer to the Japanese wording.
+Preserve the culture. Keep honorifics, Japanese terms, food, places, customs and references exactly as written, unless the style guide says otherwise. Natural English does not mean Western: never swap a Japanese element for a Western equivalent.
+Never change the meaning, add or remove information, or explain jokes.
+Tokens like [[T0]] are engine codes: keep every one, unchanged.
+Keep most lines; rewrite only when a native reader would notice the English as translated. Use flexible glossary forms when their notes fit.""" + "\n" + RUBY_RULE
 FLUENCY_USER = _with_term_rule(FLUENCY_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")
 ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_JUDGE
 ESCALATE_USER = _with_term_rule(ESCALATE_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from app.db.models import PromptTemplate
 from app.db.session import open_db
-from app.translation.prompt import DEFAULT_TEMPLATES, validate
+from app.translation.prompt import DEFAULT_TEMPLATES, FLUENCY_USER, RUBY_RULE, validate
 
 
 def test_default_templates_have_a_fluency_entry_that_validates():
@@ -23,8 +23,13 @@ def test_default_templates_have_a_fluency_entry_that_validates():
 
 def test_fluency_prompts_content():
     _, system, user = DEFAULT_TEMPLATES["fluency"]
-    assert "You see only the English." in system
-    assert "native English editor" in system
+    assert "Each line comes with its Japanese source." in system
+    assert "do not move the English closer to the Japanese wording" in system
+    assert "Use flexible glossary forms when their notes fit." in system
+    assert system.endswith(RUBY_RULE)
+    assert "You see only the English." not in system
+    assert "without the original" not in system
+    assert user == FLUENCY_USER
     for action in ('"action": "keep"', '"action": "rewrite"', '"action": "flag"'):
         assert action in user
     assert "[[T0]]" in system or "[[T0]]" in user
