@@ -652,6 +652,26 @@ test('saves Wait at most on blur and refuses a number outside 5 to 240', async (
   expect(screen.getByText('Enter a number from 5 to 240.')).toBeInTheDocument()
 })
 
+test('blurring an unchanged wait does not save', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fallback: 'local' }} runners={[local]} quotaMaxWaitMin={60} />)
+  await userEvent.click(screen.getByLabelText('Wait at most'))
+  await userEvent.tab()
+  expect(update).not.toHaveBeenCalled()
+})
+
+test('clicking another setting while a changed wait saves still works', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockImplementation((_slug, body) =>
+    'quota_max_wait_min' in body ? new Promise(() => {}) : Promise.resolve(project({})))
+  render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fallback: 'local' }} runners={[local]} quotaMaxWaitMin={60} />)
+  const field = screen.getByLabelText('Wait at most')
+  await userEvent.clear(field)
+  await userEvent.type(field, '90')
+  await userEvent.click(screen.getByRole('radio', { name: 'Wait' }))
+  expect(update).toHaveBeenCalledWith('s', { quota_max_wait_min: 90 })
+  expect(update).toHaveBeenCalledWith('s', { quota_action: 'wait' })
+})
+
 test('without a Fallback runner only Wait applies', () => {
   const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
   render(
