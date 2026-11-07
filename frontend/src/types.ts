@@ -39,6 +39,8 @@ export interface ProjectOut {
   style_guide: string
   stage_runners: Record<string, string>
   fluency_guard_standalone_honorifics: boolean
+  quota_action: 'ask' | 'wait' | 'fallback'
+  quota_max_wait_min: number
   needs_unencrypted_dll: boolean
   installed_dll: boolean
   installed_patch_name: string | null
@@ -63,6 +65,8 @@ export interface ProjectPatch {
   parser_config?: Record<string, unknown>
   stage_runners?: Record<string, string>
   fluency_guard_standalone_honorifics?: boolean
+  quota_action?: 'ask' | 'wait' | 'fallback'
+  quota_max_wait_min?: number
   style_guide?: string
 }
 
@@ -287,6 +291,14 @@ export interface JobOut {
   files: JobFile[]
   runner: JobRunner
   stages: JobStage[]
+  quota: JobQuota | null
+}
+
+export interface JobQuota {
+  runner: string
+  resets_at: string
+  fallback: string | null
+  decided: 'wait' | 'fallback' | null
 }
 
 export interface RunListItem {

@@ -11,6 +11,8 @@ interface PipelineStagesProps {
   stageRunners: Record<string, string>
   /** The project's saved "protect standalone honorifics" switch as loaded; the saved answer takes over after a change. */
   standaloneHonorifics: boolean
+  quotaAction?: 'ask' | 'wait' | 'fallback'
+  quotaMaxWaitMin?: number
   runners: RunnerView[]
   onChanged?: (stageRunners: Record<string, string>) => void
 }
@@ -98,7 +100,7 @@ function StageRow({ name, sub, description, topRule = true, children }: {
 }
 
 /** One row per stage the pipeline has. A runner choice is saved as soon as it is made. */
-export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runners, onChanged }: PipelineStagesProps) {
+export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quotaAction = 'ask', quotaMaxWaitMin = 60, runners, onChanged }: PipelineStagesProps) {
   const [current, setCurrent] = useState(stageRunners)
   const [seenStageRunners, setSeenStageRunners] = useState(stageRunners)
   if (seenStageRunners !== stageRunners) {
@@ -108,6 +110,9 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
   const [honorifics, setHonorifics] = useState(standaloneHonorifics)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [quotaChoice, setQuotaChoice] = useState(quotaAction)
+  const [waitMinutes, setWaitMinutes] = useState(String(quotaMaxWaitMin))
+  const [waitError, setWaitError] = useState<string | null>(null)
   const reviewRef = useRef<HTMLSelectElement>(null)
   const draft = current.draft ?? ''
   const autofix = current.autofix ?? ''
@@ -137,6 +142,37 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
     setError(null)
     try {
       setHonorifics((await updateProject(slug, { fluency_guard_standalone_honorifics: checked })).fluency_guard_standalone_honorifics)
+    } catch (err) {
+      setError(detailMessage(err, 'Could not save the setting.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chooseQuota = async (choice: 'ask' | 'wait' | 'fallback') => {
+    setBusy(true)
+    setError(null)
+    try {
+      await updateProject(slug, { quota_action: choice })
+      setQuotaChoice(choice)
+    } catch (err) {
+      setError(detailMessage(err, 'Could not save the setting.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveWaitMinutes = async () => {
+    const minutes = Number(waitMinutes)
+    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 240) {
+      setWaitError('Enter a number from 5 to 240.')
+      return
+    }
+    setWaitError(null)
+    setBusy(true)
+    setError(null)
+    try {
+      await updateProject(slug, { quota_max_wait_min: minutes })
     } catch (err) {
       setError(detailMessage(err, 'Could not save the setting.'))
     } finally {
@@ -288,6 +324,44 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, runne
             onChange={(name) => void choose('fallback', name)}
             defaultOption={{ value: '', label: 'Off, no fallback' }}
           />
+          <fieldset className="mt-2 flex flex-col gap-1 text-meta">
+            <legend className="mb-1 font-medium text-body">When agy's quota runs out</legend>
+            {(['ask', 'wait', 'fallback'] as const).map((choice) => (
+              <label key={choice} className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="quota_action"
+                  className="accent-indigo-solid"
+                  checked={quotaChoice === choice}
+                  disabled={busy || (fallback === '' && choice !== 'wait')}
+                  onChange={() => void chooseQuota(choice)}
+                />
+                {{ ask: 'Ask me', wait: 'Wait', fallback: 'Use the fallback' }[choice]}
+              </label>
+            ))}
+            {fallback === '' && <span className="text-muted">Set a Fallback runner to use it</span>}
+          </fieldset>
+          <label className="mt-2 flex items-center gap-2 text-meta">
+            <span>Wait at most</span>
+            <input
+              type="number"
+              min={5}
+              max={240}
+              aria-label="Wait at most"
+              aria-describedby={waitError ? 'quota-wait-error' : undefined}
+              className="h-8 w-20 rounded-control border border-rule bg-input px-2 text-body"
+              value={waitMinutes}
+              disabled={busy}
+              onChange={(e) => setWaitMinutes(e.target.value)}
+              onBlur={() => void saveWaitMinutes()}
+            />
+            <span>minutes</span>
+          </label>
+          {waitError ? (
+            <span id="quota-wait-error" className="text-crimson">{waitError}</span>
+          ) : (
+            <span className="mt-1 block text-meta text-muted">A quota that resets later than this, or names no time, goes to the fallback.</span>
+          )}
         </StageRow>
         </div>
       </PartCard>
