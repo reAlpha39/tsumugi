@@ -1,0 +1,1 @@
+{"conversation_id":"82206bb2-464b-421c-8b6b-f805e1103196","status":"ERROR","response":"","error":"print timeout after 8s with the turn still in progress; the response is partial","duration_seconds":5.7482317,"num_turns":1,"usage":{"input_tokens":23557,"output_tokens":355,"thinking_tokens":312,"cache_read_tokens":0,"total_tokens":23912},"finished_reason":"print_timeout"}
