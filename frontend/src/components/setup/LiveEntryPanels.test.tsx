@@ -43,13 +43,16 @@ describe('LiveEntryPanels', () => {
     expect(screen.getByRole('heading', { name: 'Proposed by the Scan' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'In the glossary now' })).toBeInTheDocument()
     expect(container.querySelectorAll('s')).toHaveLength(0)
-    // Each changed field shows the History diff: the proposed value removed, the live value added.
-    const changes = screen.getAllByRole('group', { name: 'Changes' })
-    expect(changes).toHaveLength(2)
-    const rowsOf = (group: HTMLElement) =>
-      [...group.querySelectorAll('[data-kind]')].map((el) => [el.getAttribute('data-kind'), el.textContent])
-    expect(rowsOf(changes[0])).toEqual([['del', '−Hakarigoto'], ['add', '+Weighing']])
-    expect(rowsOf(changes[1])).toEqual([['del', '−fixed'], ['add', '+flexible']])
+    expect(screen.queryByRole('group', { name: 'Changes' })).toBeNull()
+    // The History pane's word marks, split across the two panels: removed words red, added words green.
+    const proposedSide = screen.getByRole('region', { name: 'Proposed by the Scan' })
+    const liveSide = screen.getByRole('region', { name: 'In the glossary now' })
+    const marks = (el: HTMLElement, cls: string) =>
+      [...el.querySelectorAll(`mark.${cls}`)].map((m) => m.textContent)
+    expect(marks(proposedSide, 'bg-del-strong')).toEqual(['Hakarigoto', 'fixed'])
+    expect(marks(proposedSide, 'bg-add-strong')).toEqual([])
+    expect(marks(liveSide, 'bg-add-strong')).toEqual(['Weighing', 'flexible'])
+    expect(marks(liveSide, 'bg-del-strong')).toEqual([])
   })
 
   it('lists the live forms with their when-notes and tags an owner form', () => {
