@@ -103,7 +103,7 @@ def test_rendered_fluency_request_limits_japanese_to_edited_sources(ctx_with_lin
 
 
 
-def test_lines_json_items_english_only_and_masked(ctx_with_lines):
+def test_lines_json_items_carry_source_and_masked_text(ctx_with_lines):
     ctx, lines = ctx_with_lines
     config = SAMPLE_CONFIG
     with ctx.Session() as db:

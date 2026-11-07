@@ -191,7 +191,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
           <TriangleAlert size={16} className="mt-0.5 shrink-0 text-ochre-ink" aria-hidden="true" />
           <p>
             <strong className="font-semibold">Review is off while Fluency is on.</strong>{' '}
-            Fluency polishes the English without the Japanese, so nothing checks a rewrite against the source.{' '}
+            Fluency can still change meaning, and nothing re-checks a rewrite against the source.{' '}
             <button type="button" className="text-indigo underline underline-offset-2" onClick={() => reviewRef.current?.focus()}>
               Choose a Review runner
             </button>
@@ -230,7 +230,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
           name="Fluency"
           description={
             <>
-              Polishes the English alone, without the Japanese.
+              Polishes the English, reading each line's Japanese source.
               <label className="mt-2 flex w-fit items-center gap-1.5 text-meta">
                 <input
                   type="checkbox"

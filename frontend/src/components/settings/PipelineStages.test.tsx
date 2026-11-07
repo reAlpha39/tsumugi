@@ -278,7 +278,7 @@ test('a failed save on Auto-fix shows the error and keeps the old value', async 
 test('the Fluency row renders with "Off (skip fluency)" selected when stageRunners.fluency is absent', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ draft: 'local' }} runners={[local]} />)
   expect(screen.getByText('Fluency')).toBeInTheDocument()
-  expect(screen.getByText('Polishes the English alone, without the Japanese.')).toBeInTheDocument()
+  expect(screen.getByText("Polishes the English, reading each line's Japanese source.")).toBeInTheDocument()
   const select = screen.getByLabelText('Fluency runner')
   expect(select).toHaveValue('')
   expect(within(select).getByRole('option', { name: 'Off, skip fluency' })).toBeInTheDocument()
