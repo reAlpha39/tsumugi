@@ -65,6 +65,15 @@ describe('NavRail', () => {
     expect(screen.getByRole('link', { name: /^Pipeline/ })).toContainElement(await screen.findByLabelText('Run running'))
   })
 
+  test('quota card appears on a non-Pipeline project page', async () => {
+    vi.spyOn(api, 'getLatestJob').mockResolvedValue(job({
+      status: 'running',
+      quota: { runner: 'agy-gemini-medium', resets_at: '2099-11-07T07:32:00Z', fallback: 'deepseek-4-1-1017', decided: null },
+    }))
+    await renderRail(<MemoryRouter initialEntries={['/p/s/triage']}><NavRail slug="s" project={project()} /></MemoryRouter>)
+    expect(await screen.findByRole('status')).toHaveTextContent(/agy-gemini-medium has reached its quota/)
+  })
+
   test('subtitle is gone', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>

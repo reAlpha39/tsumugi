@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react'
+import { answerQuota, ApiError } from '../../services/api'
+import type { RunStatus } from './useRunStatus'
+
+const currentDate = () => new Date()
+
+export function QuotaDialog({ slug, status, now = currentDate }: { slug: string; status: RunStatus; now?: () => Date }) {
+  const [time, setTime] = useState(now)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const timer = setInterval(() => setTime(now()), 15_000)
+    return () => clearInterval(timer)
+  }, [now])
+
+  const quota = status.quota
+  if (!quota || !status.jobId || !['running', 'paused'].includes(status.state)) return null
+
+  const resetsAt = new Date(quota.resets_at)
+  const remainingMs = resetsAt.getTime() - time.getTime()
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return null
+  const resetTime = resetsAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const minutes = Math.ceil(remainingMs / 60_000)
+  const decided = quota.decided === 'fallback'
+
+  async function choose(choice: 'wait' | 'fallback') {
+    setPending(true)
+    setError('')
+    try {
+      await answerQuota(slug, status.jobId!, choice)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail ?? err.message : String(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <section role="status" className="fixed bottom-4 right-4 z-30 w-[22rem] max-w-[calc(100vw-2rem)] rounded-card border border-rule bg-surface p-4 text-body text-ink shadow-lg">
+      <p>
+        {decided
+          ? <>{quota.runner} has reached its quota. Lines go to {quota.fallback} until {resetTime}.</>
+          : <>{quota.runner} has reached its quota. It resets at {resetTime} (in {minutes} min). The run is waiting.</>}
+      </p>
+      {!decided && <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" disabled={pending} onClick={() => void choose('wait')} className="rounded-control border border-rule px-3 py-1.5 text-body disabled:opacity-50">Keep waiting</button>
+        {quota.fallback && <button type="button" disabled={pending} onClick={() => void choose('fallback')} className="rounded-control bg-indigo-solid px-3 py-1.5 text-body text-white disabled:opacity-50">Use {quota.fallback} until then</button>}
+      </div>}
+      {error && <p className="mt-2 text-meta text-crimson">{error}</p>}
+    </section>
+  )
+}
