@@ -388,6 +388,58 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('Reference detail shows the live glossary entry beside the proposal in both themes', async ({ page }) => {
+    const japanese = '秤事'.repeat(14)
+    const longNote = 'この語は儀式の場面でだけ使う。'.repeat(8) + ' Long English note without a break opportunity'.repeat(3)
+    const item = {
+      id: 1, kind: 'glossary', key: japanese, status: 'accepted', note: null, samples: [],
+      payload: {
+        english: 'Hakarigoto', category: 'concept', entry_note: longNote, kind: 'fixed', marker: '',
+        evidence: { form_lines: 1, term_lines: 1 }, sample_line_ids: [],
+        live: {
+          state: 'edited',
+          entry: {
+            id: 1, source_term: japanese, target_term: 'Weighing' + 'x'.repeat(60), category: 'item', notes: longNote + longNote, kind: 'flexible',
+            forms: [
+              { text: 'Weighing', when_note: longNote, status: 'listed', origin: 'owner' },
+              { text: 'Scales' + 'y'.repeat(60), when_note: longNote, status: 'pending', origin: 'fluency' },
+            ],
+          },
+        },
+      },
+    }
+    const out = {
+      job: null, counts: { pending: 0, flagged: 0, accepted: 1, rejected: 0 }, pending_by_kind: { glossary: 0, character: 0, style_guide: 0 },
+      flagged_by_kind: { glossary: 0, character: 0, style_guide: 0 }, total: 1, items: [item],
+    }
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout/proposals?*', route => route.fulfill({ json: out }))
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/reference')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.getByRole('button', { name: /Edited since/ }).click()
+        const detail = page.getByRole('region', { name: 'Proposal detail' })
+        await expect(detail.getByRole('region', { name: 'In the glossary now' })).toBeVisible()
+        await expect(detail.getByText('added by you')).toBeVisible()
+        await expect(detail.getByRole('button', { name: 'Roll back' })).toBeDisabled()
+        const measured = await detail.evaluate((el) => ({
+          detail: el.scrollWidth - el.clientWidth,
+          body: (el.querySelector('[aria-label="Proposal body"]') as HTMLElement).scrollWidth - (el.querySelector('[aria-label="Proposal body"]') as HTMLElement).clientWidth,
+          document: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }))
+        expect(measured.detail, `detail overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(measured.body, `body overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        expect(measured.document, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        const panels = await detail.getByRole('region').evaluateAll((els) => els.filter((el) => /Proposed|glossary now/.test(el.getAttribute('aria-label') ?? '')).map((el) => el.getBoundingClientRect()))
+        expect(panels).toHaveLength(2)
+        if (width >= 1280) expect(panels[0].top).toBe(panels[1].top)
+        else expect(panels[1].top).toBeGreaterThan(panels[0].top)
+      }
+    }
+  })
+
   test('over-wide rows shrink to fit until the font reaches its floor', async ({ page }) => {
     let rowLength = 52
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
