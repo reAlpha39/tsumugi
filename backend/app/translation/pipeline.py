@@ -580,7 +580,9 @@ def _resend_missing(
     runner: Runner,
     diagnostics: list[dict],
     use_fallback: bool = False,
+    named: str | None = None,
 ) -> tuple[list[RunnerResult], list[Failure]]:
+    """`named`: who answered the piece, when that is not `runner` (the quota gate sent it to the fallback)."""
     results: list[RunnerResult] = []
     failures: list[Failure] = []
     stubborn: list[Line] = []  # still left out when sent alone
@@ -595,7 +597,7 @@ def _resend_missing(
         request = run.build_request(db, project, part, config, None, True)
         left_ids = [line.id for line in missing]
         action = "Retrying them alone" if len(missing) == 1 else f"Splitting: sending {describe_lines(ids)}"
-        text = f"{runner.name} left {describe_lines(left_ids)} out of its reply. {action}"
+        text = f"{named or runner.name} left {describe_lines(left_ids)} out of its reply. {action}"
         _note(db, run, ids, text, request, "missing ids", 1)
         try:
             result = _call(db, run, job, request, runner)
@@ -604,7 +606,8 @@ def _resend_missing(
                                 error=str(error), reason=error.diagnostic_reason)
             failures.append(_failure(part, error))
             return
-        _capture_diagnostic(diagnostics, ids, result.diagnostic_response, runner=runner.name,
+        _capture_diagnostic(diagnostics, ids, result.diagnostic_response,
+                            runner=run.fallback.name if result.fallback else runner.name,
                             reason=result.diagnostic_reason,
                             missing={line.id for line in part if line.id not in result.replies})
         results.append(result)
@@ -670,10 +673,12 @@ def _finish(
     runner = runner or run.runner
     diagnostics = diagnostics if diagnostics is not None else []
     left = [line for line in piece if line.id not in result.replies]
-    _capture_diagnostic(diagnostics, [line.id for line in piece], result.diagnostic_response, runner=runner.name,
+    named = run.fallback.name if result.fallback else runner.name  # a quota reroute answered it
+    _capture_diagnostic(diagnostics, [line.id for line in piece], result.diagnostic_response, runner=named,
                         reason=result.diagnostic_reason,
                         missing={line.id for line in left})
-    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner, diagnostics, use_fallback)
+    results, failures = _resend_missing(db, run, job, project, config, piece, left, runner, diagnostics, use_fallback,
+                                        named)
     failures = [_with_diagnostics(failure, diagnostics) for failure in failures]
     return [result, *results], failures
 
@@ -852,8 +857,8 @@ def _solve(
                 error = e
                 _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
                                     runner=_ran(e, run.runner.name), error=str(e), reason=e.diagnostic_reason)
-                if isinstance(e, FallbackFailed):  # the fallback already had this piece
-                    return [], [_failure(piece, e)]
+                if e.reason == "quota":  # no wait or fallback to give, or the fallback already had this piece
+                    return [], [_failure(piece, e, fallback_error)]
         if fallback:
             kind = "blocked" if error.reason == "blocked" else "failed"
             handed = _hand_off(db, run, job, project, config, piece, request, kind, error, diagnostics)

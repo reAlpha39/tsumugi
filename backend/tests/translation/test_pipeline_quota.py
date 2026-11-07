@@ -12,7 +12,7 @@ from app.translation import pipeline
 from app.translation.ladder import Streaks
 from app.translation.pipeline import run_job
 from app.translation.quota import QuotaGate
-from app.translation.runners import ChunkRequest, RunnerError
+from app.translation.runners import ChunkRequest, Reply, RunnerError, RunnerResult, parse_reply
 from tests.fakes import FakeFluencyRunner, FakeRunner
 from tests.translation.test_pipeline_judge import PICK_ADD, FakeJudgeRunner, _ask, _forms, _world
 from tests.translation.test_pipeline_judge import _fluency as judged_fluency
@@ -395,3 +395,104 @@ def test_a_fallback_that_fails_a_quota_reroute_ends_that_piece_once_and_is_named
     assert {a["runner"] for a in failure.diagnostics["attempts"]} == {"fb"}  # not mislabelled as agy
     assert [e.message for e in w.events("warning")] == [f"Fallback fb failed: fb says {reason}"]
     assert w.events("retry") == [] and w.events("fallback") == []
+
+
+class QuotaAfterOneFailure(FakeRunner):
+    """Fails once, then reports its quota with no reset time."""
+
+    author, name, model = "agy:test", "agy", "agy-model"
+
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def translate(self, req, on_retry=None):
+        self.calls.append(req)
+        if len(self.calls) == 1:
+            raise RunnerError("boom", reason="failed")
+        raise RunnerError("RESOURCE_EXHAUSTED", reason="quota")
+
+
+def test_a_quota_error_on_the_unchanged_retry_fails_the_lines_without_a_split(world):
+    w, lines = world
+    runner = QuotaAfterOneFailure()
+
+    assert w.run(runner) == "done_with_errors"  # no fallback runner: the gate says fail
+
+    assert [len(r.line_ids) for r in runner.calls] == [6, 6]
+    _, failures = w.results()
+    (failure,) = failures
+    assert failure.error == "Runner error: RESOURCE_EXHAUSTED" and len(failure.line_ids) == 6
+
+
+class CuttingFallback(Fallback):
+    """Its first answer leaves the last `cut` ids out; `then` is what a later call does (None: answers)."""
+
+    def __init__(self, cut=2, then=None):
+        super().__init__()
+        self.cut, self.then, self.calls = cut, then, []
+
+    def translate(self, req, on_retry=None):
+        self.calls.append(req)
+        if len(self.calls) == 1:
+            ids = req.line_ids[: -self.cut]
+            return RunnerResult({i: Reply(f"EN{i}", None) for i in ids}, 1, 1, 1, self.model)
+        if self.then is not None:
+            raise RunnerError("fb gave up", reason=self.then)
+        return super().translate(req, on_retry)
+
+
+def test_a_cut_fallback_reply_during_a_reroute_is_resent_to_the_fallback_and_named(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    w = World(ctx, make_job_ctx, monkeypatch, action="fallback")
+    runner, fb = QuotaRunner(w.clock, 600), CuttingFallback()
+
+    assert w.run(runner, fallback=fb) == "done"
+
+    ids = [line.id for line in lines[1:]]
+    assert len(runner.calls) == 1  # agy was not called again
+    assert [list(r.line_ids) for r in fb.calls] == [ids, [ids[-2]], [ids[-1]]]  # only the missing ids went round again
+    results, failures = w.results()
+    assert failures == []
+    assert {lid for r in results for lid in r.replies} == set(ids)
+    assert all(reply.answered_by == "api:fb" for r in results for reply in r.replies.values())
+    notes = [e.message for e in w.events("retry")]
+    assert notes and all(n.startswith("fb left") for n in notes) and not any("agy left" in n for n in notes)
+
+
+def test_a_fallback_that_fails_the_resend_during_a_reroute_ends_those_lines_naming_it(ctx_with_lines, make_job_ctx, monkeypatch):
+    ctx, lines = ctx_with_lines
+    w = World(ctx, make_job_ctx, monkeypatch, action="fallback")
+    runner, fb = QuotaRunner(w.clock, 600), CuttingFallback(cut=2, then="failed")
+
+    assert w.run(runner, fallback=fb) == "done_with_errors"
+
+    ids = [line.id for line in lines[1:]]
+    assert len(runner.calls) == 1 and len(fb.calls) == 3  # the first answer, then each missing line once: no ladder, no hand-off
+    results, failures = w.results()
+    assert {lid for r in results for lid in r.replies} == set(ids[:-2])  # the complete lines were kept
+    failed = [f for f in failures if set(f.line_ids) & set(ids[-2:])]
+    assert sorted(lid for f in failed for lid in f.line_ids) == ids[-2:] and all(f.error == "Runner error: Fallback fb failed: fb gave up" for f in failed)
+    assert all({a["runner"] for a in f.diagnostics["attempts"]} <= {"fb"} for f in failed)
+
+
+def test_a_reply_cut_off_with_a_normal_exit_keeps_its_lines_and_resends_only_the_rest(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    ids = [line.id for line in lines[1:]]
+
+    class Cut(FakeRunner):
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            body = ", ".join(f'"{i}": {{"text": "EN{i}", "note": "n"}}' for i in req.line_ids)
+            content = "{" + body if len(self.requests) > 1 else "{" + body[: body.index(f'"{ids[4]}"') + 12]  # cut inside the 5th
+            return RunnerResult(parse_reply(content, req.line_ids), 1, 1, 1, self.model)
+
+    runner = Cut()
+    job_id = make_job_ctx(ctx, stage="draft", options={})
+
+    assert run_job(ctx, job_id, runner, sleep=lambda s: None) == "done"
+
+    assert [list(r.line_ids) for r in runner.requests] == [ids, [ids[4]], [ids[5]]]  # the first four were not asked again
+    with ctx.Session() as db:
+        saved = {line.id: line.translation for line in db.query(Line).filter(Line.id.in_(ids))}
+    assert all(f"EN{i}" in saved[i] for i in ids)  # dialogue lines get their quote marks on save

@@ -186,6 +186,7 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 ## Runner salvage
 
 - The quota gate lives for one pipeline run: a new run starts with no gate and meets the quota again on its first call to that runner.
+- Salvage covers only replies returned normally (exit 0, or an API reply cut at its output limit): agy's print timeout exits 3 with an empty response, so nothing is kept there and the chunk is split as before.
 
 ## Glossary notes layer
 
