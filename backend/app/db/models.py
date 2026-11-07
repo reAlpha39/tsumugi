@@ -80,6 +80,10 @@ class Project(Base):
     patch_built_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     assistant_usage: Mapped[dict | None] = mapped_column(JsonObject, default=None)  # usage of cleared chat rows
     fluency_guard_standalone_honorifics: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # What a run does when a runner's quota runs out: ask | wait | fallback. server_default lets open_db add both
+    # columns to a database an older build made.
+    quota_action: Mapped[str] = mapped_column(String, default="ask", server_default="ask")
+    quota_max_wait_min: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
 
@@ -210,6 +214,10 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)  # written last by the worker
+    # The open quota question, {"runner": str, "resets_at": ISO str, "fallback": str | None}, and the owner's answer
+    # ("wait" | "fallback") to it; the route that answers writes quota_choice once.
+    quota: Mapped[dict | None] = mapped_column(JsonObject, default=None)
+    quota_choice: Mapped[str | None] = mapped_column(String, default=None)
 
 
 class Revision(Base):

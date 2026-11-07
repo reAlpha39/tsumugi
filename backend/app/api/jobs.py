@@ -110,6 +110,7 @@ def job_out(db: Session, job: Job) -> dict:
         "stats": _stats(db, job.id),
         "files": _files(db, job),
         "stages": strip_stages(db, job),
+        "quota": {**job.quota, "decided": job.quota_choice} if job.quota else None,
     }
 
 
@@ -361,6 +362,32 @@ def resume(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
 @router.post("/jobs/{job_id}/stop")
 def stop(job_id: int, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     return _transition(ctx, job_id, "stop")
+
+
+class QuotaAnswer(BaseModel):
+    choice: Literal["wait", "fallback"]
+
+
+@router.post("/jobs/{job_id}/quota")
+def answer_quota(job_id: int, body: QuotaAnswer, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    """Records the owner's answer to a run's open quota question, once. Like a status change it is one UPDATE
+    guarded by the state it needs, so two answers cannot both land."""
+    with ctx.Session() as db:
+        job = _job(db, job_id)
+        if body.choice == "fallback" and job.quota and not job.quota.get("fallback"):
+            raise HTTPException(status_code=422, detail="this run has no fallback runner")
+        changed = db.execute(
+            update(Job)
+            # json_type, not IS NOT NULL: a cleared question may be stored as JSON null
+            .where(Job.id == job_id, Job.status.in_(("running", "paused")), func.json_type(Job.quota) == "object",
+                   Job.quota_choice.is_(None))
+            .values(quota_choice=body.choice)
+        )
+        db.commit()
+        if not changed.rowcount:
+            raise HTTPException(status_code=409, detail="no open quota question")
+        db.refresh(job)
+        return job_out(db, job)
 
 
 @router.get("/jobs/{job_id}/log")

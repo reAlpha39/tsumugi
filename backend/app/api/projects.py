@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -87,6 +87,8 @@ class ProjectPatch(BaseModel):
     stage_runners: dict[str, str] | None = None
     style_guide: str | None = None
     fluency_guard_standalone_honorifics: bool | None = None
+    quota_action: Literal["ask", "wait", "fallback"] | None = None
+    quota_max_wait_min: int | None = Field(default=None, ge=5, le=240)
 
 
 class GamePatch(BaseModel):

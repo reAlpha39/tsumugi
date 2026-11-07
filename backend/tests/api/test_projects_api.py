@@ -615,3 +615,23 @@ def test_import_api_keeps_a_speaker_key_held_as_null(client, sample_game, tmp_pa
     config = client.get(f'/api/projects/{slug}').json()['parser_config']
     assert 'speaker_tag' in config and config['speaker_tag'] is None
     assert 'speaker_tag_export' not in config or config['speaker_tag_export'] is True
+
+
+def test_a_project_reads_ask_and_60_until_set(client, sample_game):
+    slug = client.post("/api/projects", json={"title": "Q", "game_path": str(sample_game)}).json()["id"]
+    p = client.get(f"/api/projects/{slug}").json()
+    assert (p["quota_action"], p["quota_max_wait_min"]) == ("ask", 60)
+
+
+def test_patch_saves_the_quota_choice_and_refuses_bad_values(client, sample_game):
+    slug = client.post("/api/projects", json={"title": "Q", "game_path": str(sample_game)}).json()["id"]
+    url = f"/api/projects/{slug}"
+    saved = client.patch(url, json={"quota_action": "wait", "quota_max_wait_min": 90})
+    assert saved.status_code == 200
+    assert (saved.json()["quota_action"], saved.json()["quota_max_wait_min"]) == ("wait", 90)
+    assert client.get(url).json()["quota_action"] == "wait"
+    for bad in ({"quota_action": "never"}, {"quota_max_wait_min": 4}, {"quota_max_wait_min": 241}):
+        assert client.patch(url, json=bad).status_code == 422
+    assert client.patch(url, json={"quota_max_wait_min": 5}).status_code == 200
+    assert client.patch(url, json={"quota_max_wait_min": 240}).status_code == 200
+    assert client.get(url).json()["quota_action"] == "wait"  # a refused patch changed nothing
