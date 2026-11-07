@@ -5,6 +5,12 @@ import type { RunStatus } from './useRunStatus'
 const currentDate = () => new Date()
 
 export function QuotaDialog({ slug, status, now = currentDate }: { slug: string; status: RunStatus; now?: () => Date }) {
+  const quota = status.quota
+  if (!quota || !status.jobId || !['running', 'paused'].includes(status.state)) return null
+  return <QuotaQuestion key={JSON.stringify([slug, status.jobId, quota.runner, quota.resets_at])} slug={slug} status={status} now={now} />
+}
+
+function QuotaQuestion({ slug, status, now }: { slug: string; status: RunStatus; now: () => Date }) {
   const [time, setTime] = useState(now)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -43,7 +49,7 @@ export function QuotaDialog({ slug, status, now = currentDate }: { slug: string;
           ? <>{quota.runner} has reached its quota. Lines go to {quota.fallback} until {resetTime}.</>
           : <>{quota.runner} has reached its quota. It resets at {resetTime} (in {minutes} min). The run is waiting.</>}
       </p>
-      {!decided && <div className="mt-3 flex flex-wrap gap-2">
+      {quota.decided === null && <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" disabled={pending} onClick={() => void choose('wait')} className="rounded-control border border-rule px-3 py-1.5 text-body disabled:opacity-50">Keep waiting</button>
         {quota.fallback && <button type="button" disabled={pending} onClick={() => void choose('fallback')} className="rounded-control bg-indigo-solid px-3 py-1.5 text-body text-white disabled:opacity-50">Use {quota.fallback} until then</button>}
       </div>}
