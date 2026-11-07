@@ -274,12 +274,15 @@ export function ProposalDetail({
           <BusyButton
             className={secondaryButton}
             disabled={busy || isEdited}
+            aria-describedby={isEdited ? 'rollback-reason' : undefined}
             onClick={() => onRollback(item.id)}
           >
             Roll back
           </BusyButton>
-          {isEdited && item.kind === 'glossary' && (
-            <span className="text-meta text-muted">Edited in Glossary since it was accepted. Change it there.</span>
+          {isEdited && (
+            <span id="rollback-reason" className="text-meta text-muted">
+              Edited in {item.kind === 'glossary' ? 'Glossary' : 'Style guide'} since it was accepted. Change it there.
+            </span>
           )}
         </div>
       )}

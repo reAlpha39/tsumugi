@@ -340,6 +340,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     if (nextTab === activeTabRef.current) return
     activeTabRef.current = nextTab
     setActiveTab(nextTab)
+    // Characters have nothing to be edited since; an Edited since filter would leave an empty queue.
+    if (nextTab === 'character' && filterRef.current === 'edited') setFilter('accepted')
     if (nextTab === 'flagged') void refreshBadges() // the queue behind it may have changed since it was last read
     setItems([])
     setCounts(NO_COUNTS)
@@ -460,7 +462,9 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     { key: 'pending', label: 'Pending', count: counts.pending },
     { key: 'accepted', label: 'Accepted', count: counts.accepted },
     { key: 'rejected', label: 'Rejected', count: counts.rejected },
-    { key: 'edited', label: 'Edited since', count: items.filter(isEditedSince).length },
+    ...(activeTab === 'character'
+      ? []
+      : [{ key: 'edited', label: 'Edited since', count: items.filter(isEditedSince).length }]),
   ]
 
   const acceptAllCount = (pendingByKind.glossary ?? 0) + (pendingByKind.character ?? 0)

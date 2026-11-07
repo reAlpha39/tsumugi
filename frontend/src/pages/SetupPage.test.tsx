@@ -99,6 +99,27 @@ describe('SetupPage', () => {
     expect(within(queue).queryByText('保留')).toBeNull()
   })
 
+  it('the Characters tab has no Edited since chip and drops that filter', async () => {
+    const edited = liveAccepted(1, '編集済み', 'edited')
+    const person = characterProposal(2, { status: 'accepted' })
+    vi.spyOn(api, 'getProposals').mockImplementation(async (_slug, kind) =>
+      proposalsOut(kind === 'character' ? [person] : [edited]),
+    )
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: /edited since 1/i }))
+    await userEvent.click(screen.getByRole('tab', { name: /characters/i }))
+    await screen.findByRole('button', { name: /accepted 1/i })
+    expect(screen.queryByRole('button', { name: /edited since/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /accepted 1/i })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(screen.getByRole('region', { name: 'Queue' })).getByText(person.key)).toBeInTheDocument()
+  })
+
   it('selecting a proposal under Edited since keeps it selected', async () => {
     const e1 = liveAccepted(1, '編集一', 'edited')
     const e2 = liveAccepted(2, '編集二', 'edited')
