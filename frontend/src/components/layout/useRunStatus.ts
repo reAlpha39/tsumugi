@@ -74,9 +74,6 @@ export function useRunStatus(slug: string, key?: string, pollMs = 3000): RunStat
         if (!current) return
         const next = runStatusOf(job)
         setStatus(next)
-        if (next.state === 'running' || next.state === 'paused') {
-          timer = setTimeout(poll, pollMs)
-        }
       } catch (err) {
         if (!current) return
         if (err instanceof ApiError && err.status === 404) {
@@ -84,6 +81,8 @@ export function useRunStatus(slug: string, key?: string, pollMs = 3000): RunStat
         } else {
           setStatus({ state: 'unknown', stage: '', processed: 0, total: 0 })
         }
+      } finally {
+        if (current) timer = setTimeout(poll, pollMs)
       }
     }
 

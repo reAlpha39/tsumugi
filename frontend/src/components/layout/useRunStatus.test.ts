@@ -275,63 +275,26 @@ describe('useRunStatus', () => {
     expect(spy).toHaveBeenCalledTimes(2)
   })
 
-  it('stops polling once a read returns a done job', async () => {
-    const spy = vi
-      .spyOn(api, 'getLatestJob')
-      .mockResolvedValueOnce(job({ status: 'running' }))
-      .mockResolvedValueOnce(job({ status: 'done' }))
-
+  it.each(['done', 'missing'] as const)('finds a later run after %s', async (initial) => {
+    const spy = vi.spyOn(api, 'getLatestJob')
+    if (initial === 'missing') spy.mockRejectedValueOnce(new ApiError(404, null))
+    else spy.mockResolvedValueOnce(job({ status: 'done' }))
+    spy.mockResolvedValueOnce(job({ status: 'running', quota: { runner: 'r', resets_at: '2026-11-07T07:32:00Z', fallback: null, decided: null } }))
     const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
     await act(async () => {})
-    expect(spy).toHaveBeenCalledTimes(1)
-    expect(result.current.state).toBe('running')
-
-    await act(async () => {
-      vi.advanceTimersByTime(3000)
-    })
-    expect(spy).toHaveBeenCalledTimes(2)
     expect(result.current.state).toBe('idle')
-
-    await act(async () => {
-      vi.advanceTimersByTime(6000)
-    })
-    expect(spy).toHaveBeenCalledTimes(2)
+    await act(async () => { vi.advanceTimersByTime(3000) })
+    expect(result.current.state).toBe('running')
+    expect(result.current.quota?.runner).toBe('r')
   })
 
-  it('gives idle for a rejected 404 ApiError and does not poll', async () => {
-    const spy = vi.spyOn(api, 'getLatestJob').mockRejectedValue(new ApiError(404, null))
-
+  it('recovers from a transient read failure', async () => {
+    vi.spyOn(api, 'getLatestJob').mockRejectedValueOnce(new Error('Network failure')).mockResolvedValueOnce(job({ status: 'running' }))
     const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
     await act(async () => {})
-    expect(result.current).toEqual({
-      state: 'idle',
-      stage: '',
-      processed: 0,
-      total: 0,
-    })
-
-    await act(async () => {
-      vi.advanceTimersByTime(6000)
-    })
-    expect(spy).toHaveBeenCalledTimes(1)
-  })
-
-  it('gives unknown for another rejection and does not poll', async () => {
-    const spy = vi.spyOn(api, 'getLatestJob').mockRejectedValue(new Error('Network failure'))
-
-    const { result } = renderHook(() => useRunStatus('s', undefined, 3000))
-    await act(async () => {})
-    expect(result.current).toEqual({
-      state: 'unknown',
-      stage: '',
-      processed: 0,
-      total: 0,
-    })
-
-    await act(async () => {
-      vi.advanceTimersByTime(6000)
-    })
-    expect(spy).toHaveBeenCalledTimes(1)
+    expect(result.current.state).toBe('unknown')
+    await act(async () => { vi.advanceTimersByTime(3000) })
+    expect(result.current.state).toBe('running')
   })
 
   it('reads again when key changes', async () => {

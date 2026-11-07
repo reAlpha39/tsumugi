@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../../services/api'
@@ -91,6 +91,19 @@ describe('QuotaDialog', () => {
   it('renders nothing after reset, including an answered quota', () => {
     renderAt(status({ quota: { ...quota, decided: 'fallback' } }), () => new Date('2026-11-07T07:32:01Z'))
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('disappears at reset between countdown updates', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-07T07:11:00Z'))
+    try {
+      renderAt(status({ quota: { ...quota, resets_at: '2026-11-07T07:11:05Z' } }), () => new Date())
+      expect(screen.getByRole('status')).toBeInTheDocument()
+      act(() => { vi.advanceTimersByTime(5000) })
+      expect(screen.queryByRole('status')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('rounds a 30 second remainder up to one minute', () => {
