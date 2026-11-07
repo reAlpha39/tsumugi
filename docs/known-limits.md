@@ -183,6 +183,10 @@ Moved out of `AGENTS.md` on 2026-11-01. Add a limit here when a part ships one; 
 - AdvHD pinned reader: **a project extracted before this part has no `advhd_reader` and must be extracted again before its next Build**, which otherwise refuses with "extract again" (424). Re-extraction keeps every translation; lines a better reader finds come in untranslated. `eromanga`, `toriko` and `torikoifshirabe` are in this state.
 - AdvHD pinned reader: **the bundled `VNTextPatch.Shared.dll` must be the build that prints the readers line** (`tools/README.md`, fork commit `52784d4`). With an older one the extraction fails naming the script, because it cannot tell which reader read it.
 
+## Runner salvage
+
+- The quota gate lives for one pipeline run: a new run starts with no gate and meets the quota again on its first call to that runner.
+
 ## Glossary notes layer
 
 - With the Judge Off, a Draft runner that returns no `term_notes` means no new forms: Fluency and Escalate may only use forms already listed or pending.
