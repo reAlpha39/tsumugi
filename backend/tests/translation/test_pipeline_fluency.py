@@ -522,3 +522,18 @@ def test_fluency_accepted_option_selects_an_accepted_line_and_a_rewrite_sends_it
         response = db.query(AiResponse).filter_by(line_id=target, stage="fluency").one()
         assert (line.status, line.translation) == ("drafted", "Hello, world!")
         assert (response.action, response.revision_id) == ("rewrote", revision.id)
+
+
+def test_a_fluency_run_sends_each_lines_source(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    target = lines[1].id
+    _fluency_lines_only(ctx, lines, 1, 2, "Draft text")
+    with ctx.Session() as db:
+        db.get(Line, target).source_raw = "日本語の原文"
+        db.commit()
+    runner = FakeFluencyRunner(actions={target: {"action": "rewrite", "text": "Polished text", "note": "smooth"}})
+    job_id = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    assert run_job(ctx, job_id, runner, stage="fluency") == "done"
+    assert '"source": "日本語の原文"' in runner.requests[0].user
+    with ctx.Session() as db:
+        assert db.query(Revision).filter_by(line_id=target, stage="fluency").one().text == "Polished text"
