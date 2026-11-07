@@ -1411,3 +1411,83 @@ def test_judge_runner_is_off_when_unset(client, project_slug, db_for, monkeypatc
         job = db.get(Job, r.json()["id"])
         assert job.options["judge"] is False
         assert "judge" not in job.summary["runners"]
+
+
+def _job_with_quota(ctx, make_job_ctx, quota, status="running"):
+    jid = make_job_ctx(ctx, stage="draft", options={"pipeline": True}, status=status)
+    with ctx.Session() as db:
+        db.get(Job, jid).quota = quota
+        db.commit()
+    return jid
+
+
+OPEN_QUOTA = {"runner": "agy", "resets_at": "2026-11-07T10:00:00+00:00", "fallback": "api-b"}
+
+
+def test_a_job_reports_no_quota_question_by_default(client, project_slug, ctx_for, make_job_ctx):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={}, status="running")
+    assert client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["quota"] is None
+
+
+def test_quota_answers_once(client, project_slug, ctx_for, make_job_ctx):
+    jid = _job_with_quota(ctx_for(project_slug), make_job_ctx, OPEN_QUOTA)
+    url = f"/api/projects/{project_slug}/jobs/{jid}/quota"
+    assert client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["quota"] == {**OPEN_QUOTA, "decided": None}
+    res = client.post(url, json={"choice": "fallback"})
+    assert res.status_code == 200 and res.json()["quota"] == {**OPEN_QUOTA, "decided": "fallback"}
+    second = client.post(url, json={"choice": "wait"})
+    assert second.status_code == 409 and second.json()["detail"] == "no open quota question"
+
+
+def test_quota_accepts_a_paused_job(client, project_slug, ctx_for, make_job_ctx):
+    jid = _job_with_quota(ctx_for(project_slug), make_job_ctx, OPEN_QUOTA, status="paused")
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/quota", json={"choice": "wait"}).status_code == 200
+
+
+def test_quota_refuses_a_job_with_no_open_question(client, project_slug, ctx_for, make_job_ctx):
+    jid = make_job_ctx(ctx_for(project_slug), stage="draft", options={}, status="running")
+    res = client.post(f"/api/projects/{project_slug}/jobs/{jid}/quota", json={"choice": "wait"})
+    assert res.status_code == 409 and res.json()["detail"] == "no open quota question"
+
+
+def test_quota_refuses_a_finished_job(client, project_slug, ctx_for, make_job_ctx):
+    jid = _job_with_quota(ctx_for(project_slug), make_job_ctx, OPEN_QUOTA, status="done")
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/quota", json={"choice": "wait"}).status_code == 409
+
+
+def test_quota_refuses_fallback_when_the_question_offers_none(client, project_slug, ctx_for, make_job_ctx):
+    jid = _job_with_quota(ctx_for(project_slug), make_job_ctx, {**OPEN_QUOTA, "fallback": None})
+    url = f"/api/projects/{project_slug}/jobs/{jid}/quota"
+    res = client.post(url, json={"choice": "fallback"})
+    assert res.status_code == 422 and res.json()["detail"] == "this run has no fallback runner"
+    assert client.get(f"/api/projects/{project_slug}/jobs/{jid}").json()["quota"]["decided"] is None  # still open
+    assert client.post(url, json={"choice": "wait"}).status_code == 200
+
+
+def test_quota_refuses_an_unknown_choice_and_an_unknown_job(client, project_slug, ctx_for, make_job_ctx):
+    jid = _job_with_quota(ctx_for(project_slug), make_job_ctx, OPEN_QUOTA)
+    assert client.post(f"/api/projects/{project_slug}/jobs/{jid}/quota", json={"choice": "never"}).status_code == 422
+    assert client.post(f"/api/projects/{project_slug}/jobs/9999/quota", json={"choice": "wait"}).status_code == 404
+
+
+def test_quota_follows_the_stop_access_rules(app, lan_client, project_slug, ctx_for, make_job_ctx):
+    # /stop has no route of its own beyond the session gate (tests/core/test_security.py sweeps every route for
+    # a 401 without a session); /quota repeats both halves: open to a LAN session, closed without one.
+    from fastapi.testclient import TestClient
+
+    base = "http://127.0.0.1:8765"
+    jid = _job_with_quota(ctx_for(project_slug), make_job_ctx, OPEN_QUOTA)
+    url = f"/api/projects/{project_slug}/jobs/{jid}/quota"
+    anonymous = TestClient(app, base_url=base, headers={"Origin": base})
+    assert anonymous.post(url, json={"choice": "wait"}).status_code == 401
+    assert lan_client.post(url, json={"choice": "wait"}).status_code == 200
+
+
+def test_quota_refuses_a_job_whose_question_was_cleared_to_none(client, project_slug, ctx_for, make_job_ctx):
+    ctx = ctx_for(project_slug)
+    jid = _job_with_quota(ctx, make_job_ctx, OPEN_QUOTA)
+    with ctx.Session() as db:
+        db.get(Job, jid).quota = None  # may be stored as JSON null, not SQL NULL
+        db.commit()
+    res = client.post(f"/api/projects/{project_slug}/jobs/{jid}/quota", json={"choice": "wait"})
+    assert res.status_code == 409 and res.json()["detail"] == "no open quota question"
