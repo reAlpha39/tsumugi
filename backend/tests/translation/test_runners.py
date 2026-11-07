@@ -398,3 +398,16 @@ def test_a_cut_entry_holding_an_id_is_not_read_as_a_line_of_its_own():
 def test_a_cut_review_entry_holding_an_id_is_not_read_as_a_line_of_its_own():
     text = '{"1": {"action": "keep", "note": ""}, "2": {"action": "keep", "note": "x", "id": 3, "te'
     assert set(parse_reply(text, [1, 2, 3], review=True)) == {1}
+
+
+def test_a_closed_stray_fragment_with_a_bad_value_does_not_hide_the_reply():
+    assert set(parse_reply('Draft {"note": {x}} then:\n{"1": {"text": "a"}}', [1])) == {1}
+
+
+def test_an_unterminated_stray_string_does_not_hide_the_reply():
+    assert set(parse_reply('Draft {"note": "oops then:\n{"1": {"text": "a"}}', [1])) == {1}
+
+
+def test_a_stray_fragment_with_a_bare_word_value_does_not_hide_the_reply():
+    text = 'Draft {"a": "b", "c": nope, "d": 1} then:\n{"1": {"text": "a"}}'
+    assert set(parse_reply(text, [1])) == {1}
