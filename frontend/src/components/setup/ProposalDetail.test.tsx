@@ -798,6 +798,9 @@ describe('ProposalDetail live entry', () => {
     expect(screen.getByText('The style guide was edited since this was accepted.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open Style guide' })).toHaveAttribute('href', '/p/x/settings/style-guide')
     expect(screen.getByRole('button', { name: 'Roll back' })).toBeDisabled()
+    const reason = screen.getByText('Edited in Style guide since it was accepted. Change it there.')
+    expect(screen.getByRole('button', { name: 'Roll back' })).toHaveAttribute('aria-describedby', reason.id)
+    expect(reason.id).not.toBe('')
   })
 
   it('leaves a same proposal exactly as today', () => {
