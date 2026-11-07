@@ -23,9 +23,9 @@
 
 ## Review Focus
 
-1. The question closes (reset passed, or answered from another device): the card goes away on the next poll without a click and without an error.
+1. The question closes (reset passed, or answered from another device): the card goes away on the next poll without a click and without an error. The server may keep `quota` set past `resets_at` after a fallback was chosen (until the run's next call to that runner or its end), so the card treats a question whose `resets_at` is in the past as closed and renders nothing.
 2. A button clicked after someone else answered (409): the card shows the server's message in place and closes on the next poll.
-3. Countdown past zero while the server has not closed the question yet: shows `(in 0 min)`, never a negative number.
+3. Countdown near the reset: minutes round up, so 30 s before it reads `(in 1 min)`; at or past the reset the card is gone (item 1), never a negative or zero count.
 4. A project whose Fallback runner is removed while `quota_action` is `"fallback"`: the setting shows the choice disabled and selected, with the note, and does not save anything by itself.
 5. Keyboard: the card's buttons are reachable by Tab, and it does not steal focus from the page when it appears.
 
@@ -102,13 +102,14 @@ test('no fallback, no fallback button', () => { /* quota.fallback null */ })
 test('a decided fallback shows where the lines go and no buttons', () => { /* decided 'fallback' */ })
 test('the card goes away when the question closes', () => { /* rerender with quota null */ })
 test('a 409 shows the server message in the card', async () => { /* answerQuota rejects ApiError 409 'no open quota question' */ })
-test('the countdown never goes below 0 min', () => { /* now after resets_at */ })
+test('a question whose reset time has passed renders nothing', () => { /* now after resets_at, decided 'fallback' */ })
+test('30 seconds before the reset it reads (in 1 min)', () => { /* minutes round up */ })
 test('appearing does not move focus', () => { /* document.activeElement unchanged after it renders */ })
 test('runStatusOf carries the job id and quota', () => { /* in useRunStatus.test.ts */ })
 ```
 
 - [ ] **Step 2:** `npx vitest run src/components/layout`. Expected: new tests FAIL.
-- [ ] **Step 3: Implement.** `runStatusOf` copies `job.id` and `job.quota`. `QuotaDialog` renders nothing unless `status.quota` is set and `status.state` is `running` or `paused`; it is a `role="status"` card fixed to the bottom right (`fixed bottom-4 right-4 z-30 w-[22rem] max-w-[calc(100vw-2rem)]`), `rounded-card border border-rule bg-surface p-4 shadow-lg`, with the copy from Global Constraints, the time as the browser's local `HH:MM`, minutes rounded up and floored at 0, refreshed every 15 s. Buttons call `answerQuota`; while a request is out both are disabled; an error shows under them in `text-crimson`.
+- [ ] **Step 3: Implement.** `runStatusOf` copies `job.id` and `job.quota`. `QuotaDialog` renders nothing unless `status.quota` is set and `status.state` is `running` or `paused`; it is a `role="status"` card fixed to the bottom right (`fixed bottom-4 right-4 z-30 w-[22rem] max-w-[calc(100vw-2rem)]`), `rounded-card border border-rule bg-surface p-4 shadow-lg`, with the copy from Global Constraints, the time as the browser's local `HH:MM`, minutes rounded up, refreshed every 15 s, and nothing rendered once `resets_at` has passed. Buttons call `answerQuota`; while a request is out both are disabled; an error shows under them in `text-crimson`.
 - [ ] **Step 4:** Run the folder, `npm test`, `npm run build`, `npm run lint`. Expected: PASS; lint only the three known warnings.
 - [ ] **Step 5:** Commit: `git commit -am "feat: answer a run's quota question from any project page"`
 
