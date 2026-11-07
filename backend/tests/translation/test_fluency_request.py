@@ -6,7 +6,7 @@ from app.translation.names import NOTES_CUT
 from tests.fixtures import SAMPLE_CONFIG
 
 
-def test_rendered_fluency_request_contains_no_japanese_source_or_keys(ctx_with_lines):
+def test_rendered_fluency_request_limits_japanese_to_edited_sources(ctx_with_lines):
     ctx, lines = ctx_with_lines
     config = SAMPLE_CONFIG
     with ctx.Session() as db:
@@ -84,30 +84,23 @@ def test_rendered_fluency_request_contains_no_japanese_source_or_keys(ctx_with_l
 
         # 2. Template content
         assert "Lines to edit:" in req.user
-        assert "You see only the English." in req.system
 
         # 3. Style guide is present as written, even with Japanese in it
         assert "Preserve honorifics and 日本語 guidelines." in req.user
 
         # 4. No Japanese source text appears in system or user prompt
         assert "前の日本語テキスト" not in req.system and "前の日本語テキスト" not in req.user
-        assert "セイバーは戦う。" not in req.system and "セイバーは戦う。" not in req.user
-        assert "宝具を使う" not in req.system and "宝具を使う" not in req.user
+        assert '"source": "セイバーは戦う。"' in req.user
+        assert '"source": "[[T0]]宝具を使う[[T1]]"' in req.user
+        assert "[link target=*a]" not in req.user
         assert "未翻訳のプレビュー行" not in req.system and "未翻訳のプレビュー行" not in req.user
         assert "翻訳済みのプレビュー行" not in req.system and "翻訳済みのプレビュー行" not in req.user
 
-        # 5. No Character.name_jp or Japanese speaker tag appears in system or user prompt
-        assert "セイバー" not in req.system and "セイバー" not in req.user
-        assert "ヒストリーキャラ" not in req.system and "ヒストリーキャラ" not in req.user
-        assert "名無しのキャラ" not in req.system and "名無しのキャラ" not in req.user
+        # Character and glossary blocks stay English only.
+        blocks = req.user.split("Lines to edit:")[0]
+        for value in ("セイバー", "ヒストリーキャラ", "名無しのキャラ", "宝具", "聖杯", "戦う", "Special attack", "The cup", "Secret action"):
+            assert value not in req.system and value not in blocks
 
-        # 6. No GlossaryEntry.source_term or notes appears in system or user prompt
-        assert "宝具" not in req.system and "宝具" not in req.user
-        assert "聖杯" not in req.system and "聖杯" not in req.user
-        assert "戦う" not in req.system and "戦う" not in req.user
-        assert "Special attack" not in req.system and "Special attack" not in req.user
-        assert "The cup" not in req.system and "The cup" not in req.user
-        assert "Secret action" not in req.system and "Secret action" not in req.user
 
 
 def test_lines_json_items_english_only_and_masked(ctx_with_lines):
@@ -143,15 +136,17 @@ def test_lines_json_items_english_only_and_masked(ctx_with_lines):
         data = json.loads(lines_json_str)
 
         assert len(data) == 2
+        assert list(data[0])[:3] == ["id", "source", "text"]
+        assert data[1]["source"] == "[[T0]]宝具を使う[[T1]]"
 
         # Line 1: has character with name_en -> id, speaker, text
-        assert set(data[0].keys()) == {"id", "speaker", "text"}
+        assert set(data[0].keys()) == {"id", "source", "speaker", "text"}
         assert str(data[0]["id"]) == str(l1.id)
         assert data[0]["speaker"] == "Saber"
         assert data[0]["text"] == "Saber fights."
 
         # Line 2: character has no name_en -> id, text (speaker omitted!)
-        assert set(data[1].keys()) == {"id", "text"}
+        assert set(data[1].keys()) == {"id", "source", "text"}
         assert str(data[1]["id"]) == str(l2.id)
         assert "[[T0]]" in data[1]["text"]
         assert "Noble Phantasm" in data[1]["text"]
@@ -470,3 +465,16 @@ def test_the_fluency_glossary_shows_a_fixed_entrys_id_only_with_the_judge_on(ctx
         on = build_fluency_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
         assert "- Noble Phantasm\n" in off.user and "entry" not in off.user.split("Glossary")[1].split("Previous lines")[0]
         assert f"- Noble Phantasm (entry {entry.id}, fixed)" in on.user
+
+
+def test_a_ruby_hint_stays_in_the_source(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        line = db.get(Line, lines[1].id)
+        line.source_raw = "莉愛《りあ》だよ"
+        line.status, line.translation = "drafted", "It's Ria."
+        db.commit()
+        req = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
+        data = json.loads(re.search(r"^\[.*\]$", req.user, re.M).group(0))
+        assert "《りあ》" in data[0]["source"]
