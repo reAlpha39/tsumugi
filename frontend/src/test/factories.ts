@@ -47,6 +47,8 @@ export function project(
     style_guide: '',
     stage_runners: {},
     fluency_guard_standalone_honorifics: true,
+    quota_action: 'ask',
+    quota_max_wait_min: 60,
     needs_unencrypted_dll: false,
     installed_dll: false,
     installed_patch_name: null,
@@ -76,6 +78,7 @@ export function job(overrides: Partial<JobOut> = {}): JobOut {
     files: [],
     runner: {},
     stages: [],
+    quota: null,
     ...overrides,
   }
 }

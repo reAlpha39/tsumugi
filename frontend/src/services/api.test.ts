@@ -1,5 +1,6 @@
 import { characterProposal, job, proposal, proposalsOut, spotCheck, spotItem, styleGuideProposal } from '../test/factories'
 import {
+  answerQuota,
   acceptAllProposals,
   acceptProposal,
   answerCard,
@@ -31,6 +32,16 @@ import {
   startPrepare,
   startSpotSample,
 } from './api'
+
+test('answerQuota posts the selected choice to the job quota route', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 12 }))
+  vi.stubGlobal('fetch', fetchMock)
+  await answerQuota('s', 12, 'fallback')
+  expect(fetchMock).toHaveBeenCalledWith('/api/projects/s/jobs/12/quota', expect.objectContaining({
+    method: 'POST',
+    body: JSON.stringify({ choice: 'fallback' }),
+  }))
+})
 
 test('glossary form functions use the glossary routes and methods', async () => {
   const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({})))

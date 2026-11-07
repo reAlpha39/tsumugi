@@ -609,6 +609,67 @@ test('choosing a runner for Fallback saves stage_runners.fallback, and Off saves
   expect(upd).toHaveBeenCalledWith('s', { stage_runners: { draft: 'local', fallback: 'deepseek' } })
 })
 
+test('shows the quota choice beside the Fallback runner and saves a change', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ fallback: 'deepseek' }}
+      runners={[local]}
+      quotaAction="ask"
+      quotaMaxWaitMin={60}
+    />
+  )
+  expect(screen.getByRole('radio', { name: 'Ask me' })).toBeChecked()
+  await userEvent.click(screen.getByRole('radio', { name: 'Wait' }))
+  expect(update).toHaveBeenCalledWith('s', { quota_action: 'wait' })
+})
+
+test('saves Wait at most on blur and refuses a number outside 5 to 240', async () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{ fallback: 'deepseek' }}
+      runners={[local]}
+      quotaAction="ask"
+      quotaMaxWaitMin={60}
+    />
+  )
+  const field = screen.getByLabelText('Wait at most')
+  await userEvent.clear(field)
+  await userEvent.type(field, '90')
+  await userEvent.tab()
+  expect(update).toHaveBeenCalledWith('s', { quota_max_wait_min: 90 })
+
+  update.mockClear()
+  await userEvent.clear(field)
+  await userEvent.type(field, '4')
+  await userEvent.tab()
+  expect(update).not.toHaveBeenCalled()
+  expect(screen.getByText('Enter a number from 5 to 240.')).toBeInTheDocument()
+})
+
+test('without a Fallback runner only Wait applies', () => {
+  const update = vi.spyOn(api, 'updateProject').mockResolvedValue(project({}))
+  render(
+    <PipelineStages
+      slug="s"
+      standaloneHonorifics
+      stageRunners={{}}
+      runners={[local]}
+      quotaAction="fallback"
+      quotaMaxWaitMin={60}
+    />
+  )
+  expect(screen.getByRole('radio', { name: 'Use the fallback' })).toBeDisabled()
+  expect(screen.getByRole('radio', { name: 'Ask me' })).toBeDisabled()
+  expect(screen.getByText('Set a Fallback runner to use it')).toBeInTheDocument()
+  expect(update).not.toHaveBeenCalled()
+})
+
 test('a saved fallback runner missing from the runners list warns', () => {
   render(<PipelineStages slug="s" standaloneHonorifics stageRunners={{ fallback: 'gone' }} runners={[local]} />)
   expect(screen.getByLabelText('Fallback runner')).toHaveValue('gone')

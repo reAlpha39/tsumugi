@@ -159,6 +159,8 @@ export const getJob = (slug: string, id: number) => request<JobOut>('GET', `${ba
 export const pauseJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/pause`)
 export const resumeJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/resume`)
 export const stopJob = (slug: string, id: number) => request<JobOut>('POST', `${base(slug)}/jobs/${id}/stop`)
+export const answerQuota = (slug: string, jobId: number, choice: 'wait' | 'fallback') =>
+  request<JobOut>('POST', `${base(slug)}/jobs/${jobId}/quota`, { choice })
 export const getJobLog = (slug: string, id: number, params: { after?: number; decisions?: boolean; limit?: number } = {}) =>
   request<EventOut[]>('GET', `${base(slug)}/jobs/${id}/log${query({ ...params })}`)
 
