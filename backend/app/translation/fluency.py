@@ -156,7 +156,7 @@ def build_fluency_request(
     judge_on: bool = False,
 ) -> ChunkRequest:
     """Renders the active fluency template with the chunk lines, history, preview, characters and glossary.
-    The stage sees English only: no line's source text, no Character.name_jp, no GlossaryEntry.source_term."""
+    The stage sees each edited line's source and English; everything else is English only."""
     template = template or active_template(db, "fluency")
 
     context = build_context(db, chunk, config)
@@ -172,6 +172,7 @@ def build_fluency_request(
     for cl in context.lines:
         item: dict[str, Any] = {
             "id": str(cl.id),
+            "source": cl.source,
             "text": cl.translation or "",
         }
         if cl.character_id is not None and cl.character_id in characters_by_id:
