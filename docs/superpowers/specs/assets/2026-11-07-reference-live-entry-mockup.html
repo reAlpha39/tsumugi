@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference: live glossary mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#eef1f4;--surface:#fff;--ink:#1d2433;--muted:#5e6878;--rule:#d6dce4;--indigo:#2f4a86;--indigo-solid:#2f4a86;--indigo-tint:#e6ebf5;--indigo-line:#aab8d6;--moss-ink:#47703c;--moss-tint:#e8f0e4;--ochre-ink:#85600f;--ochre-tint:#f7efdc;--del:#f0c3c3;--add:#c6dfbd;--why:#f6f8fc}
+:root[data-theme=dark]{--paper:#11151c;--surface:#181e29;--ink:#e7eaf0;--muted:#98a3b6;--rule:#2a3344;--indigo:#9db4ec;--indigo-solid:#3f5ea6;--indigo-tint:#202b47;--indigo-line:#3b4d79;--moss-ink:#8cc27a;--moss-tint:#1e2d1d;--ochre-ink:#e2b65c;--ochre-tint:#322910;--del:#5a2e30;--add:#2c4626;--why:#1b2336}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "IBM Plex Sans","IBM Plex Sans JP",sans-serif}
+[lang=ja]{font-family:"IBM Plex Sans JP","IBM Plex Sans",sans-serif}
+.top{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--rule);background:var(--surface)}
+.top h1{margin:0;font-size:17px;font-weight:600}
+.meta{font-size:12.5px;color:var(--muted)}
+.btn{border:1px solid var(--rule);background:var(--surface);color:var(--ink);border-radius:6px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}
+.btn.primary{background:var(--indigo-solid);border-color:var(--indigo-solid);color:#fff}
+.tabs{display:flex;gap:4px;padding:10px 20px 0}
+.tab{padding:6px 12px;border-radius:6px 6px 0 0;font-size:13.5px;color:var(--muted)}
+.tab.on{background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-bottom-color:var(--surface);font-weight:500}
+.wrap{display:grid;grid-template-columns:340px 1fr;gap:16px;padding:0 20px 20px}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.chips{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.chip{border:1px solid var(--rule);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--muted)}
+.chip.on{border-color:var(--indigo-line);background:var(--indigo-tint);color:var(--indigo)}
+ul{list-style:none;margin:0;padding:0}
+li{border-bottom:1px solid var(--rule);border-left:3px solid transparent;padding:10px 14px;cursor:pointer}
+li.sel{border-left-color:var(--indigo-solid);background:var(--indigo-tint)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.key{font-weight:500}
+.sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub s{color:var(--muted);opacity:.75}
+.pill{border-radius:999px;padding:1px 9px;font-size:12px;white-space:nowrap}
+.pill.acc{background:var(--moss-tint);color:var(--moss-ink)}
+.pill.edit{background:var(--ochre-tint);color:var(--ochre-ink)}
+.detail{padding:18px 20px}
+.detail h2{margin:0 0 2px;font-size:20px;font-weight:500}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.panel{border:1px solid var(--rule);border-radius:10px;padding:12px 14px}
+.panel.live{border-color:var(--indigo-line)}
+.panel h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--muted)}
+.panel.live h3{color:var(--indigo)}
+dl{margin:0;display:grid;grid-template-columns:92px 1fr;row-gap:6px;font-size:13.5px}
+dt{color:var(--muted)}
+dd{margin:0}
+.changed{background:var(--add);border-radius:3px;padding:0 3px}
+.was{background:var(--del);border-radius:3px;padding:0 3px;text-decoration:line-through}
+.form{border-top:1px solid var(--rule);margin-top:8px;padding-top:8px;font-size:13px}
+.why{background:var(--why);border:1px solid var(--rule);border-radius:10px;padding:10px 14px;margin-top:14px;font-size:13px;color:var(--muted)}
+.why b{color:var(--ink);font-weight:500}
+.actions{display:flex;gap:8px;margin-top:14px}
+.note{font-size:12.5px;color:var(--muted);margin-top:16px;border-top:1px dashed var(--rule);padding-top:10px}
+a{color:var(--indigo)}
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1>Reference</h1><div class="meta">daunyasan · Scan job 9 · 8 glossary proposals accepted</div></div>
+  <div style="display:flex;gap:8px"><button class="btn" onclick="t()">Dark / Light</button><button class="btn">Rescan</button></div>
+</div>
+<div class="tabs"><span class="tab on">Glossary</span><span class="tab">Characters</span><span class="tab">Style guide</span><span class="tab">Forms</span></div>
+<div class="wrap">
+  <section class="card">
+    <div class="chips"><span class="chip on">All 8</span><span class="chip">Pending 0</span><span class="chip">Accepted 8</span><span class="chip">Edited since 2</span></div>
+    <ul>
+      <li class="sel"><div class="row"><span class="key" lang="ja">主くん</span><span class="pill edit">Edited in Glossary</span></div>
+        <div class="sub">Now <b>飼い主くん → owner</b> · proposed <s>Owner-kun</s></div></li>
+      <li><div class="row"><span class="key" lang="ja">叔母さん</span><span class="pill edit">Edited in Glossary</span></div>
+        <div class="sub">Now <b>Aunt, Auntie</b> · proposed <s>Aunt</s></div></li>
+      <li><div class="row"><span class="key" lang="ja">莉愛</span><span class="pill acc">Accepted</span></div><div class="sub">Ria</div></li>
+      <li><div class="row"><span class="key" lang="ja">ナイト</span><span class="pill acc">Accepted</span></div><div class="sub">Knight</div></li>
+      <li><div class="row"><span class="key" lang="ja">猫カフェ</span><span class="pill acc">Accepted</span></div><div class="sub">cat cafe</div></li>
+    </ul>
+  </section>
+
+  <section class="card detail">
+    <div class="row"><h2 lang="ja">主くん</h2><span class="pill edit">Edited in Glossary since accepted</span></div>
+    <div class="meta">Accepted 2026-11-06 from Scan job 9 · judge: accept</div>
+
+    <div class="cols">
+      <div class="panel">
+        <h3>Proposed by the Scan (kept as it was)</h3>
+        <dl>
+          <dt>Japanese</dt><dd lang="ja"><span class="was">主くん</span></dd>
+          <dt>English</dt><dd><span class="was">Owner-kun</span></dd>
+          <dt>Kind</dt><dd><span class="was">Flexible</span></dd>
+          <dt>Note</dt><dd>Keep as Owner-kun when used as a nickname or form of address.</dd>
+        </dl>
+      </div>
+      <div class="panel live">
+        <h3>In the glossary now (what the pipeline uses)</h3>
+        <dl>
+          <dt>Japanese</dt><dd lang="ja"><span class="changed">飼い主くん</span></dd>
+          <dt>English</dt><dd><span class="changed">owner</span></dd>
+          <dt>Kind</dt><dd><span class="changed">Fixed</span></dd>
+          <dt>Note</dt><dd>Ria's pet name for Hiroto: "my owner", lowercase, no -kun; the affection is in the tone.</dd>
+        </dl>
+        <div class="form meta">Edited 2026-11-07 in Settings &gt; Glossary · 8 lines use it</div>
+      </div>
+    </div>
+
+    <div class="why"><b>Why the Scan proposed it:</b> Flexible because it is a playful form of address/nickname used for Hiroto; samples drift between owner and Owner-kun. Sample lines <a href="#">#38</a> <a href="#">#97</a> <a href="#">#336</a> <a href="#">#4542</a></div>
+
+    <div class="actions"><a class="btn primary" href="#" style="text-decoration:none">Open in Glossary</a><button class="btn">View lines using it</button></div>
+
+    <p class="note">Mockup only. A proposal that was accepted and then edited in Settings &gt; Glossary shows its live entry beside what the Scan proposed. Accepted proposals with no later edit look as they do today. Rollback still acts on the proposal as accepted.</p>
+  </section>
+</div>
+<script>function t(){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'':'dark'}</script>
+</body>
+</html>
