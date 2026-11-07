@@ -1,8 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { GlossaryPayload, LiveGlossary } from '../../types'
-import { HistoryDiff } from '../lines/HistoryDiff'
-import { diffRows } from '../lines/diffRows'
+import { diffWords } from '../lines/diffWords'
 
 type Entry = NonNullable<LiveGlossary['entry']>
 
@@ -21,6 +20,21 @@ function rows(proposed: GlossaryPayload & { key: string }, entry: Entry): Row[] 
     { label: 'Category', proposed: proposed.category, live: entry.category },
     { label: 'Note', proposed: proposed.entry_note, live: entry.notes },
   ]
+}
+
+const MARK = { del: 'rounded-sm bg-del-strong px-px text-inherit', ins: 'rounded-sm bg-add-strong px-px text-inherit' }
+
+/** One side of the History pane's word diff: `del` keeps removed words (marked red), `ins` keeps added ones (green). */
+function DiffSide({ before, after, side }: { before: string; after: string; side: 'del' | 'ins' }): JSX.Element {
+  return (
+    <>
+      {diffWords(before, after)
+        .filter((part) => part.kind === 'same' || part.kind === side)
+        .map((part, i) =>
+          part.kind === 'same' ? <span key={i}>{part.text}</span> : <mark key={i} className={MARK[side]}>{part.text}</mark>,
+        )}
+    </>
+  )
 }
 
 const PANEL = 'min-w-0 rounded-control border bg-paper p-3 text-body'
@@ -54,7 +68,9 @@ export function LiveEntryPanels({
           {fields.map((row) => (
             <div key={row.label}>
               <dt className="text-meta text-muted">{row.label}</dt>
-              <Value text={row.proposed} lang={row.lang} />
+              <Value text={row.proposed} lang={row.lang}>
+                {row.proposed !== row.live && row.proposed ? <DiffSide before={row.proposed} after={row.live} side="del" /> : undefined}
+              </Value>
             </div>
           ))}
         </dl>
@@ -65,14 +81,9 @@ export function LiveEntryPanels({
           {fields.map((row) => (
             <div key={row.label}>
               <dt className="text-meta text-muted">{row.label}</dt>
-              {row.proposed !== row.live ? (
-                // The same diff the History pane shows: what the Scan proposed removed, what the glossary holds added.
-                <dd lang={row.lang} className="min-w-0">
-                  <HistoryDiff diff={diffRows(row.proposed || null, row.live)} />
-                </dd>
-              ) : (
-                <Value text={row.live} lang={row.lang} />
-              )}
+              <Value text={row.live} lang={row.lang}>
+                {row.proposed !== row.live && row.live ? <DiffSide before={row.proposed} after={row.live} side="ins" /> : undefined}
+              </Value>
             </div>
           ))}
         </dl>
