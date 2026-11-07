@@ -103,47 +103,54 @@ _SKIP = re.compile(r"[\s,]*")
 _COLON = re.compile(r"\s*:\s*")
 
 
-def _walk(content: str, start: int) -> tuple[dict, int | None]:
+def _walk(content: str, start: int) -> tuple[dict, int, bool]:
     """The complete key/value pairs of a map that never closes (a reply cut off at the model's output limit), read
-    until the first key or value that does not decode. The position is where it stopped, or None when a value was cut
-    off, because a cut reply has nothing after the cut."""
+    until the first key or value that does not decode. Also where it stopped, and whether a value failed to decode."""
     decoder = json.JSONDecoder()
     pairs: dict = {}
     pos = start + 1
     while True:
         pos = _SKIP.match(content, pos).end()
         if content[pos : pos + 1] != '"':
-            return pairs, pos
+            return pairs, pos, False
         try:
             key, after_key = decoder.raw_decode(content, pos)
         except ValueError:
-            return pairs, pos
+            return pairs, pos, False
         colon = _COLON.match(content, after_key)
         if colon is None:
-            return pairs, after_key
+            return pairs, after_key, False
         try:
             value, pos = decoder.raw_decode(content, colon.end())
         except ValueError:
-            return pairs, None
+            return pairs, colon.end(), True
         pairs[key] = value
 
 
 def _objects(content: str) -> list[dict]:
     """Every top-level JSON object in the reply, in order; fences, prose, list brackets and commas around them are
-    ignored. A map that never closes yields its complete pairs and the scan goes on after them unless the map was cut off."""
+    ignored. A map that never closes yields its complete pairs. Once a walk stops at a value that fails to decode
+    (a cut, or a stray fragment) only objects that decode whole are taken after it, so a cut entry is never read as a
+    line of its own."""
     decoder = json.JSONDecoder()
     found: list[dict] = []
+    can_walk = True
     start = content.find("{")
     while start != -1:
         try:
             obj, end = decoder.raw_decode(content, start)
         except ValueError:
-            pairs, end = _walk(content, start)
+            if not can_walk:
+                start = content.find("{", start + 1)
+                continue
+            pairs, end, cut = _walk(content, start)
             if pairs:
                 found.append(pairs)
-            if end is None:
-                break
-            start = content.find("{", end if pairs else start + 1)
+            if cut:
+                can_walk = False
+                start = content.find("{", end + 1)
+            else:
+                start = content.find("{", end if pairs else start + 1)
             continue
         found.append(obj)
         start = content.find("{", end)
