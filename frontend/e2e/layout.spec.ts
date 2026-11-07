@@ -184,7 +184,7 @@ test.describe('layout sweep', () => {
   test('quota card and pipeline setting fit in both themes at 896 and 1440', async ({ page }) => {
     const quota = {
       runner: 'agy-gemini-medium',
-      resets_at: '2026-11-07T07:32:00Z',
+      resets_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       fallback: 'deepseek-4-1-1017',
       decided: null,
     }
