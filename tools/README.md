@@ -158,10 +158,24 @@ Measured on the owner's games, one `extractlocal` per script (709 scripts), agai
   `cp932-3` it is 106, every line and name in place. The bytes `insertlocal` writes are identical to the previous
   build's. `T26_s1_03` pinned to `utf16-3` round-trips 191 lines and the file stays UTF-16LE.
 
+SHA-256: superseded by the build below.
+
+### Our change: AdvHD opcode 0x30 (2026-11-07)
+
+Patch `VNTextPatch/patches/0005-fix-read-AdvHD-opcode-30.patch`, applied to the pinned-reader source above. The V3
+reader now accepts `0x30` followed by a string and a float (`sf`). Tengoku no Vinea's `main_13.ws2` contains two,
+both `se01` and `0.5`; after the change the script disassembles to its end and all 36 jump targets land on instruction
+boundaries. The opcode's purpose is inferred, not verified from the engine.
+
+The old reader fails this script; the new pinned `utf16-3` reader extracts 716 entries. Three translations at the
+beginning, middle and end were written and read back; every other entry and name matched. The bundled-reader regression
+test runs on Windows. All 206 other Tengoku no Vinea scripts gave identical results with the old and new pinned reader.
+Built in a temporary copy of `D:\Code\oss\VNTranslationTools`, using the build steps above.
+
 SHA-256:
 
 ```
-ed1118a4be1e3a1581c7b7b0a1932b2412de7c06a1cdd9a3271c7b14693b90de  tools/VNTextPatch/VNTextPatch.Shared.dll
+b4c1b60afd895f09d3dd32397ea2d8d5fe8993b44e513057047835ec5f8aa8be  tools/VNTextPatch/VNTextPatch.Shared.dll
 ```
 
 ## Cxdec_Tools
