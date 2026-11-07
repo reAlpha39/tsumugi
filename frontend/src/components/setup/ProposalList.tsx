@@ -82,8 +82,7 @@ function ProposalRow({
     subtitle =
       live?.state === 'edited' && live.entry ? (
         <>
-          Now {live.entry.source_term} → {liveEnglish(live.entry)} · proposed{' '}
-          <s>{item.payload.english}</s>
+          Now {live.entry.source_term} → {liveEnglish(live.entry)} · proposed {item.payload.english}
         </>
       ) : (
         item.payload.english

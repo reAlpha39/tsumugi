@@ -272,7 +272,8 @@ describe('ProposalList', () => {
       expect(within(row).getByText('Edited in Glossary')).toBeInTheDocument()
       expect(within(row).queryByText('Accepted')).toBeNull()
       expect(row).toHaveTextContent('Now 飼い主くん → owner')
-      expect(within(row).getByText('Owner-kun').tagName).toBe('S')
+      expect(row).toHaveTextContent('· proposed Owner-kun')
+      expect(row.querySelector('s')).toBeNull()
     })
 
     it('lists listed forms after the main English, not pending ones', () => {

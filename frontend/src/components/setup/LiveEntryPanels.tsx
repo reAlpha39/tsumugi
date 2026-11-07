@@ -1,6 +1,8 @@
 import type { JSX, ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { GlossaryPayload, LiveGlossary } from '../../types'
+import { HistoryDiff } from '../lines/HistoryDiff'
+import { diffRows } from '../lines/diffRows'
 
 type Entry = NonNullable<LiveGlossary['entry']>
 
@@ -52,9 +54,7 @@ export function LiveEntryPanels({
           {fields.map((row) => (
             <div key={row.label}>
               <dt className="text-meta text-muted">{row.label}</dt>
-              <Value text={row.proposed} lang={row.lang}>
-                {row.proposed !== row.live && row.proposed ? <s>{row.proposed}</s> : undefined}
-              </Value>
+              <Value text={row.proposed} lang={row.lang} />
             </div>
           ))}
         </dl>
@@ -65,11 +65,14 @@ export function LiveEntryPanels({
           {fields.map((row) => (
             <div key={row.label}>
               <dt className="text-meta text-muted">{row.label}</dt>
-              <Value text={row.live} lang={row.lang}>
-                {row.proposed !== row.live && row.live ? (
-                  <mark className="rounded bg-add-strong px-0.5 text-ink">{row.live}</mark>
-                ) : undefined}
-              </Value>
+              {row.proposed !== row.live ? (
+                // The same diff the History pane shows: what the Scan proposed removed, what the glossary holds added.
+                <dd lang={row.lang} className="min-w-0">
+                  <HistoryDiff diff={diffRows(row.proposed || null, row.live)} />
+                </dd>
+              ) : (
+                <Value text={row.live} lang={row.lang} />
+              )}
             </div>
           ))}
         </dl>
