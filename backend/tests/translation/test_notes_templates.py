@@ -362,3 +362,24 @@ def test_the_ask_rule_says_an_option_must_differ_from_the_stages_own_sentence():
     for stage in ("review", "fluency", "escalate"):
         assert "must differ from" in prompt.term_rule_text(stage, True)
         assert "entry id shown in the glossary" in prompt.term_rule_text(stage, True)
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_pre_source_fluency_upgrade_preserves_edits(tmp_path, edited):
+    path = tmp_path / "pre-source.sqlite"
+    old = prompt.FLUENCY_SYSTEM_PRE_JUDGE + (" Be brief." if edited else "")
+    _stage_rows(open_db(path), [("fluency", old, prompt.FLUENCY_USER)])
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "fluency", PromptTemplate.is_active))
+        expected = (old, prompt.FLUENCY_USER) if edited else DEFAULT_TEMPLATES["fluency"][1:]
+        assert (row.system_prompt, row.user_prompt_template) == expected
+
+
+def test_new_fluency_default_renders_for_both_judge_modes():
+    for judge_on in (False, True):
+        values = dict.fromkeys(prompt.STAGE_VARIABLES["fluency"], "")
+        values["term_rule"] = prompt.term_rule_text("fluency", judge_on)
+        rendered = prompt.render(DEFAULT_TEMPLATES["fluency"][2], values)
+        assert "{{" not in rendered
+        assert "new_form" in rendered
