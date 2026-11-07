@@ -4,6 +4,8 @@ between chunks.
 In M1 the pipeline is draft, then QC (inside save_translation), then acceptance; M2 and M3 add stages before acceptance.
 """
 
+import math
+import re
 import threading
 import time
 from collections import Counter
@@ -11,7 +13,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from itertools import groupby
 from typing import Any, Literal, NamedTuple
@@ -68,6 +70,7 @@ from app.translation.fluency import FluencyOutcome, apply_fluency, build_fluency
 from app.translation.judge import ASKING_STAGES, TOO_LONG, Judged, apply_verdicts, build_judge_request, collect_asks
 from app.translation.ladder import BLOCKED_STEPS, Step, Streaks, describe_lines, split
 from app.translation.names import EMPTY, characters_block, glossary_block
+from app.translation.quota import Hit, QuotaGate
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.review import ReviewOutcome, apply_review, build_review_request, select_review_lines
 from app.translation.runners import (
@@ -273,6 +276,7 @@ class _Run:
     judge: Runner | None = None  # the project's glossary judge; only review, fluency and escalate runs carry it
     judge_fallback: Runner | None = None  # asked once when a judge call fails; shares the run's fallback gate
     judge_gate: threading.Semaphore | None = None  # one per run, shared by those stages
+    quota: QuotaGate | None = None  # one per pipeline run, shared by every stage's run
 
 
 def _proceed(db: Session, job: Job, run: _Run) -> bool:
@@ -360,10 +364,9 @@ class _Stopped(Exception):
     """Raised when a job is cancelled between runner calls or during a runner error."""
 
 
-def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runner | None = None) -> RunnerResult:
-    """One runner call: the stage's own runner, or the fallback when it is passed (capped by the run's fallback gate)."""
-    runner = runner or run.runner
-    is_fallback = runner is not run.runner
+def _call_once(
+    db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runner, is_fallback: bool
+) -> RunnerResult:
     with run.fallback_gate if is_fallback else nullcontext():
         db.refresh(job)
         if job.status == "cancelled" or procs.is_cancelled():
@@ -376,7 +379,7 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runne
             db.refresh(job)
             if job.status == "cancelled" or procs.is_cancelled():
                 raise _Stopped()
-            if e.reason in ("failed", "timeout", "quota"):  # ponytail: quota is handled like failed until it gets its own wait
+            if e.reason in ("failed", "timeout"):  # a quota error is the gate's business, never a streak
                 run.streaks.failed(str(e)[:200])
             elif e.reason == "blocked":
                 run.streaks.blocked((e.detail or str(e))[:200])
@@ -389,6 +392,142 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runne
     elif result.replies:
         run.streaks.reply()
     return result
+
+
+def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runner | None = None) -> RunnerResult:
+    """One runner call: the stage's own runner, or the fallback when it is passed (capped by the run's fallback gate).
+    Under the run's quota gate: it holds while the runner is out of quota, or goes to the fallback when the gate
+    says so, and a quota error is answered by the gate's decision, never by the failure paths."""
+    runner = runner or run.runner
+    is_fallback = runner is not run.runner
+    result = _with_quota(
+        db, run, job, runner, None if is_fallback else run.fallback, request,
+        lambda: _call_once(db, run, job, request, runner, is_fallback),
+    )
+    if result is not None:
+        return result
+    fallback = run.fallback
+    sentence = f"(Answered by {fallback.name}: {runner.name} reached its quota.)"
+    answered = _call(db, run, job, request, fallback)
+    return replace(
+        answered,
+        fallback="failed",
+        replies={
+            lid: replace(reply, answered_by=fallback.author, answered_with=sentence)
+            for lid, reply in answered.replies.items()
+        },
+    )
+
+
+QUOTA_POLL_S = 1  # how often a held call looks for Stop, Pause, the owner's answer and the reset time
+
+
+def _hhmm(moment: datetime) -> str:
+    """The server's local time, the minute rounded up."""
+    local = moment.astimezone()
+    if local.second or local.microsecond:
+        local += timedelta(minutes=1)
+    return local.strftime("%H:%M")
+
+
+def _span(seconds: int) -> str:
+    minutes = math.ceil(seconds / 60)
+    hours, rest = divmod(minutes, 60)
+    if not hours:
+        return f"{minutes} min"
+    return f"{hours} h {rest} min" if rest else f"{hours} h"
+
+
+def _quota_text(run: _Run, hit: Hit, name: str, fallback: str | None, reset_s: int | None, ids: tuple[int, ...]) -> str:
+    gate = run.quota
+    if hit.decision == "wait":
+        lines = re.sub(r"^(lines? |\d+ lines, )", "", describe_lines(ids))
+        minutes = math.ceil(max(reset_s, 1) / 60)
+        return (f"{name} quota reached. Waiting until {_hhmm(hit.resets_at)} ({minutes} min), "
+                f"then sending {lines} again")
+    if reset_s is None or reset_s > gate.max_wait_s:
+        when = "no reset time given" if reset_s is None else f"resets in {_span(reset_s)}"
+        return (f"{name} quota reached and {when}, past the {gate.max_wait_s // 60} min limit; "
+                f"sending the lines to {fallback}")
+    return f"{name} quota reached. Sending lines to {fallback} until {_hhmm(hit.resets_at)}"
+
+
+def _clear_question(db: Session, job: Job, runner: str | None = None) -> None:
+    db.refresh(job)
+    if job.quota and (runner is None or job.quota.get("runner") == runner):
+        job.quota, job.quota_choice = None, None
+        db.commit()
+
+
+def _on_quota(
+    db: Session, run: _Run, job: Job, runner: Runner, fallback: Runner | None, request: ChunkRequest,
+    error: RunnerError,
+) -> bool:
+    """A call met its quota. False when the lines must fail with it; else the call goes round again through the
+    gate. Only the call that opened the hit logs it and, under Ask me, asks the owner."""
+    db.refresh(job)
+    if job.status == "cancelled" or procs.is_cancelled():
+        raise _Stopped()
+    hit = run.quota.hit(runner.name, error.reset_s, fallback.name if fallback else None)
+    if hit.decision == "fail":
+        return False
+    if not hit.opened:
+        return True
+    text = _quota_text(run, hit, runner.name, fallback.name if fallback else None, error.reset_s, request.line_ids)
+    stage = "judge" if runner is run.judge else run.stage
+    data = {"runner": runner.name, "resets_at": hit.resets_at.isoformat() if hit.resets_at else None,
+            "decision": hit.decision, "fallback": fallback.name if fallback else None}
+    record(db, run.job_id, stage, "quota", text, line_ids=list(request.line_ids), data=data,
+           chunk_index=run.chunk_index)
+    db.refresh(job)
+    if hit.decision == "wait" and run.quota.action == "ask" and (not job.quota or job.quota.get("runner") == runner.name):
+        job.quota = {"runner": runner.name, "resets_at": hit.resets_at.isoformat(),
+                     "fallback": fallback.name if fallback else None}
+        job.quota_choice = None  # a new question is not yet answered
+    db.commit()
+    return True
+
+
+def _await_route(db: Session, run: _Run, job: Job, runner: Runner, can_reroute: bool) -> str:
+    """"go" or "fallback" for the call about to be made; holds while the gate says wait. The hold honours Pause and
+    Stop the way `_proceed` does, and takes the owner's answer to the open question."""
+    name = runner.name
+    while True:
+        route = run.quota.route(name)
+        if route == "go":
+            if run.quota.close(name):
+                _clear_question(db, job, name)
+            return route
+        if route == "fallback" and can_reroute:
+            return route
+        if not _proceed(db, job, run):
+            raise _Stopped()
+        if job.quota_choice and job.quota and job.quota.get("runner") == name:
+            if run.quota.decide(name, job.quota_choice):
+                record(db, run.job_id, run.stage, "quota",
+                       f"{name} quota: sending lines to {job.quota.get('fallback')} until "
+                       f"{_hhmm(datetime.fromisoformat(job.quota['resets_at']))}", chunk_index=run.chunk_index)
+                db.commit()
+                continue
+        run.sleep(QUOTA_POLL_S)
+
+
+def _with_quota(
+    db: Session, run: _Run, job: Job, runner: Runner, fallback: Runner | None, request: ChunkRequest,
+    call: Callable[[], RunnerResult],
+) -> RunnerResult | None:
+    """`call()` for `runner` under the run's quota gate: its result, None when the gate sends the call to
+    `fallback`, or the call's own error when it is final (a quota error with no wait or fallback to give)."""
+    if run.quota is None:
+        return call()
+    while True:
+        if _await_route(db, run, job, runner, fallback is not None) == "fallback":
+            return None
+        try:
+            return call()
+        except RunnerError as e:
+            if e.reason != "quota" or not _on_quota(db, run, job, runner, fallback, request, e):
+                raise
 
 
 def _note(
@@ -634,6 +773,8 @@ def _solve(
         error = e
         _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
                             runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
+    if error.reason == "quota":  # the gate had no wait or fallback to give: these lines fail with it
+        return [], [_failure(piece, error, fallback_error)]
     fallback = run.fallback if use_fallback else None
     if error.reason is None and not fallback:
         return [], [_failure(piece, error)]
@@ -665,7 +806,7 @@ def _solve(
                 error = e
                 _capture_diagnostic(diagnostics, [line.id for line in piece], e.diagnostic_response,
                                     runner=run.runner.name, error=str(e), reason=e.diagnostic_reason)
-                if e.reason is None:
+                if e.reason in (None, "quota"):
                     return [], [_failure(piece, e)]
                 if e.reason != "blocked":
                     break
@@ -673,7 +814,7 @@ def _solve(
             # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
             ladder_exhausted = bool(steps) and not run.streaks.halted.is_set()
     else:
-        if error.reason in ("failed", "quota"):
+        if error.reason == "failed":
             if run.streaks.halted.is_set():
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
             if not _proceed(db, job, run):
@@ -1071,7 +1212,7 @@ def _ask_judge(
         db.refresh(job)
         if job.status == "cancelled" or procs.is_cancelled():
             return Judged(asks, None, "Run stopped before the judge was asked")
-        result, error = _judge_call(db, run, run.judge, request)
+        result, error = _judge_call(db, run, job, run.judge, request)
     fallback = run.judge_fallback
     if (result is not None and result.replies) or fallback is None:
         return Judged(asks, result, error)
@@ -1089,19 +1230,31 @@ def _ask_judge(
         db.refresh(job)
         if job.status == "cancelled" or procs.is_cancelled():
             return Judged(asks, None, "Run stopped before the fallback was asked")
-        answer, fallback_error = _judge_call(db, run, fallback, request)
+        answer, fallback_error = _judge_call(db, run, job, fallback, request)
     if answer is None or not answer.replies:
         failure = fallback_error or f"{fallback.name} answered none of the asked lines"
         return Judged(asks, None, f"{error or 'Judge answered none of the asked lines'} (fallback {fallback.name} also failed: {failure})")
     return Judged(asks, replace(answer, fallback="failed"), author=fallback.author)
 
 
-def _judge_call(db: Session, run: _Run, runner: Runner, request: ChunkRequest) -> tuple[RunnerResult | None, str]:
-    """One judge request to `runner`: its result, or None and why."""
+def _judge_call(
+    db: Session, run: _Run, job: Job, runner: Runner, request: ChunkRequest
+) -> tuple[RunnerResult | None, str]:
+    """One judge request to `runner`: its result, or None and why. It follows the run's quota gate by runner name;
+    a judge the gate sends to its fallback is a failed call, which `_ask_judge` hands to that fallback."""
+    fallback = run.judge_fallback if runner is run.judge else None
     try:
-        return runner.translate(request, _retry_hook(db, run.job_id, "judge", runner, run.chunk_index)), ""
+        result = _with_quota(
+            db, run, job, runner, fallback, request,
+            lambda: runner.translate(request, _retry_hook(db, run.job_id, "judge", runner, run.chunk_index)),
+        )
     except RunnerError as e:
         return None, f"Judge failed: {e}"
+    except _Stopped:
+        return None, "Run stopped while the judge waited for its quota"
+    if result is None:
+        return None, f"Judge failed: {runner.name} is out of quota"
+    return result, ""
 
 
 def _apply_judge(
@@ -1355,6 +1508,17 @@ def _start_queued_stage(
     return run, chunks, start_index
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _quota_gate(ctx: ProjectContext) -> QuotaGate:
+    """The run's quota gate, from the project's setting."""
+    with ctx.Session() as db:
+        project = db.get(Project, ctx.slug)
+        return QuotaGate(project.quota_action, project.quota_max_wait_min * 60, _now)
+
+
 def _start(
     ctx: ProjectContext,
     job_id: int,
@@ -1367,6 +1531,7 @@ def _start(
     fallback_gate: threading.Semaphore | None = None,
     judge: Runner | None = None,
     judge_gate: threading.Semaphore | None = None,
+    quota: QuotaGate | None = None,
 ) -> tuple[_Run, list[FileChunks], int]:
     """Moves the job to running, selects and chunks its lines; returns the run, the chunks by file and the log size."""
     with ctx.Session() as db:
@@ -1497,7 +1662,7 @@ def _start(
         logged = len(job.log)
     numbered = list(enumerate(chunks, start=start_index))
     by_file = [list(group) for _, group in groupby(numbered, key=lambda item: item[1][0].file_id)]
-    run = _carry_fallback(run, runner, fallback, fallback_gate)
+    run = replace(_carry_fallback(run, runner, fallback, fallback_gate), quota=quota or _quota_gate(ctx))
     if judge is not None and stage in ASKING_STAGES:
         run = replace(run, judge=judge, judge_gate=judge_gate or threading.Semaphore(judge.max_concurrency))
         if judge_fallback := _fallback_for(judge, fallback):
@@ -1519,6 +1684,7 @@ def _locked_job(db: Session, job_id: int) -> Job:
 def _finish_job(db: Session, job: Job, status: str) -> None:
     """The last write of a run: the live stream ends once finished_at is set."""
     job.summary = {**job.summary, "figures": figures_with_stages(db, job.id)}
+    job.quota, job.quota_choice = None, None  # a run that ended leaves no open question
     job.status = status
     job.finished_at = datetime.now(UTC)
     db.commit()
@@ -1594,6 +1760,7 @@ def _run(
     fallback_gate: threading.Semaphore | None = None,
     judge: Runner | None = None,
     judge_gate: threading.Semaphore | None = None,
+    quota: QuotaGate | None = None,
 ) -> Outcome:
     size = chunk_size if chunk_size is not None else runner.chunk_size
     run, by_file, logged = _start(
@@ -1608,6 +1775,7 @@ def _run(
         fallback_gate=fallback_gate,
         judge=judge,
         judge_gate=judge_gate,
+        quota=quota,
     )
     from app.translation.batch_draft import is_batch_runner, run_batch_draft  # it imports this module
 
@@ -1651,6 +1819,7 @@ def run_job(
     fallback_gate: threading.Semaphore | None = None,
     judge: Runner | None = None,
     judge_gate: threading.Semaphore | None = None,
+    quota: QuotaGate | None = None,
 ) -> Outcome:
     def run() -> Outcome:
         return _run(
@@ -1665,6 +1834,7 @@ def run_job(
             fallback_gate=fallback_gate,
             judge=judge,
             judge_gate=judge_gate,
+            quota=quota,
         )
 
     if not finish:  # run_pipeline finishes the job, and fails it on an error
@@ -1879,6 +2049,7 @@ def _run_escalate(
     fallback_gate: threading.Semaphore | None = None,
     judge: Runner | None = None,
     judge_gate: threading.Semaphore | None = None,
+    quota: QuotaGate | None = None,
 ) -> tuple[bool, Outcome]:
     """Runs the Escalate stage and settles it. A Stop ends the run cancelled with nothing accepted. A halt ends it
     failed but still accepts the clean drafts, as an auto-fix halt does: Escalate only touches lines accept_clean
@@ -1896,6 +2067,7 @@ def _run_escalate(
         fallback_gate=fallback_gate,
         judge=judge,
         judge_gate=judge_gate,
+        quota=quota,
     )
     with ctx.Session() as db:
         job = _locked_job(db, job_id)
@@ -1927,6 +2099,7 @@ def run_pipeline(
     fb = {
         "fallback": fallback_runner,
         "fallback_gate": threading.Semaphore(fallback_runner.max_concurrency) if fallback_runner else None,
+        "quota": _quota_gate(ctx),  # one gate for every stage of the run
     }
     jb = {  # only the stages that ask get it: review, fluency, the re-review and escalate
         "judge": judge_runner,

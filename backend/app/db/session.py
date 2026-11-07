@@ -269,6 +269,7 @@ def _fail_interrupted_jobs(maker: sessionmaker[Session]) -> None:
         for job in db.query(Job).filter(Job.status.in_(INTERRUPTED_STATUSES)):
             job.status = "failed"
             job.finished_at = datetime.now(UTC)
+            job.quota, job.quota_choice = None, None  # nobody is left to answer an open quota question
             job.log.append({"line_ids": [], "error": "server restarted"})
         for job in db.query(Job).filter(Job.status == "cancelled", Job.finished_at.is_(None)):
             job.finished_at = datetime.now(UTC)
