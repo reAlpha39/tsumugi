@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.projects import BUSY, _import_lock, _project, project_ctx
 from app.core.agy import AgyPathError
-from app.db.models import Character, Job, Line, Project, Proposal, ScriptFile
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Job, Line, Project, Proposal, ScriptFile
 from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
@@ -20,6 +20,8 @@ from app.proposals import (
     ProposalInvalid,
     accept,
     accept_all,
+    glossary_fields_edited,
+    overlapping_glossary_entry,
     reject,
     reject_remaining,
     restore,
@@ -64,6 +66,67 @@ def _frequency_order(prop: Proposal) -> tuple[int, int]:
     return -(count or 0), prop.id
 
 
+def _entry_live(entry: GlossaryEntry, forms: Sequence[GlossaryForm]) -> dict:
+    return {
+        "id": entry.id,
+        "source_term": entry.source_term,
+        "target_term": entry.target_term,
+        "category": entry.category,
+        "notes": entry.notes or "",
+        "kind": entry.kind,
+        "forms": [
+            {"text": f.text, "when_note": f.when_note, "status": f.status, "origin": f.origin} for f in forms
+        ],
+    }
+
+
+def _live_forms(db: Session, entry_ids: Sequence[int]) -> dict[int, list[GlossaryForm]]:
+    out: dict[int, list[GlossaryForm]] = {i: [] for i in entry_ids}
+    if not entry_ids:
+        return out
+    rows = (
+        db.query(GlossaryForm)
+        .filter(GlossaryForm.entry_id.in_(entry_ids), GlossaryForm.status.in_(("listed", "pending")))
+        .order_by(GlossaryForm.id)
+    )
+    for form in rows:
+        out[form.entry_id].append(form)
+    return out
+
+
+class _LiveReader:
+    """What an accepted glossary or style guide proposal reads against now: the glossary is read once per request."""
+
+    def __init__(self, db: Session, project: Project, props: Sequence[Proposal]):
+        self.db = db
+        self.project = project
+        keys = {p.key for p in props if p.kind == "glossary" and p.status == "accepted"}
+        self.entries = {e.source_term: e for e in db.query(GlossaryEntry).filter(GlossaryEntry.source_term.in_(keys))} if keys else {}
+        self.forms = _live_forms(db, [e.id for e in self.entries.values()])
+
+    def glossary(self, prop: Proposal) -> dict:
+        payload = prop.payload or {}
+        entry = self.entries.get(prop.key)
+        if entry is not None:
+            edited = glossary_fields_edited(entry, payload) or any(f.status == "listed" for f in self.forms[entry.id])
+            return {"state": "edited" if edited else "same", "entry": _entry_live(entry, self.forms[entry.id])}
+        # A renamed entry is still the owner's edit: the one that now covers or sits inside the term.
+        if other := overlapping_glossary_entry(self.db, prop.key):
+            return {"state": "edited", "entry": _entry_live(other, _live_forms(self.db, [other.id])[other.id])}
+        return {"state": "missing"}
+
+    def style_guide(self, prop: Proposal) -> dict:
+        same = (self.project.style_guide or "") == (prop.payload or {}).get("text")
+        return {"state": "same" if same else "edited"}
+
+    def of(self, prop: Proposal) -> dict | None:
+        if prop.status != "accepted":
+            return None
+        if prop.kind == "glossary":
+            return self.glossary(prop)
+        return self.style_guide(prop) if prop.kind == "style_guide" else None
+
+
 def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> list[dict]:
     config = parser_config(project)
     all_sample_ids: set[int] = set()
@@ -86,9 +149,12 @@ def _proposals_out(db: Session, project: Project, props: Sequence[Proposal]) -> 
     keys = {prop.key for prop in props if prop.kind == "character"}
     holders = {c.name_jp: c for c in db.query(Character).filter(Character.name_jp.in_(keys))} if keys else {}
 
+    live = _LiveReader(db, project, props)
     outs: list[dict] = []
     for prop in props:
         payload = prop.payload
+        if (state := live.of(prop)) is not None:
+            payload = {**payload, "live": state}
         if (holder := holders.get(prop.key)) and prop.kind == "character" and not payload.get("is_new"):
             held = {"name_en": holder.name_en or "", "gender": holder.gender or "", "notes": holder.notes or ""}
             payload = {**payload, "held": held}

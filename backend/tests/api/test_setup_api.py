@@ -1,5 +1,7 @@
+import pytest
+
 from app.api import projects as projects_api
-from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Job, Line, Project, Proposal
 from app.translation.name_job import run_name_speakers
 from tests.fakes import FakeRunner, PrepareRunner
 from tests.prepare_helpers import add_glossary_entry, seed, seed_character, seed_style_guide
@@ -525,3 +527,114 @@ def test_a_flagged_proposal_can_be_accepted_rejected_and_restored_over_the_api(c
     assert client.post(f"{base}/{ids['甲']}/accept", json={"english": "Kou"}).json()["status"] == "accepted"
     assert client.post(f"{base}/{ids['乙']}/reject").json()["status"] == "rejected"
     assert client.post(f"{base}/{ids['乙']}/restore").json()["status"] == "pending"
+
+
+# ---- live: what an accepted proposal reads against now ----
+
+def accepted_live(client, db_for, slug, key="甲", **accept_body):
+    """Seeds and accepts one glossary proposal through the route; returns a function reading its live block."""
+    ids = seed(db_for, slug, [(key, "pending")])
+    client.post(f"/api/projects/{slug}/proposals/{ids[key]}/accept", json=accept_body)
+
+    def read(kind="glossary"):
+        items = client.get(f"/api/projects/{slug}/proposals?kind={kind}").json()["items"]
+        return next(i for i in items if i["key"] == key)["payload"]
+
+    return read
+
+
+def edit_entry(db_for, slug, **fields):
+    with db_for(slug) as db:
+        entry = db.query(GlossaryEntry).one()
+        for name, value in fields.items():
+            setattr(entry, name, value)
+        db.commit()
+
+
+def test_an_untouched_accepted_glossary_proposal_reads_same_live(client, project_slug, db_for):
+    payload = accepted_live(client, db_for, project_slug)()
+    assert payload["live"]["state"] == "same"
+    assert payload["live"]["entry"]["target_term"] == "English_甲"
+    assert payload["live"]["entry"]["forms"] == []
+
+
+@pytest.mark.parametrize("fields", [
+    {"target_term": "Kou"}, {"notes": "Changed."}, {"category": "title"}, {"kind": "flexible"},
+])
+def test_an_accepted_glossary_proposal_edited_in_the_glossary_reads_edited_live(client, project_slug, db_for, fields):
+    read = accepted_live(client, db_for, project_slug)
+    edit_entry(db_for, project_slug, **fields)
+    assert read()["live"]["state"] == "edited"
+
+
+def test_a_listed_owner_form_reads_edited_live_and_a_pending_form_does_not(client, project_slug, db_for):
+    read = accepted_live(client, db_for, project_slug)
+    with db_for(project_slug) as db:
+        entry = db.query(GlossaryEntry).one()
+        db.add(GlossaryForm(entry_id=entry.id, text="Pend", status="pending", origin="fluency"))
+        db.commit()
+    assert read()["live"]["state"] == "same"
+    with db_for(project_slug) as db:
+        entry = db.query(GlossaryEntry).one()
+        db.add(GlossaryForm(entry_id=entry.id, text="Auntie", when_note="warm", status="listed", origin="owner"))
+        db.add(GlossaryForm(entry_id=entry.id, text="Gone", status="rejected", origin="fluency"))
+        db.commit()
+    live = read()["live"]
+    assert live["state"] == "edited"
+    assert [f["text"] for f in live["entry"]["forms"]] == ["Pend", "Auntie"]
+    assert live["entry"]["forms"][1] == {"text": "Auntie", "when_note": "warm", "status": "listed", "origin": "owner"}
+
+
+def test_a_renamed_entry_reads_edited_live_with_the_renamed_entry(client, project_slug, db_for):
+    read = accepted_live(client, db_for, project_slug, key="主くん")
+    edit_entry(db_for, project_slug, source_term="飼い主くん")
+    live = read()["live"]
+    assert live["state"] == "edited" and live["entry"]["source_term"] == "飼い主くん"
+
+
+def test_a_deleted_entry_reads_missing_live(client, project_slug, db_for):
+    read = accepted_live(client, db_for, project_slug)
+    with db_for(project_slug) as db:
+        db.delete(db.query(GlossaryEntry).one())
+        db.commit()
+    assert read()["live"] == {"state": "missing"}
+
+
+def test_a_settled_proposal_reads_same_live_until_edited(client, project_slug, db_for):
+    ids = seed(db_for, project_slug, [("甲", "pending")])
+    add_glossary_entry(db_for, project_slug, "甲", target_term="English_甲", notes="Guidance for 甲")
+    client.post(f"/api/projects/{project_slug}/proposals/{ids['甲']}/accept", json={})
+    def live():
+        return client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()["items"][0]["payload"]["live"]
+    assert live()["state"] == "same"
+    edit_entry(db_for, project_slug, notes="Edited.")
+    assert live()["state"] == "edited"
+
+
+def test_an_old_payload_without_category_or_note_is_not_edited_live(client, project_slug, db_for):
+    read = accepted_live(client, db_for, project_slug)
+    with db_for(project_slug) as db:
+        prop = db.query(Proposal).one()
+        prop.payload = {k: v for k, v in prop.payload.items() if k not in ("category", "entry_note")}
+        entry = db.query(GlossaryEntry).one()
+        entry.notes = ""
+        db.commit()
+    assert read()["live"]["state"] == "same"
+
+
+def test_pending_and_rejected_proposals_carry_no_live(client, project_slug, db_for):
+    seed(db_for, project_slug, [("甲", "pending"), ("乙", "rejected")])
+    for item in client.get(f"/api/projects/{project_slug}/proposals?kind=glossary").json()["items"]:
+        assert "live" not in item["payload"]
+
+
+def test_a_style_guide_proposal_reads_same_live_then_edited(client, project_slug, db_for):
+    pid = seed_style_guide(db_for, project_slug, text="Guide B")
+    client.post(f"/api/projects/{project_slug}/proposals/{pid}/accept", json={})
+    def live():
+        return client.get(f"/api/projects/{project_slug}/proposals?kind=style_guide").json()["items"][0]["payload"]["live"]
+    assert live() == {"state": "same"}
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).style_guide = "Guide C"
+        db.commit()
+    assert live() == {"state": "edited"}
