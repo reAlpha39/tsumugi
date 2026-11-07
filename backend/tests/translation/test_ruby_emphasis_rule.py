@@ -24,7 +24,7 @@ STAGES_WITH_RUBY = [stage for stage, (_, system, _) in DEFAULT_TEMPLATES.items()
 
 
 def test_every_template_that_mentions_ruby_says_what_emphasis_dots_mean():
-    assert sorted(STAGES_WITH_RUBY) == ["autofix", "draft", "escalate", "review"]
+    assert sorted(STAGES_WITH_RUBY) == ["autofix", "draft", "escalate", "fluency", "review"]
     for stage in STAGES_WITH_RUBY:
         system = DEFAULT_TEMPLATES[stage][1]
         assert RUBY_RULE in system and "《・・》" in system and RUBY_RULE_BEFORE_EMPHASIS not in system.replace(RUBY_RULE, "")

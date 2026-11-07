@@ -149,3 +149,11 @@ def test_the_judge_studio_renders_the_template_being_edited_not_the_active_one(d
     line.translation = 'Hello'
     request = build_studio_request(db, project, 'judge', line, TemplateText('EDITED', '{{lines}}'))
     assert request.system == 'EDITED'
+
+
+def test_a_studio_fluency_try_shows_the_source(db, project, imported_lines):
+    line = imported_lines[0]
+    line.source_raw, line.translation = "日本語の原文", "Draft text"
+    db.flush()
+    req = build_studio_request(db, project, 'fluency', line, TemplateText('system', '{{lines}}'))
+    assert '"source": "日本語の原文"' in req.user

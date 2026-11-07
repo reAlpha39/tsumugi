@@ -167,7 +167,7 @@ More (runner key retention, line links, pruning, agent-extract log, assistant st
 Full list in `docs/known-limits.md`; read the section for the area you touch before changing it. The ones that bite most often:
 
 - `NeedsYou.test.tsx` "a group that empties falls back to All, and stays there" fails about 1 in 6 full-suite runs; `test_a_crash_ends_a_worker_waiting_out_a_pause` flakes rarely. Rerun before blaming a change.
-- Fluency cannot see a change of meaning; keep Review on whenever Fluency is on.
+- Fluency sees each line's source but can still change meaning; keep Review on whenever Fluency is on.
 - Escalate is the last stage and nothing re-checks its rewrite.
 - `pipeline.py` is about 1,570 lines and the review, fluency and escalate save paths are near copies; a refactor is deferred.
 - A line agy's prompt filter blocks at every step fails and is retried every run (except in Escalate, which marks it `Blocked by prompt filter`).
