@@ -14,12 +14,12 @@ def test_rollback_deletes_the_glossary_entry_and_puts_the_proposal_back_to_pendi
     assert (p.status, p.payload["english"]) == ("pending", "Hakarigoto")
 
 
-def test_rolling_back_a_glossary_proposal_removes_its_forms_and_notes(db):
+def test_rolling_back_a_glossary_proposal_removes_its_pending_forms_and_notes(db):
     p = glossary_proposal(db, "秤事", kind="flexible")
     accept(db, p)
     entry = db.query(GlossaryEntry).one()
     line = add_speaker_lines(db, "愛乃亜", 1)[0]
-    db.add(GlossaryForm(entry_id=entry.id, text="Hakarigoto", when_note="boasting", status="listed", origin="owner"))
+    db.add(GlossaryForm(entry_id=entry.id, text="Hakarigoto", when_note="boasting", status="pending", origin="fluency"))
     db.add(TermNote(entry_id=entry.id, line_id=line.id, note="boast"))
     db.flush()
     rollback(db, p)
@@ -41,6 +41,46 @@ def test_rollback_refuses_a_glossary_entry_edited_since_the_accept(db):
     accept(db, p)
     db.query(GlossaryEntry).one().target_term = "Hakarigoto"
     with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert p.status == "accepted" and db.query(GlossaryEntry).count() == 1
+
+
+def test_rollback_refuses_a_glossary_entry_whose_note_was_edited(db):
+    p = glossary_proposal(db, "叔母さん", english="Aunt", kind="flexible", entry_note="Descriptive noun.")
+    accept(db, p)
+    db.query(GlossaryEntry).one().notes = "Always Aunt."
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert p.status == "accepted" and db.query(GlossaryEntry).count() == 1
+
+
+def test_rollback_refuses_a_glossary_entry_whose_category_was_edited(db):
+    p = glossary_proposal(db, "秤事", category="concept")
+    accept(db, p)
+    db.query(GlossaryEntry).one().category = "other"
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert p.status == "accepted"
+
+
+def test_rollback_refuses_a_glossary_entry_given_a_listed_form(db):
+    p = glossary_proposal(db, "叔母さん", english="Aunt", kind="flexible")
+    accept(db, p)
+    entry = db.query(GlossaryEntry).one()
+    db.add(GlossaryForm(entry_id=entry.id, text="Auntie", when_note="direct address", status="listed", origin="owner"))
+    db.flush()
+    with pytest.raises(ProposalConflict, match="changed since it was accepted"):
+        rollback(db, p)
+    assert p.status == "accepted"
+    assert [f.text for f in db.query(GlossaryForm)] == ["Auntie"]
+
+
+def test_rollback_refuses_when_the_entry_was_renamed_to_an_overlapping_term(db):
+    p = glossary_proposal(db, "主くん", english="Owner-kun")
+    accept(db, p)
+    db.query(GlossaryEntry).one().source_term = "飼い主くん"
+    db.flush()
+    with pytest.raises(ProposalConflict, match="飼い主くん"):
         rollback(db, p)
     assert p.status == "accepted" and db.query(GlossaryEntry).count() == 1
 

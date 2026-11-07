@@ -14,7 +14,7 @@ from app.characters import (
     mark_edited,
     resolve_speakers,
 )
-from app.db.models import Character, GlossaryEntry, Project, Proposal
+from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Proposal
 from app.glossary_forms import KINDS as GLOSSARY_KINDS, KIND_FIXED, delete_entry_children
 
 CATEGORIES = ("location", "item", "concept", "other")
@@ -208,12 +208,33 @@ def _changed_since_accepted(what: str) -> ProposalConflict:
     return ProposalConflict(f"{what} changed since it was accepted")
 
 
+def _edited_since_accept(db: Session, entry: GlossaryEntry, payload: Mapping[str, Any]) -> bool:
+    """Accept wrote English, category, note and kind and no form; any change to those, or a listed form (the owner
+    added or kept it), is the owner's edit. Pending forms and term notes are the pipeline's and go with the entry."""
+    if (entry.target_term, entry.kind) != (payload.get("english"), payload.get("kind", KIND_FIXED)):
+        return True
+    if (entry.category, entry.notes or "") != (payload.get("category", entry.category), payload.get("entry_note") or ""):
+        return True
+    return db.query(GlossaryForm).filter_by(entry_id=entry.id, status="listed").first() is not None
+
+
+def _overlapping_entry(db: Session, key: str) -> GlossaryEntry | None:
+    return next((e for e in db.query(GlossaryEntry).order_by(GlossaryEntry.id)
+                 if key in e.source_term or e.source_term in key), None)
+
+
 def _rollback_glossary(db: Session, proposal: Proposal) -> None:
     payload = proposal.payload or {}
-    held = db.query(GlossaryEntry).filter_by(source_term=proposal.key).first()
-    if held is None or payload.get("settled"):
+    if payload.get("settled"):
         return
-    if held.target_term != payload.get("english") or held.kind != payload.get("kind", KIND_FIXED):
+    held = db.query(GlossaryEntry).filter_by(source_term=proposal.key).first()
+    if held is None:
+        # A renamed entry is still the owner's edit: refuse when one now covers or sits inside the term.
+        # ponytail: an unrelated longer or shorter term also refuses; the proposal then just stays accepted.
+        if other := _overlapping_entry(db, proposal.key):
+            raise _changed_since_accepted(f'the glossary entry for "{proposal.key}" (now "{other.source_term}")')
+        return
+    if _edited_since_accept(db, held, payload):
         raise _changed_since_accepted(f'the glossary entry for "{proposal.key}"')
     delete_entry_children(db, held.id)
     db.delete(held)
