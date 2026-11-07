@@ -112,6 +112,8 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
   const [error, setError] = useState<string | null>(null)
   const [quotaChoice, setQuotaChoice] = useState(quotaAction)
   const [waitMinutes, setWaitMinutes] = useState(String(quotaMaxWaitMin))
+  const [savedWaitMinutes, setSavedWaitMinutes] = useState(quotaMaxWaitMin)
+  const [waitSaving, setWaitSaving] = useState(false)
   const [waitError, setWaitError] = useState<string | null>(null)
   const reviewRef = useRef<HTMLSelectElement>(null)
   const draft = current.draft ?? ''
@@ -169,14 +171,16 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
       return
     }
     setWaitError(null)
-    setBusy(true)
+    if (minutes === savedWaitMinutes) return
+    setWaitSaving(true)
     setError(null)
     try {
       await updateProject(slug, { quota_max_wait_min: minutes })
+      setSavedWaitMinutes(minutes)
     } catch (err) {
       setError(detailMessage(err, 'Could not save the setting.'))
     } finally {
-      setBusy(false)
+      setWaitSaving(false)
     }
   }
 
@@ -351,7 +355,7 @@ export function PipelineStages({ slug, stageRunners, standaloneHonorifics, quota
               aria-describedby={waitError ? 'quota-wait-error' : undefined}
               className="h-8 w-20 rounded-control border border-rule bg-input px-2 text-body"
               value={waitMinutes}
-              disabled={busy}
+              disabled={busy || waitSaving}
               onChange={(e) => setWaitMinutes(e.target.value)}
               onBlur={() => void saveWaitMinutes()}
             />
