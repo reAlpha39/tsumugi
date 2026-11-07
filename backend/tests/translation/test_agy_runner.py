@@ -15,6 +15,7 @@ from app.translation.agy_runner import (
     MAX_PROMPT_CHARS,
     TOO_LONG,
     AgyRunner,
+    quota_reset_seconds,
 )
 from app.translation.runners import ChunkRequest, Reply, RunnerError
 
@@ -456,3 +457,57 @@ def test_a_status_error_names_agys_own_error_first(agy):
         runner().translate(REQ)
     assert "tool call denied" in str(raised.value)
     assert agy_error in raised.value.detail and '{"1": "Hello"' in raised.value.detail
+
+
+QUOTA_STDERR = (
+    "error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 21m26s.\n"
+    'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your '
+    'subscription to increase your limits. Reset..."}\n'
+)
+PRINT_TIMEOUT = Path(__file__).parent / "fixtures" / "agy_print_timeout"
+
+
+@pytest.mark.parametrize("text, seconds", [
+    ("Individual quota reached. Resets in 21m26s.", 1286),
+    ("quota reached. Resets in 1h2m", 3720),
+    ("RESOURCE_EXHAUSTED (code 429): Resets in 45s", 45),
+    ("RESOURCE_EXHAUSTED (code 429): Individual quota reached.", None),
+    ("RESOURCE_EXHAUSTED (code 429): ... Reset...", None),
+])
+def test_quota_reset_seconds(text, seconds):
+    assert quota_reset_seconds(text) == seconds
+
+
+def test_a_quota_exit_raises_quota_with_its_reset(agy):
+    agy.fake = FakeProc(("", QUOTA_STDERR), returncode=3)
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason == "quota" and raised.value.reset_s == 1286
+
+
+def test_a_quota_exit_without_a_reset_time_has_no_reset(agy):
+    agy.fake = FakeProc(("", "error: RESOURCE_EXHAUSTED (code 429)"), returncode=3)
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason == "quota" and raised.value.reset_s is None
+
+
+def test_a_quota_status_on_a_zero_exit_raises_quota(agy):
+    agy.fake = FakeProc((envelope("", status="ERROR", error="Individual quota reached."), QUOTA_STDERR))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason == "quota" and raised.value.reset_s == 1286
+
+
+def test_quota_text_in_a_successful_reply_is_not_a_quota_error(agy):
+    agy.fake = FakeProc((envelope('{"1": "quota reached", "2": "RESOURCE_EXHAUSTED"}'), ""))
+    assert set(runner().translate(REQ).replies) == {1, 2}
+
+
+def test_a_non_zero_exit_with_nothing_usable_raises_as_today(agy):
+    stdout = (PRINT_TIMEOUT / "stdout.txt").read_text(encoding="utf-8")
+    stderr = (PRINT_TIMEOUT / "stderr.txt").read_text(encoding="utf-8")
+    agy.fake = FakeProc((stdout, stderr), returncode=int((PRINT_TIMEOUT / "exit_code.txt").read_text()))
+    with pytest.raises(RunnerError) as raised:
+        runner().translate(REQ)
+    assert raised.value.reason in ("failed", "timeout") and raised.value.reset_s is None

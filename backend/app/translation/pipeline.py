@@ -376,7 +376,7 @@ def _call(db: Session, run: _Run, job: Job, request: ChunkRequest, runner: Runne
             db.refresh(job)
             if job.status == "cancelled" or procs.is_cancelled():
                 raise _Stopped()
-            if e.reason in ("failed", "timeout"):
+            if e.reason in ("failed", "timeout", "quota"):  # ponytail: quota is handled like failed until it gets its own wait
                 run.streaks.failed(str(e)[:200])
             elif e.reason == "blocked":
                 run.streaks.blocked((e.detail or str(e))[:200])
@@ -670,7 +670,7 @@ def _solve(
             # a halt tripped by the last step's call is a streak, not a verdict on this line: no mark
             ladder_exhausted = bool(run.blocked_steps) and not run.streaks.halted.is_set()
     else:
-        if error.reason == "failed":
+        if error.reason in ("failed", "quota"):
             if run.streaks.halted.is_set():
                 return [], [Failure([l.id for l in piece], f"Run stopped: {run.streaks.message}")]
             if not _proceed(db, job, run):
