@@ -529,6 +529,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         />
         {selectedProposal ? (
           <ProposalDetail
+            slug={slug}
             key={selectedProposal.id}
             item={selectedProposal}
             busy={busy}

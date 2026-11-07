@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import type { Proposal, ProposalEdit } from '../../types'
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
@@ -9,6 +10,8 @@ import { ScrollRegion } from '../common/ScrollRegion'
 import { CharacterFields } from './fields/CharacterFields'
 import { GlossaryFields } from './fields/GlossaryFields'
 import { StyleGuideFields } from './fields/StyleGuideFields'
+import { LiveEntryPanels } from './LiveEntryPanels'
+import { isEditedSince } from './live'
 import { initialEdit } from './proposalEdit'
 
 function highlightTerm(text: string, term: string): ReactNode {
@@ -34,6 +37,7 @@ function highlightTerm(text: string, term: string): ReactNode {
 const isOpen = (item: Proposal) => item.status === 'pending' || item.status === 'flagged'
 
 export interface ProposalDetailProps {
+  slug: string
   item: Proposal
   busy: boolean
   error: string | null
@@ -44,6 +48,7 @@ export interface ProposalDetailProps {
 }
 
 export function ProposalDetail({
+  slug,
   item,
   busy,
   error,
@@ -91,6 +96,8 @@ export function ProposalDetail({
   }, [])
 
   const isSettled = !isOpen(item)
+  const isEdited = isEditedSince(item)
+  const glossaryLive = item.kind === 'glossary' ? item.payload.live : undefined
 
   let titleElement: JSX.Element
   let linesSubtitle: string | null = null
@@ -104,7 +111,9 @@ export function ProposalDetail({
     )
     const lines = item.payload.evidence.term_lines
     linesSubtitle = `${lines} ${lines === 1 ? 'line' : 'lines'}`
-    if (item.payload.marker) {
+    if (isEdited) {
+      headerPill = <Pill tone="ochre">Edited in Glossary since accepted</Pill>
+    } else if (item.payload.marker) {
       const markerLabel =
         item.payload.marker === 'drift'
           ? 'Drift'
@@ -154,7 +163,13 @@ export function ProposalDetail({
           </div>
         )}
 
-        {item.kind === 'glossary' && (
+        {item.kind === 'glossary' && glossaryLive?.state === 'missing' && (
+          <p className="text-body text-muted">No longer in the glossary.</p>
+        )}
+        {item.kind === 'glossary' && isEdited && glossaryLive && (
+          <LiveEntryPanels slug={slug} proposed={{ ...item.payload, key: item.key }} live={glossaryLive} />
+        )}
+        {item.kind === 'glossary' && !isEdited && (
           <GlossaryFields
             item={item}
             edit={edit}
@@ -169,6 +184,14 @@ export function ProposalDetail({
             readOnly={isSettled}
             onChange={handlePatch}
           />
+        )}
+        {item.kind === 'style_guide' && isEdited && (
+          <p className="text-body text-ink">
+            The style guide was edited since this was accepted.{' '}
+            <Link className="text-indigo underline" to={`/p/${slug}/settings/style-guide`}>
+              Open Style guide
+            </Link>
+          </p>
         )}
         {item.kind === 'style_guide' && (
           <StyleGuideFields
@@ -250,11 +273,14 @@ export function ProposalDetail({
         <div className="flex items-center gap-2 border-t border-rule bg-surface px-5 py-3">
           <BusyButton
             className={secondaryButton}
-            disabled={busy}
+            disabled={busy || isEdited}
             onClick={() => onRollback(item.id)}
           >
             Roll back
           </BusyButton>
+          {isEdited && item.kind === 'glossary' && (
+            <span className="text-meta text-muted">Edited in Glossary since it was accepted. Change it there.</span>
+          )}
         </div>
       )}
     </Card>

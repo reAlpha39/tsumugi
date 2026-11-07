@@ -118,7 +118,7 @@ export function FlaggedItems({ slug, proposals, onFlagCount, onProposalsChange }
           <JudgedReasons judged={item.payload.judged} note={item.note} />
           {editingId === item.id ? (
             <div className="mt-3 flex min-w-0 flex-col gap-2">
-              <ProposalDetail item={item} busy={busy} error={null} onAccept={accept} onReject={reject} onRestore={() => undefined} onRollback={() => undefined} />
+              <ProposalDetail slug={slug} item={item} busy={busy} error={null} onAccept={accept} onReject={reject} onRestore={() => undefined} onRollback={() => undefined} />
               <div><button type="button" className={secondaryButton} onClick={() => setEditingId(null)}>Close editor</button></div>
             </div>
           ) : (

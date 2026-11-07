@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { characterProposal, proposal, styleGuideProposal } from '../../test/factories'
@@ -30,6 +31,7 @@ describe('ProposalDetail', () => {
 
     const { container } = render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -76,6 +78,7 @@ describe('ProposalDetail', () => {
 
     render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -140,6 +143,7 @@ describe('ProposalDetail', () => {
 
     const { rerender } = render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -156,6 +160,7 @@ describe('ProposalDetail', () => {
 
     rerender(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={'"秤事" is already in the glossary'}
@@ -177,6 +182,7 @@ describe('ProposalDetail', () => {
 
     const { rerender } = render(
       <ProposalDetail
+        slug="x"
         item={rejectedItem}
         busy={false}
         error={null}
@@ -198,6 +204,7 @@ describe('ProposalDetail', () => {
     const acceptedItem = proposal(1, { status: 'accepted' })
     rerender(
       <ProposalDetail
+        slug="x"
         item={acceptedItem}
         busy={false}
         error={null}
@@ -233,6 +240,7 @@ describe('ProposalDetail', () => {
 
     render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -272,6 +280,7 @@ describe('ProposalDetail', () => {
     const edit = { english: 'Hakarigoto', category: 'concept', entry_note: '', kind: 'fixed' }
     const renderItem = (item: ReturnType<typeof proposal>) => (
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -318,6 +327,7 @@ describe('ProposalDetail', () => {
     }
     const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
       <ProposalDetail
+        slug="x"
         item={proposal(1, { status, payload })}
         busy={false}
         error={null}
@@ -367,6 +377,7 @@ describe('ProposalDetail', () => {
 
     const { container } = render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -395,6 +406,7 @@ describe('ProposalDetail', () => {
     }
     const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
       <ProposalDetail
+        slug="x"
         item={proposal(1, { status, payload })}
         busy={false}
         error={null}
@@ -421,6 +433,7 @@ describe('ProposalDetail', () => {
     const item = proposal(1)
     const renderDetail = (busy: boolean) => (
       <ProposalDetail
+        slug="x"
         item={item}
         busy={busy}
         error={null}
@@ -449,6 +462,7 @@ describe('ProposalDetail', () => {
 
     const { rerender } = render(
       <ProposalDetail
+        slug="x"
         item={proposal(1, { status: 'accepted' })}
         busy={false}
         error={null}
@@ -462,6 +476,7 @@ describe('ProposalDetail', () => {
 
     rerender(
       <ProposalDetail
+        slug="x"
         item={proposal(1, { status: 'rejected' })}
         busy={false}
         error={null}
@@ -493,6 +508,7 @@ describe('ProposalDetail', () => {
 
     render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -527,6 +543,7 @@ describe('ProposalDetail', () => {
 
     render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -561,6 +578,7 @@ describe('ProposalDetail', () => {
 
     const { container } = render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -599,6 +617,7 @@ describe('ProposalDetail', () => {
 
     const { container } = render(
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -636,6 +655,7 @@ describe('ProposalDetail', () => {
     const onAccept = vi.fn()
     const renderItem = (item: typeof item1) => (
       <ProposalDetail
+        slug="x"
         item={item}
         busy={false}
         error={null}
@@ -672,6 +692,7 @@ describe('ProposalDetail', () => {
     }
     const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
       <ProposalDetail
+        slug="x"
         item={characterProposal(1, { status, payload })}
         busy={false}
         error={null}
@@ -703,6 +724,7 @@ describe('ProposalDetail', () => {
   it('ProposalDetail style guide text is editable while pending and read-only once accepted or rejected', async () => {
     const renderItem = (status: 'pending' | 'accepted' | 'rejected') => (
       <ProposalDetail
+        slug="x"
         item={styleGuideProposal(1, { status })}
         busy={false}
         error={null}
@@ -724,5 +746,64 @@ describe('ProposalDetail', () => {
       await userEvent.type(proposed, 'xyz')
       expect(proposed).toHaveValue('Guide B')
     }
+  })
+})
+
+
+describe('ProposalDetail live entry', () => {
+  const live = (state: 'same' | 'edited' | 'missing') => ({
+    state,
+    ...(state === 'missing'
+      ? {}
+      : {
+          entry: {
+            id: 1,
+            source_term: '秤事1',
+            target_term: 'Weighing',
+            category: 'concept' as const,
+            notes: 'Edited note',
+            kind: 'flexible' as const,
+            forms: [{ text: 'Weighing', when_note: 'in rites', status: 'listed', origin: 'owner' }],
+          },
+        }),
+  })
+  const accepted = (state: 'same' | 'edited' | 'missing') => {
+    const base = proposal(1, { status: 'accepted' })
+    return { ...base, payload: { ...base.payload, live: live(state) } }
+  }
+  const view = (item: Parameters<typeof ProposalDetail>[0]['item']) =>
+    render(
+      <MemoryRouter>
+        <ProposalDetail slug="x" item={item} busy={false} error={null} onAccept={vi.fn()} onReject={vi.fn()} onRestore={vi.fn()} onRollback={vi.fn()} />
+      </MemoryRouter>,
+    )
+
+  it('disables Roll back on an edited proposal and says why', () => {
+    view(accepted('edited'))
+    expect(screen.getByRole('button', { name: 'Roll back' })).toBeDisabled()
+    expect(screen.getByText('Edited in Glossary since it was accepted. Change it there.')).toBeInTheDocument()
+    expect(screen.getByText('Edited in Glossary since accepted')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'In the glossary now' })).toBeInTheDocument()
+  })
+
+  it('keeps Roll back enabled for a missing entry and says it is gone', () => {
+    view(accepted('missing'))
+    expect(screen.getByText('No longer in the glossary.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled()
+  })
+
+  it('notes an edited style guide, links to it and disables Roll back', () => {
+    const base = styleGuideProposal(2, { status: 'accepted' })
+    view({ ...base, payload: { ...base.payload, live: { state: 'edited' } } })
+    expect(screen.getByText('The style guide was edited since this was accepted.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Style guide' })).toHaveAttribute('href', '/p/x/settings/style-guide')
+    expect(screen.getByRole('button', { name: 'Roll back' })).toBeDisabled()
+  })
+
+  it('leaves a same proposal exactly as today', () => {
+    view(accepted('same'))
+    expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled()
+    expect(screen.queryByRole('heading', { name: 'In the glossary now' })).toBeNull()
+    expect(screen.getByLabelText('English')).toBeInTheDocument()
   })
 })
