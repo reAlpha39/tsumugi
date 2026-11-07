@@ -16,9 +16,11 @@ function QuotaQuestion({ slug, status, now }: { slug: string; status: RunStatus;
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const timer = setInterval(() => setTime(now()), 15_000)
-    return () => clearInterval(timer)
-  }, [now])
+    const remaining = new Date(status.quota!.resets_at).getTime() - now().getTime()
+    if (!Number.isFinite(remaining) || remaining <= 0) return
+    const timer = setTimeout(() => setTime(now()), Math.min(remaining, 15_000))
+    return () => clearTimeout(timer)
+  }, [now, status.quota, time])
 
   const quota = status.quota
   if (!quota || !status.jobId || !['running', 'paused'].includes(status.state)) return null
