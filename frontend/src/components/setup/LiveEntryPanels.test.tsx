@@ -42,9 +42,14 @@ describe('LiveEntryPanels', () => {
     const { container } = view()
     expect(screen.getByRole('heading', { name: 'Proposed by the Scan' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'In the glossary now' })).toBeInTheDocument()
-    const struck = [...container.querySelectorAll('s')].map((el) => el.textContent)
-    expect(struck).toEqual(['Hakarigoto', 'fixed'])
-    expect(container.querySelectorAll('mark')).toHaveLength(2)
+    expect(container.querySelectorAll('s')).toHaveLength(0)
+    // Each changed field shows the History diff: the proposed value removed, the live value added.
+    const changes = screen.getAllByRole('group', { name: 'Changes' })
+    expect(changes).toHaveLength(2)
+    const rowsOf = (group: HTMLElement) =>
+      [...group.querySelectorAll('[data-kind]')].map((el) => [el.getAttribute('data-kind'), el.textContent])
+    expect(rowsOf(changes[0])).toEqual([['del', '−Hakarigoto'], ['add', '+Weighing']])
+    expect(rowsOf(changes[1])).toEqual([['del', '−fixed'], ['add', '+flexible']])
   })
 
   it('lists the live forms with their when-notes and tags an owner form', () => {
