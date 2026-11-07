@@ -6,6 +6,7 @@ in the 2.1.x one, and no `[`, `<` or `\\` in any message.
 - Ruby is handed over as `base《reading》`, the way Kirikiri, BGI and Artemis hand one over: the prompt says the 《》
   text is a hint never to output, and export drops it, because the engine would draw it as furigana over English. A
   reading can carry the joke or a name (`{ＰＮ:ペンネーム}`), which the model can tell from furigana and a regex cannot.
+- `{base;・}` marks emphasis in Tengoku no Vinea, which also has one `{base;}`; keep the text without the mark.
 - A `%` code (`%` then capitals, then digits) is kept: the view carries `[Tn]` and export writes the code back
   verbatim. `[Tn]`, not `[[Tn]]`, for the reason in `bgi/markup.py`: the pipeline reads this source with the Kirikiri
   parser, which masks `[Tn]` into a kept tag QC checks. A `%` with no capital after it is a percent sign.
@@ -17,6 +18,7 @@ in the 2.1.x one, and no `[`, `<` or `\\` in any message.
 import re
 
 RUBY = re.compile(r"\{(?P<base>[^{}:\[\]]+):(?P<reading>[^{}\[\]]*)\}")
+EMPHASIS = re.compile(r"\{([^{}:;\[\]]+);・?\}")
 CODE = re.compile(r"%[A-Z]+\d*")
 ANGLE = re.compile(r"[\u300a\u300b]")
 BRACKET = re.compile(r"[{}\[\]]")
@@ -34,7 +36,8 @@ def to_plain(message: str) -> tuple[str, tuple[str, ...]]:
     """
     if found := ANGLE.search(message):
         raise UnknownMarkup(f"unknown AdvHD markup at {message[max(0, found.start() - 5):found.end() + 5]!r}")
-    text = RUBY.sub(lambda m: f"{m['base']}《{m['reading'].strip()}》" if m["reading"].strip() else m["base"], message)
+    text = EMPHASIS.sub(r"\1", message)
+    text = RUBY.sub(lambda m: f"{m['base']}《{m['reading'].strip()}》" if m["reading"].strip() else m["base"], text)
     if found := BRACKET.search(text):
         raise UnknownMarkup(f"unknown AdvHD markup at {text[max(0, found.start() - 5):found.end() + 5]!r}")
     tokens: list[str] = []

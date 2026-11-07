@@ -17,6 +17,19 @@ def test_a_blank_reading_leaves_the_base():
     assert to_plain("{雨:}が降る") == ("雨が降る", ())
 
 
+def test_emphasis_marks_leave_the_words_without_a_reading_hint():
+    assert to_plain("{これ;・}は大切") == ("これは大切", ())
+
+
+def test_empty_emphasis_mark_keeps_the_words():
+    assert to_plain("{魔女が出なくなった;}だろ？") == ("魔女が出なくなっただろ？", ())
+
+
+def test_unknown_semicolon_markup_is_refused():
+    with pytest.raises(UnknownMarkup):
+        to_plain("{これ;unknown}")
+
+
 def test_a_control_code_is_a_kept_token():
     assert to_plain("%XS20「待って！」") == ("[T0]「待って！」", ("%XS20",))
 
