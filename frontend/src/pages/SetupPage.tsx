@@ -5,6 +5,7 @@ import { primaryButton, secondaryButton } from '../components/common/buttons'
 import type { Chip } from '../components/common/FilterChips'
 import { isTyping } from '../components/common/isTyping'
 import { ProposalDetail } from '../components/setup/ProposalDetail'
+import { isEditedSince } from '../components/setup/live'
 import { ProposalList } from '../components/setup/ProposalList'
 import { FlaggedItems } from '../components/setup/FlaggedItems'
 import { PendingForms } from '../components/setup/PendingForms'
@@ -45,10 +46,15 @@ const TABS: { key: TabKey; label: string }[] = [
 const PANEL_ID = 'setup-tabpanel'
 const tabId = (key: TabKey) => `setup-tab-${key}`
 
+// 'edited' is a view over accepted proposals, not a status of its own.
+type QueueFilter = ProposalStatus | 'edited'
+const inFilter = (item: Proposal, filter: QueueFilter) =>
+  filter === 'edited' ? isEditedSince(item) : item.status === filter
+
 const NO_COUNTS: Record<ProposalStatus, number> = { pending: 0, flagged: 0, accepted: 0, rejected: 0 }
 
 function nextSelection(
-  prevFilter: string,
+  prevFilter: QueueFilter,
   prevItems: Proposal[],
   newItems: Proposal[],
   currentId: number,
@@ -56,14 +62,14 @@ function nextSelection(
   const at = prevItems.findIndex((i) => i.id === currentId)
   if (at >= 0) {
     for (let i = at + 1; i < newItems.length; i++) {
-      if (newItems[i].status === prevFilter) return newItems[i].id
+      if (inFilter(newItems[i], prevFilter)) return newItems[i].id
     }
     for (let i = 0; i < at; i++) {
-      if (newItems[i].status === prevFilter) return newItems[i].id
+      if (inFilter(newItems[i], prevFilter)) return newItems[i].id
     }
   }
   const current = newItems.find((i) => i.id === currentId)
-  if (current && current.status === prevFilter) return currentId
+  if (current && inFilter(current, prevFilter)) return currentId
   return null
 }
 
@@ -106,7 +112,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   const [entryFlagCount, setEntryFlagCount] = useState(0)
   const [items, setItems] = useState<Proposal[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [filter, setFilter] = useState<ProposalStatus>('pending')
+  const [filter, setFilter] = useState<QueueFilter>('pending')
   const [activeTab, setActiveTab] = useState<TabKey>('glossary')
 
   const [loaded, setLoaded] = useState(false)
@@ -138,12 +144,12 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     setSelectedId((prev) => {
       const currentFilter = filterRef.current
       if (prev === null) {
-        const first = data.items.find((i) => i.status === currentFilter)
+        const first = data.items.find((i) => inFilter(i, currentFilter))
         return first?.id ?? data.items[0]?.id ?? null
       }
-      const kept = data.items.some((i) => i.id === prev && i.status === currentFilter)
+      const kept = data.items.some((i) => i.id === prev && inFilter(i, currentFilter))
       if (kept) return prev
-      const first = data.items.find((i) => i.status === currentFilter)
+      const first = data.items.find((i) => inFilter(i, currentFilter))
       return first?.id ?? null
     })
   }, [])
@@ -206,7 +212,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       const step = e.key === 'j' || e.key === 'J' ? 1 : e.key === 'k' || e.key === 'K' ? -1 : 0
       if (!step || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
 
-      const filtered = items.filter((i) => i.status === filter)
+      const filtered = items.filter((i) => inFilter(i, filter))
       const at = filtered.findIndex((i) => i.id === selectedId)
       if (at < 0) {
         if (filtered.length > 0) setSelectedId(filtered[0].id)
@@ -390,15 +396,15 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
 
   const handleFilterChange = (nextFilter: string) => {
     setError(null)
-    const newFilter = nextFilter as ProposalStatus
+    const newFilter = nextFilter as QueueFilter
     setFilter(newFilter)
-    const filtered = items.filter((i) => i.status === newFilter)
+    const filtered = items.filter((i) => inFilter(i, newFilter))
     const isKept = filtered.some((i) => i.id === selectedId)
     setSelectedId(isKept ? selectedId : (filtered[0]?.id ?? null))
   }
 
   // The proposal the detail pane shows (the one the assistant is told about).
-  const shownId = isOwnTab(activeTab) ? undefined : items.find((i) => i.id === selectedId && i.status === filter)?.id
+  const shownId = isOwnTab(activeTab) ? undefined : items.find((i) => i.id === selectedId && inFilter(i, filter))?.id
   useAssistantFocus({ proposal_id: shownId })
   useAssistantChanges(() => void reload())
 
@@ -454,6 +460,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     { key: 'pending', label: 'Pending', count: counts.pending },
     { key: 'accepted', label: 'Accepted', count: counts.accepted },
     { key: 'rejected', label: 'Rejected', count: counts.rejected },
+    { key: 'edited', label: 'Edited since', count: items.filter(isEditedSince).length },
   ]
 
   const acceptAllCount = (pendingByKind.glossary ?? 0) + (pendingByKind.character ?? 0)
@@ -466,7 +473,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     (flaggedByKind.character ?? 0) +
     (flaggedByKind.style_guide ?? 0)
 
-  const filteredItems = items.filter((i) => i.status === filter)
+  const filteredItems = items.filter((i) => inFilter(i, filter))
   const selectedProposal = filteredItems.find((i) => i.id === selectedId) ?? null
 
   return (

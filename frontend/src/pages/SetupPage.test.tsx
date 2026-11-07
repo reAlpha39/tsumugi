@@ -75,6 +75,55 @@ describe('SetupPage', () => {
     expect(screen.getByRole('heading', { level: 3, name: '秤事1' })).toBeInTheDocument()
   })
 
+  const liveAccepted = (id: number, key: string, state: 'same' | 'edited') => {
+    const base = proposal(id, { key, status: 'accepted' })
+    return { ...base, payload: { ...base.payload, live: { state } } } as ReturnType<typeof proposal>
+  }
+
+  it('the Edited since chip counts and lists only edited accepted proposals', async () => {
+    const edited = liveAccepted(1, '編集済み', 'edited')
+    const same = liveAccepted(2, '同じ', 'same')
+    const pending = proposal(3, { key: '保留', status: 'pending' })
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([edited, same, pending]))
+
+    render(
+      <MemoryRouter>
+        <SetupPage slug="s" />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: /edited since 1/i }))
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    expect(within(queue).getByText('編集済み')).toBeInTheDocument()
+    expect(within(queue).queryByText('同じ')).toBeNull()
+    expect(within(queue).queryByText('保留')).toBeNull()
+  })
+
+  it('selecting a proposal under Edited since keeps it selected', async () => {
+    const e1 = liveAccepted(1, '編集一', 'edited')
+    const e2 = liveAccepted(2, '編集二', 'edited')
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([e1, e2]))
+    vi.spyOn(api, 'getChat').mockReturnValue(new Promise(() => {}))
+    function Probe() {
+      const { context } = useAssistant()
+      return <output>{JSON.stringify(context)}</output>
+    }
+    render(
+      <MemoryRouter initialEntries={['/p/s/reference']}>
+        <AssistantProvider slug="s">
+          <SetupPage slug="s" />
+          <Probe />
+        </AssistantProvider>
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: /edited since 2/i }))
+    const queue = screen.getByRole('region', { name: 'Queue' })
+    await userEvent.click(within(queue).getByText('編集二'))
+    expect(screen.getByRole('heading', { level: 3, name: '編集二' })).toBeInTheDocument()
+    expect(screen.getByText('{"page":"Reference","proposal_id":2}')).toBeInTheDocument()
+  })
+
   it('tells the assistant which proposal is shown', async () => {
     vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(7, { status: 'pending', key: '秤事' })]))
     vi.spyOn(api, 'getChat').mockReturnValue(new Promise(() => {}))

@@ -530,6 +530,20 @@ export interface ProposalSample {
   translation: string | null
 }
 
+/** What the glossary holds now for an accepted proposal (set by GET /proposals). */
+export type LiveGlossary = {
+  state: 'same' | 'edited' | 'missing'
+  entry?: {
+    id: number
+    source_term: string
+    target_term: string
+    category: GlossaryCategory
+    notes: string
+    kind: GlossaryKind
+    forms: { text: string; when_note: string; status: string; origin: string }[]
+  }
+}
+
 export interface GlossaryPayload {
   english: string
   category: GlossaryCategory
@@ -543,6 +557,8 @@ export interface GlossaryPayload {
   sample_line_ids: number[]
   /** Set when the judge looked at the proposal; a flagged one carries its doubt here. */
   judged?: { verdict: string; reason: string; runner?: string; gate?: string; english?: string }
+  /** Only on accepted proposals. */
+  live?: LiveGlossary
 }
 
 export interface CharacterPayload {
@@ -562,6 +578,8 @@ export interface StyleGuidePayload {
   text: string
   based_on: string
   sample_line_ids: number[]
+  /** Only on accepted proposals. */
+  live?: { state: 'same' | 'edited' }
 }
 
 export interface GlossaryProposal {

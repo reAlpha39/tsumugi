@@ -248,4 +248,61 @@ describe('ProposalList', () => {
     expect(within(rows[2]).getByText('Accepted')).toBeInTheDocument()
     expect(within(rows[3]).getByText('Rejected')).toBeInTheDocument()
   })
+  describe('live glossary state', () => {
+    const entry = (target_term: string, forms: { text: string; status: string }[] = []) => ({
+      id: 9,
+      source_term: '飼い主くん',
+      target_term,
+      category: 'concept' as const,
+      notes: '',
+      kind: 'fixed' as const,
+      forms: forms.map((f) => ({ ...f, when_note: '', origin: 'owner' })),
+    })
+    const accepted = (key: string, english: string, live: unknown) => {
+      const base = proposal(1, { key, status: 'accepted' })
+      return { ...base, payload: { ...base.payload, english, live } } as ReturnType<typeof proposal>
+    }
+    const renderOne = (item: ReturnType<typeof proposal>) => {
+      render(<ProposalList items={[item]} selectedId={null} onSelect={vi.fn()} chips={chips} filter="accepted" onFilter={vi.fn()} />)
+      return within(screen.getByRole('region', { name: 'Queue' })).getByRole('button')
+    }
+
+    it('shows Edited in Glossary and the live entry for an edited proposal', () => {
+      const row = renderOne(accepted('飼い主くん', 'Owner-kun', { state: 'edited', entry: entry('owner') }))
+      expect(within(row).getByText('Edited in Glossary')).toBeInTheDocument()
+      expect(within(row).queryByText('Accepted')).toBeNull()
+      expect(row).toHaveTextContent('Now 飼い主くん → owner')
+      expect(within(row).getByText('Owner-kun').tagName).toBe('S')
+    })
+
+    it('lists listed forms after the main English, not pending ones', () => {
+      const row = renderOne(
+        accepted('叔母さん', 'Aunt', {
+          state: 'edited',
+          entry: { ...entry('Aunt', [{ text: 'Auntie', status: 'listed' }, { text: 'Auntie-san', status: 'pending' }]), source_term: '叔母さん' },
+        }),
+      )
+      expect(row).toHaveTextContent('Now 叔母さん → Aunt, Auntie ·')
+      expect(row).not.toHaveTextContent('Auntie-san')
+    })
+
+    it('shows Removed from Glossary for a missing entry and keeps the proposed English', () => {
+      const row = renderOne(accepted('飼い主くん', 'Owner-kun', { state: 'missing' }))
+      expect(within(row).getByText('Removed from Glossary')).toBeInTheDocument()
+      expect(row).toHaveTextContent('Owner-kun')
+      expect(within(row).queryByText('Owner-kun')?.tagName).not.toBe('S')
+    })
+
+    it('keeps Accepted for a same proposal', () => {
+      const row = renderOne(accepted('飼い主くん', 'Owner-kun', { state: 'same', entry: entry('Owner-kun') }))
+      expect(within(row).getByText('Accepted')).toBeInTheDocument()
+      expect(row).toHaveTextContent('Owner-kun')
+    })
+
+    it('marks an edited style guide', () => {
+      const sg = styleGuideProposal(2, { status: 'accepted' })
+      const row = renderOne({ ...sg, payload: { ...sg.payload, live: { state: 'edited' } } } as unknown as ReturnType<typeof proposal>)
+      expect(within(row).getByText('Edited in Style guide')).toBeInTheDocument()
+    })
+  })
 })

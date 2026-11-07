@@ -1,5 +1,6 @@
-import { useEffect, useRef, type JSX } from 'react'
+import { useEffect, useRef, type JSX, type ReactNode } from 'react'
 import type { Proposal } from '../../types'
+import { isEditedSince } from './live'
 import { Card } from '../common/Card'
 import { FilterChips, type Chip } from '../common/FilterChips'
 import { Pill, type PillTone } from '../common/Pill'
@@ -16,6 +17,12 @@ export interface ProposalListProps {
 
 function proposalListPill(item: Proposal): { label: string; tone: PillTone } | null {
   if (item.status === 'accepted') {
+    if (isEditedSince(item)) {
+      return { label: item.kind === 'style_guide' ? 'Edited in Style guide' : 'Edited in Glossary', tone: 'ochre' }
+    }
+    if (item.kind === 'glossary' && item.payload.live?.state === 'missing') {
+      return { label: 'Removed from Glossary', tone: 'neutral' }
+    }
     return { label: 'Accepted', tone: 'moss' }
   }
   if (item.status === 'rejected') {
@@ -39,6 +46,11 @@ function proposalListPill(item: Proposal): { label: string; tone: PillTone } | n
   return null
 }
 
+function liveEnglish(entry: { target_term: string; forms: { text: string; status: string }[] }): string {
+  const listed = entry.forms.filter((f) => f.status === 'listed').map((f) => f.text)
+  return [entry.target_term, ...listed].join(', ')
+}
+
 function ProposalRow({
   item,
   selected,
@@ -58,7 +70,7 @@ function ProposalRow({
   const pill = proposalListPill(item)
 
   let title: JSX.Element
-  let subtitle: string
+  let subtitle: ReactNode
 
   if (item.kind === 'glossary') {
     title = (
@@ -66,7 +78,16 @@ function ProposalRow({
         {item.key}
       </span>
     )
-    subtitle = item.payload.english
+    const live = item.payload.live
+    subtitle =
+      live?.state === 'edited' && live.entry ? (
+        <>
+          Now {live.entry.source_term} → {liveEnglish(live.entry)} · proposed{' '}
+          <s>{item.payload.english}</s>
+        </>
+      ) : (
+        item.payload.english
+      )
   } else if (item.kind === 'character') {
     title = (
       <span lang="ja" className="truncate text-body font-medium text-ink">
