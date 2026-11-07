@@ -353,3 +353,28 @@ def test_api_result_preserves_the_parser_rejection_reason():
 
 def test_api_runner_carries_chunk_size():
     assert ApiRunner(RunnerConfig(name="x", base_url="http://h", model="m", chunk_size=8), None).chunk_size == 8
+
+
+CUT_MAP = '{\n "2309": {"action": "keep", "note": ""},\n "2310": {"action": "keep", "note": ""},\n "2311": {"action": "rewr'
+
+
+def test_a_map_cut_inside_the_third_entry_keeps_the_first_two():
+    assert set(parse_reply(CUT_MAP, [2309, 2310, 2311], review=True)) == {2309, 2310}
+
+
+def test_a_map_cut_inside_a_key_keeps_the_entries_before_it():
+    assert set(parse_reply('{"1": {"text": "a"}, "2": {"text": "b"}, "3', [1, 2, 3])) == {1, 2}
+
+
+def test_a_list_cut_inside_the_third_object_keeps_two():
+    text = '[{"id": 1, "text": "a"}, {"id": 2, "text": "b"}, {"id": 3, "te'
+    assert set(parse_reply(text, [1, 2, 3])) == {1, 2}
+
+
+def test_a_complete_entry_that_fails_the_stage_check_is_skipped_and_the_walk_goes_on():
+    text = '{"1": {"action": "rewrite", "text": ""}, "2": {"action": "keep"}, "3": {"act'
+    assert set(parse_reply(text, [1, 2, 3], review=True, note_optional=True)) == {2}
+
+
+def test_a_cut_reply_inside_a_code_fence_is_walked_too():
+    assert set(parse_reply('```json\n{"1": {"text": "a"}, "2": {"te', [1, 2])) == {1}
