@@ -181,6 +181,45 @@ test.describe('layout sweep', () => {
     expect(await sweep(page)).toEqual([])
   })
 
+  test('quota card and pipeline setting fit in both themes at 896 and 1440', async ({ page }) => {
+    const quota = {
+      runner: 'agy-gemini-medium',
+      resets_at: '2026-11-07T07:32:00Z',
+      fallback: 'deepseek-4-1-1017',
+      decided: null,
+    }
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout/jobs/latest', async route => {
+      const response = await route.fetch()
+      const job = await response.json()
+      await route.fulfill({ response, json: { ...job, status: 'running', quota } })
+    })
+
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/triage')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        const card = page.getByRole('status').filter({ hasText: 'agy-gemini-medium has reached its quota.' })
+        await expect(card).toBeVisible()
+        const bounds = await card.evaluate(el => {
+          const { left, right, top, bottom } = el.getBoundingClientRect()
+          return { left, right, top, bottom, width: window.innerWidth, height: window.innerHeight }
+        })
+        expect(bounds.left, `card left at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+        expect(bounds.right, `card right at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.width)
+        expect(bounds.top, `card top at ${width}px in ${theme}`).toBeGreaterThanOrEqual(0)
+        expect(bounds.bottom, `card bottom at ${width}px in ${theme}`).toBeLessThanOrEqual(bounds.height)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `triage overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+
+        await page.goto('/p/layout/settings/pipeline')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await expect(page.getByText("When agy's quota runs out")).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `pipeline overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+      }
+    }
+  })
+
   test('Projects toolbar keeps search and equal filters on one row at 896 and 1440', async ({ page }) => {
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
     await page.goto('/')
