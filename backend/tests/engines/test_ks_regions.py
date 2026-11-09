@@ -215,3 +215,26 @@ def test_render_script_round_trips_with_blank_lines_on():
     assert render_script(data, config, {}) == data
     result = render_script(data, config, {1: Edit(r[1].source_hash, None, "Changed")})
     assert decode_script(result)[0] == "【忍】\r\n「えっと」\r\n\r\nChanged\r\n\r\n"
+
+
+def test_eval_choice_regions_and_splicing():
+    text = (
+        "[select2]\r\n"
+        "[eval exp=\"f.target1 = '*c1'\"][eval exp=\"f.sel1 ='『選択肢１』'\"]\r\n"
+        "[eval exp=\"f.target2 = '*c2'\"][eval exp=\"f.sel2 ='『選択肢２』'\"]\r\n"
+        "[endselect2]"
+    )
+    config = ParserConfig()
+    r = parse(text, config)
+    assert len(r) == 2
+    assert (r[0].kind, r[0].line_type, r[0].body_raw) == ("eval_choice", "choice", "『選択肢１』")
+    assert (r[1].kind, r[1].line_type, r[1].body_raw) == ("eval_choice", "choice", "『選択肢２』")
+
+    data = ks_bytes(text, "cp932")
+    edits = {
+        0: Edit(r[0].source_hash, None, "Option 1"),
+        1: Edit(r[1].source_hash, None, "Option 2's choice"),
+    }
+    rendered = decode_script(render_script(data, config, edits))[0]
+    assert "[eval exp=\"f.sel1 ='Option 1'\"]" in rendered
+    assert "[eval exp=\"f.sel2 ='Option 2\\'s choice'\"]" in rendered

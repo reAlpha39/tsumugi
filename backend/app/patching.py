@@ -79,7 +79,7 @@ def collect_exports(db: Session, project: Project, adapter: EngineAdapter) -> di
                 if plain
                 else wrap_for_export(text, project.chars_per_line)
             )
-        elif kind == "attr":
+        elif kind in ("attr", "eval_choice"):
             body = line.translation.replace("[[", "[")
         else:  # a choice pair's text: raw script text, never wrapped
             body = line.translation

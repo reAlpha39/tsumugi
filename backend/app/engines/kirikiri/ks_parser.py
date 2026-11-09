@@ -348,7 +348,7 @@ def tokenize(text: str, config: ParserConfig, at_line_start: bool = True) -> lis
 
 # --- regions ----------------------------------------------------------------
 
-RegionKind = Literal["message", "choice_pair", "attr"]
+RegionKind = Literal["message", "choice_pair", "attr", "eval_choice"]
 LineType = Literal["dialogue", "narration", "choice"]
 
 
@@ -372,6 +372,7 @@ class Region:
 
 
 _BODY_GAP = re.compile(r"[ \t\r\n]*")
+_EVAL_CHOICE_RE = re.compile(r"f\.sel\w*(?:\[.*?\])?\s*=\s*(['\"])(.*?)\1")
 
 
 def _translatable(value: str) -> bool:
@@ -460,10 +461,20 @@ def _parse(
     for tok in tokenize(text, config):
         named = tok.kind in ("tag", "cmd")
         attrs = [a for a in tok.attrs if (tok.name, a.name) in text_attrs]
+        eval_choices = []
+        if named and tok.name == "eval":
+            for a in tok.attrs:
+                if a.name == "exp":
+                    for m in _EVAL_CHOICE_RE.finditer(a.value):
+                        val = m.group(2)
+                        if val.strip() and not val.startswith("*") and _translatable(val):
+                            s = a.start + 1 + m.start(1)
+                            e = a.start + 1 + m.end(2) + 1
+                            eval_choices.append((s, e, val, m.group(1)))
         blank_boundary = config.blank_line_ends_message and tok.kind == "newline" and (
             previous is not None and previous.kind == "newline"
         )
-        if blank_boundary or tok.kind in ("label", "skip") or named and (
+        if blank_boundary or tok.kind in ("label", "skip") or eval_choices or named and (
             tok.name in boundary_tags or tok.name in closer_of or tok.name == closer or attrs
         ):
             close(seg, closer is not None)
@@ -474,6 +485,11 @@ def _parse(
                     out.append((region, None))
                     if leads is not None:
                         leads.append(())
+            for s, e, val, q in eval_choices:
+                region = Region(len(out), "eval_choice", "choice", s, e, val, None, None, s + 1, val, quote=q)
+                out.append((region, None))
+                if leads is not None:
+                    leads.append(())
             seg, closer = [], closer_of.get(tok.name) if named else None
         else:
             seg.append(tok)
@@ -560,7 +576,11 @@ def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> 
         if not 0 <= ordinal < len(parsed) or parsed[ordinal][0].source_hash != edit.source_hash:
             raise StaleRegion(ordinal)
         region, speaker_attr = parsed[ordinal]
-        if region.kind == "attr":
+        if region.kind == "eval_choice":
+            q = region.quote or "'"
+            body = edit.body.replace(q, f"\\{q}")
+            splices.append((region.start, region.end, f"{q}{body}{q}"))
+        elif region.kind == "attr":
             splices.append((region.start, region.end, _quote_attr(edit.body, region.quote)))
         else:
             body = edit.body
