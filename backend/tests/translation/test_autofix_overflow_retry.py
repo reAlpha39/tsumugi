@@ -199,3 +199,23 @@ def test_changes_during_retry_preserve_baseline(ctx_with_lines, make_job_ctx, ch
     run_job(ctx, job, runner, stage="autofix")
     with ctx.Session() as db:
         assert db.get(Line, lid).translation == OLD
+
+
+def test_real_blocked_ladder_answer_does_not_restart_at_full_context(ctx_with_lines, make_job_ctx):
+    ctx, lines = ctx_with_lines
+    lid = lines[1].id
+    seed(ctx, [lid])
+
+    class BlockedThenOverflow(Shortener):
+        def translate(self, req, on_retry=None):
+            self.requests.append(req)
+            if len(self.requests) == 1:
+                raise RunnerError("blocked", reason="blocked")
+            return RunnerResult({lid: Reply(REJECTED, None) for lid in req.line_ids}, 100, 20, 5, "fake")
+
+    runner = BlockedThenOverflow()
+    job = make_job_ctx(ctx, stage="draft", options={"pipeline": True})
+    run_job(ctx, job, runner, stage="autofix")
+    assert len(runner.requests) == 2
+    with ctx.Session() as db:
+        assert db.get(Line, lid).translation == OLD
