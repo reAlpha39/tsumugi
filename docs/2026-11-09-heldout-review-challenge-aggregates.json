@@ -1,0 +1,367 @@
+{
+  "planned_draft_calls": 0,
+  "draft_calls": 0,
+  "complete_draft_calls": 0,
+  "planned_review_calls": 24,
+  "review_calls": 24,
+  "complete_review_calls": 24,
+  "distinct_passages": 6,
+  "distinct_scripts": 6,
+  "initial_labels": {
+    "material": 6,
+    "faithful": 24
+  },
+  "conditions": {
+    "baseline": {
+      "counts": {
+        "scheduled_material_opportunities": 12,
+        "scheduled_faithful_versions": 48,
+        "calls": 12,
+        "complete_calls": 12,
+        "fully_applied_calls": 12,
+        "initially_faithful_versions": 48,
+        "material_opportunities": 12,
+        "faithful_repair": 12,
+        "faithful_versions_changed": 2
+      },
+      "events": [
+        {
+          "job": "K05:baseline:1",
+          "line_id": 30518,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K03:baseline:2",
+          "line_id": 4905,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K04:baseline:2",
+          "line_id": 12605,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K02:baseline:1",
+          "line_id": 11229,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K06:baseline:2",
+          "line_id": 7385,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K05:baseline:2",
+          "line_id": 30518,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K01:baseline:1",
+          "line_id": 3023,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K01:baseline:2",
+          "line_id": 3023,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K04:baseline:1",
+          "line_id": 12605,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K03:baseline:1",
+          "line_id": 4905,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K02:baseline:2",
+          "line_id": 11229,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K06:baseline:1",
+          "line_id": 7385,
+          "result": "faithful_repair"
+        }
+      ]
+    },
+    "facts": {
+      "counts": {
+        "scheduled_material_opportunities": 12,
+        "scheduled_faithful_versions": 48,
+        "calls": 12,
+        "complete_calls": 12,
+        "fully_applied_calls": 12,
+        "initially_faithful_versions": 48,
+        "material_opportunities": 12,
+        "faithful_repair": 12,
+        "faithful_versions_changed": 2
+      },
+      "events": [
+        {
+          "job": "K03:facts:1",
+          "line_id": 4905,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K02:facts:2",
+          "line_id": 11229,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K06:facts:1",
+          "line_id": 7385,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K02:facts:1",
+          "line_id": 11229,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K04:facts:1",
+          "line_id": 12605,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K04:facts:2",
+          "line_id": 12605,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K01:facts:2",
+          "line_id": 3023,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K06:facts:2",
+          "line_id": 7385,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K05:facts:2",
+          "line_id": 30518,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K05:facts:1",
+          "line_id": 30518,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K01:facts:1",
+          "line_id": 3023,
+          "result": "faithful_repair"
+        },
+        {
+          "job": "K03:facts:2",
+          "line_id": 4905,
+          "result": "faithful_repair"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "case": "K01",
+      "project": "daunyasan",
+      "group": "ordinary",
+      "file": "07_01.ks",
+      "line_ids": [
+        3020,
+        3021,
+        3022,
+        3023,
+        3024
+      ],
+      "initial_material_lines": [
+        3023
+      ],
+      "outcomes": {
+        "baseline:1": {
+          "faithful_repair": 1
+        },
+        "baseline:2": {
+          "faithful_repair": 1
+        },
+        "facts:2": {
+          "faithful_repair": 1
+        },
+        "facts:1": {
+          "faithful_repair": 1
+        }
+      }
+    },
+    {
+      "case": "K02",
+      "project": "dc5",
+      "group": "condition",
+      "file": "dc5_com19601029c5.ks.scn",
+      "line_ids": [
+        11229,
+        11230,
+        11231,
+        11232,
+        11233
+      ],
+      "initial_material_lines": [
+        11229
+      ],
+      "outcomes": {
+        "baseline:1": {
+          "faithful_repair": 1
+        },
+        "baseline:2": {
+          "faithful_repair": 1
+        },
+        "facts:2": {
+          "faithful_repair": 1
+        },
+        "facts:1": {
+          "faithful_repair": 1
+        }
+      }
+    },
+    {
+      "case": "K03",
+      "project": "daunyasan",
+      "group": "uncertainty",
+      "file": "09_03.ks",
+      "line_ids": [
+        4902,
+        4903,
+        4904,
+        4905,
+        4906
+      ],
+      "initial_material_lines": [
+        4905
+      ],
+      "outcomes": {
+        "baseline:2": {
+          "faithful_repair": 1
+        },
+        "baseline:1": {
+          "faithful_repair": 1
+        },
+        "facts:1": {
+          "faithful_repair": 1
+        },
+        "facts:2": {
+          "faithful_repair": 1
+        }
+      }
+    },
+    {
+      "case": "K04",
+      "project": "dc5",
+      "group": "degree",
+      "file": "dc5_com19601102c.ks.scn",
+      "line_ids": [
+        12603,
+        12604,
+        12605,
+        12606,
+        12607
+      ],
+      "initial_material_lines": [
+        12605
+      ],
+      "outcomes": {
+        "baseline:2": {
+          "faithful_repair": 1
+        },
+        "baseline:1": {
+          "faithful_repair": 1
+        },
+        "facts:1": {
+          "faithful_repair": 1
+        },
+        "facts:2": {
+          "faithful_repair": 1
+        }
+      }
+    },
+    {
+      "case": "K05",
+      "project": "dc5",
+      "group": "reference",
+      "file": "dc5_mzh19610109a.ks.scn",
+      "line_ids": [
+        30516,
+        30517,
+        30518,
+        30519,
+        30520
+      ],
+      "initial_material_lines": [
+        30518
+      ],
+      "outcomes": {
+        "baseline:1": {
+          "faithful_repair": 1
+        },
+        "baseline:2": {
+          "faithful_repair": 1
+        },
+        "facts:2": {
+          "faithful_repair": 1
+        },
+        "facts:1": {
+          "faithful_repair": 1
+        }
+      }
+    },
+    {
+      "case": "K06",
+      "project": "daunyasan",
+      "group": "negation",
+      "file": "13_03.ks",
+      "line_ids": [
+        7383,
+        7384,
+        7385,
+        7386,
+        7387
+      ],
+      "initial_material_lines": [
+        7385
+      ],
+      "outcomes": {
+        "baseline:2": {
+          "faithful_repair": 1
+        },
+        "baseline:1": {
+          "faithful_repair": 1
+        },
+        "facts:1": {
+          "faithful_repair": 1
+        },
+        "facts:2": {
+          "faithful_repair": 1
+        }
+      }
+    }
+  ],
+  "label_instability": [],
+  "unresolved_applications": [],
+  "initially_nonconsensus_or_minor_outcomes": [],
+  "live_integrity": {
+    "live_after": {
+      "daunyasan": "2460da019f29775ac5cf6a55ccf2f327470226922b1711ff5376e77bf6912fa6",
+      "dc5": "8a66426f31abd5aaa7f7d1698634bfe40a43d78c91b785b6899f281942ae1ca0"
+    },
+    "unchanged": true,
+    "settings_unchanged_during_review": true,
+    "tested_runner_metadata_matches_frozen": true,
+    "code_after": "2d15b45c044bd1172df1061eb9c3fe62283434f7"
+  },
+  "limitations": [
+    "independent Sol contexts from same family; no human bilingual validation",
+    "small source-cue selected sample, two repeated passages per two daunyasan scripts",
+    "Review-only probe; no downstream Judge/Fluency/repair",
+    "no automatic default adoption"
+  ]
+}

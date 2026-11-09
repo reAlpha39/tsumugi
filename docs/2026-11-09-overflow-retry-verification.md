@@ -58,3 +58,8 @@ The serial fact-checklist comparison completed 20/20 calls, with unchanged live 
 ## Deployment
 
 Product code is merged to `main`; the Windows live checkout/server were left on the owner's existing version during verification. A final SSH read-only check confirmed both live project input digests still match and the live checkout remains `e047e63`. The concurrency setting is already active. The product retry becomes live after pulling the published main branch and restarting the server.
+
+
+### Owner restart verified
+
+After the owner's pull/restart, SSH verification found live Windows HEAD `2d15b45c044bd1172df1061eb9c3fe62283434f7`. Both product files match HEAD; importing the deployed checkout confirms the bounded retry and reduced-context provenance fix. The port 8765 listener is PID 20720, started 2026-11-09 12:40:48 UTC, after the updated product files. The supplied LAN address returned frontend HTTP 200; authentication and Settings API succeeded. All six running AGY configurations remain at concurrency 1. This deployment check was read-only for project data and did not start a translation job.
