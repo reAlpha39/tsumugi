@@ -13,7 +13,7 @@ from app.engines.kirikiri.ks_parser import ParserConfig
 from app.engines.kirikiri.tags import mask, mask_translation, unmask
 from app.importer import ORPHANED
 from app.projects import parser_config
-from app.qc.rules import TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
+from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
 from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
@@ -79,6 +79,7 @@ def build_autofix_request(
     before_lines: int = BEFORE_LINES,
     characters: bool = True,
     template: TemplateText | None = None,
+    feedback: dict[int, dict] | None = None,
 ) -> ChunkRequest:
     """Renders the active autofix template with the chunk lines, issues, before context, characters and glossary.
     The blocked-prompt ladder asks for fewer before lines and no characters block."""
@@ -140,9 +141,18 @@ def build_autofix_request(
         "history": "",
         "preview": "",
     }
+    user = render(template.user, values)
+    if feedback:
+        rejected = [{"id": str(line.id), **feedback[line.id]} for line in chunk if line.id in feedback]
+        user += (
+            "\n\nOne retry after a rejected shortening attempt. These candidates were not applied because "
+            "BOX_OVERFLOW remains. Revise once more, preserving every source fact, meaningful qualifier, "
+            "glossary term and style rule. Do not add manual line breaks. Use the same reply format requested above.\n"
+            + json.dumps(rejected, ensure_ascii=False)
+        )
     return ChunkRequest(
         system=render(template.system, values),
-        user=render(template.user, values),
+        user=user,
         line_ids=tuple(line.id for line in chunk),
     )
 
@@ -167,6 +177,23 @@ def _was_restored(db: Session, line: Line, candidate: str) -> bool:
         }:
             return True
     return False
+
+
+def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfig) -> dict | None:
+    """Only an ordinary, overflow-only rejection earns another shortening attempt."""
+    if reply.answered_by or reply.answered_with:
+        return None
+    old = line.qc_issues or []
+    if not old or any(issue["rule"] != BOX_OVERFLOW for issue in old):
+        return None
+    masked = mask(line.source_raw, config)
+    text = with_dialogue_quotes(line.source_raw, unmask(reply.text, masked))
+    new = [asdict(i) for i in run_qc(line.source_raw, text, config, line.qc_ignored, env=qc_env(db))]
+    if not new or any(issue["rule"] != BOX_OVERFLOW for issue in new) or is_progress(old, new):
+        return None
+    if _was_restored(db, line, text):
+        return None
+    return {"rejected_candidate": mask_translation(text, masked), "failed_qc": [i["message"] for i in new]}
 
 
 def apply_fix(
