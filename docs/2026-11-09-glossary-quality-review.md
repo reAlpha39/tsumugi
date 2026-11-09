@@ -24,4 +24,4 @@ The reviewer also checked migrations, API validation/rechecks, nested terms acro
 - Reference comparison layout check with a long exclusion: **1 passed**, sweeping both themes at 896/1440 px.
 - Windows corrected Reference API and rollback tests: **80 passed in 13.83 s**, using the existing isolated Temp checkout.
 
-Original broad suites and Windows real-project-copy evidence remain in `docs/2026-11-09-glossary-quality-verification.md`. No model-quality experiment was repeated. No merge, push or production deployment was performed.
+Original broad suites and Windows real-project-copy evidence remain in `docs/2026-11-09-glossary-quality-verification.md`. No model-quality experiment was repeated. The reviewed implementation was subsequently merged to `main` `e35e63c` after the owner authorized merge and push; the owner will pull and restart the live server. See the verification document for integration results.
