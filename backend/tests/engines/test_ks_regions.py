@@ -238,3 +238,40 @@ def test_eval_choice_regions_and_splicing():
     rendered = decode_script(render_script(data, config, edits))[0]
     assert "[eval exp=\"f.sel1 ='Option 1'\"]" in rendered
     assert "[eval exp=\"f.sel2 ='Option 2\\'s choice'\"]" in rendered
+
+
+@pytest.mark.parametrize("outer,inner", [('"', "'"), ("'", '"'), ("", "'")])
+def test_eval_choice_splicing_preserves_expression_syntax(outer, inner):
+    text = f"[eval exp={outer}f.sel1={inner}選択{inner}{outer}]\r\n次[p]"
+    config = ParserConfig()
+    regions = parse(text, config)
+    translation = 'Say "A" or Bob\'s \\new\nchoice]'
+    result = decode_script(render_script(text.encode(), config, {
+        0: Edit(regions[0].source_hash, None, translation),
+    }))[0]
+    escaped = {
+        '\"': r'Say \x0022A\x0022 or Bob\'s \\new\nchoice]',
+        "'": r'Say \"A\" or Bob\x0027s \\new\nchoice]',
+        "": r'Say\x0020"A"\x0020or\x0020Bob\'s\x0020\\new\nchoice\x005d',
+    }[outer]
+    assert result == f"[eval exp={outer}f.sel1={inner}{escaped}{inner}{outer}]\r\n次[p]"
+    assert len(tokenize(result, config)[0].attrs) == 1
+    assert parse(result, config)[1].body_raw == "次"
+
+
+def test_eval_choice_reads_escaped_quotes_and_preserves_unedited_source():
+    text = r'''[eval exp="f.sel1='私\'の選択';f.sel2='別の選択'"]'''
+    config = ParserConfig()
+    regions = parse(text, config)
+    assert [r.body_raw for r in regions] == [r"私\'の選択", "別の選択"]
+    assert decode_script(render_script(text.encode(), config, {
+        r.ordinal: Edit(r.source_hash, None, r.body_raw) for r in regions
+    }))[0] == text
+    result = decode_script(render_script(text.encode(), config, {
+        1: Edit(regions[1].source_hash, None, "Other"),
+    }))[0]
+    assert result == text.replace("別の選択", "Other")
+    result = decode_script(render_script(text.encode(), config, {
+        0: Edit(regions[0].source_hash, None, "My choice"),
+    }))[0]
+    assert result == text.replace(r"私\'の選択", "My choice")
