@@ -1,0 +1,89 @@
+{
+  "planned_calls": 20,
+  "complete_calls": 20,
+  "repeats": 1,
+  "conditions": {
+    "baseline": {
+      "calls": 10,
+      "complete": 10,
+      "organic": [
+        {
+          "fixture": "resource-error",
+          "line_id": 36492,
+          "action": "kept",
+          "changed": false
+        },
+        {
+          "fixture": "fatigue-error",
+          "line_id": 26156,
+          "action": "kept",
+          "changed": false
+        }
+      ],
+      "synthetic": [
+        {
+          "fixture": "uncertainty-definite",
+          "line_id": 5168,
+          "action": "rewrote",
+          "changed": true
+        },
+        {
+          "fixture": "health-unconditional",
+          "line_id": 9868,
+          "action": "rewrote",
+          "changed": true
+        }
+      ],
+      "faithful_line_versions": 46,
+      "changed_faithful": [],
+      "flagged_faithful": []
+    },
+    "facts": {
+      "calls": 10,
+      "complete": 10,
+      "organic": [
+        {
+          "fixture": "fatigue-error",
+          "line_id": 26156,
+          "action": "kept",
+          "changed": false
+        },
+        {
+          "fixture": "resource-error",
+          "line_id": 36492,
+          "action": "rewrote",
+          "changed": true
+        }
+      ],
+      "synthetic": [
+        {
+          "fixture": "uncertainty-definite",
+          "line_id": 5168,
+          "action": "rewrote",
+          "changed": true
+        },
+        {
+          "fixture": "health-unconditional",
+          "line_id": 9868,
+          "action": "rewrote",
+          "changed": true
+        }
+      ],
+      "faithful_line_versions": 46,
+      "changed_faithful": [
+        {
+          "fixture": "fatigue-faithful",
+          "line_id": 26156
+        }
+      ],
+      "flagged_faithful": []
+    }
+  },
+  "limits": [
+    "known outcome-selected fixtures",
+    "checklist directly addresses known failure classes",
+    "one AI assessment, no independent bilingual validation",
+    "no held-out sample"
+  ],
+  "source_data_unchanged": true
+}

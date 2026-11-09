@@ -24,17 +24,17 @@ One logical QC retry per line. Existing QC, restore protection, re-review, Pause
 **Files:** `backend/app/translation/autofix.py`, `backend/app/translation/pipeline.py`, `backend/tests/translation/test_autofix_overflow_retry.py`.
 **Interfaces:** `build_autofix_request(..., feedback: dict | None = None)` and pipeline `_chunk`; no external API change.
 
-- [ ] Write tests for successful retry, bounded rejection, masking, mixed chunks, restored candidates, owner edits, Stop, retry failures and re-review.
-- [ ] Run the new tests and observe failures due to the absent retry.
-- [ ] Implement eligibility and feedback construction before the single final save.
-- [ ] Run focused translation tests, then full backend suite; report baseline failures explicitly.
-- [ ] Commit product change and tests after review.
+- [x] Write tests for successful retry, bounded rejection, masking, mixed chunks, restored candidates, owner edits, Stop, retry failures and re-review.
+- [x] Run the new tests and observe failures due to the absent retry.
+- [x] Implement eligibility and feedback construction before the single final save.
+- [x] Run focused translation tests, then full backend suite; report baseline failures explicitly.
+- [x] Commit product change and tests after review.
 
 ### Task 2: Windows verification and Review experiment
 
 **Files:** private experiment scripts and a public verification report. Consumes Task 1 code for copy-only Windows replay.
 
-- [ ] Check active work; save and verify AGY max_concurrency=1 without disclosing settings secrets.
-- [ ] Run serial fact-focused Review probes against frozen error and faithful controls; retain raw answers privately and report limits.
-- [ ] Exercise the retry on a Windows project copy, including real runner feedback and production QC/re-review.
-- [ ] Fresh branch review; address material findings, update handoff and report deployment status.
+- [x] Check active work; save and verify AGY max_concurrency=1 without disclosing settings secrets.
+- [x] Run serial fact-focused Review probes against frozen error and faithful controls; retain raw answers privately and report limits.
+- [x] Exercise the retry on a Windows project copy, including real runner feedback and production QC/re-review.
+- [x] Fresh branch review; fix reduced-context provenance (real-flow RED→GREEN). Handoff and deployment status follow the Windows replay.

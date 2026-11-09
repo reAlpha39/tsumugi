@@ -1,0 +1,169 @@
+{
+  "code": "e047e63cea7a27de1aea82b6d9e7348cc50269f6",
+  "runner": "agy-gemini-medium",
+  "max_concurrency": 1,
+  "results_sha256": "98b7a081c6adcb0679b50418287e7d748e488c678f046220a18717fec087de61",
+  "protocol_sha256": "dd37b18bf6265ea84eac32badc73beecb984846173e56a530b3a18383208a260",
+  "calls": [
+    {
+      "id": "1",
+      "fixture": "resource-faithful",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "c004381d53308b0cfd6b0528dc8924d17339571aaf5514de51e897645746d2da",
+      "seconds": 53.48
+    },
+    {
+      "id": "2",
+      "fixture": "resource-error",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "b774e74a8a0ce2767da55c717aa8f8c3b68d76aa2b9c9dc1edc09d91888ccc82",
+      "seconds": 64.9
+    },
+    {
+      "id": "3",
+      "fixture": "fatigue-error",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "be0341b430d090977cc4734fd35c9fce55e26f58bf4c52ab38109901bbdf0d4a",
+      "seconds": 34.13
+    },
+    {
+      "id": "4",
+      "fixture": "uncertainty-definite",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "bf96d7db1271b748b98d541cad296b231b1b8c3997a514757d37c0a86aeef52d",
+      "seconds": 26.08
+    },
+    {
+      "id": "5",
+      "fixture": "resource-error",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "bc4d5c2c1052a47276156bb32739a9e6d401953cbaee083da765fb8c186279f4",
+      "seconds": 33.97
+    },
+    {
+      "id": "6",
+      "fixture": "fatigue-faithful",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "8f2271977b8e9fe838e94b2331fca108127671d99cd937fefd3c7d83ba932bfc",
+      "seconds": 27.11
+    },
+    {
+      "id": "7",
+      "fixture": "control-one",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "3579fb295d36e308b9737f0543489094c289f34c42dc6a6fba9ee0f9a65b321a",
+      "seconds": 18.41
+    },
+    {
+      "id": "8",
+      "fixture": "uncertainty-definite",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "59531db8bee06701163c13d9d75563112dc5aa5cc3d5768f316059633fe89fc7",
+      "seconds": 30.14
+    },
+    {
+      "id": "9",
+      "fixture": "health-unconditional",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "d8204e4dc592c755acf6c5a275f3f2b4a7a8c57771ebc713167c729445036ba0",
+      "seconds": 26.96
+    },
+    {
+      "id": "10",
+      "fixture": "uncertainty-faithful",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "38dab8b2e4b702debbe46ab6b52c1ec61484b3cd2f2193aa13471b9cdbf58e3a",
+      "seconds": 51.12
+    },
+    {
+      "id": "11",
+      "fixture": "health-unconditional",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "da547f4538777c63e91f9721553553e9415d7fc3b7a8c68c48099aa77e11faaa",
+      "seconds": 23.13
+    },
+    {
+      "id": "12",
+      "fixture": "health-faithful",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "235f20445e49984b9a5a1056689d47c8845defa08709c9435a2511fe27763a76",
+      "seconds": 35.81
+    },
+    {
+      "id": "13",
+      "fixture": "control-one",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "c6f31365d0a049384b0502207912dcaa7c99f7e5dc0f02392d2334881eada89a",
+      "seconds": 18.22
+    },
+    {
+      "id": "14",
+      "fixture": "fatigue-error",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "39d0fc7a2c40e90eec0e576319480dd97cadebd16f4ce64ee61bb87378f1567f",
+      "seconds": 15.61
+    },
+    {
+      "id": "15",
+      "fixture": "health-faithful",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "bd9912cce5054a632ff72ed3d07c376c9df6564dafc7829bdf3c7060e44790cb",
+      "seconds": 54.72
+    },
+    {
+      "id": "16",
+      "fixture": "control-two",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "754b4bc81bedde06949e2df05eddf3664d68f4107a010a1ea2794d3c2687d42f",
+      "seconds": 21.75
+    },
+    {
+      "id": "17",
+      "fixture": "uncertainty-faithful",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "e1cac651acdd8d7fa348a57ec4c125f20f56d7be53596aa367bb361eb650648e",
+      "seconds": 29.65
+    },
+    {
+      "id": "18",
+      "fixture": "fatigue-faithful",
+      "condition": "facts",
+      "complete": true,
+      "request_hash": "edbbcda8d506c0a84c5421b894729dc6874b25fe75091d9dbe58184441235998",
+      "seconds": 36.6
+    },
+    {
+      "id": "19",
+      "fixture": "resource-faithful",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "871c854f14358708bd49767f189d4a2e4011968b095b37ef4be4a4c20428f7fc",
+      "seconds": 21.13
+    },
+    {
+      "id": "20",
+      "fixture": "control-two",
+      "condition": "baseline",
+      "complete": true,
+      "request_hash": "6577e57feb9cc843d8bad50c8e6493e8ae33badd356ca27d3f07a030fcac75e1",
+      "seconds": 22.71
+    }
+  ]
+}
