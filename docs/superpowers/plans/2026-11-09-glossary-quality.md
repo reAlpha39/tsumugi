@@ -57,3 +57,5 @@
 - [x] Update master plan, handoff and AGENTS with exact build/test status and Windows field-check steps. No push; leave changes reviewable locally.
 
 Execution: local implementation and author review because the required Sonnet CLI is not authenticated. Evidence and remaining external gates: `docs/2026-11-09-glossary-quality-verification.md`. No merge or push.
+
+Windows field checks subsequently passed on isolated copies over `realpha39@rec39` (code `ea7eb36`, 195 focused tests and both browser themes/widths). Independent Sonnet review is still outstanding because the Windows OAuth session is expired. Live checkout, projects and server were unchanged.
