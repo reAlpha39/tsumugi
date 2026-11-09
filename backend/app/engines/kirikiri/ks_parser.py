@@ -366,13 +366,15 @@ class Region:
     body_raw: str  # attr regions: the unquoted value
     quote: str | None = None  # attr regions only
 
+    outer_quote: str | None = None  # eval choices: enclosing KAG attribute quote
+
     @property
     def source_hash(self) -> str:
         return hashlib.sha1(self.raw.encode("utf-8")).hexdigest()
 
 
 _BODY_GAP = re.compile(r"[ \t\r\n]*")
-_EVAL_CHOICE_RE = re.compile(r"f\.sel\w*(?:\[.*?\])?\s*=\s*(['\"])(.*?)\1")
+_EVAL_CHOICE_RE = re.compile(r"f\.sel\w*(?:\[.*?\])?\s*=\s*(['\"])((?:\\.|(?!\1)[^\\])*)\1")
 
 
 def _translatable(value: str) -> bool:
@@ -468,9 +470,9 @@ def _parse(
                     for m in _EVAL_CHOICE_RE.finditer(a.value):
                         val = m.group(2)
                         if val.strip() and not val.startswith("*") and _translatable(val):
-                            s = a.start + 1 + m.start(1)
-                            e = a.start + 1 + m.end(2) + 1
-                            eval_choices.append((s, e, val, m.group(1)))
+                            s = _value_span(a)[0] + m.start(1)
+                            e = _value_span(a)[0] + m.end(2) + 1
+                            eval_choices.append((s, e, val, m.group(1), a.quote))
         blank_boundary = config.blank_line_ends_message and tok.kind == "newline" and (
             previous is not None and previous.kind == "newline"
         )
@@ -485,8 +487,8 @@ def _parse(
                     out.append((region, None))
                     if leads is not None:
                         leads.append(())
-            for s, e, val, q in eval_choices:
-                region = Region(len(out), "eval_choice", "choice", s, e, val, None, None, s + 1, val, quote=q)
+            for s, e, val, q, outer_quote in eval_choices:
+                region = Region(len(out), "eval_choice", "choice", s, e, val, None, None, s + 1, val, quote=q, outer_quote=outer_quote)
                 out.append((region, None))
                 if leads is not None:
                     leads.append(())
@@ -577,8 +579,17 @@ def render_script(data: bytes, config: ParserConfig, edits: dict[int, Edit]) -> 
             raise StaleRegion(ordinal)
         region, speaker_attr = parsed[ordinal]
         if region.kind == "eval_choice":
+            if edit.body == region.body_raw:
+                continue  # preserve existing TJS escapes when the body is unchanged
             q = region.quote or "'"
-            body = edit.body.replace(q, f"\\{q}")
+            # Escape for both TJS and KAG, whose quoted attributes do not honor backslashes.
+            # Windows TJS hex escapes consume at most four digits (tjs2doc/contents/token.html).
+            escapes = {"\\": r"\\", q: "\\" + q, "\n": r"\n", "\r": r"\r", "\t": r"\t"}
+            if region.outer_quote:
+                escapes[region.outer_quote] = rf"\x{ord(region.outer_quote):04x}"
+            else:
+                escapes.update({c: rf"\x{ord(c):04x}" for c in " ]"})
+            body = "".join(escapes.get(c, c) for c in edit.body)
             splices.append((region.start, region.end, f"{q}{body}{q}"))
         elif region.kind == "attr":
             splices.append((region.start, region.end, _quote_attr(edit.body, region.quote)))
