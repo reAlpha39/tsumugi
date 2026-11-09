@@ -1,0 +1,1333 @@
+{
+  "judge": "one AI judge; no bilingual human validation",
+  "scores_sha256": "2ec3494a7be2d4dc77e243dbd06230a169dc38155ed47735e24facf08d139521",
+  "operational": {
+    "daunyasan": {
+      "baseline": {
+        "attempted": 30,
+        "complete": 28,
+        "missing_ids": 0,
+        "reasons": {
+          "failed": 2
+        },
+        "latency_seconds_median": 31.847,
+        "qc_issues": {
+          "BOX_OVERFLOW": 19
+        },
+        "material_errors": 0,
+        "minor_errors": 0,
+        "judged_candidates": 28,
+        "scores": {
+          "fidelity": 4.0,
+          "naturalness": 3.0,
+          "voice": 3.0,
+          "continuity": 3.0
+        },
+        "usage_known_calls": 28,
+        "cost_known_calls": 0
+      },
+      "challenger": {
+        "attempted": 30,
+        "complete": 30,
+        "missing_ids": 0,
+        "reasons": {},
+        "latency_seconds_median": 19.753,
+        "qc_issues": {
+          "BOX_OVERFLOW": 17
+        },
+        "material_errors": 0,
+        "minor_errors": 1,
+        "judged_candidates": 30,
+        "scores": {
+          "fidelity": 4.0,
+          "naturalness": 3.0,
+          "voice": 3.0,
+          "continuity": 3.0
+        },
+        "usage_known_calls": 30,
+        "cost_known_calls": 0
+      }
+    },
+    "dc5": {
+      "baseline": {
+        "attempted": 30,
+        "complete": 30,
+        "missing_ids": 0,
+        "reasons": {},
+        "latency_seconds_median": 11.61,
+        "qc_issues": {
+          "BOX_OVERFLOW": 9
+        },
+        "material_errors": 2,
+        "minor_errors": 2,
+        "judged_candidates": 30,
+        "scores": {
+          "fidelity": 4.0,
+          "naturalness": 4.0,
+          "voice": 3.0,
+          "continuity": 3.0
+        },
+        "usage_known_calls": 30,
+        "cost_known_calls": 0
+      },
+      "challenger": {
+        "attempted": 30,
+        "complete": 29,
+        "missing_ids": 0,
+        "reasons": {
+          "failed": 1
+        },
+        "latency_seconds_median": 23.622,
+        "qc_issues": {
+          "BOX_OVERFLOW": 3
+        },
+        "material_errors": 0,
+        "minor_errors": 3,
+        "judged_candidates": 29,
+        "scores": {
+          "fidelity": 4,
+          "naturalness": 4,
+          "voice": 3,
+          "continuity": 3
+        },
+        "usage_known_calls": 29,
+        "cost_known_calls": 0
+      }
+    }
+  },
+  "paired": {
+    "daunyasan:comparison": {
+      "planned_passages": 10,
+      "complete_four_candidates": 8,
+      "composite": {
+        "baseline": 4,
+        "challenger": 3,
+        "tie": 1
+      },
+      "dimensions": {
+        "fidelity": {
+          "tie": 8
+        },
+        "naturalness": {
+          "baseline": 4,
+          "challenger": 3,
+          "tie": 1
+        },
+        "voice": {
+          "tie": 7,
+          "challenger": 1
+        },
+        "continuity": {
+          "tie": 8
+        }
+      },
+      "repeat_composite": {
+        "1": {
+          "baseline": 4,
+          "challenger": 3,
+          "tie": 1
+        },
+        "2": {
+          "baseline": 1,
+          "tie": 5,
+          "challenger": 2
+        }
+      },
+      "passages": [
+        {
+          "id": "daunyasan-banter-2",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-register-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-referent-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-referent-2",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-long-1",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-long-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              2.0,
+              2.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              2.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-ordinary-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-ordinary-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "daunyasan:confirmation": {
+      "planned_passages": 5,
+      "complete_four_candidates": 5,
+      "composite": {
+        "challenger": 2,
+        "baseline": 3
+      },
+      "dimensions": {
+        "fidelity": {
+          "tie": 4,
+          "baseline": 1
+        },
+        "naturalness": {
+          "challenger": 2,
+          "baseline": 2,
+          "tie": 1
+        },
+        "voice": {
+          "tie": 5
+        },
+        "continuity": {
+          "tie": 5
+        }
+      },
+      "repeat_composite": {
+        "1": {
+          "tie": 3,
+          "baseline": 2
+        },
+        "2": {
+          "challenger": 3,
+          "baseline": 1,
+          "tie": 1
+        }
+      },
+      "passages": [
+        {
+          "id": "daunyasan-banter-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-register-3",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-referent-3",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              3.5,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-long-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-ordinary-3",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              2.5,
+              3.0,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "daunyasan:all": {
+      "planned_passages": 15,
+      "complete_four_candidates": 13,
+      "composite": {
+        "baseline": 7,
+        "challenger": 5,
+        "tie": 1
+      },
+      "dimensions": {
+        "fidelity": {
+          "tie": 12,
+          "baseline": 1
+        },
+        "naturalness": {
+          "baseline": 6,
+          "challenger": 5,
+          "tie": 2
+        },
+        "voice": {
+          "tie": 12,
+          "challenger": 1
+        },
+        "continuity": {
+          "tie": 13
+        }
+      },
+      "repeat_composite": {
+        "1": {
+          "baseline": 6,
+          "tie": 4,
+          "challenger": 3
+        },
+        "2": {
+          "baseline": 2,
+          "challenger": 5,
+          "tie": 6
+        }
+      },
+      "passages": [
+        {
+          "id": "daunyasan-banter-2",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-banter-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-register-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-register-3",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-referent-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-referent-2",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-referent-3",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              3.5,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-long-1",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-long-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              2.0,
+              2.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              2.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-long-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-ordinary-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-ordinary-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "daunyasan-ordinary-3",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              2.5,
+              3.0,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "dc5:comparison": {
+      "planned_passages": 10,
+      "complete_four_candidates": 9,
+      "composite": {
+        "baseline": 3,
+        "tie": 2,
+        "challenger": 4
+      },
+      "dimensions": {
+        "fidelity": {
+          "baseline": 2,
+          "tie": 4,
+          "challenger": 3
+        },
+        "naturalness": {
+          "challenger": 4,
+          "tie": 3,
+          "baseline": 2
+        },
+        "voice": {
+          "tie": 9
+        },
+        "continuity": {
+          "tie": 9
+        }
+      },
+      "repeat_composite": {
+        "1": {
+          "tie": 3,
+          "challenger": 3,
+          "baseline": 3
+        },
+        "2": {
+          "baseline": 3,
+          "tie": 4,
+          "challenger": 2
+        }
+      },
+      "passages": [
+        {
+          "id": "dc5-banter-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              2.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              3.5,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-banter-2",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-register-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              3.5,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-referent-1",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-referent-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              3.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-long-1",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              3.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-long-2",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              3.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-ordinary-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-ordinary-2",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "dc5:confirmation": {
+      "planned_passages": 5,
+      "complete_four_candidates": 5,
+      "composite": {
+        "tie": 3,
+        "challenger": 2
+      },
+      "dimensions": {
+        "fidelity": {
+          "tie": 5
+        },
+        "naturalness": {
+          "tie": 3,
+          "challenger": 2
+        },
+        "voice": {
+          "tie": 5
+        },
+        "continuity": {
+          "tie": 5
+        }
+      },
+      "repeat_composite": {
+        "1": {
+          "tie": 4,
+          "challenger": 1
+        },
+        "2": {
+          "tie": 3,
+          "challenger": 2
+        }
+      },
+      "passages": [
+        {
+          "id": "dc5-banter-3",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-register-3",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-referent-3",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-long-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-ordinary-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        }
+      ]
+    },
+    "dc5:all": {
+      "planned_passages": 15,
+      "complete_four_candidates": 14,
+      "composite": {
+        "baseline": 3,
+        "tie": 5,
+        "challenger": 6
+      },
+      "dimensions": {
+        "fidelity": {
+          "baseline": 2,
+          "tie": 9,
+          "challenger": 3
+        },
+        "naturalness": {
+          "challenger": 6,
+          "tie": 6,
+          "baseline": 2
+        },
+        "voice": {
+          "tie": 14
+        },
+        "continuity": {
+          "tie": 14
+        }
+      },
+      "repeat_composite": {
+        "1": {
+          "tie": 7,
+          "challenger": 4,
+          "baseline": 3
+        },
+        "2": {
+          "baseline": 3,
+          "tie": 7,
+          "challenger": 4
+        }
+      },
+      "passages": [
+        {
+          "id": "dc5-banter-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              2.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              3.5,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-banter-2",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-banter-3",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-register-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              3.5,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-register-3",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-referent-1",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-referent-2",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              3.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-referent-3",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-long-1",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              3.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-long-2",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              3.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-long-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-ordinary-1",
+          "winner": "baseline",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              3.5,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-ordinary-2",
+          "winner": "tie",
+          "medians": {
+            "baseline": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        },
+        {
+          "id": "dc5-ordinary-3",
+          "winner": "challenger",
+          "medians": {
+            "baseline": [
+              4.0,
+              3.0,
+              3.0,
+              3.0
+            ],
+            "challenger": [
+              4.0,
+              4.0,
+              3.0,
+              3.0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "code": "e047e63cea7a27de1aea82b6d9e7348cc50269f6",
+  "planned_calls": 120,
+  "completed_calls": 120,
+  "complete_replies": 117,
+  "planned_target_translations": 600,
+  "complete_target_translations": 585,
+  "live_inputs_unchanged": {
+    "daunyasan": true,
+    "dc5": true
+  },
+  "frozen_inputs_sha256": "fb0e3d3f0a6882fa6bc2402e434eb7c934a42f976d3206280b8d018925eb5c34",
+  "private_harness_final_sha256": "a0552df8ceea7172bb7be3b05c1936dc05f6619d41dc5bc322543f940432e117",
+  "final_read_only_check": {
+    "runner_configs_unchanged": true,
+    "projects": {
+      "daunyasan": {
+        "inputs_unchanged": true,
+        "stage_runners_guide_box_settings_match_snapshot": true
+      },
+      "dc5": {
+        "inputs_unchanged": true,
+        "stage_runners_guide_box_settings_match_snapshot": true
+      }
+    }
+  }
+}

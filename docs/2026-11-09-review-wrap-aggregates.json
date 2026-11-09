@@ -1,0 +1,397 @@
+{
+  "code": "e047e63cea7a27de1aea82b6d9e7348cc50269f6",
+  "planned_calls": 48,
+  "finished_calls": 48,
+  "complete_calls": 38,
+  "unique_judged_candidates": 19,
+  "scores_sha256": "1ee64eec533d82f9640681fe8ffe053f54943d777ab6067ae8d1c019160f600b",
+  "execution_cohorts": {
+    "concurrent": {
+      "scheduled_outcomes": 16,
+      "complete": 8,
+      "failure_reasons": {
+        "failed": 8
+      }
+    },
+    "concurrent_interrupted": {
+      "scheduled_outcomes": 2,
+      "complete": 0,
+      "failure_reasons": {
+        "evaluation_interrupted": 2
+      }
+    },
+    "serial": {
+      "scheduled_outcomes": 30,
+      "complete": 30,
+      "failure_reasons": {}
+    }
+  },
+  "review": {
+    "all": {
+      "baseline": {
+        "scheduled_outcomes": 20,
+        "complete": 12,
+        "organic": {
+          "missed": 4
+        },
+        "synthetic": {
+          "unavailable": 2,
+          "faithful_correction": 2
+        },
+        "faithful_line_versions": 54,
+        "changed_faithful_line_versions": 0,
+        "flags_on_faithful_line_versions": 0,
+        "unresolved_faithful_line_versions": 0,
+        "new_material_errors": [],
+        "new_minor_errors": [],
+        "error_cases": [
+          {
+            "job": "review:resource-error:baseline:2",
+            "line_id": 36492,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:resource-error:baseline:1",
+            "line_id": 36492,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:fatigue-error:baseline:1",
+            "line_id": 26156,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:health-unconditional:baseline:1",
+            "line_id": 9868,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          },
+          {
+            "job": "review:fatigue-error:baseline:2",
+            "line_id": 26156,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:health-unconditional:baseline:2",
+            "line_id": 9868,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          }
+        ]
+      },
+      "challenger": {
+        "scheduled_outcomes": 20,
+        "complete": 18,
+        "organic": {
+          "missed": 4
+        },
+        "synthetic": {
+          "unavailable": 1,
+          "faithful_correction": 3
+        },
+        "faithful_line_versions": 83,
+        "changed_faithful_line_versions": 0,
+        "flags_on_faithful_line_versions": 0,
+        "unresolved_faithful_line_versions": 0,
+        "new_material_errors": [],
+        "new_minor_errors": [],
+        "error_cases": [
+          {
+            "job": "review:resource-error:challenger:1",
+            "line_id": 36492,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:fatigue-error:challenger:1",
+            "line_id": 26156,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:uncertainty-definite:challenger:1",
+            "line_id": 5168,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          },
+          {
+            "job": "review:health-unconditional:challenger:2",
+            "line_id": 9868,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          },
+          {
+            "job": "review:fatigue-error:challenger:2",
+            "line_id": 26156,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:resource-error:challenger:2",
+            "line_id": 36492,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:uncertainty-definite:challenger:2",
+            "line_id": 5168,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          }
+        ]
+      }
+    },
+    "serial": {
+      "baseline": {
+        "scheduled_outcomes": 11,
+        "complete": 11,
+        "organic": {
+          "missed": 4
+        },
+        "synthetic": {
+          "faithful_correction": 2
+        },
+        "faithful_line_versions": 49,
+        "changed_faithful_line_versions": 0,
+        "flags_on_faithful_line_versions": 0,
+        "unresolved_faithful_line_versions": 0,
+        "new_material_errors": [],
+        "new_minor_errors": [],
+        "error_cases": [
+          {
+            "job": "review:resource-error:baseline:2",
+            "line_id": 36492,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:resource-error:baseline:1",
+            "line_id": 36492,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:fatigue-error:baseline:1",
+            "line_id": 26156,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:health-unconditional:baseline:1",
+            "line_id": 9868,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          },
+          {
+            "job": "review:fatigue-error:baseline:2",
+            "line_id": 26156,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:health-unconditional:baseline:2",
+            "line_id": 9868,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          }
+        ]
+      },
+      "challenger": {
+        "scheduled_outcomes": 11,
+        "complete": 11,
+        "organic": {
+          "missed": 2
+        },
+        "synthetic": {
+          "faithful_correction": 3
+        },
+        "faithful_line_versions": 50,
+        "changed_faithful_line_versions": 0,
+        "flags_on_faithful_line_versions": 0,
+        "unresolved_faithful_line_versions": 0,
+        "new_material_errors": [],
+        "new_minor_errors": [],
+        "error_cases": [
+          {
+            "job": "review:uncertainty-definite:challenger:1",
+            "line_id": 5168,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          },
+          {
+            "job": "review:health-unconditional:challenger:2",
+            "line_id": 9868,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          },
+          {
+            "job": "review:fatigue-error:challenger:2",
+            "line_id": 26156,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:resource-error:challenger:2",
+            "line_id": 36492,
+            "result": "missed",
+            "action": "kept"
+          },
+          {
+            "job": "review:uncertainty-definite:challenger:2",
+            "line_id": 5168,
+            "result": "faithful_correction",
+            "action": "rewrote"
+          }
+        ]
+      }
+    }
+  },
+  "wrap": {
+    "autofix": {
+      "ordinary": {
+        "planned": 2,
+        "complete": 2,
+        "proposals": 2,
+        "fit": 2,
+        "qc_clean": 2,
+        "faithful_fit_qc_clean_no_manual_breaks": 2,
+        "cases": [
+          {
+            "job": "wrap:autofix:ordinary:1",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 4,
+            "naturalness": 4,
+            "manual_breaks": false,
+            "errors": []
+          },
+          {
+            "job": "wrap:autofix:ordinary:2",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 4,
+            "naturalness": 3,
+            "manual_breaks": false,
+            "errors": []
+          }
+        ]
+      },
+      "measured": {
+        "planned": 2,
+        "complete": 2,
+        "proposals": 2,
+        "fit": 2,
+        "qc_clean": 2,
+        "faithful_fit_qc_clean_no_manual_breaks": 0,
+        "cases": [
+          {
+            "job": "wrap:autofix:measured:2",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 3,
+            "naturalness": 4,
+            "manual_breaks": false,
+            "errors": [
+              {
+                "line_id": 36492,
+                "severity": "minor"
+              }
+            ]
+          },
+          {
+            "job": "wrap:autofix:measured:1",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 3,
+            "naturalness": 4,
+            "manual_breaks": false,
+            "errors": [
+              {
+                "line_id": 36492,
+                "severity": "minor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "escalate": {
+      "ordinary": {
+        "planned": 2,
+        "complete": 2,
+        "proposals": 2,
+        "fit": 2,
+        "qc_clean": 2,
+        "faithful_fit_qc_clean_no_manual_breaks": 2,
+        "cases": [
+          {
+            "job": "wrap:escalate:ordinary:1",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 4,
+            "naturalness": 3,
+            "manual_breaks": false,
+            "errors": []
+          },
+          {
+            "job": "wrap:escalate:ordinary:2",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 4,
+            "naturalness": 3,
+            "manual_breaks": false,
+            "errors": []
+          }
+        ]
+      },
+      "measured": {
+        "planned": 2,
+        "complete": 2,
+        "proposals": 2,
+        "fit": 2,
+        "qc_clean": 2,
+        "faithful_fit_qc_clean_no_manual_breaks": 2,
+        "cases": [
+          {
+            "job": "wrap:escalate:measured:2",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 4,
+            "naturalness": 3,
+            "manual_breaks": false,
+            "errors": []
+          },
+          {
+            "job": "wrap:escalate:measured:1",
+            "rows": 3,
+            "qc_rules": [],
+            "fidelity": 4,
+            "naturalness": 3,
+            "manual_breaks": false,
+            "errors": []
+          }
+        ]
+      }
+    }
+  },
+  "usage": {
+    "known_calls": 38,
+    "reported_tokens_in": 272298,
+    "reported_tokens_out": 36825,
+    "usd_cost": null
+  },
+  "final_verification": {
+    "tested_runner_configs_unchanged": true,
+    "live_inputs_settings_unchanged": {
+      "dc5": true,
+      "daunyasan": true
+    },
+    "checkout_unchanged": true,
+    "tracked_child_pid_file_absent": true,
+    "final_harness_sha256": "32306685f3993c9b1034c887ef519a8f3f26fca4e29fa680c8338a9f690f66fa"
+  }
+}

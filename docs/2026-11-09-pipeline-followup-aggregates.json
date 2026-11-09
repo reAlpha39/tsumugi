@@ -1,0 +1,457 @@
+{
+  "code": "e047e63cea7a27de1aea82b6d9e7348cc50269f6",
+  "planned_branches": 16,
+  "finished_branches": 16,
+  "completed_pipeline": 12,
+  "incomplete_pipeline": 4,
+  "planned_target_versions": 80,
+  "completed_run_target_versions": 60,
+  "accepted_target_versions": 59,
+  "scores_sha256": "2420787cd9dc6895f6fa873593444884e66de76b43ec45ba0e2861770415914a",
+  "live_inputs_settings_unchanged": {
+    "dc5": true,
+    "daunyasan": true
+  },
+  "live_settings_match_frozen_snapshots": {
+    "dc5": true,
+    "daunyasan": true
+  },
+  "runner_invocations": 51,
+  "provider_cli_invocations": 47,
+  "successful_cli_invocations": 37,
+  "failed_cli_invocations": 10,
+  "unavailable_fallback_invocations": 4,
+  "usage": {
+    "known_calls": 37,
+    "reported_tokens_in": 296883,
+    "reported_tokens_out": 76478,
+    "usd_cost": null
+  },
+  "by_stage": {
+    "autofix": {
+      "invocations": 4,
+      "provider_cli_invocations": 4,
+      "success": 2,
+      "failures": 2
+    },
+    "escalate": {
+      "invocations": 1,
+      "provider_cli_invocations": 1,
+      "success": 1,
+      "failures": 0
+    },
+    "fallback": {
+      "invocations": 4,
+      "provider_cli_invocations": 0,
+      "success": 0,
+      "failures": 4
+    },
+    "fluency": {
+      "invocations": 18,
+      "provider_cli_invocations": 18,
+      "success": 13,
+      "failures": 5
+    },
+    "review": {
+      "invocations": 24,
+      "provider_cli_invocations": 24,
+      "success": 21,
+      "failures": 3
+    }
+  },
+  "by_case": {
+    "daunyasan-long-2": {
+      "planned": 4,
+      "completed": 1,
+      "accepted": 5,
+      "final_material_errors": 0
+    },
+    "dc5-referent-2": {
+      "planned": 4,
+      "completed": 4,
+      "accepted": 20,
+      "final_material_errors": 1
+    },
+    "dc5-referent-3": {
+      "planned": 4,
+      "completed": 4,
+      "accepted": 20,
+      "final_material_errors": 0
+    },
+    "dc5-long-1": {
+      "planned": 4,
+      "completed": 3,
+      "accepted": 14,
+      "final_material_errors": 0
+    }
+  },
+  "branches": [
+    {
+      "id": "dc5-referent-3:challenger:1",
+      "case": "dc5-referent-3",
+      "condition": "challenger",
+      "repeat": 1,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 28.806,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-referent-3:baseline:1",
+      "case": "dc5-referent-3",
+      "condition": "baseline",
+      "repeat": 1,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 53.481,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-referent-2:baseline:2",
+      "case": "dc5-referent-2",
+      "condition": "baseline",
+      "repeat": 2,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 89.068,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-long-1:challenger:2",
+      "case": "dc5-long-1",
+      "condition": "challenger",
+      "repeat": 2,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 37.57,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "daunyasan-long-2:baseline:1",
+      "case": "daunyasan-long-2",
+      "condition": "baseline",
+      "repeat": 1,
+      "complete": false,
+      "evaluation_stop": "unavailable_runner",
+      "error_type": null,
+      "seconds": 127.482,
+      "status": "cancelled",
+      "accepted": 0,
+      "qc_warning_ids": [
+        156
+      ],
+      "final_scores": null
+    },
+    {
+      "id": "dc5-referent-2:baseline:1",
+      "case": "dc5-referent-2",
+      "condition": "baseline",
+      "repeat": 1,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 52.633,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 2,
+        "naturalness": 3,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-long-1:challenger:1",
+      "case": "dc5-long-1",
+      "condition": "challenger",
+      "repeat": 1,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 53.587,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 3,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "daunyasan-long-2:baseline:2",
+      "case": "daunyasan-long-2",
+      "condition": "baseline",
+      "repeat": 2,
+      "complete": false,
+      "evaluation_stop": "unavailable_runner",
+      "error_type": null,
+      "seconds": 107.386,
+      "status": "cancelled",
+      "accepted": 0,
+      "qc_warning_ids": [
+        156
+      ],
+      "final_scores": null
+    },
+    {
+      "id": "dc5-referent-2:challenger:1",
+      "case": "dc5-referent-2",
+      "condition": "challenger",
+      "repeat": 1,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 34.541,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-long-1:baseline:1",
+      "case": "dc5-long-1",
+      "condition": "baseline",
+      "repeat": 1,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 70.184,
+      "status": "done",
+      "accepted": 4,
+      "qc_warning_ids": [
+        36492
+      ],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-referent-3:baseline:2",
+      "case": "dc5-referent-3",
+      "condition": "baseline",
+      "repeat": 2,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 34.352,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-long-1:baseline:2",
+      "case": "dc5-long-1",
+      "condition": "baseline",
+      "repeat": 2,
+      "complete": false,
+      "evaluation_stop": "unavailable_runner",
+      "error_type": null,
+      "seconds": 70.406,
+      "status": "cancelled",
+      "accepted": 0,
+      "qc_warning_ids": [
+        36492
+      ],
+      "final_scores": null
+    },
+    {
+      "id": "daunyasan-long-2:challenger:2",
+      "case": "daunyasan-long-2",
+      "condition": "challenger",
+      "repeat": 2,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 234.906,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 3,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "dc5-referent-3:challenger:2",
+      "case": "dc5-referent-3",
+      "condition": "challenger",
+      "repeat": 2,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 53.078,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 4,
+        "voice": 3,
+        "continuity": 3
+      }
+    },
+    {
+      "id": "daunyasan-long-2:challenger:1",
+      "case": "daunyasan-long-2",
+      "condition": "challenger",
+      "repeat": 1,
+      "complete": false,
+      "evaluation_stop": "unavailable_runner",
+      "error_type": null,
+      "seconds": 288.545,
+      "status": "cancelled",
+      "accepted": 0,
+      "qc_warning_ids": [
+        156
+      ],
+      "final_scores": null
+    },
+    {
+      "id": "dc5-referent-2:challenger:2",
+      "case": "dc5-referent-2",
+      "condition": "challenger",
+      "repeat": 2,
+      "complete": true,
+      "evaluation_stop": null,
+      "error_type": null,
+      "seconds": 54.941,
+      "status": "done",
+      "accepted": 5,
+      "qc_warning_ids": [],
+      "final_scores": {
+        "fidelity": 4,
+        "naturalness": 3,
+        "voice": 3,
+        "continuity": 3
+      }
+    }
+  ],
+  "initially_faithful_line_versions_in_completed_runs": 59,
+  "new_judged_errors_in_completed_runs": [],
+  "retained_judged_errors_in_completed_runs": [
+    {
+      "input": "dc5-referent-2:baseline:1",
+      "line_id": 26156,
+      "severity": "material"
+    }
+  ],
+  "error_fates": [
+    {
+      "project": "dc5",
+      "line_id": 26156,
+      "input": "dc5-referent-2:baseline:1",
+      "initial_review": "kept",
+      "fluency": "kept",
+      "rereviewed_this_line": false,
+      "final_status": "accepted",
+      "final_qc": "clean",
+      "judged_material_error_retained": true,
+      "review_received_source_and_draft": true
+    },
+    {
+      "project": "dc5",
+      "line_id": 36492,
+      "input": "dc5-long-1:baseline:2",
+      "initial_review": "no_usable_reply_before_unavailable_fallback",
+      "final_status": "drafted",
+      "quality_outcome": "unmeasured"
+    }
+  ],
+  "wrap_evidence": [
+    {
+      "project": "daunyasan",
+      "line_id": 156,
+      "input": "daunyasan-long-2:challenger:2",
+      "columns": 44,
+      "allowed_rows": 3,
+      "draft_chars": 184,
+      "draft_rows": 5,
+      "after_fluency_chars": 185,
+      "after_fluency_rows": 5,
+      "after_autofix_chars": 130,
+      "after_autofix_rows": 3,
+      "rereview": "kept",
+      "final_status": "accepted"
+    },
+    {
+      "project": "dc5",
+      "line_id": 36492,
+      "input": "dc5-long-1:baseline:1",
+      "columns": 46,
+      "allowed_rows": 3,
+      "draft_chars": 155,
+      "draft_rows": 4,
+      "autofix_candidate_chars": 130,
+      "autofix_candidate_rows": 4,
+      "escalate_candidate_chars": 134,
+      "escalate_candidate_rows": 4,
+      "final_status": "drafted",
+      "final_rows": 4
+    }
+  ],
+  "final_verification": {
+    "runner_configs_unchanged": true,
+    "live_inputs_settings_unchanged": {
+      "dc5": true,
+      "daunyasan": true
+    },
+    "checkout_unchanged": true,
+    "evaluation_child_pid_file_absent": true,
+    "harness_sha256": "b641786a5e4d97f69b04f58efee6e1dfbc651fde06f1cdf44be40bc549098242"
+  }
+}

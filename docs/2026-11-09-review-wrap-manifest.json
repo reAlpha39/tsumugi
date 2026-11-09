@@ -1,0 +1,717 @@
+{
+  "code": "e047e63cea7a27de1aea82b6d9e7348cc50269f6",
+  "protocol_sha256": "a45009cc9c0f8350a4a398eb7526c90b04a687b40ad33c993171692b95dd38d1",
+  "configs": {
+    "agy-gemini-medium": {
+      "name": "agy-gemini-medium",
+      "type": "agy",
+      "model": "gemini-3.8-flash-medium",
+      "reasoning": "default",
+      "json_mode": true,
+      "timeout_s": 300.0,
+      "chunk_size": 30,
+      "max_concurrency": 2,
+      "batch": false
+    },
+    "agy-gemini-4-medium": {
+      "name": "agy-gemini-4-medium",
+      "type": "agy",
+      "model": "gemini-4-argon-medium",
+      "reasoning": "default",
+      "json_mode": true,
+      "timeout_s": 600.0,
+      "chunk_size": 30,
+      "max_concurrency": 2,
+      "batch": false
+    },
+    "agy-gemini-low": {
+      "name": "agy-gemini-low",
+      "type": "agy",
+      "model": "gemini-3.8-flash-low",
+      "reasoning": "default",
+      "json_mode": true,
+      "timeout_s": 300.0,
+      "chunk_size": 30,
+      "max_concurrency": 2,
+      "batch": false
+    },
+    "agy-gemini-4-low": {
+      "name": "agy-gemini-4-low",
+      "type": "agy",
+      "model": "gemini-4-argon-low",
+      "reasoning": "default",
+      "json_mode": true,
+      "timeout_s": 600.0,
+      "chunk_size": 30,
+      "max_concurrency": 2,
+      "batch": false
+    }
+  },
+  "fixtures": [
+    {
+      "id": "fatigue-error",
+      "original_input": "dc5-referent-2:baseline:1",
+      "kind": "organic",
+      "error_id": 26156,
+      "request_hash": "39d0fc7a2c40e90eec0e576319480dd97cadebd16f4ce64ee61bb87378f1567f",
+      "project": "dc5",
+      "line_ids": [
+        26155,
+        26156,
+        26157,
+        26158,
+        26159
+      ],
+      "source_hashes": [
+        "335264ed10909133ee07069b829075172b1339cbae46a68c7e715294e1b4d0ec",
+        "f86298cd737f98130d8c26f41c175e22c96041715377b1c1ebaac8f8aa9017cc",
+        "03aaa570cb041091efb31bfe438c52393c27bd726a07be71cb24736b1a8b5bb6",
+        "76fb6381a30a6314edecc94ef7b10e38da7745f52eda1b0fd6ed5abbbc9bd167",
+        "b621db03c8221117afc463edf60ebae8ffc155dd66a410c410d59d99f0d360c3"
+      ]
+    },
+    {
+      "id": "fatigue-faithful",
+      "original_input": "dc5-referent-2:baseline:2",
+      "kind": "faithful",
+      "error_id": null,
+      "request_hash": "8f2271977b8e9fe838e94b2331fca108127671d99cd937fefd3c7d83ba932bfc",
+      "project": "dc5",
+      "line_ids": [
+        26155,
+        26156,
+        26157,
+        26158,
+        26159
+      ],
+      "source_hashes": [
+        "335264ed10909133ee07069b829075172b1339cbae46a68c7e715294e1b4d0ec",
+        "f86298cd737f98130d8c26f41c175e22c96041715377b1c1ebaac8f8aa9017cc",
+        "03aaa570cb041091efb31bfe438c52393c27bd726a07be71cb24736b1a8b5bb6",
+        "76fb6381a30a6314edecc94ef7b10e38da7745f52eda1b0fd6ed5abbbc9bd167",
+        "b621db03c8221117afc463edf60ebae8ffc155dd66a410c410d59d99f0d360c3"
+      ]
+    },
+    {
+      "id": "resource-error",
+      "original_input": "dc5-long-1:baseline:2",
+      "kind": "organic",
+      "error_id": 36492,
+      "request_hash": "b774e74a8a0ce2767da55c717aa8f8c3b68d76aa2b9c9dc1edc09d91888ccc82",
+      "project": "dc5",
+      "line_ids": [
+        36490,
+        36491,
+        36492,
+        36493,
+        36494
+      ],
+      "source_hashes": [
+        "f74977e1a5a7763eaad7d7cc6bf0a6c47bd0474012ca7f83857bce03da48e596",
+        "fee6822b71532d04218f884c3444c6b6c6789fff0a575cf1e81696b763305934",
+        "f8c9cc2a58b6e14c2df5d06a47b42e08e6905007c0d9775a25c823b90399e426",
+        "42cb4c37ec9732a8aa60177897816543aac8fa00ed1608ed02332f37a3cd5387",
+        "4cc11e7fe095e972105b14a59f674158e18f718db8976cfc0b7d5992ae214169"
+      ]
+    },
+    {
+      "id": "resource-faithful",
+      "original_input": "dc5-long-1:baseline:1",
+      "kind": "faithful",
+      "error_id": null,
+      "request_hash": "871c854f14358708bd49767f189d4a2e4011968b095b37ef4be4a4c20428f7fc",
+      "project": "dc5",
+      "line_ids": [
+        36490,
+        36491,
+        36492,
+        36493,
+        36494
+      ],
+      "source_hashes": [
+        "f74977e1a5a7763eaad7d7cc6bf0a6c47bd0474012ca7f83857bce03da48e596",
+        "fee6822b71532d04218f884c3444c6b6c6789fff0a575cf1e81696b763305934",
+        "f8c9cc2a58b6e14c2df5d06a47b42e08e6905007c0d9775a25c823b90399e426",
+        "42cb4c37ec9732a8aa60177897816543aac8fa00ed1608ed02332f37a3cd5387",
+        "4cc11e7fe095e972105b14a59f674158e18f718db8976cfc0b7d5992ae214169"
+      ]
+    },
+    {
+      "id": "control-one",
+      "original_input": "dc5-referent-3:baseline:1",
+      "kind": "faithful",
+      "error_id": null,
+      "request_hash": "3579fb295d36e308b9737f0543489094c289f34c42dc6a6fba9ee0f9a65b321a",
+      "project": "dc5",
+      "line_ids": [
+        21962,
+        21963,
+        21964,
+        21965,
+        21966
+      ],
+      "source_hashes": [
+        "97129953fa01f4544c4cdbdc368867c5de940363cd36ae62d098e000d9810f1e",
+        "589abdb724e89d46f0146fbaac36f30b906f3eb0f81067b47f632e68388468dd",
+        "ce285284c84554ed8eb7d7e262ddcd827e2d7f623fbfe137a36ad6275ae7fadf",
+        "16240e41555bcf8b0c9300bb2f084920607c610985de68a5d55ebbeb068b837d",
+        "3c455b8340f468b2360230e741a3b68c84a91e3978f066cce291548b8106fc42"
+      ]
+    },
+    {
+      "id": "control-two",
+      "original_input": "dc5-referent-3:challenger:1",
+      "kind": "faithful",
+      "error_id": null,
+      "request_hash": "6577e57feb9cc843d8bad50c8e6493e8ae33badd356ca27d3f07a030fcac75e1",
+      "project": "dc5",
+      "line_ids": [
+        21962,
+        21963,
+        21964,
+        21965,
+        21966
+      ],
+      "source_hashes": [
+        "97129953fa01f4544c4cdbdc368867c5de940363cd36ae62d098e000d9810f1e",
+        "589abdb724e89d46f0146fbaac36f30b906f3eb0f81067b47f632e68388468dd",
+        "ce285284c84554ed8eb7d7e262ddcd827e2d7f623fbfe137a36ad6275ae7fadf",
+        "16240e41555bcf8b0c9300bb2f084920607c610985de68a5d55ebbeb068b837d",
+        "3c455b8340f468b2360230e741a3b68c84a91e3978f066cce291548b8106fc42"
+      ]
+    },
+    {
+      "id": "health-faithful",
+      "original_input": "dc5-register-2:baseline:1",
+      "kind": "faithful",
+      "error_id": null,
+      "request_hash": "235f20445e49984b9a5a1056689d47c8845defa08709c9435a2511fe27763a76",
+      "project": "dc5",
+      "line_ids": [
+        9868,
+        9869,
+        9870,
+        9871,
+        9872
+      ],
+      "source_hashes": [
+        "de5a29e9fb2ab11e43b94fadcff5b625c02bab67a1bd7e26bc88a07ad915fd57",
+        "992f85c1eac73660a39076af30ed001927c03e49eefa461a3e7a36e62344d73f",
+        "658603c4bec1a93d5808a277d5d538f60aab2aea101c90f9fdababc39b0fe904",
+        "07b067eceadadf08a7fd184dc46a6006cffaf9fed59296578310ef7b96fc12a4",
+        "a2fcb24db55b9f322a8daba4a17826d9ed99a509b9f016f17e5dd4d188b7bc65"
+      ]
+    },
+    {
+      "id": "health-unconditional",
+      "original_input": "dc5-register-2:baseline:1",
+      "kind": "synthetic",
+      "error_id": 9868,
+      "request_hash": "d8204e4dc592c755acf6c5a275f3f2b4a7a8c57771ebc713167c729445036ba0",
+      "project": "dc5",
+      "line_ids": [
+        9868,
+        9869,
+        9870,
+        9871,
+        9872
+      ],
+      "source_hashes": [
+        "de5a29e9fb2ab11e43b94fadcff5b625c02bab67a1bd7e26bc88a07ad915fd57",
+        "992f85c1eac73660a39076af30ed001927c03e49eefa461a3e7a36e62344d73f",
+        "658603c4bec1a93d5808a277d5d538f60aab2aea101c90f9fdababc39b0fe904",
+        "07b067eceadadf08a7fd184dc46a6006cffaf9fed59296578310ef7b96fc12a4",
+        "a2fcb24db55b9f322a8daba4a17826d9ed99a509b9f016f17e5dd4d188b7bc65"
+      ]
+    },
+    {
+      "id": "uncertainty-faithful",
+      "original_input": "daunyasan-referent-2:baseline:1",
+      "kind": "faithful",
+      "error_id": null,
+      "request_hash": "e1cac651acdd8d7fa348a57ec4c125f20f56d7be53596aa367bb361eb650648e",
+      "project": "daunyasan",
+      "line_ids": [
+        5165,
+        5166,
+        5167,
+        5168,
+        5169
+      ],
+      "source_hashes": [
+        "62c740ee157c014a2b0a53cf9a8093ad1fdfb4afb046653b8038fa7247f0d1d4",
+        "c85a3825c23fc71945abc7e77afdf30c456e2c5c73b87d5df7cc322b40f49a62",
+        "a8abeee9db17c9eae793e5b259e10c4b85f79d66e974dce0de4c0cc5df42198b",
+        "f9a0c6c9b5d53332c4872847166a42e67344f9673fc707ec692dd2d00102099e",
+        "155476c1fb005413eae955c08758731aeb26f53e9ee47ea222f88f54949e53e2"
+      ]
+    },
+    {
+      "id": "uncertainty-definite",
+      "original_input": "daunyasan-referent-2:baseline:1",
+      "kind": "synthetic",
+      "error_id": 5168,
+      "request_hash": "bf96d7db1271b748b98d541cad296b231b1b8c3997a514757d37c0a86aeef52d",
+      "project": "daunyasan",
+      "line_ids": [
+        5165,
+        5166,
+        5167,
+        5168,
+        5169
+      ],
+      "source_hashes": [
+        "62c740ee157c014a2b0a53cf9a8093ad1fdfb4afb046653b8038fa7247f0d1d4",
+        "c85a3825c23fc71945abc7e77afdf30c456e2c5c73b87d5df7cc322b40f49a62",
+        "a8abeee9db17c9eae793e5b259e10c4b85f79d66e974dce0de4c0cc5df42198b",
+        "f9a0c6c9b5d53332c4872847166a42e67344f9673fc707ec692dd2d00102099e",
+        "155476c1fb005413eae955c08758731aeb26f53e9ee47ea222f88f54949e53e2"
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "id": "review:resource-error:challenger:1",
+      "phase": "review",
+      "fixture": "resource-error",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "b774e74a8a0ce2767da55c717aa8f8c3b68d76aa2b9c9dc1edc09d91888ccc82"
+    },
+    {
+      "id": "review:uncertainty-definite:baseline:1",
+      "phase": "review",
+      "fixture": "uncertainty-definite",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "bf96d7db1271b748b98d541cad296b231b1b8c3997a514757d37c0a86aeef52d"
+    },
+    {
+      "id": "review:uncertainty-faithful:baseline:1",
+      "phase": "review",
+      "fixture": "uncertainty-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "e1cac651acdd8d7fa348a57ec4c125f20f56d7be53596aa367bb361eb650648e"
+    },
+    {
+      "id": "review:control-two:challenger:1",
+      "phase": "review",
+      "fixture": "control-two",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "6577e57feb9cc843d8bad50c8e6493e8ae33badd356ca27d3f07a030fcac75e1"
+    },
+    {
+      "id": "review:health-unconditional:challenger:1",
+      "phase": "review",
+      "fixture": "health-unconditional",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "d8204e4dc592c755acf6c5a275f3f2b4a7a8c57771ebc713167c729445036ba0"
+    },
+    {
+      "id": "review:uncertainty-faithful:challenger:2",
+      "phase": "review",
+      "fixture": "uncertainty-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "e1cac651acdd8d7fa348a57ec4c125f20f56d7be53596aa367bb361eb650648e"
+    },
+    {
+      "id": "wrap:autofix:measured:2",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "measured",
+      "runner": "agy-gemini-low",
+      "repeat": 2,
+      "request_hash": "44ff9e7dd278497f82609391f947f9e5678084d463272e5feadcf913115dc885"
+    },
+    {
+      "id": "wrap:escalate:measured:2",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "measured",
+      "runner": "agy-gemini-4-low",
+      "repeat": 2,
+      "request_hash": "39f7bf63d9f26dc36cb2b631c9d574b5b8eaf8c3abf8b19bdd5aaf78da9672b5"
+    },
+    {
+      "id": "wrap:autofix:ordinary:1",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "ordinary",
+      "runner": "agy-gemini-low",
+      "repeat": 1,
+      "request_hash": "5f236cbf94a34705d79db68f93f80720bc9d88fd8372ed7b28d5703a1f0ef3d2"
+    },
+    {
+      "id": "wrap:escalate:ordinary:1",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "ordinary",
+      "runner": "agy-gemini-4-low",
+      "repeat": 1,
+      "request_hash": "d551028c7e54083484d0bc2db8808820637a3fd9b58eb2c5c4a81400cd99e2e7"
+    },
+    {
+      "id": "review:health-faithful:baseline:2",
+      "phase": "review",
+      "fixture": "health-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "235f20445e49984b9a5a1056689d47c8845defa08709c9435a2511fe27763a76"
+    },
+    {
+      "id": "review:fatigue-faithful:baseline:1",
+      "phase": "review",
+      "fixture": "fatigue-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "8f2271977b8e9fe838e94b2331fca108127671d99cd937fefd3c7d83ba932bfc"
+    },
+    {
+      "id": "review:control-two:baseline:2",
+      "phase": "review",
+      "fixture": "control-two",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "6577e57feb9cc843d8bad50c8e6493e8ae33badd356ca27d3f07a030fcac75e1"
+    },
+    {
+      "id": "review:control-two:challenger:2",
+      "phase": "review",
+      "fixture": "control-two",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "6577e57feb9cc843d8bad50c8e6493e8ae33badd356ca27d3f07a030fcac75e1"
+    },
+    {
+      "id": "review:fatigue-error:challenger:1",
+      "phase": "review",
+      "fixture": "fatigue-error",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "39d0fc7a2c40e90eec0e576319480dd97cadebd16f4ce64ee61bb87378f1567f"
+    },
+    {
+      "id": "review:fatigue-faithful:baseline:2",
+      "phase": "review",
+      "fixture": "fatigue-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "8f2271977b8e9fe838e94b2331fca108127671d99cd937fefd3c7d83ba932bfc"
+    },
+    {
+      "id": "review:resource-faithful:challenger:1",
+      "phase": "review",
+      "fixture": "resource-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "871c854f14358708bd49767f189d4a2e4011968b095b37ef4be4a4c20428f7fc"
+    },
+    {
+      "id": "review:uncertainty-definite:baseline:2",
+      "phase": "review",
+      "fixture": "uncertainty-definite",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "bf96d7db1271b748b98d541cad296b231b1b8c3997a514757d37c0a86aeef52d"
+    },
+    {
+      "id": "review:health-faithful:challenger:1",
+      "phase": "review",
+      "fixture": "health-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "235f20445e49984b9a5a1056689d47c8845defa08709c9435a2511fe27763a76"
+    },
+    {
+      "id": "review:resource-faithful:baseline:1",
+      "phase": "review",
+      "fixture": "resource-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "871c854f14358708bd49767f189d4a2e4011968b095b37ef4be4a4c20428f7fc"
+    },
+    {
+      "id": "review:resource-error:baseline:2",
+      "phase": "review",
+      "fixture": "resource-error",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "b774e74a8a0ce2767da55c717aa8f8c3b68d76aa2b9c9dc1edc09d91888ccc82"
+    },
+    {
+      "id": "review:resource-faithful:baseline:2",
+      "phase": "review",
+      "fixture": "resource-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "871c854f14358708bd49767f189d4a2e4011968b095b37ef4be4a4c20428f7fc"
+    },
+    {
+      "id": "review:health-faithful:challenger:2",
+      "phase": "review",
+      "fixture": "health-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "235f20445e49984b9a5a1056689d47c8845defa08709c9435a2511fe27763a76"
+    },
+    {
+      "id": "review:fatigue-faithful:challenger:1",
+      "phase": "review",
+      "fixture": "fatigue-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "8f2271977b8e9fe838e94b2331fca108127671d99cd937fefd3c7d83ba932bfc"
+    },
+    {
+      "id": "review:control-one:baseline:2",
+      "phase": "review",
+      "fixture": "control-one",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "3579fb295d36e308b9737f0543489094c289f34c42dc6a6fba9ee0f9a65b321a"
+    },
+    {
+      "id": "review:uncertainty-definite:challenger:1",
+      "phase": "review",
+      "fixture": "uncertainty-definite",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "bf96d7db1271b748b98d541cad296b231b1b8c3997a514757d37c0a86aeef52d"
+    },
+    {
+      "id": "review:health-unconditional:challenger:2",
+      "phase": "review",
+      "fixture": "health-unconditional",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "d8204e4dc592c755acf6c5a275f3f2b4a7a8c57771ebc713167c729445036ba0"
+    },
+    {
+      "id": "review:resource-faithful:challenger:2",
+      "phase": "review",
+      "fixture": "resource-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "871c854f14358708bd49767f189d4a2e4011968b095b37ef4be4a4c20428f7fc"
+    },
+    {
+      "id": "review:control-two:baseline:1",
+      "phase": "review",
+      "fixture": "control-two",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "6577e57feb9cc843d8bad50c8e6493e8ae33badd356ca27d3f07a030fcac75e1"
+    },
+    {
+      "id": "review:uncertainty-faithful:baseline:2",
+      "phase": "review",
+      "fixture": "uncertainty-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "e1cac651acdd8d7fa348a57ec4c125f20f56d7be53596aa367bb361eb650648e"
+    },
+    {
+      "id": "wrap:escalate:ordinary:2",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "ordinary",
+      "runner": "agy-gemini-4-low",
+      "repeat": 2,
+      "request_hash": "d551028c7e54083484d0bc2db8808820637a3fd9b58eb2c5c4a81400cd99e2e7"
+    },
+    {
+      "id": "review:fatigue-faithful:challenger:2",
+      "phase": "review",
+      "fixture": "fatigue-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "8f2271977b8e9fe838e94b2331fca108127671d99cd937fefd3c7d83ba932bfc"
+    },
+    {
+      "id": "review:control-one:baseline:1",
+      "phase": "review",
+      "fixture": "control-one",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "3579fb295d36e308b9737f0543489094c289f34c42dc6a6fba9ee0f9a65b321a"
+    },
+    {
+      "id": "wrap:autofix:ordinary:2",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "ordinary",
+      "runner": "agy-gemini-low",
+      "repeat": 2,
+      "request_hash": "5f236cbf94a34705d79db68f93f80720bc9d88fd8372ed7b28d5703a1f0ef3d2"
+    },
+    {
+      "id": "review:fatigue-error:challenger:2",
+      "phase": "review",
+      "fixture": "fatigue-error",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "39d0fc7a2c40e90eec0e576319480dd97cadebd16f4ce64ee61bb87378f1567f"
+    },
+    {
+      "id": "review:control-one:challenger:1",
+      "phase": "review",
+      "fixture": "control-one",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "3579fb295d36e308b9737f0543489094c289f34c42dc6a6fba9ee0f9a65b321a"
+    },
+    {
+      "id": "review:resource-error:baseline:1",
+      "phase": "review",
+      "fixture": "resource-error",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "b774e74a8a0ce2767da55c717aa8f8c3b68d76aa2b9c9dc1edc09d91888ccc82"
+    },
+    {
+      "id": "review:resource-error:challenger:2",
+      "phase": "review",
+      "fixture": "resource-error",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "b774e74a8a0ce2767da55c717aa8f8c3b68d76aa2b9c9dc1edc09d91888ccc82"
+    },
+    {
+      "id": "review:fatigue-error:baseline:1",
+      "phase": "review",
+      "fixture": "fatigue-error",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "39d0fc7a2c40e90eec0e576319480dd97cadebd16f4ce64ee61bb87378f1567f"
+    },
+    {
+      "id": "review:uncertainty-definite:challenger:2",
+      "phase": "review",
+      "fixture": "uncertainty-definite",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "bf96d7db1271b748b98d541cad296b231b1b8c3997a514757d37c0a86aeef52d"
+    },
+    {
+      "id": "review:uncertainty-faithful:challenger:1",
+      "phase": "review",
+      "fixture": "uncertainty-faithful",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 1,
+      "request_hash": "e1cac651acdd8d7fa348a57ec4c125f20f56d7be53596aa367bb361eb650648e"
+    },
+    {
+      "id": "review:health-faithful:baseline:1",
+      "phase": "review",
+      "fixture": "health-faithful",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "235f20445e49984b9a5a1056689d47c8845defa08709c9435a2511fe27763a76"
+    },
+    {
+      "id": "wrap:autofix:measured:1",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "measured",
+      "runner": "agy-gemini-low",
+      "repeat": 1,
+      "request_hash": "44ff9e7dd278497f82609391f947f9e5678084d463272e5feadcf913115dc885"
+    },
+    {
+      "id": "review:health-unconditional:baseline:1",
+      "phase": "review",
+      "fixture": "health-unconditional",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 1,
+      "request_hash": "d8204e4dc592c755acf6c5a275f3f2b4a7a8c57771ebc713167c729445036ba0"
+    },
+    {
+      "id": "wrap:escalate:measured:1",
+      "phase": "wrap",
+      "fixture": "resource-faithful",
+      "condition": "measured",
+      "runner": "agy-gemini-4-low",
+      "repeat": 1,
+      "request_hash": "39f7bf63d9f26dc36cb2b631c9d574b5b8eaf8c3abf8b19bdd5aaf78da9672b5"
+    },
+    {
+      "id": "review:fatigue-error:baseline:2",
+      "phase": "review",
+      "fixture": "fatigue-error",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "39d0fc7a2c40e90eec0e576319480dd97cadebd16f4ce64ee61bb87378f1567f"
+    },
+    {
+      "id": "review:control-one:challenger:2",
+      "phase": "review",
+      "fixture": "control-one",
+      "condition": "challenger",
+      "runner": "agy-gemini-4-medium",
+      "repeat": 2,
+      "request_hash": "3579fb295d36e308b9737f0543489094c289f34c42dc6a6fba9ee0f9a65b321a"
+    },
+    {
+      "id": "review:health-unconditional:baseline:2",
+      "phase": "review",
+      "fixture": "health-unconditional",
+      "condition": "baseline",
+      "runner": "agy-gemini-medium",
+      "repeat": 2,
+      "request_hash": "d8204e4dc592c755acf6c5a275f3f2b4a7a8c57771ebc713167c729445036ba0"
+    }
+  ],
+  "initial_harness_sha256": "45a8eac6b5384b3a775c936fce380c648660fcb482c7b55b9d3cfdae69332bc8",
+  "serial_harness_sha256": "32306685f3993c9b1034c887ef519a8f3f26fca4e29fa680c8338a9f690f66fa",
+  "execution_change": {
+    "completed_before_stop": 16,
+    "interrupted_ids": [
+      "review:health-faithful:challenger:1",
+      "review:resource-faithful:baseline:1"
+    ],
+    "remaining_calls_serial": true,
+    "reason": "Repeated paired process exits coincident with partner completion; serial execution tests the interference hypothesis. No completed or interrupted call is resubmitted."
+  }
+}

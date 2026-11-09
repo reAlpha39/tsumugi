@@ -1,0 +1,33 @@
+# Draft runner comparison protocol
+
+Authorized by the owner on 2026-11-09 after the glossary fixes were deployed. This is an offline experiment, not a product or default-runner change.
+
+## Fixed comparison
+
+- Projects: fresh SQLite backups of `daunyasan` and `dc5`, read from the Windows workspace using read-only connections. Production settings and translations stay untouched.
+- Baseline: each project's actual Draft assignment (`agy-gemini-medium` / `gemini-3.8-flash-medium` for daunyasan; `agy-gemini-low` / `gemini-3.8-flash-low` for dc5).
+- Challenger: configured `agy-gemini-4-medium` (`gemini-4-argon-medium`). Before any model calls, the originally considered DeepSeek fallback could not be initialized from the SSH credential-store context, so it was replaced with this available configured runner. This compares complete runner configurations, not model weights alone.
+- Thirty passages: fifteen per game, five consecutive targets per passage. Five source-cue groups with three passages per group/game: ordinary, referent/callback, register/voice, banter/wordplay, long messages (top decile of visible source length within each game). The initial fixed 80-character cutoff did not provide three distinct daunyasan scripts; it was replaced before any model calls. Cue selection is heuristic and reviewed before model calls; it is not expert error labeling. Select distinct scripts where possible, never overlapping targets. Exclude targets from the previous offline experiments and earlier pilot neighborhoods; record the exclusion-set hash before calls. Manual source review found sexual references missed by the first lexical filter; the filter was expanded and sampling repeated before any calls. Focus this pilot on non-explicit passages; do not generalize to explicit scenes.
+- Two runs per runner: 120 planned calls and 600 target translations if all calls succeed. At most two calls in flight; respect each runner's concurrency. One provider attempt per scheduled call; no silent model fallback, prompt rewriting, transport retries, missing-line resends or quota waiting. An early readiness pair is part of the planned calls. Stop on a quota or repeated systemic failure rather than running through the whole sample.
+- Use the production Draft request builder with the frozen project's guide, characters, glossary, masking, up to ten preceding and three following lines. Targets do not carry their existing English; preceding accepted English is identical for both conditions. Freeze every request and input hash before calls.
+- Before calls, assign twenty passages to comparison and ten to confirmation (one per cue group/game). No prompt tuning on either split. Report the confirmation split separately rather than counting repeated versions of the same passage as independent samples.
+
+## Scoring and outputs
+
+Randomize four candidate labels independently per passage, hiding runner names, repetition, timing and costs from the scoring packet. The assistant here scores the passages in context for fidelity, naturalness, register/voice and continuity, permitting ties and multiple correct phrasings. Record supported meaning errors separately from stylistic preference; no automatic text-similarity score is a quality verdict. This is one AI judge, not independent bilingual human validation; model-family and presentation biases remain possible.
+
+Check reply coverage, parsing, tag preservation, Japanese residue, glossary adherence and wrapping with the application's actual rules. Record latency, usage and reported cost when available; unknown cost remains unknown. Report refusals, timeouts and missing lines instead of dropping them from operational success rates. Never claim a winner from rewrite counts or a single stochastic run.
+
+Private game text, rendered prompts, responses, blind packets and hidden label keys live only in the git-ignored `.superpowers/translation-eval-2026-11-09/` locally and a corresponding Windows Temp experiment directory. Commit only source IDs/hashes, protocol, aggregate results and non-sensitive conclusions. Never persist access tokens or API keys in experiment files or logs.
+
+## Decision
+
+Choose a runner change only if repeated paired comparisons and the confirmation passages favor it without a material fidelity regression or unacceptable failure/cost increase. Otherwise retain current defaults and document the uncertainty. Context-gap and overflow-retry experiments are separate follow-ups, not simultaneous changes to this comparison.
+
+Execution instrumentation: after the readiness pair, the private harness began retaining coarse, whitelisted failure categories, which is why the first failure has no finer diagnostic. Blind packets later gained an attempted/pending marker so only finished passages were scored while calls continued. Neither change altered frozen requests, condition assignments, retry behavior or scoring rules. A final read-only check also compares live runner configurations, stage assignments, guides and box settings with the snapshots.
+
+## Frozen scoring rubric (before inspecting candidate text)
+
+For each available five-line candidate, record four ordinal scores and line-supported errors. Fidelity: 4 = all meaning preserved, 3 = small nuance loss, 2 = at least one material local meaning error, 1 = serious or repeated meaning errors, 0 = unusable. Naturalness: 4 = fluent idiomatic prose, 3 = isolated stiffness, 2 = recurrent awkwardness, 1 = difficult prose, 0 = unreadable. Voice and continuity each use 0–3: 3 = consistent with the supplied guide/context, 2 = a small slip, 1 = a substantial inconsistency, 0 = unusable. Accept multiple correct phrasings; do not penalize a choice just for differing from another candidate. Distinguish meaning errors from optional stylistic preferences. A material error changes an action, participant, causal relationship, polarity, temporal claim or meaningful qualifier; a minor error loses a smaller nuance. Do not double-count an error in several lines.
+
+Unavailable calls get no prose-quality score; report their availability separately. Freeze all blind scores before reading the label key. Compare runner repeat medians within each passage; prioritize fidelity, then naturalness, then voice/continuity, allowing ties. A separate material-error count guards against a fluent rewrite winning despite a meaning error. Report paired passage counts and the confirmation split, not significance claims based on 600 supposedly independent lines. Agy's reported model field is its configured model identifier, not independent verification of the provider's resolved model version.
