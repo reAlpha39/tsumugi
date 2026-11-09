@@ -37,4 +37,4 @@ One logical QC retry per line. Existing QC, restore protection, re-review, Pause
 - [x] Check active work; save and verify AGY max_concurrency=1 without disclosing settings secrets.
 - [x] Run serial fact-focused Review probes against frozen error and faithful controls; retain raw answers privately and report limits.
 - [x] Exercise the retry on a Windows project copy, including real runner feedback and production QC/re-review.
-- [x] Fresh branch review; fix reduced-context provenance (real-flow RED→GREEN). Handoff and deployment status follow the Windows replay.
+- [x] Fresh branch review; fix reduced-context provenance (real-flow RED→GREEN). Handoff and deployment status recorded after the Windows replay.

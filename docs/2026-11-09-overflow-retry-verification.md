@@ -57,4 +57,4 @@ The serial fact-checklist comparison completed 20/20 calls, with unchanged live 
 
 ## Deployment
 
-Product code is committed in the feature branch; the Windows live checkout/server were left on the owner's existing version during verification. The concurrency setting is already active. The product retry becomes live after pulling the published main branch and restarting the server.
+Product code is merged to `main`; the Windows live checkout/server were left on the owner's existing version during verification. A final SSH read-only check confirmed both live project input digests still match and the live checkout remains `e047e63`. The concurrency setting is already active. The product retry becomes live after pulling the published main branch and restarting the server.
