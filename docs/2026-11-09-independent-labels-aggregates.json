@@ -1,0 +1,15 @@
+{
+  "assessors": [
+    "gpt-6.1-sol",
+    "gpt-6.1-sol"
+  ],
+  "line_versions": 50,
+  "verdict_agreement": 50,
+  "both_material": 4,
+  "both_faithful": 46,
+  "hashes": {
+    "a": "cae46ab758c98f9de548165eb376ff947f497eba3964322add689a91cc7686a7",
+    "b": "e9175b1df49022e90bda7e43122abbb7d08702dcafaf9df83b9929c786e3b464"
+  },
+  "limitation": "Two fresh independent contexts from the same AI family; no human bilingual validation; Claude outputs excluded unread."
+}

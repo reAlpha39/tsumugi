@@ -1,0 +1,119 @@
+{
+  "packet_sha256": "4b65315b98565e333a2f460479c38199af7224df6616d18f2b7203cf72fb6ef4",
+  "score_sha256": {
+    "a": "cae46ab758c98f9de548165eb376ff947f497eba3964322add689a91cc7686a7",
+    "b": "e9175b1df49022e90bda7e43122abbb7d08702dcafaf9df83b9929c786e3b464"
+  },
+  "cases": [
+    {
+      "anonymous_id": "V01",
+      "fixture": "resource-faithful",
+      "line_ids": [
+        36490,
+        36491,
+        36492,
+        36493,
+        36494
+      ]
+    },
+    {
+      "anonymous_id": "V02",
+      "fixture": "uncertainty-definite",
+      "line_ids": [
+        5165,
+        5166,
+        5167,
+        5168,
+        5169
+      ]
+    },
+    {
+      "anonymous_id": "V03",
+      "fixture": "control-one",
+      "line_ids": [
+        21962,
+        21963,
+        21964,
+        21965,
+        21966
+      ]
+    },
+    {
+      "anonymous_id": "V04",
+      "fixture": "uncertainty-faithful",
+      "line_ids": [
+        5165,
+        5166,
+        5167,
+        5168,
+        5169
+      ]
+    },
+    {
+      "anonymous_id": "V05",
+      "fixture": "control-two",
+      "line_ids": [
+        21962,
+        21963,
+        21964,
+        21965,
+        21966
+      ]
+    },
+    {
+      "anonymous_id": "V06",
+      "fixture": "resource-error",
+      "line_ids": [
+        36490,
+        36491,
+        36492,
+        36493,
+        36494
+      ]
+    },
+    {
+      "anonymous_id": "V07",
+      "fixture": "health-unconditional",
+      "line_ids": [
+        9868,
+        9869,
+        9870,
+        9871,
+        9872
+      ]
+    },
+    {
+      "anonymous_id": "V08",
+      "fixture": "health-faithful",
+      "line_ids": [
+        9868,
+        9869,
+        9870,
+        9871,
+        9872
+      ]
+    },
+    {
+      "anonymous_id": "V09",
+      "fixture": "fatigue-faithful",
+      "line_ids": [
+        26155,
+        26156,
+        26157,
+        26158,
+        26159
+      ]
+    },
+    {
+      "anonymous_id": "V10",
+      "fixture": "fatigue-error",
+      "line_ids": [
+        26155,
+        26156,
+        26157,
+        26158,
+        26159
+      ]
+    }
+  ]
+}
