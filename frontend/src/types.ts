@@ -541,6 +541,7 @@ export type LiveGlossary = {
     category: GlossaryCategory
     notes: string
     kind: GlossaryKind
+    source_exclusions?: string[]
     forms: { text: string; when_note: string; status: string; origin: string }[]
   }
 }

@@ -558,8 +558,28 @@ def test_an_untouched_accepted_glossary_proposal_reads_same_live(client, project
     assert payload["live"]["entry"]["forms"] == []
 
 
+def test_exclusion_only_owner_edit_is_visible_and_protected_from_rollback(client, project_slug, db_for):
+    ids = seed(db_for, project_slug, [("プリン", "pending")])
+    proposals = f"/api/projects/{project_slug}/proposals"
+    entry_url = f"/api/projects/{project_slug}/glossary"
+    pid = ids["プリン"]
+    assert client.post(f"{proposals}/{pid}/accept", json={"english": "Purin"}).status_code == 200
+    entry = client.get(entry_url).json()[0]
+    assert client.patch(f"{entry_url}/{entry['id']}", json={"source_exclusions": ["プリント"]}).status_code == 200
+    item = client.get(f"{proposals}?kind=glossary").json()["items"][0]
+    assert item["payload"]["live"]["state"] == "edited"
+    assert item["payload"]["live"]["entry"]["source_exclusions"] == ["プリント"]
+    assert client.post(f"{proposals}/{pid}/rollback").status_code == 409
+    assert client.get(entry_url).json()[0]["source_exclusions"] == ["プリント"]
+    assert client.patch(f"{entry_url}/{entry['id']}", json={"source_exclusions": []}).status_code == 200
+    assert client.get(f"{proposals}?kind=glossary").json()["items"][0]["payload"]["live"]["state"] == "same"
+    assert client.post(f"{proposals}/{pid}/rollback").status_code == 200
+    assert client.get(entry_url).json() == []
+
+
 @pytest.mark.parametrize("fields", [
     {"target_term": "Kou"}, {"notes": "Changed."}, {"category": "title"}, {"kind": "flexible"},
+    {"source_exclusions": ["甲乙"]},
 ])
 def test_an_accepted_glossary_proposal_edited_in_the_glossary_reads_edited_live(client, project_slug, db_for, fields):
     read = accepted_live(client, db_for, project_slug)

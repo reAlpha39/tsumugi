@@ -412,6 +412,7 @@ test.describe('layout sweep', () => {
           state: 'edited',
           entry: {
             id: 1, source_term: japanese, target_term: 'Weighing' + 'x'.repeat(60), category: 'item', notes: longNote + longNote, kind: 'flexible',
+            source_exclusions: [japanese + 'プリント'],
             forms: [
               { text: 'Weighing', when_note: longNote, status: 'listed', origin: 'owner' },
               { text: 'Scales' + 'y'.repeat(60), when_note: longNote, status: 'pending', origin: 'fluency' },
@@ -434,6 +435,8 @@ test.describe('layout sweep', () => {
         await page.getByRole('button', { name: /Edited since/ }).click()
         const detail = page.getByRole('region', { name: 'Proposal detail' })
         await expect(detail.getByRole('region', { name: 'In the glossary now' })).toBeVisible()
+        await expect(detail.getByRole('region', { name: 'In the glossary now' }).getByText('Excluded phrases')).toBeVisible()
+        await expect(detail.getByRole('region', { name: 'In the glossary now' })).toContainText(japanese + 'プリント')
         await expect(detail.getByText('added by you')).toBeVisible()
         await expect(detail.getByRole('button', { name: 'Roll back' })).toBeDisabled()
         const measured = await detail.evaluate((el) => ({

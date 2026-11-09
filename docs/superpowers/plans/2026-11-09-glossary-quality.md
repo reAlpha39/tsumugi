@@ -12,7 +12,7 @@
 - Keep pipeline order, Review restore policy, automatic acceptance and cultural guards.
 - No additional runner calls or dependencies; never modify real project translations or credentials.
 - Old databases gain empty exclusions and nullable rejection evidence.
-- Subagents must use Sonnet. Local CLI is not authenticated; execute locally and record independent review as outstanding.
+- Subagents use Sonnet by default. For this part's review only, the owner later requested review here, authorizing a fresh Codex reviewer after both Sonnet logins failed.
 
 ## Review Focus
 
@@ -53,9 +53,9 @@
 ### Task 4: Verify and hand off
 
 - [x] Run backend suite, frontend suite/build/lint and relevant layout checks; distinguish known failures.
-- [x] Review the full diff separately; Sonnet review remains outstanding because CLI reports `Not logged in`.
+- [x] Review the full diff independently; the owner-selected fresh Codex reviewer found a rollback-protection gap, which was fixed and re-reviewed clean.
 - [x] Update master plan, handoff and AGENTS with exact build/test status and Windows field-check steps. No push; leave changes reviewable locally.
 
-Execution: local implementation and author review because the required Sonnet CLI is not authenticated. Evidence and remaining external gates: `docs/2026-11-09-glossary-quality-verification.md`. No merge or push.
+Execution: local implementation, then independent Codex review at the owner's explicit request after Sonnet authentication failed. Evidence: `docs/2026-11-09-glossary-quality-verification.md`. No merge or push.
 
-Windows field checks subsequently passed on isolated copies over `realpha39@rec39` (code `ea7eb36`, 195 focused tests and both browser themes/widths). Independent Sonnet review is still outstanding because the Windows OAuth session is expired. Live checkout, projects and server were unchanged.
+Windows field checks subsequently passed on isolated copies over `realpha39@rec39` (code `ea7eb36`, 195 focused tests and both browser themes/widths). Independent Codex review was subsequently completed here at the owner's request. Its rollback-protection finding was fixed and re-reviewed clean; 80 post-fix Windows API/rollback tests passed. Live checkout, projects and server were unchanged.
