@@ -13,13 +13,17 @@ interface Row {
 }
 
 function rows(proposed: GlossaryPayload & { key: string }, entry: Entry): Row[] {
-  return [
+  const fields: Row[] = [
     { label: 'Japanese', proposed: proposed.key, live: entry.source_term, lang: 'ja' },
     { label: 'English', proposed: proposed.english, live: entry.target_term },
     { label: 'Kind', proposed: proposed.kind ?? 'fixed', live: entry.kind },
     { label: 'Category', proposed: proposed.category, live: entry.category },
     { label: 'Note', proposed: proposed.entry_note, live: entry.notes },
   ]
+  if (entry.source_exclusions?.length) {
+    fields.push({ label: 'Excluded phrases', proposed: '', live: entry.source_exclusions.join(', '), lang: 'ja' })
+  }
+  return fields
 }
 
 const MARK = { del: 'rounded-sm bg-del-strong px-px text-inherit', ins: 'rounded-sm bg-add-strong px-px text-inherit' }

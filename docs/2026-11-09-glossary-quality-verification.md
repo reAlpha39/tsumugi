@@ -4,7 +4,7 @@ Scope: first two recommendations authorized after the translation-quality review
 
 ## Execution notes
 
-- Sonnet CLI probe returned `Not logged in · Please run /login`. No substitute-model subagents were used. Implementation and review are local; independent Sonnet review is outstanding.
+- Sonnet CLI probe returned `Not logged in · Please run /login`. No substitute-model subagents were used. Implementation and initial review were local; the owner later selected an independent Codex review here, recorded below.
 - Local branch creation was blocked by filesystem permissions; automatic approval review then timed out. The single retry succeeded: work is on `fix/glossary-quality`. No merge or push.
 - The initial focused regression run observed lost Fluency notes. Its replacement uses the existing bilingual glossary formatter, preserving notes and pending status. Task 1: 16 request tests passed (later extended for distinct fixed entries sharing an English form).
 - Source matching and API tests observed the printout false positive and English substring false negative before implementation. Source exclusions and shared matching now cover both prompts and QC; migration and recheck tests pass.
@@ -27,7 +27,7 @@ Scope: first two recommendations authorized after the translation-quality review
 
 On the Windows build, render Fluency for a flexible entry with direct-address and descriptive forms: both when-notes and the Japanese term appear. In Settings > Glossary add `プリント` and `プリンセス` as exclusions for `プリン`, save/reload, clear and save, and verify QC and prompts ignore only the covered mentions. Re-run an Auto-fix/Review restoration and confirm the identical repair is kept out with its why-note; a different repair remains eligible. Check the editor in Light/Dark at 896/1440 px. Do not infer general translation quality gains from these mechanical regression checks.
 
-## Final verification
+## Initial verification before the independent local review
 
 - Backend `pytest -n auto -q --tb=short`: **5,337 passed, 9 failed, 4 skipped**. The nine are the documented Siglus failures: five require unavailable `siglus-ssu`; four use Windows separators in differently-spelled install records on macOS. No new failing tests.
   - `tests/api/test_siglus_extract_job_api.py::{test_a_lan_device_without_host_actions_starts_siglus_extraction,test_get_extract_reports_the_siglus_job_as_cxdec,test_start_refuses_while_a_run_is_active}`
@@ -42,7 +42,7 @@ On the Windows build, render Fluency for a flexible entry with direct-address an
 Task 1: complete (rendered glossary notes and separate fixed-entry notes tested).
 Task 2: complete (matching, API/editor, migration and QC rechecks tested).
 Task 3: complete (exact repetition, combined stages and reset boundaries tested).
-Task 4: local verification and handoff complete; independent Sonnet review outstanding. Windows results follow.
+Task 4: verification and handoff complete; independent review was subsequently completed here at the owner's request (see post-review section below). Windows results follow.
 
 ## Windows field check — 2026-11-09, code ea7eb36
 
@@ -58,4 +58,20 @@ SQLite's backup API read the live databases using read-only connections and wrot
 
 The test server was stopped. Production port 8765 still belonged to the original PID **20532**, and the checkout's original status and commit remained unchanged. Temporary copies and probe artifacts are retained under the Windows Temp directory above; sanitized result files and one screenshot were copied to `/tmp/tsumugi-glossary-windows-ea7eb36/` locally. No real project modifications were made.
 
-Independent Sonnet review remains outstanding. The Windows CLI is installed but returned `OAuth session expired and could not be refreshed`; the local CLI was not logged in. No substitute-model reviewer was dispatched. Field checks pass for this code on isolated real-project copies; the live installation has not been deployed, and broader translation-quality gains remain unmeasured.
+At the time of the Windows check, independent review was outstanding: the Windows CLI returned `OAuth session expired and could not be refreshed`, and the local CLI was not logged in. Field checks passed for this code on isolated real-project copies; the live installation was not deployed, and broader translation-quality gains remain unmeasured. The owner subsequently requested review here, recorded below.
+
+## Independent review here and correction
+
+The owner requested “use review here.” A fresh Codex reviewer with no implementation history reviewed `991b621..6064952`, found one P2, and re-reviewed the correction clean. Full report: `docs/2026-11-09-glossary-quality-review.md`.
+
+The finding: exclusion-only owner edits were absent from the proposal comparison, so Reference still reported Accepted and could roll back/delete the customized entry. Nonempty exclusions now count as an owner edit, appear in the live comparison, and block rollback with 409. Clearing them restores the accepted baseline and permits normal rollback. API and UI regressions failed before the fix and passed afterward.
+
+Post-correction verification:
+
+- macOS backend: **173 passed** across proposal, rollback, setup/glossary API and matching tests.
+- Frontend: **62 passed** across Reference comparison/detail/list and glossary editor tests; build passed.
+- Reference comparison layout, including long excluded phrases: **1 passed**, sweeping both themes at 896/1440 px.
+- Windows: **80 passed in 13.83 s** across `tests/api/test_setup_api.py` and `tests/test_proposals_rollback.py`. Only the existing isolated Temp code checkout was updated; live projects, server and checkout were not touched.
+- Independent scoped re-review: **clean**, with a separate in-memory replay of protection, entry retention, live serialization, clearing and subsequent rollback. No remaining actionable findings.
+
+The earlier author-only review and Sonnet authentication failures above are history, not an outstanding review gate. The owner's local-review choice applies to this review only. No merge, push or production deployment has been performed.
