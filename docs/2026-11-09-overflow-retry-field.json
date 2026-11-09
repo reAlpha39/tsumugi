@@ -1,0 +1,49 @@
+{
+  "code": "311264a",
+  "project": "dc5 copy",
+  "line_id": 36492,
+  "job_status": "done",
+  "accepted": 0,
+  "autofix": {
+    "selected": 1,
+    "fixed": 1,
+    "clean": 1,
+    "kept": 0
+  },
+  "rereview": {
+    "selected": 1,
+    "kept": 0,
+    "rewrote": 0,
+    "restored": 1,
+    "flagged": 0
+  },
+  "final_status": "drafted",
+  "final_qc_rules": [
+    "BOX_OVERFLOW"
+  ],
+  "baseline_restored": true,
+  "real_retry_assessment": "Fits but dropped immediacy; re-review restored the faithful overflowing baseline.",
+  "result_sha256": "23acebcff37fe27cbf0cf7bf3ba346c94aa3b8ca461b775fa8956cb04b8bc9fc",
+  "calls": [
+    {
+      "stage": "review",
+      "controlled": true,
+      "request_sha256": "05e38f1590ad6836257ab7cc8ed46e14bf0756ffa79609d1dcd8f92dbf8cbc0e"
+    },
+    {
+      "stage": "autofix",
+      "controlled": true,
+      "request_sha256": "1db9fe58012577bac4afea8968ce58a6d6fc9a12e7e1320824ea51b5fb01e6b3"
+    },
+    {
+      "stage": "autofix",
+      "controlled": false,
+      "request_sha256": "142267cf2aea9cc7b091e379fd1bf424fb8bcd74c5c2b3e28c9251539f12ae03"
+    },
+    {
+      "stage": "review",
+      "controlled": false,
+      "request_sha256": "5af45a8902fbf66ee3b783168d5389e5074cf2108cb230bc9480dfd8515c29a3"
+    }
+  ]
+}
