@@ -44,7 +44,7 @@ from app.projects import ProjectContext, parser_config
 from app.qc.rules import apply_qc, reimport_message
 from app.queries import needs_polish_filter, needs_review_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS, AgyRunner
-from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, select_autofix_lines
+from app.translation.autofix import BEFORE_LINES, apply_fix, build_autofix_request, overflow_feedback, select_autofix_lines
 from app.translation.chunker import (
     chunks_phrase,
     ChunkContext,
@@ -157,11 +157,14 @@ def _build_autofix_request(
     config: ParserConfig,
     history_lines: int | None,
     characters: bool,
+    *,
+    feedback: dict[int, dict] | None = None,
 ) -> ChunkRequest:
     """None is the default two before lines. A ladder step with history sends one fewer than that, so it differs
     from the prompt that was blocked; no history sends none."""
     before_lines = BEFORE_LINES if history_lines is None else min(history_lines, BEFORE_LINES - 1)
-    return build_autofix_request(db, project, piece, config, before_lines=before_lines, characters=characters)
+    return build_autofix_request(db, project, piece, config, before_lines=before_lines, characters=characters,
+                                 feedback=feedback)
 
 
 def _build_review_request(
@@ -1030,13 +1033,17 @@ def _save_autofix(
     config: ParserConfig,
     results: list[RunnerResult],
 ) -> None:
-    selected_translations = {line.id: line.translation for line in chunk}
+    selected = {line.id: (line.source_raw, line.translation, line.qc_ignored) for line in chunk}
+    project = db.query(Project).one()
+    current_settings = db.query(Project.parser_config, Project.chars_per_line, Project.lines_per_box).one()
+    if current_settings != (project.parser_config, project.chars_per_line, project.lines_per_box):
+        return  # parsing or box settings changed while the request was outstanding
     replies = {line_id: reply for result in results for line_id, reply in result.replies.items()}
     ids = [line.id for line in chunk if line.id in replies]
     fresh = db.query(Line).filter(Line.id.in_(ids)).order_by(Line.ordinal).populate_existing().all()
     repaired: list[Line] = []
     for line in fresh:
-        if line.status != "drafted" or line.translation != selected_translations.get(line.id):
+        if line.status != "drafted" or (line.source_raw, line.translation, line.qc_ignored) != selected.get(line.id):
             continue
         if line.qc_status == "clean":  # the owner dismissed the warning while the chunk was out: nothing left to fix
             continue
@@ -1396,6 +1403,33 @@ def _chunk(db: Session, run: _Run, job: Job, project: Project, index: int, chunk
         return
     _announce(db, run, project, index, chunk, request, context)
     results, failures = _translate(db, run, job, project, chunk, config, request)
+    if run.stage == "autofix" and results and _proceed(db, job, run):
+        # Column reads see owner edits without replacing the selected ORM objects used by the final save guard.
+        current = {row.id: row for row in db.query(
+            Line.id, Line.source_raw, Line.translation, Line.status, Line.qc_ignored, Line.qc_status
+        ).filter(Line.id.in_([line.id for line in chunk]))}
+        settings = db.query(Project.parser_config, Project.chars_per_line, Project.lines_per_box).one()
+        unchanged_settings = settings == (project.parser_config, project.chars_per_line, project.lines_per_box)
+        replies = {lid: reply for result in results for lid, reply in result.replies.items()}
+        feedback = {}
+        for line in chunk:
+            now = current.get(line.id)
+            if (not unchanged_settings or now is None or now.status != "drafted" or now.qc_status == "clean"
+                    or (now.source_raw, now.translation, now.qc_ignored)
+                    != (line.source_raw, line.translation, line.qc_ignored)):
+                continue
+            if line.id in replies and (rejected := overflow_feedback(db, line, replies[line.id], config)):
+                feedback[line.id] = rejected
+        if feedback:
+            piece = [line for line in chunk if line.id in feedback]
+            retry_run = replace(run, build_request=partial(_build_autofix_request, feedback=feedback))
+            retry_request = retry_run.build_request(db, project, piece, config, None, True)
+            record(db, run.job_id, run.stage, "info", "Retrying rejected shortening once: overflow remains",
+                   line_ids=list(feedback), chunk_index=index)
+            db.commit()  # never hold a write lock over the extra runner call
+            retried, retry_failures = _translate(db, retry_run, job, project, piece, config, retry_request)
+            results += retried
+            failures += retry_failures
     judged = _ask_judge(db, run, job, project, chunk, config, results)
     _save(db, run, job, chunk, config, results, failures, judged)
 
