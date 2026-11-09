@@ -18,6 +18,8 @@ The earlier checklist correction of the resource-degree error remains a targeted
 
 All reported label/final assessments used fresh native Sol agents as requested. Separate AI contexts from one model family still share biases; no bilingual human validation occurred. The original Claude assessments were excluded unread. An independent Sol method review found three measurement gaps; all were corrected before final scoring and checked offline. Final score/mapping/request hashes and live-data/settings integrity checks passed.
 
-No live translation, prompt, assignment, runner setting or product code changed. The server remains on the deployed retry build `2d15b45`; this work adds evidence reports only, so no server restart is needed.
+No live translation, prompt, assignment, runner setting or product code changed. The last verified Windows checkout was the deployed retry build `2d15b45`; this work adds evidence reports only, so no server restart is needed.
 
 Details: [independent labels](2026-11-09-independent-labels-results.md), [natural held-out comparison](2026-11-09-heldout-review-results.md), [separate meaning challenge](2026-11-09-heldout-review-challenge-results.md). Protocols, IDs/hashes and complete aggregates accompany each report. Raw game text, replies, scores and database copies remain private.
+
+Post-collection note: a later fresh SSH recheck timed out. The source/settings integrity results above were captured successfully at completion of both comparison phases; current SSH availability could not be reconfirmed. This does not change the frozen evaluation outcomes.
