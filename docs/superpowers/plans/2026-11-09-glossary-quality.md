@@ -56,6 +56,6 @@
 - [x] Review the full diff independently; the owner-selected fresh Codex reviewer found a rollback-protection gap, which was fixed and re-reviewed clean.
 - [x] Update master plan, handoff and AGENTS with exact build/test status and Windows field-check steps. No push; leave changes reviewable locally.
 
-Execution: local implementation, then independent Codex review at the owner's explicit request after Sonnet authentication failed. Evidence: `docs/2026-11-09-glossary-quality-verification.md`. No merge or push.
+Execution: local implementation, then independent Codex review at the owner's explicit request after Sonnet authentication failed. Evidence: `docs/2026-11-09-glossary-quality-verification.md`. Subsequently merged to `main` `e35e63c` after the owner authorized merge and push; deployment evidence is in the verification document.
 
 Windows field checks subsequently passed on isolated copies over `realpha39@rec39` (code `ea7eb36`, 195 focused tests and both browser themes/widths). Independent Codex review was subsequently completed here at the owner's request. Its rollback-protection finding was fixed and re-reviewed clean; 80 post-fix Windows API/rollback tests passed. Live checkout, projects and server were unchanged.

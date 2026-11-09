@@ -74,4 +74,12 @@ Post-correction verification:
 - Windows: **80 passed in 13.83 s** across `tests/api/test_setup_api.py` and `tests/test_proposals_rollback.py`. Only the existing isolated Temp code checkout was updated; live projects, server and checkout were not touched.
 - Independent scoped re-review: **clean**, with a separate in-memory replay of protection, entry retention, live serialization, clearing and subsequent rollback. No remaining actionable findings.
 
-The earlier author-only review and Sonnet authentication failures above are history, not an outstanding review gate. The owner's local-review choice applies to this review only. No merge, push or production deployment has been performed.
+The earlier author-only review and Sonnet authentication failures above are history, not an outstanding review gate. The owner's local-review choice applies to this review only. Integration after the owner's merge/push authorization is recorded below; the owner handles the live pull and restart.
+
+## Main integration
+
+The owner authorized pushing so they can pull and restart the Windows server. The current local main already contained Kirikiri choice merge `0cd1394`; it was preserved. The reviewed glossary work through `ea8f222` merged without conflicts as **e35e63c**, and the separate clean main worktree was fast-forwarded to that merge. No force push or rewrite is needed.
+
+Combined backend verification: **5,344 passed, 9 failed, 4 skipped** in 62.54 s. The nine failures are exactly the previously documented Siglus dependency/platform failures listed above. Frontend build passes; lint has the same three existing warnings. Frontend full rerun: **2,015 passed** across 140 files (`npm test -- --maxWorkers=2`, 46.91 s). The first run had a pre-existing asynchronous count-callback assertion race in GlossaryEditor (it asserted before the effect ran); its 24-test focused rerun and the full rerun both passed without a code or test change.
+
+The owner will pull `main` and restart with `start.bat`, which rebuilds the frontend when its inputs are stale. The agent did not modify or restart the live Windows checkout during this integration.
