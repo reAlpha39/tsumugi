@@ -439,6 +439,7 @@ export interface GlossaryBody {
   category: GlossaryCategory
   notes: string
   kind: GlossaryKind
+  source_exclusions?: string[]
 }
 
 export interface GlossaryOut extends GlossaryBody {

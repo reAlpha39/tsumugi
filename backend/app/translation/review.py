@@ -193,6 +193,8 @@ def apply_review(
             author=author,
             job_id=job_id,
             text=text,
+            rejected_autofix={"source": line.source_raw, "candidate": selected}
+            if action == "restore" and "auto-fix" in earlier.changed_by.casefold() else None,
         )
         db.add(revision)
         db.flush()

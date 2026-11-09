@@ -157,6 +157,18 @@ class FixOutcome:
     remaining: list[str]
 
 
+def _was_restored(db: Session, line: Line, candidate: str) -> bool:
+    revisions = db.query(Revision).filter_by(line_id=line.id).order_by(Revision.id.desc())
+    for revision in revisions:
+        if revision.stage not in ("review", "fluency", "autofix"):
+            break  # a human edit, fresh draft, TM or Escalate decision permits reconsideration
+        if revision.text == line.translation and revision.rejected_autofix == {
+            "source": line.source_raw, "candidate": candidate
+        }:
+            return True
+    return False
+
+
 def apply_fix(
     db: Session,
     line: Line,
@@ -175,8 +187,9 @@ def apply_fix(
     new_issues = [asdict(i) for i in new_issues_raw]
 
     before = line.translation or ""
+    rejected = _was_restored(db, line, text)
 
-    if text != before and is_progress(old_issues, new_issues):  # identical text is no repair, whatever is stored
+    if text != before and not rejected and is_progress(old_issues, new_issues):
         cleared = [qc_label(i) for i in _minus(old_issues, new_issues)]
         remaining = [qc_label(i) for i in new_issues]
 
@@ -218,6 +231,8 @@ def apply_fix(
         added = [qc_label(i) for i in _minus(new_issues, old_issues)]
 
         note = f"Kept the old text. Still open: {', '.join(still_open)}"
+        if rejected:
+            note += " Review already restored this exact Auto-fix candidate for the same source and wording."
         if added:
             note += f" The rewrite also added: {', '.join(added)}"
         note = with_answered(note, reply)

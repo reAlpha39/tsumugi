@@ -4,7 +4,7 @@ Text is trimmed; source_term is unique, and the database's constraint is what re
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -29,6 +29,7 @@ class GlossaryBody(BaseModel):
     category: Category = "other"
     notes: Trimmed = ""
     kind: Kind = "fixed"
+    source_exclusions: list[NonEmpty] = Field(default_factory=list)
 
 
 class GlossaryPatch(BaseModel):
@@ -39,6 +40,7 @@ class GlossaryPatch(BaseModel):
     category: Category | None = None
     notes: Trimmed | None = None
     kind: Kind | None = None
+    source_exclusions: list[NonEmpty] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -56,6 +58,7 @@ def _out(entry: GlossaryEntry) -> dict:
         "category": entry.category,
         "notes": entry.notes,
         "kind": entry.kind,
+        "source_exclusions": entry.source_exclusions,
         "forms": [_form_out(form) for form in _forms(entry)],
         "note_count": entry._note_count if hasattr(entry, "_note_count") else 0,
     }
@@ -114,6 +117,12 @@ def _flush_unique(db: Session, source_term: str) -> None:
         raise HTTPException(status_code=409, detail=f'"{source_term}" is already in the glossary') from None
 
 
+def _exclusions(source: str, phrases: list[str]) -> list[str]:
+    if any(source not in phrase or len(phrase) <= len(source) for phrase in phrases):
+        raise HTTPException(status_code=422, detail="Each exclusion must be a longer phrase containing the Japanese term.")
+    return list(dict.fromkeys(phrases))
+
+
 @router.get("/glossary")
 def list_glossary(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
     with ctx.Session() as db:
@@ -124,6 +133,7 @@ def list_glossary(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
 def create_entry(body: GlossaryBody, ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
         entry = GlossaryEntry(**body.model_dump())
+        entry.source_exclusions = _exclusions(entry.source_term, entry.source_exclusions)
         db.add(entry)
         _flush_unique(db, entry.source_term)
         recheck_terms(db, [entry.source_term], "glossary entry")
@@ -136,8 +146,11 @@ def edit_entry(entry_id: int, body: GlossaryPatch, ctx: ProjectContext = Depends
     with ctx.Session() as db:
         entry = _entry(db, entry_id)
         old_source_term = entry.source_term
+        exclusions = _exclusions(body.source_term or entry.source_term,
+                                 body.source_exclusions if body.source_exclusions is not None else entry.source_exclusions)
         for field, value in body.model_dump(exclude_unset=True).items():
             setattr(entry, field, value)
+        entry.source_exclusions = exclusions
         _flush_unique(db, entry.source_term)
         cause = "Glossary kind" if "kind" in body.model_fields_set else "glossary entry"
         recheck_terms(db, {old_source_term, entry.source_term}, cause)

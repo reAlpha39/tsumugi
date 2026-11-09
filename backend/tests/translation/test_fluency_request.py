@@ -6,7 +6,45 @@ from app.translation.names import NOTES_CUT
 from tests.fixtures import SAMPLE_CONFIG
 
 
-def test_rendered_fluency_request_limits_japanese_to_edited_sources(ctx_with_lines):
+def test_fluency_preserves_glossary_usage_notes(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        entry = GlossaryEntry(source_term="叔母さん", target_term="Auntie", kind="flexible", notes="Direct address only")
+        db.add(entry)
+        db.flush()
+        db.add_all([
+            GlossaryForm(entry_id=entry.id, text="aunt", when_note="Descriptive noun only", status="listed", origin="owner"),
+            GlossaryForm(entry_id=entry.id, text="my aunt", when_note="Possessive reference", status="pending", origin="fluency"),
+            GlossaryForm(entry_id=entry.id, text="unapproved choice", status="suggested", origin="judge"),
+        ])
+        line = db.get(Line, lines[1].id)
+        line.source_raw = "私の叔母さんです。"
+        line.translation, line.status = "She's my aunt.", "drafted"
+        db.flush()
+        request = build_fluency_request(db, db.query(Project).one(), [line], SAMPLE_CONFIG)
+        block = request.user.split("Glossary (keep these terms):\n")[1].split("\n\nPrevious lines")[0]
+        assert "叔母さん → Auntie (when: Direct address only)" in block
+        assert "aunt (when: Descriptive noun only)" in block
+        assert "my aunt (when: Possessive reference) (pending)" in block
+        assert "[entry " in block and ", flexible]" in block
+
+
+def test_fixed_entries_sharing_english_keep_their_own_notes(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        db.add_all([
+            GlossaryEntry(source_term="先生", target_term="Sensei", notes="Teacher's address"),
+            GlossaryEntry(source_term="師匠", target_term="Sensei", notes="Mentor's address"),
+        ])
+        line = db.get(Line, lines[1].id)
+        line.translation = "Sensei!"
+        db.flush()
+        request = build_fluency_request(db, db.query(Project).one(), [line], SAMPLE_CONFIG)
+        assert "先生 → Sensei (Teacher's address)" in request.user
+        assert "師匠 → Sensei (Mentor's address)" in request.user
+
+
+def test_rendered_fluency_request_has_bilingual_glossary_and_english_context(ctx_with_lines):
     ctx, lines = ctx_with_lines
     config = SAMPLE_CONFIG
     with ctx.Session() as db:
@@ -96,10 +134,12 @@ def test_rendered_fluency_request_limits_japanese_to_edited_sources(ctx_with_lin
         assert "未翻訳のプレビュー行" not in req.system and "未翻訳のプレビュー行" not in req.user
         assert "翻訳済みのプレビュー行" not in req.system and "翻訳済みのプレビュー行" not in req.user
 
-        # Character and glossary blocks stay English only.
+        # Character context stays English; relevant glossary entries retain source and notes.
         blocks = req.user.split("Lines to edit:")[0]
-        for value in ("セイバー", "ヒストリーキャラ", "名無しのキャラ", "宝具", "聖杯", "戦う", "Special attack", "The cup", "Secret action"):
+        for value in ("セイバー", "ヒストリーキャラ", "名無しのキャラ", "聖杯", "The cup"):
             assert value not in req.system and value not in blocks
+        assert "宝具 → Noble Phantasm (Special attack)" in blocks
+        assert "戦う → fights (Secret action)" in blocks
 
 
 
@@ -303,9 +343,7 @@ def test_glossary_block_lists_matching_target_terms_and_none_when_empty(ctx_with
         glossary_marker = "Glossary (keep these terms):\n"
         glossary_section = req.user.split(glossary_marker)[1].split("\n\nPrevious lines")[0].strip()
 
-        assert "- Holy Grail" in glossary_section
-        assert "The wish granter" not in glossary_section  # notes omitted!
-        assert "聖杯" not in glossary_section  # source_term omitted!
+        assert "- 聖杯 → Holy Grail (The wish granter)" in glossary_section
         assert "Excalibur" not in glossary_section  # non-matching target omitted!
 
         # When no terms match
@@ -317,7 +355,7 @@ def test_glossary_block_lists_matching_target_terms_and_none_when_empty(ctx_with
         assert empty_glossary_section == "(none)"
 
 
-def test_a_flexible_entry_shows_its_forms_and_id_in_english_only(ctx_with_lines):
+def test_a_flexible_entry_shows_its_forms_notes_source_and_id(ctx_with_lines):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
         project = db.query(Project).one()
@@ -329,8 +367,7 @@ def test_a_flexible_entry_shows_its_forms_and_id_in_english_only(ctx_with_lines)
         line.status, line.translation = "drafted", "The great me arrives."
         db.commit()
         request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
-        assert "- Atashi-chan-sama | the great me (entry 12, flexible)" in request.user
-        assert "秘密日本語" not in request.user
+        assert "- 秘密日本語 → Atashi-chan-sama | the great me (when: boasting) [entry 12, flexible]" in request.user
 
 
 def test_a_line_with_term_notes_carries_them(ctx_with_lines):
@@ -420,10 +457,10 @@ def test_a_flexible_form_is_found_in_any_case(ctx_with_lines):
         line.status, line.translation = "drafted", "So the great me arrives."
         db.commit()
         request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
-        assert "- Atashi-chan-sama | The great me (entry 12, flexible)" in request.user
+        assert "- 秘密日本語 → Atashi-chan-sama | The great me (pending) [entry 12, flexible]" in request.user
 
 
-def test_a_flexible_entrys_hints_show_in_english_only_and_a_fixed_entrys_do_not(ctx_with_lines):
+def test_a_flexible_entrys_hints_show_with_its_source(ctx_with_lines):
     ctx, lines = ctx_with_lines
     with ctx.Session() as db:
         project = db.query(Project).one()
@@ -435,8 +472,7 @@ def test_a_flexible_entrys_hints_show_in_english_only_and_a_fixed_entrys_do_not(
         line.status, line.translation = "drafted", "Atashi-chan-sama arrives."
         db.commit()
         request = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
-        assert "- Atashi-chan-sama (entry 12, flexible) (hint: yours truly)" in request.user
-        assert "秘密日本語" not in request.user
+        assert "- 秘密日本語 → Atashi-chan-sama (hint: yours truly) [entry 12, flexible]" in request.user
 
 
 def test_the_judge_slot_swaps_new_form_for_ask(ctx_with_lines):
@@ -463,8 +499,8 @@ def test_the_fluency_glossary_shows_a_fixed_entrys_id_only_with_the_judge_on(ctx
         project = db.query(Project).one()
         off = build_fluency_request(db, project, [line], SAMPLE_CONFIG)
         on = build_fluency_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
-        assert "- Noble Phantasm\n" in off.user and "entry" not in off.user.split("Glossary")[1].split("Previous lines")[0]
-        assert f"- Noble Phantasm (entry {entry.id}, fixed)" in on.user
+        assert "- 宝具 → Noble Phantasm\n" in off.user and "entry" not in off.user.split("Glossary")[1].split("Previous lines")[0]
+        assert f"- 宝具 → Noble Phantasm [entry {entry.id}, fixed]" in on.user
 
 
 def test_a_ruby_hint_stays_in_the_source(ctx_with_lines):
