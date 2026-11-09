@@ -7,11 +7,51 @@ def _url(slug, tail=""):
     return f"/api/projects/{slug}/glossary{tail}"
 
 
+def test_source_exclusions_roundtrip_and_clear(client, project_slug):
+    body = {"source_term": "プリン", "target_term": "Purin", "source_exclusions": [" プリント ", "プリンセス", "プリント"]}
+    response = client.post(_url(project_slug), json=body)
+    assert response.status_code == 201
+    entry = response.json()
+    assert entry["source_exclusions"] == ["プリント", "プリンセス"]
+    assert client.get(_url(project_slug)).json()[0]["source_exclusions"] == entry["source_exclusions"]
+    url = _url(project_slug, f"/{entry['id']}")
+    assert client.patch(url, json={"notes": "cat"}).json()["source_exclusions"] == entry["source_exclusions"]
+    assert client.patch(url, json={"source_term": "猫"}).status_code == 422
+    assert client.patch(url, json={"source_term": "猫", "source_exclusions": []}).status_code == 200
+
+
+@pytest.mark.parametrize("excluded", [None, "プリント", [""], ["プリン"], ["猫"], [3]])
+def test_invalid_source_exclusions_do_not_write(client, project_slug, excluded):
+    response = client.post(_url(project_slug), json={"source_term": "プリン", "target_term": "Purin", "source_exclusions": excluded})
+    assert response.status_code == 422
+    assert client.get(_url(project_slug)).json() == []
+
+
+def test_exclusion_edits_recheck_affected_lines(client, project_slug, db_for):
+    entry = client.post(_url(project_slug), json={"source_term": "プリン", "target_term": "Purin"}).json()
+    with db_for(project_slug) as db:
+        line = db.query(Line).first()
+        line.source_raw, line.translation, line.status = "プリント", "A printout.", "drafted"
+        db.commit()
+        lid = line.id
+    url = _url(project_slug, f"/{entry['id']}")
+    assert client.patch(url, json={"source_exclusions": ["プリント"]}).status_code == 200
+    with db_for(project_slug) as db:
+        line = db.get(Line, lid)
+        assert line.qc_status == "clean"
+        line.status = "accepted"
+        db.commit()
+    assert client.patch(url, json={"source_exclusions": []}).status_code == 200
+    with db_for(project_slug) as db:
+        line = db.get(Line, lid)
+        assert line.status == "drafted" and line.qc_status == "warning"
+
+
 def test_glossary_crud(client, project_slug):
     created = client.post(_url(project_slug), json={"source_term": " 聖杯 ", "target_term": " Holy Grail "})
     assert created.status_code == 201
     entry = created.json()
-    assert entry == {"id": entry["id"], "source_term": "聖杯", "target_term": "Holy Grail", "category": "other", "notes": "", "kind": "fixed", "forms": [], "note_count": 0}
+    assert entry == {"id": entry["id"], "source_term": "聖杯", "target_term": "Holy Grail", "category": "other", "notes": "", "kind": "fixed", "forms": [], "note_count": 0, "source_exclusions": []}
 
     patched = client.patch(_url(project_slug, f"/{entry['id']}"), json={"category": "item", "notes": " the cup "})
     assert patched.status_code == 200

@@ -74,6 +74,7 @@ def _entry_live(entry: GlossaryEntry, forms: Sequence[GlossaryForm]) -> dict:
         "category": entry.category,
         "notes": entry.notes or "",
         "kind": entry.kind,
+        "source_exclusions": entry.source_exclusions,
         "forms": [
             {"text": f.text, "when_note": f.when_note, "status": f.status, "origin": f.origin} for f in forms
         ],

@@ -38,6 +38,20 @@ const view = () =>
   )
 
 describe('LiveEntryPanels', () => {
+  it('shows owner exclusions when they are the only change', () => {
+    render(
+      <MemoryRouter>
+        <LiveEntryPanels slug="x" proposed={{ ...proposed, key: 'プリン', english: 'Purin' }} live={{
+          state: 'edited', entry: { ...live.entry!, source_term: 'プリン', target_term: 'Purin', kind: 'fixed', forms: [], source_exclusions: ['プリント', 'プリンセス'] },
+        }} />
+      </MemoryRouter>,
+    )
+    const panel = screen.getByRole('region', { name: 'In the glossary now' })
+    expect(within(panel).getByText('Excluded phrases')).toBeInTheDocument()
+    expect(panel).toHaveTextContent('プリント, プリンセス')
+    expect(screen.getByRole('region', { name: 'Proposed by the Scan' })).not.toHaveTextContent('プリント')
+  })
+
   it('shows the proposal and the live entry side by side, marking what changed', () => {
     const { container } = view()
     expect(screen.getByRole('heading', { name: 'Proposed by the Scan' })).toBeInTheDocument()

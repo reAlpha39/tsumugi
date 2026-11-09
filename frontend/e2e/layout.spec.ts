@@ -297,6 +297,18 @@ test.describe('layout sweep', () => {
         const formsCard = page.getByRole('region', { name: `Forms for ${japanese}` })
         expect(await formsCard.evaluate((card) => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(2)
         await expect(page.getByLabel('Term 1 Japanese')).toHaveValue(japanese)
+        const exclusions = page.getByLabel('Term 1 excluded phrases')
+        await expect(exclusions).toBeVisible()
+        await exclusions.fill(`${japanese.repeat(3)}\n${japanese}プリント`)
+        const exclusionsLayout = await exclusions.evaluate((field) => ({
+          overflow: field.scrollWidth - field.clientWidth,
+          right: field.getBoundingClientRect().right,
+          viewport: document.documentElement.clientWidth,
+          rows: (field as HTMLTextAreaElement).rows,
+        }))
+        expect(exclusionsLayout.rows).toBe(2)
+        expect(exclusionsLayout.overflow).toBeLessThanOrEqual(2)
+        expect(exclusionsLayout.right).toBeLessThanOrEqual(exclusionsLayout.viewport)
         const japaneseField = page.getByLabel('Term 1 Japanese')
         expect(await japaneseField.evaluate((field) => field.tagName)).toBe('INPUT')  // a term never holds a line break
         await expect(page.getByRole('button', { name: 'Keep Hakarigoto ceremony' })).toBeVisible()
@@ -400,6 +412,7 @@ test.describe('layout sweep', () => {
           state: 'edited',
           entry: {
             id: 1, source_term: japanese, target_term: 'Weighing' + 'x'.repeat(60), category: 'item', notes: longNote + longNote, kind: 'flexible',
+            source_exclusions: [japanese + 'プリント'],
             forms: [
               { text: 'Weighing', when_note: longNote, status: 'listed', origin: 'owner' },
               { text: 'Scales' + 'y'.repeat(60), when_note: longNote, status: 'pending', origin: 'fluency' },
@@ -422,6 +435,8 @@ test.describe('layout sweep', () => {
         await page.getByRole('button', { name: /Edited since/ }).click()
         const detail = page.getByRole('region', { name: 'Proposal detail' })
         await expect(detail.getByRole('region', { name: 'In the glossary now' })).toBeVisible()
+        await expect(detail.getByRole('region', { name: 'In the glossary now' }).getByText('Excluded phrases')).toBeVisible()
+        await expect(detail.getByRole('region', { name: 'In the glossary now' })).toContainText(japanese + 'プリント')
         await expect(detail.getByText('added by you')).toBeVisible()
         await expect(detail.getByRole('button', { name: 'Roll back' })).toBeDisabled()
         const measured = await detail.evaluate((el) => ({
