@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.db.models import GlossaryEntry, Line, Project
 from app.glossary_forms import KIND_FLEXIBLE, forms_of
+from app.glossary_matching import source_mentioned, target_mentioned
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.engines.kirikiri.tags import keep_tags, mask, stray_placeholders
 from app.qc.punctuation import punctuation_chars
@@ -37,6 +38,7 @@ class GlossaryTerm:
     source: str
     target: str
     forms: tuple[str, ...] = ()
+    source_exclusions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -159,14 +161,10 @@ def run_qc(
                 if f"{GLOSSARY_CONSISTENCY}:{term.source}" in ignored:
                     continue
                 forms = (term.target, *term.forms)
-                if any(form and form.casefold() in vis_lower for form in forms):
+                if any(target_mentioned(vis_lower, form) for form in forms):
                     continue
-                # A term inside a longer term (魔法 in 魔法使) is not a mention: only where the longer one is.
-                bare = source_plain
-                for other in env.glossary:
-                    if other.source != term.source and term.source in other.source:
-                        bare = bare.replace(other.source, "\0")
-                if term.source in bare:
+                if source_mentioned(source_plain, term.source, term.source_exclusions,
+                                    (other.source for other in env.glossary)):
                     expected = (
                         f"should be one of {', '.join(forms)}"
                         if term.forms
@@ -221,6 +219,7 @@ def qc_env(db: Session) -> QcEnv:
             e.source_term,
             e.target_term,
             forms_of(db, e)[1:] if e.kind == KIND_FLEXIBLE else (),
+            tuple(e.source_exclusions),
         )
         for e in db.query(GlossaryEntry).all()
         if e.source_term and e.target_term

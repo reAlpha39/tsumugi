@@ -153,6 +153,7 @@ class GlossaryEntry(Base):
     category: Mapped[str] = mapped_column(String, default="other")  # location | item | concept | other
     notes: Mapped[str] = mapped_column(Text, default="")
     kind: Mapped[str] = mapped_column(String, default="fixed", server_default="fixed")
+    source_exclusions: Mapped[list] = mapped_column(JsonList, default=list, server_default="[]")
 
 
 class GlossaryForm(Base):
@@ -229,6 +230,8 @@ class Revision(Base):
     author: Mapped[str] = mapped_column(String)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("job.id"), default=None)
     text: Mapped[str] = mapped_column(Text)
+    # Evidence owned by a Review restore; old revisions cannot prove what was rejected.
+    rejected_autofix: Mapped[dict | None] = mapped_column(JsonObject, default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
 

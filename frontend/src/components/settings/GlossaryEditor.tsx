@@ -5,7 +5,7 @@ import type { GlossaryBody, GlossaryCategory, GlossaryKind, GlossaryOut } from '
 import { BusyButton } from '../common/BusyButton'
 import { primaryButton, secondaryButton } from '../common/buttons'
 import { detailMessage } from '../common/errors'
-import { control, input } from './fieldStyles'
+import { control, input, textarea } from './fieldStyles'
 import { useReportDirty } from './useDirty'
 import { GlossaryForms } from './GlossaryForms'
 
@@ -20,17 +20,19 @@ interface Row extends GlossaryBody {
   justSaved: boolean
   expanded: boolean
   formsDirty: boolean
+  excludedPhrases: string
 }
 
 const fieldsOf = ({ source_term, target_term, category, notes, kind }: GlossaryOut): GlossaryBody => ({ source_term, target_term, category, notes, kind })
 
 const EMPTY: GlossaryBody = { source_term: '', target_term: '', category: 'other', notes: '', kind: 'fixed' }
 
-const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false, expanded: false, formsDirty: false })
+const rowOf = (key: number, fields: GlossaryBody, saved: GlossaryOut | null): Row => ({ key, ...fields, saved, busy: false, error: null, justSaved: false, expanded: false, formsDirty: false, excludedPhrases: (saved?.source_exclusions ?? []).join('\n') })
 
-const toBody = ({ source_term, target_term, category, notes, kind }: Row): GlossaryBody => ({ source_term, target_term, category, notes, kind })
+const toBody = ({ source_term, target_term, category, notes, kind, excludedPhrases }: Row): GlossaryBody => ({ source_term, target_term, category, notes, kind, source_exclusions: [...new Set(excludedPhrases.split('\n').map((phrase) => phrase.trim()).filter(Boolean))] })
 
 function isRowDirty(row: Row): boolean {
+  if (row.excludedPhrases !== (row.saved?.source_exclusions ?? []).join('\n')) return true
   if (row.saved) {
     const saved = fieldsOf(row.saved)
     return (
@@ -131,7 +133,7 @@ export function GlossaryEditor({
     const body = toBody(row)
     try {
       const saved = row.saved ? await updateGlossaryEntry(slug, row.saved.id, body) : await createGlossaryEntry(slug, body)
-      patchRow(row.key, { ...fieldsOf(saved), saved, busy: false, justSaved: true })
+      patchRow(row.key, { ...fieldsOf(saved), saved, busy: false, justSaved: true, excludedPhrases: (saved.source_exclusions ?? []).join('\n') })
     } catch (err) {
       patchRow(row.key, { busy: false, error: detailMessage(err, 'Could not save the term.') })
     }
@@ -224,6 +226,15 @@ export function GlossaryEditor({
                   </td>
                 </tr>
               )}
+              <tr className="@max-[760px]:block">
+                <td colSpan={6} className="pb-2 @max-[760px]:block">
+                  <label className="block text-sm text-muted">
+                    Excluded phrases
+                    <textarea aria-label={`Term ${n} excluded phrases`} className={`${textarea} mt-1`} rows={2} value={row.excludedPhrases} onChange={(e) => patchRow(row.key, { excludedPhrases: e.target.value, justSaved: false })} />
+                  </label>
+                  <p className="text-sm text-muted">Ignore this term inside these longer Japanese phrases, one per line.</p>
+                </td>
+              </tr>
               {row.error && (
                 <tr className="@max-[760px]:block">
                   <td colSpan={6} className="pb-2 @max-[760px]:block">
