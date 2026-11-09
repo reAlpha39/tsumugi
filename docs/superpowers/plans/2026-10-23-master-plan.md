@@ -554,3 +554,7 @@ Part 2 (export, build, install, uninstall) is built and reviewed too: export wri
 - Translation memory and Prompt Studio last: they save cost and help tuning, and nothing else depends on them. If G1 shows the draft prompt needs tuning, pull M3d forward.
 - H1 as its own part rather than folded into M4b.
 - After G1 (2026-10-24): H1 first, then M2b and M2c. H1 goes first because the full run lost about 25 minutes to stalled and failed chunks and needed a manual rescue, and the same code runs every later stage. M2d moves up in value because the drift found in G1 (`秤事`, `あたしちゃん様`) is a glossary problem. The owner may reorder.
+
+## Kirikiri eval choice extraction (2026-11-09)
+
+Merged to local `main` from `feat/ks-eval-choice-extraction` (`147c287` plus review fixes `effdfc4`); not pushed. Reads and splices literal `f.sel…` assignments in `eval.exp`. Fixed nested KAG/TJS quotes, escaped source quotes and unquoted attribute offsets. Unchanged source escapes remain verbatim. Focused checks: 186 passed, 1 skipped. Full backend: 5,310 passed, 9 baseline-confirmed Siglus failures, 4 skipped. Evidence and named failures: `docs/2026-11-09-ks-eval-choice-verification.md`. Windows field check outstanding: re-import a game with these choices, translate a choice containing both quote types, Build/Install, verify display and branch target, Uninstall.
