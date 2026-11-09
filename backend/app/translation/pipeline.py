@@ -828,9 +828,12 @@ def _solve(
             _note(db, run, ids, text, step_req, "blocked", attempt)
             try:
                 result = _call(db, run, job, step_req)
-                if step.answered_with is not None:
+                answered_with = step.answered_with
+                if run.stage == "autofix" and answered_with is None:
+                    answered_with = f"(Answered with {step.label}.)"
+                if answered_with is not None:
                     result = replace(result, replies={
-                        lid: replace(reply, answered_with=step.answered_with) for lid, reply in result.replies.items()
+                        lid: replace(reply, answered_with=answered_with) for lid, reply in result.replies.items()
                     })
                 return _finish(db, run, job, project, config, piece, result, diagnostics=diagnostics)
             except RunnerError as e:
