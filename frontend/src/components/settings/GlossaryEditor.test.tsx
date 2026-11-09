@@ -14,6 +14,24 @@ function renderEditor(entries: GlossaryOut[]) {
 
 const rowOf = (n: number) => within(screen.getByLabelText(`Term ${n} Japanese`).closest('tbody')!)
 
+test('source exclusions save, clear, and participate in dirty state', async () => {
+  const entry = { ...sakura, source_term: 'プリン', source_exclusions: ['プリント'] }
+  vi.spyOn(api, 'getGlossary').mockResolvedValue([entry])
+  const update = vi.spyOn(api, 'updateGlossaryEntry').mockImplementation(async (_slug, _id, body) => ({ ...entry, ...body }))
+  const dirty = vi.fn()
+  render(<GlossaryEditor slug="s" onDirtyChange={dirty} />)
+  const exclusions = await screen.findByLabelText('Term 1 excluded phrases')
+  expect(exclusions).toHaveValue('プリント')
+  await userEvent.type(exclusions, '\nプリンセス')
+  expect(dirty).toHaveBeenLastCalledWith(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  expect(update).toHaveBeenLastCalledWith('s', 2, expect.objectContaining({ source_exclusions: ['プリント', 'プリンセス'] }))
+  expect(dirty).toHaveBeenLastCalledWith(false)
+  await userEvent.clear(screen.getByLabelText('Term 1 excluded phrases'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
+  expect(update).toHaveBeenLastCalledWith('s', 2, expect.objectContaining({ source_exclusions: [] }))
+})
+
 test('rows show their fields, in the order the server sent them', async () => {
   renderEditor([school, sakura])
   expect(await screen.findByLabelText('Term 1 Japanese')).toHaveValue('学園')
@@ -60,7 +78,7 @@ test('saving a row sends all four fields and the row takes the server answer', a
   await userEvent.selectOptions(screen.getByLabelText('Term 2 category'), 'item')
   await userEvent.type(screen.getByLabelText('Term 2 notes'), '  Trimmed ')
   await userEvent.click(screen.getByRole('button', { name: 'Save term 2' }))
-  expect(update).toHaveBeenCalledWith('s', 2, { source_term: '桜', target_term: 'sakura tree', category: 'item', notes: '  Trimmed ', kind: 'fixed' })
+  expect(update).toHaveBeenCalledWith('s', 2, { source_term: '桜', target_term: 'sakura tree', category: 'item', notes: '  Trimmed ', kind: 'fixed', source_exclusions: [] })
   expect(await rowOf(2).findByRole('status')).toHaveTextContent('Saved')
   expect(screen.getByLabelText('Term 2 notes')).toHaveValue('Trimmed')
 })
@@ -106,7 +124,7 @@ test('Add term appends an empty row in category other, whose save creates the te
   await userEvent.type(screen.getByLabelText('Term 3 Japanese'), '部室')
   await userEvent.type(screen.getByLabelText('Term 3 English'), 'club room')
   await userEvent.click(screen.getByRole('button', { name: 'Save term 3' }))
-  expect(create).toHaveBeenCalledWith('s', { source_term: '部室', target_term: 'club room', category: 'other', notes: '', kind: 'fixed' })
+  expect(create).toHaveBeenCalledWith('s', { source_term: '部室', target_term: 'club room', category: 'other', notes: '', kind: 'fixed', source_exclusions: [] })
   expect(await rowOf(3).findByRole('status')).toHaveTextContent('Saved')
   expect(screen.getByRole('button', { name: 'Delete term 3' })).toBeInTheDocument()
 })
@@ -217,7 +235,7 @@ test('compact rows retain field and action order with errors under their entry',
     'Term 1 Japanese', 'Term 1 English', 'Term 1 category', 'Term 1 kind', 'Term 1 notes', 'Save term 1', 'Delete term 1',
   ])
   await userEvent.click(screen.getByRole('button', { name: 'Save term 1' }))
-  expect((await screen.findByRole('alert')).closest('tr')).toBe(row.nextElementSibling)
+  expect((await screen.findByRole('alert')).closest('tbody')).toBe(row.closest('tbody'))
 })
 
 test('form mutations preserve drafts in other rows and expanded forms', async () => {

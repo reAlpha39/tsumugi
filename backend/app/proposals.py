@@ -209,7 +209,9 @@ def _changed_since_accepted(what: str) -> ProposalConflict:
 
 
 def glossary_fields_edited(entry: GlossaryEntry, payload: Mapping[str, Any]) -> bool:
-    """Accept wrote English, category, note and kind; any change to those is the owner's edit."""
+    """Accept wrote English, category, note and kind, with no source exclusions."""
+    if entry.source_exclusions:
+        return True
     if (entry.target_term, entry.kind) != (payload.get("english"), payload.get("kind", KIND_FIXED)):
         return True
     return (entry.category, entry.notes or "") != (payload.get("category", entry.category), payload.get("entry_note") or "")
