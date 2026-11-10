@@ -23,3 +23,5 @@ No live translation, prompt, assignment, runner setting or product code changed.
 Details: [independent labels](2026-11-09-independent-labels-results.md), [natural held-out comparison](2026-11-09-heldout-review-results.md), [separate meaning challenge](2026-11-09-heldout-review-challenge-results.md). Protocols, IDs/hashes and complete aggregates accompany each report. Raw game text, replies, scores and database copies remain private.
 
 Post-collection note: a later fresh SSH recheck timed out. The source/settings integrity results above were captured successfully at completion of both comparison phases; current SSH availability could not be reconfirmed. This does not change the frozen evaluation outcomes.
+
+Next-session bookmark (2026-11-10): the owner asked to save a two-call Japanese-before-English Review experiment without starting it now. See the [handoff](2026-11-10-source-first-review-handoff.md) for the hypothesis, controls, success criteria and private evidence locations.
