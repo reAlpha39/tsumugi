@@ -293,6 +293,15 @@ def test_prompt_chars_counts_the_joined_prompt():
     assert req.prompt_chars == 7
 
 
+@pytest.mark.parametrize(("system", "user", "expected"), [
+    ("abcd", "efgh", 3),
+    ("日本語", "こんにちは", 9),
+    ("abcd", "日本語", 5),
+])
+def test_prompt_token_estimate_accounts_for_japanese(system, user, expected):
+    assert ChunkRequest(system, user, (1,)).estimated_prompt_tokens == expected
+
+
 
 def _cost_result(base_url, cost):
     usage = {"prompt_tokens": 10, "completion_tokens": 5, **({} if cost is _MISSING else {"cost": cost})}

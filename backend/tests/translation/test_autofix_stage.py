@@ -45,6 +45,9 @@ def test_the_stage_repairs_flagged_lines_and_writes_its_events(ctx_with_lines, m
         autofix_kinds = kinds(db, job_id, stage="autofix")
         assert autofix_kinds == ["autofix_queued", "chunk_sent", "context", "reply", "fixed", "fixed"]
         assert kinds(db, job_id) == ["autofix_queued", "chunk_sent", "context", "reply", "fixed", "fixed", "qc"]
+        context = db.query(JobEvent).filter_by(job_id=job_id, kind="context").one()
+        assert context.message.endswith(f"prompt ~{runner.requests[0].estimated_prompt_tokens:,} tokens")
+        assert context.data["prompt_tokens_estimate"] == runner.requests[0].estimated_prompt_tokens
 
         fixed_events = db.query(JobEvent).filter_by(job_id=job_id, kind="fixed").order_by(JobEvent.id).all()
         assert len(fixed_events) == 2

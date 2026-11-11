@@ -12,6 +12,8 @@ Tsumugi (named 2026-10-26; the GitHub repo is `reAlpha39/tsumugi`; the local fol
 
 ## Where the plan stands
 
+**Live Logs prompt tokens (2026-11-11, local change):** new Context events show `prompt ~N tokens` instead of characters, using a rough mixed-text estimate (four ASCII characters or one non-ASCII character per token; excludes runner wrappers). Character budgets and recorded `prompt_chars` remain unchanged. Focused backend checks: 253 passed. Windows deployment/field check outstanding.
+
 **Address honorific prompt consistency (2026-11-11):** glossary setup, assistant and Auto-fix follow the project guide; the pipeline Judge now receives it too. Untouched old Auto-fix/Judge defaults upgrade on database open, while edited/inactive templates stay. `dc5` and `dc5fl` saved guides now use “little servant” for 下僕ちゃん and “servant” for 下僕; no live translations/history/settings/job state changed. Independent native Sol review closed the missing-Judge-guide finding. Final backend: 5,377 passed, nine baseline-reproduced Siglus failures, four skipped; Windows copy checks 197 passed; frontend Prompt Studio 30 passed. Real-runner limitations and deployment state: `docs/2026-11-11-address-honorific-prompts-verification.md`. Deployment verified after the owner pulled/restarted: Windows `main` `ee88436`, all six product files match HEAD, listener PID 38680 started at 06:10:25 UTC after the update, frontend healthy, and both projects hold the current Auto-fix/Judge defaults. No agent push.
 
 Full detail of every part (what it built, field-check runs, test counts at merge) is in `docs/handoff-detail.md` and the part's section of the master plan. This is the summary.
