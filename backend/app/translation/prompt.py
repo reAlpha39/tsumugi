@@ -360,7 +360,17 @@ def _with_term_rule(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-REVIEW_USER = _with_term_rule(REVIEW_USER_PRE_JUDGE, "{{preview}}\n\nReply with only", "{{preview}}\n{{term_rule}}\nReply with only")
+# Frozen before the restore note named the current English's error; used by the exact-default upgrade.
+REVIEW_USER_PRE_RESTORE_NOTE = _with_term_rule(
+    REVIEW_USER_PRE_JUDGE, "{{preview}}\n\nReply with only", "{{preview}}\n{{term_rule}}\nReply with only"
+)
+# A restore note shows under a current -> earlier diff, so "Changed X to Y" about the undone change read as reversed.
+REVIEW_USER = _with_term_rule(
+    REVIEW_USER_PRE_RESTORE_NOTE,
+    "restore the earlier English; omit text and provide a short note explaining why (required).",
+    "restore the earlier English; omit text. The note (required) says what the current English got wrong against the "
+    "Japanese, naming the current wording first, e.g. \"Current English says 'mom'; the Japanese 親 means parent.\"",
+)
 FLUENCY_SYSTEM_PRE_SOURCE = FLUENCY_SYSTEM_PRE_JUDGE
 FLUENCY_SYSTEM = """You are a bilingual editor polishing a translated Japanese visual novel. Each line comes with its Japanese source.
 Make each line read like natural spoken or narrated English: fix stiff or overly literal phrasing, calqued connectives and word order, and keep each character's voice and register.

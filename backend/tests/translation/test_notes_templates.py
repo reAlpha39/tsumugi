@@ -262,8 +262,10 @@ def test_term_rule_judge_off_is_part_ones_rule():
 
 def test_default_templates_render_part_ones_text_when_the_judge_is_off():
     frozen = _frozen()
+    # Review's restore line changed later (restore note); the judge invariant holds for the template frozen before it.
+    current = {**{s: DEFAULT_TEMPLATES[s][2] for s in DEFAULT_TEMPLATES}, "review": prompt.REVIEW_USER_PRE_RESTORE_NOTE}
     for stage in ("review", "fluency", "escalate"):
-        user = prompt.render(DEFAULT_TEMPLATES[stage][2], {**dict.fromkeys(prompt.STAGE_VARIABLES[stage], ""), "term_rule": prompt.term_rule_text(stage, False)})
+        user = prompt.render(current[stage], {**dict.fromkeys(prompt.STAGE_VARIABLES[stage], ""), "term_rule": prompt.term_rule_text(stage, False)})
         old = prompt.render(frozen[f"{stage}_pre_judge"][1], dict.fromkeys(prompt.STAGE_VARIABLES[stage], ""))
         assert user == old
 
@@ -383,3 +385,30 @@ def test_new_fluency_default_renders_for_both_judge_modes():
         rendered = prompt.render(DEFAULT_TEMPLATES["fluency"][2], values)
         assert "{{" not in rendered
         assert "new_form" in rendered
+
+
+def test_review_restore_note_says_what_the_current_english_got_wrong():
+    # dc5fl #340: "Changed 'parent' to 'mom'." under a mom -> parent diff read as reversed
+    user = DEFAULT_TEMPLATES["review"][2]
+    assert "explaining why (required)" not in user
+    assert "what the current English got wrong" in user
+    assert "Current English says" in user
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_pre_restore_note_review_upgrade_preserves_edits(tmp_path, edited):
+    path = tmp_path / "pre-restore-note.sqlite"
+    old_user = prompt.REVIEW_USER_PRE_RESTORE_NOTE + ("\nBe brief." if edited else "")
+    _stage_rows(open_db(path), [("review", prompt.REVIEW_SYSTEM, old_user)])
+    open_db.cache_clear()
+    with open_db(path)() as db:
+        row = db.scalar(select(PromptTemplate).where(PromptTemplate.stage == "review", PromptTemplate.is_active))
+        expected = (prompt.REVIEW_SYSTEM, old_user) if edited else DEFAULT_TEMPLATES["review"][1:]
+        assert (row.system_prompt, row.user_prompt_template) == expected
+
+
+def test_restore_note_changes_only_the_restore_line():
+    old = prompt.REVIEW_USER_PRE_RESTORE_NOTE.splitlines()
+    new = DEFAULT_TEMPLATES["review"][2].splitlines()
+    changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
+    assert len(changed) == 1 and changed[0][0].startswith('- "restore"') and changed[0][1].startswith('- "restore"')

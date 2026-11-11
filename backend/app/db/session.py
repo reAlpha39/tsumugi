@@ -25,7 +25,7 @@ from app.translation.prompt import (
     ESCALATE_SYSTEM_PRE_NOTES, ESCALATE_USER_PRE_NOTES,
     AUTOFIX_SYSTEM_PRE_NOTES, AUTOFIX_SYSTEM_PRE_HONORIFICS, AUTOFIX_USER,
     JUDGE_SYSTEM_PRE_HONORIFICS, JUDGE_USER_PRE_HONORIFICS,
-    REVIEW_SYSTEM_PRE_NOTES,
+    REVIEW_SYSTEM_PRE_NOTES, REVIEW_SYSTEM, REVIEW_USER_PRE_RESTORE_NOTE,
     RUBY_RULE,
     RUBY_RULE_BEFORE_EMPHASIS,
 )
@@ -70,6 +70,7 @@ def _open_db(db_path: Path) -> sessionmaker[Session]:
     _upgrade_judge_templates(maker)
     _upgrade_source_fluency_template(maker)
     _upgrade_honorific_templates(maker)
+    _upgrade_restore_note_template(maker)
     _fail_interrupted_jobs(maker)
     return maker
 
@@ -237,6 +238,10 @@ def _upgrade_honorific_templates(maker: sessionmaker[Session]) -> None:
         "autofix": (AUTOFIX_SYSTEM_PRE_HONORIFICS, AUTOFIX_USER),
         "judge": (JUDGE_SYSTEM_PRE_HONORIFICS, JUDGE_USER_PRE_HONORIFICS),
     })
+
+
+def _upgrade_restore_note_template(maker: sessionmaker[Session]) -> None:
+    _upgrade_defaults(maker, {"review": (REVIEW_SYSTEM, REVIEW_USER_PRE_RESTORE_NOTE)})
 
 
 def _upgrade_judge_templates(maker: sessionmaker[Session]) -> None:
