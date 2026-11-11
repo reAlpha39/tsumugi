@@ -168,3 +168,10 @@ def test_note_is_flattened_and_cut_and_empty_reply_is_unusable():
 def test_a_placeholder_guide_is_unusable_and_only_a_dash_means_nothing_to_add(text):
     assert parse_style_reply(Reply(text, "x", {}), current="Old") is None
     assert parse_style_reply(Reply("-", "x", {}), current="Old").text is None
+
+
+def test_the_base_guide_keeps_jou_after_a_name_and_translates_the_ojousama_noun():
+    honorifics = next(l for l in BASE_STYLE_GUIDE.splitlines() if l.startswith("- After a name"))
+    assert "-dono, -jou," in honorifics and '"Lady"' in honorifics
+    assert "末崎嬢 is Matsuzaki-jou" in BASE_STYLE_GUIDE
+    assert "お嬢様" in BASE_STYLE_GUIDE and '"young lady"' in BASE_STYLE_GUIDE
