@@ -44,18 +44,23 @@ def mask(raw: str, config: ParserConfig) -> Masked:
     parts: list[str] = []
     tags: list[str] = []
     ruby: str | None = None
+    after_break = False
     for tok in tokens:
         if tok.kind == "text":
-            value = tok.value
+            # A scene indents the line after a hand break with U+3000; once the break is dropped it splits a phrase.
+            value = tok.value.lstrip("\u3000") if after_break else tok.value
+            after_break = False
             if ruby is not None and value:  # `Y《X》`: the ruby text follows the first character
                 value = f"{value[0]}《{ruby}》{value[1:]}"
             ruby = None
             parts.append(value)
             continue
         ruby = None  # a ruby tag with no text right after it has nothing to annotate
+        after_break = False
         if tok.kind not in ("tag", "cmd"):
             continue  # newline, comment (labels and skips never occur inside a body)
         cls = classify(tok.name, config)
+        after_break = cls == "reflow"
         if cls == "keep":
             parts.append(f"[[T{len(tags)}]]")
             tags.append(_inline(raw, tok))

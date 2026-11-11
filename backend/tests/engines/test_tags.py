@@ -31,6 +31,17 @@ def test_unmask_uses_configured_reflow_names():
     assert m.view == "ab" and unmask("x[br]y", m) == "x y"
 
 
+def test_mask_drops_the_wide_space_indent_after_a_break():
+    # dc5fl #207: the scene indents the line after a hand break by one U+3000; with the break gone it splits a phrase
+    raw = "「教えてくれる？　あいかの好み[r]　で良いから」"
+    assert mask(raw, SAMPLE_CONFIG).view == "「教えてくれる？　あいかの好みで良いから」"
+
+
+def test_mask_keeps_wide_spaces_not_after_a_break():
+    assert mask("　俺は[l]　走った", SAMPLE_CONFIG).view == "　俺は[[T0]]　走った"
+    assert mask("a[r] b", SAMPLE_CONFIG).view == "a b"
+
+
 def test_mask_ruby_without_following_text_is_dropped():
     assert mask('a[ruby text="x"][l]', SAMPLE_CONFIG) == Masked("a[[T0]]", ("[l]",))
 
