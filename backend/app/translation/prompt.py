@@ -15,7 +15,7 @@ STAGE_VARIABLES = {
     "fluency": frozenset(_TRANSLATING - {"box"} | {"term_rule"}),
     "autofix": frozenset(_TRANSLATING),
     "escalate": frozenset(_TRANSLATING | {"term_rule"}),
-    "judge": frozenset({"source_lang", "target_lang", "characters", "glossary", "evidence", "history", "preview", "lines"}),
+    "judge": frozenset({"source_lang", "target_lang", "style_guide", "characters", "glossary", "evidence", "history", "preview", "lines"}),
 }
 CHIP_VARIABLES = {
     stage: tuple(name for name in _VARIABLE_ORDER if name in names and not (stage == "autofix" and name in {"history", "preview"}))
@@ -146,12 +146,20 @@ Lines:
 
 Reply with only a JSON object mapping each line id to {"text": "<English translation>", "note": "<one short sentence explaining any non-obvious choice: a cultural term or honorific kept, wordplay adapted, an ambiguous subject resolved; empty if straightforward>"}."""
 
-AUTOFIX_SYSTEM = AUTOFIX_SYSTEM_PRE_NOTES.replace(
+# Frozen default before honorific handling deferred to the style guide; used by the exact-default upgrade.
+AUTOFIX_SYSTEM_PRE_HONORIFICS = AUTOFIX_SYSTEM_PRE_NOTES.replace(
     "Follow the glossary and the style guide exactly.",
     "Follow fixed glossary entries exactly. For a flexible entry, use the listed or pending form whose when-note fits this line; "
     "never use a form that is not listed. Follow the style guide exactly.",
 )
-assert AUTOFIX_SYSTEM != AUTOFIX_SYSTEM_PRE_NOTES
+assert AUTOFIX_SYSTEM_PRE_HONORIFICS != AUTOFIX_SYSTEM_PRE_NOTES
+
+AUTOFIX_SYSTEM = AUTOFIX_SYSTEM_PRE_HONORIFICS.replace(
+    "Keep every fact, name, honorific, and [[T0]] placeholder unchanged in a sensible position.",
+    "Keep every fact, name, and [[T0]] placeholder unchanged in a sensible position. "
+    "Follow the style guide for honorifics and forms of address.",
+)
+assert AUTOFIX_SYSTEM != AUTOFIX_SYSTEM_PRE_HONORIFICS
 
 REVIEW_SYSTEM_M3A = """You are an expert visual novel translator reviewing localized dialogue against the Japanese original.
 Compare meaning, names, speaker, tone, character voice, honorifics, glossary, and style guide with the Japanese.
@@ -365,7 +373,8 @@ FLUENCY_USER = _with_term_rule(FLUENCY_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_r
 ESCALATE_SYSTEM = ESCALATE_SYSTEM_PRE_JUDGE
 ESCALATE_USER = _with_term_rule(ESCALATE_USER_PRE_JUDGE, _NEW_FORM_RULE, "{{term_rule}}")
 
-JUDGE_SYSTEM = """You rule like a judge on one glossary question per line of a visual novel translation. An earlier stage (draft, fluency or escalate) gave a line one English sentence while the glossary offers another for the same term. You do not translate: you pick.
+# Frozen pair before the pipeline Judge received the style guide; used by the exact-default upgrade.
+JUDGE_SYSTEM_PRE_HONORIFICS = """You rule like a judge on one glossary question per line of a visual novel translation. An earlier stage (draft, fluency or escalate) gave a line one English sentence while the glossary offers another for the same term. You do not translate: you pick.
 Pick only among the given sentences and never write a new sentence. The baseline is the sentence the asking stage would save; option A and option B are the up to two alternatives it preferred. "pick" is a number, never a letter: 0 is the baseline, 1 is option A, 2 is option B.
 Your default is to keep the baseline unless an option is clearly better for this line: better for the Japanese in the scene, for who is speaking and to whom, and for how the term has been rendered in accepted lines elsewhere.
 The asking stage always prefers its own option, so weigh the evidence, not the asker's confidence. Use the accepted lines in the evidence to see which English the game already settled on and in which contexts.
@@ -373,7 +382,7 @@ A pick other than 0 needs a glossary write with it: "add" puts the picked option
 Give one short reason.
 """
 
-JUDGE_USER = """Characters:
+JUDGE_USER_PRE_HONORIFICS = """Characters:
 {{characters}}
 
 Glossary:
@@ -404,6 +413,9 @@ Reply with only a JSON object mapping each line id to {"text": "<one short reaso
 - "pick": the number 0 for the baseline, 1 for option A, 2 for option B. A pick other than 0 needs "add" or "make_flexible".
 - "when_note": for "add" and "make_flexible", the context in which the picked form is right.
 - "suggestion": for "suggest", a short hint for the owner; leave it out otherwise."""
+
+JUDGE_SYSTEM = JUDGE_SYSTEM_PRE_HONORIFICS + "Follow the style guide for honorifics and forms of address.\n"
+JUDGE_USER = "Style guide:\n{{style_guide}}\n\n" + JUDGE_USER_PRE_HONORIFICS
 
 # stage -> (name, system_prompt, user_prompt_template)
 DEFAULT_TEMPLATES = {

@@ -1,5 +1,8 @@
+import json
 import re
 from pathlib import Path
+
+import pytest
 
 from app.db.models import PromptTemplate
 from app.db.session import open_db
@@ -29,6 +32,33 @@ def test_open_db_seeds_one_active_autofix_template(tmp_path: Path):
         assert autofix[0].is_active is True
         assert autofix[0].name == "Default auto-fix"
         assert db.query(PromptTemplate).filter_by(stage="draft").count() == 0
+
+
+@pytest.mark.parametrize("variant", ["default", "edited_system", "edited_user", "inactive"])
+def test_reopen_upgrades_only_the_exact_active_pre_honorific_autofix_pair(tmp_path, variant):
+    # Literal snapshot of the active pair before this fix, independent of migration constants.
+    old_system, old_user = json.loads(Path(__file__).with_name("historical_honorific_autofix.json").read_text(encoding="utf-8"))
+    system = old_system + (" Owner system edit." if variant == "edited_system" else "")
+    user = old_user + (" Owner user edit." if variant == "edited_user" else "")
+    active = variant != "inactive"
+    path = tmp_path / "honorific.sqlite"
+    with open_db(path)() as db:
+        row = db.query(PromptTemplate).filter_by(stage="autofix", is_active=True).one()
+        row.system_prompt, row.user_prompt_template, row.is_active = system, user, active
+        row_id = row.id
+        db.commit()
+
+    for _ in range(2):  # A second actual reopen must leave the row and template count unchanged.
+        open_db.cache_clear()
+        with open_db(path)() as db:
+            row = db.get(PromptTemplate, row_id)
+            assert row.is_active == active
+            if variant == "default":
+                assert "Follow the style guide for honorifics" in row.system_prompt
+                assert (row.system_prompt, row.user_prompt_template) == DEFAULT_TEMPLATES["autofix"][1:]
+            else:
+                assert (row.system_prompt, row.user_prompt_template) == (system, user)
+            assert db.query(PromptTemplate).filter_by(stage="autofix").count() == (2 if not active else 1)
 
 
 def test_open_db_seeds_a_database_that_lacks_it(tmp_path: Path):

@@ -4,6 +4,8 @@
 **Spec:** `docs/superpowers/specs/2026-10-21-game-translator-design.md` (the "v1 spec"), section 10, which holds the scope of each part below.
 **Purpose:** order, dependencies and status of the parts that finish the v1 spec. Each part gets its own short spec and its own plan when its turn comes. This file is updated when a part finishes or the order changes.
 
+**Address honorific prompt consistency (2026-11-11):** glossary setup, assistant and Auto-fix follow the project guide; the pipeline Judge now receives it too. Untouched old Auto-fix/Judge defaults upgrade on database open, while edited/inactive templates stay. `dc5` and `dc5fl` saved guides now use “little servant” for 下僕ちゃん and “servant” for 下僕; no live translations/history/settings/job state changed. Independent native Sol review closed the missing-Judge-guide finding. Final backend: 5,377 passed, nine baseline-reproduced Siglus failures, four skipped; Windows copy checks 197 passed; frontend Prompt Studio 30 passed. Real-runner limitations and deployment state: `docs/2026-11-11-address-honorific-prompts-verification.md`. Product code is not deployed; no restart or push performed.
+
 ## How each part runs
 
 1. A short spec in `docs/superpowers/specs/` that extends the v1 spec (only what the part decides or changes).

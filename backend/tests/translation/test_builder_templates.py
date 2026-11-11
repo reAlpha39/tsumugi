@@ -62,3 +62,22 @@ def test_draft_wrapper_accepts_template(db, project, line):
     request = _build_draft_request(db, project, [line], ParserConfig(), None, True,
                                    template=TemplateText("WRAPPER", "{{lines}}"))
     assert request.system == "WRAPPER"
+
+
+@pytest.mark.parametrize("stage", BUILDERS)
+def test_stage_requests_use_the_guide_for_address_nouns_and_keep_name_controls(stage, db, project, line):
+    from app.translation.prepare_style import BASE_STYLE_GUIDE
+
+    project.style_guide = BASE_STYLE_GUIDE
+    line.source_raw = "「下僕ちゃん、悠斗くんと先輩を呼んで」"
+    line.translation = '"Little servant, call Yuuto-kun and Senpai."'
+    request = build_for(stage, db, project, line)
+    assert BASE_STYLE_GUIDE in request.user
+    assert "下僕ちゃん、悠斗くんと先輩を呼んで" in request.user
+    assert '下僕ちゃん is "little servant", plain 下僕 is "servant"' in request.user
+    assert "Yuuto-kun" in request.user and "Senpai" in request.user
+    assert "Self-styled titles take priority over fluency" in request.user
+    assert "style guide" in request.system.lower()
+    assert "Keep every fact, name, honorific, and [[T0]] placeholder unchanged" not in request.system
+    if stage == "autofix":
+        assert "Follow the style guide for honorifics" in request.system
