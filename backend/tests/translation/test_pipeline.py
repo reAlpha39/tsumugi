@@ -767,7 +767,7 @@ def test_a_retry_of_the_naming_call_is_logged_while_it_waits(ctx_with_lines, mak
         assert (retry.stage, retry.data) == ("draft", {"attempt": 1, "wait": 1, "reason": "429"})
 
 
-def test_the_context_event_states_the_prompt_length(ctx_with_lines, make_job_ctx):
+def test_the_context_event_states_estimated_prompt_tokens(ctx_with_lines, make_job_ctx):
     ctx, _ = ctx_with_lines
     runner = FakeRunner()
     job_id = make_job_ctx(ctx, stage="draft", options={})
@@ -775,8 +775,9 @@ def test_the_context_event_states_the_prompt_length(ctx_with_lines, make_job_ctx
     with ctx.Session() as db:
         event = db.query(JobEvent).filter_by(job_id=job_id, kind="context").one()
         chars = runner.requests[0].prompt_chars
-        assert event.message.endswith(f"prompt {chars:,} characters")
+        assert event.message.endswith(f"prompt ~{runner.requests[0].estimated_prompt_tokens:,} tokens")
         assert event.data["prompt_chars"] == chars
+        assert event.data["prompt_tokens_estimate"] == runner.requests[0].estimated_prompt_tokens
 
 
 def test_the_missing_id_retry_is_logged_as_a_retry_event(ctx_with_lines, make_job_ctx):

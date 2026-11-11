@@ -40,6 +40,14 @@ class ChunkRequest:
     def prompt_chars(self) -> int:
         return len(self.system) + 2 + len(self.user)
 
+    @property
+    def estimated_prompt_tokens(self) -> int:
+        """Rough display estimate: four ASCII characters or one non-ASCII character per token.
+
+        Excludes runner wrappers; actual usage depends on the model's tokenizer.
+        """
+        return math.ceil(sum(1 if c.isascii() else 4 for c in f"{self.system}\n\n{self.user}") / 4)
+
 
 @dataclass(frozen=True)
 class Reply:

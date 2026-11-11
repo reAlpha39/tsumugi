@@ -324,11 +324,11 @@ def _announce(
         },
     )
     style_guide = "on" if (project.style_guide or "").strip() else "off"
-    n = request.prompt_chars
+    n = request.estimated_prompt_tokens
     if run.stage == "autofix":
         message = (
             f"Context: {BEFORE_LINES} lines before each line, "
-            f"style guide {style_guide}, prompt {n:,} characters"
+            f"style guide {style_guide}, prompt ~{n:,} tokens"
         )
     else:
         if request.window is not None:  # a wide-window request: what it holds, not a ChunkContext
@@ -338,9 +338,10 @@ def _announce(
             preview_len = len(context.preview) if context is not None else 0
         message = (
             f"Context: {history_len} lines before, {preview_len} after, "
-            f"style guide {style_guide}, prompt {n:,} characters"
+            f"style guide {style_guide}, prompt ~{n:,} tokens"
         )
-    record(db, run.job_id, run.stage, "context", message, data={"prompt_chars": n}, chunk_index=run.chunk_index)
+    record(db, run.job_id, run.stage, "context", message,
+           data={"prompt_chars": request.prompt_chars, "prompt_tokens_estimate": n}, chunk_index=run.chunk_index)
     db.commit()  # visible while the runner works
 
 

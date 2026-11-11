@@ -296,7 +296,7 @@ def test_the_context_event_reads_the_requests_window(ctx_with_lines, make_job_ct
     with ctx.Session() as db:
         event = db.query(JobEvent).filter_by(job_id=job_id, kind="context", stage="escalate").one()
     assert event.message.startswith(f"Context: {before} lines before, {after} after, style guide on, prompt ")
-    assert event.message.endswith(" characters")
+    assert event.message.endswith(f"prompt ~{runner.requests[0].estimated_prompt_tokens:,} tokens")
 
 
 def test_a_blocked_prompt_answered_on_the_third_step_stays_at_ten_and_three(ctx_with_lines, make_job_ctx):
