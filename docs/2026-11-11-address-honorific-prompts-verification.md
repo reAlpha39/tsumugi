@@ -45,7 +45,7 @@ Both `dc5` and `dc5fl` now require “little servant” for 下僕ちゃん, “
 
 Before committing either transaction, every other project field and all 15 non-project tables in each database matched their pre-edit hashes. A later read-only connection verified the persisted guide and every protected-table hash again. Global settings matched their original hash. `dc5fl` job 28 remained paused. No translation, history, glossary, proposal, template or job state was changed by these guide edits. Existing translated lines were not rerun.
 
-The single contradictory sentence in the local untracked `style-guide.md` was also corrected. Its unrelated experimental content is excluded from the commit. Existing saved product templates need the updated code and a database reopen to upgrade; edited templates retain their owner's instructions. The live guides themselves are already corrected. No product deployment, restart or push was performed.
+The single contradictory sentence in the local untracked `style-guide.md` was also corrected. Its unrelated experimental content is excluded from the commit. Existing saved product templates need the updated code and a database reopen to upgrade; edited templates retain their owner's instructions. The live guides themselves were already corrected before deployment. At the implementation commit, no product deployment, restart or push had been performed; the owner's later deployment is verified below.
 
 ## Real-runner verification
 
@@ -58,3 +58,14 @@ Final outcome: **six invocations, zero usable replies**, approximately 375 total
 Automatic approval review initially blocked the private-context calls; none ran before explicit user approval. It separately rejected a scheduled-task launcher, so no task was created; the authorized final call uses a temporary process instead.
 
 Private requests, snapshots, runner results, test logs and hashes stay under `.superpowers/address-honorific-prompts-2026-11-11/` and the corresponding Windows temporary directory. These are prompt delivery/persistence tests and a small runner smoke check, not a broad translation-quality evaluation.
+
+## Deployment after owner pull/restart
+
+Verified read-only on Windows at **2026-11-11 06:12:03 UTC**:
+
+- Checkout is `main` at `ee88436964526fd4b3c0df3d185ee00b64a12ae2`. All six changed product files match the reviewed local fix and Windows HEAD.
+- Port 8765 listener PID **38680** started at **06:10:25 UTC**, after the most recent product-file update. Frontend `/` returns 200; unauthenticated `/api/session` returns the expected 401. No authenticated API behavior is claimed from this check.
+- Both `dc5` and `dc5fl` retain the corrected “little servant” rule and no longer require “servant-chan”. Their one active Auto-fix and one active Judge template each match the current defaults, establishing that the exact-default migrations ran. Neither project has a queued/running/paused job at this check.
+- Verification made no project writes, restart or model call. Raw evidence is in the private `deployment-verification.json`. The earlier one-attempt retry also failed after 62.480 seconds with `agy exited with code 1`; no post-restart model test has run, so model behavior remains unverified.
+
+Only documentation changed after this deployment verification; it requires no additional server restart.
