@@ -177,6 +177,7 @@ def build_judge_request(
     base = {
         "source_lang": LANG_NAMES.get(project.source_lang, project.source_lang),
         "target_lang": LANG_NAMES.get(project.target_lang, project.target_lang),
+        "style_guide": project.style_guide or "",
         "characters": characters_block(db, context),
         "glossary": _glossary_text(db, entries, no_entry),
         "history": format_context(context.history, with_translation=True),

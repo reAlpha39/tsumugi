@@ -25,6 +25,23 @@ def test_prompt_context_and_whole_turn_trimming():
     assert trim_history(wire, 1) == wire[2:]
 
 
+def test_assistant_request_defers_honorifics_to_the_project_style_guide(app, project_ctx, monkeypatch):
+    from app.assistant.engine import TurnHandle, advance
+    from app.assistant.registry import ToolRegistry
+
+    with project_ctx.Session() as db:
+        add_message(db, 'user', text='Check 下僕ちゃん against the guide; keep Yuuto-kun and Senpai.')
+        db.commit()
+    runner = ScriptedChat([ChatResult('I will read the project guide.', (), 1, 2, None, 1, 'fake')])
+    monkeypatch.setattr('app.assistant.engine.resolve_chat_runner', lambda settings: runner)
+    advance(app, project_ctx, Caller(True), TurnHandle(), registry=ToolRegistry([]))
+    request = runner.requests[0]
+    assert "Follow the project style guide for honorifics" in request.system
+    assert "Keep honorifics." not in request.system
+    assert "Never touch reviewed or approved lines." in request.system
+    assert "下僕ちゃん" in request.messages[0]['content']
+
+
 def test_turn_executes_calls_and_records_result(tmp_path, monkeypatch):
     from app.assistant.engine import TurnHandle, advance
     from app.assistant.registry import ToolRegistry

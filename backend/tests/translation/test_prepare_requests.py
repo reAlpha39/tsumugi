@@ -37,6 +37,18 @@ def test_a_batch_of_ten_with_eight_samples_fits_the_agy_limit():
     assert glossary_request(Project(id="p", title="t", game_path="g"), [], [], batch, samples).prompt_chars < 30_000
 
 
+def test_glossary_honorific_instructions_defer_to_the_supplied_guide():
+    guide = ('Keep Yuuto-kun and Senpai. Translate 下僕ちゃん as "little servant" and 下僕 as "servant". '
+             'Translated address nouns drop Japanese suffixes; keep affection or condescension in English.')
+    project = Project(id="p", title="t", game_path="g", style_guide=guide)
+    req = glossary_request(project, [], [], [Candidate("下僕ちゃん", ("address",), (1,))],
+                           {"下僕ちゃん": [Sample(1, "「下僕ちゃん、こっちへ」", '"Little servant, come here."')]})
+    assert f"Style guide:\n{guide}" in req.user
+    assert "下僕ちゃん、こっちへ" in req.user
+    assert "Follow the style guide for honorifics" in req.system
+    assert "Keep Japanese honorifics as romaji suffixes." not in req.system
+
+
 def test_parse_a_proposed_reply():
     r = parse_glossary_reply(Reply("Hakarigoto", "Recurring.", {"category": "concept", "marker": "drift", "entry_note": " Keep. "}))
     assert r == GlossaryReply("Hakarigoto", "Recurring.", "concept", "drift", "Keep.", "fixed")

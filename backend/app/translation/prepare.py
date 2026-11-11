@@ -83,7 +83,7 @@ KNOWN_ENTRIES = 40
 SYSTEM = f"""{SYSTEM_PREFIX} for a visual novel translation.
 Propose an entry only when a fixed rendering matters: an invented or setting-specific term, place, organisation, title or form of address, item, recurring phrase, or a term the samples render two or more ways.
 Never propose ordinary words, ordinary loanwords, or sound effects.
-Keep Japanese honorifics as romaji suffixes.
+Follow the style guide for honorifics and forms of address.
 Reply with only one JSON object from each candidate number to:
 - "text": the proposed English translation, or "-" if no entry is needed.
 - "note": a short reason why you proposed this rendering or declined it.

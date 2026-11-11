@@ -1,5 +1,5 @@
 import pytest
-from app.db.models import Job, Line
+from app.db.models import Job, Line, Project
 
 
 def test_read_save_validation(client, project_slug):
@@ -15,6 +15,28 @@ def test_read_save_validation(client, project_slug):
         assert (r.status_code, r.json()["detail"]) == (422, detail)
     r = client.put(f"{url}/bogus", json=body)
     assert (r.status_code, r.json()["detail"]) == (404, "unknown stage")
+
+
+def test_judge_prompt_studio_exposes_saves_and_renders_the_style_guide_variable(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/prompts"
+    guide = '下僕ちゃん is "little servant"; keep Yuuto-kun and Senpai.'
+    with db_for(project_slug) as db:
+        db.get(Project, project_slug).style_guide = guide
+        line = db.query(Line).first()
+        line.translation = "Little servant, wait."
+        line_id = line.id
+        db.commit()
+    judge = client.get(url).json()["stages"]["judge"]
+    assert "style_guide" in judge["variables"]
+    assert judge["user"].startswith("Style guide:\n{{style_guide}}\n\n")
+    body = {"system": "Guide: {{style_guide}}", "user": "{{style_guide}}\n{{lines}}"}
+    saved = client.put(f"{url}/judge", json=body)
+    assert saved.status_code == 200
+    assert "style_guide" in saved.json()["variables"]
+    result = client.post(f"{url}/judge/render", json={**body, "line_id": line_id})
+    assert result.status_code == 200
+    assert result.json()["system"] == f"Guide: {guide}"
+    assert result.json()["user"].startswith(guide + "\n")
 
 
 @pytest.mark.parametrize("status", ["queued", "running", "paused"])

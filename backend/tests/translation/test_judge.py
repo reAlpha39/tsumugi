@@ -16,6 +16,7 @@ from app.translation.judge import (
     parse_verdict,
 )
 from app.translation.runners import Reply
+from app.translation.prompt import TemplateText
 
 TERM = "あたしちゃん様"
 
@@ -142,10 +143,34 @@ def test_the_request_holds_every_question_and_only_the_asked_evidence(db):
 def test_a_long_evidence_block_is_cut_to_fit_the_command_line(db, monkeypatch):
     first, second = _entry(db), _entry(db, term="別の言葉", target="Other")
     lines = _lines(db, 3)
+    project = db.query(Project).one()
+    project.style_guide = '下僕ちゃん is "little servant"; keep Yuuto-kun and Senpai.'
     monkeypatch.setattr(judge_module, "judge_evidence", lambda *args: "x" * 40_000)
-    request = build_judge_request(db, db.query(Project).one(), lines, _asks(lines, [first, second, first]), ParserConfig())
+    request = build_judge_request(db, project, lines, _asks(lines, [first, second, first]), ParserConfig())
     assert request.prompt_chars <= ESCALATE_PROMPT_BUDGET
     assert judge_module.EVIDENCE_CUT in request.user and "xxxx" not in request.user
+    assert f"Style guide:\n{project.style_guide}" in request.user
+    assert request.line_ids == tuple(line.id for line in lines)
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_judge_requests_render_the_project_guide_in_default_and_custom_templates(db, project, custom):
+    guide = '下僕ちゃん is "little servant", plain 下僕 is "servant". Keep Yuuto-kun and Senpai.'
+    project.style_guide = guide
+    entry = _entry(db, kind="fixed", term="下僕ちゃん", target="little servant")
+    lines = _lines(db, 1, source="下僕ちゃん、悠斗くんと先輩を呼んで")
+    ask = Ask(lines[0].id, entry.id, 'Little servant, call Yuuto-kun and Senpai.',
+              (Option('Servant-chan, call Yuuto-kun and Senpai.', 'servant-chan', 'suffix'),))
+    template = TemplateText("Guide: {{style_guide}}", "Style guide:\n{{style_guide}}\n{{lines}}") if custom else None
+    request = build_judge_request(db, project, lines, [ask], ParserConfig(), template=template)
+    assert request.user.startswith(f"Style guide:\n{guide}\n")
+    assert '下僕ちゃん、悠斗くんと先輩を呼んで' in request.user
+    assert 'Little servant, call Yuuto-kun and Senpai.' in request.user
+    assert 'Servant-chan, call Yuuto-kun and Senpai.' in request.user
+    if custom:
+        assert request.system == f"Guide: {guide}"
+    else:
+        assert "Follow the style guide for honorifics and forms of address." in request.system
 
 
 # --- parse_verdict ---
