@@ -1,4 +1,4 @@
-"""Occurrence matching shared by glossary prompts and deterministic QC."""
+"""Occurrence matching for glossary terms: `source_mentioned` is shared by prompts and QC, `target_mentioned` is QC only."""
 
 from collections.abc import Iterable
 import re
@@ -21,5 +21,18 @@ def source_mentioned(
     )
 
 
+def _word_pattern(word: str) -> str:
+    # y -> ies only after a consonant ("family", not "day").
+    if len(word) > 1 and word.endswith("y") and word[-2] not in "aeiou":
+        return re.escape(word[:-1]) + "(?:y|ies)"
+    return re.escape(word) + "(?:s|es)?"
+
+
 def target_mentioned(text: str, target: str) -> bool:
-    return bool(target and re.search(rf"(?<!\w){re.escape(target.casefold())}(?!\w)", text.casefold()))
+    """Whole-term match of an English target, each word allowed a regular plural."""
+    if not target:
+        return False
+    parts = re.split(r"([^\W\d_]+)", target.casefold())
+    # Odd indexes are the letter runs; the rest is punctuation and spaces, kept literally.
+    pattern = "".join(_word_pattern(p) if i % 2 else re.escape(p) for i, p in enumerate(parts))
+    return bool(re.search(rf"(?<!\w){pattern}(?!\w)", text.casefold()))

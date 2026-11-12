@@ -1,5 +1,6 @@
 import pytest
 
+from app.glossary_matching import target_mentioned
 from app.qc.rules import GLOSSARY_CONSISTENCY, GlossaryTerm, QcEnv, run_qc
 from tests.fixtures import SAMPLE_CONFIG
 
@@ -62,3 +63,38 @@ def test_old_database_gains_empty_source_exclusions(tmp_path):
         entry = db.get(GlossaryEntry, 1)
         assert entry.source_exclusions == []
         assert entry.notes == "cat" and entry.target_term == "Purin"
+
+
+@pytest.mark.parametrize("text,target,expected", [
+    ("Repairing magical tools again.", "magical tool", True),
+    ("The heads of the family met.", "head of the family", True),
+    ("Two boxes.", "box", True),
+    ("Old families.", "family", True),
+    ("Long days.", "day", True),
+    ("The Classes begin.", "class", True),
+    ("The tool's edge.", "tool", True),
+    ("Nii-san!", "Nii-san", True),
+    ("Kōhai, wait.", "Kōhai", True),
+    ("Kōhais, wait.", "Kōhai", True),
+    ("Tooling up.", "tool", False),
+    ("A catastrophe.", "cat", False),
+    ("Daies.", "day", False),
+    ("No term here.", "magical tool", False),
+    ("Anything.", "", False),
+])
+def test_target_mentioned_accepts_a_regular_plural(text, target, expected):
+    assert target_mentioned(text, target) is expected
+
+
+def test_qc_clears_the_glossary_warning_for_a_plural_and_keeps_it_for_a_wrong_term():
+    env = QcEnv(glossary=(GlossaryTerm("魔具", "magical tool"),))
+    plural = run_qc("魔具だ", "Magical tools.", SAMPLE_CONFIG, [], env)
+    wrong = run_qc("魔具だ", "Magic items.", SAMPLE_CONFIG, [], env)
+    assert not any(i.rule == GLOSSARY_CONSISTENCY for i in plural)
+    assert any(i.rule == GLOSSARY_CONSISTENCY for i in wrong)
+
+
+def test_a_flexible_entrys_forms_take_the_plural_rule_too():
+    term = GlossaryTerm("店長さん", "Manager", forms=("shop manager",))
+    issues = run_qc("店長さん", "The shop managers.", SAMPLE_CONFIG, [], QcEnv(glossary=(term,)))
+    assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
