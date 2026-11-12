@@ -21,7 +21,13 @@ def source_mentioned(
     )
 
 
+# Shorter words match exactly: "Mr." must not match "Mrs.", "us" must not match "uses".
+MIN_PLURAL_LETTERS = 3
+
+
 def _word_pattern(word: str) -> str:
+    if len(word) < MIN_PLURAL_LETTERS:
+        return re.escape(word)
     # y -> ies only after a consonant ("family", not "day").
     if len(word) > 1 and word.endswith("y") and word[-2] not in "aeiou":
         return re.escape(word[:-1]) + "(?:y|ies)"
