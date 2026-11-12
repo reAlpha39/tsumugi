@@ -4,7 +4,6 @@ import json
 import pytest
 
 from app.db.models import AiResponse, Line, Revision
-from app.qc.rules import apply_qc, qc_env
 from app.translation.autofix import apply_fix
 from app.translation.earlier import (
     RESTORE_BLOCK_INTRO, Earlier, Restore, earlier_text, restore_block, restores,

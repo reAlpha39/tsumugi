@@ -103,7 +103,8 @@ def build_escalate_request(
     """Renders the oldest active escalate template for the one line in chunk, with a wide window of its file.
     The window is up to window_caps(history_lines), then trimmed from the far end (the farthest lines before, then
     the farthest lines after, never under 10 and 3 or the requested window if smaller) until the prompt fits
-    ESCALATE_PROMPT_BUDGET. It never raises
+    ESCALATE_PROMPT_BUDGET. The restore block (from earlier.restore_block) is part of the prompt that budget measures,
+    so context is trimmed to make room for it. It never raises
     when the floor is still over budget: the caller checks over_budget()."""
     template = template or active_template(db, "escalate")
     before_cap, after_cap = window_caps(history_lines)
