@@ -1,0 +1,466 @@
+{
+ "date": "2026-11-12",
+ "project": "dc5fl",
+ "runner": "vertex-gemini-3.8-flash",
+ "repeats": 3,
+ "states": [
+  {
+   "state": "j34-1064",
+   "line": 1064,
+   "restore_revision": 35239,
+   "source_sha256": "a5338978d764a1784749d15f421aa09d91306f7d079de5636093ead11e3655bd",
+   "restored_sha256": "9dcfbaedc400d19cf6d93e53d4b23fda974a2b55d86d2e70bb610632fc65bd40",
+   "candidates_sha256": [
+    "852f42b7e4d91680f37562238ad87654909f6e59e0a57c38ca90629f903d2db4",
+    "f076d401995178efe76196e95f3648583193416f676d00af8b76e35d6f6929bf"
+   ],
+   "qc_before": [
+    "BOX_OVERFLOW"
+   ],
+   "prompt_chars": {
+    "block": 16783,
+    "current": 16027
+   }
+  },
+  {
+   "state": "j34-8532",
+   "line": 8532,
+   "restore_revision": 35241,
+   "source_sha256": "a8b431694af545b0838a52925f41c878770c437d19b2e3e52d49a0722813db05",
+   "restored_sha256": "1319cc000746b6a629648a976cc97ada872b03508519f07b8fbaccd4eff86d50",
+   "candidates_sha256": [
+    "540b2a1ef8b62f1bb3c66cbd8b16372c3d3c6208f5a4608f144f3d0002cfe7f6"
+   ],
+   "qc_before": [
+    "BOX_OVERFLOW"
+   ],
+   "prompt_chars": {
+    "block": 20268,
+    "current": 19819
+   }
+  },
+  {
+   "state": "j34-8554",
+   "line": 8554,
+   "restore_revision": 35242,
+   "source_sha256": "26bd87833cab05beba0671f7b234cd2fafef5101797ef612d9b8c72976d9edd5",
+   "restored_sha256": "16da7e6027570933f162cfbbfef4873956e76418393214da08b5d4954b9fe0f8",
+   "candidates_sha256": [
+    "e20bffea2007272342b0666a393698bc30cf0e06784c90a0ea6f16affc4793e3"
+   ],
+   "qc_before": [
+    "BOX_OVERFLOW"
+   ],
+   "prompt_chars": {
+    "block": 21779,
+    "current": 21330
+   }
+  },
+  {
+   "state": "j34-8639",
+   "line": 8639,
+   "restore_revision": 35243,
+   "source_sha256": "9e14a79c2329694eef4d99fcad4f2b0bbf2df787d080c13281863c4fbdb15f75",
+   "restored_sha256": "593db87699a005c570fd2353b23dc87879142530107930699573dd1877634c7c",
+   "candidates_sha256": [
+    "1d23e6b13cbb9f2c4c2be5c3a7c9d9b4647f64ce29f60398f4bbb2d74c51fc3c"
+   ],
+   "qc_before": [
+    "BOX_OVERFLOW"
+   ],
+   "prompt_chars": {
+    "block": 27197,
+    "current": 26711
+   }
+  },
+  {
+   "state": "j34-27079",
+   "line": 27079,
+   "restore_revision": 35249,
+   "source_sha256": "9ff05c1906464ddc9a8dd9343d56508686420a22c106da9daa45b478f282198f",
+   "restored_sha256": "fe310eab0193c453ea79f9f5b0b2e6535506dee95fac3e57735bcbe7fd749162",
+   "candidates_sha256": [
+    "ec5ac317782102fab88f490a6c263d47886320fe2eca9fbe7d1f9526633ed6f9"
+   ],
+   "qc_before": [
+    "BOX_OVERFLOW"
+   ],
+   "prompt_chars": {
+    "block": 17617,
+    "current": 17167
+   }
+  },
+  {
+   "state": "j35-994",
+   "line": 994,
+   "restore_revision": 35372,
+   "source_sha256": "6d7668e0890886a33277156a5413633ef91e11fd1b815c3c6e863959a5bd9de7",
+   "restored_sha256": "2de5acc6fcc52b62507a0ebd456b66ef848604d492b6dcd7c6cd97c054694244",
+   "candidates_sha256": [
+    "1ead8bb9555bd3849075e9797e43797bc7f92fd565420e58bc8f3480ac73610d"
+   ],
+   "qc_before": [
+    "BOX_OVERFLOW"
+   ],
+   "prompt_chars": {
+    "block": 23961,
+    "current": 23332
+   }
+  },
+  {
+   "state": "j35-27079",
+   "line": 27079,
+   "restore_revision": 35373,
+   "source_sha256": "9ff05c1906464ddc9a8dd9343d56508686420a22c106da9daa45b478f282198f",
+   "restored_sha256": "fac4ccae9905a18e813434d6e4a44ad59308385f629dd982ccef90946eab0e8e",
+   "candidates_sha256": [
+    "659e957544702eeb2d39268ad28342402e6c718dd57672d5152e9e3c15e9607f"
+   ],
+   "qc_before": [
+    "BOX_OVERFLOW"
+   ],
+   "prompt_chars": {
+    "block": 17678,
+    "current": 17152
+   }
+  }
+ ],
+ "outcomes": [
+  {
+   "state": "j34-1064",
+   "arm": "current",
+   "repeat": 1,
+   "text_sha256": null,
+   "tokens_out": 0,
+   "latency_ms": 42287
+  },
+  {
+   "state": "j34-1064",
+   "arm": "block",
+   "repeat": 1,
+   "text_sha256": "28c65311d4f10b3f7c722d42bdd895ed61270c5cfd2932f452ebe972c8f8e4ad",
+   "tokens_out": 18321,
+   "latency_ms": 113467
+  },
+  {
+   "state": "j34-1064",
+   "arm": "current",
+   "repeat": 2,
+   "text_sha256": "cc23703d7c5adb38500b2f0c9bed649bd6f6101f8ca38bfb87b3bf56bd09b208",
+   "tokens_out": 10868,
+   "latency_ms": 78365
+  },
+  {
+   "state": "j34-1064",
+   "arm": "block",
+   "repeat": 2,
+   "text_sha256": "58349c989d56993c41fd799349c3a3b79c5950c8eb2b65ab1ce9db6306cacec2",
+   "tokens_out": 15189,
+   "latency_ms": 93836
+  },
+  {
+   "state": "j34-1064",
+   "arm": "current",
+   "repeat": 3,
+   "text_sha256": "06fb549d8a4873d272754ddca02192c6fcc7e9a2fc3cd76ced31d9917fb7d365",
+   "tokens_out": 9063,
+   "latency_ms": 58914
+  },
+  {
+   "state": "j34-1064",
+   "arm": "block",
+   "repeat": 3,
+   "text_sha256": "4d4127a598eb177940843d8044b7477c00dfe91938d760e0d2bbdb3d8a6e3b36",
+   "tokens_out": 12983,
+   "latency_ms": 81233
+  },
+  {
+   "state": "j34-8532",
+   "arm": "current",
+   "repeat": 1,
+   "text_sha256": "1e8cd809f6becdacee04ca1fc321f2ec527862c81db57e87e8e8864c2697aea7",
+   "tokens_out": 2357,
+   "latency_ms": 16192
+  },
+  {
+   "state": "j34-8532",
+   "arm": "block",
+   "repeat": 1,
+   "text_sha256": "fc1f38052fb32c3d3a93a86052c1ecc72b24fe1c3cee7dec2f2fd8590379dc70",
+   "tokens_out": 4437,
+   "latency_ms": 180270
+  },
+  {
+   "state": "j34-8532",
+   "arm": "current",
+   "repeat": 2,
+   "text_sha256": "e927eccbf579f53b2a1a56df00d5c99e0690e16ea8e3de9474195c7c11354fe3",
+   "tokens_out": 1769,
+   "latency_ms": 12753
+  },
+  {
+   "state": "j34-8532",
+   "arm": "block",
+   "repeat": 2,
+   "text_sha256": "fc1f38052fb32c3d3a93a86052c1ecc72b24fe1c3cee7dec2f2fd8590379dc70",
+   "tokens_out": 3435,
+   "latency_ms": 20341
+  },
+  {
+   "state": "j34-8532",
+   "arm": "current",
+   "repeat": 3,
+   "text_sha256": "1e8cd809f6becdacee04ca1fc321f2ec527862c81db57e87e8e8864c2697aea7",
+   "tokens_out": 2406,
+   "latency_ms": 17702
+  },
+  {
+   "state": "j34-8532",
+   "arm": "block",
+   "repeat": 3,
+   "text_sha256": "fc1f38052fb32c3d3a93a86052c1ecc72b24fe1c3cee7dec2f2fd8590379dc70",
+   "tokens_out": 13200,
+   "latency_ms": 64935
+  },
+  {
+   "state": "j34-8554",
+   "arm": "current",
+   "repeat": 1,
+   "text_sha256": "c1466d290e72d0dfe27caceda051ccb4c989a29be26b7324c98ca12697f1f653",
+   "tokens_out": 3417,
+   "latency_ms": 19503
+  },
+  {
+   "state": "j34-8554",
+   "arm": "block",
+   "repeat": 1,
+   "text_sha256": "f79f48d4b3d7a4adc96f4f942351ac3492ff505e52ead4d00ae98a1ca376c08e",
+   "tokens_out": 3183,
+   "latency_ms": 20181
+  },
+  {
+   "state": "j34-8554",
+   "arm": "current",
+   "repeat": 2,
+   "text_sha256": "cec7be2d0ae56e42e71425d02005318ff50c0f8c53fbde26d2ef1f6a628711e9",
+   "tokens_out": 1261,
+   "latency_ms": 14025
+  },
+  {
+   "state": "j34-8554",
+   "arm": "block",
+   "repeat": 2,
+   "text_sha256": "3a849e037e3243636404b62282d9ce6ff7c6dae8683f7425bacfea0b0988587d",
+   "tokens_out": 7266,
+   "latency_ms": 41988
+  },
+  {
+   "state": "j34-8554",
+   "arm": "current",
+   "repeat": 3,
+   "text_sha256": "0b21b6ea097bc52b4819cb68bec1847530b880f2954072b367cb4306f1abc5b6",
+   "tokens_out": 3508,
+   "latency_ms": 20641
+  },
+  {
+   "state": "j34-8554",
+   "arm": "block",
+   "repeat": 3,
+   "text_sha256": "676b89c838a2ff603ce9b32f9d928a6fe850b405b34307bfea3f67ffd35b382a",
+   "tokens_out": 13271,
+   "latency_ms": 69376
+  },
+  {
+   "state": "j34-8639",
+   "arm": "current",
+   "repeat": 1,
+   "text_sha256": "f6f33b983bd44b089b4c383f8b6b8924e98327f1ae4dc62f5da08a8d9a06e9b6",
+   "tokens_out": 4358,
+   "latency_ms": 33213
+  },
+  {
+   "state": "j34-8639",
+   "arm": "block",
+   "repeat": 1,
+   "text_sha256": "119c81def772658cca6ef4d447f8d97557826b9682dd6b1cfa9f714e9d8ad8c8",
+   "tokens_out": 8960,
+   "latency_ms": 40039
+  },
+  {
+   "state": "j34-8639",
+   "arm": "current",
+   "repeat": 2,
+   "text_sha256": "0a90b3aa79e88ec24851d7b5b308f53b6f8d91af69e8efc14b16d8bf8a37217a",
+   "tokens_out": 8255,
+   "latency_ms": 53106
+  },
+  {
+   "state": "j34-8639",
+   "arm": "block",
+   "repeat": 2,
+   "text_sha256": "f0011844fa24f866fef168a284a9b07d75f3f2d5728f5b892296eafb951c8d56",
+   "tokens_out": 5111,
+   "latency_ms": 23676
+  },
+  {
+   "state": "j34-8639",
+   "arm": "current",
+   "repeat": 3,
+   "text_sha256": "397bfea987fe76b1cd9b8dfae975b11b93a38dc6048f910b3566f8b6920ae769",
+   "tokens_out": 5850,
+   "latency_ms": 48263
+  },
+  {
+   "state": "j34-8639",
+   "arm": "block",
+   "repeat": 3,
+   "text_sha256": "b9689cc55db6ef03a1085eba4949758e76f5ba2f69fec7e3381a941419136be9",
+   "tokens_out": 4134,
+   "latency_ms": 18908
+  },
+  {
+   "state": "j34-27079",
+   "arm": "current",
+   "repeat": 1,
+   "text_sha256": "9a48870636fe59a74a6af605a2524e864febc6ec61c556a27082eb8c05036a78",
+   "tokens_out": 14446,
+   "latency_ms": 92424
+  },
+  {
+   "state": "j34-27079",
+   "arm": "block",
+   "repeat": 1,
+   "text_sha256": "049bbe5b6aaa4621e509a861d6b5a76497568fbb95079fe46fb353eaf1554135",
+   "tokens_out": 14714,
+   "latency_ms": 95079
+  },
+  {
+   "state": "j34-27079",
+   "arm": "current",
+   "repeat": 2,
+   "text_sha256": "28e0a1b26f1fd86f4bbfa267c055a32ff9a44fcf00ca0cd10a9158ca9783bff7",
+   "tokens_out": 6960,
+   "latency_ms": 54118
+  },
+  {
+   "state": "j34-27079",
+   "arm": "block",
+   "repeat": 2,
+   "text_sha256": "ee917aca019a9d8fb3cd2cade896121fb6bc0cc6332bad40de502f25f895bfa1",
+   "tokens_out": 14076,
+   "latency_ms": 86759
+  },
+  {
+   "state": "j34-27079",
+   "arm": "current",
+   "repeat": 3,
+   "text_sha256": "b3e7591ec23a77abbf4cd7f3ab006aebfd94abb50775bc61231c7c321b2b4414",
+   "tokens_out": 14760,
+   "latency_ms": 93348
+  },
+  {
+   "state": "j34-27079",
+   "arm": "block",
+   "repeat": 3,
+   "text_sha256": "df78cddfdf5977bd4d26d6a276e07715f7caa1c7440a024d251e80bbb370fad3",
+   "tokens_out": 9221,
+   "latency_ms": 57308
+  },
+  {
+   "state": "j35-994",
+   "arm": "current",
+   "repeat": 1,
+   "text_sha256": "f0b856f9209d743098d5a4ca005a4e1f488016671bd7699aa0225a3c1532a32d",
+   "tokens_out": 4676,
+   "latency_ms": 34559
+  },
+  {
+   "state": "j35-994",
+   "arm": "block",
+   "repeat": 1,
+   "text_sha256": "c85c53097f93a01445cf238bc4ac2fe2f77846ed2aa658162c62372c31d2bc8d",
+   "tokens_out": 2999,
+   "latency_ms": 19646
+  },
+  {
+   "state": "j35-994",
+   "arm": "current",
+   "repeat": 2,
+   "text_sha256": "9cc07e41ef84ce50eb803aa90cd5cb7a220b55e51dee00587c7a1dfa34b65bb2",
+   "tokens_out": 1695,
+   "latency_ms": 15658
+  },
+  {
+   "state": "j35-994",
+   "arm": "block",
+   "repeat": 2,
+   "text_sha256": "f5baed77eed92780577873d52c7a341a1dbe09baaf055dfc341217cce5d50913",
+   "tokens_out": 3978,
+   "latency_ms": 43174
+  },
+  {
+   "state": "j35-994",
+   "arm": "current",
+   "repeat": 3,
+   "text_sha256": "c574662df6f9ecfc2998882705d0195f5926a6a0ba74fd2a394df15e928ada1c",
+   "tokens_out": 2618,
+   "latency_ms": 19529
+  },
+  {
+   "state": "j35-994",
+   "arm": "block",
+   "repeat": 3,
+   "text_sha256": "c3ac9fe77f54f8b817edf2df148da766cbb9f30b5d7dfc3fb513d8ccb97e2063",
+   "tokens_out": 3476,
+   "latency_ms": 24048
+  },
+  {
+   "state": "j35-27079",
+   "arm": "current",
+   "repeat": 1,
+   "text_sha256": "5673ce9e992bab93b420b6c9336d39e0ebbafd3484dd4e913eb629dd4fca1647",
+   "tokens_out": 5170,
+   "latency_ms": 34790
+  },
+  {
+   "state": "j35-27079",
+   "arm": "block",
+   "repeat": 1,
+   "text_sha256": "60a2fc5ca6773fa3cc22ec9b7d51e99b599a3fbe233ef9dd227adc93649777bf",
+   "tokens_out": 10437,
+   "latency_ms": 67615
+  },
+  {
+   "state": "j35-27079",
+   "arm": "current",
+   "repeat": 2,
+   "text_sha256": "3796eac91d596412eaa4dbe168b6859459aebcf4c2cfac169b43c97d211d6f0f",
+   "tokens_out": 2803,
+   "latency_ms": 19414
+  },
+  {
+   "state": "j35-27079",
+   "arm": "block",
+   "repeat": 2,
+   "text_sha256": "fbff71c8f06aa2887c7e8a25c189ffb991f98d50b5fa674a2dad8e6b66264781",
+   "tokens_out": 12796,
+   "latency_ms": 78240
+  },
+  {
+   "state": "j35-27079",
+   "arm": "current",
+   "repeat": 3,
+   "text_sha256": "c9e725500d1077cabb7f4266869e07af0b7559b3126455555499b250c9ad6f1b",
+   "tokens_out": 3978,
+   "latency_ms": 34995
+  },
+  {
+   "state": "j35-27079",
+   "arm": "block",
+   "repeat": 3,
+   "text_sha256": "ffabb87bd67f386c159ef22ec4c0fbc2fc50a63482d5bff628a5aa2b829aebf7",
+   "tokens_out": 11603,
+   "latency_ms": 71960
+  }
+ ]
+}
