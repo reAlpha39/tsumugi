@@ -6,6 +6,8 @@ import pytest
 from app.characters import resolve_speakers
 from app.db.models import Character, GlossaryEntry, Line, Project, PromptTemplate, ScriptFile, TermNote
 from app.engines.kirikiri.ks_parser import ParserConfig
+from app.translation import escalate
+from app.translation.earlier import RESTORE_BLOCK_INTRO
 from app.translation.escalate import (
     ESCALATE_AFTER,
     ESCALATE_BEFORE,
@@ -21,6 +23,7 @@ from app.translation.escalate import (
 )
 from app.translation.ladder import Step
 from tests.fixtures import SAMPLE_CONFIG
+from tests.translation.test_rejected_autofix import CANDIDATE, restored_line
 
 TARGET = 200
 
@@ -317,3 +320,48 @@ def test_the_escalate_glossary_shows_a_fixed_entrys_id_only_with_the_judge_on(db
     on = build_escalate_request(db, project, [line], SAMPLE_CONFIG, judge_on=True)
     assert "下がって → back off\n" in off.user and "fixed]" not in off.user
     assert f"下がって → back off [entry {entry.id}, fixed]" in on.user
+
+
+# --- restore block ---
+
+
+def test_escalate_request_carries_the_restore_block(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = restored_line(db, lines[1].id)
+        request = _build(db, line)
+        assert RESTORE_BLOCK_INTRO in request.user
+        entries = json.loads(request.user[request.user.index(RESTORE_BLOCK_INTRO) + len(RESTORE_BLOCK_INTRO):].splitlines()[0])
+        assert entries == [{"id": str(line.id), "rejected_candidate": CANDIDATE, "review_note": "Use the descriptive noun."}]
+
+
+def test_escalate_request_without_a_restore_is_unchanged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = db.get(Line, lines[1].id)
+        line.status, line.translation = "drafted", "A plain line."
+        assert RESTORE_BLOCK_INTRO not in _build(db, line).user
+
+
+def test_escalate_budget_counts_the_block(ctx_with_lines, monkeypatch):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        line = restored_line(db, lines[1].id)
+        db.add_all(
+            Line(file_id=line.file_id, ordinal=1000 + i, line_type="narration", source_raw=f"後{i:03d}",
+                 source_hash=f"p{i}", status="drafted", translation=f"P{i:03d}" + "x" * 200)
+            for i in range(20)
+        )
+        db.flush()
+        monkeypatch.setattr(escalate, "ESCALATE_PROMPT_BUDGET", 10**9)
+        monkeypatch.setattr(escalate, "restore_block", lambda *args: "")
+        no_block = _build(db, line)
+        assert no_block.window[1] > ESCALATE_MIN_AFTER
+        budget = no_block.prompt_chars + 30  # slack: the per-line cost estimate runs a character high
+        monkeypatch.setattr(escalate, "ESCALATE_PROMPT_BUDGET", budget)
+        assert _build(db, line).window == no_block.window  # just fits without the block
+        monkeypatch.undo()
+        monkeypatch.setattr(escalate, "ESCALATE_PROMPT_BUDGET", budget)
+        with_block = _build(db, line)
+        assert with_block.window[1] < no_block.window[1]
+        assert with_block.prompt_chars <= budget

@@ -13,6 +13,7 @@ from app.qc.rules import qc_label
 from app.queries import line_id_in, needs_escalation_filter
 from app.translation.agy_runner import MAX_PROMPT_CHARS
 from app.translation.chunker import HISTORY_LINES, PREVIEW_LINES, ContextLine, _parses, build_context, format_context
+from app.translation.earlier import restore_block
 from app.translation.ladder import Step
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render, term_rule_text
@@ -142,6 +143,8 @@ def build_escalate_request(
         ),
     }
 
+    restored = restore_block(db, [target], config)
+
     def render_request(history: list[ContextLine], preview: list[ContextLine]) -> ChunkRequest:
         values = {
             **base,
@@ -150,7 +153,7 @@ def build_escalate_request(
         }
         return ChunkRequest(
             system=render(template.system, values),
-            user=render(template.user, values),
+            user=render(template.user, values) + restored,
             line_ids=(target.id,),
             review=True,
             note_optional=True,

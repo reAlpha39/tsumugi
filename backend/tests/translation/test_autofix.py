@@ -22,9 +22,12 @@ from app.translation.autofix import (
     issue_ids,
     select_autofix_lines,
 )
+from app.translation.earlier import RESTORE_BLOCK_INTRO, restore_block
+from app.translation.prompt import TemplateText
 from app.translation.runners import Reply
 from app.wrap import visible_len
 from tests.fixtures import SAMPLE_CONFIG
+from tests.translation.test_rejected_autofix import restored_line
 
 
 # --- Selection tests ---
@@ -599,3 +602,58 @@ def test_an_identical_reply_is_kept_even_when_the_stored_issues_are_stale(ctx_wi
         assert db.query(Revision).filter_by(line_id=line.id, stage="autofix").count() == 0
         resp = db.query(AiResponse).filter_by(line_id=line.id, stage="autofix").one()
         assert resp.action == "flagged"
+
+
+# --- Restore block ---
+
+
+def _restore_chunk(db, lines):
+    restored = restored_line(db, lines[1].id)
+    plain = db.get(Line, lines[2].id)
+    plain.status, plain.translation = "drafted", "A plain line."
+    db.flush()
+    return restored, plain
+
+
+def test_autofix_request_carries_the_restore_block_only_for_restored_lines(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        restored, plain = _restore_chunk(db, lines)
+        chunk = [restored, plain]
+        request = build_autofix_request(db, db.query(Project).one(), chunk, SAMPLE_CONFIG)
+        block = restore_block(db, chunk, SAMPLE_CONFIG)
+        assert block and request.user.endswith(block)
+        entries = json.loads(block[len(RESTORE_BLOCK_INTRO):])
+        assert {e["id"] for e in entries} == {str(restored.id)}
+
+
+def test_autofix_request_without_restores_is_unchanged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        plain = db.get(Line, lines[2].id)
+        plain.status, plain.translation = "drafted", "A plain line."
+        request = build_autofix_request(db, db.query(Project).one(), [plain], SAMPLE_CONFIG)
+        assert RESTORE_BLOCK_INTRO not in request.user
+
+
+def test_autofix_retry_feedback_follows_the_restore_block(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        restored, plain = _restore_chunk(db, lines)
+        request = build_autofix_request(
+            db, db.query(Project).one(), [restored, plain], SAMPLE_CONFIG,
+            feedback={restored.id: {"rejected": "x"}},
+        )
+        retry = "One retry after a rejected shortening attempt"
+        assert request.user.index(RESTORE_BLOCK_INTRO) < request.user.index(retry)
+
+
+def test_an_edited_autofix_template_still_gets_the_block(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    with ctx.Session() as db:
+        restored, _ = _restore_chunk(db, lines)
+        request = build_autofix_request(
+            db, db.query(Project).one(), [restored], SAMPLE_CONFIG,
+            template=TemplateText(system="S", user="U {{lines}}"),
+        )
+        assert RESTORE_BLOCK_INTRO in request.user
