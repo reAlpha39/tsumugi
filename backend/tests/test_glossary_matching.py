@@ -81,6 +81,10 @@ def test_old_database_gains_empty_source_exclusions(tmp_path):
     ("Daies.", "day", False),
     ("No term here.", "magical tool", False),
     ("Anything.", "", False),
+    ("Mrs. Tanaka arrived.", "Mr. Tanaka", False),
+    ("Mr. Tanaka arrived.", "Mr. Tanaka", True),
+    ("He uses it.", "us", False),
+    ("His turn.", "hi", False),
 ])
 def test_target_mentioned_accepts_a_regular_plural(text, target, expected):
     assert target_mentioned(text, target) is expected
