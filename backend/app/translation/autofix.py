@@ -15,7 +15,7 @@ from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
 from app.translation.chunker import ChunkContext, _parses, context_line
-from app.translation.earlier import restores
+from app.translation.earlier import restore_block, restores
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest, Reply, with_answered
@@ -143,7 +143,7 @@ def build_autofix_request(
         "history": "",
         "preview": "",
     }
-    user = render(template.user, values)
+    user = render(template.user, values) + restore_block(db, chunk, config)
     if feedback:
         rejected = [{"id": str(line.id), **feedback[line.id]} for line in chunk if line.id in feedback]
         user += (
