@@ -15,6 +15,7 @@ from app.importer import ORPHANED
 from app.projects import parser_config
 from app.qc.rules import BOX_OVERFLOW, TAG_PRESERVATION, apply_qc, qc_env, qc_label, run_qc
 from app.translation.chunker import ChunkContext, _parses, context_line
+from app.translation.earlier import restores
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest, Reply, with_answered
@@ -169,15 +170,7 @@ class FixOutcome:
 
 
 def _was_restored(db: Session, line: Line, candidate: str) -> bool:
-    revisions = db.query(Revision).filter_by(line_id=line.id).order_by(Revision.id.desc())
-    for revision in revisions:
-        if revision.stage not in ("review", "fluency", "autofix"):
-            break  # a human edit, fresh draft, TM or Escalate decision permits reconsideration
-        if revision.text == line.translation and revision.rejected_autofix == {
-            "source": line.source_raw, "candidate": candidate
-        }:
-            return True
-    return False
+    return any(r.candidate == candidate for r in restores(db, line))
 
 
 def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfig) -> dict | None:
