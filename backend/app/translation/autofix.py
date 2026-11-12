@@ -18,6 +18,7 @@ from app.translation.chunker import ChunkContext, _parses, context_line
 from app.translation.names import EMPTY, characters_block, glossary_block
 from app.translation.prompt import LANG_NAMES, TemplateText, active_template, render
 from app.translation.runners import ChunkRequest, Reply, with_answered
+from app.wrap import visible_len
 
 BEFORE_LINES = 2
 
@@ -196,6 +197,12 @@ def overflow_feedback(db: Session, line: Line, reply: Reply, config: ParserConfi
     return {"rejected_candidate": mask_translation(text, masked), "failed_qc": [i["message"] for i in new]}
 
 
+def fix_note(before: str, after: str, cleared: list[str]) -> str:
+    """The note recorded when the runner left its own empty: what the fix cleared and how much it shortened."""
+    what = f"Cleared {', '.join(cleared)}" if cleared else "Fewer QC issues"
+    return f"{what}: {visible_len(before)} to {visible_len(after)} characters."
+
+
 def apply_fix(
     db: Session,
     line: Line,
@@ -234,6 +241,7 @@ def apply_fix(
         line.status = "drafted"
         apply_qc(line, config, env=env)
 
+        note = with_answered(reply.note if reply.note and reply.note.strip() else fix_note(before, text, cleared), reply)
         db.add(
             AiResponse(
                 line_id=line.id,
@@ -241,13 +249,13 @@ def apply_fix(
                 stage="autofix",
                 author=author,
                 action="fixed",
-                note=with_answered(reply.note, reply),
+                note=note,
                 revision_id=revision.id,
             )
         )
         return FixOutcome(
             action="fixed",
-            note=with_answered(reply.note, reply),
+            note=note,
             before=before,
             after=text,
             cleared=cleared,

@@ -17,11 +17,13 @@ from app.translation.autofix import (
     FixOutcome,
     apply_fix,
     build_autofix_request,
+    fix_note,
     is_progress,
     issue_ids,
     select_autofix_lines,
 )
 from app.translation.runners import Reply
+from app.wrap import visible_len
 from tests.fixtures import SAMPLE_CONFIG
 
 
@@ -324,6 +326,53 @@ def test_a_partial_fix_is_saved_and_the_line_stays_flagged(ctx_with_lines):
         assert line.status == "drafted"
         assert line.qc_status == "warning"
         assert len(line.qc_issues) == 1
+
+
+LONG = "First row of text second row of text third row of text"
+FITTING = "First row of text"
+
+
+def _fix_overflow(ctx, lines, reply):
+    with ctx.Session() as db:
+        project = db.query(Project).one()
+        project.chars_per_line, project.lines_per_box = 10, 2
+        line = db.get(Line, lines[6].id)
+        line.status, line.translation = "drafted", LONG
+        apply_qc(line, SAMPLE_CONFIG, env=qc_env(db))
+        assert [i["rule"] for i in line.qc_issues] == [BOX_OVERFLOW]
+        db.commit()
+        outcome = apply_fix(db, line, reply, author="fake_runner", job_id=None, config=SAMPLE_CONFIG)
+        db.commit()
+        saved = db.query(AiResponse).filter_by(line_id=line.id, action="fixed").one()
+        return outcome, saved.note
+
+
+def test_fix_note_names_what_was_cleared_and_the_lengths():
+    assert fix_note("a" * 144, "a" * 125, ["Too long for box"]) == "Cleared Too long for box: 144 to 125 characters."
+    assert fix_note("x", "y", []) == "Fewer QC issues: 1 to 1 characters."
+
+
+@pytest.mark.parametrize("note", [None, "", "   "])
+def test_an_empty_fix_note_is_replaced_by_the_built_note(ctx_with_lines, note):
+    ctx, lines = ctx_with_lines
+    outcome, saved = _fix_overflow(ctx, lines, Reply(text=FITTING, note=note))
+    assert outcome.action == "fixed"
+    expected = fix_note(LONG, outcome.after, ["Too long for box"])
+    assert expected == f"Cleared Too long for box: {visible_len(LONG)} to {visible_len(outcome.after)} characters."
+    assert saved == outcome.note == expected
+
+
+def test_a_model_note_is_kept_unchanged(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    outcome, saved = _fix_overflow(ctx, lines, Reply(text=FITTING, note="Trimmed the aside."))
+    assert saved == outcome.note == "Trimmed the aside."
+
+
+def test_the_built_note_keeps_the_answered_sentence(ctx_with_lines):
+    ctx, lines = ctx_with_lines
+    answered = "(Answered by fb: primary failed.)"
+    outcome, saved = _fix_overflow(ctx, lines, Reply(text=FITTING, note=None, answered_with=answered))
+    assert saved == outcome.note == fix_note(LONG, outcome.after, ["Too long for box"]) + " " + answered
 
 
 def test_a_reply_that_drops_a_placeholder_is_kept(ctx_with_lines):
