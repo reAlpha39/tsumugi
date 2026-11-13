@@ -119,6 +119,23 @@ test('transport failure preserves the previous data and timestamp as stale', asy
   expect(within(panel()).getByText(/^Checked/)).toHaveAttribute('dateTime', snapshot.checked_at)
 })
 
+test('an unavailable response after a server restart retains the last successful client snapshot as stale', async () => {
+  render(<AgyUsage />)
+  await open()
+  fetcher.mockResolvedValueOnce(reply({ groups: [], checked_at: null, stale: false, error: 'AGY timed out.' }))
+  await click(within(panel()).getByRole('button', { name: 'Refresh' }))
+  expect(within(panel()).getAllByRole('cell', { name: /%$/ })).toHaveLength(5)
+  expect(screen.getByText('Gemini Models')).toBeInTheDocument()
+  expect(screen.getByText('0%')).toBeInTheDocument()
+  expect(within(panel()).getByText(/^Checked/)).toHaveAttribute('dateTime', snapshot.checked_at)
+  expect(within(panel()).getByRole('alert')).toHaveTextContent(/Stale.*AGY timed out/)
+  fetcher.mockResolvedValueOnce(reply(smaller))
+  await click(within(panel()).getByRole('button', { name: 'Refresh' }))
+  expect(screen.queryByText('Gemini Models')).not.toBeInTheDocument()
+  expect(screen.getByText('Unfamiliar models')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 test('401 clears cached quota and uses the existing session message', async () => {
   render(<AgyUsage />)
   await open()
