@@ -1,6 +1,6 @@
 # AGY usage viewer
 
-Date: 2026-11-13. Compact mockup and navigation placement approved; written design awaiting approval.
+Date: 2026-11-13. Compact mockup, navigation placement and written design approved by the owner.
 
 ## Intent and scope
 
