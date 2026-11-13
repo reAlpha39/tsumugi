@@ -1,6 +1,6 @@
 # AGY usage viewer verification
 
-2026-11-13 · branch `feat/agy-usage-viewer` · built, not merged or deployed.
+2026-11-13 · merged to local `main` from `feat/agy-usage-viewer` at `9e3c9f6` · not pushed or deployed.
 
 The [approved design](superpowers/specs/2026-11-13-agy-usage-viewer-design.md) and [implementation plan](superpowers/plans/2026-11-13-agy-usage-viewer.md) cover a shared usage reader and the compact panel above Settings. The backend implementation is `5b8d617`; its independent task review approved the code. The frontend uses the existing authenticated request helper, local component state, shared tokens and Lucide icons, without new dependencies.
 
@@ -55,4 +55,17 @@ The task review identified that a failed read after server restart returns HTTP 
 
 The controller uses DevTools against the actual app in an isolated configuration on port 8766, with a synthetic no-job fixture project `agy-usage-preview`. A session-authenticated request to `/api/settings/agy-usage` returned HTTP 200 from real local AGY: three groups/five limits, `stale=false`, `error=null`, `checked_at=2026-11-13T05:54:16Z`. Four-state DevTools inspection before the review correction used asset `index-6EWZ--QL.js`: Light/Dark × 896/1440 at 900px height; the 360 × 372 panel sits at x=68 (compact) or x=220 (wide), y=508/bottom=880, inside the viewport with no horizontal overflow and IBM Plex Sans loaded. Exact local reset and checked timestamps are present in hover titles. Opening, outside click while changing theme, Escape and focus return worked. Manual Refresh issued `?refresh=true`, returned HTTP 200 and the three real groups/five limits. Existing resource 404s were exclusively no-job-fixture `/projects/agy-usage-preview/jobs/latest` polling; the usage endpoint always returned 200 and no viewer JavaScript exception was observed.
 
-**Windows field check outstanding.** The installed AGY 1.5.8 usage command times out after 30 seconds even from an empty temporary directory. The owner's exact plain `agy -p /usage` independently has the same timeout, without product flags. Process trees were cleaned. The local no-tools argv succeeds. This does not establish working Windows usage availability, LAN output parity or deployment, and the command/timeout were not changed. The product exposes unavailable/stale states. No live project, runner assignment or job-control behavior changed. No push or merge.
+**Windows field check outstanding.** The installed AGY 1.5.8 usage command times out after 30 seconds even from an empty temporary directory. The owner's exact plain `agy -p /usage` independently has the same timeout, without product flags. Process trees were cleaned. The local no-tools argv succeeds. This does not establish working Windows usage availability, LAN output parity or deployment, and the command/timeout were not changed. The product exposes unavailable/stale states. No live project, runner assignment or job-control behavior changed. No push or Windows deployment.
+
+## Independent review and local integration
+
+Native Sol reviewers approved the backend task and frontend task. The frontend review's unavailable-after-server-restart finding was fixed in `9c79e04` and independently re-reviewed clean. A fresh whole-branch reviewer approved `b2d119d..9e3c9f6` with no Critical, Important or Minor findings. Live Windows availability/LAN parity remains a field-check limit; existing Siglus failures, lint warnings and fixture no-job polling are unchanged baseline behavior.
+
+The reviewed branch was fast-forwarded into local `main` with autostash. All five pre-existing tracked documentation edits were checked against backups byte for byte after removing this feature's added paragraph; all pre-existing untracked files were preserved. Only this feature's status changes are included in the completion commit. Product code matches the reviewed/tested branch. After integration, the main checkout's frontend build passed with the same final asset `index-C_g4dmDx.js`; focused backend checks passed 185 with one skipped in 4.19 seconds.
+
+Rulings made during implementation:
+
+- Read the source checkout's current AGENTS instructions alongside the clean worktree version, while excluding unrelated owner edits from feature commits. This avoids losing current standing rules; a missed instruction would require rework.
+- Kept the host-managed worktree and used approved filesystem access rather than moving or duplicating it. The cost is host-owned worktree retention after completion.
+- Show the low-quota cue only from an observed successful snapshot, with no inferred quota or hidden polling. The cue is unavailable until the first read and may remain old until the next explicit check.
+- Followed the owner's repository workflow to merge locally after clean review, while keeping the reproduced baseline failures outside this feature. Local history remains reversible; no remote changes or Windows deployment were performed.
