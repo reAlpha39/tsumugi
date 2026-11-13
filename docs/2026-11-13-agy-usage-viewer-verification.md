@@ -16,7 +16,7 @@ The [approved design](superpowers/specs/2026-11-13-agy-usage-viewer-design.md) a
 
 ## Automated evidence
 
-All frontend commands below run in the isolated worktree's `frontend/`; backend commands were already run by the controller at unchanged backend HEAD, so Task 2 did not repeat them.
+All frontend commands below run in the isolated worktree's `frontend/`; the backend implementer had already run the final backend suite at unchanged backend HEAD, so Task 2 did not repeat it. The controller's initial baseline used `-n auto`; the final feature run below did not.
 
 | Check | Result |
 | --- | --- |
@@ -29,8 +29,8 @@ All frontend commands below run in the isolated worktree's `frontend/`; backend 
 | `npm test` | 2,033 passed, 141 files after the stale-state review fix (18.86s) |
 | `npm run build` | Passed, TypeScript and Vite |
 | `npm run lint` | Exit 0; only three existing `react(set-state-in-effect)` warnings in `GetScriptsPanel.tsx` at 233:31, 414:5 and 426:123 |
-| `npx playwright test e2e/layout.spec.ts -g 'AGY usage'` | 5 passed on final build; isolated existing e2e fixture, only usage endpoint mocked |
-| Backend full `pytest -n auto` (controller) | 5,485 passed, nine exact baseline failures below, four skipped |
+| `npx playwright test e2e/layout.spec.ts -g 'AGY usage'` | 5 passed on final post-fix build `index-C_g4dmDx.js` (5.3s); isolated existing e2e fixture, only usage endpoint mocked |
+| Backend final `.venv/bin/python -m pytest` after `ulimit -n 10240` (backend implementer) | 5,485 passed, nine exact baseline failures below, four skipped |
 | Isolated Windows focused backend checks (controller) | 185 passed, one skipped; existing Starlette/httpx deprecation warning |
 
 Playwright emits the environment's `NO_COLOR`/`FORCE_COLOR` warning. No new frontend warnings or test failures remain. A jsdom focus selectionchange timeout was flushed before asserting display timer cleanup; no product timer was excluded.
