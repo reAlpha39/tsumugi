@@ -199,6 +199,17 @@ describe('NavRail', () => {
     expect(screen.queryByRole('progressbar', { name: 'Run progress' })).toBeNull()
   })
 
+  test('AGY usage opens above Settings on a non-Pipeline page', async () => {
+    vi.spyOn(api, 'getAgyUsage').mockResolvedValue({ groups: [], checked_at: null, stale: false, error: 'AGY is not configured.' })
+    await renderRail(<MemoryRouter initialEntries={['/p/s/lines']}><NavRail slug="s" project={project()} /></MemoryRouter>)
+    const usage = screen.getByRole('button', { name: 'AGY usage' })
+    expect(usage).toHaveAttribute('title', 'AGY usage')
+    expect(screen.getByText('AGY usage')).toHaveClass('sr-only', 'xl:not-sr-only')
+    expect(usage.compareDocumentPosition(screen.getByRole('link', { name: 'Settings' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(usage)
+    expect(screen.getByRole('dialog', { name: 'AGY usage' })).toHaveTextContent('Server account · all projects')
+  })
+
   test('theme switch is present', async () => {
     await renderRail(
       <MemoryRouter initialEntries={['/p/s/lines']}>

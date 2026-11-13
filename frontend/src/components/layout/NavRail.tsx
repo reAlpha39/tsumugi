@@ -17,6 +17,7 @@ import type { ProjectOut } from '../../types'
 import { useAssistant } from '../assistant/assistantContext'
 import { RunCard, RunMark } from './RunCard'
 import { QuotaDialog } from './QuotaDialog'
+import { AgyUsage } from './AgyUsage'
 import { ThemeSwitch } from './ThemeSwitch'
 import { useRunStatus } from './useRunStatus'
 
@@ -94,6 +95,7 @@ export function NavRail({ slug, project }: { slug: string; project: ProjectOut }
       </div>
       <div className="mt-auto flex flex-col gap-2 border-t border-rule px-2 py-2">
         {showRunCard ? <div className="hidden xl:block"><RunCard slug={slug} status={status} /></div> : null}
+        <AgyUsage />
         <NavLink to={`/p/${slug}/settings`} title="Settings" className={itemClass}>
           <Settings size={16} aria-hidden="true" />
           <span className="sr-only xl:not-sr-only">Settings</span>
