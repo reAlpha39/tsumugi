@@ -141,6 +141,97 @@ test.describe('layout sweep', () => {
     await page.close()
   })
 
+  for (const theme of ['light', 'dark']) {
+    for (const width of [896, 1440]) {
+      test(`AGY usage compact table in ${theme} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+        const reset = new Date(Date.now() + 12 * 60 * 60_000 + 44 * 60_000).toISOString()
+        const weekly = { name: 'Weekly Limit Remaining', remaining_percent: 3, resets_at: reset }
+        const fiveHour = { name: 'Five Hour Limit Remaining', remaining_percent: 0, resets_at: '2020-01-01T00:00:00Z' }
+        const full = {
+          groups: [
+            { name: 'Gemini Models', limits: [weekly, fiveHour] },
+            { name: 'Claude and GPT models', limits: [{ ...weekly, remaining_percent: 100 }, { ...fiveHour, remaining_percent: 100 }] },
+            { name: 'Gemini 4 Argon', limits: [{ ...weekly, name: 'Gemini 4 Argon Weekly Limit', remaining_percent: 81 }] },
+          ],
+          checked_at: new Date().toISOString(), stale: false, error: null,
+        }
+        await page.route('**/api/settings/agy-usage*', route => route.fulfill({ json: route.request().url().includes('refresh=true')
+          ? { ...full, groups: [{ name: 'Unfamiliar models', limits: [{ ...weekly, name: 'New daily allowance', remaining_percent: 11.5 }] }] }
+          : full }))
+        await page.goto('/p/layout/triage')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.getByRole('button', { name: 'AGY usage', exact: true }).click()
+        const panel = page.getByRole('dialog', { name: 'AGY usage' })
+        await expect(panel.getByRole('cell').filter({ hasText: /%$/ })).toHaveCount(5)
+        await expect(panel.getByRole('columnheader', { name: 'Resets in' })).toBeVisible()
+        await expect(panel.getByRole('cell', { name: '0%', exact: true })).toBeVisible()
+        const bounds = await panel.evaluate(el => {
+          const rect = el.getBoundingClientRect()
+          const style = getComputedStyle(el)
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, viewportWidth: innerWidth, viewportHeight: innerHeight, overflow: el.scrollWidth - el.clientWidth, fontSize: style.fontSize, radius: style.borderRadius, shadow: style.boxShadow }
+        })
+        expect(bounds.left).toBe(width === 1440 ? 220 : 68)
+        expect(bounds.width).toBe(360)
+        expect(bounds.top).toBeGreaterThanOrEqual(0)
+        expect(bounds.right).toBeLessThanOrEqual(bounds.viewportWidth)
+        expect(bounds.bottom).toBeLessThanOrEqual(bounds.viewportHeight)
+        expect(bounds.overflow).toBeLessThanOrEqual(1)
+        expect(bounds.fontSize).toBe('13px')
+        expect(bounds.radius).toBe('10px')
+        expect(bounds.shadow).toBe('none')
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2)
+        await expect(panel.getByRole('button', { name: 'Refresh' })).toBeInViewport()
+        await expect(panel.getByRole('button', { name: 'Close AGY usage' })).toBeInViewport()
+        await page.screenshot({ path: `/tmp/agy-usage-${theme}-${width}.png` })
+        await panel.getByRole('button', { name: 'Refresh' }).click()
+        await expect(panel.getByRole('cell').filter({ hasText: /%$/ })).toHaveCount(1)
+        await expect(panel.getByText('Gemini Models', { exact: true })).toHaveCount(0)
+        await expect(panel.getByText('Claude and GPT models')).toHaveCount(0)
+        await expect(panel.getByText('Gemini 4 Argon')).toHaveCount(0)
+        await expect(panel.getByText('Unfamiliar models')).toBeVisible()
+        await expect(panel.getByText('New daily allowance')).toBeVisible()
+        await panel.getByRole('button', { name: 'Close AGY usage' }).click()
+        await expect(panel).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'AGY usage', exact: true })).toBeFocused()
+      })
+    }
+  }
+
+  test('AGY usage wraps unfamiliar names and scrolls in a short viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 896, height: 460 })
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    const group = 'Unfamiliar' + 'longgroup'.repeat(15)
+    const name = 'Unfamiliar' + 'longlimit'.repeat(12)
+    await page.route('**/api/settings/agy-usage*', route => route.fulfill({ json: {
+      groups: [{ name: group, limits: Array.from({ length: 12 }, (_, i) => ({ name: `${name} ${i}`, remaining_percent: 50, resets_at: '2099-01-01T00:00:00Z' })) }],
+      checked_at: '2026-11-13T12:00:00Z', stale: false, error: null,
+    } }))
+    await page.goto('/p/layout/triage')
+    await page.getByRole('button', { name: 'AGY usage', exact: true }).click()
+    const panel = page.getByRole('dialog', { name: 'AGY usage' })
+    await expect(panel.getByText(group, { exact: true })).toBeVisible()
+    await expect(panel.getByRole('cell').filter({ hasText: /%$/ })).toHaveCount(12)
+    const measured = await panel.evaluate(el => {
+      const body = el.querySelector('table')!.parentElement!
+      const rect = el.getBoundingClientRect()
+      return { top: rect.top, bottom: rect.bottom, height: innerHeight, overflow: el.scrollWidth - el.clientWidth, bodyOverflow: body.scrollWidth - body.clientWidth, scrolls: body.scrollHeight > body.clientHeight }
+    })
+    expect(measured.top).toBeGreaterThanOrEqual(0)
+    expect(measured.bottom).toBeLessThanOrEqual(measured.height)
+    expect(measured.overflow).toBeLessThanOrEqual(1)
+    expect(measured.bodyOverflow).toBeLessThanOrEqual(1)
+    expect(measured.scrolls).toBe(true)
+    await panel.getByRole('cell', { name: `${name} 11`, exact: true }).scrollIntoViewIfNeeded()
+    await expect(panel.getByRole('cell', { name: `${name} 11`, exact: true })).toBeInViewport()
+    await expect(panel.getByRole('button', { name: 'Refresh' })).toBeInViewport()
+    await expect(panel.getByRole('button', { name: 'Close AGY usage' })).toBeInViewport()
+    await panel.getByRole('button', { name: 'Refresh' }).click()
+    await panel.getByRole('button', { name: 'Close AGY usage' }).click()
+    await expect(panel).toHaveCount(0)
+  })
+
   test('log prose stays whole while paths wrap inside a narrow pane', async ({ page }) => {
     await page.setViewportSize({ width: 896, height: 900 })
     await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })

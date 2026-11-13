@@ -720,3 +720,21 @@ export interface OverviewRun { id: number; status: JobStatus; created_at: string
 export interface OverviewReference { characters: number; auto_named: number; glossary: number; style_guide_chars: number }
 export interface OverviewFile { id: number; path: string; lines: number; done: number; triage: number }
 export interface OverviewData { progress: OverviewProgress; usage: { totals: UsageTotals; rows: UsageRow[] }; waiting: WaitingItem[]; last_run: OverviewRun | null; reference: OverviewReference; files: OverviewFile[] }
+
+export interface AgyUsageLimit {
+  name: string
+  remaining_percent: number
+  resets_at: string
+}
+
+export interface AgyUsageGroup {
+  name: string
+  limits: AgyUsageLimit[]
+}
+
+export interface AgyUsageSnapshot {
+  groups: AgyUsageGroup[]
+  checked_at: string | null
+  stale: boolean
+  error: string | null
+}

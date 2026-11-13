@@ -1,4 +1,5 @@
 import type {
+  AgyUsageSnapshot,
   AssistantMode, AssistantSettings, AssistantSettingsOut, BaseStyleGuideOut, ChatState, PageContext,
   AutofixResult,
   PromptStage, PromptStageOut, TemplateText, RenderOut, TryOut,
@@ -248,6 +249,9 @@ export const uninstallPatch = (slug: string) => request<void>('POST', `${base(sl
 export const launchGame = (slug: string) => request<void>('POST', `${base(slug)}/launch`)
 
 // Settings
+export const getAgyUsage = (refresh = false) =>
+  request<AgyUsageSnapshot>('GET', `/api/settings/agy-usage${refresh ? '?refresh=true' : ''}`)
+
 export const getSettings = () => request<SettingsOut>('GET', '/api/settings')
 export const putRunners = (runners: RunnerUpdate[]) => request<RunnerView[]>('PUT', '/api/settings/runners', runners)
 export const putRunnerKey = (name: string, key: string) =>

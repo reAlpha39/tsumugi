@@ -1,0 +1,152 @@
+import { ChartNoAxesColumn, RefreshCw, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ApiError, getAgyUsage } from '../../services/api'
+import { OPEN_LINK_MESSAGE } from '../../services/session'
+import type { AgyUsageSnapshot } from '../../types'
+
+function resetDuration(timestamp: string, now: number): string {
+  const remaining = new Date(timestamp).getTime() - now
+  if (remaining <= 0) return '-'
+  const minutes = Math.ceil(remaining / 60_000)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
+}
+
+function limitLabel(name: string): string {
+  if (name === 'Weekly Limit Remaining' || name === 'Gemini 4 Argon Weekly Limit') return 'Weekly'
+  if (name === 'Five Hour Limit Remaining') return 'Five-hour'
+  return name
+}
+
+export function AgyUsage() {
+  const [open, setOpen] = useState(false)
+  const [snapshot, setSnapshot] = useState<AgyUsageSnapshot | null>(null)
+  const [pending, setPending] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  const control = useRef<HTMLButtonElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const readId = useRef(0)
+  const id = useId()
+
+  async function read(refresh = false) {
+    const current = ++readId.current
+    setPending(true)
+    try {
+      const result = await getAgyUsage(refresh)
+      if (current === readId.current) {
+        setSnapshot(result)
+        setNow(Date.now())
+      }
+    } catch (error) {
+      if (current !== readId.current) return
+      const expired = error instanceof ApiError && error.status === 401
+      setSnapshot(previous => ({
+        groups: expired ? [] : previous?.groups ?? [],
+        checked_at: expired ? null : previous?.checked_at ?? null,
+        stale: !expired && !!previous?.checked_at,
+        error: expired ? OPEN_LINK_MESSAGE : 'Unable to read AGY usage.',
+      }))
+    } finally {
+      if (current === readId.current) setPending(false)
+    }
+  }
+
+  function close(restoreFocus = true) {
+    ++readId.current
+    setOpen(false)
+    setPending(false)
+    if (restoreFocus) control.current?.focus()
+  }
+
+  useEffect(() => () => { ++readId.current }, [])
+
+  useEffect(() => {
+    if (!open) return
+    function outside(event: MouseEvent) {
+      if (!root.current?.contains(event.target as Node)) {
+        close(!!panel.current?.contains(document.activeElement))
+      }
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        close()
+      }
+    }
+    document.addEventListener('click', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const futureResets = snapshot?.groups.flatMap(group => group.limits.map(limit => new Date(limit.resets_at).getTime() - Date.now())).filter(ms => ms > 0) ?? []
+    const delay = Math.min(60_000, ...futureResets)
+    const timer = setTimeout(() => setNow(Date.now()), delay)
+    return () => clearTimeout(timer)
+  }, [open, snapshot, now])
+
+  const low = snapshot?.groups.some(group => group.limits.some(limit => limit.remaining_percent <= 10))
+  return (
+    <div ref={root}>
+      <button ref={control} type="button" title="AGY usage" aria-label="AGY usage" aria-expanded={open} aria-controls={id}
+        onClick={() => {
+          if (open) close()
+          else {
+            setNow(Date.now())
+            setOpen(true)
+            void read()
+          }
+        }}
+        className={`relative flex h-8 w-full items-center justify-center gap-2 rounded-control px-2.5 text-left text-body xl:justify-start ${open ? 'bg-indigo-tint font-medium text-indigo' : 'text-muted hover:bg-paper'}`}>
+        <ChartNoAxesColumn size={16} aria-hidden="true" />
+        <span className="sr-only xl:not-sr-only xl:flex-1">AGY usage</span>
+        {low && <span role="img" aria-label="Low AGY quota" className="absolute right-1 top-0 size-1.5 rounded-full bg-ochre xl:static" />}
+      </button>
+      {open && <section ref={panel} id={id} role="dialog" aria-modal="false" aria-labelledby={`${id}-title`}
+        className="fixed bottom-5 left-[68px] z-40 flex max-h-[calc(100dvh-40px)] w-[360px] max-w-[calc(100vw-80px)] flex-col rounded-card border border-rule bg-surface text-body text-ink xl:left-[220px] xl:max-w-[calc(100vw-232px)]">
+        <header className="shrink-0 border-b border-rule px-3.5 pb-2.5 pt-3">
+          <div className="flex items-center gap-2">
+            <h2 id={`${id}-title`} className="flex-1 text-pane font-semibold">AGY usage</h2>
+            <button type="button" aria-label="Close AGY usage" onClick={() => close()} className="rounded-control p-1 text-muted hover:bg-paper"><X size={16} aria-hidden="true" /></button>
+          </div>
+          <p className="mt-px text-meta text-muted">Server account · all projects</p>
+        </header>
+        <div className="min-h-0 overflow-y-auto px-3.5 scroll-thin">
+          {pending && !snapshot && <p role="status" className="py-3 text-muted">Checking AGY usage…</p>}
+          {snapshot?.error && <p role="alert" className="py-2 text-ochre-ink">{snapshot.stale ? 'Stale · ' : ''}{snapshot.error}</p>}
+          {!!snapshot?.groups.length && <table className="w-full table-fixed border-collapse text-left">
+            <colgroup><col /><col className="w-[72px]" /><col className="w-[96px]" /></colgroup>
+            <thead className="text-meta text-muted"><tr>
+              <th scope="col" className="pt-2 font-normal">Limit</th>
+              <th scope="col" className="pt-2 text-right font-normal">Remaining</th>
+              <th scope="col" className="pt-2 text-right font-normal">Resets in</th>
+            </tr></thead>
+            {snapshot.groups.map((group, index) => <tbody key={group.name} className={index ? 'border-t border-rule' : ''}>
+              <tr><th scope="rowgroup" colSpan={3} className="break-words pt-2 pb-1 text-meta font-semibold [overflow-wrap:anywhere]">{group.name}</th></tr>
+              {group.limits.map(limit => <tr key={limit.name}>
+                <td className="break-words py-[3px] pr-2 [overflow-wrap:anywhere]">{limitLabel(limit.name)}</td>
+                <td className={`py-[3px] text-right font-medium ${limit.remaining_percent <= 10 ? 'text-ochre-ink' : ''}`}>{limit.remaining_percent}%</td>
+                <td className="py-[3px] text-right text-meta text-muted"><time dateTime={limit.resets_at} title={new Date(limit.resets_at).toLocaleString()}>{resetDuration(limit.resets_at, now)}</time></td>
+              </tr>)}
+              <tr aria-hidden="true"><td colSpan={3} className="h-2" /></tr>
+            </tbody>)}
+          </table>}
+        </div>
+        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-rule px-3.5 py-2">
+          {snapshot?.checked_at ? <time dateTime={snapshot.checked_at} title={new Date(snapshot.checked_at).toLocaleString()} className="text-meta text-muted">Checked {new Date(snapshot.checked_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time> : <span />}
+          <button type="button" disabled={pending} onClick={() => void read(true)} className="flex items-center gap-1.5 rounded-control border border-rule px-2 py-1 text-meta hover:bg-paper disabled:opacity-50">
+            <RefreshCw size={14} aria-hidden="true" className={pending ? 'animate-spin' : ''} />
+            {pending ? 'Checking…' : 'Refresh'}
+          </button>
+        </footer>
+      </section>}
+    </div>
+  )
+}
