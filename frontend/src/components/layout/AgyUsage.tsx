@@ -37,7 +37,9 @@ export function AgyUsage() {
     try {
       const result = await getAgyUsage(refresh)
       if (current === readId.current) {
-        setSnapshot(result)
+        setSnapshot(previous => result.error && !result.checked_at && previous?.checked_at
+          ? { ...previous, stale: true, error: result.error }
+          : result)
         setNow(Date.now())
       }
     } catch (error) {
