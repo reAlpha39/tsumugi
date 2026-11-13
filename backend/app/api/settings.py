@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.agy_usage import UsageSnapshot
 from app.core.config import AssistantSettings, RunnerConfig, Settings, load_settings, save_changes
 from app.core.secrets import delete_key, get_key, set_key
 from app.core.security import require_host
@@ -71,6 +72,13 @@ def _host_view(settings: Settings) -> dict:
 def _assistant_view(settings: Settings) -> dict:
     runner = next((r for r in settings.runners if r.name == settings.assistant.runner), None)
     return {**settings.assistant.model_dump(), "runner_ok": bool(runner and not runner.batch and runner.type in ("api", "agy"))}
+
+
+@router.get("/agy-usage")
+def get_agy_usage(request: Request, refresh: bool = False) -> UsageSnapshot:
+    with request.app.state.settings_lock:
+        path = request.app.state.settings.agy_path
+    return request.app.state.agy_usage.get(path, refresh=refresh)
 
 
 @router.get("/assistant")
