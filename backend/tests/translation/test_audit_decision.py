@@ -275,3 +275,30 @@ def test_a_line_saying_mainlanders_passes_qc_against_the_entry():
 def test_only_a_leading_article_word_is_dropped(rendering, expected):
     groups = group_renderings({1: rendering}, {1: f"See {rendering} now."})
     assert shape(groups) == [(expected, (1,))]
+
+
+def ikkun():
+    """いっくん on dc5fl (third check, #5): the model gave "your" as a line's rendering, so "your grandma" counted
+    as a minority spelling, "Ikkun" was accepted and the line was sent back."""
+    english = {i: f"Ikkun, line {i}." for i in range(1, 5)}
+    english[5] = "Even your grandma is involved."
+    renderings = {1: "Ikkun", 2: "Ikkun", 3: "Ikkun", 4: "Ikkun", 5: "your"}
+    term = AuditTerm("いっくん", tuple(english), (AuditSample(1, "いっくん", english[1], None, None),))
+    return term, renderings, english
+
+
+def test_a_pronoun_rendering_leaves_its_line_not_found():
+    term, renderings, english = ikkun()
+    p = audit_proposal(7, term, AuditReply(True, "Ikkun", "", "person", renderings), english)
+    assert [(g["spelling"], g["line_ids"]) for g in p.payload["groups"]] == [("Ikkun", [1, 2, 3, 4])]
+    assert p.payload["not_found"] == [5]
+
+
+@pytest.mark.parametrize("pronoun", ["your", "You", "her", "him", "his", "them", "their", "yourself", "my", "it's"])
+def test_a_rendering_that_is_only_a_pronoun_makes_no_group(pronoun):
+    assert group_renderings({1: pronoun}, {1: f"Ask {pronoun} now."}) == []
+
+
+@pytest.mark.parametrize("rendering", ["Your Highness", "Hermione", "Itsuki", "his sister"])
+def test_a_rendering_with_more_than_a_pronoun_still_groups(rendering):
+    assert shape(group_renderings({1: rendering}, {1: f"Ask {rendering} now."})) == [(rendering, (1,))]

@@ -253,6 +253,17 @@ class Group:
 
 _LEADING_ARTICLE = re.compile(r"^(?:the|an?) ", re.IGNORECASE)
 _POSSESSIVE = re.compile(r"['’]s?$")
+_PRONOUNS = frozenset(
+    "i me my mine myself you your yours yourself yourselves he him his himself she her hers herself "
+    "it its itself we us our ours ourselves they them their theirs themselves".split()
+)
+
+
+def _only_pronouns(rendering: str) -> bool:
+    """A rendering that is only a pronoun ("your" for いっくん in "your grandma") names no spelling of the term: its
+    line counts as leaving the term out, so the proposal waits for the owner instead of sending that line back."""
+    words = _LETTER_RUN.findall(_POSSESSIVE.sub("", rendering).casefold())
+    return bool(words) and all(w in _PRONOUNS for w in words)
 
 
 def _exact_spellings(renderings: Mapping[int, str], english: Mapping[int, str]) -> Counter[str]:
@@ -261,7 +272,7 @@ def _exact_spellings(renderings: Mapping[int, str], english: Mapping[int, str]) 
     counts: Counter[str] = Counter()
     for line_id, rendering in renderings.items():
         text = english.get(line_id, "")
-        at = text.casefold().find(rendering.casefold()) if rendering else -1
+        at = text.casefold().find(rendering.casefold()) if rendering and not _only_pronouns(rendering) else -1
         if at >= 0:
             counts[_LEADING_ARTICLE.sub("", text[at : at + len(rendering)])] += 1
     return counts
