@@ -29,3 +29,76 @@ After the change:
 | All | 846 (katakana 557, kanji 239 of which 66 with a suffix, address 50) | 212 |
 
 Term lines per candidate median 5, max 336; prompt per request median 17,013 characters, max 27,671.
+
+## Measured check
+
+Branch `feat/term-audit` at Task 8's code (`eec3764`; the final-review fixes came after and change rollback, Judge crediting, the crash recheck and the Judge edit gate, none of which this run exercised), a SQLite backup of live `dc5fl` (SHA-256 `4328538106df789b…` before and after; the scheduled task and its temporary folder deleted), run as a hidden one-off scheduled task in the desktop session. Runners as configured: Reference `agy-gemini-4-medium`, Fallback `vertex-deepseek-4.1-flash`, Judge `vertex-gemini-3.8-flash`.
+
+**Run:** 846 terms, 212 audit requests plus 1 resend (213 replies, median 21.3 s), 10 Judge settlements, 5,059 s wall time; 6,235,031 tokens in and 121,510 out as the runner reported them. End line: `Term audit: 846 terms checked, 24 accepted automatically, 10 settled by the Judge, 809 declined, 3 left for you, 30 lines sent back`. The Judge accepted all 10 majorities (none edited or flagged).
+
+**Assessment:** two fresh Claude Opus assessors, alone and blind to the run's decisions. Packet A: the 15 proposals the run kept with two or more renderings, each rendering's lines (up to 3) with 15 lines either side. Packet B: the 30 lines the run sent back, each with 40 lines either side. Context was cut from the plan's whole scene to keep the packets readable (about 260,000 and 210,000 characters).
+
+| Condition | Needed | Measured | Holds |
+|---|---|---|---|
+| 1. Proposals with 2+ renderings that both call a real inconsistency | ≥ 80% | 15 of 15 (100%) | yes |
+| 2. Proposals left for the owner | ≤ 30 | 3 | yes |
+| 3. Sent-back lines both call correct as they stand | 0 | 6 of 30 | **no** |
+
+**Verdict: fail on condition 3.** By the rule the branch stays unmerged. The thresholds are unchanged.
+
+What failed: all six are **not-found lines**: lines whose English leaves the term out, sent back because the term's entry was accepted (spec: "Not-found lines count against automatic acceptance … an accepted not-found line is sent back"). Each replaces a name or an address form with a pronoun or "you", which both assessors judged right: アリス "she" (#20174), 弟くん "you" twice (#26986, #27010), いっくん "your grandma" (#5), 委員長 "her" (#6110), マナバランス "mana stabilization" (#24750). Of the 11 not-found lines sent back, 6 are correct by both; of the 19 minority-rendering lines sent back, none is (the minority path works). `dc5fl` has no character list, so names and address forms reach the audit as terms.
+
+Also found, not covered by the pass rule: two automatic entries are fragments. 体育祭 became "sports" (renderings "sports festival" 11, "Sports Day" 4) and 美人喫茶 became "cafe" ("bijin cafe" 4, "beauty cafe" 3): the shorter rendering covers every line through `target_mentioned`, so the term reads as consistent. The entries send nothing back but would steer later drafts and pass QC on any "sports" or "cafe". Both assessors called both terms real inconsistencies.
+
+| Proposal | Term | Decision, status | Renderings (lines) | X | Y |
+|---|---|---|---|---|---|
+| 723 | 修練場 | majority, accepted | training grounds (6); training hall (1) | real | real |
+| 676 | 委員長 | majority, accepted | class rep (7); committee chair (1) | real | real |
+| 1283 | 登山部 | majority, accepted | hiking club (2); mountaineering club (1) | real | real |
+| 1060 | 初音島 | majority, accepted | Hatsunejima (2); Hatsune Island (1) | real | real |
+| 693 | 部活説明会 | majority, accepted | club orientation (6); club briefing (1); club info sessions (1); club orientation fair (1) | real | real |
+| 895 | 認識阻害 | no_majority, pending | perception-blocking (3); Cognition-blocking (1); to cloud common minds (1) | real | real |
+| 1044 | ミサンガ | majority, accepted | missanga (2); wish bracelet (1) | real | real |
+| 535 | 水鏡餅 | majority, accepted | mizukagami mochi (9); Mizukagami-mochi (3); mizu kagamimochi (1) | real | real |
+| 768 | 乙姫様 | majority, accepted | Otohime-sama (5); Lady Otohime (1) | real | real |
+| 690 | 美人喫茶 | consistent, accepted | cafe (8); bijin cafe (4); beauty cafe (3) | real | real |
+| 881 | 新会長殿 | no_majority, pending | new president (3); new Madam President (2); Madam New President (1) | real | real |
+| 792 | 本校生 | no_majority, pending | Main campus students (2); the main school (2); high school life at the main campus (1); high schoolers (1); main school students (1); main-campus student (1); main-school students (1) | real | real |
+| 462 | 本島 | majority, accepted | mainland (35); main island (6) | real | real |
+| 549 | 体育祭 | consistent, accepted | sports (16); sports festival (11); Sports Day (4) | real | real |
+| 1267 | 一年一組 | majority, accepted | Class 1-1 (4); First-year Class 1 (1) | real | real |
+
+| Line | Entry | Why sent back | X | Y |
+|---|---|---|---|---|
+| #5 | いっくん = Ikkun | not found | correct | correct |
+| #212 | 水鏡餅 = mizukagami mochi | minority | use entry | use entry |
+| #215 | 水鏡餅 = mizukagami mochi | minority | use entry | use entry |
+| #253 | 水鏡餅 = mizukagami mochi | minority | use entry | use entry |
+| #903 | 水鏡餅 = mizukagami mochi | minority | use entry | use entry |
+| #2825 | 水鏡餅 = mizukagami mochi | not found | use entry | use entry |
+| #2827 | 水鏡餅 = mizukagami mochi | not found | use entry | use entry |
+| #3178 | あたしちゃん様 = Atashi-chan-sama | not found | use entry | use entry |
+| #4932 | 一年一組 = Class 1-1 | minority | use entry | use entry |
+| #6009 | 乙姫様 = Otohime-sama | minority | use entry | use entry |
+| #6110 | 委員長 = class rep | not found | correct | correct |
+| #8326 | 本島 = mainland | minority | use entry | use entry |
+| #10860 | ミサンガ = missanga | minority | use entry | use entry |
+| #11135 | 委員長 = class rep | minority | use entry | use entry |
+| #12306 | 部活説明会 = club orientation | minority | use entry | use entry |
+| #12884 | 部活説明会 = club orientation | minority | use entry | use entry |
+| #17576 | 初音島 = Hatsunejima | minority | use entry | use entry |
+| #18509 | 本島 = mainland | minority | use entry | use entry |
+| #20174 | アリス = Alice | not found | correct | correct |
+| #20763 | 修練場 = training grounds | minority | use entry | use entry |
+| #23374 | マナバランス = mana balance | not found | correct | use entry |
+| #24750 | マナバランス = mana balance | not found | correct | correct |
+| #25375 | 本島 = mainland | minority | use entry | use entry |
+| #25379 | 本島 = mainland | minority | use entry | use entry |
+| #25505 | 本島 = mainland | minority | use entry | use entry |
+| #26641 | 香々見学園 = Kagami Academy | not found | use entry | use entry |
+| #26986 | 弟くん = little brother | not found | correct | correct |
+| #27010 | 弟くん = little brother | not found | correct | correct |
+| #28400 | 本島 = mainland | minority | use entry | use entry |
+| #28529 | 登山部 = hiking club | minority | use entry | use entry |
+
+**For the owner:** fix before a re-check (spec change): (1) a term with any not-found line is never accepted automatically (it waits for the owner, the card listing the lines that leave it out), or names and address forms are kept out of the audit; (2) "consistent" needs a single rendering group, and a group whose head is a word inside another group's spelling cannot cover that group's lines.
