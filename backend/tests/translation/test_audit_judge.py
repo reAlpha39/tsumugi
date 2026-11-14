@@ -109,14 +109,16 @@ def test_an_owner_accept_after_a_judge_flag_is_not_counted_as_the_judge(project_
         assert _audit_summary(db, job.id, 0)["judged"] == 0
 
 
-def test_a_crash_in_the_judge_phase_still_sends_the_consistent_entry_lines_back(project_ctx, monkeypatch):
+def test_a_crash_in_the_judge_phase_still_rechecks_the_consistent_entry(project_ctx, monkeypatch):
     import app.translation.audit_job as audit_job
 
     def crash(*args, **kwargs):
         raise RuntimeError("judge phase crashed")
 
+    rechecked, recheck = [], audit_job.recheck_terms
     monkeypatch.setattr(audit_job, "_judge_all", crash)
-    rows = lines("羽休山", "Go to Haneyasumi.", 3) + lines("羽休山", "Go there.", 1)
+    monkeypatch.setattr(audit_job, "recheck_terms", lambda db, keys, why: rechecked.append(keys) or recheck(db, keys, why))
+    rows = lines("羽休山", "Go to Haneyasumi.", 3)
     rows += lines("月見島", "Go to Tsukimi.", 3, path="b.ks") + lines("月見島", "Go to Moonview.", 1, path="b.ks")
     spellings = {"羽休山": ["Haneyasumi"], "月見島": ["Tsukimi", "Moonview"]}
     with pytest.raises(RuntimeError, match="judge phase crashed"):
@@ -124,17 +126,26 @@ def test_a_crash_in_the_judge_phase_still_sends_the_consistent_entry_lines_back(
     with project_ctx.Session() as db:
         assert db.query(Job).one().status == "failed"
     assert hane(project_ctx).status == "accepted" and proposals(project_ctx, kind="audit")["月見島"].status == "pending"
-    assert [s for _, s in line_states(project_ctx)] == ["accepted"] * 3 + ["drafted"] + ["accepted"] * 4
+    assert rechecked == [["羽休山"]]
 
 
-def test_flexible_lists_every_group_and_sends_back_nothing_but_not_found_lines(project_ctx):
-    rows = HANE + [("a.ks", "羽休山へ行く", "Go there.")]
-    job, _ = run_judged(project_ctx, rows, text="Two senses.", verdict="edit", kind="flexible")
+def test_flexible_lists_every_group_and_sends_nothing_back(project_ctx):
+    job, _ = run_judged(project_ctx, text="Two senses.", verdict="edit", kind="flexible")
     assert entries(project_ctx) == {"羽休山": ("Haneyasumi", "flexible")}
     with project_ctx.Session() as db:
         assert [(f.text, f.status, f.origin) for f in db.query(GlossaryForm)] == [("Hayasume", "listed", "audit")]
-    assert [s for _, s in line_states(project_ctx)] == ["accepted"] * 4 + ["drafted"]
-    assert job.summary["audit"]["sent_back"] == 1
+    assert {s for _, s in line_states(project_ctx)} == {"accepted"}
+    assert job.summary["audit"]["sent_back"] == 0
+
+
+def test_a_majority_with_a_not_found_line_never_reaches_the_judge(project_ctx):
+    rows = HANE + [("a.ks", "羽休山へ行く", "Go there.")]
+    job, j = run_judged(project_ctx, rows)
+    p = hane(project_ctx)
+    assert p.status == "pending" and p.payload["decision"] == "majority" and "judged" not in p.payload
+    assert j.requests == []
+    assert entries(project_ctx) == {} and {s for _, s in line_states(project_ctx)} == {"accepted"}
+    assert job.summary["audit"] == {**SUMMARY, "checked": 1, "waiting": 1}
 
 
 def test_a_flag_waits_for_the_owner(project_ctx):
