@@ -135,7 +135,10 @@ describe('AuditCard', () => {
     await userEvent.click(within(first.card).getByRole('button', { name: 'Roll back' }))
     expect(first.onRollback).toHaveBeenCalledWith(1)
     document.body.innerHTML = ''
-    expect(mount(accepted({ judged: { verdict: 'accept', reason: 'ok' } })).card).toHaveTextContent('Accepted by the judge')
+    expect(mount(accepted({ accepted_by: 'judge', judged: { verdict: 'accept', reason: 'ok' } })).card).toHaveTextContent('Accepted by the judge')
+    document.body.innerHTML = ''
+    const afterFlag = mount(accepted({ judged: { verdict: 'flag', reason: 'Unsure' } }))
+    expect(within(afterFlag.card).getByText('Accepted by you')).toBeInTheDocument()
     document.body.innerHTML = ''
     const byYou = mount(accepted({ kind: 'fixed' }))
     expect(within(byYou.card).getByText('Accepted by you')).toBeInTheDocument()
@@ -147,6 +150,20 @@ describe('AuditCard', () => {
     const { card } = mount(edited)
     expect(within(card).getByRole('button', { name: 'Roll back' })).toBeDisabled()
     expect(within(card).getByText('Edited in Glossary since it was accepted. Change it there.')).toBeInTheDocument()
+  })
+
+  it('an edited flexible entry says it cannot be rolled back and where to change it', () => {
+    const flexible = withPayload(1, { kind: 'flexible', forms: ['Hayasume'], live: { state: 'edited' } }, { status: 'accepted' })
+    const { card } = mount(flexible)
+    expect(within(card).getByRole('button', { name: 'Roll back' })).toBeDisabled()
+    expect(within(card).getByText("A flexible entry can't be rolled back; change it in Settings > Glossary.")).toBeInTheDocument()
+    expect(within(card).queryByText('Edited in Glossary since it was accepted. Change it there.')).not.toBeInTheDocument()
+  })
+
+  it('a rolled-back proposal says the audit will not ask again', () => {
+    const { card } = mount(withPayload(1, { decision: 'consistent', rolled_back: true }))
+    expect(within(card).getByText('Rolled back: the audit will not ask about this term again; decide it here.')).toBeInTheDocument()
+    expect(within(card).queryByText('Every line agrees, but the run stopped before accepting it.')).not.toBeInTheDocument()
   })
 
   it('a rejected proposal offers Restore and a declined one nothing', async () => {

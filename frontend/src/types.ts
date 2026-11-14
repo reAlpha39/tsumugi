@@ -653,7 +653,8 @@ export interface AuditPayload {
   term_lines: number
   sample_line_ids: number[]
   forms?: string[]
-  accepted_by?: 'audit'
+  accepted_by?: 'audit' | 'judge'
+  rolled_back?: boolean
   judged?: GlossaryPayload['judged']
   live?: LiveGlossary
 }
