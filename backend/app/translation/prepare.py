@@ -675,9 +675,13 @@ def _decided_keys(db: Session, kind: str, *, include_declined: bool) -> set[str]
 
 def _skipped_terms(db: Session, entries: Sequence[GlossaryEntry], *, include_declined: bool) -> set[str]:
     """Terms already in the glossary, and the keys an earlier run left pending, or the owner accepted or rejected,
-    or the agent declined (unless the owner asked for declined terms again)."""
-    return {e.source_term for e in entries if e.source_term} | _decided_keys(
-        db, "glossary", include_declined=include_declined
+    or the agent declined (unless the owner asked for declined terms again). Every term the term audit holds a
+    proposal for is skipped, whatever its status: the audit decides those terms."""
+    audited = {key for (key,) in db.query(Proposal.key).filter(Proposal.kind == "audit")}
+    return (
+        {e.source_term for e in entries if e.source_term}
+        | _decided_keys(db, "glossary", include_declined=include_declined)
+        | audited
     )
 
 
@@ -697,7 +701,7 @@ def _plan(
         job = db.get(Job, job_id)
         include_declined = job.options.get("include_declined") is True
         if include_declined:  # the unique (kind, key) would block writing a new answer for the same term
-            db.execute(delete(Proposal).where(Proposal.status == "declined"))
+            db.execute(delete(Proposal).where(Proposal.status == "declined", Proposal.kind != "audit"))
 
         # Glossary batches
         names = name_keys(characters)

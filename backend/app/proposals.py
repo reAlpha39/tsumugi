@@ -15,11 +15,12 @@ from app.characters import (
     resolve_speakers,
 )
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Project, Proposal
-from app.glossary_forms import KINDS as GLOSSARY_KINDS, KIND_FIXED, delete_entry_children
+from app.glossary_forms import FORM_CAP, KINDS as GLOSSARY_KINDS, KIND_FIXED, KIND_FLEXIBLE, delete_entry_children
 
 CATEGORIES = ("location", "item", "concept", "other")
 KINDS = ("glossary", "character", "style_guide")
 STYLE_GUIDE_KEY = "style_guide"
+AUDIT_KIND = "audit"  # the term audit's proposals: not in KINDS, so the Scan, Accept all and Reject remaining leave them alone
 OPEN_STATUSES = ("pending", "flagged")  # waiting for the owner; a flagged one is a pending one the judge doubted
 
 
@@ -92,6 +93,45 @@ def _accept_glossary(db: Session, proposal: Proposal, edits: Mapping[str, str] |
     return {"english": english, "category": category, "entry_note": entry_note, "kind": kind}
 
 
+def _distinct_forms(texts: Sequence[str], english: str) -> list[str]:
+    """The forms without the main English and without repeats, compared case-insensitively, in order."""
+    seen = {english.casefold()}
+    return [t for t in texts if not (t.casefold() in seen or seen.add(t.casefold()))]
+
+
+def _audit_forms(payload: Mapping[str, Any], edits: Mapping[str, Any], english: str, kind: str) -> list[str]:
+    """The listed forms a flexible audit entry gets: the owner's, else the other renderings the audit found, up to the cap."""
+    if (owner := edits.get("forms")) is None:
+        if kind != KIND_FLEXIBLE:
+            return []
+        others = [g["spelling"] for g in payload.get("groups") or []]
+        return _distinct_forms(others, english)[: FORM_CAP - 1]
+    forms = [str(f).strip() for f in owner]
+    if not all(forms):
+        raise ProposalInvalid("forms must not be empty")
+    if forms and kind == KIND_FIXED:
+        raise ProposalInvalid("a fixed entry has no other forms")
+    forms = _distinct_forms(forms, english)
+    if len(forms) + 1 > FORM_CAP:
+        raise ProposalInvalid(f"at most {FORM_CAP} forms")
+    return forms
+
+
+def _accept_audit(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Accept writes the glossary entry like a glossary proposal; a flexible entry also gets its forms as listed forms."""
+    payload = dict(proposal.payload or {})
+    entry_edits = {k: v for k, v in (edits or {}).items() if k != "forms"}
+    english, _, _, kind = _merged_fields(payload, entry_edits)
+    forms = _audit_forms(payload, edits or {}, english, kind)  # refused before anything is written
+
+    merged = _accept_glossary(db, proposal, entry_edits)
+    if merged.get("settled"):
+        return merged
+    entry = db.query(GlossaryEntry).filter_by(source_term=proposal.key).one()
+    db.add_all(GlossaryForm(entry_id=entry.id, text=text, status="listed", origin=AUDIT_KIND) for text in forms)
+    return {**merged, "forms": forms}
+
+
 def _accept_character(db: Session, proposal: Proposal, edits: Mapping[str, str] | None) -> dict[str, Any]:
     payload = dict(proposal.payload or {})
     edits_map = dict(edits or {})
@@ -162,13 +202,15 @@ def _accept_style_guide(db: Session, proposal: Proposal, edits: Mapping[str, str
     return {"text": text}
 
 
-def accept(db: Session, proposal: Proposal, edits: Mapping[str, str] | None = None) -> None:
+def accept(db: Session, proposal: Proposal, edits: Mapping[str, Any] | None = None) -> None:
     if proposal.status not in OPEN_STATUSES:
         raise ProposalConflict(f"proposal is already {proposal.status}")
 
     payload = dict(proposal.payload or {})
     if proposal.kind == "glossary":
         merged = _accept_glossary(db, proposal, edits)
+    elif proposal.kind == AUDIT_KIND:
+        merged = _accept_audit(db, proposal, edits)
     elif proposal.kind == "character":
         merged = _accept_character(db, proposal, edits)
     elif proposal.kind == "style_guide":
@@ -277,7 +319,7 @@ def rollback(db: Session, proposal: Proposal) -> None:
     owner's edits kept. What was edited since is refused: the owner's later edit wins over the rollback."""
     if proposal.status != "accepted":
         raise ProposalConflict(f"proposal is not accepted (status is {proposal.status})")
-    if proposal.kind == "glossary":
+    if proposal.kind in ("glossary", AUDIT_KIND):
         _rollback_glossary(db, proposal)
     elif proposal.kind == "character":
         _rollback_character(db, proposal)
@@ -286,7 +328,7 @@ def rollback(db: Session, proposal: Proposal) -> None:
     else:
         raise ProposalConflict(f"unknown proposal kind: {proposal.kind}")
     proposal.status = "pending"
-    proposal.payload = {k: v for k, v in (proposal.payload or {}).items() if k != "settled"}
+    proposal.payload = {k: v for k, v in (proposal.payload or {}).items() if k not in ("settled", "accepted_by")}
     db.flush()
 
 
@@ -310,8 +352,8 @@ def accept_all(db: Session, kinds: Sequence[str] = ("glossary", "character")) ->
 
 
 def reject_remaining(db: Session) -> int:
-    """Rejects every pending or flagged proposal of every kind."""
-    props = db.query(Proposal).filter(Proposal.status.in_(OPEN_STATUSES)).all()
+    """Rejects every pending or flagged proposal of every kind but the audit's: those are decided one at a time."""
+    props = db.query(Proposal).filter(Proposal.status.in_(OPEN_STATUSES), Proposal.kind != AUDIT_KIND).all()
     for p in props:
         reject(db, p)
     return len(props)
