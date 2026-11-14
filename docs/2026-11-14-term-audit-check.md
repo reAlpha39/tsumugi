@@ -212,3 +212,13 @@ Code at `98ac1cd` (possessives group with their name, entries drop a leading art
 | #25505 | use entry | use entry |
 | #28400 | use entry | use entry |
 | #28529 | use entry | use entry |
+
+## Fourth check (incomplete, 2026-11-15)
+
+Code `8eb7a9c`: a rendering that is only a pronoun (I, you, your, he, him, his, she, her, it, its, we, us, our, they, them, their, and their -self forms) counts as leaving the term out, so its line is not-found and the proposal waits for the owner.
+
+Same setup as the third check (copy of `dc5fl`, `vertex-gemini-3.8-flash`, fallback `vertex-deepseek-4.1-flash`). The job failed after 283 s: the OpenRouter key reached its weekly limit ($50.06 of $50.00, resets 2026-11-16 00:00 UTC) and the fallback runs on the same key. 134 replies came back before that; 534 terms were answered (499 not terms, 35 pending), the rest got no proposal, and the job ended before any accept or send-back. The conditions cannot be scored from this run.
+
+What it does show: the model again rendered いっくん as "your" in "…even your grandma are involved too.", and that line is now in `not_found` (group "Ikkun" 6 of 7 lines), so the term waits for the owner rather than sending the line back. Live `dc5fl` unchanged (`4328538106df789b`); the box task and folder were removed.
+
+Next: run the check again after the key resets.
