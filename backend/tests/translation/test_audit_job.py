@@ -338,3 +338,21 @@ def test_the_audit_never_writes_qc_ignored_or_a_translation(project_ctx):
         assert [(l.translation, l.qc_ignored) for l in db.query(Line).order_by(Line.id)] == [
             (english, []) for _, _, english in HANE
         ]
+
+
+@pytest.mark.parametrize("decided", ["accepted", "rejected"])
+def test_an_owner_decision_after_the_store_and_before_the_accept_stands(project_ctx, monkeypatch, decided):
+    import app.translation.audit_job as audit_job
+
+    real = audit_job._accept_automatically
+
+    def owner_first(db, job_id, proposal):  # the owner decides on Reference after the pending rows were read
+        set_audit_status(project_ctx, proposal.key, decided)
+        return real(db, job_id, proposal)
+
+    monkeypatch.setattr(audit_job, "_accept_automatically", owner_first)
+    job = run_audit_job(project_ctx, HANE, audit_runner(HANE_SPELLINGS))
+    p = proposals(project_ctx, kind="audit")["羽休山"]
+    assert p.status == decided and "accepted_by" not in p.payload and "Accepted automatically" not in p.note
+    assert entries(project_ctx) == {} and {s for _, s in line_states(project_ctx)} == {"accepted"}
+    assert job.summary["audit"]["accepted"] == 0 and job.summary["audit"]["sent_back"] == 0

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
@@ -71,6 +72,16 @@ def _plan_audit(ctx: ProjectContext, job_id: int, runner: Runner, base_style: st
     return env, [_Batch(AUDIT_KIND, batch) for batch in fits]
 
 
+def _claim_pending(db: Session, proposal: Proposal) -> bool:
+    """Takes the write lock on the row while it is still pending, so no owner decision can land before the accept;
+    False when it is no longer pending. The rows were read without a snapshot (pysqlite's legacy mode)."""
+    claim = update(Proposal).where(Proposal.id == proposal.id, Proposal.status == "pending").values(status="pending")
+    if db.execute(claim).rowcount == 0:
+        return False
+    db.refresh(proposal)
+    return True
+
+
 def _accept_automatically(db: Session, job_id: int, proposal: Proposal) -> None:
     """Accepts a clear outcome as the owner's Accept would; one the glossary refuses stays pending with a warning."""
     english, count, term_lines = (
@@ -78,6 +89,8 @@ def _accept_automatically(db: Session, job_id: int, proposal: Proposal) -> None:
     )
     try:
         with db.begin_nested():
+            if not _claim_pending(db, proposal):
+                return  # the owner decided it after the pending rows were read: their decision stands
             accept(db, proposal)
     except (ProposalConflict, ProposalInvalid) as exc:
         record(db, job_id, PREPARE_STAGE, "warning", f'Could not accept "{proposal.key}": {exc}')
