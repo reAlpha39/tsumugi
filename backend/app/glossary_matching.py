@@ -25,17 +25,44 @@ def source_mentioned(
 MIN_PLURAL_LETTERS = 3
 
 
-def _word_pattern(word: str) -> str:
-    if len(word) < MIN_PLURAL_LETTERS:
-        return re.escape(word)
+# Derived forms only on longer words: "use" must not match "used", "art" must not match "artist".
+MIN_DERIVED_LETTERS = 4
+SUFFIXES = ("ed", "ing", "er", "ers", "al", "ial", "able", "ible", "ly")
+_VOWEL_SUFFIXES = tuple(s for s in SUFFIXES if s[0] in "aeiou")
+_DOUBLING_SUFFIXES = ("ed", "ing", "er")
+_VOWELS = "aeiou"
+
+
+def _plural_pattern(word: str) -> str:
     # y -> ies only after a consonant ("family", not "day").
-    if len(word) > 1 and word.endswith("y") and word[-2] not in "aeiou":
+    if len(word) > 1 and word.endswith("y") and word[-2] not in _VOWELS:
         return re.escape(word[:-1]) + "(?:y|ies)"
     return re.escape(word) + "(?:s|es)?"
 
 
+def _derived_forms(word: str) -> list[str]:
+    """Regular derived forms: a suffix, a silent e dropped before a vowel suffix, a final consonant doubled."""
+    forms = [word + s for s in SUFFIXES]
+    if word.endswith("e"):
+        forms += [word + "d", *(word[:-1] + s for s in _VOWEL_SUFFIXES)]
+    a, b, c = word[-3:]
+    if a not in _VOWELS and b in _VOWELS and c not in _VOWELS + "wxy":
+        forms += [word + c + s for s in _DOUBLING_SUFFIXES]
+    return forms
+
+
+def _word_pattern(word: str) -> str:
+    if len(word) < MIN_PLURAL_LETTERS:
+        return re.escape(word)
+    plural = _plural_pattern(word)
+    if len(word) < MIN_DERIVED_LETTERS:
+        return plural
+    derived = "|".join(re.escape(f) for f in sorted(set(_derived_forms(word)), key=len, reverse=True))
+    return f"(?:{derived}|{plural})"
+
+
 def target_mentioned(text: str, target: str) -> bool:
-    """Whole-term match of an English target, each word allowed a regular plural."""
+    """Whole-term match of an English target, each word allowed a regular plural or a derived form."""
     if not target:
         return False
     parts = re.split(r"([^\W\d_]+)", target.casefold())
