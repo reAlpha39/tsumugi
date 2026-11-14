@@ -137,3 +137,15 @@ def test_qc_clears_the_glossary_warning_for_a_derived_form():
     env = QcEnv(glossary=(GlossaryTerm("乗っ取り", "hijack"),))
     issues = run_qc("乗っ取りだ", "They hijacked it.", SAMPLE_CONFIG, [], env)
     assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
+
+
+@pytest.mark.parametrize("text,target", [
+    ("He wandered off.", "wand"),
+    ("The former head.", "form"),
+    ("A signal fire.", "sign"),
+    ("See you later.", "late"),
+    ("The team leader.", "lead"),
+    ("A partial answer.", "part"),
+])
+def test_a_short_word_takes_no_er_al_or_ly_suffix(text, target):
+    assert target_mentioned(text, target) is False
