@@ -637,6 +637,45 @@ export interface PrepareJob {
   error: string | null
 }
 
+// Term audit: names the translated lines render more than one way
+export type AuditStatus = ProposalStatus | 'declined'
+export type AuditDecision = 'consistent' | 'majority' | 'no_majority' | 'not_found' | 'not_term'
+export interface AuditGroup { spelling: string; spellings: string[]; count: number; line_ids: number[] }
+export interface AuditPayload {
+  english: string
+  category: GlossaryCategory
+  entry_note: string
+  kind: GlossaryKind
+  suggested: string
+  decision: AuditDecision
+  groups: AuditGroup[]
+  not_found: number[]
+  term_lines: number
+  sample_line_ids: number[]
+  forms?: string[]
+  accepted_by?: 'audit'
+  judged?: GlossaryPayload['judged']
+  live?: LiveGlossary
+}
+export interface AuditProposal {
+  id: number
+  kind: 'audit'
+  key: string
+  status: AuditStatus
+  note: string | null
+  payload: AuditPayload
+  samples: ProposalSample[]
+}
+export type AuditSummary = Record<'checked' | 'accepted' | 'judged' | 'declined' | 'waiting' | 'sent_back', number>
+export interface AuditJob extends Omit<PrepareJob, 'summary'> {
+  summary: PrepareJob['summary'] & { audit?: AuditSummary }
+}
+export interface AuditOut {
+  job: AuditJob | null
+  counts: { waiting: number; accepted: number; declined: number; rejected: number }
+  items: AuditProposal[]
+}
+
 export interface ProposalsOut {
   job: PrepareJob | null
   counts: Record<ProposalStatus, number>
@@ -649,6 +688,7 @@ export interface ProposalsOut {
 
 export interface ProposalEdit {
   english?: string
+  forms?: string[]
   category?: GlossaryCategory
   entry_note?: string
   kind?: GlossaryKind
