@@ -1,6 +1,7 @@
 """Term audit: candidate terms and their evidence over already translated lines (spec 2026-11-14, Part 2)."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+import sys
 from dataclasses import dataclass, replace
 
 from app.db.models import Character, GlossaryEntry, Line, Project
@@ -24,6 +25,9 @@ from app.translation.runners import ChunkRequest, Reply
 AUDIT_MIN_LINES = 2
 AUDIT_SAMPLES = 12
 AUDIT_CAP: int | None = None
+# A plain kanji run (no name suffix) shorter than this is an everyday word, not an audit candidate.
+MIN_PLAIN_KANJI = 3
+NEVER = sys.maxsize
 AUDIT_BATCH = 4
 NOTE_CUT = 300
 NAME_SUFFIXES: tuple[str, ...] = (
@@ -55,11 +59,15 @@ class AuditTerm:
 
 
 def audit_min_lines(term: str, kinds: tuple[str, ...]) -> int:
-    """2 lines for katakana runs and kanji runs ending in a name suffix (longer than it); else MIN_LINES."""
+    """2 lines for katakana runs and kanji runs ending in a name suffix (longer than it); MIN_LINES for other
+    kanji runs of MIN_PLAIN_KANJI or more characters and for address forms; a shorter plain kanji run is never
+    a candidate (measured on dc5fl 2026-11-14: 1,246 such runs, nearly all everyday words, 312 of 478 requests)."""
     if "katakana" in kinds:
         return AUDIT_MIN_LINES
     if "kanji" in kinds and any(term.endswith(s) and len(term) > len(s) for s in NAME_SUFFIXES):
         return AUDIT_MIN_LINES
+    if kinds == ("kanji",) and len(term) < MIN_PLAIN_KANJI:
+        return NEVER
     return MIN_LINES
 
 
