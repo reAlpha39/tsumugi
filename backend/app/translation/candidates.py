@@ -1,7 +1,7 @@
 """Candidate finder, samples and evidence for glossary preparation (spec 2.2)."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import re
 
@@ -120,10 +120,13 @@ def find_candidates(
     names: set[str],
     skip: set[str],
     *,
-    cap: int = CAP,
+    cap: int | None = CAP,
+    min_lines_for: Callable[[str, tuple[str, ...]], int] | None = None,
+    skip_if: Callable[[str], bool] | None = None,
 ) -> tuple[list[Candidate], int]:
-    """Finds glossary candidates appearing in at least MIN_LINES lines, capped at cap.
+    """Finds glossary candidates appearing in at least MIN_LINES lines, capped at cap (None keeps every one).
 
+    `min_lines_for(term, kinds)` replaces MIN_LINES per term; `skip_if(term)` drops terms beside `skip`.
     Returns (capped_candidates, total_before_cap).
     """
     clean_names = {name for name in names if len(name) >= MIN_MENTION_KEY}
@@ -138,20 +141,20 @@ def find_candidates(
 
     candidates: list[Candidate] = []
     for term, line_ids in ids_by_term.items():
-        if len(line_ids) < MIN_LINES:
+        kinds = tuple(k for k in _KINDS if k in kinds_by_term[term])
+        if len(line_ids) < (min_lines_for(term, kinds) if min_lines_for else MIN_LINES):
             continue
-        if term in skip:
+        if term in skip or (skip_if and skip_if(term)):
             continue
         if all(ch == "ー" for ch in term):
             continue
         if any(name in term for name in clean_names):
             continue
 
-        kinds = tuple(k for k in _KINDS if k in kinds_by_term[term])
         candidates.append(Candidate(term=term, kinds=kinds, line_ids=tuple(line_ids)))
 
     candidates.sort(key=lambda c: (-c.count, c.term))
-    return candidates[:cap], len(candidates)
+    return (candidates if cap is None else candidates[:cap]), len(candidates)
 
 
 def sample_limit(candidate: Candidate, by_id: Mapping[int, Line], *, blocked: bool = False) -> int:
@@ -165,13 +168,8 @@ def sample_limit(candidate: Candidate, by_id: Mapping[int, Line], *, blocked: bo
     return SAMPLES
 
 
-def pick_samples(
-    candidate: Candidate,
-    by_id: Mapping[int, Line],
-    config: ParserConfig,
-    limit: int,
-) -> list[Sample]:
-    """Picks up to limit samples round-robin across files in file-id order."""
+def pick_lines(candidate: Candidate, by_id: Mapping[int, Line], limit: int) -> list[Line]:
+    """Picks up to limit of the candidate's lines round-robin across files in file-id order."""
     candidate_lines = [by_id[lid] for lid in candidate.line_ids if lid in by_id]
     lines_by_file: dict[int, list[Line]] = defaultdict(list)
     for line in candidate_lines:
@@ -192,14 +190,23 @@ def pick_samples(
         if not added:
             break
         idx += 1
+    return picked_lines
 
+
+def pick_samples(
+    candidate: Candidate,
+    by_id: Mapping[int, Line],
+    config: ParserConfig,
+    limit: int,
+) -> list[Sample]:
+    """Picks up to limit samples round-robin across files in file-id order."""
     return [
         Sample(
             line_id=line.id,
             source=plain_text(line, config)[:SAMPLE_CUT],
             translation=(_flat(line.translation)[:SAMPLE_CUT] if line.translation else None),
         )
-        for line in picked_lines
+        for line in pick_lines(candidate, by_id, limit)
     ]
 
 
