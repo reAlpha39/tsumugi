@@ -19,6 +19,8 @@ const WHY_WAITING: Record<AuditDecision, string> = {
   not_term: '',
 }
 
+const ROLLED_BACK = 'Rolled back: the audit will not ask about this term again; decide it here.'
+
 const plural = (n: number) => `${n} line${n === 1 ? '' : 's'}`
 
 function LineLinks({ slug, ids }: { slug: string; ids: number[] }): JSX.Element {
@@ -35,7 +37,7 @@ function LineLinks({ slug, ids }: { slug: string; ids: number[] }): JSX.Element 
 function StatusPills({ item }: { item: AuditProposal }): JSX.Element {
   const { status, payload } = item
   if (status === 'accepted') {
-    const who = payload.accepted_by === 'audit' ? 'Accepted automatically' : payload.judged ? 'Accepted by the judge' : 'Accepted by you'
+    const who = payload.accepted_by === 'audit' ? 'Accepted automatically' : payload.accepted_by === 'judge' ? 'Accepted by the judge' : 'Accepted by you'
     return (
       <>
         <Pill tone="moss">{who}</Pill>
@@ -58,7 +60,7 @@ function WhyWaiting({ item }: { item: AuditProposal }): JSX.Element | null {
       </div>
     )
   }
-  const text = WHY_WAITING[decision]
+  const text = item.payload.rolled_back ? ROLLED_BACK : WHY_WAITING[decision]
   return text ? <p className="mt-2 text-body">{text}</p> : null
 }
 
@@ -170,7 +172,9 @@ export function AuditCard({ slug, item, busy, onAccept, onReject, onRestore, onR
           </BusyButton>
           {isEdited && (
             <span id={`audit-rollback-${item.id}`} className="text-meta text-muted">
-              Edited in Glossary since it was accepted. Change it there.
+              {payload.forms
+                ? "A flexible entry can't be rolled back; change it in Settings > Glossary."
+                : 'Edited in Glossary since it was accepted. Change it there.'}
             </span>
           )}
         </div>
