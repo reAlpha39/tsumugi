@@ -110,7 +110,7 @@ export function AuditCard({ slug, item, busy, onAccept, onReject, onRestore, onR
                 onChange={() => toggle(g.spelling)}
               />
             )}
-            <span className={`text-body font-medium ${WRAP}`}>&quot;{g.spelling}&quot;</span>
+            <span className={`min-w-0 text-body font-medium ${WRAP}`}>&quot;{g.spelling}&quot;</span>
             <span className="text-meta text-muted">{plural(g.count)}</span>
             <LineLinks slug={slug} ids={g.line_ids} />
             {waiting && (
