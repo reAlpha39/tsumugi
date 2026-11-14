@@ -64,11 +64,18 @@ def _word_pattern(word: str) -> str:
     return f"(?:{derived}|{plural})"
 
 
+# "a sports or culture festival" holds "sports festival": "and"/"or" and one or two other words before the last word.
+_COORDINATION = r"\s+(?:and|or)(?:\s+[^\W\d_]+){1,2}\s+"
+
+
 def target_mentioned(text: str, target: str) -> bool:
-    """Whole-term match of an English target, each word allowed a regular plural or a derived form."""
+    """Whole-term match of an English target, each word allowed a regular plural or a derived form; a target of
+    two or more space-separated words also matches across a coordination before its last word."""
     if not target:
         return False
     parts = re.split(r"([^\W\d_]+)", target.casefold())
     # Odd indexes are the letter runs; the rest is punctuation and spaces, kept literally.
-    pattern = "".join(_word_pattern(p) if i % 2 else re.escape(p) for i, p in enumerate(parts))
-    return bool(re.search(rf"(?<!\w){pattern}(?!\w)", text.casefold()))
+    pattern = [_word_pattern(p) if i % 2 else re.escape(p) for i, p in enumerate(parts)]
+    if len(parts) >= 5 and parts[-3].isspace():
+        pattern[-3] = f"(?:{pattern[-3]}|{_COORDINATION})"
+    return bool(re.search(rf"(?<!\w){''.join(pattern)}(?!\w)", text.casefold()))
