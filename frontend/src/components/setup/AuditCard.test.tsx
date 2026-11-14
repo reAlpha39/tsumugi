@@ -66,6 +66,19 @@ describe('AuditCard', () => {
     expect(mount(flagged).card).toHaveTextContent('Flagged by the judge: Reads as a title')
   })
 
+  it('a consistent or majority proposal with not-found lines says why those lines hold it back', () => {
+    const text = 'Some lines leave the term out (often a name said as he, she or you). Pick a rendering if those lines should use it, or reject the term.'
+    for (const decision of ['consistent', 'majority'] as const) {
+      const { card } = mount(withPayload(1, { decision, not_found: [977] }))
+      expect(within(card).getByText(text)).toBeInTheDocument()
+      expect(within(card).queryByText(/stopped before accepting|did not settle/)).not.toBeInTheDocument()
+      document.body.innerHTML = ''
+    }
+    const { card } = mount(withPayload(1, { decision: 'consistent', not_found: [977], rolled_back: true }))
+    expect(within(card).getByText(/^Rolled back:/)).toBeInTheDocument()
+    expect(within(card).queryByText(text)).not.toBeInTheDocument()
+  })
+
   it('says the code check first when the judge was gated', () => {
     const flagged = withPayload(3, { judged: { verdict: 'flag', reason: 'Unsure', gate: 'Changes meaning' } }, { status: 'flagged' })
     const text = mount(flagged).card.textContent ?? ''

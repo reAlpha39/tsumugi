@@ -20,6 +20,8 @@ const WHY_WAITING: Record<AuditDecision, string> = {
 }
 
 const ROLLED_BACK = 'Rolled back: the audit will not ask about this term again; decide it here.'
+const LEFT_OUT =
+  'Some lines leave the term out (often a name said as he, she or you). Pick a rendering if those lines should use it, or reject the term.'
 
 const plural = (n: number) => `${n} line${n === 1 ? '' : 's'}`
 
@@ -60,7 +62,9 @@ function WhyWaiting({ item }: { item: AuditProposal }): JSX.Element | null {
       </div>
     )
   }
-  const text = item.payload.rolled_back ? ROLLED_BACK : WHY_WAITING[decision]
+  // A consistent or majority term waits only because a line leaves it out (owner ruling 2026-11-14).
+  const leftOut = item.payload.not_found.length > 0 && (decision === 'consistent' || decision === 'majority')
+  const text = item.payload.rolled_back ? ROLLED_BACK : leftOut ? LEFT_OUT : WHY_WAITING[decision]
   return text ? <p className="mt-2 text-body">{text}</p> : null
 }
 
