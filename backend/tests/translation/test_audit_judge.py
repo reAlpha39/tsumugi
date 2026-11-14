@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from app.db.models import GlossaryForm, Project
+from app.db.models import GlossaryForm, Job, Project, Proposal
 from app.translation.prepare import JUDGE_SCAN_SYSTEM
 from app.translation.prepare_judge import UNBACKED_EDIT
 from app.translation.runners import Reply, RunnerError
@@ -15,6 +15,7 @@ from tests.translation.test_audit_job import (
     audit_runner,
     entries,
     line_states,
+    lines,
     run_audit_job,
     set_audit_status,
 )
@@ -53,7 +54,7 @@ def test_the_judge_accepts_the_majority(project_ctx):
 
     job, j = run_judged(project_ctx, text="One line misspells it.", verdict="accept")
     p = hane(project_ctx)
-    assert p.status == "accepted" and "accepted_by" not in p.payload
+    assert p.status == "accepted" and p.payload["accepted_by"] == "judge"
     assert p.payload["judged"] == {"verdict": "accept", "reason": "One line misspells it.", "runner": "judge"}
     assert p.note.endswith("(Accepted by the judge: One line misspells it.)")
     assert entries(project_ctx) == {"羽休山": ("Haneyasumi", "fixed")}
@@ -78,6 +79,52 @@ def test_an_invented_spelling_is_flagged_by_the_gate(project_ctx):
     assert p.payload["judged"]["english"] == "Hanayasumi"
     assert entries(project_ctx) == {} and {s for _, s in line_states(project_ctx)} == {"accepted"}
     assert job.summary["judge"]["flagged"] == 1 and job.summary["audit"]["waiting"] == 1
+
+
+def test_an_edit_to_one_word_of_a_spelling_is_flagged_by_the_gate(project_ctx):
+    rows = [("a.ks", "羽休山へ行く", "Go to Mount Haneyasumi.")] * 3 + [("a.ks", "羽休山へ行く", "Go to Hayasume.")]
+    spellings = {"羽休山": ["Mount Haneyasumi", "Hayasume"]}
+    j = judge({"text": "Shorter.", "verdict": "edit", "english": "Mount"})
+    job = run_audit_job(project_ctx, rows, audit_runner(spellings), judge=j)
+    p = hane(project_ctx)
+    assert p.status == "flagged" and p.payload["judged"]["gate"] == UNBACKED_EDIT
+    assert p.payload["judged"]["english"] == "Mount"
+    assert entries(project_ctx) == {} and job.summary["judge"]["flagged"] == 1
+
+
+def test_an_edit_to_a_spelling_in_another_case_is_backed(project_ctx):
+    job, _ = run_judged(project_ctx, text="The game spells it Hayasume.", verdict="edit", english="hayasume")
+    assert hane(project_ctx).status == "accepted" and entries(project_ctx) == {"羽休山": ("hayasume", "fixed")}
+
+
+def test_an_owner_accept_after_a_judge_flag_is_not_counted_as_the_judge(project_ctx):
+    from app.proposals import accept
+    from app.translation.audit_job import _audit_summary
+
+    job, _ = run_judged(project_ctx, text="Unclear which spelling.", verdict="flag")
+    with project_ctx.Session() as db:
+        p = db.query(Proposal).filter_by(kind="audit").one()
+        accept(db, p)
+        assert "accepted_by" not in p.payload and "judged" in p.payload
+        assert _audit_summary(db, job.id, 0)["judged"] == 0
+
+
+def test_a_crash_in_the_judge_phase_still_sends_the_consistent_entry_lines_back(project_ctx, monkeypatch):
+    import app.translation.audit_job as audit_job
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("judge phase crashed")
+
+    monkeypatch.setattr(audit_job, "_judge_all", crash)
+    rows = lines("羽休山", "Go to Haneyasumi.", 3) + lines("羽休山", "Go there.", 1)
+    rows += lines("月見島", "Go to Tsukimi.", 3, path="b.ks") + lines("月見島", "Go to Moonview.", 1, path="b.ks")
+    spellings = {"羽休山": ["Haneyasumi"], "月見島": ["Tsukimi", "Moonview"]}
+    with pytest.raises(RuntimeError, match="judge phase crashed"):
+        run_audit_job(project_ctx, rows, audit_runner(spellings), judge=judge())
+    with project_ctx.Session() as db:
+        assert db.query(Job).one().status == "failed"
+    assert hane(project_ctx).status == "accepted" and proposals(project_ctx, kind="audit")["月見島"].status == "pending"
+    assert [s for _, s in line_states(project_ctx)] == ["accepted"] * 3 + ["drafted"] + ["accepted"] * 4
 
 
 def test_flexible_lists_every_group_and_sends_back_nothing_but_not_found_lines(project_ctx):
