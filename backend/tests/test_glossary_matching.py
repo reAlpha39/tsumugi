@@ -149,3 +149,28 @@ def test_qc_clears_the_glossary_warning_for_a_derived_form():
 ])
 def test_a_short_word_takes_no_er_al_or_ly_suffix(text, target):
     assert target_mentioned(text, target) is False
+
+
+@pytest.mark.parametrize("text,target,expected", [
+    ("Before a sports or culture festival.", "sports festival", True),
+    ("The culture and sports festivals are near.", "culture festival", True),
+    ("The cultural and sports festivals are near.", "culture festival", True),
+    ("Sports and culture night festivals.", "sports festival", True),
+    ("SPORTS OR CULTURE FESTIVAL!", "sports festival", True),
+    ("The sports festivals.", "sports festival", True),
+    ("A sports, culture festival.", "sports festival", False),
+    ("Sports and the very long culture night festival.", "sports festival", False),
+    ("The festival and sports.", "sports festival", False),
+    ("Sports and festivals.", "sports festival", False),
+    ("Transports or culture festival.", "sports festival", False),
+    ("Sports or culture festivalgoers.", "sports festival", False),
+    ("Nii and big san.", "Nii-san", False),
+])
+def test_target_mentioned_reads_a_coordinated_phrase(text, target, expected):
+    assert target_mentioned(text, target) is expected
+
+
+def test_qc_clears_the_glossary_warning_for_a_coordinated_phrase():
+    env = QcEnv(glossary=(GlossaryTerm("体育祭", "sports festival"),))
+    issues = run_qc("体育祭と文化祭", "Before a sports or culture festival.", SAMPLE_CONFIG, [], env)
+    assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
