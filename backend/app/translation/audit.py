@@ -1,18 +1,31 @@
 """Term audit: candidate terms and their evidence over already translated lines (spec 2026-11-14, Part 2)."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from app.db.models import GlossaryEntry, Line
+from app.db.models import Character, GlossaryEntry, Line, Project
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
 from app.importer import ORPHANED
 from app.qc.rules import glossary_source
-from app.translation.candidates import MIN_LINES, Candidate, find_candidates, pick_lines, plain_text
+from app.translation.candidates import (
+    MIN_LINES,
+    SAMPLES_BLOCKED,
+    Candidate,
+    find_candidates,
+    pick_lines,
+    plain_text,
+)
+from app.proposals import CATEGORIES
 from app.translation.names import _flat
+from app.translation.prepare import request_header
+from app.translation.prepare_judge import split_to_fit
+from app.translation.runners import ChunkRequest, Reply
 
 AUDIT_MIN_LINES = 2
 AUDIT_SAMPLES = 12
 AUDIT_CAP: int | None = None
+AUDIT_BATCH = 4
+NOTE_CUT = 300
 NAME_SUFFIXES: tuple[str, ...] = (
     "山", "島", "家", "部", "会", "学園", "学院", "高校", "神社", "寺", "町", "村", "駅", "店",
     "屋", "湖", "川", "橋", "院", "堂", "館", "荘", "亭", "号", "団", "組", "祭",
@@ -114,3 +127,103 @@ def audit_terms(candidates: Sequence[Candidate], lines: Sequence[Line], config: 
         )
         result.append(AuditTerm(candidate.term, term_ids, samples))
     return result
+
+
+AUDIT_SYSTEM = """You audit how a visual novel translation renders its recurring terms.
+Each numbered term below comes with lines that hold it: the Japanese, then the current English, each with the line before and after it as context. Context lines only show what the term means; never give a rendering for them.
+For each term, decide whether it is a name or a setting term that needs one fixed English rendering (a title, place, organisation, item, event or invented concept), not a common word, and find how each line renders it.
+Reply with only one JSON object from each term number to:
+- "is_term": true or false.
+- "text": the English you would make the glossary entry, or "-" when it is not such a term.
+- "renderings": an object from each line id (the number after #) to the exact English words in that line that render the term, copied as they appear, or "" when the line leaves the term out.
+- "category": one of "location", "item", "concept", "other".
+- "note": one sentence: what the term is, and how the lines differ if they do.
+Write no other text.
+Example reply: {"1": {"is_term": true, "text": "Haneyasumi", "renderings": {"812": "Haneyasumi", "903": "Hayasume", "977": ""}, "category": "location", "note": "A mountain; one line spells it Hayasume."}, "2": {"is_term": false, "text": "-", "renderings": {}, "category": "other", "note": "An ordinary word."}}"""
+
+
+def _context_line(label: str, context: ContextLine | None) -> list[str]:
+    if context is None:
+        return []
+    text = f"{context.source} | {context.english}" if context.english else context.source
+    return [f"     context {label}: {text}"]
+
+
+def _term_section(number: int, term: AuditTerm, limit: int | None) -> str:
+    count = len(term.line_ids)
+    rows = [f"{number}. {term.term} (in {count} line{'' if count == 1 else 's'})"]
+    for sample in term.samples[:limit]:
+        text = f"{sample.source} | {sample.english}" if sample.english else sample.source
+        rows += [f"   #{sample.line_id}: {text}", *_context_line("before", sample.before), *_context_line("after", sample.after)]
+    return "\n".join(rows)
+
+
+def audit_request(
+    project: Project,
+    characters: Sequence[Character],
+    entries: Sequence[GlossaryEntry],
+    terms: Sequence[AuditTerm],
+    guide: str,
+    *,
+    blocked: bool = False,
+) -> ChunkRequest:
+    """One request for a batch of terms; `blocked` (a prompt-filter retry) sends fewer lines per term."""
+    limit = SAMPLES_BLOCKED if blocked else None
+    sections = "\n".join(_term_section(n, term, limit) for n, term in enumerate(terms, start=1))
+    parts = [*request_header(project, characters, entries, guide), f"Terms to audit, each with its lines:\n{sections}"]
+    return ChunkRequest(system=AUDIT_SYSTEM, user="\n\n".join(parts), line_ids=tuple(range(1, len(terms) + 1)))
+
+
+def audit_batches(
+    build: Callable[[Sequence[AuditTerm]], ChunkRequest], terms: Sequence[AuditTerm]
+) -> tuple[list[tuple[AuditTerm, ...]], list[AuditTerm]]:
+    """Batches of at most AUDIT_BATCH terms that fit the prompt budget, and single terms too big even alone."""
+    fits: list[tuple[AuditTerm, ...]] = []
+    alone: list[AuditTerm] = []
+    for start in range(0, len(terms), AUDIT_BATCH):
+        for part, request in split_to_fit(build, tuple(terms[start : start + AUDIT_BATCH])):
+            if request is None:
+                alone.extend(part)
+            else:
+                fits.append(tuple(part))
+    return fits, alone
+
+
+@dataclass(frozen=True)
+class AuditReply:
+    is_term: bool
+    english: str
+    note: str
+    category: str
+    renderings: Mapping[int, str]
+
+
+def _renderings(raw: object, sample_ids: Collection[int]) -> dict[int, str]:
+    if not isinstance(raw, dict):
+        return {}
+    found: dict[int, str] = {}
+    for key, value in raw.items():
+        try:
+            line_id = int(key)
+        except (TypeError, ValueError):
+            continue
+        if line_id in sample_ids and isinstance(value, str):
+            found[line_id] = value.strip()
+    return found
+
+
+def parse_audit_reply(reply: Reply | None, sample_ids: Collection[int]) -> AuditReply | None:
+    if reply is None:
+        return None
+    text = (reply.text or "").strip()
+    extra = reply.extra if isinstance(reply.extra, dict) else {}
+    flag = extra.get("is_term")
+    is_term = flag if isinstance(flag, bool) else text != "-"
+    category = extra.get("category")
+    return AuditReply(
+        is_term=is_term,
+        english="" if text == "-" else text,
+        note=_flat(reply.note)[:NOTE_CUT] if isinstance(reply.note, str) else "",
+        category=category if category in CATEGORIES else "other",
+        renderings=_renderings(extra.get("renderings"), sample_ids),
+    )
