@@ -28,7 +28,9 @@ MIN_PLURAL_LETTERS = 3
 # Derived forms only on longer words: "use" must not match "used", "art" must not match "artist".
 MIN_DERIVED_LETTERS = 4
 SUFFIXES = ("ed", "ing", "er", "ers", "al", "ial", "able", "ible", "ly")
-_VOWEL_SUFFIXES = tuple(s for s in SUFFIXES if s[0] in "aeiou")
+# er, al and ly on a four-letter word mostly make another word ("wander", "signal", "later"), so they wait for five.
+MIN_LONG_SUFFIX_LETTERS = 5
+_SHORT_WORD_SUFFIXES = ("ed", "ing", "able", "ible")
 _DOUBLING_SUFFIXES = ("ed", "ing", "er")
 _VOWELS = "aeiou"
 
@@ -42,12 +44,13 @@ def _plural_pattern(word: str) -> str:
 
 def _derived_forms(word: str) -> list[str]:
     """Regular derived forms: a suffix, a silent e dropped before a vowel suffix, a final consonant doubled."""
-    forms = [word + s for s in SUFFIXES]
+    suffixes = SUFFIXES if len(word) >= MIN_LONG_SUFFIX_LETTERS else _SHORT_WORD_SUFFIXES
+    forms = [word + s for s in suffixes]
     if word.endswith("e"):
-        forms += [word + "d", *(word[:-1] + s for s in _VOWEL_SUFFIXES)]
+        forms += [word + "d", *(word[:-1] + s for s in suffixes if s[0] in _VOWELS)]
     a, b, c = word[-3:]
     if a not in _VOWELS and b in _VOWELS and c not in _VOWELS + "wxy":
-        forms += [word + c + s for s in _DOUBLING_SUFFIXES]
+        forms += [word + c + s for s in _DOUBLING_SUFFIXES if s in suffixes]
     return forms
 
 
