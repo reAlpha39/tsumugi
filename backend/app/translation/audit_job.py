@@ -2,7 +2,8 @@
 glossary entry, stores one `audit` proposal per term, and accepts the clear ones. It runs on the Scan's batches."""
 
 import threading
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -12,11 +13,13 @@ from sqlalchemy.orm import Session
 from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.proposals import AUDIT_KIND, OPEN_STATUSES, ProposalConflict, ProposalInvalid, accept
+from app.proposals import AUDIT_KIND, OPEN_STATUSES, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
 from app.translation.audit import audit_batches, audit_candidates, audit_request, audit_terms
-from app.translation.candidates import name_keys
+from app.translation.audit_judge import AUDIT_JUDGE_LINES, judge_audit_request
+from app.translation.candidates import name_keys, plain_text
 from app.translation.events import record
+from app.translation.names import _flat
 from app.translation.pipeline import _fails_job_on_error, _fallback_for
 from app.translation.prepare import (
     PREPARE_STAGE,
@@ -26,10 +29,15 @@ from app.translation.prepare import (
     _Env,
     _finish,
     _is_stopped,
+    _judge_all,
     _run_batches,
+    _scan_flag_line,
+    _scan_verdict_line,
+    _with_judge_fallback,
 )
+from app.translation.prepare_judge import settle, split_to_fit
 from app.translation.prepare_style import BASE_STYLE_GUIDE, without_context_placeholder
-from app.translation.runners import Runner
+from app.translation.runners import ChunkRequest, Runner, RunnerResult
 
 AUDIT_SUMMARY_KEYS = ("checked", "accepted", "judged", "declined", "waiting", "sent_back")
 
@@ -100,15 +108,78 @@ def _accept_automatically(db: Session, job_id: int, proposal: Proposal) -> None:
     record(db, job_id, PREPARE_STAGE, "info", f'Accepted "{proposal.key}" as "{english}": {count} of {term_lines} lines.')
 
 
+def _audit_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
+    """The judge requests for these audit proposals, split to the prompt budget. Each group's lines as they are now."""
+    ids = {lid for p in props for g in p.payload.get("groups") or [] for lid in g["line_ids"][:AUDIT_JUDGE_LINES]}
+    lines = db.query(Line).filter(Line.id.in_(ids), Line.status != ORPHANED).all() if ids else []
+    texts = {line.id: (plain_text(line, env.config), _flat(line.translation or "")) for line in lines}
+    project, characters = db.get(Project, env.ctx.slug), db.query(Character).all()
+    return [
+        ([p.id for p in chunk], request)
+        for chunk, request in split_to_fit(
+            lambda chunk: judge_audit_request(project, characters, env.guide, chunk, texts), props
+        )
+    ]
+
+
+def _settle_audit_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
+    """Writes the verdicts of one judge call as the Scan's do, but each write first claims the row, so an owner
+    decision made since the read stands; an edit is backed by any group's spelling, and the lines are rechecked
+    once, at the end of the job."""
+    tally: Counter[str] = Counter(asked=len(ids))
+    props = {p.id: p for p in db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "pending")}
+    characters = db.query(Character).all()
+    for number, pid in enumerate(ids, start=1):
+        if (prop := props.get(pid)) is None:
+            continue
+        spellings = [s for g in prop.payload.get("groups") or [] for s in g["spellings"]]
+        if (settled := settle(prop, res.replies.get(number), characters, spellings)) is None:
+            tally["failed"] += 1
+            continue
+        judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
+                  **({"english": settled.proposed} if settled.proposed else {}),
+                  **({"gate": settled.gate} if settled.gate else {})}
+        try:
+            with db.begin_nested():
+                if not _claim_pending(db, prop):
+                    continue  # the owner decided it after the pending rows were read: their decision stands
+                before = prop.payload
+                prop.payload = {**before, "judged": judged}
+                if settled.verdict == "flag":
+                    flag(db, prop, settled.gate or settled.reason)
+                else:
+                    accept(db, prop, settled.edits)
+        except (ProposalConflict, ProposalInvalid) as exc:
+            tally["failed"] += 1
+            record(db, env.job_id, PREPARE_STAGE, "warning", f'Judge could not accept "{prop.key}": {exc}')
+            continue
+        if settled.verdict == "flag":
+            tally["flagged"] += 1
+            record(db, env.job_id, PREPARE_STAGE, "judged", _scan_flag_line(prop.key, before, settled))
+            continue
+        prop.note = f"{prop.note or ''} (Accepted by the judge: {settled.reason})".strip()
+        tally["edited" if settled.verdict == "edit" else "accepted"] += 1
+        record(db, env.job_id, PREPARE_STAGE, "judged", _scan_verdict_line(prop.key, before, settled))
+    return tally
+
+
 def _settle_audit(env: _Env, judge: Runner | None) -> int:
     """The decision phase over this job's pending audit proposals: a consistent term, and a clear majority while the
-    Judge is Off, becomes an entry. The lines that disagree go back once, through recheck_terms. Returns how many."""
+    Judge is Off, becomes an entry; with a Judge, the majorities go to it (`env` carries the judge's fallback). The
+    lines that disagree go back once, through recheck_terms. Returns how many."""
+    mine = (Proposal.kind == AUDIT_KIND, Proposal.job_id == env.job_id)
     with env.ctx.Session() as db:
-        mine = (Proposal.kind == AUDIT_KIND, Proposal.job_id == env.job_id)
+        majorities: list[int] = []
         for proposal in db.query(Proposal).filter(*mine, Proposal.status == "pending").order_by(Proposal.id).all():
             decision = proposal.payload.get("decision")
             if decision == "consistent" or (decision == "majority" and judge is None):
                 _accept_automatically(db, env.job_id, proposal)
+            elif decision == "majority":
+                majorities.append(proposal.id)
+        db.commit()
+    if judge is not None:
+        _judge_all(env, judge, majorities, parts_for=_audit_judge_parts, settle_with=_settle_audit_batch)
+    with env.ctx.Session() as db:
         accepted = [key for (key,) in db.query(Proposal.key).filter(*mine, Proposal.status == "accepted")]
         sent_back = recheck_terms(db, accepted, "term audit").sent_back
         db.commit()
@@ -161,5 +232,6 @@ def run_audit(
         hit_failed_limit = _run_batches(env, batches)
         if hit_failed_limit or _is_stopped(env):
             return _finish(ctx, job_id, hit_failed_limit)
-        _record_summary(env, _settle_audit(env, judge))
+        settle_env = _with_judge_fallback(env, judge, fallback) if judge is not None else env
+        _record_summary(env, _settle_audit(settle_env, judge))
         _finish(ctx, job_id, False)

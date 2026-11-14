@@ -2,7 +2,7 @@
 
 import threading
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -946,19 +946,35 @@ def _settle_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res
     return tally
 
 
-def _judge_batch(env: _Env, judge: Runner, ids: Sequence[int]) -> bool:
+_JudgeParts = Callable[[_Env, Session, Sequence[Proposal]], list[tuple[list[int], ChunkRequest | None]]]
+_SettleWith = Callable[[Session, _Env, Runner, Sequence[int], RunnerResult], Counter[str]]
+
+
+def _scan_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> list[tuple[list[int], ChunkRequest | None]]:
+    """The Scan's judge requests for these proposals, split to the prompt budget."""
+    samples = _judge_samples(db, props, env.config)
+    project, characters = db.get(Project, env.ctx.slug), db.query(Character).all()
+    return [
+        ([p.id for p in chunk], request)
+        for chunk, request in split_to_fit(
+            lambda chunk: judge_scan_request(project, characters, env.guide, chunk, samples), props
+        )
+    ]
+
+
+def _judge_batch(
+    env: _Env,
+    judge: Runner,
+    ids: Sequence[int],
+    *,
+    parts_for: _JudgeParts = _scan_judge_parts,
+    settle_with: _SettleWith = _settle_batch,
+) -> bool:
     """Asks the judge about these pending proposals, as many requests as the prompt budget needs. False when the
     job was stopped: nothing of the call it interrupted is written."""
     with env.ctx.Session() as db:
         props = db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "pending").order_by(Proposal.id).all()
-        samples = _judge_samples(db, props, env.config)
-        project, characters = db.get(Project, env.ctx.slug), db.query(Character).all()
-        parts = [
-            ([p.id for p in chunk], request)
-            for chunk, request in split_to_fit(
-                lambda chunk: judge_scan_request(project, characters, env.guide, chunk, samples), props
-            )
-        ]
+        parts = parts_for(env, db, props)
     for chunk_ids, request in parts:
         if request is None:
             _judge_failed(env, len(chunk_ids), "its prompt is over the length limit even alone")
@@ -990,7 +1006,7 @@ def _judge_batch(env: _Env, judge: Runner, ids: Sequence[int]) -> bool:
         # booked apart from the Scan's own calls; a fallback's under fallback, as everywhere
         _record_reply_event(env, res, stage="judge", fallback=None if answered_by is judge else answered_by)
         with env.shared.lock, env.ctx.Session() as db:
-            _add_judge_tally(db, env, _settle_batch(db, env, answered_by, chunk_ids, res))
+            _add_judge_tally(db, env, settle_with(db, env, answered_by, chunk_ids, res))
             db.commit()
     return True
 
@@ -1020,13 +1036,34 @@ def _judge_proposals(env: _Env, judge: Runner) -> None:
     with env.ctx.Session() as db:
         rows = db.query(Proposal.id, Proposal.payload).filter(Proposal.kind == "glossary", Proposal.status == "pending").order_by(Proposal.id)
         ids = [pid for pid, payload in rows if "judged" not in (payload or {})]
+    _judge_all(env, judge, ids)
+
+
+def _judge_all(
+    env: _Env,
+    judge: Runner,
+    ids: Sequence[int],
+    *,
+    parts_for: _JudgeParts = _scan_judge_parts,
+    settle_with: _SettleWith = _settle_batch,
+) -> None:
+    """Starts the job's judge counts at zero, then asks the judge about `ids` in batches of JUDGE_BATCH until a
+    Stop."""
+    with env.ctx.Session() as db:
         job = db.get(Job, env.job_id)
         job.summary = {**job.summary, "judge": dict.fromkeys(JUDGE_KEYS, 0)}
         db.commit()
     with procs.owned_by((env.ctx.slug, env.job_id)):  # Stop kills the judge's child process too
         for start in range(0, len(ids), JUDGE_BATCH):
-            if not _judge_batch(env, judge, ids[start : start + JUDGE_BATCH]):
+            if not _judge_batch(env, judge, ids[start : start + JUDGE_BATCH], parts_for=parts_for, settle_with=settle_with):
                 return
+
+
+def _with_judge_fallback(env: _Env, judge: Runner, fallback: Runner | None) -> _Env:
+    """The env the judge runs in: the judge's own fallback (the job's runner may be the fallback)."""
+    judge_fallback = _fallback_for(judge, fallback)
+    gate = env.fallback_gate or (threading.Semaphore(judge_fallback.max_concurrency) if judge_fallback else None)
+    return replace(env, fallback=judge_fallback, fallback_gate=gate)
 
 
 def run_prepare(
@@ -1059,7 +1096,5 @@ def run_prepare(
                 env = replace(env, guide=written)
         hit_failed_limit = _run_batches(env, batches)
         if judge is not None and not hit_failed_limit and not _is_stopped(env):
-            judge_fallback = _fallback_for(judge, fallback)  # its own: the Scan runner may be the fallback
-            gate = env.fallback_gate or (threading.Semaphore(judge_fallback.max_concurrency) if judge_fallback else None)
-            _judge_proposals(replace(env, fallback=judge_fallback, fallback_gate=gate), judge)
+            _judge_proposals(_with_judge_fallback(env, judge, fallback), judge)
         _finish(ctx, job_id, hit_failed_limit)
