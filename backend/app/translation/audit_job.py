@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from sqlalchemy import update
+from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
@@ -35,7 +35,7 @@ from app.translation.prepare import (
     _scan_verdict_line,
     _with_judge_fallback,
 )
-from app.translation.prepare_judge import settle, split_to_fit
+from app.translation.prepare_judge import UNBACKED_EDIT, Settled, settle, split_to_fit
 from app.translation.prepare_style import BASE_STYLE_GUIDE, without_context_placeholder
 from app.translation.runners import ChunkRequest, Runner, RunnerResult
 
@@ -44,8 +44,11 @@ AUDIT_SUMMARY_KEYS = ("checked", "accepted", "judged", "declined", "waiting", "s
 
 def audit_skip_keys(db: Session) -> set[str]:
     """Terms the audit leaves alone: a glossary proposal pending, flagged, accepted or rejected (a declined one is
-    asked again), and an audit proposal the owner accepted or rejected."""
-    decided = db.query(Proposal.key).filter(Proposal.kind == AUDIT_KIND, Proposal.status.in_(("accepted", "rejected")))
+    asked again), and an audit proposal the owner accepted, rejected or rolled back."""
+    decided = db.query(Proposal.key).filter(
+        Proposal.kind == AUDIT_KIND,
+        or_(Proposal.status.in_(("accepted", "rejected")), Proposal.payload["rolled_back"].as_boolean().is_(True)),
+    )
     return _decided_keys(db, "glossary", include_declined=True) | {key for (key,) in decided}
 
 
@@ -122,10 +125,19 @@ def _audit_judge_parts(env: _Env, db: Session, props: Sequence[Proposal]) -> lis
     ]
 
 
+def _spelling_backed(settled: Settled, spellings: Sequence[str]) -> Settled:
+    """An edit's English must be one of the groups' spellings whole (any case): one word of "Mount Haneyasumi" is
+    no rendering the lines use, so it becomes a flag with the unbacked-edit reason."""
+    english = settled.edits.get("english")
+    if settled.verdict == "flag" or english is None or english.casefold() in {s.casefold() for s in spellings}:
+        return settled
+    return Settled("flag", settled.reason, {}, UNBACKED_EDIT, english)
+
+
 def _settle_audit_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int], res: RunnerResult) -> Counter[str]:
     """Writes the verdicts of one judge call as the Scan's do, but each write first claims the row, so an owner
-    decision made since the read stands; an edit is backed by any group's spelling, and the lines are rechecked
-    once, at the end of the job."""
+    decision made since the read stands; an edit's English must be a group's spelling whole, and the lines are
+    rechecked once, at the end of the job."""
     tally: Counter[str] = Counter(asked=len(ids))
     props = {p.id: p for p in db.query(Proposal).filter(Proposal.id.in_(ids), Proposal.status == "pending")}
     characters = db.query(Character).all()
@@ -136,6 +148,7 @@ def _settle_audit_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int
         if (settled := settle(prop, res.replies.get(number), characters, spellings)) is None:
             tally["failed"] += 1
             continue
+        settled = _spelling_backed(settled, spellings)
         judged = {"verdict": settled.verdict, "reason": settled.reason, "runner": judge.name,
                   **({"english": settled.proposed} if settled.proposed else {}),
                   **({"gate": settled.gate} if settled.gate else {})}
@@ -157,6 +170,7 @@ def _settle_audit_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int
             tally["flagged"] += 1
             record(db, env.job_id, PREPARE_STAGE, "judged", _scan_flag_line(prop.key, before, settled))
             continue
+        prop.payload = {**prop.payload, "accepted_by": "judge"}
         prop.note = f"{prop.note or ''} (Accepted by the judge: {settled.reason})".strip()
         tally["edited" if settled.verdict == "edit" else "accepted"] += 1
         record(db, env.job_id, PREPARE_STAGE, "judged", _scan_verdict_line(prop.key, before, settled))
@@ -177,12 +191,14 @@ def _settle_audit(env: _Env, judge: Runner | None) -> int:
             elif decision == "majority":
                 majorities.append(proposal.id)
         db.commit()
-    if judge is not None:
-        _judge_all(env, judge, majorities, parts_for=_audit_judge_parts, settle_with=_settle_audit_batch)
-    with env.ctx.Session() as db:
-        accepted = [key for (key,) in db.query(Proposal.key).filter(*mine, Proposal.status == "accepted")]
-        sent_back = recheck_terms(db, accepted, "term audit").sent_back
-        db.commit()
+    try:
+        if judge is not None:
+            _judge_all(env, judge, majorities, parts_for=_audit_judge_parts, settle_with=_settle_audit_batch)
+    finally:  # the entries accepted so far are committed: their lines go back even when the Judge phase crashes
+        with env.ctx.Session() as db:
+            accepted = [key for (key,) in db.query(Proposal.key).filter(*mine, Proposal.status == "accepted")]
+            sent_back = recheck_terms(db, accepted, "term audit").sent_back
+            db.commit()
     return sent_back
 
 
@@ -192,7 +208,7 @@ def _audit_summary(db: Session, job_id: int, sent_back: int) -> dict[str, int]:
     return {
         "checked": len(rows),
         "accepted": sum(p.get("accepted_by") == "audit" for p in accepted),
-        "judged": sum("judged" in p for p in accepted),
+        "judged": sum(p.get("accepted_by") == "judge" for p in accepted),
         "declined": sum(status == "declined" for status, _ in rows),
         "waiting": sum(status in OPEN_STATUSES for status, _ in rows),
         "sent_back": sent_back,

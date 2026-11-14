@@ -356,3 +356,42 @@ def test_an_owner_decision_after_the_store_and_before_the_accept_stands(project_
     assert p.status == decided and "accepted_by" not in p.payload and "Accepted automatically" not in p.note
     assert entries(project_ctx) == {} and {s for _, s in line_states(project_ctx)} == {"accepted"}
     assert job.summary["audit"]["accepted"] == 0 and job.summary["audit"]["sent_back"] == 0
+
+
+def roll_back(ctx, key):
+    from app.proposals import rollback
+
+    with ctx.Session() as db:
+        rollback(db, db.query(Proposal).filter_by(kind="audit", key=key).one())
+        db.commit()
+
+
+def test_a_rolled_back_proposal_is_never_asked_again(project_ctx):
+    run_audit_job(project_ctx, HANE, audit_runner(HANE_SPELLINGS))
+    roll_back(project_ctx, "羽休山")
+    after_rollback = line_states(project_ctx)
+    runner = audit_runner(HANE_SPELLINGS)
+    second = run_audit_job(project_ctx, HANE, runner)
+    p = proposals(project_ctx, kind="audit")["羽休山"]
+    assert asked_terms(runner) == [] and p.status == "pending" and p.payload["rolled_back"] is True
+    assert entries(project_ctx) == {} and line_states(project_ctx) == after_rollback
+    assert second.summary["audit"] == SUMMARY
+
+
+def test_a_proposal_rolled_back_during_the_run_is_not_replaced(project_ctx):
+    from app.proposals import accept
+
+    first = run_audit_job(project_ctx, FOUR, audit_runner(FOUR_SPELLINGS, {C: False}))
+    answer = audit_answer(FOUR_SPELLINGS, {C: False})
+
+    def accept_and_roll_back_then_answer(req):  # the owner on Reference, while the model answers
+        with project_ctx.Session() as db:
+            accept(db, db.query(Proposal).filter_by(kind="audit", key=B).one())
+            db.commit()
+        roll_back(project_ctx, B)
+        return answer(req)
+
+    run_audit_job(project_ctx, FOUR, PrepareRunner(accept_and_roll_back_then_answer))
+    [b] = [p for p in audit_rows(project_ctx) if p.key == B]
+    assert (b.status, b.job_id, b.payload["rolled_back"]) == ("pending", first.id, True)
+    assert entries(project_ctx) == {A: ("Haneyasumi", "fixed")}

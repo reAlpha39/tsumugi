@@ -112,6 +112,15 @@ def test_rollback_drops_accepted_by(db):
     assert "accepted_by" not in p.payload and "settled" not in p.payload
 
 
+def test_rolling_back_an_audit_proposal_marks_it_rolled_back(db):
+    p = audit_row(db)
+    accept(db, p)
+    rollback(db, p)
+    assert p.payload["rolled_back"] is True
+    accept(db, p)  # the owner may still accept it
+    assert p.status == "accepted" and db.query(GlossaryEntry).count() == 1
+
+
 def test_accept_all_leaves_audit_proposals_alone(db):
     p = audit_row(db)
     g = glossary_proposal(db, "秤事")

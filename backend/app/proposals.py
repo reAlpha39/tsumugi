@@ -328,7 +328,9 @@ def rollback(db: Session, proposal: Proposal) -> None:
     else:
         raise ProposalConflict(f"unknown proposal kind: {proposal.kind}")
     proposal.status = "pending"
-    proposal.payload = {k: v for k, v in (proposal.payload or {}).items() if k not in ("settled", "accepted_by")}
+    kept = {k: v for k, v in (proposal.payload or {}).items() if k not in ("settled", "accepted_by")}
+    # A rolled-back audit term is the owner's to decide: the audit never asks about it again or replaces it.
+    proposal.payload = {**kept, "rolled_back": True} if proposal.kind == AUDIT_KIND else kept
     db.flush()
 
 

@@ -629,15 +629,16 @@ REPLACEABLE_AUDIT = ("pending", "flagged", "declined")
 
 
 def _without_replaced_audit(db: Session, harvest: _Harvest) -> _Harvest:
-    """The harvest as it is to be stored. An audit proposal replaces the term's pending, flagged or declined row;
-    when the owner accepted or rejected that row during the run, the owner's decision stays and the proposal is
+    """The harvest as it is to be stored. An audit proposal replaces the term's pending, flagged or declined row
+    unless the owner rolled it back; when the owner accepted, rejected or rolled back that row during the run, the owner's decision stays and the proposal is
     dropped. The delete checks the status itself, so a decision that lands after the harvest was read still wins."""
     dropped: set[int] = set()
     for proposal in harvest.proposals:
         if proposal.kind != AUDIT_KIND:
             continue
         held = (Proposal.kind == AUDIT_KIND, Proposal.key == proposal.key)
-        db.execute(delete(Proposal).where(*held, Proposal.status.in_(REPLACEABLE_AUDIT)))
+        replaceable = (Proposal.status.in_(REPLACEABLE_AUDIT), Proposal.payload["rolled_back"].as_boolean().is_not(True))
+        db.execute(delete(Proposal).where(*held, *replaceable))
         if db.query(Proposal.id).filter(*held).first() is not None:
             dropped.add(id(proposal))
     if not dropped:
