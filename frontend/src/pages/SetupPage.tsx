@@ -7,6 +7,7 @@ import { isTyping } from '../components/common/isTyping'
 import { ProposalDetail } from '../components/setup/ProposalDetail'
 import { isEditedSince } from '../components/setup/live'
 import { ProposalList } from '../components/setup/ProposalList'
+import { AuditPanel } from '../components/setup/AuditPanel'
 import { FlaggedItems } from '../components/setup/FlaggedItems'
 import { PendingForms } from '../components/setup/PendingForms'
 import { SetupHeader } from '../components/setup/SetupHeader'
@@ -19,10 +20,12 @@ import {
   rejectRemaining,
   restoreProposal,
   rollbackProposal,
+  startAudit,
   startPrepare,
   stopJob,
 } from '../services/api'
 import type {
+  AuditJob,
   GlossaryProposal,
   PrepareJob,
   Proposal,
@@ -32,13 +35,14 @@ import type {
   ProposalStatus,
 } from '../types'
 
-type TabKey = ProposalKind | 'forms' | 'flagged'
+type TabKey = ProposalKind | 'audit' | 'forms' | 'flagged'
 // These tabs list their own rows; the proposal queue and its detail pane stay out.
-const isOwnTab = (key: TabKey) => key === 'forms' || key === 'flagged'
+const isOwnTab = (key: TabKey) => key === 'audit' || key === 'forms' || key === 'flagged'
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'glossary', label: 'Glossary' },
   { key: 'character', label: 'Characters' },
   { key: 'style_guide', label: 'Style guide' },
+  { key: 'audit', label: 'Audit' },
   { key: 'forms', label: 'Forms' },
   { key: 'flagged', label: 'Flagged' },
 ]
@@ -110,6 +114,10 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
   // ponytail: the judge only flags glossary proposals; read the other kinds too if it ever flags them.
   const [flaggedProposals, setFlaggedProposals] = useState<GlossaryProposal[]>([])
   const [entryFlagCount, setEntryFlagCount] = useState(0)
+  const [auditWaiting, setAuditWaiting] = useState(0)
+  const [auditJob, setAuditJob] = useState<AuditJob | null>(null)
+  const [auditRefreshKey, setAuditRefreshKey] = useState(0)
+  const auditRunning = auditJob?.status === 'queued' || auditJob?.status === 'running'
   const [items, setItems] = useState<Proposal[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [filter, setFilter] = useState<QueueFilter>('pending')
@@ -234,6 +242,21 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
       await reload()
     } catch (err) {
       setActionError(errorMessage(err, 'Could not start prepare.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleAudit = async () => {
+    if (busy) return
+    setBusy(true)
+    setActionError(null)
+    try {
+      await startAudit(slug)
+      handleTabClick('audit')
+      setAuditRefreshKey((key) => key + 1)
+    } catch (err) {
+      setActionError(errorMessage(err, 'Could not start the term audit.'))
     } finally {
       setBusy(false)
     }
@@ -372,7 +395,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
     <div role="tablist" aria-label="Reference tabs" className="flex items-center gap-1 border-b border-rule">
       {TABS.map((tab, index) => {
         const isActive = activeTab === tab.key
-        const pending = tab.key === 'forms' ? pendingFormsCount : tab.key === 'flagged' ? flaggedProposals.length + entryFlagCount : pendingByKind[tab.key] ?? 0
+        const pending = tab.key === 'audit' ? auditWaiting : tab.key === 'forms' ? pendingFormsCount : tab.key === 'flagged' ? flaggedProposals.length + entryFlagCount : pendingByKind[tab.key] ?? 0
         return (
           <button
             key={tab.key}
@@ -435,13 +458,23 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
             <h1 className="whitespace-nowrap text-page font-semibold">Reference</h1>
             <p className="text-meta text-muted">No proposals yet.</p>
           </div>
-          <BusyButton
-            className={`${primaryButton} ml-auto`}
-            onClick={() => handleRun(false)}
-            disabled={busy}
-          >
-            Scan
-          </BusyButton>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <BusyButton
+              className={secondaryButton}
+              title="Find names rendered more than one way in the translated lines"
+              onClick={handleAudit}
+              disabled={busy || auditRunning}
+            >
+              Audit terms
+            </BusyButton>
+            <BusyButton
+              className={primaryButton}
+              onClick={() => handleRun(false)}
+              disabled={busy || auditRunning}
+            >
+              Scan
+            </BusyButton>
+          </div>
         </header>
         {actionError && (
           <p role="alert" className="text-body text-crimson">
@@ -451,6 +484,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         {loadAlert}
         {renderTabs()}
         <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(activeTab)} className="min-h-0 flex-1 overflow-y-auto">
+          <div hidden={activeTab !== 'audit'}><AuditPanel key={slug} slug={slug} refreshKey={auditRefreshKey} onWaitingCount={setAuditWaiting} onJobChange={setAuditJob} /></div>
           <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
           <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
         </div>
@@ -493,6 +527,8 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         onStop={handleStop}
         onAcceptAll={handleAcceptAll}
         onRejectRemaining={handleRejectRemaining}
+        onAudit={handleAudit}
+        auditRunning={auditRunning}
       />
 
       {actionError && (
@@ -517,6 +553,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         aria-labelledby={tabId(activeTab)}
         className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}`}
       >
+        <div hidden={activeTab !== 'audit'}><AuditPanel key={slug} slug={slug} refreshKey={auditRefreshKey} onWaitingCount={setAuditWaiting} onJobChange={setAuditJob} /></div>
         <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
         <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
         {!isOwnTab(activeTab) && <>

@@ -16,6 +16,9 @@ export interface SetupHeaderProps {
   onStop: () => void | Promise<void>
   onAcceptAll: () => void | Promise<void>
   onRejectRemaining: () => void | Promise<void>
+  onAudit: () => void | Promise<void>
+  /** A term audit is queued or running; it and the Scan must not overlap. */
+  auditRunning: boolean
 }
 
 function progressText(job: PrepareJob): string {
@@ -58,6 +61,8 @@ export function SetupHeader({
   onStop,
   onAcceptAll,
   onRejectRemaining,
+  onAudit,
+  auditRunning,
 }: SetupHeaderProps): JSX.Element {
   const isRunning = job?.status === 'queued' || job?.status === 'running'
 
@@ -94,16 +99,24 @@ export function SetupHeader({
           ) : (
             <BusyButton
               className={`${secondaryButton} order-1`}
-              disabled={busy}
+              disabled={busy || auditRunning}
               onClick={() => onRun()}
             >
               {hasProposals ? 'Rescan' : 'Scan'}
             </BusyButton>
           )}
+          <BusyButton
+            className={`${secondaryButton} order-1`}
+            disabled={busy || isRunning || auditRunning}
+            title="Find names rendered more than one way in the translated lines"
+            onClick={() => onAudit()}
+          >
+            Audit terms
+          </BusyButton>
           {(hasProposals || job !== null) && (
             <BusyButton
               className={`${secondaryButton} order-2`}
-              disabled={busy || isRunning}
+              disabled={busy || isRunning || auditRunning}
               title="Ask about terms the agent declined before"
               onClick={() => onRunDeclined()}
             >

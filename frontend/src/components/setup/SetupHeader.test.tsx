@@ -19,6 +19,8 @@ function renderHeader(job: PrepareJob | null) {
       onStop={vi.fn()}
       onAcceptAll={vi.fn()}
       onRejectRemaining={vi.fn()}
+      onAudit={vi.fn()}
+      auditRunning={false}
     />,
   )
 }
@@ -57,6 +59,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={onAcceptAll}
         onRejectRemaining={onRejectRemaining}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
 
@@ -100,6 +104,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={onAcceptAll}
         onRejectRemaining={onRejectRemaining}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeInTheDocument()
@@ -127,6 +133,8 @@ describe('SetupHeader', () => {
         onStop={onStop}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
 
@@ -165,6 +173,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
 
@@ -191,6 +201,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
 
@@ -211,6 +223,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
 
@@ -238,6 +252,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
     expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
@@ -351,6 +367,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
 
@@ -369,6 +387,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
     expect(screen.getByRole('button', { name: 'Accept all 0' })).toBeDisabled()
@@ -386,6 +406,8 @@ describe('SetupHeader', () => {
         onStop={vi.fn()}
         onAcceptAll={vi.fn()}
         onRejectRemaining={vi.fn()}
+        onAudit={vi.fn()}
+        auditRunning={false}
       />,
     )
     expect(screen.getByRole('button', { name: 'Accept all 0' })).toBeDisabled()
@@ -404,12 +426,42 @@ describe('SetupHeader', () => {
   })
 
   it('SetupHeader shows the judge counts of the last scan, leaving out zero parts but asked', () => {
-    const props = { pendingCount: 0, acceptAllCount: 0, hasProposals: true, busy: false, onRun: vi.fn(), onRunDeclined: vi.fn(), onStop: vi.fn(), onAcceptAll: vi.fn(), onRejectRemaining: vi.fn() }
+    const props = { pendingCount: 0, acceptAllCount: 0, hasProposals: true, busy: false, onRun: vi.fn(), onRunDeclined: vi.fn(), onStop: vi.fn(), onAcceptAll: vi.fn(), onRejectRemaining: vi.fn(), onAudit: vi.fn(), auditRunning: false }
     const judge = { asked: 8, accepted: 6, edited: 0, flagged: 2, failed: 0 }
     const { unmount } = render(<SetupHeader {...props} job={prepareJob({ status: 'done', summary: { proposed: 8, judge } })} />)
     expect(screen.getByText(/Judge: 8 asked, 6 accepted, 2 flagged/)).toBeInTheDocument()
     unmount()
     render(<SetupHeader {...props} job={prepareJob({ status: 'done', summary: { proposed: 8 } })} />)
     expect(screen.queryByText(/Judge/)).toBeNull()
+  })
+
+  it('shows Audit terms beside Rescan and calls onAudit', async () => {
+    const onAudit = vi.fn()
+    render(
+      <SetupHeader
+        job={null} pendingCount={0} acceptAllCount={0} hasProposals busy={false}
+        onRun={vi.fn()} onRunDeclined={vi.fn()} onStop={vi.fn()} onAcceptAll={vi.fn()} onRejectRemaining={vi.fn()}
+        onAudit={onAudit} auditRunning={false}
+      />,
+    )
+    const audit = screen.getByRole('button', { name: 'Audit terms' })
+    expect(audit).toHaveAttribute('title', 'Find names rendered more than one way in the translated lines')
+    expect(audit.parentElement).toBe(screen.getByRole('button', { name: 'Rescan' }).parentElement)
+    await userEvent.click(audit)
+    expect(onAudit).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables Audit terms while the scan or the audit runs, and Rescan while the audit runs', () => {
+    const props = { pendingCount: 0, acceptAllCount: 0, hasProposals: true, busy: false, onRun: vi.fn(), onRunDeclined: vi.fn(), onStop: vi.fn(), onAcceptAll: vi.fn(), onRejectRemaining: vi.fn(), onAudit: vi.fn() }
+    const { unmount } = render(<SetupHeader {...props} job={prepareJob({ status: 'running' })} auditRunning={false} />)
+    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
+    unmount()
+    const second = render(<SetupHeader {...props} job={prepareJob({ status: 'done' })} auditRunning />)
+    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
+    second.unmount()
+    render(<SetupHeader {...props} job={prepareJob({ status: 'done' })} auditRunning={false} busy />)
+    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
   })
 })
