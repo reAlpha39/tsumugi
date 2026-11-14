@@ -1,0 +1,177 @@
+import pytest
+
+from app.db.models import Line
+from app.translation.audit import (
+    AuditReply,
+    AuditSample,
+    AuditTerm,
+    collect_audit,
+    decide,
+    group_renderings,
+    audit_proposal,
+)
+from app.translation.runners import Reply
+
+
+@pytest.mark.parametrize(
+    "is_term,sizes,found,term_lines,expected",
+    [
+        (False, [3], 3, 3, "not_term"),
+        (True, [], 0, 3, "not_found"),
+        (True, [3], 3, 3, "consistent"),
+        (True, [1], 1, 2, "not_found"),
+        (True, [3], 3, 4, "consistent"),
+        (True, [3], 3, 5, "not_found"),
+        (True, [3, 1], 4, 4, "majority"),
+        (True, [4, 2], 6, 6, "majority"),
+        (True, [3, 2], 5, 5, "no_majority"),
+        (True, [2, 2], 4, 4, "no_majority"),
+        (True, [6, 4], 9, 9, "no_majority"),
+        (True, [3, 1], 4, 6, "majority"),
+        (True, [3, 1], 4, 7, "not_found"),
+        (True, [2, 2], 4, 7, "no_majority"),
+    ],
+)
+def test_decide(is_term, sizes, found, term_lines, expected):
+    assert decide(is_term, sizes, found, term_lines) == expected
+
+
+def shape(groups):
+    return [(g.spelling, g.line_ids) for g in groups]
+
+
+def test_three_lines_against_one_is_a_majority_for_the_three():
+    english = {1: "Go to Haneyasumi.", 2: "Haneyasumi is far.", 3: "At Haneyasumi.", 4: "Hayasume again."}
+    groups = group_renderings({1: "Haneyasumi", 2: "Haneyasumi", 3: "Haneyasumi", 4: "Hayasume"}, english)
+    assert shape(groups) == [("Haneyasumi", (1, 2, 3)), ("Hayasume", (4,))]
+
+
+def test_case_differences_are_one_group_spelled_as_most_lines_spell_it():
+    english = {1: "to haneyasumi", 2: "Haneyasumi is far.", 3: "At Haneyasumi."}
+    groups = group_renderings({1: "haneyasumi", 2: "Haneyasumi", 3: "Haneyasumi"}, english)
+    assert shape(groups) == [("Haneyasumi", (1, 2, 3))]
+    assert groups[0].spellings == ("Haneyasumi", "haneyasumi")
+
+
+def test_a_rendering_is_read_in_the_lines_own_case():
+    groups = group_renderings({1: "haneyasumi"}, {1: "At HANEYASUMI."})
+    assert shape(groups) == [("HANEYASUMI", (1,))]
+
+
+def test_a_plural_joins_its_singular_and_the_singular_is_the_head():
+    english = {1: "A magic tool.", 2: "Two magic tools.", 3: "The magic tools work."}
+    groups = group_renderings({1: "magic tool", 2: "magic tools", 3: "magic tools"}, english)
+    assert shape(groups) == [("magic tool", (1, 2, 3))]
+    assert groups[0].spellings == ("magic tools", "magic tool")
+
+
+def test_a_longer_phrase_is_its_own_group_but_its_lines_pass_the_shorter_one():
+    english = {1: "Mt. Haneyasumi rises.", 2: "Up Mt. Haneyasumi.", 3: "Haneyasumi."}
+    groups = group_renderings({1: "Mt. Haneyasumi", 2: "Mt. Haneyasumi", 3: "Haneyasumi"}, english)
+    assert shape(groups) == [("Haneyasumi", (1, 2, 3)), ("Mt. Haneyasumi", (1, 2))]
+
+
+def test_a_rendering_not_in_the_english_is_dropped():
+    english = {1: "Go to Haneyasumi.", 2: "Haneyasumi is far."}
+    groups = group_renderings({1: "Hayasume", 2: "Haneyasumi"}, english)
+    assert shape(groups) == [("Haneyasumi", (1, 2))]
+
+
+def test_a_rendering_found_only_inside_a_longer_word_does_not_cover_its_line():
+    english = {1: "Haneyasumi.", 2: "Haneyasumi.", 3: "Haneyasumiyama."}
+    groups = group_renderings({1: "Haneyasumi", 2: "Haneyasumi", 3: "Haneyasumi"}, english)
+    assert shape(groups) == [("Haneyasumi", (1, 2))]
+
+
+def test_a_group_no_line_passes_is_dropped():
+    assert group_renderings({3: "Haneyasumi"}, {3: "Haneyasumiyama."}) == []
+
+
+def test_lines_outside_the_sample_are_checked_too():
+    english = {i: "Haneyasumi is here." for i in range(1, 15)}
+    groups = group_renderings({i: "Haneyasumi" for i in range(1, 13)}, english)
+    assert shape(groups) == [("Haneyasumi", tuple(range(1, 15)))]
+
+
+def test_an_empty_rendering_is_skipped():
+    assert group_renderings({1: ""}, {1: "Haneyasumi."}) == []
+
+
+SOURCES = {1: "羽休山へ", 2: "羽休山は", 3: "羽休山に", 4: "羽休山で"}
+ENGLISH = {1: "Go to Haneyasumi.", 2: "Haneyasumi is far.", 3: "At Haneyasumi.", 4: "Hayasume again."}
+RENDERINGS = {1: "Haneyasumi", 2: "Haneyasumi", 3: "Haneyasumi", 4: "Hayasume"}
+
+
+def term():
+    samples = tuple(AuditSample(i, SOURCES[i], ENGLISH[i], None, None) for i in (1, 2, 3, 4))
+    return AuditTerm("羽休山", (1, 2, 3, 4), samples)
+
+
+def test_a_proposal_stores_its_evidence():
+    reply = AuditReply(True, "Haneyasumi", "A mountain.", "location", RENDERINGS)
+    p = audit_proposal(7, term(), reply, ENGLISH)
+    assert (p.kind, p.key, p.status, p.job_id, p.note) == ("audit", "羽休山", "pending", 7, "A mountain.")
+    assert p.payload == {
+        "english": "Haneyasumi",
+        "category": "location",
+        "entry_note": "",
+        "kind": "fixed",
+        "suggested": "Haneyasumi",
+        "decision": "majority",
+        "groups": [
+            {"spelling": "Haneyasumi", "spellings": ["Haneyasumi"], "count": 3, "line_ids": [1, 2, 3]},
+            {"spelling": "Hayasume", "spellings": ["Hayasume"], "count": 1, "line_ids": [4]},
+        ],
+        "not_found": [],
+        "term_lines": 4,
+        "sample_line_ids": [1, 2, 3, 4],
+    }
+
+
+def test_not_a_term_is_declined_with_its_groups_kept():
+    reply = AuditReply(False, "", "An ordinary word.", "other", RENDERINGS)
+    p = audit_proposal(7, term(), reply, ENGLISH)
+    assert p.status == "declined"
+    assert p.payload["decision"] == "not_term"
+    assert p.payload["suggested"] == ""
+    assert [g["spelling"] for g in p.payload["groups"]] == ["Haneyasumi", "Hayasume"]
+
+
+def test_the_model_english_is_only_a_suggestion():
+    reply = AuditReply(True, "Haneyasumi Mountain", "", "location", RENDERINGS)
+    p = audit_proposal(7, term(), reply, ENGLISH)
+    assert p.payload["suggested"] == "Haneyasumi Mountain"
+    assert p.payload["english"] == "Haneyasumi"
+
+
+def test_an_empty_suggestion_leaves_the_english_from_the_groups():
+    p = audit_proposal(7, term(), AuditReply(True, "", "", "location", RENDERINGS), ENGLISH)
+    assert (p.payload["suggested"], p.payload["english"]) == ("", "Haneyasumi")
+
+
+def test_uncovered_lines_are_listed_and_no_group_means_empty_english():
+    english = {1: "Somewhere.", 2: "Elsewhere."}
+    t = AuditTerm("羽休山", (1, 2), (AuditSample(1, "羽休山", "Somewhere.", None, None),))
+    p = audit_proposal(7, t, AuditReply(True, "X", "", "other", {1: "Somewhere"}), english)
+    assert p.payload["english"] == "Somewhere"
+    assert p.payload["not_found"] == [2]
+    p = audit_proposal(7, t, AuditReply(True, "X", "", "other", {}), english)
+    assert (p.payload["english"], p.payload["groups"], p.payload["decision"]) == ("", [], "not_found")
+    assert p.payload["not_found"] == [1, 2]
+
+
+def test_collect_skips_a_term_with_no_usable_reply():
+    first, second = term(), AuditTerm("秋祭", (5, 6), (AuditSample(5, "秋祭", "Autumn festival.", None, None),))
+    by_id = {i: Line(id=i, translation=ENGLISH[i]) for i in ENGLISH}
+    by_id[5] = Line(id=5, translation="The Autumn festival.")
+    by_id[6] = Line(id=6, translation="An autumn festival.")
+    reply = Reply(
+        text="Haneyasumi",
+        extra={"is_term": True, "renderings": {str(k): v for k, v in RENDERINGS.items()}, "category": "location"},
+        note="A mountain.",
+    )
+    proposals = collect_audit(3, [first, second], {1: reply}, by_id)
+    assert [p.key for p in proposals] == ["羽休山"]
+    assert proposals[0].payload["decision"] == "majority"
+    assert proposals[0].job_id == 3
+    assert proposals[0].payload["category"] == "location"
