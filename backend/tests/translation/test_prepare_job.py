@@ -438,3 +438,13 @@ def test_an_error_in_one_concurrent_batch_fails_the_job_and_stops_the_others(pro
     with project_ctx.Session() as db:
         job = db.query(Job).one()
     assert job.status == "failed" and "boom" in job.log[-1]["error"] and len(runner.requests) <= 3
+
+
+def test_asking_declined_terms_again_keeps_declined_audit_proposals(project_ctx):
+    declined = Proposal(kind="audit", key=term(0), status="declined", payload={}, note="ordinary")
+    run(rows_for(1), PrepareRunner(propose_all), ASK_AGAIN)  # builds the lines
+    with project_ctx.Session() as db:
+        db.add(declined)
+        db.commit()
+    run([], PrepareRunner(propose_all), ASK_AGAIN)
+    assert proposals(project_ctx, "audit")[term(0)].status == "declined"

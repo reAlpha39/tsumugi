@@ -15,6 +15,7 @@ from app.db.models import Character, GlossaryEntry, GlossaryForm, Job, Line, Pro
 from app.db.session import INTERRUPTED_STATUSES
 from app.projects import ProjectContext, parser_config
 from app.proposals import (
+    AUDIT_KIND,
     KINDS,
     ProposalConflict,
     ProposalInvalid,
@@ -52,6 +53,7 @@ class ProposalEditIn(BaseModel):
     english: str | None = None
     category: str | None = None
     entry_note: str | None = None
+    forms: list[str] | None = None
     name: str | None = None
     style: str | None = None
     text: str | None = None
@@ -101,7 +103,7 @@ class _LiveReader:
     def __init__(self, db: Session, project: Project, props: Sequence[Proposal]):
         self.db = db
         self.project = project
-        keys = {p.key for p in props if p.kind == "glossary" and p.status == "accepted"}
+        keys = {p.key for p in props if p.kind in ("glossary", AUDIT_KIND) and p.status == "accepted"}
         self.entries = {e.source_term: e for e in db.query(GlossaryEntry).filter(GlossaryEntry.source_term.in_(keys))} if keys else {}
         self.forms = _live_forms(db, [e.id for e in self.entries.values()])
 
@@ -123,7 +125,7 @@ class _LiveReader:
     def of(self, prop: Proposal) -> dict | None:
         if prop.status != "accepted":
             return None
-        if prop.kind == "glossary":
+        if prop.kind in ("glossary", AUDIT_KIND):
             return self.glossary(prop)
         return self.style_guide(prop) if prop.kind == "style_guide" else None
 
@@ -368,7 +370,7 @@ def accept_proposal(
             raise HTTPException(status_code=409, detail=str(e)) from None
         except ProposalInvalid as e:
             raise HTTPException(status_code=422, detail=str(e)) from None
-        if proposal.kind == "glossary":
+        if proposal.kind in ("glossary", AUDIT_KIND):
             recheck_terms(db, [proposal.key], "glossary entry")
         db.commit()
         return _proposal_out(db, project, proposal)
@@ -424,7 +426,7 @@ def rollback_proposal(
             rollback(db, proposal)
         except ProposalConflict as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
-        if proposal.kind == "glossary":
+        if proposal.kind in ("glossary", AUDIT_KIND):
             recheck_terms(db, [proposal.key], "glossary entry")
         db.commit()
         return _proposal_out(db, project, proposal)

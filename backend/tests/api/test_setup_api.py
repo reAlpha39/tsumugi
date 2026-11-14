@@ -4,7 +4,7 @@ from app.api import projects as projects_api
 from app.db.models import Character, GlossaryEntry, GlossaryForm, Job, Line, Project, Proposal
 from app.translation.name_job import run_name_speakers
 from tests.fakes import FakeRunner, PrepareRunner
-from tests.prepare_helpers import add_glossary_entry, seed, seed_character, seed_style_guide
+from tests.prepare_helpers import add_glossary_entry, add_lines, seed, seed_character, seed_style_guide
 
 
 def test_prepare_starts_a_job_and_a_second_start_is_refused(client, project_slug, monkeypatch):
@@ -658,3 +658,85 @@ def test_a_style_guide_proposal_reads_same_live_then_edited(client, project_slug
         db.get(Project, project_slug).style_guide = "Guide C"
         db.commit()
     assert live() == {"state": "edited"}
+
+
+# The audit proposal kind (term audit, Part 2)
+
+AUDIT_GROUPS = [
+    {"spelling": "Haneyasumi", "spellings": ["Haneyasumi"], "count": 2, "line_ids": []},
+    {"spelling": "Hayasume", "spellings": ["Hayasume"], "count": 1, "line_ids": []},
+]
+
+
+def seed_audit(db_for, slug, statuses=("accepted", "accepted")):
+    """An audit proposal for 羽休山 and two lines of `statuses`, the second one using the minority rendering."""
+    with db_for(slug) as db:
+        lines = add_lines(db, [("file1.ks", "羽休山へ行く", "Go to Haneyasumi."), ("file1.ks", "羽休山へ行く", "Go to Hayasume.")])
+        for line, status in zip(lines, statuses):
+            line.status, line.qc_status = status, "clean"
+        prop = Proposal(
+            kind="audit", key="羽休山", status="pending", note="",
+            payload={
+                "english": "Haneyasumi", "category": "location", "entry_note": "", "kind": "fixed", "suggested": "Haneyasumi",
+                "decision": "majority", "groups": AUDIT_GROUPS, "not_found": [], "term_lines": 2, "sample_line_ids": [],
+            },
+        )
+        db.add(prop)
+        db.commit()
+        return prop.id, [line.id for line in lines]
+
+
+def test_accepting_an_audit_proposal_sends_back_lines_without_its_form(client, project_slug, db_for):
+    pid, (kept, sent) = seed_audit(db_for, project_slug)
+    res = client.post(f"/api/projects/{project_slug}/proposals/{pid}/accept")
+    assert res.status_code == 200 and res.json()["status"] == "accepted"
+    with db_for(project_slug) as db:
+        assert db.get(Line, sent).status == "drafted"
+        assert db.get(Line, kept).status == "accepted"
+
+
+def test_a_reviewed_or_approved_line_is_never_sent_back(client, project_slug, db_for):
+    pid, (kept, held) = seed_audit(db_for, project_slug, ("accepted", "approved"))
+    client.post(f"/api/projects/{project_slug}/proposals/{pid}/accept")
+    with db_for(project_slug) as db:
+        line = db.get(Line, held)
+        assert line.status == "approved"
+        assert any(i["rule"] == "GLOSSARY_CONSISTENCY" for i in line.qc_issues)
+
+
+def test_accept_with_forms_over_the_api_writes_a_flexible_entry(client, project_slug, db_for):
+    pid, (_, sent) = seed_audit(db_for, project_slug)
+    res = client.post(
+        f"/api/projects/{project_slug}/proposals/{pid}/accept", json={"kind": "flexible", "forms": ["Hayasume"]}
+    )
+    assert res.status_code == 200 and res.json()["payload"]["forms"] == ["Hayasume"]
+    with db_for(project_slug) as db:
+        entry = db.query(GlossaryEntry).one()
+        assert entry.kind == "flexible"
+        assert [(f.text, f.origin) for f in db.query(GlossaryForm).filter_by(entry_id=entry.id)] == [("Hayasume", "audit")]
+        assert db.get(Line, sent).status == "accepted"  # its rendering is a listed form now
+
+
+def test_accept_with_bad_forms_over_the_api_is_422(client, project_slug, db_for):
+    pid, _ = seed_audit(db_for, project_slug)
+    res = client.post(f"/api/projects/{project_slug}/proposals/{pid}/accept", json={"kind": "fixed", "forms": ["Hayasume"]})
+    assert res.status_code == 422 and res.json()["detail"] == "a fixed entry has no other forms"
+
+
+def test_rolling_back_an_audit_proposal_rechecks(client, project_slug, db_for):
+    pid, (_, sent) = seed_audit(db_for, project_slug)
+    client.post(f"/api/projects/{project_slug}/proposals/{pid}/accept")
+    with db_for(project_slug) as db:
+        assert db.get(Line, sent).qc_status == "warning"
+    res = client.post(f"/api/projects/{project_slug}/proposals/{pid}/rollback")
+    assert res.status_code == 200 and res.json()["status"] == "pending"
+    with db_for(project_slug) as db:
+        assert db.get(Line, sent).qc_status == "clean"
+        assert db.query(GlossaryEntry).count() == 0
+
+
+def test_an_accepted_audit_proposal_reads_its_live_entry(client, project_slug, db_for):
+    pid, _ = seed_audit(db_for, project_slug)
+    res = client.post(f"/api/projects/{project_slug}/proposals/{pid}/accept")
+    live = res.json()["payload"]["live"]
+    assert live["state"] == "same" and live["entry"]["target_term"] == "Haneyasumi"

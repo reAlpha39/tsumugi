@@ -409,3 +409,27 @@ def test_the_scan_judge_is_not_asked_twice_when_it_is_the_fallback(project_ctx):
     judge = _failing_judge()
     run(project_ctx, translated_rows(0, "A tale"), scan({term(0): ("Hyouji", "fixed")}), judge, fallback=judge)
     assert len(judge.requests) == 1
+
+
+def audit_row(term_, status):
+    return Proposal(kind="audit", key=term_, status=status, payload={"english": f"E{term_}"}, note="")
+
+
+def test_the_scan_never_proposes_an_audit_key(project_ctx):
+    statuses = ("pending", "accepted", "rejected", "declined")
+
+    def setup(db):
+        db.add_all([audit_row(term(i), s) for i, s in enumerate(statuses)])
+
+    runner = PrepareRunner(by_kind())
+    rows = [("file1.ks", f"{term(i)}の話", "T") for i in range(4) for _ in range(5)]
+    run_prepare_job(project_ctx, rows, runner, setup=setup)
+    assert runner.requests == [] and proposals(project_ctx) == {}
+
+
+def test_the_rescan_judge_does_not_judge_audit_proposals(project_ctx):
+    run_prepare_job(project_ctx, [], PrepareRunner(by_kind()), setup=lambda db: db.add(audit_row(term(0), "pending")))
+    judge = judge_of()
+    rescan(project_ctx, judge)
+    assert judge.requests == []
+    assert proposals(project_ctx, "audit")[term(0)].status == "pending"

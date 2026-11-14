@@ -165,7 +165,7 @@ class GlossaryForm(Base):
     text: Mapped[str] = mapped_column(String)
     when_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     status: Mapped[str] = mapped_column(String)  # listed | pending
-    origin: Mapped[str] = mapped_column(String)  # owner | fluency | escalate
+    origin: Mapped[str] = mapped_column(String)  # owner | fluency | escalate | audit
     line_id: Mapped[int | None] = mapped_column(ForeignKey("line.id"), default=None)
     reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     draft_note: Mapped[str] = mapped_column(Text, default="", server_default="")
