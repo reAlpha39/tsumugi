@@ -222,3 +222,56 @@ def test_collect_skips_a_term_with_no_usable_reply():
     assert proposals[0].payload["decision"] == "majority"
     assert proposals[0].job_id == 3
     assert proposals[0].payload["category"] == "location"
+
+
+@pytest.mark.parametrize("possessive", ["Kougen-san's", "Kougen-san’s", "Kougen-san'"])
+def test_a_possessive_joins_its_name(possessive):
+    """恒玄さん on dc5fl: the possessive was its own group."""
+    english = {1: "Kougen-san said so.", 2: "Ask Kougen-san.", 3: f"It is {possessive} room."}
+    groups = group_renderings({1: "Kougen-san", 2: "Kougen-san", 3: possessive}, english)
+    assert shape(groups) == [("Kougen-san", (1, 2, 3))]
+
+
+def test_a_possessive_on_the_last_word_joins_the_phrase():
+    """分家 on dc5fl: "branch family's" was its own group."""
+    english = {1: "The branch family came.", 2: "A branch family.", 3: "The branch family's head."}
+    groups = group_renderings({1: "branch family", 2: "branch family", 3: "branch family's"}, english)
+    assert shape(groups) == [("branch family", (1, 2, 3))]
+
+
+def mainland():
+    """本島 on dc5fl: the entry kept "the mainland" and QC refused "mainlanders" (#9355)."""
+    english = {1: "Off to the mainland.", 2: "The mainland is far.", 3: "Back on mainland soil.", 4: "Some mainlanders came."}
+    english[5] = "Leaving the mainland."
+    renderings = {1: "the mainland", 2: "The mainland", 3: "mainland", 4: "mainlanders", 5: "the mainland"}
+    term = AuditTerm("本島", tuple(english), (AuditSample(1, "本島", english[1], None, None),))
+    return term, renderings, english
+
+
+def test_the_entry_drops_a_leading_article_and_keeps_every_line():
+    term, renderings, english = mainland()
+    p = audit_proposal(7, term, AuditReply(True, "the mainland", "", "location", renderings), english)
+    assert p.payload["english"] == "mainland"
+    assert [(g["spelling"], g["line_ids"]) for g in p.payload["groups"]] == [("mainland", [1, 2, 3, 4, 5])]
+    assert p.payload["decision"] == "consistent"
+
+
+def test_a_line_saying_mainlanders_passes_qc_against_the_entry():
+    from app.qc.rules import GLOSSARY_CONSISTENCY, GlossaryTerm, QcEnv, run_qc
+    from tests.fixtures import SAMPLE_CONFIG
+    term, renderings, english = mainland()
+    p = audit_proposal(7, term, AuditReply(True, "the mainland", "", "location", renderings), english)
+    issues = run_qc("本島の人", english[4], SAMPLE_CONFIG, [], QcEnv(glossary=(GlossaryTerm("本島", p.payload["english"]),)))
+    assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
+
+
+@pytest.mark.parametrize("rendering,expected", [
+    ("An Otohime shrine", "Otohime shrine"),
+    ("a branch family", "branch family"),
+    ("Lord of the Isles", "Lord of the Isles"),
+    ("Theodore", "Theodore"),
+    ("Another Day", "Another Day"),
+])
+def test_only_a_leading_article_word_is_dropped(rendering, expected):
+    groups = group_renderings({1: rendering}, {1: f"See {rendering} now."})
+    assert shape(groups) == [(expected, (1,))]
