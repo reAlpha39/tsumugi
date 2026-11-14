@@ -251,19 +251,29 @@ class Group:
     line_ids: tuple[int, ...]
 
 
+_LEADING_ARTICLE = re.compile(r"^(?:the|an?) ", re.IGNORECASE)
+_POSSESSIVE = re.compile(r"['’]s?$")
+
+
 def _exact_spellings(renderings: Mapping[int, str], english: Mapping[int, str]) -> Counter[str]:
-    """Each rendering as its line spells it (the line's own case); one the line does not hold is dropped."""
+    """Each rendering as its line spells it (the line's own case), without a leading article ("the mainland" is
+    the entry "mainland", which still covers the lines saying "the mainland"); one the line does not hold is dropped."""
     counts: Counter[str] = Counter()
     for line_id, rendering in renderings.items():
         text = english.get(line_id, "")
         at = text.casefold().find(rendering.casefold()) if rendering else -1
         if at >= 0:
-            counts[text[at : at + len(rendering)]] += 1
+            counts[_LEADING_ARTICLE.sub("", text[at : at + len(rendering)])] += 1
     return counts
 
 
+def _word_count(spelling: str) -> int:
+    """A trailing possessive is not a word: "Kougen-san's" has as many as "Kougen-san"."""
+    return len(_LETTER_RUN.findall(_POSSESSIVE.sub("", spelling)))
+
+
 def _related(a: str, b: str) -> bool:
-    same_words = len(_LETTER_RUN.findall(a)) == len(_LETTER_RUN.findall(b))
+    same_words = _word_count(a) == _word_count(b)
     return same_words and (target_mentioned(a, b) or target_mentioned(b, a))
 
 
