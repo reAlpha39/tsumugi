@@ -49,14 +49,8 @@ class Settled:
     proposed: str = ""  # the English the judge proposed in an edit the gate turned into a flag
 
 
-def judge_scan_request(
-    project: Project,
-    characters: Sequence[Character],
-    guide: str,
-    proposals: Sequence[Proposal],
-    samples: Mapping[int, Sequence[Sample]],
-) -> ChunkRequest:
-    """One numbered section per proposal: the term, what the Scan proposed and why, and its sample lines."""
+def judge_header(project: Project, characters: Sequence[Character], guide: str) -> list[str]:
+    """A judge request's opening parts: the languages, the style guide and the known characters."""
     parts = [
         f"Source language: {LANG_NAMES.get(project.source_lang, project.source_lang)}",
         f"Target language: {LANG_NAMES.get(project.target_lang, project.target_lang)}",
@@ -66,7 +60,18 @@ def judge_scan_request(
     known = [f"{c.name_jp} = {c.name_en.strip()}" for c in characters if (c.name_en or "").strip()][:KNOWN_NAMES]
     if known:
         parts.append("Known characters (Japanese = English):\n" + "\n".join(known))
+    return parts
 
+
+def judge_scan_request(
+    project: Project,
+    characters: Sequence[Character],
+    guide: str,
+    proposals: Sequence[Proposal],
+    samples: Mapping[int, Sequence[Sample]],
+) -> ChunkRequest:
+    """One numbered section per proposal: the term, what the Scan proposed and why, and its sample lines."""
+    parts = judge_header(project, characters, guide)
     sections = []
     for number, prop in enumerate(proposals, start=1):
         payload = prop.payload
