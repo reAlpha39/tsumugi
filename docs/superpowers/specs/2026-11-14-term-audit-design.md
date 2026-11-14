@@ -52,7 +52,7 @@ Over translated, non-orphaned lines, reuse `find_candidates` with audit settings
 
 ### Step 2: renderings (model)
 
-Batches of terms per call (the builder picks the batch size from the prompt budget). Per term, send the term and up to `AUDIT_SAMPLES` = 12 of its lines (all of them when fewer), each with its masked Japanese and current English. Ask per term:
+Batches of terms per call (the builder picks the batch size from the prompt budget). Per term, send the term and up to `AUDIT_SAMPLES` = 12 of its lines (all of them when fewer), each with its masked Japanese and current English **in full** (no `SAMPLE_CUT`), plus the line before and the line after it in the same file (Japanese and English, also in full), marked as context. Today's Scan sends each sample alone and cut to 70 characters, which hides a term's sense and longer lines' ends; the audit does not reuse `pick_samples`' cut, and the Scan stays as it is. Ask per term:
 - `is_term`: is it a name or a setting term that needs one fixed English rendering (not a common word);
 - `renderings`: for each line id, the exact English substring that renders the term, or empty if the line leaves it out;
 - `english`: the rendering it would make the entry;
