@@ -1,4 +1,5 @@
 import type {
+  AuditProposal,
   CharacterProposal,
   EventOut,
   GlossaryProposal,
@@ -214,6 +215,33 @@ export function proposal(id: number, overrides: Partial<GlossaryProposal> = {}):
         translation: null,
       },
     ],
+    ...overrides,
+  }
+}
+
+export function auditProposal(id: number, overrides: Partial<AuditProposal> = {}): AuditProposal {
+  return {
+    id,
+    kind: 'audit',
+    key: `羽休山${id}`,
+    status: 'pending',
+    note: null,
+    payload: {
+      english: 'Haneyasumi',
+      category: 'location',
+      entry_note: '',
+      kind: 'fixed',
+      suggested: 'Haneyasumi',
+      decision: 'no_majority',
+      groups: [
+        { spelling: 'Haneyasumi', spellings: ['Haneyasumi'], count: 2, line_ids: [1, 2] },
+        { spelling: 'Hayasume', spellings: ['Hayasume'], count: 2, line_ids: [3, 4] },
+      ],
+      not_found: [],
+      term_lines: 4,
+      sample_line_ids: [1, 3],
+    },
+    samples: [],
     ...overrides,
   }
 }
