@@ -1,0 +1,152 @@
+"""The term audit job (spec 2026-11-14, Part 2): asks how translated lines render recurring terms that have no
+glossary entry, stores one `audit` proposal per term, and accepts the clear ones. It runs on the Scan's batches."""
+
+import threading
+from collections.abc import Mapping
+from dataclasses import replace
+from datetime import UTC, datetime
+
+from sqlalchemy.orm import Session
+
+from app.db.models import Character, GlossaryEntry, Job, Line, Project, Proposal
+from app.importer import ORPHANED
+from app.projects import ProjectContext, parser_config
+from app.proposals import AUDIT_KIND, OPEN_STATUSES, ProposalConflict, ProposalInvalid, accept
+from app.qc.recheck import recheck_terms
+from app.translation.audit import audit_batches, audit_candidates, audit_request, audit_terms
+from app.translation.candidates import name_keys
+from app.translation.events import record
+from app.translation.pipeline import _fails_job_on_error, _fallback_for
+from app.translation.prepare import (
+    PREPARE_STAGE,
+    _Batch,
+    _claim,
+    _decided_keys,
+    _Env,
+    _finish,
+    _is_stopped,
+    _run_batches,
+)
+from app.translation.prepare_style import BASE_STYLE_GUIDE, without_context_placeholder
+from app.translation.runners import Runner
+
+AUDIT_SUMMARY_KEYS = ("checked", "accepted", "judged", "declined", "waiting", "sent_back")
+
+
+def audit_skip_keys(db: Session) -> set[str]:
+    """Terms the audit leaves alone: a glossary proposal pending, flagged, accepted or rejected (a declined one is
+    asked again), and an audit proposal the owner accepted or rejected."""
+    decided = db.query(Proposal.key).filter(Proposal.kind == AUDIT_KIND, Proposal.status.in_(("accepted", "rejected")))
+    return _decided_keys(db, "glossary", include_declined=True) | {key for (key,) in decided}
+
+
+def _plan_audit(ctx: ProjectContext, job_id: int, runner: Runner, base_style: str) -> tuple[_Env, list[_Batch]]:
+    """Reads the project, finds the terms to ask about, batches them to the prompt budget and sets the job's counts."""
+    with ctx.Session() as db:
+        project = db.get(Project, ctx.slug)
+        config = parser_config(project)
+        lines = db.query(Line).filter(Line.status != ORPHANED).all()
+        characters = db.query(Character).all()
+        entries = db.query(GlossaryEntry).all()
+        candidates, total = audit_candidates(lines, config, name_keys(characters), entries, audit_skip_keys(db))
+        guide = (project.style_guide or "").strip() or without_context_placeholder(base_style)
+        fits, alone = audit_batches(
+            lambda terms: audit_request(project, characters, entries, terms, guide), audit_terms(candidates, lines, config)
+        )
+        job = db.get(Job, job_id)
+        job.started_at = job.started_at or datetime.now(UTC)
+        job.chunks_total = len(fits)
+        job.chunks_done = 0
+        job.summary = {**job.summary, "candidates": total, "asked": sum(len(batch) for batch in fits)}
+        record(db, job_id, PREPARE_STAGE, "info", "Term audit started")
+        for term in alone:
+            record(
+                db, job_id, PREPARE_STAGE, "warning",
+                f'Term audit skipped "{term.term}": its prompt is over the length limit even alone',
+            )
+        db.commit()
+
+    by_id = {line.id: line for line in lines}
+    env = _Env(ctx, job_id, runner, project, characters, entries, by_id, config, base_style=base_style, guide=guide)
+    return env, [_Batch(AUDIT_KIND, batch) for batch in fits]
+
+
+def _accept_automatically(db: Session, job_id: int, proposal: Proposal) -> None:
+    """Accepts a clear outcome as the owner's Accept would; one the glossary refuses stays pending with a warning."""
+    english, count, term_lines = (
+        proposal.payload["english"], proposal.payload["groups"][0]["count"], proposal.payload["term_lines"]
+    )
+    try:
+        with db.begin_nested():
+            accept(db, proposal)
+    except (ProposalConflict, ProposalInvalid) as exc:
+        record(db, job_id, PREPARE_STAGE, "warning", f'Could not accept "{proposal.key}": {exc}')
+        return
+    proposal.payload = {**proposal.payload, "accepted_by": "audit"}
+    proposal.note = f'{proposal.note or ""} (Accepted automatically: {count} of {term_lines} lines say "{english}".)'.strip()
+    record(db, job_id, PREPARE_STAGE, "info", f'Accepted "{proposal.key}" as "{english}": {count} of {term_lines} lines.')
+
+
+def _settle_audit(env: _Env, judge: Runner | None) -> int:
+    """The decision phase over this job's pending audit proposals: a consistent term, and a clear majority while the
+    Judge is Off, becomes an entry. The lines that disagree go back once, through recheck_terms. Returns how many."""
+    with env.ctx.Session() as db:
+        mine = (Proposal.kind == AUDIT_KIND, Proposal.job_id == env.job_id)
+        for proposal in db.query(Proposal).filter(*mine, Proposal.status == "pending").order_by(Proposal.id).all():
+            decision = proposal.payload.get("decision")
+            if decision == "consistent" or (decision == "majority" and judge is None):
+                _accept_automatically(db, env.job_id, proposal)
+        accepted = [key for (key,) in db.query(Proposal.key).filter(*mine, Proposal.status == "accepted")]
+        sent_back = recheck_terms(db, accepted, "term audit").sent_back
+        db.commit()
+    return sent_back
+
+
+def _audit_summary(db: Session, job_id: int, sent_back: int) -> dict[str, int]:
+    rows = db.query(Proposal.status, Proposal.payload).filter(Proposal.kind == AUDIT_KIND, Proposal.job_id == job_id).all()
+    accepted: list[Mapping] = [payload or {} for status, payload in rows if status == "accepted"]
+    return {
+        "checked": len(rows),
+        "accepted": sum(p.get("accepted_by") == "audit" for p in accepted),
+        "judged": sum("judged" in p for p in accepted),
+        "declined": sum(status == "declined" for status, _ in rows),
+        "waiting": sum(status in OPEN_STATUSES for status, _ in rows),
+        "sent_back": sent_back,
+    }
+
+
+def _record_summary(env: _Env, sent_back: int) -> None:
+    with env.ctx.Session() as db:
+        summary = _audit_summary(db, env.job_id, sent_back)
+        job = db.get(Job, env.job_id)
+        job.summary = {**job.summary, "audit": summary}
+        text = (
+            f"Term audit: {summary['checked']} terms checked, {summary['accepted']} accepted automatically, "
+            f"{summary['judged']} settled by the Judge, {summary['declined']} declined, "
+            f"{summary['waiting']} left for you, {summary['sent_back']} lines sent back"
+        )
+        record(db, env.job_id, PREPARE_STAGE, "info", text, data=summary)
+        db.commit()
+
+
+def run_audit(
+    ctx: ProjectContext,
+    job_id: int,
+    runner: Runner,
+    fallback: Runner | None = None,
+    base_style: str = BASE_STYLE_GUIDE,
+    judge: Runner | None = None,
+) -> None:
+    """Runs a term audit job: the batches on the Reference runner (the project's Fallback for a part that fails
+    twice), then, unless it was stopped or failed, the decision phase and the summary."""
+    with _fails_job_on_error(ctx, job_id):
+        if not _claim(ctx, job_id):
+            return
+        env, batches = _plan_audit(ctx, job_id, runner, base_style)
+        if chosen := _fallback_for(runner, fallback):
+            env = replace(env, fallback=chosen, fallback_gate=threading.Semaphore(chosen.max_concurrency))
+        hit_failed_limit = _run_batches(env, batches)
+        if hit_failed_limit or _is_stopped(env):
+            return _finish(ctx, job_id, hit_failed_limit)
+        _record_summary(env, _settle_audit(env, judge))
+        _finish(ctx, job_id, False)
