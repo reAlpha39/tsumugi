@@ -102,3 +102,62 @@ Also found, not covered by the pass rule: two automatic entries are fragments. �
 | #28529 | 登山部 = hiking club | minority | use entry | use entry |
 
 **For the owner:** fix before a re-check (spec change): (1) a term with any not-found line is never accepted automatically (it waits for the owner, the card listing the lines that leave it out), or names and address forms are kept out of the audit; (2) "consistent" needs a single rendering group, and a group whose head is a word inside another group's spelling cannot cover that group's lines.
+
+## Re-check after the owner's rulings (2026-11-14)
+
+Code at `aef27b2` (exclusive rendering groups; a term with a not-found line waits for the owner and skips the Judge). A fresh SQLite backup of live `dc5fl` (SHA-256 `4328538106df789b…` before and after; task and folder deleted). **Reference runner changed on the copy only to `vertex-gemini-3.8-flash`** (owner's choice): `agy-gemini-4-medium`'s subscription quota ran out after 21 requests of a first attempt, which was stopped and discarded. Fallback `vertex-deepseek-4.1-flash` (unused), Judge `vertex-gemini-3.8-flash`. 846 terms, 214 replies, 399 s. End line: `Term audit: 846 terms checked, 23 accepted automatically, 9 settled by the Judge, 799 declined, 15 left for you, 18 lines sent back` (Judge: 8 accepted, 1 edited, 1 flagged). Same assessment method as above; Packet A 19 proposals, Packet B 18 lines.
+
+| Condition | Needed | Measured | Holds |
+|---|---|---|---|
+| 1. Proposals with 2+ renderings both call a real inconsistency | ≥ 80% | 15 of 19 (79%) | **no** |
+| 2. Proposals left for the owner | ≤ 30 | 15 | yes |
+| 3. Sent-back lines both call correct as they stand | 0 | 4 of 18 | **no** |
+
+**Verdict: fail on conditions 1 and 3.** The two fixes worked: no pronoun or "you" line was sent back (アリス, いっくん, あたしちゃん様, マナバランス, 委員長 and 香々見学園 now wait for the owner), and 体育祭 became "sports festival", 美人喫茶 waits for the owner.
+
+What failed:
+- Condition 1: two of the four "not" are a possessive split into its own group (恒玄さん "Kougen-san's", 分家 "branch family's": the grouping's same-word-count rule counts the `'s` as a word); the other two are an ordinary short form of the same name (バレンタイン "Valentine's" / "Valentine's Day", エイプリルフール "April Fools'" / "April Fools' Day").
+- Condition 3: three lines use the entry's form in a coordinated phrase that glossary QC cannot see ("culture and sports festivals", "a sports or culture festival", "cultural and sports festivals" for 体育祭 = sports festival: #5299, #5307, #26347); one line says "mainlanders", which QC refuses because the entry kept the article ("the mainland" for 本島: #9355).
+
+| Proposal | Term | Decision, status | Renderings (lines) | X | Y |
+|---|---|---|---|---|---|
+| 713 | エイプリルフール | no_majority, pending | April Fools' Day (4); April Fools' (3) | not | not |
+| 704 | バレンタイン | majority, accepted | Valentine's (6); Valentine's Day (2) | not | not |
+| 768 | 乙姫様 | majority, accepted | Otohime-sama (5); Lady Otohime (1) | real | real |
+| 725 | 体育祭 | majority, accepted | sports festival (11); Sports Day (4); sports (1) | real | real |
+| 771 | 修練場 | majority, accepted | training grounds (6); training hall (1) | real | real |
+| 577 | 分家 | majority, accepted | branch family (13); branch family's (1) | not | not |
+| 1064 | 初音島 | majority, flagged | Hatsunejima (2); Hatsune Island (1) | real | real |
+| 684 | 委員長 | majority, pending | class rep (6); class rep's (1); committee chair (1) | real | real |
+| 753 | 子供会 | no_majority, pending | children's club (4); children's association (2); kids' association (1) | real | real |
+| 602 | 恒玄さん | majority, accepted | Kougen-san (9); Kougen-san's (1) | not | not |
+| 603 | 文化祭 | majority, accepted | culture festival (8); culture (2); School festivals (1) | real | real |
+| 869 | 新会長殿 | no_majority, pending | new Madam President (2); new president (2); Madam New President (1) | real | real |
+| 498 | 本島 | majority, accepted | the mainland (33); the main island (6); mainland (2) | real | real |
+| 527 | 水鏡餅 | majority, pending | mizukagami mochi (9); Mizukagami-mochi (3); mizu kagamimochi (1) | real | real |
+| 1275 | 登山部 | majority, accepted | hiking club (2); mountaineering club (1) | real | real |
+| 817 | 紙芝居 | no_majority, pending | kamishibai (4); picture-story show (4); picture story show (2) | real | real |
+| 686 | 美人喫茶 | no_majority, pending | bijin cafe (4); beauty cafe (3); cafe (1) | real | real |
+| 895 | 認識阻害 | no_majority, pending | perception-blocking (3); Cognition-blocking (1); cloud (1) | real | real |
+| 673 | 部活説明会 | no_majority, pending | club orientation (5); club briefing (1); club info sessions (1); club orientation fair (1) | real | real |
+
+| Line | Entry | X | Y |
+|---|---|---|---|
+| #2200 | 体育祭 = sports festival | use entry | use entry |
+| #2249 | 体育祭 = sports festival | use entry | use entry |
+| #5299 | 体育祭 = sports festival | correct | correct |
+| #5307 | 体育祭 = sports festival | correct | correct |
+| #5468 | 文化祭 = culture festival | use entry | use entry |
+| #6009 | 乙姫様 = Otohime-sama | use entry | use entry |
+| #8326 | 本島 = the mainland | use entry | use entry |
+| #9355 | 本島 = the mainland | correct | correct |
+| #13743 | 体育祭 = sports festival | use entry | use entry |
+| #14506 | 体育祭 = sports festival | use entry | use entry |
+| #18509 | 本島 = the mainland | use entry | use entry |
+| #20763 | 修練場 = training grounds | use entry | use entry |
+| #25375 | 本島 = the mainland | use entry | use entry |
+| #25379 | 本島 = the mainland | use entry | use entry |
+| #25505 | 本島 = the mainland | use entry | use entry |
+| #26347 | 体育祭 = sports festival | correct | correct |
+| #28400 | 本島 = the mainland | use entry | use entry |
+| #28529 | 登山部 = hiking club | use entry | use entry |
