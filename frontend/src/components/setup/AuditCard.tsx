@@ -172,7 +172,7 @@ export function AuditCard({ slug, item, busy, onAccept, onReject, onRestore, onR
           </BusyButton>
           {isEdited && (
             <span id={`audit-rollback-${item.id}`} className="text-meta text-muted">
-              {payload.forms
+              {payload.kind === 'flexible'
                 ? "A flexible entry can't be rolled back; change it in Settings > Glossary."
                 : 'Edited in Glossary since it was accepted. Change it there.'}
             </span>

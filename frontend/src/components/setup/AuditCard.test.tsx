@@ -152,6 +152,13 @@ describe('AuditCard', () => {
     expect(within(card).getByText('Edited in Glossary since it was accepted. Change it there.')).toBeInTheDocument()
   })
 
+  it('an edited fixed entry with an empty forms list shows the normal edited reason', () => {
+    const fixed = withPayload(1, { kind: 'fixed', forms: [], live: { state: 'edited' } }, { status: 'accepted' })
+    const { card } = mount(fixed)
+    expect(within(card).getByText('Edited in Glossary since it was accepted. Change it there.')).toBeInTheDocument()
+    expect(within(card).queryByText("A flexible entry can't be rolled back; change it in Settings > Glossary.")).not.toBeInTheDocument()
+  })
+
   it('an edited flexible entry says it cannot be rolled back and where to change it', () => {
     const flexible = withPayload(1, { kind: 'flexible', forms: ['Hayasume'], live: { state: 'edited' } }, { status: 'accepted' })
     const { card } = mount(flexible)
