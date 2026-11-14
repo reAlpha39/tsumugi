@@ -65,10 +65,57 @@ def test_a_plural_joins_its_singular_and_the_singular_is_the_head():
     assert groups[0].spellings == ("magic tools", "magic tool")
 
 
-def test_a_longer_phrase_is_its_own_group_but_its_lines_pass_the_shorter_one():
+def test_a_line_holding_a_longer_phrase_belongs_to_that_group_only():
     english = {1: "Mt. Haneyasumi rises.", 2: "Up Mt. Haneyasumi.", 3: "Haneyasumi."}
     groups = group_renderings({1: "Mt. Haneyasumi", 2: "Mt. Haneyasumi", 3: "Haneyasumi"}, english)
-    assert shape(groups) == [("Haneyasumi", (1, 2, 3)), ("Mt. Haneyasumi", (1, 2))]
+    assert shape(groups) == [("Mt. Haneyasumi", (1, 2)), ("Haneyasumi", (3,))]
+
+
+def sports_day():
+    """体育祭 on dc5fl: "sports" sat inside both longer renderings, so it covered all 16 lines."""
+    english = {i: "The sports festival is near." for i in range(1, 12)}
+    english |= {i: "It is Sports Day." for i in range(12, 16)}
+    english[16] = "We do sports."
+    renderings = {1: "sports festival", 2: "sports festival", 12: "Sports Day", 13: "Sports Day", 16: "sports"}
+    return renderings, english
+
+
+def test_a_shorter_rendering_inside_longer_ones_keeps_only_the_lines_that_hold_it_alone():
+    groups = group_renderings(*sports_day())
+    assert shape(groups) == [
+        ("sports festival", tuple(range(1, 12))), ("Sports Day", (12, 13, 14, 15)), ("sports", (16,)),
+    ]
+
+
+def test_the_sports_day_term_is_a_majority_for_sports_festival_not_consistent():
+    renderings, english = sports_day()
+    t = AuditTerm("体育祭", tuple(english), (AuditSample(1, "体育祭", english[1], None, None),))
+    p = audit_proposal(7, t, AuditReply(True, "sports festival", "", "concept", renderings), english)
+    assert p.payload["decision"] == "majority"
+    assert p.payload["english"] == "sports festival"
+    assert [(g["spelling"], g["count"]) for g in p.payload["groups"]] == [
+        ("sports festival", 11), ("Sports Day", 4), ("sports", 1),
+    ]
+    assert p.payload["not_found"] == []
+
+
+def test_a_shared_word_in_two_renderings_is_not_one_consistent_group():
+    """美人喫茶 on dc5fl: "cafe" alone, "bijin cafe" and "beauty cafe"."""
+    english = {1: "A cafe.", 2: "The bijin cafe.", 3: "The bijin cafe again.", 4: "A beauty cafe."}
+    renderings = {1: "cafe", 2: "bijin cafe", 3: "bijin cafe", 4: "beauty cafe"}
+    groups = group_renderings(renderings, english)
+    assert shape(groups) == [("bijin cafe", (2, 3)), ("beauty cafe", (4,)), ("cafe", (1,))]
+    t = AuditTerm("美人喫茶", (1, 2, 3, 4), (AuditSample(1, "美人喫茶", english[1], None, None),))
+    p = audit_proposal(7, t, AuditReply(True, "bijin cafe", "", "location", renderings), english)
+    assert p.payload["decision"] == "no_majority"
+
+
+def test_a_lone_spelling_is_still_consistent():
+    english = {1: "Go to Haneyasumi.", 2: "Haneyasumi is far.", 3: "At haneyasumi."}
+    t = AuditTerm("羽休山", (1, 2, 3), (AuditSample(1, "羽休山", english[1], None, None),))
+    p = audit_proposal(7, t, AuditReply(True, "Haneyasumi", "", "location", {1: "Haneyasumi"}), english)
+    assert p.payload["decision"] == "consistent"
+    assert p.payload["groups"] == [{"spelling": "Haneyasumi", "spellings": ["Haneyasumi"], "count": 3, "line_ids": [1, 2, 3]}]
 
 
 def test_a_rendering_not_in_the_english_is_dropped():

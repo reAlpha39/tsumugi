@@ -287,16 +287,23 @@ def _components(spellings: Sequence[str]) -> list[list[str]]:
 
 
 def group_renderings(renderings: Mapping[int, str], english: Mapping[int, str]) -> list[Group]:
-    """Group the sampled renderings into spellings, then count the term's lines each group's head covers."""
+    """Group the sampled renderings into spellings, then give each of the term's lines to the one group whose
+    spelling it holds is longest (ties to the group whose head covers more lines), so a shorter rendering inside a
+    longer one ("sports" in "sports festival") keeps only the lines that hold it alone."""
     counts = _exact_spellings(renderings, english)
     term_ids = sorted(english)
-    groups: list[Group] = []
+    covers = {s: {i for i in term_ids if target_mentioned(english[i], s)} for s in counts}
+    parts: list[tuple[str, tuple[str, ...]]] = []
     for part in _components(sorted(counts)):
-        covers = {s: tuple(i for i in term_ids if target_mentioned(english[i], s)) for s in part}
         head = min(part, key=lambda s: (-len(covers[s]), -counts[s], len(s), s))
-        if covers[head]:
-            spellings = tuple(sorted(part, key=lambda s: (-counts[s], s)))
-            groups.append(Group(head, spellings, covers[head]))
+        parts.append((head, tuple(sorted(part, key=lambda s: (-counts[s], s)))))
+    parts.sort(key=lambda p: (-len(covers[p[0]]), p[0]))
+    owned: list[list[int]] = [[] for _ in parts]
+    for i in term_ids:
+        held = [max((len(s) for s in spellings if i in covers[s]), default=0) for _, spellings in parts]
+        if held and max(held):
+            owned[held.index(max(held))].append(i)  # index() takes the first: ties go by the order above
+    groups = [Group(head, spellings, tuple(ids)) for (head, spellings), ids in zip(parts, owned) if ids]
     return sorted(groups, key=lambda g: (-len(g.line_ids), g.spelling))
 
 
