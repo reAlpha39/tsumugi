@@ -1,11 +1,14 @@
 """Term audit: candidate terms and their evidence over already translated lines (spec 2026-11-14, Part 2)."""
 
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
+import re
 import sys
 from dataclasses import dataclass, replace
 
-from app.db.models import Character, GlossaryEntry, Line, Project
+from app.db.models import Character, GlossaryEntry, Line, Project, Proposal
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
+from app.glossary_matching import target_mentioned
 from app.importer import ORPHANED
 from app.qc.rules import glossary_source
 from app.translation.candidates import (
@@ -235,3 +238,117 @@ def parse_audit_reply(reply: Reply | None, sample_ids: Collection[int]) -> Audit
         category=category if category in CATEGORIES else "other",
         renderings=_renderings(extra.get("renderings"), sample_ids),
     )
+
+
+DECISIONS = ("consistent", "majority", "no_majority", "not_found", "not_term")
+_LETTER_RUN = re.compile(r"[^\W\d_]+")
+
+
+@dataclass(frozen=True)
+class Group:
+    spelling: str
+    spellings: tuple[str, ...]
+    line_ids: tuple[int, ...]
+
+
+def _exact_spellings(renderings: Mapping[int, str], english: Mapping[int, str]) -> Counter[str]:
+    """Each rendering as its line spells it (the line's own case); one the line does not hold is dropped."""
+    counts: Counter[str] = Counter()
+    for line_id, rendering in renderings.items():
+        text = english.get(line_id, "")
+        at = text.casefold().find(rendering.casefold()) if rendering else -1
+        if at >= 0:
+            counts[text[at : at + len(rendering)]] += 1
+    return counts
+
+
+def _related(a: str, b: str) -> bool:
+    same_words = len(_LETTER_RUN.findall(a)) == len(_LETTER_RUN.findall(b))
+    return same_words and (target_mentioned(a, b) or target_mentioned(b, a))
+
+
+def _components(spellings: Sequence[str]) -> list[list[str]]:
+    parent = list(range(len(spellings)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(spellings):
+        for j in range(i + 1, len(spellings)):
+            if _related(a, spellings[j]):
+                parent[root(j)] = root(i)
+    parts: dict[int, list[str]] = {}
+    for i, spelling in enumerate(spellings):
+        parts.setdefault(root(i), []).append(spelling)
+    return list(parts.values())
+
+
+def group_renderings(renderings: Mapping[int, str], english: Mapping[int, str]) -> list[Group]:
+    """Group the sampled renderings into spellings, then count the term's lines each group's head covers."""
+    counts = _exact_spellings(renderings, english)
+    term_ids = sorted(english)
+    groups: list[Group] = []
+    for part in _components(sorted(counts)):
+        covers = {s: tuple(i for i in term_ids if target_mentioned(english[i], s)) for s in part}
+        head = min(part, key=lambda s: (-len(covers[s]), -counts[s], len(s), s))
+        if covers[head]:
+            spellings = tuple(sorted(part, key=lambda s: (-counts[s], s)))
+            groups.append(Group(head, spellings, covers[head]))
+    return sorted(groups, key=lambda g: (-len(g.line_ids), g.spelling))
+
+
+def decide(is_term: bool, sizes: Sequence[int], found: int, term_lines: int) -> str:
+    """The audit outcome from the group sizes (largest first), the lines they cover and the term's lines."""
+    if not is_term:
+        return "not_term"
+    if not sizes:
+        return "not_found"
+    if sizes[0] == found and found >= 2:
+        shape = "consistent"
+    elif 3 * sizes[0] >= 2 * found and sizes[0] >= 2 * (sizes[1] if len(sizes) > 1 else 0):
+        shape = "majority"
+    else:
+        shape = "no_majority"
+    if shape != "no_majority" and 3 * (term_lines - found) > term_lines:
+        return "not_found"
+    return shape
+
+
+def audit_proposal(job_id: int, term: AuditTerm, parsed: AuditReply, english: Mapping[int, str]) -> Proposal:
+    groups = group_renderings(parsed.renderings, english)
+    covered = {i for g in groups for i in g.line_ids}
+    decision = decide(parsed.is_term, [len(g.line_ids) for g in groups], len(covered), len(term.line_ids))
+    payload = {
+        "english": groups[0].spelling if groups else "",
+        "category": parsed.category,
+        "entry_note": "",
+        "kind": "fixed",
+        "suggested": parsed.english if parsed.is_term else "",
+        "decision": decision,
+        "groups": [
+            {"spelling": g.spelling, "spellings": list(g.spellings), "count": len(g.line_ids), "line_ids": list(g.line_ids)}
+            for g in groups
+        ],
+        "not_found": [i for i in term.line_ids if i not in covered],
+        "term_lines": len(term.line_ids),
+        "sample_line_ids": [s.line_id for s in term.samples],
+    }
+    status = "declined" if decision == "not_term" else "pending"
+    return Proposal(kind="audit", key=term.term, payload=payload, status=status, note=parsed.note, job_id=job_id)
+
+
+def collect_audit(
+    job_id: int, terms: Sequence[AuditTerm], replies: Mapping[int, Reply], by_id: Mapping[int, Line]
+) -> list[Proposal]:
+    """One proposal per term the model answered; the replies are numbered 1..n as the request numbers its terms."""
+    proposals: list[Proposal] = []
+    for number, term in enumerate(terms, start=1):
+        parsed = parse_audit_reply(replies.get(number), {s.line_id for s in term.samples})
+        if parsed is None:
+            continue
+        english = {i: _flat(by_id[i].translation) if i in by_id and by_id[i].translation else "" for i in term.line_ids}
+        proposals.append(audit_proposal(job_id, term, parsed, english))
+    return proposals
