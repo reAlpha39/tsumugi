@@ -161,3 +161,54 @@ What failed:
 | #26347 | 体育祭 = sports festival | correct | correct |
 | #28400 | 本島 = the mainland | use entry | use entry |
 | #28529 | 登山部 = hiking club | use entry | use entry |
+
+## Third check (2026-11-14)
+
+Code at `98ac1cd` (possessives group with their name, entries drop a leading article, glossary QC reads coordinated phrases). Fresh SQLite backup of live `dc5fl` (`4328538106df789b…` before and after), Reference `vertex-gemini-3.8-flash` on the copy only, as in the re-check. 846 terms, 431 s, no fallback. End line: `Term audit: 846 terms checked, 25 accepted automatically, 8 settled by the Judge, 798 declined, 15 left for you, 15 lines sent back` (Judge: 7 accepted, 1 edited). Glossary QC with and without coordinated phrases on copies of `dc5` and `dc5fl`: no line cleared or gained (463 and 11 lines with a glossary issue either way).
+
+| Condition | Needed | Measured | Holds |
+|---|---|---|---|
+| 1. Proposals with 2+ renderings both call a real inconsistency | ≥ 80% | 16 of 18 (89%) | yes |
+| 2. Proposals left for the owner | ≤ 30 | 15 | yes |
+| 3. Sent-back lines both call correct as they stand | 0 | 1 of 15 | **no** |
+
+**Verdict: fail on condition 3, by one line.** #5 says "your grandma" for いっくんのおばあさん (Arisa speaking to Ikkun), which both assessors call right. The model reported "your" as that line's rendering of いっくん instead of leaving it empty, so the line counted as a minority rendering, not a not-found line, and the majority "Ikkun" was accepted and sent it back. The not-found protection therefore missed a pronoun the model labelled as a rendering. The two "not" in condition 1 are the same いっくん term and バレンタイン ("Valentine's" for "Valentine's Day", an ordinary short form).
+
+| Proposal | Term | Decision, status | Renderings (lines) | X | Y |
+|---|---|---|---|---|---|
+| 682 | いっくん | majority, accepted | Ikkun (6); your (1) | not | not |
+| 696 | バレンタイン | majority, accepted | Valentine's (6); Valentine's Day (2) | not | not |
+| 776 | 乙姫様 | majority, accepted | Otohime-sama (5); Lady Otohime (1) | real | real |
+| 597 | 体育祭 | majority, accepted | sports festival (12); Sports Day (4) | real | real |
+| 731 | 修練場 | majority, accepted | training grounds (6); training hall (1) | real | real |
+| 1060 | 初音島 | majority, accepted | Hatsunejima (2); Hatsune Island (1) | real | real |
+| 692 | 委員長 | majority, pending | class rep (7); committee chair (1) | real | real |
+| 713 | 子供会 | no_majority, pending | children's club (4); children's association (2); kids' association (1) | real | real |
+| 885 | 新会長殿 | no_majority, pending | new Madam President (2); new president (2); Madam New President (1) | real | real |
+| 442 | 本島 | majority, accepted | mainland (35); main island (6) | real | real |
+| 539 | 水鏡餅 | majority, pending | mizukagami mochi (9); Mizukagami-mochi (3); mizu kagamimochi (1) | real | real |
+| 1285 | 登山部 | majority, accepted | mountaineering club (2); hiking club (1) | real | real |
+| 641 | 紙芝居 | no_majority, pending | kamishibai (4); picture-story show (4); picture story show (2) | real | real |
+| 686 | 美人喫茶 | no_majority, pending | bijin cafe (4); beauty cafe (3); cafe (1) | real | real |
+| 891 | 認識阻害 | no_majority, pending | perception-blocking (3); Cognition-blocking (1); cloud (1) | real | real |
+| 643 | 説明会 | no_majority, pending | club orientation (6); orientation (6); briefing session (1); club briefing (1); club info sessions (1); club orientation fair (1); info session (1) | real | real |
+| 644 | 部活紹介 | no_majority, pending | club orientation (4); club intros (2); club presentation (2); club introduction (1) | real | real |
+| 681 | 部活説明会 | no_majority, pending | club orientation (5); club briefing (1); club info sessions (1); club orientation fair (1) | real | real |
+
+| Line | X | Y |
+|---|---|---|
+| #5 | correct | correct |
+| #2200 | use entry | use entry |
+| #2249 | use entry | use entry |
+| #6009 | use entry | use entry |
+| #8326 | use entry | use entry |
+| #13743 | use entry | use entry |
+| #14506 | use entry | use entry |
+| #17576 | use entry | use entry |
+| #18509 | use entry | use entry |
+| #20763 | use entry | use entry |
+| #25375 | use entry | use entry |
+| #25379 | use entry | use entry |
+| #25505 | use entry | use entry |
+| #28400 | use entry | use entry |
+| #28529 | use entry | use entry |
