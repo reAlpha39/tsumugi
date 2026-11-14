@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../services/api'
 import { ApiError } from '../services/api'
 import { characterProposal, prepareJob, proposal, proposalsOut, styleGuideProposal } from '../test/factories'
-import type { ProposalsOut } from '../types'
+import type { AuditOut, ProposalsOut } from '../types'
 import { AssistantProvider } from '../components/assistant/AssistantProvider'
 import { useAssistant } from '../components/assistant/assistantContext'
 import { SetupPage } from './SetupPage'
@@ -23,6 +23,8 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve }
 }
 
+const noAudit: AuditOut = { job: null, counts: { waiting: 0, accepted: 0, declined: 0, rejected: 0 }, items: [] }
+
 describe('SetupPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
@@ -30,6 +32,7 @@ describe('SetupPage', () => {
     vi.spyOn(api, 'getEntryFlags').mockResolvedValue([])
     vi.spyOn(api, 'getGlossary').mockResolvedValue([])
     vi.spyOn(api, 'getTermNotes').mockResolvedValue([])
+    vi.spyOn(api, 'getAudit').mockResolvedValue(noAudit)
   })
 
   afterEach(() => {
@@ -1234,19 +1237,19 @@ describe('SetupPage', () => {
     expect(within(panel).getByRole('region', { name: 'Proposal detail' })).toBeInTheDocument()
 
     const tabs = screen.getAllByRole('tab')
-    expect(tabs).toHaveLength(5)
+    expect(tabs).toHaveLength(6)
     for (const tab of tabs) {
       expect(tab).toHaveAttribute('id')
       expect(tab).toHaveAttribute('aria-controls', panel.id)
     }
     const [glossaryTab, charactersTab] = tabs
     expect(panel).toHaveAttribute('aria-labelledby', glossaryTab.id)
-    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1'])
+    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1', '-1'])
 
     fireEvent.click(charactersTab)
     await screen.findByRole('heading', { level: 3, name: '愛乃亜2' })
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', charactersTab.id)
-    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '0', '-1', '-1', '-1'])
+    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '0', '-1', '-1', '-1', '-1'])
   })
 
   it('arrow keys, Home and End move focus and selection between the tabs and load that kind', async () => {
@@ -1270,6 +1273,7 @@ describe('SetupPage', () => {
     const glossaryTab = screen.getByRole('tab', { name: /glossary/i })
     const charactersTab = screen.getByRole('tab', { name: /characters/i })
     const styleTab = screen.getByRole('tab', { name: /style guide/i })
+    const auditTab = screen.getByRole('tab', { name: /audit/i })
     const formsTab = screen.getByRole('tab', { name: /forms/i })
     const flaggedTab = screen.getByRole('tab', { name: /flagged/i })
     act(() => glossaryTab.focus())
@@ -1285,7 +1289,10 @@ describe('SetupPage', () => {
     expect(styleTab).toHaveFocus()
     expect(await screen.findByRole('heading', { level: 3, name: 'Style guide' })).toBeInTheDocument()
 
-    // The Forms and Flagged tabs are part of the keyboard tab order and do not load the queue.
+    // The Audit, Forms and Flagged tabs are part of the keyboard tab order and do not load the queue.
+    await userEvent.keyboard('{ArrowRight}')
+    expect(auditTab).toHaveAttribute('aria-selected', 'true')
+    expect(auditTab).toHaveFocus()
     await userEvent.keyboard('{ArrowRight}')
     expect(formsTab).toHaveAttribute('aria-selected', 'true')
     expect(formsTab).toHaveFocus()
@@ -1307,5 +1314,76 @@ describe('SetupPage', () => {
     expect(await screen.findByRole('heading', { level: 3, name: 'Term1' })).toBeInTheDocument()
     await userEvent.keyboard('j')
     expect(screen.getByRole('heading', { level: 3, name: 'Term2' })).toBeInTheDocument()
+  })
+
+  it('has an Audit tab whose badge is the waiting count', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)]))
+    vi.spyOn(api, 'getAudit').mockResolvedValue({ ...noAudit, counts: { ...noAudit.counts, waiting: 3 } })
+    render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
+    const tab = await screen.findByRole('tab', { name: /audit/i })
+    expect(await within(tab).findByText('3')).toBeInTheDocument()
+  })
+
+  it('Audit terms starts the audit and opens the Audit tab', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)], { job: prepareJob({ status: 'done' }) }))
+    const start = vi.spyOn(api, 'startAudit').mockResolvedValue({ id: 9 })
+    render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
+    const button = await screen.findByRole('button', { name: 'Audit terms' })
+    await vi.waitFor(() => expect(api.getAudit).toHaveBeenCalledTimes(1))
+    await userEvent.click(button)
+    expect(start).toHaveBeenCalledWith('dc5')
+    expect(screen.getByRole('tab', { name: /audit/i })).toHaveAttribute('aria-selected', 'true')
+    await vi.waitFor(() => expect(api.getAudit).toHaveBeenCalledTimes(2))
+    expect(api.getAudit).toHaveBeenCalledWith('dc5')
+  })
+
+  it('a refused start shows the server reason and stays on the tab', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)], { job: prepareJob({ status: 'done' }) }))
+    vi.spyOn(api, 'startAudit').mockRejectedValue(new ApiError(409, { detail: 'a run is already active' }))
+    render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Audit terms' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('a run is already active')
+    expect(screen.getByRole('tab', { name: /glossary/i })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('a start that fails without a reason shows the fallback message', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)], { job: prepareJob({ status: 'done' }) }))
+    vi.spyOn(api, 'startAudit').mockRejectedValue('unreadable failure')
+    render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Audit terms' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not start the term audit.')
+  })
+
+  it('a running audit disables Rescan, Ask declined terms again and Audit terms', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([proposal(1)], { job: prepareJob({ status: 'done' }) }))
+    vi.spyOn(api, 'getAudit').mockResolvedValue({ ...noAudit, job: { ...prepareJob({ status: 'running' }), summary: {} } })
+    render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
+  })
+
+  it('the empty Reference state offers Audit terms and the Audit tab', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([], { job: null }))
+    vi.spyOn(api, 'getAudit').mockResolvedValue({ ...noAudit, counts: { ...noAudit.counts, waiting: 2 } })
+    const start = vi.spyOn(api, 'startAudit').mockResolvedValue({ id: 9 })
+    render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
+    const header = await screen.findByRole('banner')
+    const audit = within(header).getByRole('button', { name: 'Audit terms' })
+    expect(within(header).getByRole('button', { name: 'Scan' }).parentElement).toBe(audit.parentElement)
+    const tab = screen.getByRole('tab', { name: /audit/i })
+    expect(await within(tab).findByText('2')).toBeInTheDocument()
+    await userEvent.click(audit)
+    expect(start).toHaveBeenCalledWith('dc5')
+    expect(tab).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('a running audit disables Scan on the empty Reference state too', async () => {
+    vi.spyOn(api, 'getProposals').mockResolvedValue(proposalsOut([], { job: null }))
+    vi.spyOn(api, 'getAudit').mockResolvedValue({ ...noAudit, job: { ...prepareJob({ status: 'running' }), summary: {} } })
+    render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
+    await screen.findByText('No proposals yet.')
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Scan' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
   })
 })
