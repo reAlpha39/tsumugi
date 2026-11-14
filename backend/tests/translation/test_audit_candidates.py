@@ -30,11 +30,15 @@ def test_a_kanji_name_with_a_suffix_in_two_lines_is_a_candidate(project_ctx):
 
 
 def test_a_kanji_run_without_a_suffix_needs_five_lines(project_ctx):
-    assert "秤事" not in cands(project_ctx, [("a.ks", "秤事の話", "Talk.")] * 4)
+    assert "定期考査" not in cands(project_ctx, [("a.ks", "定期考査の話", "Talk.")] * 4)
 
 
 def test_a_kanji_run_without_a_suffix_is_a_candidate_at_five_lines(project_ctx):
-    assert "秤事" in cands(project_ctx, [("a.ks", "秤事の話", "Talk.")] * 5)
+    assert "定期考査" in cands(project_ctx, [("a.ks", "定期考査の話", "Talk.")] * 5)
+
+
+def test_a_two_character_kanji_run_without_a_suffix_is_never_a_candidate(project_ctx):
+    assert "秤事" not in cands(project_ctx, [("a.ks", "秤事の話", "Talk.")] * 9)
 
 
 def test_a_suffix_alone_is_not_a_name(project_ctx):
