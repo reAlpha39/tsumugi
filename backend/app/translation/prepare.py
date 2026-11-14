@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Literal, TypeVar
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
@@ -19,7 +19,7 @@ from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.engines.kirikiri.ks_parser import ParserConfig
 from app.importer import ORPHANED
 from app.projects import ProjectContext, parser_config
-from app.proposals import CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
+from app.proposals import AUDIT_KIND, CATEGORIES, STYLE_GUIDE_KEY, ProposalConflict, ProposalInvalid, accept, flag
 from app.qc.recheck import recheck_terms
 from app.translation.candidates import (
     Candidate,
@@ -71,6 +71,9 @@ from app.translation.prepare_judge import (
 from app.translation.prompt import LANG_NAMES
 from app.translation.runners import ChunkRequest, Reply, Runner, RunnerError, RunnerResult
 from app.translation.speakers import KNOWN_NAMES, usable_english
+
+if TYPE_CHECKING:
+    from app.translation.audit import AuditTerm
 
 PREPARE_STAGE = "prepare"
 FAILED_LIMIT = 3
@@ -256,7 +259,7 @@ _Item = TypeVar("_Item")
 @dataclass(frozen=True)
 class _Batch:
     kind: str
-    items: tuple[Candidate | SpeakerCandidate | StyleAsk, ...]
+    items: "tuple[Candidate | SpeakerCandidate | StyleAsk | AuditTerm, ...]"
 
 
 def _halves(batch: _Batch) -> list[_Batch]:
@@ -335,6 +338,11 @@ def _request_for(
     if batch.kind == STYLE_GUIDE_KEY:
         [ask] = _items(batch, StyleAsk)
         return _request_style_guide(env, ask, blocked=blocked)
+    if batch.kind == AUDIT_KIND:
+        from app.translation.audit import AuditTerm, audit_request  # it imports this module
+
+        items = _items(batch, AuditTerm)
+        return audit_request(env.project, env.characters, env.entries, items, env.guide, blocked=blocked), {}
     raise ValueError(f"unknown batch kind: {batch.kind}")
 
 
@@ -458,6 +466,10 @@ def _collect(
     if batch.kind == STYLE_GUIDE_KEY:
         [ask] = _items(batch, StyleAsk)
         return _collect_style_guide(env, ask, res)
+    if batch.kind == AUDIT_KIND:
+        from app.translation.audit import AuditTerm, collect_audit  # it imports this module
+
+        return _harvest_of(collect_audit(env.job_id, _items(batch, AuditTerm), res.replies, env.by_id))
     raise ValueError(f"unknown batch kind: {batch.kind}")
 
 
@@ -480,6 +492,8 @@ def _describe(batch: _Batch) -> str:
         return f"{n} glossary term{'' if n == 1 else 's'}"
     if batch.kind == "character":
         return f"{n} character{'' if n == 1 else 's'}"
+    if batch.kind == AUDIT_KIND:
+        return f"{n} audit term{'' if n == 1 else 's'}"
     return "the style guide"
 
 
@@ -611,12 +625,35 @@ def _without_stale_guide(db: Session, harvest: _Harvest) -> _Harvest:
     return harvest
 
 
+REPLACEABLE_AUDIT = ("pending", "flagged", "declined")
+
+
+def _without_replaced_audit(db: Session, harvest: _Harvest) -> _Harvest:
+    """The harvest as it is to be stored. An audit proposal replaces the term's pending, flagged or declined row;
+    when the owner accepted or rejected that row during the run, the owner's decision stays and the proposal is
+    dropped. The delete checks the status itself, so a decision that lands after the harvest was read still wins."""
+    dropped: set[int] = set()
+    for proposal in harvest.proposals:
+        if proposal.kind != AUDIT_KIND:
+            continue
+        held = (Proposal.kind == AUDIT_KIND, Proposal.key == proposal.key)
+        db.execute(delete(Proposal).where(*held, Proposal.status.in_(REPLACEABLE_AUDIT)))
+        if db.query(Proposal.id).filter(*held).first() is not None:
+            dropped.add(id(proposal))
+    if not dropped:
+        return harvest
+    gone = [p for p in harvest.proposals if id(p) in dropped]
+    declined = sum(p.status == "declined" for p in gone)
+    kept = tuple(p for p in harvest.proposals if id(p) not in dropped)
+    return _Harvest(kept, harvest.proposed - (len(gone) - declined), harvest.declined - declined, harvest.usable)
+
+
 def _store_batch(env: _Env, harvest: _Harvest) -> None:
     """Counts the batch, writes its proposals and the job's progress, and halts the run on the limit.
     One batch at a time: SQLite has one writer, and the counts and `chunks_done` are read and written back."""
     shared = env.shared
     with shared.lock, env.ctx.Session() as db:
-        harvest = _without_stale_guide(db, harvest)
+        harvest = _without_replaced_audit(db, _without_stale_guide(db, harvest))
         shared.proposed += harvest.proposed
         shared.declined += harvest.declined
         shared.failed_in_a_row = 0 if harvest.usable else shared.failed_in_a_row + 1
