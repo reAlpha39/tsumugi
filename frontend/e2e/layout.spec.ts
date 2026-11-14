@@ -491,6 +491,71 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('Reference Audit tab fits in both themes at both widths', async ({ page }) => {
+    const japanese = '秤事'.repeat(14)
+    const longWord = 'Hakarigoto'.repeat(12)
+    const longText = 'The audit saw this name rendered three ways, ' + 'and the model was unsure which one the story means. '.repeat(5)
+    const longNote = longText.slice(0, 300)
+    const lineIds = [123456789012, ...Array.from({ length: 39 }, (_, i) => 1000 + i)]
+    const base = { category: 'concept', entry_note: '', kind: 'fixed', suggested: '', term_lines: 60, sample_line_ids: [] as number[] }
+    const group = (spelling: string, ids: number[]) => ({ spelling, spellings: [spelling], count: ids.length, line_ids: ids })
+    const item = (id: number, key: string, status: string, note: string | null, payload: object) =>
+      ({ id, kind: 'audit', key, status, note, samples: [], payload: { ...base, english: '', decision: 'no_majority', groups: [], not_found: [], ...payload } })
+    const out = {
+      job: null,
+      counts: { waiting: 2, accepted: 1, declined: 1, rejected: 0 },
+      items: [
+        item(1, japanese, 'pending', longNote, {
+          groups: [group(longWord, lineIds), group('Weighing', [201, 202]), group('Scales', [203]), group('Balance of ' + 'x'.repeat(40), [204, 205, 206])],
+          not_found: [301, 302, 303],
+        }),
+        item(2, japanese + '二', 'flagged', null, {
+          groups: [group('Weighing', [201, 202]), group('Scales', [203])],
+          judged: { verdict: 'flag', reason: longText.slice(0, 300), gate: 'Two renderings tie.' },
+        }),
+        item(3, japanese + '三', 'accepted', null, {
+          english: 'Weighing', kind: 'flexible', forms: ['Scales'], decision: 'majority', accepted_by: 'audit',
+          groups: [group('Weighing', [201, 202]), group('Scales', [203])],
+          live: { state: 'edited' },
+        }),
+        item(4, japanese + '四', 'declined', null, { decision: 'not_term', groups: [group('Weighing', [201])] }),
+      ],
+    }
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout/audit', route => route.fulfill({ json: out }))
+    for (const theme of ['light', 'dark']) {
+      for (const width of [896, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/p/layout/reference')
+        await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+        await page.getByRole('tab', { name: /^Audit/ }).click()
+        const panel = page.getByRole('region', { name: 'Term audit' })
+        await expect(panel.getByRole('article')).toHaveCount(2)
+        for (const label of ['Accepted (1)', 'Declined (1)']) await panel.getByText(label).click()
+        await expect(panel.getByRole('article')).toHaveCount(4)
+        await expect(panel.getByRole('link', { name: '#123456789012' })).toBeVisible()
+        await expect(panel.getByText('and 28 more')).toBeVisible()
+        await expect(panel.getByRole('button', { name: 'Roll back' })).toBeDisabled()
+        const articles = await panel.getByRole('article').all()
+        for (const article of articles) {
+          const label = await article.getAttribute('aria-label')
+          const fit = await article.evaluate((el) => {
+            const box = el.getBoundingClientRect()
+            const outside = [...el.querySelectorAll('h2, p, dd, a, button, label')].filter((child) => {
+              const rect = child.getBoundingClientRect()
+              return rect.left < box.left - 1 || rect.right > box.right + 1
+            }).length
+            return { outside, cardOverflow: el.scrollWidth - el.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+          })
+          expect(fit.outside, `${label} children inside the card at ${width}px in ${theme}`).toBe(0)
+          expect(fit.cardOverflow, `${label} overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+          expect(fit.overflow, `document overflow at ${width}px in ${theme}`).toBeLessThanOrEqual(2)
+        }
+        await page.screenshot({ path: `/tmp/term-audit-${theme}-${width}.png`, fullPage: true })
+      }
+    }
+  })
+
   test('Reference detail shows the live glossary entry beside the proposal in both themes', async ({ page }) => {
     const japanese = '秤事'.repeat(14)
     const longNote = 'この語は儀式の場面でだけ使う。'.repeat(8) + ' Long English note without a break opportunity'.repeat(3)
