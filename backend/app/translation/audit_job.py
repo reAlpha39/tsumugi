@@ -179,12 +179,16 @@ def _settle_audit_batch(db: Session, env: _Env, judge: Runner, ids: Sequence[int
 
 def _settle_audit(env: _Env, judge: Runner | None) -> int:
     """The decision phase over this job's pending audit proposals: a consistent term, and a clear majority while the
-    Judge is Off, becomes an entry; with a Judge, the majorities go to it (`env` carries the judge's fallback). The
-    lines that disagree go back once, through recheck_terms. Returns how many."""
+    Judge is Off, becomes an entry; with a Judge, the majorities go to it (`env` carries the judge's fallback). A
+    term with a line that leaves it out waits for the owner either way (owner ruling 2026-11-14: such a line is often
+    a name said as "she" or "you", which an entry would send back). The lines that disagree go back once, through
+    recheck_terms. Returns how many."""
     mine = (Proposal.kind == AUDIT_KIND, Proposal.job_id == env.job_id)
     with env.ctx.Session() as db:
         majorities: list[int] = []
         for proposal in db.query(Proposal).filter(*mine, Proposal.status == "pending").order_by(Proposal.id).all():
+            if proposal.payload.get("not_found"):
+                continue
             decision = proposal.payload.get("decision")
             if decision == "consistent" or (decision == "majority" and judge is None):
                 _accept_automatically(db, env.job_id, proposal)

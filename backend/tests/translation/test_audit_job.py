@@ -164,12 +164,23 @@ def test_too_many_not_found_lines_wait_for_the_owner(project_ctx):
     assert entries(project_ctx) == {} and job.summary["audit"]["waiting"] == 1
 
 
-def test_one_not_found_line_in_four_is_accepted_and_sent_back(project_ctx):
+def test_a_consistent_term_with_one_not_found_line_waits_and_sends_nothing_back(project_ctx):
+    """A line leaving the term out is often a name said as "she" or "you", which is right (owner ruling 2026-11-14)."""
     rows = HANE[:3] + [("a.ks", "羽休山へ行く", "Go there.")]
     job = run_audit_job(project_ctx, rows, audit_runner(HANE_SPELLINGS))
-    assert proposals(project_ctx, kind="audit")["羽休山"].status == "accepted"
-    assert [s for _, s in line_states(project_ctx)] == ["accepted", "accepted", "accepted", "drafted"]
-    assert job.summary["audit"] == {**SUMMARY, "checked": 1, "accepted": 1, "sent_back": 1}
+    p = proposals(project_ctx, kind="audit")["羽休山"]
+    assert p.status == "pending" and p.payload["decision"] == "consistent" and len(p.payload["not_found"]) == 1
+    assert entries(project_ctx) == {} and {s for _, s in line_states(project_ctx)} == {"accepted"}
+    assert job.summary["audit"] == {**SUMMARY, "checked": 1, "waiting": 1}
+
+
+def test_a_majority_with_a_not_found_line_waits_without_a_judge(project_ctx):
+    rows = HANE + [("a.ks", "羽休山へ行く", "Go there.")]
+    job = run_audit_job(project_ctx, rows, audit_runner(HANE_SPELLINGS))
+    p = proposals(project_ctx, kind="audit")["羽休山"]
+    assert p.status == "pending" and p.payload["decision"] == "majority"
+    assert entries(project_ctx) == {} and {s for _, s in line_states(project_ctx)} == {"accepted"}
+    assert job.summary["audit"] == {**SUMMARY, "checked": 1, "waiting": 1}
 
 
 def test_each_call_is_logged_as_a_reply(project_ctx):
