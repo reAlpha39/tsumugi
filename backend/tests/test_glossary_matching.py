@@ -76,7 +76,8 @@ def test_old_database_gains_empty_source_exclusions(tmp_path):
     ("Nii-san!", "Nii-san", True),
     ("Kōhai, wait.", "Kōhai", True),
     ("Kōhais, wait.", "Kōhai", True),
-    ("Tooling up.", "tool", False),
+    ("Tooling up.", "tool", True),
+    ("A toolbox.", "tool", False),
     ("A catastrophe.", "cat", False),
     ("Daies.", "day", False),
     ("No term here.", "magical tool", False),
@@ -101,4 +102,38 @@ def test_qc_clears_the_glossary_warning_for_a_plural_and_keeps_it_for_a_wrong_te
 def test_a_flexible_entrys_forms_take_the_plural_rule_too():
     term = GlossaryTerm("店長さん", "Manager", forms=("shop manager",))
     issues = run_qc("店長さん", "The shop managers.", SAMPLE_CONFIG, [], QcEnv(glossary=(term,)))
+    assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
+
+
+@pytest.mark.parametrize("text,target,expected", [
+    ("They hijacked the bus.", "hijack", True),
+    ("A hijacking.", "hijack", True),
+    ("The hijacker ran.", "hijack", True),
+    ("The hijackers ran.", "hijack", True),
+    ("The presidential race.", "president", True),
+    ("The student council presidential election.", "student council president", True),
+    ("A reversible coat.", "reverse", True),
+    ("Reversing now.", "reverse", True),
+    ("He reversed it.", "reverse", True),
+    ("A readable sign.", "read", True),
+    ("Quickly done.", "quick", True),
+    ("He stopped.", "stop", True),
+    ("Stopping here.", "stop", True),
+    ("HIJACKED!", "hijack", True),
+    ("A headache.", "head", False),
+    ("Mikagamisaurus roars.", "Mikagami", False),
+    ("Presidentialism.", "president", False),
+    ("He used it.", "use", False),
+    ("An artist.", "art", False),
+    ("He lookked.", "look", False),
+    ("Showwed.", "show", False),
+    ("Hijackedly.", "hijack", False),
+])
+def test_target_mentioned_accepts_a_derived_form(text, target, expected):
+    assert target_mentioned(text, target) is expected
+
+
+def test_qc_clears_the_glossary_warning_for_a_derived_form():
+    env = QcEnv(glossary=(GlossaryTerm("乗っ取り", "hijack"),))
+    issues = run_qc("乗っ取りだ", "They hijacked it.", SAMPLE_CONFIG, [], env)
     assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
