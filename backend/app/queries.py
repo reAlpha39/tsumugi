@@ -14,6 +14,7 @@ from app.proposals import OPEN_STATUSES
 
 PIPELINE_RUN = Job.options["pipeline"].as_boolean()
 PREPARE_RUN = Job.options["prepare"].as_boolean()
+AUDIT_RUN = Job.options["audit"].as_boolean()
 
 
 def refuse_if_pipeline_running(db: Session) -> None:
@@ -28,6 +29,11 @@ def latest_pipeline_job(db: Session) -> Job | None:
 
 def latest_prepare_job(db: Session) -> Job | None:
     query = select(Job).where(PREPARE_RUN).order_by(Job.id.desc()).limit(1)
+    return db.scalars(query).first()
+
+
+def latest_audit_job(db: Session) -> Job | None:
+    query = select(Job).where(AUDIT_RUN).order_by(Job.id.desc()).limit(1)
     return db.scalars(query).first()
 
 

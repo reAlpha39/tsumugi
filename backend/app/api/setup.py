@@ -1,6 +1,7 @@
 """Setup and proposal routes: prepare job, proposal lists and triage actions."""
 
 import threading
+from collections import Counter
 from collections.abc import Sequence
 from typing import Literal
 
@@ -17,6 +18,7 @@ from app.projects import ProjectContext, parser_config
 from app.proposals import (
     AUDIT_KIND,
     KINDS,
+    OPEN_STATUSES,
     ProposalConflict,
     ProposalInvalid,
     accept,
@@ -29,13 +31,15 @@ from app.proposals import (
     rollback,
 )
 from app.qc.recheck import recheck_terms
-from app.queries import latest_prepare_job
+from app.queries import latest_audit_job, latest_prepare_job
+from app.translation.audit_job import run_audit
 from app.translation.candidates import plain_text
 from app.translation.events import runner_record
 from app.translation.name_job import run_name_speakers, speaker_lines
 from app.translation.pipeline import runner_for
 from app.translation.prepare import prepare_runner_for, run_prepare
 from app.translation.prepare_style import base_style_guide_text
+from app.translation.runners import Runner
 from app.translation.speakers import unnamed_tags
 
 router = APIRouter(prefix="/api/projects/{slug}")
@@ -189,12 +193,48 @@ def _proposal_out(db: Session, project: Project, prop: Proposal) -> dict:
     return _proposals_out(db, project, [prop])[0]
 
 
-@router.post("/prepare", status_code=201)
-def start_prepare(
-    request: Request,
-    body: PrepareIn | None = None,
-    ctx: ProjectContext = Depends(project_ctx),
-) -> dict:
+def _job_out(job: Job) -> dict:
+    log = job.log or []
+    return {
+        "id": job.id,
+        "status": job.status,
+        "chunks_done": job.chunks_done,
+        "chunks_total": job.chunks_total,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+        "summary": job.summary or {},
+        "runner": job.runner or {},
+        "errors": len(log),
+        "error": log[-1].get("error") if log else None,
+    }
+
+
+def _optional_runner(request: Request, project: Project, stage: str) -> Runner | None:
+    if not (project.stage_runners or {}).get(stage):
+        return None
+    try:
+        return runner_for(request.app.state.settings, project, stage)
+    except AgyPathError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    except LookupError:
+        raise HTTPException(status_code=409, detail=f"no {stage} runner") from None
+
+
+def _prepare_runners(request: Request, project: Project) -> tuple[Runner, Runner | None, Runner | None]:
+    """The Reference runner, the project's Fallback and its Judge (None when unset); a Scan and an audit read them alike."""
+    try:
+        runner = prepare_runner_for(request.app.state.settings, project)
+    except AgyPathError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    except LookupError:
+        raise HTTPException(status_code=409, detail="no prepare runner") from None
+    return runner, _optional_runner(request, project, "fallback"), _optional_runner(request, project, "judge")
+
+
+def _queue_reference_job(
+    request: Request, ctx: ProjectContext, stage: str, flag: str, extra_options: dict,
+) -> tuple[int, Runner, Runner | None, Runner | None]:
+    """Refuses a busy project, then records the queued Scan or audit job with the runners it will use."""
     lock = _import_lock(ctx.dir)
     if not lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail=BUSY)
@@ -203,54 +243,47 @@ def start_prepare(
             project = _project(db, ctx)
             if db.query(Job.id).filter(Job.status.in_(INTERRUPTED_STATUSES)).first():
                 raise HTTPException(status_code=409, detail="a run is already active")
-            try:
-                runner = prepare_runner_for(request.app.state.settings, project)
-            except AgyPathError as e:
-                raise HTTPException(status_code=409, detail=str(e)) from None
-            except LookupError:
-                raise HTTPException(status_code=409, detail="no prepare runner") from None
-            fallback = None
-            if (project.stage_runners or {}).get("fallback"):
-                try:
-                    fallback = runner_for(request.app.state.settings, project, "fallback")
-                except AgyPathError as e:
-                    raise HTTPException(status_code=409, detail=str(e)) from None
-                except LookupError:
-                    raise HTTPException(status_code=409, detail="no fallback runner") from None
-            judge = None
-            if (project.stage_runners or {}).get("judge"):
-                try:
-                    judge = runner_for(request.app.state.settings, project, "judge")
-                except AgyPathError as e:
-                    raise HTTPException(status_code=409, detail=str(e)) from None
-                except LookupError:
-                    raise HTTPException(status_code=409, detail="no judge runner") from None
+            runner, fallback, judge = _prepare_runners(request, project)
             runners = (
                 {"prepare": runner_record(runner)}
                 | ({"fallback": runner_record(fallback)} if fallback else {})
                 | ({"judge": runner_record(judge)} if judge else {})
             )
-
             job = Job(
-                stage="prepare",
+                stage=stage,
                 runner={"name": getattr(runner, "name", "unknown"), "model": getattr(runner, "model", "unknown")},
                 scope={},
                 summary={"runners": runners},
-                options={
-                    "prepare": True,
-                    "include_declined": body.include_declined if body else False,
-                    "fallback": fallback is not None,
-                },
+                options={flag: True} | extra_options | {"fallback": fallback is not None},
                 log=[],
             )
             db.add(job)
             db.commit()
-            job_id = job.id
+            return job.id, runner, fallback, judge
     finally:
         lock.release()
 
+
+@router.post("/prepare", status_code=201)
+def start_prepare(
+    request: Request,
+    body: PrepareIn | None = None,
+    ctx: ProjectContext = Depends(project_ctx),
+) -> dict:
+    include_declined = body.include_declined if body else False
+    job_id, runner, fallback, judge = _queue_reference_job(
+        request, ctx, "prepare", "prepare", {"include_declined": include_declined},
+    )
     base_style = base_style_guide_text(request.app.state.settings)
     threading.Thread(target=run_prepare, args=(ctx, job_id, runner, fallback, base_style, judge), daemon=True).start()
+    return {"id": job_id}
+
+
+@router.post("/audit", status_code=201)
+def start_audit(request: Request, ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    job_id, runner, fallback, judge = _queue_reference_job(request, ctx, "audit", "audit", {})
+    base_style = base_style_guide_text(request.app.state.settings)
+    threading.Thread(target=run_audit, args=(ctx, job_id, runner, fallback, base_style, judge), daemon=True).start()
     return {"id": job_id}
 
 
@@ -299,25 +332,11 @@ def get_proposals(
     with ctx.Session() as db:
         project = _project(db, ctx)
         job = latest_prepare_job(db)
-        job_out = None
-        if job is not None:
-            log = job.log or []
-            job_out = {
-                "id": job.id,
-                "status": job.status,
-                "chunks_done": job.chunks_done,
-                "chunks_total": job.chunks_total,
-                "started_at": job.started_at,
-                "finished_at": job.finished_at,
-                "summary": job.summary or {},
-                "runner": job.runner or {},
-                "errors": len(log),
-                "error": log[-1].get("error") if log else None,
-            }
+        job_out = _job_out(job) if job is not None else None
 
         grouped = (
             db.query(Proposal.kind, Proposal.status, func.count(Proposal.id))
-            .filter(Proposal.status.in_(NON_DECLINED_STATUSES))
+            .filter(Proposal.status.in_(NON_DECLINED_STATUSES), Proposal.kind != AUDIT_KIND)
             .group_by(Proposal.kind, Proposal.status)
             .all()
         )
@@ -349,6 +368,30 @@ def get_proposals(
             "flagged_by_kind": flagged_by_kind,
             "total": total,
             "items": items,
+        }
+
+
+def _audit_order(prop: Proposal) -> tuple[bool, int, int]:
+    """Waiting rows first, then the term in the most lines, then the older row."""
+    return prop.status not in OPEN_STATUSES, -(prop.payload or {}).get("term_lines", 0), prop.id
+
+
+@router.get("/audit")
+def get_audit(ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        project = _project(db, ctx)
+        job = latest_audit_job(db)
+        props = sorted(db.query(Proposal).filter(Proposal.kind == AUDIT_KIND).all(), key=_audit_order)
+        by_status = Counter(p.status for p in props)
+        return {
+            "job": _job_out(job) if job is not None else None,
+            "counts": {
+                "waiting": sum(by_status[s] for s in OPEN_STATUSES),
+                "accepted": by_status["accepted"],
+                "declined": by_status["declined"],
+                "rejected": by_status["rejected"],
+            },
+            "items": _proposals_out(db, project, props),
         }
 
 
