@@ -10,7 +10,7 @@ import { ProposalList } from '../components/setup/ProposalList'
 import { AuditPanel } from '../components/setup/AuditPanel'
 import { FlaggedItems } from '../components/setup/FlaggedItems'
 import { PendingForms } from '../components/setup/PendingForms'
-import { SetupHeader } from '../components/setup/SetupHeader'
+import { AuditTermsButton, SetupHeader } from '../components/setup/SetupHeader'
 import {
   acceptAllProposals,
   acceptProposal,
@@ -459,14 +459,7 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
             <p className="text-meta text-muted">No proposals yet.</p>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <BusyButton
-              className={secondaryButton}
-              title="Find names rendered more than one way in the translated lines"
-              onClick={handleAudit}
-              disabled={busy || auditRunning}
-            >
-              Audit terms
-            </BusyButton>
+            <AuditTermsButton className={secondaryButton} running={auditRunning} disabled={busy} onClick={handleAudit} />
             <BusyButton
               className={primaryButton}
               onClick={() => handleRun(false)}

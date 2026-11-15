@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { prepareJob } from '../../test/factories'
@@ -457,7 +457,9 @@ describe('SetupHeader', () => {
     expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
     unmount()
     const second = render(<SetupHeader {...props} job={prepareJob({ status: 'done' })} auditRunning />)
-    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
+    const auditing = screen.getByRole('button', { name: 'Auditing terms' })
+    expect(auditing).toBeDisabled()
+    expect(within(auditing).getByTestId('button-spinner')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
     second.unmount()

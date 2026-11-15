@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import type { PrepareJob } from '../../types'
 import { BusyButton } from '../common/BusyButton'
+import { ButtonSpinner } from '../common/ButtonSpinner'
 import { scanJudgeCounts } from '../common/judgeCounts'
 import { dangerButton, primaryButton, secondaryButton } from '../common/buttons'
 import { formatStarted } from '../logs/format'
@@ -19,6 +20,26 @@ export interface SetupHeaderProps {
   onAudit: () => void | Promise<void>
   /** A term audit is queued or running; it and the Scan must not overlap. */
   auditRunning: boolean
+}
+
+/** Audit terms; while an audit is queued or running it spins and says so, on whichever Reference tab is open. */
+export function AuditTermsButton({ running, disabled, className, onClick }: {
+  running: boolean
+  disabled: boolean
+  className: string
+  onClick: () => void | Promise<void>
+}): JSX.Element {
+  return (
+    <BusyButton
+      className={className}
+      disabled={disabled || running}
+      title="Find names rendered more than one way in the translated lines"
+      onClick={() => onClick()}
+    >
+      <ButtonSpinner on={running} />
+      {running ? 'Auditing terms' : 'Audit terms'}
+    </BusyButton>
+  )
 }
 
 function progressText(job: PrepareJob): string {
@@ -105,14 +126,12 @@ export function SetupHeader({
               {hasProposals ? 'Rescan' : 'Scan'}
             </BusyButton>
           )}
-          <BusyButton
+          <AuditTermsButton
             className={`${secondaryButton} order-1`}
-            disabled={busy || isRunning || auditRunning}
-            title="Find names rendered more than one way in the translated lines"
-            onClick={() => onAudit()}
-          >
-            Audit terms
-          </BusyButton>
+            running={auditRunning}
+            disabled={busy || isRunning}
+            onClick={onAudit}
+          />
           {(hasProposals || job !== null) && (
             <BusyButton
               className={`${secondaryButton} order-2`}

@@ -1,3 +1,4 @@
+import { LoaderCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import {
   acceptProposal, ApiError, getAudit, rejectProposal, restoreProposal, rollbackProposal, stopJob,
@@ -28,9 +29,28 @@ const isWaiting = (item: AuditProposal) => item.status === 'pending' || item.sta
 function JobLine({ job, busy, onStop }: { job: AuditJob; busy: boolean; onStop: () => void }): JSX.Element | null {
   if (isRunning(job)) {
     return (
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-body">{job.chunks_total === 0 ? 'Starting' : `Batch ${job.chunks_done} of ${job.chunks_total}`}</p>
-        <BusyButton className={dangerButton} disabled={busy} onClick={onStop}>Stop</BusyButton>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <LoaderCircle data-testid="audit-spinner" className="size-4 shrink-0 animate-spin text-indigo" aria-hidden />
+          <p className="text-body font-medium">Auditing terms</p>
+          <p className="text-meta text-muted">{job.chunks_total === 0 ? 'Starting' : `Batch ${job.chunks_done} of ${job.chunks_total}`}</p>
+          <BusyButton className={dangerButton} disabled={busy} onClick={onStop}>Stop</BusyButton>
+        </div>
+        {job.chunks_total > 0 && (
+          <div
+            role="progressbar"
+            aria-label="Audit progress"
+            aria-valuemin={0}
+            aria-valuemax={job.chunks_total}
+            aria-valuenow={job.chunks_done}
+            className="h-1.5 w-full overflow-hidden rounded-full bg-rule"
+          >
+            <div
+              className="h-full rounded-full bg-indigo-solid transition-all"
+              style={{ width: `${Math.min(100, (100 * job.chunks_done) / job.chunks_total)}%` }}
+            />
+          </div>
+        )}
       </div>
     )
   }

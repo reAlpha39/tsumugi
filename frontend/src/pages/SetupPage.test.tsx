@@ -1360,7 +1360,7 @@ describe('SetupPage', () => {
     render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled())
     expect(screen.getByRole('button', { name: 'Ask declined terms again' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Auditing terms' })).toBeDisabled()
   })
 
   it('the empty Reference state offers Audit terms and the Audit tab', async () => {
@@ -1384,6 +1384,6 @@ describe('SetupPage', () => {
     render(<MemoryRouter><SetupPage slug="dc5" /></MemoryRouter>)
     await screen.findByText('No proposals yet.')
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Scan' })).toBeDisabled())
-    expect(screen.getByRole('button', { name: 'Audit terms' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Auditing terms' })).toBeDisabled()
   })
 })
