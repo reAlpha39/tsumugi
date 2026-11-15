@@ -307,3 +307,13 @@ After the actions: glossary 71 entries, audit 12 waiting, 32 accepted, 1 rejecte
 **Seen, not fixed (minor):** after the owner accepts a rolled-back term again, its note still ends "(Accepted automatically: 4 of 4 lines say "Category".)" beside the "Accepted by you" pill. The rolled-back card itself (its "Rolled back" text) was not captured on screen; the rolled-back flag was read from `GET /audit`.
 
 **Touched on live `dc5fl`:** glossary entries 40 to 72 (job 38 and the four actions; the first カテゴリー entry was deleted by the rollback), lines sent back by job 38 (#2200, #2249, #4932, #6009, #8326, #10860, #13743, #14506, #17576, #18509, #20763, #25375, #25379, #25505, #28400, #28529) and by the actions (#26641, #12825), proposals 538, 737, 905 and 1284.
+
+## Minors fixed (2026-11-15)
+
+Commit `c06711f`, branch `fix/term-audit-minors`:
+
+- A rollback drops the "(Accepted automatically: …)" or "(Accepted by the judge: …)" reason from the proposal's note (`proposals.rollback`), so a term the owner accepts again reads only "Accepted by you". Proposal 905 (カテゴリー) on live `dc5fl` keeps its old note: it was accepted again before this fix.
+- A rendering that is a pronoun phrase ("this one", "that one", "you guys", "you all", "y'all", "yours truly", with or without a possessive) leaves its line not found, as a bare pronoun does. Whole phrases only: "One" or "Guy" as a name still groups.
+- The Audit card says why a majority whose other renderings only clip the main one waits: "The other renderings are shorter forms of the main one. Use the main one, or keep them as flexible if the short forms read right."
+
+Still deferred: a split only on whitespace never treats "Kougen" as a clip of "Kougen-san". Backend 5,730 passed, 10 failed (the nine known Siglus failures and `test_post_routes_honour_after`, which passes alone), 4 skipped; frontend 2,082 passed, build passes. No field check needed beyond the next audit run.
