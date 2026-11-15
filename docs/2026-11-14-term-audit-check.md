@@ -275,3 +275,12 @@ Limits of this pass:
 - The short-form rule was not exercised: this run agy called 出汁巻 (and バレンタイン, 弟くん, ジジイ) not a term, so no proposal was flexible. The rule rests on its unit tests and the sixth check's #2514.
 - The runner's term calls vary between runs (the fifth and sixth checks differ in which common words became terms), so one pass on agy is one sample; the like-for-like run on `vertex-gemini-3.8-flash` after the API key resets (2026-11-16 00:00 UTC) has not been made.
 - Assessor Y reported reading full context for 2 of 16 terms and 6 of 15 lines (packet A was too large to read whole); assessor X read the packets fully. Both labels agree on every item.
+
+## Review of the check fixes (2026-11-15)
+
+A fresh Claude Opus reviewer read `8eb7a9c`, `6a091b7` and `e18f36a`: nothing critical, three important findings, all fixed in `aba5c71`:
+
+- `e18f36a` accepted a short-form proposal automatically as consistent and flexible. That skipped the majority threshold (a 2/2 "Student Council President" / "student council" split was accepted), put a clip that drops meaning into the glossary as a listed form ("student council" for 生徒会長, "Mount" for 羽休山), and made an entry the owner could not roll back (its listed forms count as an edit). Now the proposal keeps its own decision, records `short_forms`, and the job leaves it for the owner, Judge or not; nothing is sent back. The sixth check's 出汁巻 would wait for the owner (one more than its 18).
+- `6a091b7` dropped "my" from "my lady" and "your" from a lowercase "your highness", giving entries "lady" and "highness". Forms of address (lady, lord, liege, highness, majesty, grace, excellency) now keep the possessive.
+
+Both changes only hold back what the job decides or keep a spelling whole, so the seventh check's measured outcome stands: none of its proposals had short forms, and no rendering in it was a possessive address. Deferred minors: self-references outside the pronoun list ("This one", "you guys") still group; a split only on whitespace never treats "Kougen" as a clip of "Kougen-san" (it stays a majority).
