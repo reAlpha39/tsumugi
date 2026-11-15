@@ -262,13 +262,16 @@ _PRONOUNS = frozenset(
     "i me my mine myself you your yours yourself yourselves he him his himself she her hers herself "
     "it its itself we us our ours ourselves they them their theirs themselves".split()
 )
+# Phrases that stand for a pronoun ("This one" for a speaker's self-reference); whole phrases only, so "One" or
+# "Guy" as a name still groups.
+_PRONOUN_PHRASES = frozenset(("this one", "that one", "you guys", "you all", "y all", "yours truly"))
 
 
 def _only_pronouns(rendering: str) -> bool:
     """A rendering that is only a pronoun ("your" for いっくん in "your grandma") names no spelling of the term: its
     line counts as leaving the term out, so the proposal waits for the owner instead of sending that line back."""
     words = _LETTER_RUN.findall(_POSSESSIVE.sub("", rendering).casefold())
-    return bool(words) and all(w in _PRONOUNS for w in words)
+    return bool(words) and (all(w in _PRONOUNS for w in words) or " ".join(words) in _PRONOUN_PHRASES)
 
 
 def _exact_spellings(renderings: Mapping[int, str], english: Mapping[int, str]) -> Counter[str]:

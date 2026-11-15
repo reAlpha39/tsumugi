@@ -300,7 +300,13 @@ def test_a_rendering_that_is_only_a_pronoun_makes_no_group(pronoun):
     assert group_renderings({1: pronoun}, {1: f"Ask {pronoun} now."}) == []
 
 
-@pytest.mark.parametrize("rendering", ["Your Highness", "Hermione", "Itsuki", "Her Majesty"])
+@pytest.mark.parametrize("phrase", ["This one", "this one's", "that one", "you guys", "You all", "y'all", "yours truly"])
+def test_a_self_reference_outside_the_pronouns_makes_no_group(phrase):
+    """Seventh check's deferred minor: "This one" and "you guys" grouped as if they spelled the term."""
+    assert group_renderings({1: phrase}, {1: f"Ask {phrase} now."}) == []
+
+
+@pytest.mark.parametrize("rendering", ["Your Highness", "Hermione", "Itsuki", "Her Majesty", "Guy", "One"])
 def test_a_rendering_with_more_than_a_pronoun_still_groups(rendering):
     assert shape(group_renderings({1: rendering}, {1: f"Ask {rendering} now."})) == [(rendering, (1,))]
 
