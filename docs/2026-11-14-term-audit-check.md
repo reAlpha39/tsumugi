@@ -222,3 +222,22 @@ Same setup as the third check (copy of `dc5fl`, `vertex-gemini-3.8-flash`, fallb
 What it does show: the model again rendered いっくん as "your" in "…even your grandma are involved too.", and that line is now in `not_found` (group "Ikkun" 6 of 7 lines), so the term waits for the owner rather than sending the line back. Live `dc5fl` unchanged (`4328538106df789b`); the box task and folder were removed.
 
 Next: run the check again after the key resets.
+
+## Fifth check, on agy (2026-11-15)
+
+Code `8eb7a9c`. At the owner's choice the copy's Reference and Judge slots used `agy-gemini-medium` (the agy CLI, Gemini 3.8 Flash medium) with `agy-gemini-low` as fallback, because the API key had reached its weekly limit; live settings untouched. Fresh SQLite backup of live `dc5fl` (`4328538106df789b…` before and after). 846 terms, 6,798 s (212 requests about 40 s each, two at a time), one fallback, no failure. End line: 29 accepted automatically, 14 settled by the Judge (12 accepted, 2 edited), 782 declined, 21 left for the owner, 26 lines sent back. Same two blind Claude Opus assessors' brief as before.
+
+| Condition | Needed | Measured | Holds |
+|---|---|---|---|
+| 1. Proposals with 2+ renderings both call a real inconsistency | ≥ 80% | 21 of 30 (70%) | **no** |
+| 2. Proposals left for the owner | ≤ 30 | 21 | yes |
+| 3. Sent-back lines both call correct as they stand | 0 | 1 of 26 | **no** |
+
+**Verdict: fail on conditions 1 and 3.** The pronoun fix held: いっくん's "your grandma" line was not sent back. The failures come mostly from the runner, not the code:
+
+- Six of the nine "not" are words the API runner called not a term in the third check and agy called terms: 麻雀大会 (tournaments / tourney), ジジイ (old man / old geezer / old guy), 食堂 (cafeteria / a made-up "Diner" name), エイプリルフール (April Fools' Day / April Fools'), ミスコン (beauty pageant / pageant), 会長選 (election, abbreviated in the Japanese too). Of these the Judge accepted ジジイ and 食堂.
+- The one sent-back line both call correct is #27, "an old guy his age" for a generic ジジイ, sent back because the Judge accepted ジジイ = "old man".
+- Two "not" are grouping gaps the code could close: 弟くん, where the model returned "Your little brother" and "our little brother" as their own spellings (a leading possessive pronoun is not dropped the way a leading article is), and 分家, where it returned "branch family's place" for one line.
+- バレンタイン ("Valentine's" / "Valentine's Day") is the same short-form case as the third check.
+
+Not comparable with the third check: a different runner changed which words count as terms. A run on `vertex-gemini-3.8-flash` after the key resets is the like-for-like check of `8eb7a9c`.
