@@ -312,7 +312,7 @@ After the actions: glossary 71 entries, audit 12 waiting, 32 accepted, 1 rejecte
 
 Commit `c06711f`, branch `fix/term-audit-minors`:
 
-- A rollback drops the "(Accepted automatically: …)" or "(Accepted by the judge: …)" reason from the proposal's note (`proposals.rollback`), so a term the owner accepts again reads only "Accepted by you". Proposal 905 (カテゴリー) on live `dc5fl` keeps its old note: it was accepted again before this fix.
+- A rollback drops the "(Accepted automatically: …)" or "(Accepted by the judge: …)" reason from the proposal's note (`proposals.rollback`), so a term the owner accepts again reads only "Accepted by you". カテゴリー on live `dc5fl` keeps its old note: it was accepted again before this fix.
 - A rendering that is a pronoun phrase ("this one", "that one", "you guys", "you all", "y'all", "yours truly", with or without a possessive) leaves its line not found, as a bare pronoun does. Whole phrases only: "One" or "Guy" as a name still groups.
 - The Audit card says why a majority whose other renderings only clip the main one waits: "The other renderings are shorter forms of the main one. Use the main one, or keep them as flexible if the short forms read right."
 
