@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 
 from app.db.models import Character, GlossaryEntry, Line, Project, Proposal
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
+from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.glossary_matching import target_mentioned
 from app.importer import ORPHANED
 from app.qc.rules import glossary_source
@@ -348,15 +349,29 @@ def decide(is_term: bool, sizes: Sequence[int], found: int, term_lines: int) -> 
     return shape
 
 
+def _words(spelling: str) -> list[str]:
+    return [_POSSESSIVE.sub("", word).casefold() for word in spelling.split()]
+
+
+def _short_form(short: str, full: str) -> bool:
+    """`short` is the leading words of `full` ("Dashimaki" of "dashimaki tamago", "Valentine's" of "Valentine's Day")."""
+    s, f = _words(short), _words(full)
+    return 0 < len(s) < len(f) and f[: len(s)] == s
+
+
 def audit_proposal(job_id: int, term: AuditTerm, parsed: AuditReply, english: Mapping[int, str]) -> Proposal:
     groups = group_renderings(parsed.renderings, english)
     covered = {i for g in groups for i in g.line_ids}
-    decision = decide(parsed.is_term, [len(g.line_ids) for g in groups], len(covered), len(term.line_ids))
+    # Every other rendering only clips the main one: the lines agree, and the entry lists the short forms, so QC
+    # does not send their lines back (dc5fl #2514 "Dashimaki").
+    clipped = len(groups) > 1 and all(_short_form(s, groups[0].spelling) for g in groups[1:] for s in g.spellings)
+    sizes = [len(covered)] if clipped else [len(g.line_ids) for g in groups]
+    decision = decide(parsed.is_term, sizes, len(covered), len(term.line_ids))
     payload = {
         "english": groups[0].spelling if groups else "",
         "category": parsed.category,
         "entry_note": "",
-        "kind": "fixed",
+        "kind": KIND_FLEXIBLE if clipped else KIND_FIXED,
         "suggested": parsed.english if parsed.is_term else "",
         "decision": decision,
         "groups": [
