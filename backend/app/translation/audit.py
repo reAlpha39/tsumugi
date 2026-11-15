@@ -8,7 +8,6 @@ from dataclasses import dataclass, replace
 
 from app.db.models import Character, GlossaryEntry, Line, Project, Proposal
 from app.engines.kirikiri.ks_parser import ParseError, ParserConfig
-from app.glossary_forms import KIND_FIXED, KIND_FLEXIBLE
 from app.glossary_matching import target_mentioned
 from app.importer import ORPHANED
 from app.qc.rules import glossary_source
@@ -254,8 +253,10 @@ class Group:
 
 
 # A leading article, or a possessive pronoun before a lowercase word ("your little brother"); a possessive
-# before a capital is a title ("Your Highness") and stays.
-_LEADING_ARTICLE = re.compile(r"^(?:(?i:the|an?) |(?i:my|your|our|his|her|their|its) (?=[a-z]))")
+# before a capital is a title ("Your Highness") and stays, as does one in a form of address ("my lady").
+_LEADING_ARTICLE = re.compile(
+    r"^(?:(?i:the|an?) |(?i:my|your|our|his|her|their|its) (?=[a-z])(?!(?:lady|lord|liege|highness|majesty|grace|excellency)\b))"
+)
 _POSSESSIVE = re.compile(r"['’]s?$")
 _PRONOUNS = frozenset(
     "i me my mine myself you your yours yourself yourselves he him his himself she her hers herself "
@@ -362,16 +363,16 @@ def _short_form(short: str, full: str) -> bool:
 def audit_proposal(job_id: int, term: AuditTerm, parsed: AuditReply, english: Mapping[int, str]) -> Proposal:
     groups = group_renderings(parsed.renderings, english)
     covered = {i for g in groups for i in g.line_ids}
-    # Every other rendering only clips the main one: the lines agree, and the entry lists the short forms, so QC
-    # does not send their lines back (dc5fl #2514 "Dashimaki").
+    decision = decide(parsed.is_term, [len(g.line_ids) for g in groups], len(covered), len(term.line_ids))
+    # Every other rendering only clips the main one ("Dashimaki" of "dashimaki tamago", dc5fl #2514): a fixed entry
+    # would send those lines back, but a clip can also drop meaning ("student council" of "student council
+    # president"), so the job leaves the term to the owner, who can make it flexible.
     clipped = len(groups) > 1 and all(_short_form(s, groups[0].spelling) for g in groups[1:] for s in g.spellings)
-    sizes = [len(covered)] if clipped else [len(g.line_ids) for g in groups]
-    decision = decide(parsed.is_term, sizes, len(covered), len(term.line_ids))
     payload = {
         "english": groups[0].spelling if groups else "",
         "category": parsed.category,
         "entry_note": "",
-        "kind": KIND_FLEXIBLE if clipped else KIND_FIXED,
+        "kind": "fixed",
         "suggested": parsed.english if parsed.is_term else "",
         "decision": decision,
         "groups": [
@@ -379,6 +380,7 @@ def audit_proposal(job_id: int, term: AuditTerm, parsed: AuditReply, english: Ma
             for g in groups
         ],
         "not_found": [i for i in term.line_ids if i not in covered],
+        "short_forms": [s for g in groups[1:] for s in g.spellings] if clipped else [],
         "term_lines": len(term.line_ids),
         "sample_line_ids": [s.line_id for s in term.samples],
     }
