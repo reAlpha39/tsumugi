@@ -556,6 +556,52 @@ test.describe('layout sweep', () => {
     }
   })
 
+  test('a long Audit tab scrolls inside the panel, keeping the header and the bottom padding', async ({ page }) => {
+    // dc5fl (2026-11-15): with proposals on the page the Audit tab outgrew the frame, the header scrolled away and the
+    // last collapsed list sat on the window's bottom edge.
+    const group = (spelling: string, ids: number[]) => ({ spelling, spellings: [spelling], count: ids.length, line_ids: ids })
+    const item = (id: number, status: string, payload: object) => ({
+      id, kind: 'audit', key: `用語${id}`, status, note: 'A school club; one line spells it another way.', samples: [],
+      payload: {
+        category: 'concept', entry_note: '', kind: 'fixed', suggested: '', term_lines: 3, sample_line_ids: [], english: 'Drama Club',
+        decision: 'no_majority', groups: [group('Drama Club', [1, 2]), group('drama club', [3])], not_found: [], ...payload,
+      },
+    })
+    const audit = {
+      job: null,
+      counts: { waiting: 6, accepted: 0, declined: 1, rejected: 1 },
+      items: [...Array.from({ length: 6 }, (_, i) => item(i + 1, 'pending', {})), item(20, 'declined', { decision: 'not_term' }), item(30, 'rejected', {})],
+    }
+    const proposals = {
+      job: null, counts: { pending: 1, accepted: 0, rejected: 0, declined: 0, flagged: 0 },
+      pending_by_kind: { glossary: 1, character: 0, style_guide: 0 }, flagged_by_kind: {}, total: 1,
+      items: [{
+        id: 900, kind: 'glossary', key: '秤事', status: 'pending', note: null, samples: [], job_id: null,
+        payload: { english: 'Hakarigoto', category: 'concept', entry_note: '', kind: 'fixed', marker: '', evidence: { form_lines: 3, term_lines: 4 }, sample_line_ids: [] },
+      }],
+    }
+    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    await page.route('**/api/projects/layout/audit', route => route.fulfill({ json: audit }))
+    await page.route('**/api/projects/layout/proposals**', route => route.request().method() === 'GET' ? route.fulfill({ json: proposals }) : route.continue())
+    for (const width of [896, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/p/layout/reference')
+      await page.getByRole('tab', { name: /^Audit/ }).click()
+      const panel = page.getByRole('region', { name: 'Term audit' })
+      await expect(panel.getByRole('article')).toHaveCount(6)
+      const frame = await page.evaluate(() => {
+        const main = document.querySelector('main')!
+        return main.scrollHeight - main.clientHeight
+      })
+      expect(frame, `the page frame does not scroll at ${width}px`).toBeLessThanOrEqual(1)
+      const last = panel.getByText('Rejected (1)')
+      await last.scrollIntoViewIfNeeded()
+      await expect(page.getByRole('heading', { name: 'Reference' })).toBeInViewport()
+      const gap = await last.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom)
+      expect(gap, `space below the last row at ${width}px`).toBeGreaterThanOrEqual(16)
+    }
+  })
+
   test('Reference detail shows the live glossary entry beside the proposal in both themes', async ({ page }) => {
     const japanese = '秤事'.repeat(14)
     const longNote = 'この語は儀式の場面でだけ使う。'.repeat(8) + ' Long English note without a break opportunity'.repeat(3)
