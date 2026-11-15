@@ -255,3 +255,23 @@ Code `6a091b7`: a leading possessive pronoun before a lowercase word is dropped 
 **Verdict: fail on condition 3 only.** The prompt sentence removed the common words of the fifth check (declined 795 against 782; none of 麻雀大会, ジジイ, 食堂, エイプリルフール, ミスコン or 会長選 reached the packet), and 弟くん's possessive renderings grouped.
 
 The one "not" and the one wrong send-back are the same proposal: 出汁巻 ("dashimaki tamago" on four lines, "Dashimaki" on #2514). Both assessors call "Dashimaki" a clipped form of the same dish in an excited line; the Judge accepted the majority, so #2514 was sent back. This is the short-form case seen in the third check (バレンタイン, "Valentine's" against "Valentine's Day"): a rendering that is the leading word of the majority rendering.
+
+## Seventh check, on agy (2026-11-15)
+
+Code `e18f36a`: when every other rendering is the leading words of the main one ("Dashimaki" of "dashimaki tamago", "Valentine's" of "Valentine's Day"), the proposal is consistent and the entry flexible, with the short forms as listed forms, so glossary QC does not send their lines back. Any other rendering beside a short form keeps the proposal a majority for the Judge (体育祭's "sports" stays its own group because "Sports Day" sits beside it).
+
+Same setup as the fifth and sixth checks: copy of `dc5fl`, Reference and Judge on `agy-gemini-medium`, fallback `agy-gemini-low`, live settings untouched, fresh SQLite backup (`4328538106df789b…` before and after; box task and folder removed). 846 terms, 6,408 s, no failure. End line: 24 accepted automatically, 7 settled by the Judge (6 accepted, 1 edited), 801 declined, 14 left for the owner, 15 lines sent back. Same two blind Claude Opus assessors' brief.
+
+| Condition | Needed | Measured | Holds |
+|---|---|---|---|
+| 1. Proposals with 2+ renderings both call a real inconsistency | ≥ 80% | 16 of 16 (100%) | yes |
+| 2. Proposals left for the owner | ≤ 30 | 14 | yes |
+| 3. Sent-back lines both call correct as they stand | 0 | 0 of 15 | yes |
+
+**Verdict: pass on all three conditions.**
+
+Limits of this pass:
+
+- The short-form rule was not exercised: this run agy called 出汁巻 (and バレンタイン, 弟くん, ジジイ) not a term, so no proposal was flexible. The rule rests on its unit tests and the sixth check's #2514.
+- The runner's term calls vary between runs (the fifth and sixth checks differ in which common words became terms), so one pass on agy is one sample; the like-for-like run on `vertex-gemini-3.8-flash` after the API key resets (2026-11-16 00:00 UTC) has not been made.
+- Assessor Y reported reading full context for 2 of 16 terms and 6 of 15 lines (packet A was too large to read whole); assessor X read the packets fully. Both labels agree on every item.
