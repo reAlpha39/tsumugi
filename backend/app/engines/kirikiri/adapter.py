@@ -34,6 +34,7 @@ from app.engines.kirikiri.ks_parser import (
     ParserConfig,
     StaleRegion,
     decode_script,
+    looks_like_kag,
     parse,
     render_script,
 )
@@ -241,7 +242,10 @@ class KirikiriAdapter(EngineAdapter):
         try:
             regions = parse(text, config)
         except ParseError as e:
-            raise ImportFailed(rel, e.line_no, e.reason) from e
+            if looks_like_kag(text):
+                raise ImportFailed(rel, e.line_no, e.reason) from e
+            target.unlink()  # a `.ks` with no KAG at all is a data file, dropped like a system script
+            return None
         if not regions:
             target.unlink()
             return None

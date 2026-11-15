@@ -121,6 +121,19 @@ def test_parse_error_reports_file_and_line(tmp_path):
     assert e.value.relative_path == "first.ks" and e.value.line_no == 2
 
 
+def test_a_ks_with_no_kag_is_a_data_file_and_is_skipped(tmp_path):
+    # Ousama Renai: scenario/立ち絵情報.ks is a TJS array, not a KAG script. It must not fail the whole import,
+    # and it is dropped like a system script, not reported as an unreadable scene.
+    data = "(const) [\r\n void,\r\n 1540\r\n ]\r\n"
+    g = game(tmp_path, {"scenario/立ち絵情報.ks": ks_bytes(data, "utf-16"),
+                        "scenario/first.ks": ks_bytes(SAMPLE_KS, "cp932")})
+    res = KirikiriAdapter(load_settings()).import_scripts(
+        g, None, tmp_path / "w", SAMPLE_CONFIG.to_dict(), frozenset(), None
+    )
+    assert [f.relative_path for f in res.files] == ["scenario/first.ks"]
+    assert res.unreadable == []
+
+
 def test_no_scripts_message(tmp_path):
     g = game(tmp_path, {"bg.png": b"x"})
     with pytest.raises(ImportFailed) as e:

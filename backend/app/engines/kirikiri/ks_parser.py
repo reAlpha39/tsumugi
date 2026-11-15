@@ -31,6 +31,15 @@ def looks_like_text(text: str) -> bool:
     return _BAD_CHARS.search(text) is None
 
 
+# A KAG tag, command or label. A data file a `.ks` extension hides (Ousama Renai's 立ち絵情報.ks is a
+# TJS array) holds none, so the parser's own error over it is not worth failing a whole import.
+_KAG_EVIDENCE = re.compile(r"\[[^\s\]]|^[ \t]*[@*]", re.MULTILINE)
+
+
+def looks_like_kag(text: str) -> bool:
+    return _KAG_EVIDENCE.search(text) is not None
+
+
 def decode_script(data: bytes) -> tuple[str, str]:
     try:
         if data.startswith(b"\xff\xfe"):
