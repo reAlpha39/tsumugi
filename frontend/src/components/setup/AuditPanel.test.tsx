@@ -108,6 +108,32 @@ describe('AuditPanel', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
   })
 
+  it('shows a spinner and a progress bar while the job runs', async () => {
+    vi.spyOn(api, 'getAudit').mockResolvedValue(out([], job({ status: 'running', chunks_done: 2, chunks_total: 5, finished_at: null })))
+    mount()
+    expect(await screen.findByText('Auditing terms')).toBeInTheDocument()
+    expect(screen.getByTestId('audit-spinner')).toBeInTheDocument()
+    const bar = screen.getByRole('progressbar', { name: 'Audit progress' })
+    expect(bar).toHaveAttribute('aria-valuenow', '2')
+    expect(bar).toHaveAttribute('aria-valuemax', '5')
+  })
+
+  it('shows the spinner but no bar before the batches are known', async () => {
+    vi.spyOn(api, 'getAudit').mockResolvedValue(out([], job({ status: 'queued', chunks_done: 0, chunks_total: 0, finished_at: null })))
+    mount()
+    expect(await screen.findByText('Auditing terms')).toBeInTheDocument()
+    expect(screen.getByTestId('audit-spinner')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('shows no spinner once the job ends', async () => {
+    vi.spyOn(api, 'getAudit').mockResolvedValue(out([], job({ status: 'done' })))
+    mount()
+    await screen.findByText('Nothing waits for you.')
+    expect(screen.queryByTestId('audit-spinner')).not.toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
   it('says Starting at 0 of 0', async () => {
     vi.spyOn(api, 'getAudit').mockResolvedValue(out([], job({ status: 'queued', chunks_done: 0, chunks_total: 0, finished_at: null })))
     mount()
