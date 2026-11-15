@@ -79,6 +79,13 @@ describe('AuditCard', () => {
     expect(within(card).queryByText(text)).not.toBeInTheDocument()
   })
 
+  it('a majority whose other renderings only clip the main one says why it waits', () => {
+    const text = 'The other renderings are shorter forms of the main one. Use the main one, or keep them as flexible if the short forms read right.'
+    const { card } = mount(withPayload(1, { decision: 'majority', short_forms: ["Valentine's"] }))
+    expect(within(card).getByText(text)).toBeInTheDocument()
+    expect(within(card).queryByText(/did not settle/)).not.toBeInTheDocument()
+  })
+
   it('says the code check first when the judge was gated', () => {
     const flagged = withPayload(3, { judged: { verdict: 'flag', reason: 'Unsure', gate: 'Changes meaning' } }, { status: 'flagged' })
     const text = mount(flagged).card.textContent ?? ''

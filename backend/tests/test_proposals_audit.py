@@ -112,6 +112,18 @@ def test_rollback_drops_accepted_by(db):
     assert "accepted_by" not in p.payload and "settled" not in p.payload
 
 
+@pytest.mark.parametrize(
+    "suffix", ['(Accepted automatically: 4 of 4 lines say "Category".)', "(Accepted by the judge: Most lines (3) agree.)"]
+)
+def test_rollback_drops_the_accept_reason_from_the_note(db, suffix):
+    """カテゴリー on dc5fl (field check): accepted again by the owner, its note still said accepted automatically."""
+    p = audit_row(db)
+    accept(db, p)
+    p.note = f"A mage rank. {suffix}"
+    rollback(db, p)
+    assert p.note == "A mage rank."
+
+
 def test_rolling_back_an_audit_proposal_marks_it_rolled_back(db):
     p = audit_row(db)
     accept(db, p)

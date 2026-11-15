@@ -22,6 +22,8 @@ const WHY_WAITING: Record<AuditDecision, string> = {
 const ROLLED_BACK = 'Rolled back: the audit will not ask about this term again; decide it here.'
 const LEFT_OUT =
   'Some lines leave the term out (often a name said as he, she or you). Pick a rendering if those lines should use it, or reject the term.'
+const SHORT_FORMS =
+  'The other renderings are shorter forms of the main one. Use the main one, or keep them as flexible if the short forms read right.'
 
 const plural = (n: number) => `${n} line${n === 1 ? '' : 's'}`
 
@@ -62,9 +64,11 @@ function WhyWaiting({ item }: { item: AuditProposal }): JSX.Element | null {
       </div>
     )
   }
-  // A consistent or majority term waits only because a line leaves it out (owner ruling 2026-11-14).
+  // A consistent or majority term waits because a line leaves it out (owner ruling 2026-11-14), or, for a
+  // majority, because its other renderings only clip the main one (audit_job._settle_audit).
   const leftOut = item.payload.not_found.length > 0 && (decision === 'consistent' || decision === 'majority')
-  const text = item.payload.rolled_back ? ROLLED_BACK : leftOut ? LEFT_OUT : WHY_WAITING[decision]
+  const clipped = (item.payload.short_forms?.length ?? 0) > 0 && decision === 'majority'
+  const text = item.payload.rolled_back ? ROLLED_BACK : leftOut ? LEFT_OUT : clipped ? SHORT_FORMS : WHY_WAITING[decision]
   return text ? <p className="mt-2 text-body">{text}</p> : null
 }
 

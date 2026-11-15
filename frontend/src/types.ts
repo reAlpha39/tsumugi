@@ -650,6 +650,8 @@ export interface AuditPayload {
   decision: AuditDecision
   groups: AuditGroup[]
   not_found: number[]
+  /** The other groups' spellings when each only clips the main one; such a term waits for the owner. */
+  short_forms?: string[]
   term_lines: number
   sample_line_ids: number[]
   forms?: string[]

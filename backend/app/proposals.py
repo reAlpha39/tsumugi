@@ -1,5 +1,6 @@
 """Proposal rules: accept, reject, restore, rollback, accept-all and reject-remaining."""
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -22,6 +23,8 @@ KINDS = ("glossary", "character", "style_guide")
 STYLE_GUIDE_KEY = "style_guide"
 AUDIT_KIND = "audit"  # the term audit's proposals: not in KINDS, so the Scan, Accept all and Reject remaining leave them alone
 OPEN_STATUSES = ("pending", "flagged")  # waiting for the owner; a flagged one is a pending one the judge doubted
+# The reason the audit or the judge appends to the note when it accepts for the owner (always last); a rollback drops it.
+_ACCEPT_REASON = re.compile(r"\s*\(Accepted (?:automatically|by the judge): .*\Z", re.S)
 
 
 class ProposalConflict(Exception):
@@ -328,6 +331,7 @@ def rollback(db: Session, proposal: Proposal) -> None:
     else:
         raise ProposalConflict(f"unknown proposal kind: {proposal.kind}")
     proposal.status = "pending"
+    proposal.note = _ACCEPT_REASON.sub("", proposal.note or "")
     kept = {k: v for k, v in (proposal.payload or {}).items() if k not in ("settled", "accepted_by")}
     # A rolled-back audit term is the owner's to decide: the audit never asks about it again or replaces it.
     proposal.payload = {**kept, "rolled_back": True} if proposal.kind == AUDIT_KIND else kept
