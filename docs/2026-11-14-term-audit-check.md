@@ -284,3 +284,26 @@ A fresh Claude Opus reviewer read `8eb7a9c`, `6a091b7` and `e18f36a`: nothing cr
 - `6a091b7` dropped "my" from "my lady" and "your" from a lowercase "your highness", giving entries "lady" and "highness". Forms of address (lady, lord, liege, highness, majesty, grace, excellency) now keep the possessive.
 
 Both changes only hold back what the job decides or keep a spelling whole, so the seventh check's measured outcome stands: none of its proposals had short forms, and no rendering in it was a possessive address. Deferred minors: self-references outside the pronoun list ("This one", "you guys") still group; a split only on whitespace never treats "Kougen" as a clip of "Kougen-san" (it stays a majority).
+
+## Field check on live `dc5fl` (2026-11-15)
+
+Windows `main` `9bd9bbd`, server restarted by the owner. The project's Reference and Judge slots were set to `agy-gemini-medium` and Fallback to `agy-gemini-low` for the run (the API key is out until 2026-11-16), then put back to the saved slots afterwards (`agy-gemini-4-medium`, `vertex-gemini-3.8-flash`, `vertex-deepseek-4.1-flash`; read back equal).
+
+**Run (job 38):** 846 terms, 212 batches, 1 h 37 min, no failure. Summary line: 846 checked, 22 accepted automatically, 8 settled by the Judge (7 accepted, 1 edited), 801 declined, 15 left for you, 16 lines sent back. Glossary 39 to 69 entries.
+
+**Waiting list against the summary:** the tab's Waiting count and `GET /audit` both say 15, and each of the 15 waits for its stated reason: 5 consistent and 3 majority terms with a line that leaves the term out, 7 with no majority. The 30 accepted proposals are the 22 automatic plus the 8 judged. The minority renderings of the accepted entries are on 17 lines; 16 are in Triage as `Glossary`, the summary's 16. The 17th, #27567, names both 山岳部 and 登山部 ("the mountaineering and hiking clubs"), was grouped under "mountaineering club", already holds "hiking clubs" and stays accepted. The Judge's one edit, 登山部 to "hiking club" against a 2-to-1 majority for "mountaineering club", keeps it apart from 山岳部 and is right.
+
+**Actions, on terms read against their lines** (through the UI in Playwright's Chromium, headless, from the Mac):
+
+- Pick a rendering: 香々見学園, Use "Kagami Academy" (fixed, entry 70). #26641 ("Kagami's seniors") was sent back.
+- Keep several: 子供会, "children's club" and "children's association" kept as flexible (entry 71). #12825 ("kids' association") was sent back; Roll back is disabled with "A flexible entry can't be rolled back; change it in Settings > Glossary."
+- Not a term: 本校一年一組 (本校 plus 一年一組, which has its own entry), now Rejected with Restore.
+- Roll back an automatic entry: カテゴリー ("Category", a mage rank, correct). The entry was removed and the proposal returned to the waiting list marked rolled back; then Use "Category" accepted it again (entry 72), so the glossary holds the same entry.
+
+After the actions: glossary 71 entries, audit 12 waiting, 32 accepted, 1 rejected, Triage 29 to 31. No error shown.
+
+**Layout:** the Audit tab in Light and Dark at 1440 and 896 px, before and after the actions: no page overflow and no card wider than its box; waiting cards, accepted cards with their pills and the disabled Roll back with its reason read correctly in both themes.
+
+**Seen, not fixed (minor):** after the owner accepts a rolled-back term again, its note still ends "(Accepted automatically: 4 of 4 lines say "Category".)" beside the "Accepted by you" pill. The rolled-back card itself (its "Rolled back" text) was not captured on screen; the rolled-back flag was read from `GET /audit`.
+
+**Touched on live `dc5fl`:** glossary entries 40 to 72 (job 38 and the four actions; the first カテゴリー entry was deleted by the rollback), lines sent back by job 38 (#2200, #2249, #4932, #6009, #8326, #10860, #13743, #14506, #17576, #18509, #20763, #25375, #25379, #25505, #28400, #28529) and by the actions (#26641, #12825), proposals 538, 737, 905 and 1284.
