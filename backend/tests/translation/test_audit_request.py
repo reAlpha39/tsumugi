@@ -119,3 +119,8 @@ def test_an_unknown_category_is_other_and_the_note_is_cut_to_300():
 
 def test_no_reply_is_none():
     assert parse_audit_reply(None, set()) is None
+
+
+def test_the_audit_prompt_says_what_a_common_word_is():
+    assert "casual way to refer to someone" in AUDIT_SYSTEM
+    assert "holiday" in AUDIT_SYSTEM

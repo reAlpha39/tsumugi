@@ -143,6 +143,7 @@ def audit_terms(candidates: Sequence[Candidate], lines: Sequence[Line], config: 
 AUDIT_SYSTEM = """You audit how a visual novel translation renders its recurring terms.
 Each numbered term below comes with lines that hold it: the Japanese, then the current English, each with the line before and after it as context. Context lines only show what the term means; never give a rendering for them.
 For each term, decide whether it is a name or a setting term that needs one fixed English rendering (a title, place, organisation, item, event or invented concept), not a common word, and find how each line renders it.
+A common word is not such a term even when its lines word it differently: an ordinary noun with a usual English word (a school gate, a contest), a casual way to refer to someone (old lady, kid), or a holiday with its usual English name (Christmas).
 Reply with only one JSON object from each term number to:
 - "is_term": true or false.
 - "text": the English you would make the glossary entry, or "-" when it is not such a term.
@@ -251,7 +252,9 @@ class Group:
     line_ids: tuple[int, ...]
 
 
-_LEADING_ARTICLE = re.compile(r"^(?:the|an?) ", re.IGNORECASE)
+# A leading article, or a possessive pronoun before a lowercase word ("your little brother"); a possessive
+# before a capital is a title ("Your Highness") and stays.
+_LEADING_ARTICLE = re.compile(r"^(?:(?i:the|an?) |(?i:my|your|our|his|her|their|its) (?=[a-z]))")
 _POSSESSIVE = re.compile(r"['’]s?$")
 _PRONOUNS = frozenset(
     "i me my mine myself you your yours yourself yourselves he him his himself she her hers herself "

@@ -299,6 +299,19 @@ def test_a_rendering_that_is_only_a_pronoun_makes_no_group(pronoun):
     assert group_renderings({1: pronoun}, {1: f"Ask {pronoun} now."}) == []
 
 
-@pytest.mark.parametrize("rendering", ["Your Highness", "Hermione", "Itsuki", "his sister"])
+@pytest.mark.parametrize("rendering", ["Your Highness", "Hermione", "Itsuki", "Her Majesty"])
 def test_a_rendering_with_more_than_a_pronoun_still_groups(rendering):
     assert shape(group_renderings({1: rendering}, {1: f"Ask {rendering} now."})) == [(rendering, (1,))]
+
+
+def test_a_leading_possessive_before_a_common_word_is_dropped_like_an_article():
+    """弟くん on dc5fl (fifth check): "Your little brother" and "our little brother" were their own groups."""
+    english = {1: "My little brother is here.", 2: "Your little brother came.", 3: "Our little brother left."}
+    english[4] = "The little brother sleeps."
+    renderings = {1: "little brother", 2: "Your little brother", 3: "our little brother", 4: "little brother"}
+    assert shape(group_renderings(renderings, english)) == [("little brother", (1, 2, 3, 4))]
+
+
+@pytest.mark.parametrize("title", ["Your Highness", "His Majesty", "Her Grace"])
+def test_a_possessive_title_keeps_its_pronoun(title):
+    assert shape(group_renderings({1: title}, {1: f"Yes, {title}."})) == [(title, (1,))]
