@@ -170,6 +170,7 @@ def test_a_proposal_stores_its_evidence():
             {"spelling": "Hayasume", "spellings": ["Hayasume"], "count": 1, "line_ids": [4]},
         ],
         "not_found": [],
+        "short_forms": [],
         "term_lines": 4,
         "sample_line_ids": [1, 2, 3, 4],
     }
@@ -327,25 +328,15 @@ def dashimaki(short: str = "Dashimaki"):
     return term, renderings, english
 
 
-def test_a_short_form_of_the_main_rendering_makes_a_consistent_flexible_entry():
+def test_a_short_form_of_the_main_rendering_is_named_and_keeps_its_decision():
+    """A clip can drop meaning ("student council" of "student council president"), so the proposal keeps its own
+    decision and names its short forms; the job leaves it for the owner (review of e18f36a)."""
     term, renderings, english = dashimaki()
     p = audit_proposal(7, term, AuditReply(True, "dashimaki tamago", "", "item", renderings), english)
-    assert p.payload["english"] == "dashimaki tamago"
     assert [(g["spelling"], g["line_ids"]) for g in p.payload["groups"]] == [
         ("dashimaki tamago", [1, 2, 3, 4]), ("Dashimaki", [5]),
     ]
-    assert (p.payload["decision"], p.payload["kind"]) == ("consistent", "flexible")
-
-
-def test_a_short_form_line_passes_qc_once_the_entry_lists_it():
-    from app.qc.rules import GLOSSARY_CONSISTENCY, GlossaryTerm, QcEnv, run_qc
-    from tests.fixtures import SAMPLE_CONFIG
-    term, renderings, english = dashimaki()
-    p = audit_proposal(7, term, AuditReply(True, "dashimaki tamago", "", "item", renderings), english)
-    forms = tuple(g["spelling"] for g in p.payload["groups"][1:])
-    entry = GlossaryTerm("出汁巻", p.payload["english"], forms)
-    issues = run_qc("出汁巻！", english[5], SAMPLE_CONFIG, [], QcEnv(glossary=(entry,)))
-    assert not any(i.rule == GLOSSARY_CONSISTENCY for i in issues)
+    assert (p.payload["decision"], p.payload["kind"], p.payload["short_forms"]) == ("majority", "fixed", ["Dashimaki"])
 
 
 def test_a_possessive_short_form_counts_too():
@@ -355,11 +346,24 @@ def test_a_possessive_short_form_counts_too():
     renderings = {1: "Valentine's Day", 2: "Valentine's Day", 3: "Valentine's Day", 4: "Valentine's Day", 5: "Valentine's"}
     term = AuditTerm("バレンタイン", tuple(english), (AuditSample(1, "バレンタイン", english[1], None, None),))
     p = audit_proposal(7, term, AuditReply(True, "Valentine's Day", "", "event", renderings), english)
-    assert (p.payload["english"], p.payload["decision"], p.payload["kind"]) == ("Valentine's Day", "consistent", "flexible")
+    assert p.payload["short_forms"] == ["Valentine's"]
 
 
 @pytest.mark.parametrize("other", ["rolled omelet", "Tamago", "dashimaki tamago roll"])
-def test_a_rendering_that_is_not_a_leading_short_form_stays_a_majority(other):
+def test_a_rendering_that_is_not_a_leading_short_form_names_none(other):
     term, renderings, english = dashimaki(other)
     p = audit_proposal(7, term, AuditReply(True, "dashimaki tamago", "", "item", renderings), english)
-    assert (p.payload["decision"], p.payload["kind"]) == ("majority", "fixed")
+    assert (p.payload["decision"], p.payload["short_forms"]) == ("majority", [])
+
+
+def test_a_short_form_beside_another_rendering_names_none():
+    term, renderings, english = dashimaki()
+    english[6], renderings[6] = "A rolled omelet.", "rolled omelet"
+    term = AuditTerm("出汁巻", tuple(english), term.samples)
+    assert audit_proposal(7, term, AuditReply(True, "x", "", "item", renderings), english).payload["short_forms"] == []
+
+
+@pytest.mark.parametrize("phrase", ["my lady", "my lord", "your highness", "your majesty", "your grace", "my liege"])
+def test_a_lowercase_possessive_address_keeps_its_pronoun(phrase):
+    """お嬢様 as "Yes, my lady.": dropping "my" would make the entry "lady" (review of 6a091b7)."""
+    assert shape(group_renderings({1: phrase}, {1: f"Yes, {phrase}."})) == [(phrase, (1,))]
