@@ -241,3 +241,17 @@ Code `8eb7a9c`. At the owner's choice the copy's Reference and Judge slots used 
 - バレンタイン ("Valentine's" / "Valentine's Day") is the same short-form case as the third check.
 
 Not comparable with the third check: a different runner changed which words count as terms. A run on `vertex-gemini-3.8-flash` after the key resets is the like-for-like check of `8eb7a9c`.
+
+## Sixth check, on agy (2026-11-15)
+
+Code `6a091b7`: a leading possessive pronoun before a lowercase word is dropped like an article ("Your little brother" groups as "little brother"; "Your Highness" keeps it), and the audit prompt says what a common word is (an ordinary noun with a usual English word, a casual way to refer to someone, a holiday with its usual English name). Same setup as the fifth check: copy of `dc5fl`, Reference and Judge on `agy-gemini-medium`, fallback `agy-gemini-low`, live settings untouched, fresh SQLite backup (`4328538106df789b…` before and after; box task and folder removed). 846 terms, 5,824 s, 214 replies, no failure. End line: 24 accepted automatically, 9 settled by the Judge (8 accepted, 1 edited, 1 flagged), 795 declined, 18 left for the owner, 17 lines sent back. Same two blind Claude Opus assessors' brief.
+
+| Condition | Needed | Measured | Holds |
+|---|---|---|---|
+| 1. Proposals with 2+ renderings both call a real inconsistency | ≥ 80% | 20 of 21 (95%) | yes |
+| 2. Proposals left for the owner | ≤ 30 | 18 | yes |
+| 3. Sent-back lines both call correct as they stand | 0 | 1 of 17 | **no** |
+
+**Verdict: fail on condition 3 only.** The prompt sentence removed the common words of the fifth check (declined 795 against 782; none of 麻雀大会, ジジイ, 食堂, エイプリルフール, ミスコン or 会長選 reached the packet), and 弟くん's possessive renderings grouped.
+
+The one "not" and the one wrong send-back are the same proposal: 出汁巻 ("dashimaki tamago" on four lines, "Dashimaki" on #2514). Both assessors call "Dashimaki" a clipped form of the same dish in an excited line; the Judge accepted the majority, so #2514 was sent back. This is the short-form case seen in the third check (バレンタイン, "Valentine's" against "Valentine's Day"): a rendering that is the leading word of the majority rendering.
