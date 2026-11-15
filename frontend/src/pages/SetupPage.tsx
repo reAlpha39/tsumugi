@@ -38,6 +38,9 @@ import type {
 type TabKey = ProposalKind | 'audit' | 'forms' | 'flagged'
 // These tabs list their own rows; the proposal queue and its detail pane stay out.
 const isOwnTab = (key: TabKey) => key === 'audit' || key === 'forms' || key === 'flagged'
+// In the panel grid an own tab scrolls inside its row, as the proposal list does, so a long list keeps the header
+// in view and the page's padding below its last row.
+const OWN_TAB_PANEL = 'min-h-0 overflow-y-auto'
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'glossary', label: 'Glossary' },
   { key: 'character', label: 'Characters' },
@@ -546,9 +549,9 @@ export function SetupPage({ slug }: { slug: string }): JSX.Element | null {
         aria-labelledby={tabId(activeTab)}
         className={`grid min-h-0 flex-1 gap-3.5 ${selectedProposal ? 'grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]' : 'grid-cols-1'}`}
       >
-        <div hidden={activeTab !== 'audit'}><AuditPanel key={slug} slug={slug} refreshKey={auditRefreshKey} onWaitingCount={setAuditWaiting} onJobChange={setAuditJob} /></div>
-        <div hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
-        <div hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
+        <div className={OWN_TAB_PANEL} hidden={activeTab !== 'audit'}><AuditPanel key={slug} slug={slug} refreshKey={auditRefreshKey} onWaitingCount={setAuditWaiting} onJobChange={setAuditJob} /></div>
+        <div className={OWN_TAB_PANEL} hidden={activeTab !== 'forms'}><PendingForms slug={slug} onCountChange={setPendingFormsCount} /></div>
+        <div className={OWN_TAB_PANEL} hidden={activeTab !== 'flagged'}><FlaggedItems slug={slug} proposals={flaggedProposals} onFlagCount={setEntryFlagCount} onProposalsChange={refreshBadges} /></div>
         {!isOwnTab(activeTab) && <>
         <ProposalList
           items={filteredItems}
