@@ -51,3 +51,23 @@ test('ignores stale counts and stale total callbacks', async () => {
   await waitFor(() => expect(screen.queryByText(/99/)).not.toBeInTheDocument())
   expect(screen.getByText(/Loading line count/)).toBeInTheDocument()
 })
+
+test('returning to a previous scope does not restore its filters or counts', async () => {
+  let resolveB!: (value: typeof counts) => void
+  let resolveA!: (value: typeof counts) => void
+  vi.mocked(getLineCounts).mockResolvedValueOnce(counts)
+    .mockReturnValueOnce(new Promise(resolve => { resolveB = resolve }))
+    .mockReturnValueOnce(new Promise(resolve => { resolveA = resolve }))
+  const { rerender } = render(card())
+  fireEvent.click(await screen.findByRole('button', { name: 'Drafted 3' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Errors 2' }))
+  rerender(card({ ...scope, fileId: 5 }))
+  rerender(card())
+  expect(screen.getByTestId('filters')).not.toHaveTextContent('drafted')
+  expect(screen.getByTestId('filters')).not.toHaveTextContent('error')
+  expect(screen.queryByRole('button', { name: 'Drafted 3' })).not.toBeInTheDocument()
+  expect(screen.getByText('Loading filter counts…')).toBeInTheDocument()
+  resolveB({ ...counts, total: 99 })
+  resolveA({ ...counts, total: 20, status: { ...counts.status, drafted: 4 } })
+  expect(await screen.findByRole('button', { name: 'Drafted 4' })).toBeInTheDocument()
+})
