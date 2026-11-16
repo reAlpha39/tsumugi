@@ -36,7 +36,7 @@ export function SceneList({ files, failed, selectedId, matches, narrowId, onSele
             const progress = sceneProgress(file)
             const count = matches?.[String(file.id)] ?? 0
             const selected = matches === null ? selectedId === file.id : narrowId === file.id
-            return <button type="button" key={file.id} aria-pressed={selected} onClick={() => matches === null ? onSelect(file.id) : onNarrow(selected ? null : file.id)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 border-l-[3px] pl-[17px] pr-5 py-[11px] text-left text-sm hover:bg-indigo-tint ${selected ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'}`}>
+            return <button type="button" data-layout-multiline key={file.id} aria-pressed={selected} onClick={() => matches === null ? onSelect(file.id) : onNarrow(selected ? null : file.id)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 border-l-[3px] pl-[17px] pr-5 py-[11px] text-left text-sm hover:bg-indigo-tint ${selected ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'}`}>
               <span className="truncate" title={file.relative_path}>{file.relative_path}</span>
               {matches !== null ? <span className="font-semibold text-indigo">{count}</span> : file.triage > 0 ? <span className="font-semibold text-ochre-ink" title={`${file.triage} in Triage`}>{file.triage}</span> : <span />}
               <span aria-hidden="true" className="col-span-2 flex h-[3px] overflow-hidden rounded-sm bg-rule"><span className="bg-moss" style={{ width: `${file.lines ? progress.accepted / file.lines * 100 : 0}%` }} /><span className="bg-indigo-line" style={{ width: `${file.lines ? progress.drafted / file.lines * 100 : 0}%` }} /></span>

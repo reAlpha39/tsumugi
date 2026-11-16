@@ -34,7 +34,7 @@ for (const theme of ['light', 'dark']) {
 
     await panel.getByRole('link', { name: `Open line #${id}` }).click()
     await expect(page).toHaveURL(new RegExp(`/p/assistant-${theme}/lines\\?line=${id}$`))
-    await expect(page.getByRole('complementary', { name: 'Line inspector' })).toBeVisible()
+    await expect(page.getByRole('complementary', { name: /^Line \d+$/ })).toBeVisible()
 
     await panel.getByRole('button', { name: 'Clear', exact: true }).click()
     await panel.getByRole('button', { name: 'Clear', exact: true }).last().click()

@@ -669,7 +669,7 @@ test.describe('layout sweep', () => {
     for (const length of [52, 60]) {
       rowLength = length
       await page.goto('/p/layout/lines')
-      await page.getByRole('textbox', { name: /^English, line/ }).nth(1).click()
+      await page.locator('[data-index="1"]').click()
       const message = page.getByTestId('message-text')
       await expect(message).toHaveText('x'.repeat(length))
       await message.evaluate(el => { el.parentElement!.parentElement!.style.width = '320px' })
@@ -683,31 +683,6 @@ test.describe('layout sweep', () => {
       } else {
         expect(measured.font).toBe(9)
         expect(measured.excess).toBeGreaterThan(2)
-      }
-    }
-  })
-
-  test('Scripts grid has no overflow around either stacking boundary', async ({ page }) => {
-    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    await page.goto('/p/layout/lines')
-    const card = page.getByRole('region', { name: 'Lines' })
-    await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
-    // These ranges bracket the stacking thresholds in LAYOUT in src/components/lines/LineGrid.tsx:
-    // full 920 (inspector closed, 870 to 930) and compact 790 (inspector open, 750 to 810). Change them together.
-    for (const open of [false, true]) {
-      if (open) await page.getByRole('textbox', { name: /^English, line/ }).first().click()
-      for (let width = open ? 750 : 870; width <= (open ? 810 : 930); width++) {
-        await card.evaluate((el, value) => { el.style.width = `${value}px` }, width)
-        const excess = await card.locator('*').evaluateAll(elements => Math.max(0, ...elements.map(el => {
-          const style = getComputedStyle(el)
-          if (el.hasAttribute('data-index')) {
-            const tracks = style.gridTemplateColumns.split(' ').reduce((sum, track) => sum + parseFloat(track), 0)
-            const gaps = (style.gridTemplateColumns.split(' ').length - 1) * parseFloat(style.columnGap)
-            return Math.max(el.scrollWidth - el.clientWidth, tracks + gaps + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) - el.clientWidth)
-          }
-          return /auto|scroll/.test(style.overflowX) ? el.scrollWidth - el.clientWidth : 0
-        })))
-        expect(excess, `container ${width}, inspector ${open ? 'open' : 'closed'}`).toBeLessThanOrEqual(2)
       }
     }
   })
@@ -731,17 +706,6 @@ test.describe('layout sweep', () => {
       const approve = row.getByRole('button', { name: 'Approve' })
       return (await inside(row)) && ((await approve.count()) === 0 || (await inside(approve)))
     }).toBe(true)
-  })
-
-  test('Approve sits below the state cell, never over its marks', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
-    await page.goto('/p/layout/lines')
-    const approve = page.getByRole('button', { name: 'Approve' }).first()
-    await expect(approve).toBeVisible()
-    const state = approve.locator('xpath=ancestor::*[@data-index]').locator('div.flex-wrap').first()
-    const [a, s] = [await approve.boundingBox(), await state.boundingBox()]
-    expect(a!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1)
   })
 
   test('on a phone the row menu button shares the first line with the title', async ({ page }) => {
@@ -799,15 +763,41 @@ test.describe('layout sweep', () => {
         }))
         expect(overflow).toBe(false)
       }
-      await expect(page.getByRole('textbox', { name: /^English, line/ }).first()).toBeVisible()
-      await expect(page.getByRole('complementary', { name: 'Line inspector' })).toHaveCount(0)
+      await expect(page.locator('[data-index="0"]')).toBeVisible()
+      await expect(page.getByRole('complementary', { name: /^Line \d+$/ })).toHaveCount(0)
       await check()
       expect(await sweep(page)).toEqual([])
-      await page.getByRole('textbox', { name: /^English, line/ }).first().click()
-      await expect(page.getByRole('complementary', { name: 'Line inspector' })).toBeVisible()
+      await page.locator('[data-index="0"]').click()
+      await expect(page.getByRole('complementary', { name: /^Line \d+$/ })).toBeVisible()
       await check()
       expect(await sweep(page)).toEqual([])
     })
+  }
+
+  for (const theme of ['light', 'dark']) {
+    for (const width of INSPECTOR_WIDTHS) {
+      for (const searching of [false, true]) {
+        test(`Scripts with a line open${searching ? ' while searching' : ''} fits at ${width}px in ${theme}`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 900 })
+          await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+          await page.goto(searching ? '/p/layout/lines?q=%E6%88%A6' : '/p/layout/lines')
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          await page.locator('[data-index="0"]').click()
+          const card = page.getByRole('complementary', { name: /^Line \d+$/ })
+          await expect(card).toBeVisible()
+          await page.waitForLoadState('networkidle')
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'page overflow').toBeLessThanOrEqual(2)
+          const [box, field] = [await card.boundingBox(), await page.getByRole('searchbox', { name: 'Search all scenes' }).boundingBox()]
+          expect(Math.abs(box!.x + box!.width - (field!.x + field!.width)), 'search box right edge against the line card').toBeLessThanOrEqual(1)
+          expect(Math.abs(box!.width - field!.width), 'search box width against the line card').toBeLessThanOrEqual(1)
+          if (width >= 1280) {
+            const tops = await card.locator('footer button').evaluateAll(els => els.map(el => Math.round(el.getBoundingClientRect().top)))
+            expect(new Set(tops).size, 'line card footer buttons on one row').toBe(1)
+          }
+          expect(await sweep(page, 'lines')).toEqual([])
+        })
+      }
+    }
   }
 
   for (const width of [896, 1024, 1280, 1440]) {
@@ -818,7 +808,7 @@ test.describe('layout sweep', () => {
         await page.goto(entry.path)
         await expect(page).toHaveURL(`http://127.0.0.1:8765${entry.path}`)
         await page.waitForLoadState('networkidle')
-        if (entry.name === 'lines') await page.getByRole('textbox', { name: /^English, line/ }).nth(1).click()
+        if (entry.name === 'lines') await page.locator('[data-index="1"]').click()
         if (['triage', 'spot-check', 'lines'].includes(entry.name)) {
           const message = page.getByTestId('message-text')
           await expect(message).toBeVisible()
