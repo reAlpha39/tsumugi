@@ -23,13 +23,13 @@ export function SceneList({ files, failed, selectedId, matches, narrowId, onSele
 
   return (
     <Card as="aside" aria-label="Scenes" className="flex min-h-0 flex-col overflow-hidden">
-      <header className="border-b border-rule px-5 py-3">
+      <header className="border-b border-rule px-5 py-[18px]">
         <div className="relative">
           <Search aria-hidden="true" size={16} className="absolute left-2 top-2 text-muted" />
           <input aria-label="Find a scene" placeholder="Find a scene" value={find} onChange={event => setFind(event.target.value)} className="h-8 w-full rounded-control border border-rule bg-input pl-7 pr-2 text-sm hover:border-indigo-line" />
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto py-1">
+      <div className="min-h-0 flex-1 overflow-auto py-[6px]">
         {failed ? <p className="px-5 py-2 text-sm text-muted">Could not load the scenes.</p> : files === null ? <p className="px-5 py-2 text-sm text-muted">Loading scenes...</p> : <>
           {matches !== null && <button type="button" aria-pressed={narrowId === null} onClick={() => onNarrow(null)} className={`flex w-full justify-between border-b border-rule px-5 py-2.5 text-left text-sm ${narrowId === null ? 'bg-indigo-tint font-medium text-indigo' : ''}`}><span>All matching scenes</span><span>{totalMatches}</span></button>}
           {shown.map(file => {
