@@ -1,4 +1,4 @@
-import type { FileOut } from '../../types'
+import type { FileOut, LineOut } from '../../types'
 
 export function agentNote(lastStage: string | null): string | null {
   switch (lastStage) {
@@ -22,4 +22,11 @@ export function sceneProgress(file: FileOut): { accepted: number; drafted: numbe
     : accepted === 0 && drafted === 0 ? 'Not started'
       : `${accepted} accepted, ${drafted} drafted of ${file.lines}`
   return { accepted, drafted, text }
+}
+
+/** False for an orphan or a line whose source no longer parses: its English can be read but not changed. */
+export function isEditable(line: LineOut): boolean {
+  return line.status !== 'orphaned'
+    && !line.reasons.includes('Re-import needed')
+    && !line.qc_issues.some((issue) => issue.rule === 'TAG_PRESERVATION' && issue.message.startsWith('Re-import needed:'))
 }

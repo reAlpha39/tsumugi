@@ -124,6 +124,8 @@ export function line(id: number, overrides: Partial<LineOut> = {}): LineOut {
     ordinal: id,
     line_type: 'narration',
     speaker_raw: null,
+    speaker_en: null,
+    last_stage: null,
     source: `原文${id}`,
     translation: null,
     status: 'drafted',

@@ -6,7 +6,7 @@ import { ApiError, autofixLine, retranslateLine } from '../../services/api'
 import type { LineOut, LineStatus } from '../../types'
 import { useAssistantChanges } from '../assistant/assistantContext'
 import { MaskedText } from '../common/MaskedText'
-import { agentNote } from './scriptsModel'
+import { agentNote, isEditable } from './scriptsModel'
 import { autofixKeptMessage, type AutofixNote } from './autofixMessage'
 import { useLinePages, type LineFilters } from './useLinePages'
 
@@ -209,7 +209,7 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
     const index = Number(row.dataset.index)
     const line = rowAt(index)
     if (!line) return
-    const editable = line.status !== 'orphaned' && !line.reasons.includes('Re-import needed') && !line.qc_issues.some((issue) => issue.rule === 'TAG_PRESERVATION' && issue.message.startsWith('Re-import needed:'))
+    const editable = isEditable(line)
     if (e.code === 'Enter' && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
       onOpen(line, true)

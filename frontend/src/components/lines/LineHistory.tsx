@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { getLineHistory } from '../../services/api'
 import type { HistoryEntry } from '../../types'
 import { HistoryEntryItem } from './HistoryEntryItem'
@@ -8,10 +8,13 @@ export function LineHistory({
   slug,
   lineId,
   refresh,
+  onCount,
 }: {
   slug: string
   lineId: number
   refresh?: unknown
+  /** Told the number of entries each time they load. */
+  onCount?: (count: number) => void
 }): JSX.Element | null {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -23,6 +26,9 @@ export function LineHistory({
   const toggle = (id: string, index: number) =>
     setToggled({ scope, open: { ...choices, [id]: !isOpen(id, index) } })
 
+  const onCountRef = useRef(onCount)
+  useEffect(() => { onCountRef.current = onCount })
+
   const views = useMemo(() => describeHistory(entries ?? []), [entries])
 
   useEffect(() => {
@@ -32,6 +38,7 @@ export function LineHistory({
         if (!current) return
         setEntries(data.entries)
         setLoadFailed(false)
+        onCountRef.current?.(data.entries.length)
       },
       () => {
         if (!current) return

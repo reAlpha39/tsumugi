@@ -73,8 +73,8 @@ export function HistoryEntryItem({
 
       <p className="text-meta text-muted">
         <b className="font-semibold text-ink">{stageOf(view.entry.stage).label}</b>
-        {showAuthor && <> · {view.entry.author}</>}
-        {' · '}
+        {showAuthor && <>, {view.entry.author}</>}
+        {', '}
         <time dateTime={view.entry.created_at} title={exactTime(view.entry.created_at)}>
           {relativeTime(view.entry.created_at)}
         </time>

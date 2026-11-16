@@ -6,10 +6,12 @@ interface MessageWindowProps {
   speaker: string | null
   preview: Preview
   size?: MessageWindowSize
+  /** False when the caller writes its own fit line. */
+  showFit?: boolean
 }
 
 /** The in-game textbox: the translation wrapped at the game's width, with a fit check underneath. */
-export function MessageWindow({ speaker, preview, size = 'pane' }: MessageWindowProps) {
+export function MessageWindow({ speaker, preview, size = 'pane', showFit = true }: MessageWindowProps) {
   const { lines, fits, chars_per_line, lines_per_box } = preview
   if (lines.length === 0) return <p className="text-body text-muted">Not translated yet</p>
 
@@ -41,9 +43,11 @@ export function MessageWindow({ speaker, preview, size = 'pane' }: MessageWindow
           </div>
         </div>
       </div>
-      <p className={`mt-1 text-meta ${fits ? 'text-muted' : 'text-crimson'}`}>
-        {caption}
-      </p>
+      {showFit && (
+        <p className={`mt-1 text-meta ${fits ? 'text-muted' : 'text-crimson'}`}>
+          {caption}
+        </p>
+      )}
     </div>
   )
 }

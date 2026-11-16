@@ -29,6 +29,7 @@ import type {
   LinesParams,
   NeedsCounts,
   PatchBuilt,
+  Preview,
   ProjectIn,
   ProjectOut,
   ProjectPatch,
@@ -127,6 +128,8 @@ export const getLineCounts = (slug: string, params: { file_id?: number; q?: stri
 export const getLineDetail = (slug: string, id: number) => request<LineDetail>('GET', `${base(slug)}/lines/${id}/detail`)
 export const editLine = (slug: string, id: number, translation: string) =>
   request<LineOut>('PATCH', `${base(slug)}/lines/${id}`, { translation })
+export const previewLine = (slug: string, id: number, translation: string) =>
+  request<Preview>('POST', `${base(slug)}/lines/${id}/preview`, { translation })
 export const approveLine = (slug: string, id: number) => request<LineOut>('POST', `${base(slug)}/lines/${id}/approve`)
 export const retranslateLine = (slug: string, id: number) =>
   request<LineOut>('POST', `${base(slug)}/lines/${id}/retranslate`)
