@@ -179,7 +179,14 @@ def files(ctx: ProjectContext = Depends(project_ctx)) -> list[dict]:
             .group_by(ScriptFile.id)
             .order_by(ScriptFile.relative_path)
         )
-        return [{"id": i, "relative_path": path, "lines": n} for i, path, n in rows]
+        statuses: dict[int, dict[str, int]] = defaultdict(dict)
+        for file_id, status, count in (db.query(Line.file_id, Line.status, func.count(Line.id))
+                                       .filter(Line.status != ORPHANED).group_by(Line.file_id, Line.status)):
+            statuses[file_id][status] = count
+        triage = dict(db.query(Line.file_id, func.count(Line.id))
+                      .filter(needs_you_filter(db)).group_by(Line.file_id))
+        return [{"id": i, "relative_path": path, "lines": n, "by_status": statuses[i],
+                 "triage": triage.get(i, 0)} for i, path, n in rows]
 
 
 @router.get("/lines")
