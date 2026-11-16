@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getLines } from '../../services/api'
 import type { LineOut, LinesParams } from '../../types'
 
@@ -99,6 +99,7 @@ export function useLinePages(slug: string, filters: LineFilters) {
   }, [cacheKey, fetchPage])
 
   const live = cache?.key === cacheKey ? cache : null
+  const rows = useMemo(() => live ? [...live.pages.entries()].sort(([a], [b]) => a - b).flatMap(([, page]) => page) : [], [live?.pages])
   const rowAt = (index: number): LineOut | undefined => live?.pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE]
-  return { total: live?.total ?? 0, loaded: live !== null, failed, rowAt, ensure, replace, refetch }
+  return { rows, total: live?.total ?? 0, loaded: live !== null, failed, rowAt, ensure, replace, refetch }
 }

@@ -386,3 +386,37 @@ test('re-import reason also blocks row shortcuts', async () => {
   expect(retranslate).not.toHaveBeenCalled()
   expect(autofix).not.toHaveBeenCalled()
 })
+
+test('rows expose an open action and Space opens the line', async () => {
+  const onOpen = vi.fn(); const current = line(0)
+  await renderGrid([current], { onOpen })
+  const row = screen.getByRole('button', { name: /open line 0/i })
+  row.focus()
+  await userEvent.keyboard(' ')
+  expect(onOpen).toHaveBeenCalledWith(current, false)
+})
+
+test('an empty unsaved draft does not show the untranslated placeholder', async () => {
+  await renderGrid([line(0, { translation: 'Existing' })], { drafts: { 0: '' } })
+  expect(screen.getByText('Unsaved edit')).toBeInTheDocument()
+  expect(screen.queryByText('Not translated yet')).not.toBeInTheDocument()
+})
+
+test('Alt+Down waits for the next page before focusing its row', async () => {
+  let resolvePage!: (result: { total: number; items: LineOut[] }) => void
+  const later = new Promise<{ total: number; items: LineOut[] }>((resolve) => { resolvePage = resolve })
+  vi.spyOn(api, 'getLines').mockImplementation((_slug, params) => params?.offset ? later : Promise.resolve({ total: 201, items: Array.from({ length: 200 }, (_, i) => line(i)) }))
+  mockViewport(1000, 128, 64)
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(12864)
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: function (this: HTMLElement, options: ScrollToOptions) {
+    if (typeof options === 'object') this.scrollTop = options.top ?? 0
+    setTimeout(() => fireEvent.scroll(this), 0)
+  } })
+  render(<MemoryRouter><Routes><Route element={<Outlet context={{ refresh: () => {} }} />}><Route index element={<div style={{ height: 128 }}><LineGrid slug="s" filters={{}} searching={null} drafts={{}} onOpen={() => {}} onVisibleChange={() => {}} scrollTarget={{ index: 199 }} initialRect={{ width: 1000, height: 128 }} /></div>} /></Route></Routes></MemoryRouter>)
+  const row = await screen.findByText('原文199')
+  row.closest<HTMLElement>('[data-index]')!.focus()
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+  await act(async () => resolvePage({ total: 201, items: [line(200)] }))
+  await waitFor(() => expect(screen.getByText('原文200').closest('[data-index]')).toHaveFocus())
+})

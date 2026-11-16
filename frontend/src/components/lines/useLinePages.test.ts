@@ -53,3 +53,15 @@ test('a later page skips the rows the person moved out of the filter, and the li
   expect(result.current.total).toBe(450)
   expect(result.current.rowAt(250)?.id).toBe(195 + 50)
 })
+
+test('loaded rows are ordered and retain identity until cached pages change', async () => {
+  vi.spyOn(api, 'getLines').mockImplementation(async (_slug, params) => ({ total: 401, items: [line(params?.offset ?? 0)] }))
+  const { result, rerender } = renderHook(() => useLinePages('s', {}))
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  const first = result.current.rows
+  rerender()
+  expect(result.current.rows).toBe(first)
+  await act(() => result.current.ensure(400, 400))
+  await act(() => result.current.ensure(200, 200))
+  expect(result.current.rows.map((row) => row.id)).toEqual([0, 200, 400])
+})
