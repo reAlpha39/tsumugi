@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, update
 from sqlalchemy.orm import Session
 
-from app.api.line_scope import HASH_ID, scope_query
+from app.api.line_scope import HASH_ID, latest_stage_subquery, scope_query
 from app.api.projects import _project, project_ctx
 from app.core.agy import AgyPathError
 from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
@@ -18,6 +18,7 @@ from app.engines.kirikiri.tags import Masked, clean, mask, mask_translation, unm
 from app.importer import ORPHANED
 from app.line_history import build_history
 from app.needs_reasons import GROUP_LABELS, SENT_BACK_STAGE, group_counts, line_groups
+from app.patching import speaker_names
 from app.projects import ProjectContext, parser_config
 from app.qc.rules import EMPTY_TRANSLATION, REIMPORT_NEEDED, apply_qc, qc_label
 from app.queries import latest_pipeline_job, line_id_in, needs_you_filter
@@ -117,6 +118,9 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
         AiResponse.line_id.in_(line_ids), AiResponse.note.isnot(None)
     )
     notes = dict(responses.order_by(AiResponse.id))  # dict() keeps the last, so the latest non-empty note
+    names = speaker_names(db)
+    latest = latest_stage_subquery(db)
+    stages = dict(db.query(latest.c.line_id, latest.c.stage).filter(latest.c.line_id.in_(line_ids)))
     failures = _failures(db) if with_reasons else {}
     out = []
     for line in lines:
@@ -129,6 +133,8 @@ def line_outs(db: Session, project: Project, lines: list[Line], with_reasons: bo
             "ordinal": line.ordinal,
             "line_type": line.line_type,
             "speaker_raw": line.speaker_raw,
+            "speaker_en": names.get(line.speaker_raw.strip()) if line.speaker_raw else None,
+            "last_stage": stages.get(line.id),
             "source": source,
             "translation": translation,
             "status": line.status,
