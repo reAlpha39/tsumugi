@@ -141,7 +141,8 @@ This card is where the English is edited, laid out like Triage's detail card. Ab
 3. **Search match counts per scene.** While searching, the scene card needs the number of matches per file.
 4. **Agent changes and the row note.** A line counts as an agent change when its latest `Revision.stage` is `review`, `fluency`, `escalate` or `autofix`. The row note is built from the latest revision (and the one before it where it adds meaning, such as "Fluency rewrote, Review kept") plus `Line.note`. `LineOut` needs whatever the client must have to show this; the Agent changes chip needs a matching server filter on `/lines`.
 
-5. **English speaker name.** `LineOut` has `character_id` and `speaker_raw` but no English name. Either add the resolved export name to `LineOut`, or resolve it on the client from the characters the page already loads (`getCharacters`), using the export's order. One rule, shared with the export, so the page never shows a name the patch would not.
+5. **English speaker name.** `LineOut` has `character_id` and `speaker_raw` but no English name. Either add the resolved export name to `LineOut`, or resolve it on the client from the characters the page already loads (`getCharacters`), using the export's order. One rule, shared with the export, so the page never shows a name the patch would not. (Plan A takes the first way: `speaker_en` from `app.patching.speaker_names`, which also applies glossary overrides.)
+6. **Preview for typed text.** The game window follows the text box, so the page needs the wrapped rows for unsaved text. Plan A adds `POST /lines/{id}/preview`, which unmasks and wraps with the server's `wrap_lines` (tags count as zero width) and writes nothing, so the browser never carries a second wrap rule.
 
 Items 2 and 3 can be one counts route; the shape is the builder's. The page header's project totals can come from the scene data (item 1) summed on the client, or from the existing `GET /api/projects/{slug}/overview`.
 
