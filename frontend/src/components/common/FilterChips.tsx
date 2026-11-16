@@ -33,7 +33,7 @@ export function FilterChips({
             key={chip.key}
             type="button"
             aria-pressed={isActive}
-            disabled={disableEmpty && chip.count === 0}
+            disabled={disableEmpty && chip.count === 0 && !isActive}
             onClick={() => onChange(chip.key)}
             className={[
               'inline-flex min-h-[26px] whitespace-nowrap items-center gap-1.5 rounded-full border px-2.5 text-meta',

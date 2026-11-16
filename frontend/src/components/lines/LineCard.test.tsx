@@ -205,3 +205,35 @@ test('Esc that ends an IME composition does not close the card', () => {
   fireEvent.keyDown(box(), { key: 'Escape', isComposing: true })
   expect(onClose).not.toHaveBeenCalled()
 })
+
+test('a line with QC errors cannot be approved as it is', () => {
+  const error = { rule: 'TAG_PRESERVATION', message: 'A tag went missing', severity: 'error' as const }
+  render(<Harness line={saved({ qc_status: 'error', qc_issues: [error] })} />)
+  expect(button('Approve')).toBeDisabled()
+  expect(button('Approve')).toHaveAttribute('title', 'Fix the QC errors first: an approved line with errors ships as the Japanese')
+})
+
+test('an edit that still has QC errors is saved but not approved', async () => {
+  const error = { rule: 'TAG_PRESERVATION', message: 'A tag went missing', severity: 'error' as const }
+  const edited = saved({ translation: 'Hi.', status: 'reviewed', qc_status: 'error', qc_issues: [error] })
+  vi.spyOn(api, 'editLine').mockResolvedValue(edited)
+  const approve = vi.spyOn(api, 'approveLine')
+  const onSaved = vi.fn()
+  const onApproveNext = vi.fn()
+  render(<Harness onSaved={onSaved} onApproveNext={onApproveNext} initialDraft="Hi." />)
+  fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Line 9355 still has QC errors, so it was not approved: A tag went missing')
+  expect(onSaved).toHaveBeenCalledWith(edited)
+  expect(approve).not.toHaveBeenCalled()
+  expect(onApproveNext).not.toHaveBeenCalled()
+})
+
+test('an orphan with a parked translation can have it discarded', async () => {
+  const cleared = saved({ status: 'orphaned', translation: null })
+  const edit = vi.spyOn(api, 'editLine').mockResolvedValue(cleared)
+  const onSaved = vi.fn()
+  render(<Harness line={saved({ status: 'orphaned' })} onSaved={onSaved} />)
+  fireEvent.click(button('Discard translation'))
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(cleared))
+  expect(edit).toHaveBeenCalledWith('s', 9355, '')
+})

@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
+import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router'
 import * as api from '../services/api'
 import { detail, line } from '../test/factories'
 import { mockViewport } from '../test/viewport'
@@ -38,15 +38,15 @@ beforeEach(() => {
 })
 
 function renderPage(entry = '/') {
-  return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <Routes>
-        <Route element={<Outlet context={{ refresh: () => {} }} />}>
-          <Route index element={<><AllLinesPage slug="s" initialRect={{ width: 1000, height: 800 }} /><Where /><input aria-label="Outside the page" /></>} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
-  )
+  // A data router, as in the app: the page blocks leaving with unsaved edits through useBlocker.
+  const router = createMemoryRouter([{
+    element: <Outlet context={{ refresh: () => {} }} />,
+    children: [
+      { path: '/', element: <><AllLinesPage slug="s" initialRect={{ width: 1000, height: 800 }} /><Where /><input aria-label="Outside the page" /></> },
+      { path: '/other', element: <p>Other page</p> },
+    ],
+  }], { initialEntries: [entry] })
+  return { ...render(<RouterProvider router={router} />), router }
 }
 
 const lastLinesCall = () => vi.mocked(api.getLines).mock.lastCall?.[1]
@@ -133,6 +133,36 @@ test('a draft survives a scene change and comes back', async () => {
   await userEvent.click(await row(10))
   expect(english()).toHaveValue('Draft one.')
   expect(screen.getAllByText(/Unsaved edit/).length).toBeGreaterThan(0)
+})
+
+test('leaving Scripts with an unsaved edit asks first', async () => {
+  const { router } = renderPage('/?file=1')
+  await userEvent.click(await row(10))
+  fireEvent.change(english(), { target: { value: 'Not saved yet.' } })
+  await act(() => router.navigate('/other'))
+  const prompt = screen.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+  await userEvent.click(within(prompt).getByRole('button', { name: 'Stay' }))
+  expect(english()).toHaveValue('Not saved yet.')
+  await act(() => router.navigate('/other'))
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByText('Other page')).toBeInTheDocument()
+})
+
+test('leaving Scripts with nothing unsaved does not ask', async () => {
+  const { router } = renderPage('/?file=1')
+  await row(10)
+  await act(() => router.navigate('/other'))
+  expect(await screen.findByText('Other page')).toBeInTheDocument()
+})
+
+test('a link to a line in the open scene clears the chips so the line shows', async () => {
+  vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(11, { line: LINES[1][1], position: 1 }))
+  const { router } = renderPage('/?file=1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Drafted 1' }))
+  await waitFor(() => expect(lastLinesCall()).toMatchObject({ file_id: 1, status: 'drafted' }))
+  await act(() => router.navigate('/?file=1&line=11'))
+  expect(await screen.findByRole('complementary', { name: 'Line 2' })).toBeInTheDocument()
+  await waitFor(() => expect(lastLinesCall()).not.toHaveProperty('status'))
 })
 
 test('Esc closes the card and focuses its row', async () => {

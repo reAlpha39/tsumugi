@@ -17,7 +17,7 @@ export function ProjectSearch({ value, onCommit, className = '' }: ProjectSearch
   const [seen, setSeen] = useState(value)
   if (seen !== value) {
     setSeen(value)
-    setText(value)
+    if (value !== text.trim()) setText(value) // our own trimmed commit coming back keeps a trailing space being typed
   }
   useSearchShortcut(input)
   const commit = useRef(onCommit)

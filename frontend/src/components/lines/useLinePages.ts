@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getLines } from '../../services/api'
 import type { LineOut, LinesParams } from '../../types'
+import { isAgentChange } from './scriptsModel'
 
 export const PAGE_SIZE = 200
 
@@ -37,7 +38,8 @@ export function useLinePages(slug: string, filters: LineFilters) {
         const departed = [...(cached.current?.key === cacheKey ? cached.current.pages : [])]
           .filter(([earlier]) => earlier < page)
           .flatMap(([, rows]) => rows)
-          .filter((row) => (parsed.status && row.status !== parsed.status) || (parsed.qc && row.qc_status !== parsed.qc)).length
+          .filter((row) => (parsed.status && row.status !== parsed.status) || (parsed.qc && row.qc_status !== parsed.qc)
+            || (parsed.agent && !isAgentChange(row.last_stage))).length
         const offset = Math.max(0, page * PAGE_SIZE - departed) // rows the person moved out of the filter no longer count
         const { total, items } = await getLines(slug, { ...parsed, offset, limit: PAGE_SIZE })
         if (requested.current !== issued) return // the filters changed meanwhile; this answer is for the old ones

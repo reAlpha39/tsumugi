@@ -65,3 +65,17 @@ test('loaded rows are ordered and retain identity until cached pages change', as
   await act(() => result.current.ensure(200, 200))
   expect(result.current.rows.map((row) => row.id)).toEqual([0, 200, 400])
 })
+
+test('under Agent changes, a later page skips the rows a person edited since', async () => {
+  const get = vi.spyOn(api, 'getLines').mockImplementation(async (_s, params) => ({
+    total: 450,
+    items: Array.from({ length: 200 }, (_, i) => line((params?.offset ?? 0) + i, { last_stage: 'fluency' })),
+  }))
+  const { result } = renderHook(() => useLinePages('s', { agent: true }))
+  await waitFor(() => expect(result.current.total).toBe(450))
+  act(() => {
+    for (let id = 0; id < 3; id++) result.current.replace(line(id, { last_stage: 'human' }))
+  })
+  await act(() => result.current.ensure(250, 260))
+  expect(get).toHaveBeenLastCalledWith('s', { agent: true, offset: 197, limit: 200 })
+})
