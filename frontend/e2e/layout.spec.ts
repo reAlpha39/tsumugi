@@ -854,4 +854,77 @@ test.describe('layout sweep', () => {
       expect(restored.ok(), await restored.text()).toBeTruthy()
     }
   })
+
+  test.describe('on a phone', () => {
+    const session = async (page: import('@playwright/test').Page) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+    }
+    const cards = (page: import('@playwright/test').Page) => ({
+      scenes: page.getByRole('complementary', { name: 'Scenes' }),
+      lines: page.getByRole('region', { name: 'Lines' }),
+      line: page.getByRole('complementary', { name: /^Line \d+$/ }),
+    })
+    const views = ['scenes', 'lines', 'line', 'search'] as const
+
+    for (const theme of ['light', 'dark']) {
+      for (const view of views) {
+        test(`Scripts ${view} view fits at 390px in ${theme}`, async ({ page }) => {
+          await session(page)
+          await page.goto(view === 'search' ? '/p/layout/lines?q=%E6%88%A6' : '/p/layout/lines')
+          await page.locator('html').evaluate((html, value) => { (html as HTMLElement).dataset.theme = value }, theme)
+          const c = cards(page)
+          if (view === 'lines' || view === 'line') await c.scenes.getByRole('button', { name: /^scenario\/first\.ks/ }).click()
+          if (view === 'line') await c.lines.locator('[data-index="1"]').click()
+          const shown = view === 'search' ? 'lines' : view
+          await expect(c[shown]).toBeVisible()
+          await page.waitForLoadState('networkidle')
+          for (const other of ['scenes', 'lines', 'line'] as const) if (other !== shown) await expect(c[other]).toBeHidden()
+          expect((await c[shown].boundingBox())!.width, 'the card spans the page').toBeGreaterThanOrEqual(390 - 2 * 16 - 1)
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'page overflow').toBeLessThanOrEqual(2)
+          await expect(page.getByRole('heading', { name: 'Scripts' })).toBeVisible({ visible: view !== 'line' })
+          if (view === 'line') {
+            const [box, last] = [await c.line.boundingBox(), await c.line.locator('footer button').last().boundingBox()]
+            expect(last!.x + last!.width, 'footer buttons inside the card').toBeLessThanOrEqual(box!.x + box!.width + 1)
+          }
+          expect(await sweep(page)).toEqual([])
+        })
+      }
+    }
+
+    test('a line open at phone width stays open when the window widens', async ({ page }) => {
+      await session(page)
+      await page.goto('/p/layout/lines')
+      const c = cards(page)
+      await c.scenes.getByRole('button', { name: /^scenario\/first\.ks/ }).click()
+      await c.lines.locator('[data-index="1"]').click()
+      const name = await c.line.getAttribute('aria-label')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await expect(c.lines).toBeVisible()
+      await expect(c.scenes).toBeVisible()
+      await expect(page.getByRole('complementary', { name: name! })).toBeVisible()
+      await expect(c.lines.locator('[data-index="1"]')).toHaveAttribute('aria-current', 'true')
+    })
+
+    test('the navigation drawer closes when a page is chosen', async ({ page }) => {
+      await session(page)
+      await page.goto('/p/layout/lines')
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      const drawer = page.getByRole('dialog', { name: 'Project navigation' })
+      await expect(drawer).toBeVisible()
+      await drawer.getByRole('link', { name: 'Logs' }).click()
+      await expect(page).toHaveURL(/\/p\/layout\/logs$/)
+      await expect(drawer).toBeHidden()
+    })
+
+    for (const entry of PAGES.filter((p) => p.path.startsWith('/p/') && p.name !== 'lines')) {
+      test(`${entry.name} shows the top bar, not the rail, at 390px`, async ({ page }) => {
+        await session(page)
+        await page.goto(entry.path)
+        await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible()
+        await expect(page.getByRole('navigation', { name: 'Project' })).toBeHidden()
+      })
+    }
+  })
+
 })

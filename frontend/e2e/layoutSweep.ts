@@ -14,7 +14,8 @@ export async function sweep(page: Page, deferred?: 'lines'): Promise<string[]> {
         const message = el.querySelector<HTMLElement>('[data-testid="message-text"]')
         const messageBox = message?.parentElement === el
         const lineGrid = [...el.children].some(child => child.classList.contains('min-w-[890px]') || child.classList.contains('min-w-[770px]'))
-        if (!(messageBox && parseFloat(getComputedStyle(message!).fontSize) === 9) && !(deferred === 'lines' && lineGrid)) {
+        const intended = el.hasAttribute('data-layout-scroll') // a row meant to scroll sideways inside its card
+        if (!intended && !(messageBox && parseFloat(getComputedStyle(message!).fontSize) === 9) && !(deferred === 'lines' && lineGrid)) {
           problems.push(`grid ${name(el)} width ${el.scrollWidth} > ${el.clientWidth}`)
         }
       }
