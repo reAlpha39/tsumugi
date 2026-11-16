@@ -892,6 +892,19 @@ test.describe('layout sweep', () => {
       }
     }
 
+    test('a phone in landscape still shows rows in the lines card', async ({ page }) => {
+      await page.setViewportSize({ width: 844, height: 390 })
+      await page.request.post('/api/session', { headers: { origin: 'http://127.0.0.1:8765' }, data: { token: 'e2e-token' } })
+      await page.goto('/p/layout/lines')
+      const c = cards(page)
+      await c.lines.locator('[data-index="1"]').click()
+      await expect(c.line).toBeVisible()
+      // The rows' own scroller must leave room for about two rows; the page scrolls to reach it.
+      const scroller = c.lines.locator('[data-index="0"]').locator('xpath=../..')
+      expect(await scroller.evaluate(el => el.clientHeight), 'room for rows').toBeGreaterThanOrEqual(128)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'page overflow').toBeLessThanOrEqual(2)
+    })
+
     test('a line open at phone width stays open when the window widens', async ({ page }) => {
       await session(page)
       await page.goto('/p/layout/lines')
