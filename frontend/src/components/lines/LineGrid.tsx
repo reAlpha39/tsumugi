@@ -27,7 +27,7 @@ function RowCells({ line, draft, searching }: { line: LineOut; draft: string | u
  const { label, Icon } = STATUS[line.status]; const text = draft ?? line.translation
  const note = draft !== undefined && draft !== (line.translation ?? '') ? 'Unsaved edit' : agentNote(line.last_stage)
  return <>
- <div><p className="text-body">{line.ordinal}</p><p className="text-meta text-muted">#{line.id}</p></div>
+ <div><button type="button" aria-label={`Open line ${line.ordinal} (#${line.id})`} className="text-body">{line.ordinal}</button><p className="text-meta text-muted">#{line.id}</p></div>
  <div className="min-w-0">{searching && <p className="text-meta text-indigo">{line.file_path}</p>}{line.speaker_raw && <p className="text-meta text-muted">{line.speaker_raw}</p>}<p lang="ja" className="whitespace-pre-wrap text-jp"><Highlight text={line.source} query={searching} /></p></div>
  <div className="min-w-0">{line.speaker_raw && <p className={`text-meta ${line.speaker_en ? 'text-muted' : 'text-ochre-ink'}`}>{line.speaker_en || 'No English name'}</p>}<p className={`whitespace-pre-wrap text-body ${text === null ? 'text-muted' : ''}`}>{text !== null ? <Highlight text={text} query={searching} /> : 'Not translated yet'}</p>{note && <p className={`text-meta ${note === 'Unsaved edit' ? 'text-ochre-ink' : 'text-muted'}`}>{note}</p>}</div>
  <div className="flex flex-col gap-1"><Mark Icon={Icon} label={label} color="text-muted" />{line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${line.qc_issues.map(i => i.message).join('\n')}`} color="text-ochre-ink" />}{line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${line.qc_issues.map(i => i.message).join('\n')}`} color="text-crimson" />}{line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${line.flags.map(f => f.note).join('\n')}`} color="text-ochre-ink" />}{line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}</div>
@@ -182,18 +182,19 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   }
   useImperativeHandle(ref, () => ({ autofix }))
 
-  const pendingFocus = useRef<number | null>(null)
+  const pendingFocus = useRef<{ index: number } | null>(null)
   useEffect(() => { pendingFocus.current = null }, [slug, JSON.stringify(filters)])
 
   function focusRow(index: number) {
     if (index < 0 || index >= total) return
-    pendingFocus.current = index
+    const target = { index }
+    pendingFocus.current = target
     void ensure(index, index)
     virtualizer.scrollToIndex(index)
-    const find = () => scroller.current?.querySelector<HTMLElement>(`[data-index="${index}"][tabindex]`)
+    const find = () => scroller.current?.querySelector<HTMLElement>(`[data-index="${index}"] button`)
     const box = find()
     if (box) { box.focus(); pendingFocus.current = null }
-    else requestAnimationFrame(() => { const next = find(); if (next) { next.focus(); pendingFocus.current = null } }) // the row is scrolled into view first
+    else requestAnimationFrame(() => { if (pendingFocus.current !== target) return; const next = find(); if (next) { next.focus(); pendingFocus.current = null } }) // the row is scrolled into view first
   }
 
   function stopFollowing() {
@@ -254,15 +255,12 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
                     data-index={item.index}
                     ref={(element) => {
                       virtualizer.measureElement(element)
-                      if (element && line && pendingFocus.current === item.index) {
-                        element.focus()
+                      if (element && line && pendingFocus.current?.index === item.index) {
+                        element.querySelector<HTMLButtonElement>('button')?.focus()
                         pendingFocus.current = null
                       }
                     }}
                     aria-current={isActive ? 'true' : undefined}
-                    role={line ? 'button' : undefined}
-                    aria-label={line ? `Open line ${line.ordinal} (#${line.id}). ${line.source} ${drafts[line.id] ?? line.translation ?? 'Not translated yet'}. ${STATUS[line.status].label}${line.qc_status !== 'clean' ? `, QC ${line.qc_status}` : ''}${line.flags.length ? ', flagged' : ''}` : undefined}
-                    tabIndex={line ? 0 : undefined}
                     onClick={() => line && onOpen(line, false)}
                     onDoubleClick={() => line && onOpen(line, true)}
                     className={`grid grid-cols-[56px_minmax(0,1fr)_minmax(0,1fr)_20px] gap-x-6 absolute left-0 top-0 w-full items-start border-l-[3px] ${isActive ? 'border-l-indigo-solid bg-indigo-tint' : 'border-l-transparent'} pl-[17px] pr-5 border-b border-rule py-4`}
