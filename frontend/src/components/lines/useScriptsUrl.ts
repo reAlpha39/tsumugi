@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useSearchParams } from 'react-router'
 
 function readId(value: string | null): number | null {
@@ -8,12 +9,15 @@ function readId(value: string | null): number | null {
 
 export function useScriptsUrl() {
   const [params, setParams] = useSearchParams()
+  const current = useRef(params)
+  current.current = params
 
   function update(key: string, value: string, clearLine = false) {
-    const next = new URLSearchParams(params)
+    const next = new URLSearchParams(current.current)
     if (value) next.set(key, value)
     else next.delete(key)
     if (clearLine) next.delete('line')
+    current.current = next
     setParams(next, { replace: key === 'q' })
   }
 
