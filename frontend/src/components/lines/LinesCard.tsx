@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { getLineCounts } from '../../services/api'
 import type { LineCounts } from '../../types'
 import { FilterChips, type Chip } from '../common/FilterChips'
@@ -13,36 +13,34 @@ interface LinesCardProps {
   children: (filters: LineFilters, onTotalChange: (total: number) => void) => ReactNode
 }
 
-export function LinesCard({ slug, scope, title, subtitle, onClearSearch, children }: LinesCardProps) {
+export function LinesCard(props: LinesCardProps) {
+  const { slug, scope } = props
+  // Remount per scope: returning to an earlier scope must not bring back its chips, counts or total.
+  return <LinesCardBody key={JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId])} {...props} />
+}
+
+function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, children }: LinesCardProps) {
   const fileId = scope.q ? scope.narrowId : scope.fileId
-  const scopeKey = JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId])
-  const [selection, setSelection] = useState({ scopeKey, status: '', problem: '' })
-  const selected = selection.scopeKey === scopeKey ? selection : { scopeKey, status: '', problem: '' }
-  const [result, setResult] = useState<{ key: string; counts?: LineCounts; failed?: boolean }>({ key: '' })
-  const [total, setTotal] = useState<{ generation: number; value: number } | null>(null)
+  const [selected, setSelection] = useState({ status: '', problem: '' })
+  const [result, setResult] = useState<{ counts?: LineCounts; failed?: boolean }>({})
+  const [total, setTotal] = useState<{ key: string; value: number } | null>(null)
   const filters: LineFilters = {
     ...(fileId != null && { file_id: fileId }),
     ...(scope.q && { q: scope.q }),
     ...(selected.status && { status: selected.status }),
     ...(selected.problem === 'agent' ? { agent: true } : selected.problem ? { qc: selected.problem } : {}),
   }
-  const filterKey = JSON.stringify([scopeKey, selected.status, selected.problem])
-  const current = useRef({ key: filterKey, generation: 0 })
-  if (current.current.key !== filterKey) current.current = { key: filterKey, generation: current.current.generation + 1 }
-  const generation = current.current.generation
-  const reportTotal = (value: number) => {
-    if (current.current.generation === generation) setTotal({ generation, value })
-  }
+  const filterKey = `${selected.status}|${selected.problem}`
+  const reportTotal = (value: number) => setTotal({ key: filterKey, value })
   useEffect(() => {
     let current = true
     getLineCounts(slug, { ...(fileId != null && { file_id: fileId }), ...(scope.q && { q: scope.q }) }).then(
-      counts => { if (current) setResult({ key: scopeKey, counts }) },
-      () => { if (current) setResult({ key: scopeKey, failed: true }) },
+      counts => { if (current) setResult({ counts }) },
+      () => { if (current) setResult({ failed: true }) },
     )
     return () => { current = false }
-  }, [slug, scopeKey, fileId, scope.q])
-  const counts = result.key === scopeKey ? result.counts : undefined
-  const failed = result.key === scopeKey && result.failed
+  }, [slug, fileId, scope.q])
+  const { counts, failed } = result
   const statuses: Chip[] = [
     ['untranslated', 'Untranslated'], ['drafted', 'Drafted'], ['accepted', 'Accepted'],
     ['reviewed', 'Edited'], ['approved', 'Approved'],
@@ -53,7 +51,7 @@ export function LinesCard({ slug, scope, title, subtitle, onClearSearch, childre
     { key: 'error', label: 'Errors', count: counts?.qc.error ?? 0, tone: 'crimson' },
     { key: 'agent', label: 'Agent changes', count: counts?.agent ?? 0 },
   ]
-  const shown = total?.generation === generation ? total.value : undefined
+  const shown = total?.key === filterKey ? total.value : undefined
   const scopeTotal = selected.status === 'orphaned' ? counts?.status.orphaned ?? 0 : counts?.total
   return (
     <section className="min-w-0 overflow-hidden rounded-[10px] border border-rule bg-surface">
