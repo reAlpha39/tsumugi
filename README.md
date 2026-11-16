@@ -1,40 +1,45 @@
 # Tsumugi
 
-Tsumugi is a local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It targets the Kirikiri engine and runs on Windows.
+Tsumugi is a local tool that translates Japanese visual novels into English and ships the result as a drop-in game patch. It runs on Windows.
 
-It is built around agents. An agent drafts the lines, and lines that come through clean are accepted and shipped without per-line approval. You handle the exceptions: you approve the setup once, clear the "Needs you" queue, spot-check a sample, and play-test in the game.
+It is built around agents. Agents draft, review, check and fix the lines, and lines that come through clean are accepted and shipped without per-line approval. You handle the exceptions: you approve the setup once, clear the Triage queue, spot-check a sample, and play-test in the game.
 
-Status: in active development, used end to end on one game (D.C.5). The draft stage, history, characters and glossary work today. The review, fluency, QC and auto-fix stages are planned; the order is in `docs/superpowers/plans/2026-10-23-master-plan.md`.
+For a walkthrough from a new project to a patch in the game, see [USAGE.md](USAGE.md).
 
-## What it does today
+## What it does
 
-- Imports Kirikiri scripts into a database with speaker and order intact. Plain `.ks` scripts go through a built-in parser. Protected Kirikiri Z games (`.scn` scenes) are reached by a runtime dump and read with VNTextPatch.
-- Keeps a character list and glossary, with optional import from VNDB, and names speakers automatically.
-- Drafts translations through a configurable runner (an `agy` agent CLI today), in chunks, with retries and a failure ladder for blocked or stalled prompts. A live log shows each decision, and Pause and Stop work on a running job.
-- Never overwrites a line a human reviewed or approved, and never loses translations when scripts are re-extracted.
-- Records the history of every line (stage, author, time, note, word diff), so auto-accepted lines can be audited.
-- Wraps text to the game's message box and builds an unencrypted `.xp3` patch that loads without touching the original files. It can install the patch, uninstall it and launch the game.
-- Has Light and Dark themes, a Logs page for past runs, and a LAN-reachable UI behind an access token.
+- **Extract:** pulls the scripts out of the game with bundled tools (or a runtime dump or an agent, for Kirikiri) and imports every line with its speaker. Re-extracting never loses translations.
+- **Reference:** a style guide, characters and glossary per project, with optional VNDB import.
+- **Translate:** a pipeline of agent stages (draft, review, fluency, QC, auto-fix, re-review, escalate), each on a runner you pick: the `agy` CLI or any OpenAI-compatible API. Clean lines are accepted automatically; the rest go to Triage.
+- **Patch:** wraps text to the game's message box, builds a patch, installs it with a backup, uninstalls it and launches the game.
+- **UI:** a browser UI on the LAN behind an access token, with a live run log, line editor with game-window preview, Light and Dark themes and a phone layout.
+
+## Supported engines
+
+| Engine | Scripts | Patch |
+|---|---|---|
+| Kirikiri / Kirikiri Z | `.ks`, `.scn` in `.xp3` | `.xp3` |
+| BGI / Ethornell | compiled scripts in `BURIKO ARC20` archives | loose scripts |
+| Yu-ris | `.ybn` in `.ypf` | `.ypf` |
+| Artemis | `.ast` or `scenario/*.lua` in `.pfs` (pf6, pf8) | loose scripts |
+| SiglusEngine | `Scene.pck` | repacked `Scene.pck` |
+| AdvHD | `.ws2` in `.arc` | repacked `.arc` |
 
 ## Requirements
 
 - Windows 10 or 11 (the bundled tools and the game launcher are Windows only)
 - Python 3.12 or newer
 - Node.js and npm (the frontend is built on first start)
-- .NET Framework 4.8 (for VNTextPatch)
-- An agent runner for drafting. The one in use is `agy`, signed in.
+- .NET Framework 4.8 (for VNTextPatch and GARbro)
+- At least one runner: `agy`, signed in, or an OpenAI-compatible API key
 
 ## Run it
 
-Double-click `start.bat` from the desktop session. It creates the virtualenv, installs the backend requirements, builds the frontend if needed and starts the server. The console prints a local URL and LAN URLs, each with an access token. Open one in a browser; it sets a session cookie.
+On Windows, double-click `start.bat` (from the desktop session, not over ssh, since it launches the game). On macOS or Linux, run `./start.sh`; everything except the Windows game tools works there.
 
-On macOS or Linux, run `./start.sh` instead. It does the same steps and passes its arguments to the server, so `./start.sh --no-browser` works. Only the Windows tools (Install, Uninstall, Launch, dump and extract) are unavailable there.
+The script sets up the backend, builds the frontend and starts the server. Open one of the URLs it prints; each carries the access token. Restart the server after a `git pull`.
 
-Start the server from the desktop session, not over ssh, because it launches the game. After a `git pull`, restart it. Windows Firewall may ask for access: allow Private networks only.
-
-Install, Uninstall, Launch, dump and extract only work from the host machine.
-
-Configuration lives in `GT_CONFIG_DIR` (default `%APPDATA%\GameTranslator`) and projects in `GT_WORKSPACE`.
+Settings live in `GT_CONFIG_DIR` (default `%APPDATA%\GameTranslator`) and projects in `GT_WORKSPACE`.
 
 ## Develop
 
@@ -44,34 +49,29 @@ cd frontend && npm ci
 ```
 
 ```
-cd backend && .venv/bin/python -m pytest      # backend tests
-cd frontend && npm test                       # vitest
-cd frontend && npm run build                  # tsc -b + vite build
-cd frontend && npm run lint                   # oxlint
-cd frontend && npm run e2e                    # Playwright smoke (builds first)
-python backend/main.py --no-browser           # start the server
+cd backend && .venv/bin/python -m pytest -n auto   # backend tests, in parallel
+cd frontend && npm test                            # vitest
+cd frontend && npm run build                       # tsc -b + vite build
+cd frontend && npm run lint                        # oxlint
+cd frontend && npm run e2e                         # Playwright smoke (builds first)
+python backend/main.py --no-browser                # start the server
 ```
 
 ## Layout
 
 ```
-backend/    FastAPI, SQLAlchemy, SQLite: import, pipeline, runners, patching
+backend/    FastAPI, SQLAlchemy, SQLite: engines, import, pipeline, runners, patching
 frontend/   React, Vite, Tailwind, Lucide
 tools/      bundled Windows tools (see tools/README.md)
-docs/       design specs and plans, one pair per finished part
+docs/       design specs and plans, test results, known limits
 AGENTS.md   hand-off notes and the owner's working rules
 ```
 
-## Docs
-
-- `docs/superpowers/specs/2026-10-21-game-translator-design.md`: the v1 design
-- `docs/superpowers/plans/2026-10-23-master-plan.md`: order and status of every part
-- `AGENTS.md`: current state, test commands, standing rules, known limits
 
 ## Bundled tools
 
-Tsumugi ships binaries from [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools) (`Xp3Pack`, `KirikiriDescrambler`, `version.dll`) and [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (`VNTextPatch`). Both are MIT licensed. The versions, checksums and licenses are in `tools/`.
+Tsumugi ships binaries from [KirikiriTools](https://github.com/arcusmaximus/KirikiriTools) (`Xp3Pack`, `KirikiriDescrambler`, `version.dll`), [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools) (`VNTextPatch`, with our changes for BGI and AdvHD), [Cxdec_Tools](https://github.com/1F1E33-float32/Cxdec_Tools), the [GARbro](https://github.com/morkt/GARbro) console and [xp3-brute](https://github.com/xmoezzz/xp3-brute). All are MIT licensed; `xp3brute.exe` statically links [Unicorn](https://github.com/unicorn-engine/unicorn) (GPL-2.0). SiglusEngine support uses the `siglus-ssu` Python package. Versions, checksums, licenses and our changes are in `tools/README.md`.
 
 ## Scope
 
-Kirikiri only, one game at a time, no encrypted-archive cracking, no `.tjs` code strings, no image translation. Use it on games you own.
+Japanese to English, one game per project. No `.tjs` code strings and no image translation. Use it on games you own.
