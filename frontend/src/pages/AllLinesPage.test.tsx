@@ -164,6 +164,16 @@ test('Ctrl+Enter approves and opens the next visible line', async () => {
   expect(screen.getByTestId('where')).toHaveTextContent('line=11')
 })
 
+test('a save reads the chip counts again', async () => {
+  vi.spyOn(api, 'approveLine').mockResolvedValue({ ...LINES[1][0], status: 'approved' })
+  renderPage()
+  await userEvent.click(await row(10))
+  await waitFor(() => expect(api.getLineCounts).toHaveBeenCalled())
+  const before = vi.mocked(api.getLineCounts).mock.calls.length
+  await userEvent.click(within(card()).getByRole('button', { name: 'Approve' }))
+  await waitFor(() => expect(vi.mocked(api.getLineCounts).mock.calls.length).toBeGreaterThan(before))
+})
+
 test('Ctrl+Enter on the last visible line approves and stays', async () => {
   vi.spyOn(api, 'approveLine').mockResolvedValue({ ...LINES[1][1], status: 'approved' })
   renderPage()
