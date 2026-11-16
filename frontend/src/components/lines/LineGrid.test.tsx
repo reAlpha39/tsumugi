@@ -66,6 +66,9 @@ test('click, double click and Enter open the row', async () => {
 test('search highlights the match and shows the scene', async () => {
   await renderGrid([line(0, { source: '当主 原文', file_path: 'scene.ks' })], { searching: '当主' })
   expect(screen.getByText('scene.ks')).toBeInTheDocument()
+  // a long scene name ends in an ellipsis inside its column instead of running into the English
+  expect(screen.getByText('scene.ks')).toHaveClass('truncate')
+  expect(screen.getByText('scene.ks')).toHaveAttribute('title', 'scene.ks')
   expect(screen.getByText('当主').tagName).toBe('MARK')
 })
 const altQ = { altKey: true, code: 'KeyQ', key: 'q' }
