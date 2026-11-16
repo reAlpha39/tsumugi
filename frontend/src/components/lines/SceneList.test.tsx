@@ -67,3 +67,16 @@ test('loading, failure and empty lists are safe', () => {
   expect(screen.getByText('z/Second.ks')).toBeInTheDocument()
   expect(container.innerHTML).not.toMatch(/NaN|Infinity/)
 })
+
+test('the selected scene scrolls into view when it changes, not on every render', () => {
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  const { rerender } = render(<SceneList {...props} selectedId={3} />)
+  expect(scroll).toHaveBeenCalledTimes(1)
+  expect(scroll.mock.contexts[0]).toHaveTextContent('b/Third.ks')
+  rerender(<SceneList {...props} selectedId={3} />)
+  expect(scroll).toHaveBeenCalledTimes(1)
+  rerender(<SceneList {...props} selectedId={2} />)
+  expect(scroll).toHaveBeenCalledTimes(2)
+  expect(scroll.mock.contexts[1]).toHaveTextContent('z/Second.ks')
+})

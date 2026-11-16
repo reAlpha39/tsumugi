@@ -65,7 +65,27 @@ describe('HistoryEntryItem', () => {
       </ol>
     )
     const keptButton = screen.getByRole('button', { name: /Kept as is/ })
-    expect(within(keptButton).queryByText('Current')).not.toBeInTheDocument()
+    expect(within(keptButton).getByText('Current')).toBeInTheDocument()
+    rerender(
+      <ol>
+        <HistoryEntryItem view={views[1]} open={false} onToggle={vi.fn()} />
+      </ol>
+    )
+    expect(within(screen.getByRole('button', { name: /Translated/ })).queryByText('Current')).not.toBeInTheDocument()
+  })
+
+  it('an open check that kept the text says so', () => {
+    const [kept] = describeHistory([
+      historyEntry({ action: 'kept', text: null, note: 'Faithful.' }),
+      historyEntry({ action: 'translated', text: 'A' }),
+    ])
+    render(
+      <ol>
+        <HistoryEntryItem view={kept} open onToggle={vi.fn()} />
+      </ol>
+    )
+    expect(screen.getByText('Faithful.')).toBeInTheDocument()
+    expect(screen.getByText('No change to the text')).toBeInTheDocument()
   })
 
   it('stat', () => {

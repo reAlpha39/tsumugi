@@ -87,6 +87,9 @@ export function HistoryEntryItem({
           {view.change.kind === 'same' && (
             <p className="mt-2 text-meta text-muted">No change</p>
           )}
+          {view.change.kind === 'none' && (
+            <p className="mt-1 text-meta text-muted">No change to the text</p>
+          )}
         </div>
       )}
     </li>

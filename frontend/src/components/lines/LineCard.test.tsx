@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import * as api from '../../services/api'
-import { line } from '../../test/factories'
+import { historyEntry, line } from '../../test/factories'
 import type { LineOut } from '../../types'
 import { LineCard, type LineCardProps } from './LineCard'
 
@@ -236,4 +236,10 @@ test('an orphan with a parked translation can have it discarded', async () => {
   fireEvent.click(button('Discard translation'))
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith(cleared))
   expect(edit).toHaveBeenCalledWith('s', 9355, '')
+})
+
+test('the History count names entries, since a check that kept the text is no change', async () => {
+  vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [historyEntry({ id: '1', action: 'kept', text: null }), historyEntry({ id: '2', text: 'Hello.' })] })
+  render(<Harness />)
+  expect(await screen.findByText('2 entries')).toBeInTheDocument()
 })
