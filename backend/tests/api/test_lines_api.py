@@ -19,7 +19,8 @@ def test_window_and_filters(client, project_slug, monkeypatch):
     capped = client.get(f"/api/projects/{project_slug}/lines", params={"limit": 10000})
     assert capped.status_code == 200 and len(capped.json()["items"]) == 1 and capped.json()["total"] == 7
     assert client.get(f"/api/projects/{project_slug}/files").json() == \
-        [{"id": body["items"][0]["file_id"], "relative_path": "scenario/first.ks", "lines": 7}]
+        [{"id": body["items"][0]["file_id"], "relative_path": "scenario/first.ks", "lines": 7,
+          "by_status": {"untranslated": 7}, "triage": 0}]
 
 def _lines_url(slug):
     return f"/api/projects/{slug}/lines"
