@@ -72,7 +72,7 @@ function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialSta
           <div className="min-w-0"><h2 className="font-semibold text-ink">{title}</h2><p className="mt-1 text-meta text-muted">{subtitle}</p></div>
           {scope.q && <button type="button" onClick={onClearSearch} className="text-meta text-indigo">Clear search</button>}
         </div>
-        {counts ? <div className="mt-4 flex flex-col gap-4 max-[720px]:-mx-4 max-[720px]:flex-row max-[720px]:gap-3 max-[720px]:overflow-x-auto max-[720px]:px-4">
+        {counts ? <div data-layout-scroll className="mt-4 flex flex-col gap-4 max-[720px]:-mx-4 max-[720px]:flex-row max-[720px]:gap-3 max-[720px]:overflow-x-auto max-[720px]:px-4">
           <FilterChips className="max-[720px]:flex-nowrap" label="Status" chips={statuses} active={selected.status} disableEmpty onChange={status => setSelection({ ...selected, status: selected.status === status ? '' : status })} />
           <FilterChips className="max-[720px]:flex-nowrap" label="Problems" chips={problems} active={selected.problem} disableEmpty onChange={problem => setSelection({ ...selected, problem: selected.problem === problem ? '' : problem })} />
         </div> : <p className="mt-4 text-meta text-muted">{failed ? 'Could not load filter counts.' : 'Loading filter counts…'}</p>}

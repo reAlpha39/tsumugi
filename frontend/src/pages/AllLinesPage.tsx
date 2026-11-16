@@ -251,11 +251,11 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
         <ProjectSearch
           value={url.q}
           onCommit={(q) => { url.setQuery(q); if (q) setListView('lines') }}
-          className="w-[380px] max-xl:w-[360px] max-[720px]:w-full"
+          className="w-[380px] max-xl:w-[360px] max-[720px]:w-full!"
         />
       </header>
       {notice && <p role="alert" className="text-body text-crimson">{notice}</p>}
-      <div className={`grid min-h-0 flex-1 gap-4 ${cards} max-[720px]:grid-cols-1`}>
+      <div className={`grid min-h-0 flex-1 gap-4 ${cards} max-[720px]:grid-cols-1!`}>
         <div className={`flex min-h-0 flex-col *:flex-1 ${open ? 'max-xl:hidden' : ''} ${phoneOnly('scenes')}`}>
           <SceneList
             files={sorted}
