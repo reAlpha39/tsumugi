@@ -204,16 +204,17 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
     const index = Number(row.dataset.index)
     const line = rowAt(index)
     if (!line) return
+    const editable = line.status !== 'orphaned' && !line.reasons.includes('Re-import needed') && !line.qc_issues.some((issue) => issue.rule === 'TAG_PRESERVATION' && issue.message.startsWith('Re-import needed:'))
     if (e.code === 'Enter' && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
       onOpen(line, true)
     } else if (e.altKey && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) {
       e.preventDefault()
       focusRow(index + (e.code === 'ArrowDown' ? 1 : -1))
-    } else if (e.altKey && e.code === 'KeyR' && line.status !== 'orphaned' && (drafts[line.id] === undefined || drafts[line.id] === (line.translation ?? ''))) {
+    } else if (e.altKey && e.code === 'KeyR' && editable && (drafts[line.id] === undefined || drafts[line.id] === (line.translation ?? ''))) {
       e.preventDefault()
       void retranslate(line)
-    } else if (e.altKey && e.code === 'KeyQ' && line.status !== 'orphaned' && line.qc_status !== 'clean' && (drafts[line.id] === undefined || drafts[line.id] === (line.translation ?? ''))) {
+    } else if (e.altKey && e.code === 'KeyQ' && editable && line.qc_status !== 'clean' && (drafts[line.id] === undefined || drafts[line.id] === (line.translation ?? ''))) {
       e.preventDefault()
       if (!e.repeat) void autofix(line)
     }

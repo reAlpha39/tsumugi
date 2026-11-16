@@ -327,3 +327,62 @@ test('reports loaded rows and total', async () => {
   expect(onVisibleChange).toHaveBeenLastCalledWith(rows)
   expect(onTotalChange).toHaveBeenLastCalledWith(2)
 })
+
+test('unparseable source blocks both row shortcuts', async () => {
+  const retranslate = vi.spyOn(api, 'retranslateLine')
+  const autofix = vi.spyOn(api, 'autofixLine')
+  await renderGrid([line(0, { qc_status: 'error', qc_issues: [{ rule: 'TAG_PRESERVATION', message: 'Re-import needed: source is unparseable', severity: 'error' }] })])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}{Alt>}q{/Alt}')
+  expect(retranslate).not.toHaveBeenCalled()
+  expect(autofix).not.toHaveBeenCalled()
+})
+
+test('malformed translation does not block row shortcuts', async () => {
+  const current = line(0, { qc_status: 'error', qc_issues: [{ rule: 'TAG_PRESERVATION', message: 'Translation has malformed tags', severity: 'error' }] })
+  const retranslate = vi.spyOn(api, 'retranslateLine').mockResolvedValue(current)
+  const autofix = vi.spyOn(api, 'autofixLine').mockResolvedValue({ line: current, outcome: 'kept', note: null })
+  await renderGrid([current])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}{Alt>}q{/Alt}')
+  await waitFor(() => expect(retranslate).toHaveBeenCalledOnce())
+  await waitFor(() => expect(autofix).toHaveBeenCalledOnce())
+})
+
+test('active row is marked and source placeholders remain chips', async () => {
+  const { container } = await renderGrid([line(0), line(1, { source: '原文[[T1]]' })], { activeId: 1 })
+  const active = container.querySelectorAll('[aria-current="true"]')
+  expect(active).toHaveLength(1)
+  expect(active[0]).toHaveAttribute('data-index', '1')
+  expect(active[0]).toHaveClass('bg-indigo-tint', 'border-l-indigo-solid')
+  expect(screen.getByText('[[T1]]')).toHaveClass('font-mono')
+})
+
+test('retranslate updates the row and reports the change', async () => {
+  const updated = line(0, { translation: 'Retranslated' })
+  vi.spyOn(api, 'retranslateLine').mockResolvedValue(updated)
+  const onLineChange = vi.fn()
+  await renderGrid([line(0)], { onLineChange })
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}')
+  expect(await screen.findByText('Retranslated')).toBeInTheDocument()
+  expect(onLineChange).toHaveBeenCalledWith(updated)
+})
+
+test('status, QC, flag and note retain accessible marks', async () => {
+  await renderGrid([line(0, { status: 'reviewed', qc_status: 'warning', qc_issues: [{ rule: 'R', message: 'Long row', severity: 'warning' }], flags: [{ note: 'Check tone' }], note: 'Kept honorific' })])
+  expect(screen.getByRole('img', { name: 'Edited' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'QC warning: Long row' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Flagged: Check tone' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Agent note: Kept honorific' })).toBeInTheDocument()
+})
+
+test('re-import reason also blocks row shortcuts', async () => {
+  const retranslate = vi.spyOn(api, 'retranslateLine')
+  const autofix = vi.spyOn(api, 'autofixLine')
+  await renderGrid([warn(0, { reasons: ['Re-import needed'] })])
+  boxes()[0].focus()
+  await userEvent.keyboard('{Alt>}r{/Alt}{Alt>}q{/Alt}')
+  expect(retranslate).not.toHaveBeenCalled()
+  expect(autofix).not.toHaveBeenCalled()
+})
