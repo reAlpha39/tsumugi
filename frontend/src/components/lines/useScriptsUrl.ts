@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router'
 
 function readId(value: string | null): number | null {
@@ -9,8 +9,9 @@ function readId(value: string | null): number | null {
 
 export function useScriptsUrl() {
   const [params, setParams] = useSearchParams()
+  // The latest params, so two updates in one event both land (the second would otherwise start from stale params).
   const current = useRef(params)
-  current.current = params
+  useLayoutEffect(() => { current.current = params }, [params])
 
   function update(key: string, value: string, clearLine = false) {
     const next = new URLSearchParams(current.current)

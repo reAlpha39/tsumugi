@@ -183,7 +183,8 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   useImperativeHandle(ref, () => ({ autofix }))
 
   const pendingFocus = useRef<{ index: number } | null>(null)
-  useEffect(() => { pendingFocus.current = null }, [slug, JSON.stringify(filters)])
+  const filtersKey = JSON.stringify(filters)
+  useEffect(() => { pendingFocus.current = null }, [slug, filtersKey])
 
   function focusRow(index: number) {
     if (index < 0 || index >= total) return
