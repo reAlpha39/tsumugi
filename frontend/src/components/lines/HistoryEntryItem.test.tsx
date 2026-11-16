@@ -186,7 +186,7 @@ describe('HistoryEntryItem', () => {
     expect(draftHeading.tagName).toBe('B')
     expect(draftHeading).toHaveClass('font-semibold', 'text-ink')
     const draftSecondLine = draftHeading.closest('p')
-    expect(draftSecondLine).toHaveTextContent('Draft · agy-gemini · 2 days ago')
+    expect(draftSecondLine).toHaveTextContent('Draft, agy-gemini, 2 days ago')
     const draftTime = draftSecondLine?.querySelector('time')
     expect(draftTime).toHaveAttribute('dateTime', twoDaysAgo)
     expect(draftTime).toHaveAttribute('title', exactTime(twoDaysAgo))
@@ -205,7 +205,7 @@ describe('HistoryEntryItem', () => {
     )
     const humanHeading = screen.getByText('Human')
     const humanSecondLine = humanHeading.closest('p')
-    expect(humanSecondLine).toHaveTextContent('Human · 2 hours ago')
+    expect(humanSecondLine).toHaveTextContent('Human, 2 hours ago')
 
     const viewQC = describeHistory([
       historyEntry({
@@ -221,7 +221,7 @@ describe('HistoryEntryItem', () => {
     )
     const qcHeading = screen.getByText('QC')
     const qcSecondLine = qcHeading.closest('p')
-    expect(qcSecondLine).toHaveTextContent('QC · 2 days ago')
+    expect(qcSecondLine).toHaveTextContent('QC, 2 days ago')
   })
 
   it('an entry from the fluency stage is headed Fluency with its author', () => {
@@ -234,7 +234,7 @@ describe('HistoryEntryItem', () => {
 
     const heading = screen.getByText('Fluency')
     expect(heading.tagName).toBe('B')
-    expect(heading.closest('p')).toHaveTextContent('Fluency · agy-gemini')
+    expect(heading.closest('p')).toHaveTextContent('Fluency, agy-gemini')
   })
 
   it('a kept entry from the escalate stage is headed Escalate with its author and note', () => {
@@ -249,7 +249,7 @@ describe('HistoryEntryItem', () => {
 
     const heading = screen.getByText('Escalate')
     expect(heading.tagName).toBe('B')
-    expect(heading.closest('p')).toHaveTextContent('Escalate · agy-gemini-high')
+    expect(heading.closest('p')).toHaveTextContent('Escalate, agy-gemini-high')
     expect(screen.getByText('Reads right with the scene around it.')).toBeInTheDocument()
   })
 

@@ -339,7 +339,7 @@ test('shows the history with stage, author and time', async () => {
   const pane = await screen.findByRole('region', { name: 'Line detail' })
   const list = await within(pane).findByRole('list', { name: 'History' })
   expect(within(list).getByText('Tone is too formal')).toBeInTheDocument()
-  expect(list).toHaveTextContent('Draft · gpt-x · 3 minutes ago')
+  expect(list).toHaveTextContent('Draft, gpt-x, 3 minutes ago')
 })
 
 test('re-translate fetches the history again', async () => {

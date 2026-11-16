@@ -1,0 +1,178 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { MemoryRouter } from 'react-router'
+import * as api from '../../services/api'
+import { line } from '../../test/factories'
+import type { LineOut } from '../../types'
+import { LineCard, type LineCardProps } from './LineCard'
+
+const preview = (lines: string[], fits = true) => ({ lines, fits, chars_per_line: 46, lines_per_box: 3 })
+const saved = (overrides: Partial<LineOut> = {}) =>
+  line(9355, { translation: 'Hello.', status: 'accepted', preview: preview(['Hello.']), ...overrides })
+
+beforeEach(() => {
+  vi.spyOn(api, 'getLineHistory').mockResolvedValue({ entries: [] })
+})
+afterEach(() => vi.useRealTimers())
+
+/** The card with its draft held the way the page holds it. */
+function Harness({ initialDraft = null, ...props }: Partial<LineCardProps> & { initialDraft?: string | null }) {
+  const [draft, setDraft] = useState<string | null>(initialDraft)
+  const onDraft = (text: string | null) => { setDraft(text); props.onDraft?.(text) }
+  return (
+    <MemoryRouter>
+      <LineCard
+        slug="s"
+        line={saved()}
+        searching={false}
+        onClose={() => {}}
+        onSaved={() => {}}
+        onApproveNext={() => {}}
+        onAutofix={() => {}}
+        autofixPending={false}
+        autofixNote={null}
+        onOpenInScene={() => {}}
+        focusEditor={false}
+        {...props}
+        draft={draft}
+        onDraft={onDraft}
+      />
+    </MemoryRouter>
+  )
+}
+
+const box = () => screen.getByRole('textbox', { name: 'English' })
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+
+test('approved and unchanged: Approved disabled, Save disabled, Re-translate enabled', () => {
+  render(<Harness line={saved({ status: 'approved' })} />)
+  expect(button('Approved')).toBeDisabled()
+  expect(button('Save')).toBeDisabled()
+  expect(button('Re-translate')).toBeEnabled()
+})
+
+test('editing enables Save and Approve, disables Re-translate and Auto-fix, shows Discard edit', () => {
+  const warning = { rule: 'BOX_OVERFLOW', message: 'Wraps to 4 lines', severity: 'warning' as const }
+  render(<Harness line={saved({ status: 'approved', qc_status: 'warning', qc_issues: [warning] })} />)
+  fireEvent.change(box(), { target: { value: 'Hello there.' } })
+  expect(button('Save')).toBeEnabled()
+  expect(button('Approve')).toBeEnabled()
+  expect(button('Re-translate')).toBeDisabled()
+  expect(button('Re-translate')).toHaveAttribute('title', 'Save or discard your edit first: this replaces the text')
+  expect(button('Auto-fix')).toBeDisabled()
+  expect(screen.getByText(/Unsaved edit, kept if you open another line/)).toBeInTheDocument()
+  expect(button('Discard edit')).toBeInTheDocument()
+})
+
+test('Discard edit restores the saved text', () => {
+  const onDraft = vi.fn()
+  render(<Harness initialDraft="Changed." onDraft={onDraft} />)
+  expect(box()).toHaveValue('Changed.')
+  fireEvent.click(button('Discard edit'))
+  expect(onDraft).toHaveBeenLastCalledWith(null)
+  expect(box()).toHaveValue('Hello.')
+  expect(screen.queryByText(/Unsaved edit/)).not.toBeInTheDocument()
+})
+
+test('untranslated and empty: Approve and Save disabled, button reads Translate', () => {
+  render(<Harness line={line(5, { status: 'untranslated' })} />)
+  expect(button('Approve')).toBeDisabled()
+  expect(button('Save')).toBeDisabled()
+  expect(button('Translate')).toBeEnabled()
+  expect(screen.getByText('Shows the line as the game will draw it once there is English.')).toBeInTheDocument()
+})
+
+test('an orphan is read-only with no actions', () => {
+  const warning = { rule: 'BOX_OVERFLOW', message: 'Wraps to 4 lines', severity: 'warning' as const }
+  render(<Harness line={saved({ status: 'orphaned', qc_status: 'warning', qc_issues: [warning] })} />)
+  expect(box()).toHaveAttribute('readonly')
+  for (const name of ['Approve', 'Save', 'Re-translate', 'Auto-fix']) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
+  expect(screen.getByText('Wraps to 4 lines')).toBeInTheDocument()
+})
+
+test('a line that needs a re-import is read-only with no actions', () => {
+  render(<Harness line={saved({ reasons: ['Re-import needed'] })} />)
+  expect(box()).toHaveAttribute('readonly')
+  expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+})
+
+test('Ctrl+Enter saves the edit, approves and asks for the next line', async () => {
+  const edit = vi.spyOn(api, 'editLine').mockResolvedValue(saved({ translation: 'Hi.' }))
+  const approved = saved({ translation: 'Hi.', status: 'approved' })
+  const approve = vi.spyOn(api, 'approveLine').mockResolvedValue(approved)
+  const onApproveNext = vi.fn()
+  const onSaved = vi.fn()
+  render(<Harness onApproveNext={onApproveNext} onSaved={onSaved} />)
+  fireEvent.change(box(), { target: { value: 'Hi.' } })
+  fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+  await waitFor(() => expect(onApproveNext).toHaveBeenCalledWith(approved))
+  expect(edit).toHaveBeenCalledWith('s', 9355, 'Hi.')
+  expect(approve).toHaveBeenCalledWith('s', 9355)
+  expect(edit.mock.invocationCallOrder[0]).toBeLessThan(approve.mock.invocationCallOrder[0])
+  expect(onSaved).toHaveBeenCalledWith(approved)
+})
+
+test('a failed save keeps the edit and says why', async () => {
+  vi.spyOn(api, 'editLine').mockRejectedValue(new api.ApiError(409, { detail: 'a person approved it' }))
+  render(<Harness initialDraft="Changed." />)
+  fireEvent.click(button('Save'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the line. a person approved it')
+  expect(box()).toHaveValue('Changed.')
+})
+
+test('Esc closes and keeps the draft', () => {
+  const onClose = vi.fn()
+  const onDraft = vi.fn()
+  render(<Harness onClose={onClose} onDraft={onDraft} />)
+  fireEvent.change(box(), { target: { value: 'Draft.' } })
+  fireEvent.keyDown(box(), { key: 'Escape' })
+  expect(onClose).toHaveBeenCalledTimes(1)
+  expect(onDraft).not.toHaveBeenCalledWith(null)
+})
+
+test('the game window shows the English speaker name', () => {
+  render(<Harness line={saved({ speaker_raw: '愛佳', speaker_en: 'Aika' })} />)
+  expect(screen.getAllByText('Aika').length).toBeGreaterThan(0)
+  expect(screen.getByText('Name box: Aika')).toBeInTheDocument()
+  expect(screen.getByText('Fits the game window: 1 of 3 rows')).toBeInTheDocument()
+})
+
+test('typing asks for a preview and shows its overflow', async () => {
+  vi.useFakeTimers()
+  const ask = vi.spyOn(api, 'previewLine').mockResolvedValue(preview(['a', 'b', 'c', 'd'], false))
+  render(<Harness />)
+  fireEvent.change(box(), { target: { value: 'Long' } })
+  fireEvent.change(box(), { target: { value: 'Longer text' } })
+  expect(ask).not.toHaveBeenCalled()
+  await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+  expect(ask).toHaveBeenCalledTimes(1)
+  expect(ask).toHaveBeenCalledWith('s', 9355, 'Longer text')
+  expect(screen.getByText('Too long for the game window: 4 rows, it holds 3')).toBeInTheDocument()
+})
+
+test('a speaker without English shows the Characters hint', () => {
+  render(<Harness line={saved({ speaker_raw: '謎の声', speaker_en: null })} />)
+  expect(screen.getByText('No English name')).toBeInTheDocument()
+  expect(screen.getByText(/The game will show 謎の声 in the name box/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Name this speaker in Characters' })).toHaveAttribute('href', '/p/s/settings/characters')
+})
+
+test('History opens by default after an agent change', () => {
+  const { unmount } = render(<Harness line={saved({ last_stage: 'fluency' })} />)
+  expect(screen.getByText('History').closest('details')).toHaveAttribute('open')
+  unmount()
+  render(<Harness line={saved({ last_stage: 'human' })} />)
+  expect(screen.getByText('History').closest('details')).not.toHaveAttribute('open')
+})
+
+test('Open in scene shows only while searching', () => {
+  const onOpenInScene = vi.fn()
+  const { unmount } = render(<Harness />)
+  expect(screen.queryByRole('button', { name: 'Open in scene' })).not.toBeInTheDocument()
+  unmount()
+  render(<Harness searching onOpenInScene={onOpenInScene} />)
+  fireEvent.click(button('Open in scene'))
+  expect(onOpenInScene).toHaveBeenCalled()
+})
