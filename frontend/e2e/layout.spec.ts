@@ -906,6 +906,18 @@ test.describe('layout sweep', () => {
       await expect(c.lines.locator('[data-index="1"]')).toHaveAttribute('aria-current', 'true')
     })
 
+    test('a drawer left open while the window widens stays usable', async ({ page }) => {
+      await session(page)
+      await page.goto('/p/layout/lines')
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      const drawer = page.getByRole('dialog', { name: 'Project navigation' })
+      await expect(drawer).toBeVisible()
+      await page.setViewportSize({ width: 1024, height: 844 })
+      await expect(drawer).toBeVisible() // a modal that stopped drawing would leave the page ignoring every tap
+      await drawer.getByRole('link', { name: 'Logs' }).click()
+      await expect(page).toHaveURL(/\/p\/layout\/logs$/)
+    })
+
     test('the navigation drawer closes when a page is chosen', async ({ page }) => {
       await session(page)
       await page.goto('/p/layout/lines')
