@@ -244,7 +244,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           <h2 className="text-page font-semibold">Scripts</h2>
           {files && (
             <p className="text-meta text-muted">
-              {n(totals.lines)} lines in {n(files.length)} scenes. {n(totals.accepted)} accepted, {n(totals.triage)} in Triage.
+              {n(totals.lines)} {totals.lines === 1 ? 'line' : 'lines'} in {n(files.length)} {files.length === 1 ? 'scene' : 'scenes'}. {n(totals.accepted)} accepted, {n(totals.triage)} in Triage.
             </p>
           )}
         </div>
