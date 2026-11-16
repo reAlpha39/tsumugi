@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scripts mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper:#eef1f4; --surface:#fff; --input:#fff; --ink:#1d2433; --muted:#5e6878; --rule:#d6dce4;
+  --indigo:#2f4a86; --indigo-solid:#2f4a86; --indigo-tint:#e6ebf5; --indigo-line:#aab8d6;
+  --moss:#4f7a43; --moss-ink:#47703c; --moss-tint:#e8f0e4;
+  --ochre:#b7862b; --ochre-ink:#85600f; --ochre-tint:#f7efdc;
+  --crimson:#b23a3a; --crimson-tint:#f8e9e9; --step:#b0b8c5;
+  --textbox:#1f2638; --textbox-ink:#f2f4f8; --textbox-line:transparent;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper:#11151c; --surface:#181e29; --input:#121821; --ink:#e7eaf0; --muted:#98a3b6; --rule:#2a3344;
+  --indigo:#9db4ec; --indigo-solid:#3f5ea6; --indigo-tint:#202b47; --indigo-line:#3b4d79;
+  --moss:#8cc27a; --moss-ink:#8cc27a; --moss-tint:#1e2d1d;
+  --ochre:#d9a840; --ochre-ink:#e2b65c; --ochre-tint:#322910;
+  --crimson:#e57f7f; --crimson-tint:#3b2123; --step:#4a5468;
+  --textbox:#0a0d14; --textbox-ink:#e9edf5; --textbox-line:#2a3344;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin:0; background:var(--paper); color:var(--ink); font:13px/20px "IBM Plex Sans","IBM Plex Sans JP",sans-serif; font-variant-numeric:tabular-nums; }
+button, input, textarea { font:inherit; color:inherit; }
+button { cursor:pointer; }
+:focus-visible { outline:2px solid color-mix(in srgb, var(--indigo) 40%, transparent); outline-offset:1px; }
+.meta { font-size:12px; line-height:16px; color:var(--muted); }
+.jp { font-size:15px; line-height:24px; }
+
+.app { display:flex; height:100vh; }
+
+/* nav rail stub, as in the app */
+.rail { width:208px; flex-shrink:0; background:var(--surface); border-right:1px solid var(--rule); padding:16px 8px; display:flex; flex-direction:column; gap:2px; }
+.rail h1 { font-size:14px; line-height:20px; font-weight:600; margin:0 8px 14px; }
+.rail a { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:6px; color:var(--muted); text-decoration:none; }
+.rail a.on { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+.rail a .n { margin-left:auto; background:var(--ochre-tint); color:var(--ochre-ink); border-radius:999px; padding:0 6px; font-size:12px; font-weight:600; }
+.rail svg { width:16px; height:16px; }
+
+/* page: paper padding around cards, like Triage */
+.page { flex:1; min-width:0; display:flex; flex-direction:column; gap:14px; padding:20px; min-height:0; }
+.page-head h1 { margin:0; font-size:22px; line-height:28px; font-weight:600; }
+.page-head p { margin:8px 0 0; color:var(--muted); }
+.cards { flex:1; min-height:0; display:grid; grid-template-columns:300px minmax(0,1fr); gap:14px; }
+.app.inspecting .cards { grid-template-columns:300px minmax(0,1fr) 360px; }
+.card { background:var(--surface); border:1px solid var(--rule); border-radius:10px; display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
+.card-foot { border-top:1px solid var(--rule); padding:10px 16px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+
+/* scene list */
+.scenes header { padding:12px; display:flex; flex-direction:column; gap:10px; border-bottom:1px solid var(--rule); }
+.scenes h2 { margin:0; font-size:14px; line-height:20px; font-weight:600; display:flex; justify-content:space-between; align-items:baseline; }
+.scenes h2 .meta { font-weight:400; }
+.field { position:relative; }
+.field input { width:100%; height:32px; border:1px solid var(--rule); border-radius:6px; background:var(--input); padding:0 8px 0 28px; }
+.field input:hover { border-color:var(--indigo-line); }
+.field svg { position:absolute; left:8px; top:8px; width:16px; height:16px; color:var(--muted); }
+.scene-list { list-style:none; margin:0; padding:4px 0; overflow:auto; flex:1; }
+.scene { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:7px 12px; border-left:3px solid transparent; cursor:pointer; }
+.scene:hover { background:color-mix(in srgb, var(--indigo-tint) 50%, transparent); }
+.scene.on { background:var(--indigo-tint); border-left-color:var(--indigo-solid); }
+.scene .path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.scene .tri { color:var(--ochre-ink); font-size:12px; font-weight:600; }
+.scene .bar { grid-column:1 / -1; height:3px; border-radius:2px; background:var(--rule); display:flex; overflow:hidden; }
+.scene .bar i { display:block; height:100%; }
+.bar .a { background:var(--moss); } .bar .d { background:var(--indigo-line); }
+.scene .count { grid-column:1 / -1; }
+
+/* lines */
+.lines > header { padding:14px 16px 12px; display:flex; flex-direction:column; gap:12px; border-bottom:1px solid var(--rule); }
+.title-row { display:flex; align-items:center; gap:12px; }
+.title-row .t { min-width:0; }
+.title-row h2 { margin:0; font-size:14px; line-height:20px; font-weight:600; }
+.title-row #scene-stat { display:block; }
+.filter-row { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+.chips { display:flex; gap:4px; flex-wrap:wrap; }
+.chip { height:28px; padding:0 10px; border:1px solid var(--rule); border-radius:999px; background:var(--surface); color:var(--ink); display:inline-flex; align-items:center; gap:6px; }
+.chip b { font-weight:500; color:var(--muted); }
+.chip:hover { border-color:var(--indigo-line); }
+.chip[aria-pressed=true] { background:var(--indigo-tint); border-color:var(--indigo-line); color:var(--indigo); }
+.chip[aria-pressed=true] b { color:var(--indigo); }
+.chip.warn b { color:var(--ochre-ink); } .chip.err b { color:var(--crimson); }
+.chip:disabled { opacity:.45; cursor:default; }
+.sep { width:1px; height:20px; background:var(--rule); }
+.filter-row .field { margin-left:auto; width:260px; }
+
+.title-row .field { margin-left:auto; flex:0 1 280px; min-width:160px; }
+.chip { padding:0 9px; }
+.row .src::before { content:attr(data-spk); display:block; font-size:12px; line-height:16px; color:var(--muted); }
+.grid-head, .row { display:grid; grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) 24px; gap:0 16px; padding:0 16px 0 13px; border-left:3px solid transparent; }
+.grid-head { height:34px; align-items:center; border-bottom:1px solid var(--rule); font-size:12px; color:var(--muted); font-weight:500; background:var(--surface); }
+.rows { overflow:auto; flex:1; background:var(--surface); }
+.row { padding-top:10px; padding-bottom:10px; border-bottom:1px solid color-mix(in srgb, var(--rule) 60%, transparent); cursor:default; align-items:start; }
+.row:hover { background:color-mix(in srgb, var(--indigo-tint) 35%, transparent); }
+.row.on { background:var(--indigo-tint); border-left-color:var(--indigo-solid); }
+.row .ord { color:var(--muted); padding-top:2px; }
+.row .spk { padding-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.row .en { padding-top:2px; white-space:pre-wrap; }
+.row .en.empty { color:var(--muted); font-style:normal; }
+.row .why { display:block; margin-top:4px; }
+.row .state { padding-top:4px; display:flex; flex-direction:column; align-items:center; gap:6px; }
+.row .state svg { width:16px; height:16px; }
+.s-untranslated { color:var(--step); } .s-drafted, .s-accepted, .s-edited { color:var(--indigo); } .s-approved { color:var(--moss); }
+.q-warning { color:var(--ochre-ink); } .q-error { color:var(--crimson); }
+
+/* edit mode */
+.editor { display:flex; flex-direction:column; gap:6px; }
+.editor textarea { width:100%; min-height:64px; resize:vertical; border:1px solid var(--indigo); border-radius:6px; background:var(--input); padding:6px 8px; outline:2px solid color-mix(in srgb, var(--indigo) 32%, transparent); outline-offset:1px; }
+.editor .actions { display:flex; gap:6px; align-items:center; }
+.btn { height:28px; padding:0 10px; border-radius:6px; border:1px solid var(--rule); background:var(--surface); }
+.btn:hover { border-color:var(--indigo-line); }
+.btn.primary { background:var(--indigo-solid); border-color:var(--indigo-solid); color:#fff; }
+kbd { font:12px/16px "IBM Plex Sans",sans-serif; color:var(--muted); }
+
+/* inspector */
+.insp[hidden] { display:none; }
+.insp .top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:14px 16px; border-bottom:1px solid var(--rule); }
+.insp .top h2 { margin:0; font-size:14px; line-height:20px; font-weight:600; }
+.insp .body { flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; gap:20px; }
+.reason { border-left:3px solid var(--crimson); background:var(--crimson-tint); border-radius:0 6px 6px 0; padding:6px 10px; }
+.reason.warn { border-left-color:var(--ochre); background:var(--ochre-tint); }
+.insp .card-foot { justify-content:flex-start; }
+.insp h3 { margin:0 0 8px; font-size:14px; line-height:20px; font-weight:600; }
+.iconbtn { border:0; background:none; color:var(--muted); padding:2px; border-radius:4px; }
+.iconbtn:hover { color:var(--ink); }
+.iconbtn svg { width:16px; height:16px; display:block; }
+.name { display:inline-block; background:var(--indigo-solid); color:#fff; font-size:12px; font-weight:500; padding:0 10px; border-radius:6px 6px 0 0; }
+.box { background:var(--textbox); color:var(--textbox-ink); border:1px solid var(--textbox-line); border-radius:0 8px 8px 8px; padding:10px 12px; font:11px/18px "IBM Plex Mono",monospace; white-space:pre; overflow-x:auto; }
+.issue { padding:10px 0; border-top:1px solid var(--rule); display:flex; flex-direction:column; gap:8px; }
+.issue:first-of-type { border-top:0; padding-top:0; }
+.issue .who { font-weight:500; }
+.issue .act { display:flex; gap:6px; }
+.hist li { list-style:none; display:grid; grid-template-columns:auto 1fr; gap:0 10px; padding:6px 0; }
+.hist { margin:0; padding:0; }
+.hist .dot { width:7px; height:7px; border-radius:50%; background:var(--step); margin-top:7px; }
+.hist li.cur .dot { background:var(--indigo-solid); }
+details summary { cursor:pointer; font-size:14px; font-weight:600; list-style:none; display:flex; justify-content:space-between; }
+details summary::-webkit-details-marker { display:none; }
+details summary .meta { font-weight:400; }
+details[open] summary { margin-bottom:8px; }
+
+/* mockup-only toolbar */
+.mock { position:fixed; right:20px; top:20px; display:flex; gap:6px; z-index:10; }
+
+@media (max-width: 1279px) {
+  .rail { width:56px; } .rail h1, .rail a span, .rail a .n { display:none; }
+  .rail a { justify-content:center; }
+}
+@media (max-width: 1279px) {
+  .cards { grid-template-columns:240px minmax(0,1fr); }
+  .app.inspecting .cards { grid-template-columns:minmax(0,1fr) 340px; }
+  .app.inspecting .scenes { display:none; }
+}
+/* breathing room: one inset per card edge, used everywhere inside a card */
+:root { --inset:20px; }
+.page { padding:24px 24px 20px; gap:18px; }
+.page-head p { margin-top:4px; }
+.cards { gap:16px; }
+.scenes header, .lines > header, .insp .top { padding:18px var(--inset); }
+.lines > header { gap:14px; }
+.scene-list { padding:6px 0; }
+.scene { padding:11px var(--inset) 11px calc(var(--inset) - 3px); gap:4px 8px; }
+.grid-head, .row { padding-left:calc(var(--inset) - 3px); padding-right:var(--inset); gap:0 24px; grid-template-columns:56px minmax(0,1fr) minmax(0,1fr) 20px; }
+.grid-head { height:38px; }
+.row { padding-top:16px; padding-bottom:16px; }
+.row .why { margin-top:6px; }
+.row .state { gap:8px; }
+.card-foot { padding:12px var(--inset); }
+.insp .body { padding:20px var(--inset) 24px; gap:24px; }
+.reason { padding:10px 12px; }
+.name { padding:1px 10px; }
+.box { padding:12px 14px; }
+.hist li { padding:8px 0; }
+.insp .card-foot { gap:8px; }
+.editor { gap:10px; }
+.editor .actions { gap:8px; }
+.btn { padding:0 12px; }
+
+/* project-wide search in the page header */
+.page-head { display:flex; align-items:flex-end; gap:16px; }
+.search-all { margin-left:auto; flex:0 0 var(--line-card); }
+.search-all input { height:36px; padding-right:32px; }
+.search-all svg { top:10px; }
+.search-all kbd { position:absolute; right:8px; top:8px; border:1px solid var(--rule); border-radius:4px; padding:0 6px; background:var(--paper); }
+.search-all input:not(:placeholder-shown) + kbd { display:none; }
+#clear { margin-left:auto; flex-shrink:0; }
+#clear[hidden] { display:none; }
+.row .where { display:block; font-size:12px; line-height:16px; color:var(--indigo); margin-bottom:2px; }
+mark { background:var(--ochre-tint); color:inherit; border-radius:2px; padding:0 1px; }
+.scene .hits { color:var(--indigo); font-size:12px; font-weight:600; }
+.scene.dim { opacity:.5; }
+.scene-all { padding:10px var(--inset); border-bottom:1px solid var(--rule); display:flex; justify-content:space-between; cursor:pointer; }
+.scene-all.on { background:var(--indigo-tint); color:var(--indigo); font-weight:500; }
+.mock { top:auto; bottom:12px; right:auto; left:8px; }
+.btn { white-space:nowrap; }
+.insp .card-foot { flex-wrap:wrap; }
+.row .where .who { color:var(--muted); margin-left:8px; }
+
+.edit { display:flex; flex-direction:column; gap:8px; }
+.edit .jp { margin:0 0 4px; }
+.edit textarea { width:100%; min-height:96px; resize:vertical; border:1px solid var(--rule); border-radius:6px; background:var(--input); padding:8px 10px; line-height:20px; }
+.edit textarea:hover { border-color:var(--indigo-line); }
+.edit textarea:focus-visible { border-color:var(--indigo); }
+#draft-state { margin:0; color:var(--ochre-ink); min-height:16px; }
+.row .why.draft { color:var(--ochre-ink); }
+.spk-en, .spk-line { display:block; font-size:12px; line-height:16px; color:var(--muted); }
+.row .en .spk-en { margin-bottom:0; }
+.spk-en.missing, .missing { color:var(--ochre-ink); }
+.label-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.label-row b { font-weight:500; color:var(--ink); }
+.label-row a { color:var(--indigo); }
+.reason-act { margin-top:8px; }
+
+/* line number with the line's #id under it: the id logs, Triage and search use */
+.row .ord .lid { display:block; margin-top:2px; font-size:12px; line-height:16px; color:var(--muted); opacity:.85; }
+.row .ord { color:var(--ink); }
+
+/* history timeline, after HistoryEntryItem: rail, tone dots, current filled with a halo */
+:root { --del-strong:#f0c3c3; --add-strong:#c6dfbd; }
+:root[data-theme='dark'] { --del-strong:#6a2f33; --add-strong:#35552f; }
+.tl { list-style:none; margin:12px 0 0; padding:0; }
+.tl-item { position:relative; padding:0 0 16px 26px; }
+.tl-item:last-child { padding-bottom:0; }
+.tl-item::before { content:''; position:absolute; left:7px; top:18px; bottom:-2px; width:2px; background:var(--rule); }
+.tl-item:last-child::before { display:none; }
+.tl-dot { position:absolute; left:2px; top:5px; width:12px; height:12px; border-radius:50%; border:2px solid var(--indigo-solid); background:var(--surface); }
+.tl-item.human .tl-dot { border-color:var(--moss); }
+.tl-item.clear .tl-dot { border-color:var(--crimson); }
+.tl-item.current .tl-dot { background:var(--indigo-solid); outline:3px solid var(--indigo-tint); }
+.tl-item.current.human .tl-dot { background:var(--moss); border-color:var(--moss); outline-color:var(--moss-tint); }
+.tl-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; min-height:22px; border:0; background:none; padding:0; text-align:left; border-radius:6px; }
+.tl-title { font-weight:500; }
+.tl-stat { display:inline-flex; gap:6px; font-size:12px; font-weight:500; }
+.tl-stat .add { color:var(--moss-ink); } .tl-stat .del { color:var(--crimson); }
+.tl-id { margin-left:auto; font:11px/1 "IBM Plex Mono",monospace; color:var(--muted); }
+.tl-head .chev { width:14px; height:14px; color:var(--muted); flex-shrink:0; }
+.tl-head:hover .chev, .tl-head:hover .tl-title { color:var(--indigo); }
+.tl-meta { margin:2px 0 0; font-size:12px; line-height:16px; color:var(--muted); }
+.tl-body { margin-top:6px; display:flex; flex-direction:column; gap:6px; }
+.tl-note { margin:0; }
+.tl-diff { margin:0; padding:8px 10px; border:1px solid var(--rule); border-radius:6px; background:var(--paper); }
+.tl-diff del + ins { margin-left:4px; }
+.tl-diff del { background:var(--del-strong); text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--crimson) 60%, transparent); border-radius:2px; padding:0 1px; }
+.tl-diff ins { background:var(--add-strong); text-decoration:none; border-radius:2px; padding:0 1px; }
+
+/* line card v2: Triage-like detail card */
+:root { --line-card:380px; }
+.app.inspecting .cards { grid-template-columns:300px minmax(0,1fr) var(--line-card); }
+.insp .top-main { min-width:0; display:flex; flex-direction:column; gap:2px; }
+.insp .title { display:flex; align-items:center; gap:8px; }
+.insp .top .meta a, .hint a { color:var(--indigo); }
+.pill { display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:999px; font-size:12px; font-weight:500; border:1px solid transparent; }
+.pill.indigo { background:var(--indigo-tint); color:var(--indigo); border-color:var(--indigo-line); }
+.pill.moss { background:var(--moss-tint); color:var(--moss-ink); }
+.pill.neutral { background:var(--paper); color:var(--muted); border-color:var(--rule); }
+.insp .body { gap:22px; }
+.block { display:flex; flex-direction:column; gap:8px; }
+.block .jp { margin:0; }
+.label-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:12px; line-height:16px; color:var(--muted); }
+.label-row > :first-child { font-weight:500; color:var(--ink); }
+.reason { display:flex; flex-direction:column; gap:8px; }
+.reason p { margin:0; }
+.reason-act { margin:0; display:flex; gap:6px; }
+.btn.sm { height:26px; padding:0 10px; font-size:12px; background:var(--surface); }
+.btn.push { margin-left:auto; }
+.hint { margin:0; font-size:12px; line-height:16px; color:var(--ochre-ink); }
+.edit textarea, .block textarea { width:100%; min-height:92px; resize:vertical; border:1px solid var(--rule); border-radius:6px; background:var(--input); padding:8px 10px; line-height:20px; }
+.block textarea:hover { border-color:var(--indigo-line); }
+.block textarea:focus-visible { border-color:var(--indigo); }
+.draft-state { margin:-2px 0 0; color:var(--ochre-ink); }
+.draft-state[hidden] { display:none; }
+.draft-state a { color:var(--indigo); }
+.btn:disabled { opacity:.5; cursor:not-allowed; }
+.btn.primary:disabled { background:var(--indigo-solid); }
+.preview { margin-top:0; }
+.box.solo { border-radius:8px; }
+.fit { margin:6px 0 0; }
+.fit.over { color:var(--crimson); }
+details.block summary { display:flex; justify-content:space-between; align-items:baseline; font-size:14px; font-weight:600; }
+/* Lucide ChevronRight when folded, ChevronDown when open: 14px, stroke 1.75, muted, as HistoryEntryItem does */
+details.block summary { align-items:center; cursor:pointer; border-radius:6px; }
+details.block summary .chev { width:14px; height:14px; color:var(--muted); flex-shrink:0; margin-left:8px; }
+details.block summary .opened, details.block[open] summary .closed { display:none; }
+details.block[open] summary .opened { display:block; }
+details.block summary:hover .chev { color:var(--ink); }
+details.block summary span:first-child { margin-right:auto; }
+details.block[open] summary { margin-bottom:0; }
+@media (max-width: 1279px) { :root { --line-card:360px; } .app.inspecting .cards { grid-template-columns:minmax(0,1fr) var(--line-card); } }
+
+.back, .menu, .src-jp { display:none; }
+
+/* phone: top bar instead of the rail, one card at a time */
+@media (max-width: 720px) {
+  .app { flex-direction:column; height:100dvh; }
+  .rail { width:auto; height:48px; flex-direction:row; align-items:center; padding:0 8px 0 16px; border-right:0; border-bottom:1px solid var(--rule); }
+  .rail h1 { display:block; margin:0; flex:1; }
+  .rail a { display:none; }
+  .menu { display:flex; }
+  .page { padding:12px; gap:10px; }
+  .page-head h1 { font-size:18px; line-height:24px; }
+  .page-head p { margin-top:2px; font-size:12px; line-height:16px; }
+  .cards, .app.inspecting .cards { grid-template-columns:minmax(0,1fr); }
+  .app .scenes, .app .lines, .app .insp, .app.inspecting .scenes { display:none; }
+  .app[data-view=scenes] .scenes, .app[data-view=lines] .lines, .app[data-view=line] .insp { display:flex; }
+  .app[data-view=line] .page-head { display:none; }
+  .back { display:inline-flex; align-items:center; gap:2px; border:0; background:none; color:var(--indigo); padding:0; margin:0 0 6px -4px; font-weight:500; }
+  .back svg { width:16px; height:16px; }
+  .lines > header { padding:12px; gap:10px; }
+  .title-row { flex-wrap:wrap; }
+  .title-row .field { flex:1 1 100%; margin-left:0; }
+  .filter-row { flex-wrap:nowrap; overflow-x:auto; gap:4px; margin:0 -12px; padding:0 12px 2px; scrollbar-width:none; }
+  .filter-row .chips { flex-wrap:nowrap; }
+  .chip { white-space:nowrap; }
+  .grid-head { display:none; }
+  .row { grid-template-columns:minmax(0,1fr) 20px; grid-template-areas:"src state" "en state"; gap:4px 12px; padding:12px 12px 12px 9px; }
+  .row .ord { display:none; }
+  .row .src { grid-area:src; }
+  .row .src::before { content:attr(data-ord) "  " attr(data-spk); white-space:pre; }
+  .row .en, .row .editor { grid-area:en; }
+  .row .state { grid-area:state; }
+  .card-foot { padding:10px 12px; }
+  .lines .card-foot span:last-child { display:none; }
+  .insp .top, .insp .body { padding-left:12px; padding-right:12px; }
+  .insp #close { display:none; }
+  .insp .src-jp { display:block; }
+  .insp .card-foot { flex-wrap:wrap; }
+  .insp .card-foot .btn { flex:1; height:36px; }
+  .btn { height:32px; }
+  .mock { top:auto; bottom:84px; right:12px; }
+  :root { --inset:16px; }
+  .page-head { flex-wrap:wrap; }
+  .search-all { flex:1 1 100%; }
+  .search-all kbd { display:none; }
+  .app[data-view=line] .page-head { display:none; }
+  .mock { left:auto; right:12px; bottom:84px; }
+  .page { padding:16px; gap:14px; }
+  .scenes header, .lines > header, .insp .top { padding:16px var(--inset); }
+  .lines > header { gap:12px; }
+  .filter-row { margin:0 calc(-1 * var(--inset)); padding:0 var(--inset) 2px; }
+  .row { padding:16px var(--inset) 16px calc(var(--inset) - 3px); gap:6px 16px; }
+  .scene { padding:12px var(--inset) 12px calc(var(--inset) - 3px); }
+  .card-foot { padding:12px var(--inset); }
+  .insp .body { padding:18px var(--inset) 24px; gap:22px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <nav class="rail" aria-label="Project">
+    <h1>D.C.5 FL</h1>
+    <button class="iconbtn menu" aria-label="Open navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg><span>Overview</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 3 20 12 6 21 6 3"/></svg><span>Pipeline</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg><span>Triage</span><b class="n">15</b></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg><span>Spot-check</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg><span>Reference</span></a>
+    <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>Scripts</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg><span>Patch</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>Logs</span></a>
+  </nav>
+
+  <div class="page">
+  <header class="page-head">
+    <div><h1>Scripts</h1><p>29,382 lines in 283 scenes. 14,974 accepted, 15 in Triage.</p></div>
+    <div class="field search-all">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.6" y2="16.6"/></svg>
+      <input id="q" type="search" aria-label="Search all scenes" placeholder="Search all scenes: text, speaker or #id">
+      <kbd aria-hidden="true">/</kbd>
+    </div>
+  </header>
+  <div class="cards">
+  <aside class="card scenes" aria-label="Scenes">
+    <header>
+      <div class="field">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.6" y2="16.6"/></svg>
+        <input type="search" aria-label="Find a scene" placeholder="Find a scene">
+      </div>
+    </header>
+    <ul class="scene-list" id="scenes"></ul>
+    <div class="card-foot meta"><span>15 of 283 scenes</span><span>Sorted by name</span></div>
+  </aside>
+
+  <section class="card lines" aria-label="Lines">
+    <header>
+      <div class="title-row">
+        <div class="t"><button class="back" id="to-scenes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>Scenes</button><h2 id="scene-title">c_aika_03.ks</h2><span class="meta" id="scene-stat"></span></div>
+        <button class="btn" id="clear" hidden>Clear search</button>
+      </div>
+      <div class="filter-row">
+        <div class="chips" role="group" aria-label="Status" id="status-chips"></div>
+        <div class="chips" role="group" aria-label="Problems" id="problem-chips"></div>
+      </div>
+    </header>
+    <div class="grid-head" aria-hidden="true">
+      <span>Line</span><span>Japanese</span><span>English</span><span></span>
+    </div>
+    <div class="rows" id="rows" role="list"></div>
+    <div class="card-foot meta"><span id="shown"></span><span>Click a line to edit it</span></div>
+  </section>
+
+  <aside class="card insp" id="insp" aria-label="Line inspector" hidden></aside>
+  </div>
+  </div>
+</div>
+
+<div class="mock">
+  <button class="btn" id="theme">Dark theme</button>
+</div>
+
+<script>
+const SCENES = [
+  ['c_aika_01.ks', 412, 412, 0, 0], ['c_aika_02.ks', 388, 380, 8, 2], ['c_aika_03.ks', 126, 104, 14, 3],
+  ['c_aika_04.ks', 290, 0, 0, 0], ['c_common_01.ks', 640, 640, 0, 0], ['c_common_02.ks', 522, 501, 21, 1],
+  ['c_common_03.ks', 498, 220, 60, 0], ['c_haneyasumi_01.ks', 301, 0, 0, 0], ['c_mio_01.ks', 455, 455, 0, 0],
+  ['c_mio_02.ks', 410, 312, 40, 4], ['c_tokisaka_01.ks', 356, 356, 0, 0], ['c_tokisaka_02.ks', 349, 120, 0, 0],
+  ['ed_aika.ks', 210, 0, 0, 0], ['ed_mio.ks', 188, 0, 0, 0], ['op_prologue.ks', 96, 96, 0, 0],
+];
+
+const S = 'c_aika_03.ks';
+const LINES = [
+  { sc: S, id: 9354, o: 41, spk: '', jp: '放課後の生徒会室は、窓から差す西日でオレンジ色に染まっていた。', en: 'After school, the student council room was dyed orange by the evening sun slanting through the window.', st: 'accepted' },
+  { sc: S, id: 9355, o: 42, spk: '愛佳', jp: '「あ、先輩。待ってましたよ」', en: '"Oh, senpai. I\'ve been waiting for you."', st: 'accepted', why: 'Fluency rewrote, Review kept' },
+  { sc: S, id: 9356, o: 43, spk: '主人公', jp: '「悪い、掃除当番が長引いてさ」', en: '"Sorry, cleanup duty ran long."', st: 'approved' },
+  { sc: S, id: 9357, o: 44, spk: '愛佳', jp: '「もう。お母様から伝言を預かってるんですから、ちゃんと聞いてくださいね」', en: '"Geez. I\'m holding a message from my mother, so listen properly, okay?"', st: 'edited', why: 'You edited' },
+  { sc: S, id: 9358, o: 45, spk: '主人公', jp: '「羽休山の件か？」', en: '"Is this about Mount Haneyasumi?"', st: 'accepted', qc: 'warning', qcMsg: 'Glossary: 羽休山 should read "Mount Haneyasumi" in every line of this scene. Two earlier lines say "Haneyasumi Hill".' },
+  { sc: S, id: 9359, o: 46, spk: '愛佳', jp: '「はい。週末、常坂家の当主として正式にご挨拶に伺いたいそうです」', en: '"Yes. This weekend she wants to pay you a formal visit as head of the Tokisaka family, and she said to make sure you are home and dressed properly."', st: 'drafted', qc: 'error', qcMsg: 'Too long for the box: 4 rows of 3, longest row 46 of 46 characters.', why: 'Auto-fix tried twice, kept the draft' },
+  { sc: S, id: 9360, o: 47, spk: '', jp: '……正式に、か。', en: '...Formally, huh.', st: 'accepted' },
+  { sc: S, id: 9361, o: 48, spk: '', jp: '嫌な予感しかしない。', en: 'I have nothing but a bad feeling about this.', st: 'accepted', why: 'Escalate rewrote' },
+  { sc: S, id: 9362, o: 49, spk: '愛佳', jp: '「顔に出てますよ、先輩」', en: '', st: 'untranslated' },
+  { sc: S, id: 9363, o: 50, spk: '主人公', jp: '「出てない」', en: '', st: 'untranslated' },
+  // Lines in other scenes, reached only through search.
+  { sc: 'c_common_02.ks', id: 4120, o: 212, spk: '美緒', jp: '「常坂家の当主って、そんなに偉いの？」', en: '"Is the head of the Tokisaka family really that important?"', st: 'accepted' },
+  { sc: 'c_common_02.ks', id: 4131, o: 223, spk: '', jp: '八坂家の当主は、代々この町の神社を守ってきた。', en: 'For generations, the head of the Yasaka family has looked after the town\'s shrine.', st: 'accepted', why: 'Fluency rewrote, Review kept' },
+  { sc: 'c_tokisaka_01.ks', id: 11802, o: 18, spk: '常坂', jp: '「当主として、娘の相手は見極めねばなりません」', en: '"As head of the family, I must judge the man my daughter keeps company with."', st: 'approved' },
+  { sc: 'c_tokisaka_01.ks', id: 11840, o: 56, spk: '主人公', jp: '「当主様直々に、ですか」', en: '"From the head of the family herself?"', st: 'accepted', qc: 'warning', qcMsg: 'Glossary: 当主 should read "head of the family". Check the honorific 様 is carried.' },
+  { sc: 'c_tokisaka_02.ks', id: 12210, o: 7, spk: '愛佳', jp: '「お母様が当主を継いだのは、私が生まれた年でした」', en: '', st: 'untranslated' },
+  { sc: 'c_mio_02.ks', id: 15544, o: 301, spk: '美緒', jp: '「先輩の家って、当主とかいないの？」', en: '"Your family doesn\'t have a head of the house or anything, senpai?"', st: 'drafted', why: 'Review flagged: tone' },
+];
+
+const ICON = {
+  untranslated: '<circle cx="12" cy="12" r="8"/>',
+  drafted: '<path d="M12 4 21 20H3z"/>',
+  accepted: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  edited: '<path d="M12 3 21 12 12 21 3 12z"/>',
+  approved: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  warning: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  error: '<polygon points="7.9 2 16.1 2 22 7.9 22 16.1 16.1 22 7.9 22 2 16.1 2 7.9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+};
+const LABEL = { untranslated: 'Untranslated', drafted: 'Drafted', accepted: 'Accepted', edited: 'Edited', approved: 'Approved' };
+const svg = (k, cls, label) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="${label}"><title>${label}</title>${ICON[k]}</svg>`;
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+let scene = S;          // the scene being browsed
+let q = '';             // project-wide search text
+let narrow = null;      // while searching: one scene picked from the list, or null for all
+let filter = null, problem = null, active = null, editing = null;
+const drafts = {};      // unsaved English per line id, kept while moving around (as Triage does)
+// The name the game's name box shows after export: speaker_en, else given_en, else name_en. 主人公 has no character yet.
+const SPK_EN = { '愛佳': 'Aika', '美緒': 'Mio', '常坂': 'Lady Tokisaka' };
+const spkEn = (x) => SPK_EN[x.spk] ?? null;
+
+const isAgent = (x) => x.why && x.why !== 'You edited';
+const ID = /^#?(\d+)$/;
+const matches = (x) => {
+  const id = q.match(ID);
+  if (id) return String(x.id) === id[1];
+  const t = q.toLowerCase();
+  return x.jp.includes(q) || x.en.toLowerCase().includes(t) || x.spk.includes(q);
+};
+const base = () => q ? LINES.filter(matches) : LINES.filter((x) => x.sc === scene);
+const scoped = () => base().filter((x) => !q || !narrow || x.sc === narrow);
+const visible = () => scoped().filter((x) => (!filter || x.st === filter) && (!problem || (problem === 'agent' ? isAgent(x) : x.qc === problem)));
+const hl = (text) => {
+  if (!q || ID.test(q)) return esc(text);
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  return i < 0 ? esc(text) : esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
+};
+
+function renderScenes() {
+  const list = document.getElementById('scenes');
+  const hits = q ? base().reduce((m, x) => ({ ...m, [x.sc]: (m[x.sc] || 0) + 1 }), {}) : {};
+  const all = q ? `<li class="scene-all ${narrow ? '' : 'on'}" data-all tabindex="0"><span>All matching scenes</span><span>${base().length}</span></li>` : '';
+  list.innerHTML = all + SCENES.filter(([path]) => !q || hits[path]).map(([path, total, acc, dr, tri]) => {
+    const done = acc === total ? 'All accepted' : acc + dr === 0 ? 'Not started' : `${acc} accepted, ${dr} drafted of ${total}`;
+    const n = hits[path] || 0;
+    const on = q ? narrow === path : scene === path;
+    const right = q ? (n ? `<span class="hits">${n}</span>` : '<span></span>') : (tri ? `<span class="tri" title="${tri} in Triage">${tri}</span>` : '<span></span>');
+    const count = q ? (n ? `${n} ${n === 1 ? 'match' : 'matches'}` : 'No matches') : done;
+    return `<li class="scene ${on ? 'on' : ''} ${q && !n ? 'dim' : ''}" data-path="${path}" tabindex="0"><span class="path">${path}</span>${right}
+      <span class="bar" aria-hidden="true"><i class="a" style="width:${acc / total * 100}%"></i><i class="d" style="width:${dr / total * 100}%"></i></span>
+      <span class="count meta">${count}</span></li>`;
+  }).join('');
+  document.querySelector('.scenes .card-foot span').textContent = q ? `${Object.keys(hits).length} of 283 scenes match` : '15 of 283 scenes';
+}
+
+function renderHeader() {
+  const set = scoped();
+  const title = document.getElementById('scene-title');
+  const stat = document.getElementById('scene-stat');
+  document.getElementById('clear').hidden = !q;
+  if (q) {
+    const n = new Set(set.map((x) => x.sc)).size;
+    title.textContent = narrow ? `"${q}" in ${narrow}` : `"${q}" in all scenes`;
+    stat.textContent = set.length ? `${set.length} ${set.length === 1 ? 'line' : 'lines'} in ${n} ${n === 1 ? 'scene' : 'scenes'}` : 'No lines match';
+  } else {
+    const acc = set.filter((x) => ['accepted', 'approved', 'edited'].includes(x.st)).length;
+    title.textContent = scene;
+    stat.textContent = `${acc} of ${set.length} accepted, 3 in Triage`;
+  }
+  document.querySelector('#to-scenes').lastChild.textContent = q ? 'Matching scenes' : 'Scenes';
+}
+
+function renderChips() {
+  const set = scoped();
+  const count = (fn) => set.filter(fn).length;
+  const sc = document.getElementById('status-chips');
+  sc.innerHTML = Object.entries(LABEL).map(([k, l]) => [k, l, count((x) => x.st === k)])
+    .map(([k, l, n]) => `<button class="chip" aria-pressed="${filter === k}" data-k="${k}" ${n === 0 ? 'disabled' : ''}>${l} <b>${n}</b></button>`).join('');
+  sc.querySelectorAll('.chip').forEach((b) => b.onclick = () => { filter = filter === b.dataset.k ? null : b.dataset.k; render(); });
+  const pc = document.getElementById('problem-chips');
+  const probs = [['warning', 'Warnings', count((x) => x.qc === 'warning'), 'warn'], ['error', 'Errors', count((x) => x.qc === 'error'), 'err'], ['agent', 'Agent changes', count(isAgent), '']];
+  pc.innerHTML = probs.map(([k, l, n, c]) => `<button class="chip ${c}" aria-pressed="${problem === k}" data-k="${k}" ${n === 0 ? 'disabled' : ''}>${l} <b>${n}</b></button>`).join('');
+  pc.querySelectorAll('.chip').forEach((b) => b.onclick = () => { problem = problem === b.dataset.k ? null : b.dataset.k; render(); });
+}
+
+function renderRows() {
+  const rows = document.getElementById('rows');
+  const list = visible();
+  rows.innerHTML = '';
+  list.forEach((x) => {
+    const r = document.createElement('div');
+    r.className = 'row' + (active === x.id ? ' on' : '');
+    r.role = 'listitem'; r.tabIndex = 0; r.dataset.id = x.id;
+    const text = drafts[x.id] ?? x.en;
+    const draftNote = drafts[x.id] !== undefined && drafts[x.id] !== x.en ? '<span class="why meta draft">Unsaved edit</span>' : '';
+    const who = x.spk ? (spkEn(x) ? `<span class="spk-en">${spkEn(x)}</span>` : '<span class="spk-en missing">No English name</span>') : '';
+    const en = `<div class="en ${text ? '' : 'empty'}">${who}${text ? hl(text) : 'Not translated yet'}${draftNote || (x.why ? `<span class="why meta">${x.why}</span>` : '')}</div>`;
+    // While searching, the scene leads the row and the speaker follows it on the same line.
+    const where = q ? `<span class="where">${x.sc}${x.spk ? `<span class="who">${x.spk}</span>` : ''}</span>` : '';
+    r.innerHTML = `<span class="ord">${x.o}<span class="lid">#${x.id}</span></span>
+      <span class="src jp" lang="ja" data-spk="${q ? '' : x.spk}" data-ord="${q ? `#${x.id}` : `${x.o}  #${x.id}`}">${where}${hl(x.jp)}</span>${en}
+      <span class="state">${svg(x.st, 's-' + x.st, LABEL[x.st])}${x.qc ? svg(x.qc, 'q-' + x.qc, x.qc === 'error' ? 'QC error' : 'QC warning') : ''}</span>`;
+    rows.append(r);
+  });
+  const total = q ? scoped().length : 126;
+  document.getElementById('shown').textContent = `Showing ${list.length} of ${total} lines`;
+  if (!list.length) rows.innerHTML = q
+    ? `<p class="meta" style="padding:20px">No line in any scene contains "${esc(q)}". Try the Japanese, a speaker name or a #id.</p>`
+    : '<p class="meta" style="padding:20px">No lines in this scene match. Clear a filter to see more.</p>';
+}
+
+function wrap(text, w) {
+  const out = []; let cur = '';
+  text.split(' ').forEach((word) => { if ((cur + ' ' + word).trim().length > w) { out.push(cur); cur = word; } else cur = (cur + ' ' + word).trim(); });
+  if (cur) out.push(cur); return out;
+}
+
+function renderInspector() {
+  const el = document.getElementById('insp');
+  const x = LINES.find((l) => l.id === active);
+  el.hidden = !x; document.getElementById('app').classList.toggle('inspecting', !!x);
+  if (!x) return;
+  const text = drafts[x.id] ?? x.en;
+  const tone = { untranslated: 'neutral', drafted: 'indigo', accepted: 'indigo', edited: 'indigo', approved: 'moss' }[x.st];
+  const nameBox = x.spk ? (spkEn(x) ? `Name box: ${spkEn(x)}` : `<span class="missing">No English name</span>`) : '';
+  el.innerHTML = `
+    <div class="top">
+      <div class="top-main">
+        <button class="back" data-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>${q ? 'Search results' : x.sc}</button>
+        <div class="title"><h2>Line ${x.o}</h2><span class="pill ${tone}">${LABEL[x.st]}</span></div>
+        <span class="meta">${x.sc}, #${x.id}${q ? ' <a href="#" data-open-scene>Open in scene</a>' : ''}</span>
+      </div>
+      <button class="iconbtn" aria-label="Close line (Esc)" title="Close (Esc)" id="close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="body">
+      <section class="block">
+        <div class="label-row"><span>Game window</span><span>46 characters, 3 rows</span></div>
+        <div id="preview"></div>
+      </section>
+      <section class="block">
+        <div class="label-row"><span>Japanese</span><span>${x.spk || 'Narration'}</span></div>
+        <p class="jp" lang="ja">${esc(x.jp)}</p>
+      </section>
+      <section class="block">
+        <div class="label-row"><label for="en-edit">English</label><span>${nameBox || 'Narration'}</span></div>
+        ${x.qc ? `<div class="reason ${x.qc === 'warning' ? 'warn' : ''}"><p>${esc(x.qcMsg)}</p><div class="reason-act"><button class="btn sm" data-replace data-autofix title="Alt+Q">Auto-fix</button>${x.qc === 'warning' ? '<button class="btn sm">Dismiss</button>' : ''}</div></div>` : ''}
+        ${x.spk && !spkEn(x) ? `<p class="hint">The game will show ${x.spk} in the name box. <a href="#">Name this speaker in Characters</a></p>` : ''}
+        <textarea id="en-edit" placeholder="Type the English for this line">${esc(text)}</textarea>
+        <p class="meta draft-state" id="draft-state" hidden>Unsaved edit, kept if you open another line. <a href="#" data-discard>Discard edit</a></p>
+      </section>
+      <details class="block" ${x.why ? 'open' : ''}><summary><span>History</span><span class="meta">${historyFor(x).length} changes</span><svg class="chev closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="chev opened" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        ${renderTimeline(x)}</details>
+    </div>
+    <div class="card-foot">
+      <button class="btn primary" data-approve title="Ctrl+Enter: approve and open the next line">Approve</button>
+      <button class="btn" data-save>Save</button>
+      <button class="btn push" data-replace title="Alt+R">${x.st === 'untranslated' ? 'Translate' : 'Re-translate'}</button>
+    </div>`;
+  renderPreview(x, text);
+  const box = document.getElementById('en-edit');
+  syncButtons(x);
+  box.addEventListener('input', () => {
+    drafts[x.id] = box.value;
+    syncButtons(x);
+    renderPreview(x, box.value);
+    renderRows();
+  });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); approve(x); } });
+}
+
+// History, newest first, as LineHistory shows it. tone: agent (indigo), human (moss), clear (crimson).
+// diff: [kind, text] pieces, kind '' (kept), '-' (removed), '+' (added). null: the text did not change.
+function historyFor(x) {
+  const draftRun = { title: 'Drafted', stage: 'Draft', who: 'index-translate-35b-a3b', when: 'yesterday', id: 'r2201', tone: 'agent', note: '', diff: [['+', x.en || '(empty)']] };
+  if (x.st === 'untranslated') return [];
+  if (x.why === 'You edited') return [
+    { title: 'Edited', stage: 'You', who: '', when: '2 hours ago', id: 'r2290', tone: 'human', note: '', diff: [['', '"Geez. '], ['-', 'I have a message from Mother'], ['+', "I'm holding a message from my mother"], ['', ', so listen properly, okay?"']] },
+    { title: 'Review kept the draft', stage: 'Review', who: 'agy-gemini-medium', when: 'yesterday', id: 'a1180', tone: 'agent', note: 'Faithful; お母様 is Aika\'s mother.', diff: null },
+    draftRun,
+  ];
+  if (x.why?.startsWith('Fluency')) return [
+    { title: 'Review kept the rewrite', stage: 'Review', who: 'agy-gemini-medium', when: '1 hour ago', id: 'a1207', tone: 'agent', note: 'Same meaning, reads more naturally.', diff: null },
+    { title: 'Fluency rewrote', stage: 'Fluency', who: 'agy-gemini-low', when: '1 hour ago', id: 'r2245', tone: 'agent', note: 'Smoother greeting; keeps senpai.', diff: [['', '"Oh, senpai. '], ['-', 'I was waiting'], ['+', "I've been waiting"], ['', ' for you."']] },
+    draftRun,
+  ];
+  if (x.why?.startsWith('Auto-fix')) return [
+    { title: 'Auto-fix kept the draft', stage: 'Auto-fix', who: 'agy-gemini-medium-autofix', when: '12 min ago', id: 'a1412', tone: 'agent', note: 'Two shorter versions dropped "dressed properly", so the draft stays for you.', diff: null },
+    { title: 'Review kept the draft', stage: 'Review', who: 'agy-gemini-medium', when: '26 min ago', id: 'a1398', tone: 'agent', note: 'Faithful; keeps the formal visit.', diff: null },
+    draftRun,
+  ];
+  if (x.why?.startsWith('Escalate')) return [
+    { title: 'Escalate rewrote', stage: 'Escalate', who: 'agy-gemini-high', when: '3 hours ago', id: 'r2260', tone: 'agent', note: 'Restores the narrator\'s dread.', diff: [['-', 'Only a bad premonition.'], ['+', 'I have nothing but a bad feeling about this.']] },
+    draftRun,
+  ];
+  return [{ title: 'Accepted by QC', stage: 'QC', who: '', when: 'yesterday', id: 'a1101', tone: 'agent', note: '', diff: null }, draftRun];
+}
+
+const CHEV_R = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+const CHEV_D = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const openEntries = {};  // per line: which entries are open; the newest opens by default, as today
+
+function renderTimeline(x) {
+  const list = historyFor(x);
+  if (!list.length) return '<p class="meta" style="margin:8px 0 0">No history yet</p>';
+  return `<ol class="tl">${list.map((h, i) => {
+    const open = openEntries[`${x.id}:${h.id}`] ?? i === 0;
+    const added = h.diff ? h.diff.filter(([k]) => k === '+').reduce((n, [, t]) => n + t.split(/\s+/).filter(Boolean).length, 0) : 0;
+    const removed = h.diff ? h.diff.filter(([k]) => k === '-').reduce((n, [, t]) => n + t.split(/\s+/).filter(Boolean).length, 0) : 0;
+    const meta = [h.stage, h.who, h.when].filter(Boolean).join(', ');
+    return `<li class="tl-item ${h.tone} ${i === 0 ? 'current' : ''}">
+      <span class="tl-dot" aria-hidden="true"></span>
+      <button class="tl-head" aria-expanded="${open}" data-entry="${x.id}:${h.id}">
+        <span class="tl-title">${h.title}</span>
+        ${i === 0 ? '<span class="pill indigo">Current</span>' : ''}
+        ${added || removed ? `<span class="tl-stat">${added ? `<span class="add">+${added}</span>` : ''}${removed ? `<span class="del">−${removed}</span>` : ''}</span>` : ''}
+        <span class="tl-id">#${h.id}</span>${open ? CHEV_D : CHEV_R}
+      </button>
+      <p class="tl-meta">${meta}</p>
+      ${open ? `<div class="tl-body">${h.note ? `<p class="tl-note">${esc(h.note)}</p>` : ''}${h.diff
+        ? `<p class="tl-diff">${h.diff.map(([k, t]) => k === '-' ? `<del>${esc(t)}</del>` : k === '+' ? `<ins>${esc(t)}</ins>` : esc(t)).join('')}</p>`
+        : '<p class="tl-meta">No change to the text</p>'}</div>` : ''}
+    </li>`;
+  }).join('')}</ol>`;
+}
+
+// Which actions make sense for this line right now.
+//   Save: only with an unsaved edit that is not empty.
+//   Approve: needs English; on an approved line with no edit there is nothing to approve.
+//   Auto-fix and (Re-)translate replace the text, so they wait until an unsaved edit is saved or discarded.
+function syncButtons(x) {
+  const text = drafts[x.id] ?? x.en;
+  const dirty = drafts[x.id] !== undefined && drafts[x.id] !== x.en;
+  const empty = !text.trim();
+  const approve = document.querySelector('#insp [data-approve]');
+  const save = document.querySelector('#insp [data-save]');
+  document.getElementById('draft-state').hidden = !dirty;
+  save.disabled = !dirty || empty;
+  const doneAlready = x.st === 'approved' && !dirty;
+  approve.disabled = empty || doneAlready;
+  approve.textContent = doneAlready ? 'Approved' : 'Approve';
+  approve.title = empty ? 'Type the English first' : doneAlready ? 'Already approved. Edit the text to approve a new version.' : 'Ctrl+Enter: approve and open the next line';
+  document.querySelectorAll('#insp [data-replace]').forEach((b) => {
+    b.disabled = dirty;
+    b.title = dirty ? 'Save or discard your edit first: this replaces the text' : (b.dataset.autofix !== undefined ? 'Alt+Q' : 'Alt+R');
+  });
+}
+
+// The message window follows the text box as you type.
+function renderPreview(x, text) {
+  const rows = text ? wrap(text, 46) : [];
+  const fits = rows.length <= 3;
+  document.getElementById('preview').innerHTML = rows.length
+    ? `<div class="preview">${x.spk ? `<span class="name">${spkEn(x) ?? x.spk}</span>` : ''}<div class="box ${x.spk ? '' : 'solo'}">${esc(rows.join('\n'))}</div>
+       <p class="meta fit ${fits ? '' : 'over'}">${fits ? `Fits the game window: ${rows.length} of 3 rows` : `Too long for the game window: ${rows.length} rows, it holds 3`}</p></div>`
+    : '<p class="meta" style="margin:0">Shows the line as the game will draw it once there is English.</p>';
+}
+
+function save(x) {
+  if (drafts[x.id] !== undefined) { x.en = drafts[x.id]; delete drafts[x.id]; }
+  x.st = 'edited'; x.why = 'You edited';
+}
+function approve(x) {
+  save(x); x.st = 'approved';
+  const list = visible(); const i = list.findIndex((l) => l.id === x.id);
+  const next = list[i + 1];
+  if (next) { openLine(next.id, true); } else { render(); }
+}
+
+function render() { renderScenes(); renderHeader(); renderChips(); renderRows(); renderInspector(); }
+
+// Phone only: which card is on screen. Wider layouts show the cards side by side and ignore it.
+function setView(v) { document.getElementById('app').dataset.view = v; window.scrollTo(0, 0); }
+
+// Esc, the close button and (on a phone) the back link all close the line card the same way:
+// an unsaved edit stays as that line's draft, and focus goes back to the line's row.
+function closeLine() {
+  const id = active;
+  active = null; editing = null;
+  setView('lines'); render();
+  document.querySelector(`.row[data-id="${id}"]`)?.focus();
+}
+
+function setQuery(text) {
+  q = text.trim(); narrow = null; filter = null; problem = null; editing = null;
+  const id = q.match(ID);
+  const hit = id && LINES.find((x) => String(x.id) === id[1]);
+  if (hit) { active = hit.id; setView('line'); } else { setView(q ? 'lines' : 'lines'); }
+  render();
+}
+
+const qInput = document.getElementById('q');
+let timer;
+qInput.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => setQuery(qInput.value), 250); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); qInput.focus(); }
+  if (e.key === 'Escape' && document.activeElement === qInput && qInput.value) { qInput.value = ''; setQuery(''); }
+  else if (e.key === 'Escape' && active !== null && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); closeLine(); }
+});
+document.getElementById('clear').onclick = () => { qInput.value = ''; setQuery(''); };
+
+document.getElementById('scenes').addEventListener('click', (e) => {
+  const li = e.target.closest('li'); if (!li) return;
+  if (q) narrow = li.dataset.all !== undefined ? null : (narrow === li.dataset.path ? null : li.dataset.path);
+  else { scene = li.dataset.path; active = null; }
+  filter = null; problem = null; editing = null;
+  setView('lines'); render();
+});
+
+// A click opens the line card; a double-click or Enter opens it with the cursor in the English box.
+const openLine = (id, focus) => { active = id; setView('line'); render(); if (focus) document.getElementById('en-edit')?.focus(); };
+document.getElementById('rows').addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) openLine(Number(r.dataset.id), false); });
+document.getElementById('rows').addEventListener('dblclick', (e) => { const r = e.target.closest('.row'); if (r) openLine(Number(r.dataset.id), true); });
+document.getElementById('rows').addEventListener('keydown', (e) => { const r = e.target.closest('.row'); if (r && e.key === 'Enter') openLine(Number(r.dataset.id), true); });
+
+document.getElementById('insp').addEventListener('click', (e) => {
+  if (e.target.closest('#close')) closeLine();
+  else if (e.target.closest('[data-back]')) setView('lines');
+  else if (e.target.closest('[data-entry]')) {
+    const k = e.target.closest('[data-entry]').dataset.entry;
+    const btn = e.target.closest('[data-entry]');
+    openEntries[k] = btn.getAttribute('aria-expanded') !== 'true';
+    renderInspector();
+  }
+  else if (e.target.closest('[data-discard]')) { e.preventDefault(); delete drafts[active]; render(); }
+  else if (e.target.closest('[data-approve]')) approve(LINES.find((l) => l.id === active));
+  else if (e.target.closest('[data-save]')) { save(LINES.find((l) => l.id === active)); render(); }
+  else if (e.target.closest('[data-open-scene]')) {
+    const x = LINES.find((l) => l.id === active);
+    scene = x.sc; qInput.value = ''; q = ''; narrow = null; filter = null; problem = null;
+    setView('lines'); render();
+  }
+});
+document.getElementById('to-scenes').onclick = () => setView('scenes');
+
+document.getElementById('theme').onclick = (e) => {
+  const d = document.documentElement.dataset.theme === 'dark';
+  document.documentElement.dataset.theme = d ? 'light' : 'dark';
+  e.target.textContent = d ? 'Dark theme' : 'Light theme';
+};
+
+active = 9359; setView('lines'); render();
+</script>
+</body>
+</html>
