@@ -233,6 +233,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
       ? `${n(sceneProgress(file).accepted)} of ${n(file.lines)} accepted, ${n(file.triage)} in Triage`
       : ''
 
+  // ponytail: a fixed floor, so a short window (a phone in landscape) scrolls the page instead of squeezing the rows to nothing.
   const cards = open
     ? 'grid-cols-[300px_minmax(0,1fr)_380px] max-xl:grid-cols-[minmax(0,1fr)_360px]'
     : 'grid-cols-[300px_minmax(0,1fr)] max-xl:grid-cols-[240px_minmax(0,1fr)]'
@@ -255,7 +256,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
         />
       </header>
       {notice && <p role="alert" className="text-body text-crimson">{notice}</p>}
-      <div className={`grid min-h-0 flex-1 gap-4 ${cards} max-[720px]:grid-cols-1!`}>
+      <div className={`grid min-h-[480px] flex-1 gap-4 ${cards} max-[720px]:grid-cols-1!`}>
         <div className={`flex min-h-0 flex-col *:flex-1 ${open ? 'max-xl:hidden' : ''} ${phoneOnly('scenes')}`}>
           <SceneList
             files={sorted}
