@@ -6,10 +6,10 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import and_, func, or_, update
+from sqlalchemy import and_, func, update
 from sqlalchemy.orm import Session
 
-from app.api.line_scope import HASH_ID, latest_stage_subquery, scope_query
+from app.api.line_scope import latest_stage_subquery, scope_query
 from app.api.projects import _project, project_ctx
 from app.core.agy import AgyPathError
 from app.db.models import AiResponse, Line, Project, Revision, ScriptFile
@@ -217,29 +217,11 @@ def window(
     with ctx.Session() as db:
         project = _project(db, ctx)
         if needs_you:
-            query = db.query(Line).join(ScriptFile, Line.file_id == ScriptFile.id)
-            query = query.filter(needs_you_filter(db))
+            query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q,
+                                include_orphans=True).filter(needs_you_filter(db))
             if reason is not None:
                 matching_ids = [id for id, labels in queue_reasons(db).items() if reason in line_groups(labels)]
                 query = query.filter(line_id_in(matching_ids, "reason_line_ids"))
-            if file_id is not None:
-                query = query.filter(Line.file_id == file_id)
-            if speaker:
-                query = query.filter(Line.speaker_raw == speaker)
-            if status:
-                query = query.filter(Line.status == status)
-            if qc:
-                query = query.filter(Line.qc_status == qc)
-            if q and (by_id := HASH_ID.fullmatch(q.strip())):  # `#3366` is a line id, never a text search
-                query = query.filter(Line.id == int(by_id[1]))
-            elif q:
-                query = query.filter(
-                    or_(
-                        Line.speaker_raw.icontains(q, autoescape=True),
-                        Line.source_raw.icontains(q, autoescape=True),
-                        Line.translation.icontains(q, autoescape=True),
-                    )
-                )
         else:
             query = scope_query(db, file_id=file_id, speaker=speaker, status=status, qc=qc, q=q, agent=agent)
         page = query.order_by(ScriptFile.relative_path, Line.ordinal).offset(offset).limit(min(limit, MAX_LIMIT))
