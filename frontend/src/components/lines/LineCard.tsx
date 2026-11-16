@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ApiError, approveLine, editLine, previewLine, retranslateLine } from '../../services/api'
@@ -31,6 +31,8 @@ export interface LineCardProps {
   /** The unsaved English for this line, or null when the box shows the saved text. */
   draft: string | null
   searching: boolean
+  /** The phone's back link (the close button's job there): the scene path, or Search results. */
+  backLabel?: string
   onDraft: (text: string | null) => void
   onClose: () => void
   onSaved: (line: LineOut) => void
@@ -76,7 +78,7 @@ function useLivePreview(slug: string, line: LineOut, text: string, dirty: boolea
 
 /** The open line: game window, Japanese, the English editor, problems and history, with its actions. */
 export function LineCard({
-  slug, line, draft, searching, onDraft, onClose, onSaved, onApproveNext, onAutofix, autofixPending, autofixNote, onOpenInScene, focusEditor,
+  slug, line, draft, searching, backLabel, onDraft, onClose, onSaved, onApproveNext, onAutofix, autofixPending, autofixNote, onOpenInScene, focusEditor,
 }: LineCardProps) {
   const saved = line.translation ?? ''
   const text = draft ?? saved
@@ -155,8 +157,13 @@ export function LineCard({
 
   return (
     <Card as="aside" aria-label={`Line ${line.ordinal}`} onKeyDown={onKeyDown} className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-      <header className="flex items-start justify-between gap-2 border-b border-rule px-5 py-[18px]">
+      <header className="flex items-start justify-between gap-2 border-b border-rule px-5 py-[18px] max-[720px]:px-4">
         <div className="flex min-w-0 flex-col gap-0.5">
+          {backLabel && (
+            <button type="button" aria-label={`Back to ${backLabel}`} onClick={onClose} className="mb-1 hidden min-w-0 items-center gap-1 self-start text-meta text-indigo max-[720px]:inline-flex">
+              <ChevronLeft size={14} aria-hidden="true" className="shrink-0" /><span className="truncate">{backLabel}</span>
+            </button>
+          )}
           <div className="flex items-center gap-2">
             <h2 className="text-pane font-semibold">Line {line.ordinal}</h2>
             <Pill tone={status.tone}>{status.label}</Pill>
@@ -171,12 +178,12 @@ export function LineCard({
             )}
           </p>
         </div>
-        <button type="button" aria-label="Close line (Esc)" title="Close (Esc)" onClick={onClose} className="rounded-control p-1 text-muted hover:text-ink">
+        <button type="button" aria-label="Close line (Esc)" title="Close (Esc)" onClick={onClose} className="rounded-control p-1 text-muted hover:text-ink max-[720px]:hidden">
           <X aria-hidden="true" className="size-4" />
         </button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-[22px] overflow-y-auto px-5 pb-6 pt-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-[22px] overflow-y-auto px-5 pb-6 pt-5 max-[720px]:px-4">
         <Block label="Game window" aside={`${preview.chars_per_line} characters, ${preview.lines_per_box} rows`}>
           {rows === 0 ? (
             <p className="text-body text-muted">Shows the line as the game will draw it once there is English.</p>
@@ -267,7 +274,7 @@ export function LineCard({
       </div>
 
       {editable && (
-        <footer className="flex items-center gap-2 border-t border-rule px-5 py-4">
+        <footer className="flex items-center gap-2 border-t border-rule px-5 py-4 max-[720px]:px-4 max-[720px]:*:h-9 max-[720px]:*:flex-1">
           <button
             type="button"
             className={primaryButton}

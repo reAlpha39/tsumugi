@@ -196,3 +196,60 @@ test('the card Auto-fix runs through the grid and says a kept result in the card
   expect(await within(card()).findByRole('status')).toHaveTextContent('Auto-fix: Two shorter versions lost meaning.')
   expect(api.autofixLine).toHaveBeenCalledTimes(1)
 })
+
+describe('one card at a time on a phone', () => {
+  const view = () => document.querySelector('[data-view]')?.getAttribute('data-view')
+
+  test('the page starts on the scenes and picking a scene shows the lines view', async () => {
+    renderPage()
+    await row(10)
+    expect(view()).toBe('scenes')
+    await userEvent.click(screen.getByRole('button', { name: /^b\.ks/ }))
+    expect(view()).toBe('lines')
+    await userEvent.click(screen.getByRole('button', { name: 'Back to scenes' }))
+    expect(view()).toBe('scenes')
+  })
+
+  test('opening a line shows the line view and back returns to lines', async () => {
+    renderPage('/?file=1')
+    expect(view()).toBe('lines')
+    await userEvent.click(await row(10))
+    expect(view()).toBe('line')
+    await userEvent.click(within(card()).getByRole('button', { name: 'Back to a.ks' }))
+    expect(view()).toBe('lines')
+    noCard()
+  })
+
+  test('Esc on the line view returns to lines and keeps the draft', async () => {
+    renderPage('/?file=1')
+    await userEvent.click(await row(10))
+    fireEvent.change(english(), { target: { value: 'Kept.' } })
+    fireEvent.keyDown(english(), { key: 'Escape' })
+    expect(view()).toBe('lines')
+    await userEvent.click(await row(10))
+    expect(english()).toHaveValue('Kept.')
+  })
+
+  test('the lines back link reads Matching scenes while searching, and the line back link Search results', async () => {
+    vi.mocked(api.getLineCounts).mockImplementation(searchCounts)
+    renderPage()
+    await row(10)
+    expect(screen.getByRole('button', { name: 'Back to scenes' })).toHaveTextContent('Scenes')
+    await userEvent.type(search(), 'e')
+    await screen.findByRole('button', { name: /All matching scenes/ })
+    expect(view()).toBe('lines')
+    expect(screen.getByRole('button', { name: 'Back to scenes' })).toHaveTextContent('Matching scenes')
+    await userEvent.click(await row(20))
+    expect(within(card()).getByRole('button', { name: 'Back to Search results' })).toBeInTheDocument()
+  })
+
+  test('a ?line= link starts on the line view and back goes to its scene', async () => {
+    vi.spyOn(api, 'getLineDetail').mockResolvedValue(detail(20, { line: LINES[2][0], position: 0 }))
+    renderPage('/?line=20')
+    await screen.findByRole('complementary', { name: 'Line 1' })
+    expect(view()).toBe('line')
+    await userEvent.click(within(card()).getByRole('button', { name: 'Back to b.ks' }))
+    expect(view()).toBe('lines')
+    expect(screen.getByRole('region', { name: 'Lines' })).toHaveTextContent('b.ks')
+  })
+})

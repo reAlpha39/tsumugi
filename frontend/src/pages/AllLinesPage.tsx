@@ -58,6 +58,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(null)
   const [lookupFailure, setLookupFailure] = useState<{ param: string; text: string } | null>(null)
   const visible = useRef<readonly LineOut[]>([])
+  // On a phone one card shows at a time. The line view follows the open line, so a wider screen never keeps a stale view.
+  const [listView, setListView] = useState<'scenes' | 'lines'>(() => (url.fileId !== null || url.lineId !== null || url.q ? 'lines' : 'scenes'))
   // The grid owns auto-fix (Alt+Q and the card's buttons share its path and its pending-line guard); the page relays it.
   const grid = useRef<LineGridHandle>(null)
   const [autofixing, setAutofixing] = useState<ReadonlySet<number>>(new Set())
@@ -75,6 +77,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const file = files?.find((f) => f.id === fileId) ?? null
   const searching = url.q !== ''
   const open = shownId !== null ? active : null
+  const view = open ? 'line' : listView
+  const phoneOnly = (card: string) => (view === card ? '' : 'max-[720px]:hidden')
   useAssistantFocus({ line_id: open?.id, file_id: fileId ?? undefined })
 
   useEffect(() => {
@@ -190,6 +194,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   }
 
   function selectScene(id: number) {
+    setListView('lines')
     if (id === fileId) return
     setOrphanLink(null)
     url.setFile(id)
@@ -198,6 +203,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
 
   function narrowTo(id: number | null) {
     setNarrow({ q: url.q, id })
+    setListView('lines')
     if (id !== null && open && open.file_id !== id) url.setLine(null)
   }
 
@@ -230,8 +236,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     : 'grid-cols-[300px_minmax(0,1fr)] max-xl:grid-cols-[240px_minmax(0,1fr)]'
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 p-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <div data-view={view} className="flex h-full min-h-0 flex-col gap-4 p-6 max-[720px]:p-4">
+      <header className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${view === 'line' ? 'max-[720px]:hidden' : ''}`}>
         <div className="min-w-0">
           <h2 className="text-page font-semibold">Scripts</h2>
           {files && (
@@ -240,11 +246,15 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             </p>
           )}
         </div>
-        <ProjectSearch value={url.q} onCommit={url.setQuery} className="w-[380px] max-xl:w-[360px]" />
+        <ProjectSearch
+          value={url.q}
+          onCommit={(q) => { url.setQuery(q); if (q) setListView('lines') }}
+          className="w-[380px] max-xl:w-[360px] max-[720px]:w-full"
+        />
       </header>
       {notice && <p role="alert" className="text-body text-crimson">{notice}</p>}
-      <div className={`grid min-h-0 flex-1 gap-4 ${cards}`}>
-        <div className={`flex min-h-0 flex-col *:flex-1 ${open ? 'max-xl:hidden' : ''}`}>
+      <div className={`grid min-h-0 flex-1 gap-4 ${cards} max-[720px]:grid-cols-1`}>
+        <div className={`flex min-h-0 flex-col *:flex-1 ${open ? 'max-xl:hidden' : ''} ${phoneOnly('scenes')}`}>
           <SceneList
             files={sorted}
             failed={filesFailed}
@@ -262,6 +272,9 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           subtitle={subtitle}
           onClearSearch={() => url.setQuery('')}
           initialStatus={!searching && orphanLink === fileId ? 'orphaned' : undefined}
+          backLabel={searching ? 'Matching scenes' : 'Scenes'}
+          onBack={() => setListView('scenes')}
+          className={phoneOnly('lines')}
         >
           {(filters, onTotalChange) =>
             (searching || fileId !== null) && (
@@ -290,6 +303,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
             line={open}
             draft={drafts[open.id] ?? null}
             searching={searching}
+            backLabel={searching ? 'Search results' : open.file_path}
             onDraft={onDraft}
             onClose={closeLine}
             onSaved={onSaved}

@@ -1,3 +1,4 @@
+import { ChevronLeft } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { getLineCounts } from '../../services/api'
 import type { LineCounts } from '../../types'
@@ -12,6 +13,10 @@ interface LinesCardProps {
   onClearSearch: () => void
   /** The status chip a new scope starts with (Orphaned, for a link to an orphan). */
   initialStatus?: string
+  /** The phone's back link to the scene card: its text, and what it does. */
+  backLabel?: string
+  onBack?: () => void
+  className?: string
   children: (filters: LineFilters, onTotalChange: (total: number) => void) => ReactNode
 }
 
@@ -21,7 +26,7 @@ export function LinesCard(props: LinesCardProps) {
   return <LinesCardBody key={JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId, props.initialStatus ?? ''])} {...props} />
 }
 
-function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialStatus = '', children }: LinesCardProps) {
+function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialStatus = '', backLabel, onBack, className = '', children }: LinesCardProps) {
   const fileId = scope.q ? scope.narrowId : scope.fileId
   const [selected, setSelection] = useState({ status: initialStatus, problem: '' })
   const [result, setResult] = useState<{ counts?: LineCounts; failed?: boolean }>({})
@@ -56,22 +61,27 @@ function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialSta
   const shown = total?.key === filterKey ? total.value : undefined
   const scopeTotal = selected.status === 'orphaned' ? counts?.status.orphaned ?? 0 : counts?.total
   return (
-    <section aria-label="Lines" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-rule bg-surface">
-      <header className="border-b border-rule p-5">
+    <section aria-label="Lines" className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-rule bg-surface ${className}`}>
+      <header className="border-b border-rule p-5 max-[720px]:p-4">
+        {onBack && (
+          <button type="button" aria-label="Back to scenes" onClick={onBack} className="mb-1 hidden items-center gap-1 text-meta text-indigo max-[720px]:inline-flex">
+            <ChevronLeft size={14} aria-hidden="true" />{backLabel}
+          </button>
+        )}
         <div className="flex items-start justify-between gap-4">
-          <div><h2 className="font-semibold text-ink">{title}</h2><p className="mt-1 text-meta text-muted">{subtitle}</p></div>
+          <div className="min-w-0"><h2 className="font-semibold text-ink">{title}</h2><p className="mt-1 text-meta text-muted">{subtitle}</p></div>
           {scope.q && <button type="button" onClick={onClearSearch} className="text-meta text-indigo">Clear search</button>}
         </div>
-        {counts ? <div className="mt-4 flex flex-col gap-4">
-          <FilterChips label="Status" chips={statuses} active={selected.status} disableEmpty onChange={status => setSelection({ ...selected, status: selected.status === status ? '' : status })} />
-          <FilterChips label="Problems" chips={problems} active={selected.problem} disableEmpty onChange={problem => setSelection({ ...selected, problem: selected.problem === problem ? '' : problem })} />
+        {counts ? <div className="mt-4 flex flex-col gap-4 max-[720px]:-mx-4 max-[720px]:flex-row max-[720px]:gap-3 max-[720px]:overflow-x-auto max-[720px]:px-4">
+          <FilterChips className="max-[720px]:flex-nowrap" label="Status" chips={statuses} active={selected.status} disableEmpty onChange={status => setSelection({ ...selected, status: selected.status === status ? '' : status })} />
+          <FilterChips className="max-[720px]:flex-nowrap" label="Problems" chips={problems} active={selected.problem} disableEmpty onChange={problem => setSelection({ ...selected, problem: selected.problem === problem ? '' : problem })} />
         </div> : <p className="mt-4 text-meta text-muted">{failed ? 'Could not load filter counts.' : 'Loading filter counts…'}</p>}
       </header>
-      <div aria-hidden="true" className="hidden grid-cols-[56px_minmax(0,1fr)_minmax(0,1fr)_20px] gap-6 border-b border-rule px-5 py-3 text-meta text-muted md:grid"><span>Line</span><span>Japanese</span><span>English</span><span /></div>
+      <div aria-hidden="true" className="grid grid-cols-[56px_minmax(0,1fr)_minmax(0,1fr)_20px] gap-6 border-b border-rule px-5 py-3 text-meta text-muted max-[720px]:hidden"><span>Line</span><span>Japanese</span><span>English</span><span /></div>
       {children(filters, reportTotal)}
       {shown === 0 && (selected.status || selected.problem) && <p className="px-5 py-4 text-body text-muted">No lines match. Clear a filter to see more lines.</p>}
-      <footer className="flex flex-wrap justify-between gap-4 border-t border-rule px-5 py-4 text-meta text-muted">
-        <span>{shown !== undefined && scopeTotal !== undefined ? `Showing ${shown.toLocaleString('en-US')} of ${scopeTotal.toLocaleString('en-US')} lines` : failed ? 'Line count unavailable' : 'Loading line count…'}</span><span>Click a line to edit it</span>
+      <footer className="flex flex-wrap justify-between gap-4 border-t border-rule px-5 py-4 text-meta text-muted max-[720px]:px-4">
+        <span>{shown !== undefined && scopeTotal !== undefined ? `Showing ${shown.toLocaleString('en-US')} of ${scopeTotal.toLocaleString('en-US')} lines` : failed ? 'Line count unavailable' : 'Loading line count…'}</span><span className="max-[720px]:hidden">Click a line to edit it</span>
       </footer>
     </section>
   )

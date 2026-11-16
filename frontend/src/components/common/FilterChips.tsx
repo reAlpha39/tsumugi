@@ -13,6 +13,7 @@ export interface FilterChipsProps {
   onChange: (key: string) => void
   label: string
   disableEmpty?: boolean
+  className?: string
 }
 
 export function FilterChips({
@@ -21,9 +22,10 @@ export function FilterChips({
   onChange,
   label,
   disableEmpty,
+  className = '',
 }: FilterChipsProps): JSX.Element {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={label} className={`flex flex-wrap gap-1.5 ${className}`}>
       {chips.map((chip) => {
         const isActive = chip.key === active
         return (
