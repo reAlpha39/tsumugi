@@ -22,6 +22,7 @@ import type {
   ImportSummary,
   SpeakerDetection,
   JobOut,
+  LineCounts,
   LineDetail,
   LineOut,
   LinesPage,
@@ -121,6 +122,8 @@ export const startExtract = (slug: string) => request<{ job_id: number }>('POST'
 // Lines
 export const getLines = (slug: string, params: LinesParams = {}) =>
   request<LinesPage>('GET', `${base(slug)}/lines${query({ ...params })}`)
+export const getLineCounts = (slug: string, params: { file_id?: number; q?: string } = {}) =>
+  request<LineCounts>('GET', `${base(slug)}/lines/counts${query({ ...params })}`)
 export const getLineDetail = (slug: string, id: number) => request<LineDetail>('GET', `${base(slug)}/lines/${id}/detail`)
 export const editLine = (slug: string, id: number, translation: string) =>
   request<LineOut>('PATCH', `${base(slug)}/lines/${id}`, { translation })

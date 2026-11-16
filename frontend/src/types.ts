@@ -130,6 +130,8 @@ export interface LineOut {
   ordinal: number
   line_type: string // dialogue | narration | choice
   speaker_raw: string | null
+  speaker_en: string | null
+  last_stage: string | null
   source: string
   translation: string | null
   status: LineStatus
@@ -186,7 +188,16 @@ export interface LinesParams {
   qc?: string
   q?: string
   needs_you?: boolean
+  agent?: boolean
   reason?: string
+}
+
+export interface LineCounts {
+  total: number
+  status: Partial<Record<LineStatus, number>>
+  qc: Partial<Record<QcStatus, number>>
+  agent: number
+  files: Record<string, number>
 }
 
 export interface NeedsGroup {
@@ -204,6 +215,8 @@ export interface FileOut {
   id: number
   relative_path: string
   lines: number
+  by_status: Partial<Record<LineStatus, number>>
+  triage: number
 }
 
 /** What the first import would decide for the .ks speaker convention (GET /speakers/detect). */
