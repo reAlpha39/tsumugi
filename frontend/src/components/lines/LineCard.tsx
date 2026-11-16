@@ -124,7 +124,7 @@ export function LineCard({
   const approve = () =>
     act('Could not approve the line.', async () => {
       if (dirty) {
-        await editLine(slug, line.id, text)
+        onSaved(await editLine(slug, line.id, text)) // the edit is saved even if the approve then fails
         onDraft(null)
       }
       return approveLine(slug, line.id)
@@ -140,7 +140,7 @@ export function LineCard({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !e.nativeEvent.isComposing) { // an Esc that cancels IME input is not a close
       e.preventDefault()
       onClose()
     }
@@ -229,7 +229,7 @@ export function LineCard({
             placeholder="Type the English for this line"
             onChange={(e) => onDraft(e.target.value === saved ? null : e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.ctrlKey && editable) {
+              if (e.key === 'Enter' && e.ctrlKey && editable && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 void approveAndNext()
               }

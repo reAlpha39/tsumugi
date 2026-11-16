@@ -58,6 +58,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(null)
   const [lookupFailure, setLookupFailure] = useState<{ param: string; text: string } | null>(null)
   const visible = useRef<readonly LineOut[]>([])
+  const root = useRef<HTMLDivElement>(null)
   // On a phone one card shows at a time. The line view follows the open line, so a wider screen never keeps a stale view.
   const [listView, setListView] = useState<'scenes' | 'lines'>(() => (url.fileId !== null || url.lineId !== null || url.q ? 'lines' : 'scenes'))
   // The grid owns auto-fix (Alt+Q and the card's buttons share its path and its pending-line guard); the page relays it.
@@ -167,7 +168,10 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   useEffect(() => {
     if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) closeRef.current()
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      // Esc in the assistant panel or another part of the shell is not about this card.
+      if (e.target instanceof Node && e.target !== document.body && !root.current?.contains(e.target)) return
+      closeRef.current()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
@@ -239,7 +243,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     : 'grid-cols-[300px_minmax(0,1fr)] max-xl:grid-cols-[240px_minmax(0,1fr)]'
 
   return (
-    <div data-view={view} className="flex h-full min-h-0 flex-col gap-4 p-6 max-[720px]:p-4">
+    <div ref={root} data-view={view} className="flex h-full min-h-0 flex-col gap-4 p-6 max-[720px]:p-4">
       <header className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${view === 'line' ? 'max-[720px]:hidden' : ''}`}>
         <div className="min-w-0">
           <h2 className="text-page font-semibold">Scripts</h2>

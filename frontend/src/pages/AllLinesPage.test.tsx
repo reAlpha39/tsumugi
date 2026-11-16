@@ -42,7 +42,7 @@ function renderPage(entry = '/') {
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route element={<Outlet context={{ refresh: () => {} }} />}>
-          <Route index element={<><AllLinesPage slug="s" initialRect={{ width: 1000, height: 800 }} /><Where /></>} />
+          <Route index element={<><AllLinesPage slug="s" initialRect={{ width: 1000, height: 800 }} /><Where /><input aria-label="Outside the page" /></>} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -143,6 +143,13 @@ test('Esc closes the card and focuses its row', async () => {
   await waitFor(noCard)
   expect(await row(11)).toHaveFocus()
   expect(screen.getByTestId('where')).not.toHaveTextContent('line=')
+})
+
+test('Esc typed outside the page, such as in the assistant, leaves the card open', async () => {
+  renderPage()
+  await userEvent.click(await row(10))
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Outside the page' }), { key: 'Escape' })
+  expect(card()).toBeInTheDocument()
 })
 
 test('Esc in the search box clears it and leaves the card open', async () => {

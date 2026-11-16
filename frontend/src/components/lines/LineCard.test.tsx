@@ -176,3 +176,32 @@ test('Open in scene shows only while searching', () => {
   fireEvent.click(button('Open in scene'))
   expect(onOpenInScene).toHaveBeenCalled()
 })
+
+test('a failed approve after a saved edit keeps the saved text on the card', async () => {
+  const edited = saved({ translation: 'Hi.', status: 'reviewed' })
+  vi.spyOn(api, 'editLine').mockResolvedValue(edited)
+  vi.spyOn(api, 'approveLine').mockRejectedValue(new api.ApiError(409, { detail: 'busy' }))
+  const onSaved = vi.fn()
+  render(<Harness onSaved={onSaved} initialDraft="Hi." />)
+  fireEvent.click(button('Approve'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not approve the line. busy')
+  expect(onSaved).toHaveBeenCalledWith(edited)
+})
+
+test('a repeated Ctrl+Enter approves once', async () => {
+  let finish!: (line: LineOut) => void
+  const approve = vi.spyOn(api, 'approveLine').mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  render(<Harness />)
+  fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+  fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true, repeat: true })
+  fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+  finish(saved({ status: 'approved' }))
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1))
+})
+
+test('Esc that ends an IME composition does not close the card', () => {
+  const onClose = vi.fn()
+  render(<Harness onClose={onClose} />)
+  fireEvent.keyDown(box(), { key: 'Escape', isComposing: true })
+  expect(onClose).not.toHaveBeenCalled()
+})
