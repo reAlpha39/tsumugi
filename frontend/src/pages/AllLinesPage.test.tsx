@@ -252,4 +252,14 @@ describe('one card at a time on a phone', () => {
     expect(view()).toBe('lines')
     expect(screen.getByRole('region', { name: 'Lines' })).toHaveTextContent('b.ks')
   })
+
+  test('a line opened from the scenes view closes back to the lines', async () => {
+    renderPage()
+    await row(10)
+    expect(view()).toBe('scenes')
+    await userEvent.click(await row(10)) // jsdom applies no media query, so the row is reachable here
+    expect(view()).toBe('line')
+    await userEvent.click(within(card()).getByRole('button', { name: 'Back to a.ks' }))
+    expect(view()).toBe('lines')
+  })
 })

@@ -77,6 +77,8 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const file = files?.find((f) => f.id === fileId) ?? null
   const searching = url.q !== ''
   const open = shownId !== null ? active : null
+  // A line opened any way (a link, a #id search, a click at desktop width) closes back to the lines, never the scenes.
+  if (open && listView !== 'lines') setListView('lines')
   const view = open ? 'line' : listView
   const phoneOnly = (card: string) => (view === card ? '' : 'max-[720px]:hidden')
   useAssistantFocus({ line_id: open?.id, file_id: fileId ?? undefined })
