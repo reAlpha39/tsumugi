@@ -99,7 +99,8 @@ export function useLinePages(slug: string, filters: LineFilters) {
   }, [cacheKey, fetchPage])
 
   const live = cache?.key === cacheKey ? cache : null
-  const rows = useMemo(() => live ? [...live.pages.entries()].sort(([a], [b]) => a - b).flatMap(([, page]) => page) : [], [live?.pages])
+  const livePages = live?.pages
+  const rows = useMemo(() => livePages ? [...livePages.entries()].sort(([a], [b]) => a - b).flatMap(([, page]) => page) : [], [livePages])
   const rowAt = (index: number): LineOut | undefined => live?.pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE]
   return { rows, total: live?.total ?? 0, loaded: live !== null, failed, rowAt, ensure, replace, refetch }
 }

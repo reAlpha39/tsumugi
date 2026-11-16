@@ -10,18 +10,20 @@ interface LinesCardProps {
   title: string
   subtitle: string
   onClearSearch: () => void
+  /** The status chip a new scope starts with (Orphaned, for a link to an orphan). */
+  initialStatus?: string
   children: (filters: LineFilters, onTotalChange: (total: number) => void) => ReactNode
 }
 
 export function LinesCard(props: LinesCardProps) {
   const { slug, scope } = props
   // Remount per scope: returning to an earlier scope must not bring back its chips, counts or total.
-  return <LinesCardBody key={JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId])} {...props} />
+  return <LinesCardBody key={JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId, props.initialStatus ?? ''])} {...props} />
 }
 
-function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, children }: LinesCardProps) {
+function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialStatus = '', children }: LinesCardProps) {
   const fileId = scope.q ? scope.narrowId : scope.fileId
-  const [selected, setSelection] = useState({ status: '', problem: '' })
+  const [selected, setSelection] = useState({ status: initialStatus, problem: '' })
   const [result, setResult] = useState<{ counts?: LineCounts; failed?: boolean }>({})
   const [total, setTotal] = useState<{ key: string; value: number } | null>(null)
   const filters: LineFilters = {
@@ -54,7 +56,7 @@ function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, children }
   const shown = total?.key === filterKey ? total.value : undefined
   const scopeTotal = selected.status === 'orphaned' ? counts?.status.orphaned ?? 0 : counts?.total
   return (
-    <section className="min-w-0 overflow-hidden rounded-[10px] border border-rule bg-surface">
+    <section aria-label="Lines" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-rule bg-surface">
       <header className="border-b border-rule p-5">
         <div className="flex items-start justify-between gap-4">
           <div><h2 className="font-semibold text-ink">{title}</h2><p className="mt-1 text-meta text-muted">{subtitle}</p></div>
