@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { FilterChips, type Chip } from './FilterChips'
@@ -140,4 +140,13 @@ describe('FilterChips', () => {
     expect(onChange).toHaveBeenNthCalledWith(1, 'all')
     expect(onChange).toHaveBeenNthCalledWith(2, 'all')
   })
+})
+
+test('an active chip whose count fell to 0 can still be turned off', () => {
+  const onChange = vi.fn()
+  render(<FilterChips label="Problems" chips={[{ key: 'error', label: 'Errors', count: 0 }]} active="error" disableEmpty onChange={onChange} />)
+  const chip = screen.getByRole('button', { name: /Errors 0/ })
+  expect(chip).toBeEnabled()
+  fireEvent.click(chip)
+  expect(onChange).toHaveBeenCalledWith('error')
 })

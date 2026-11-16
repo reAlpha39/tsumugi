@@ -14,7 +14,11 @@ import { ProblemBars } from './ProblemBars'
 import { isAgentChange, isEditable } from './scriptsModel'
 
 const PREVIEW_DELAY_MS = 250
+
+/** An approve the card refused itself: its message is shown as it is. */
+class HeldBack extends Error {}
 const REPLACES_TEXT = 'Save or discard your edit first: this replaces the text'
+const HAS_ERRORS = 'Fix the QC errors first: an approved line with errors ships as the Japanese'
 
 const STATUS: Record<LineStatus, { label: string; tone: PillTone }> = {
   untranslated: { label: 'Untranslated', tone: 'neutral' },
@@ -86,6 +90,7 @@ export function LineCard({
   const blank = !text.trim()
   const editable = isEditable(line)
   const doneAlready = line.status === 'approved' && !dirty
+  const hasErrors = line.qc_status === 'error' && !dirty // an edit may fix them; the saved result decides
   const preview = useLivePreview(slug, line, text, dirty)
   const editor = useRef<HTMLTextAreaElement>(null)
   const [busy, setBusy] = useState(false)
@@ -107,7 +112,8 @@ export function LineCard({
       return updated
     } catch (err) {
       const detail = err instanceof ApiError ? err.detail : undefined
-      setError({ id: line.id, text: detail ? `${failure} ${detail}` : failure })
+      const text = err instanceof HeldBack ? err.message : detail ? `${failure} ${detail}` : failure
+      setError({ id: line.id, text })
       return null
     } finally {
       setBusy(false)
@@ -121,20 +127,29 @@ export function LineCard({
       return updated
     })
 
+  /** Saves an edit first; a line that still has QC errors is not approved, since it would ship as the Japanese. */
   const approve = () =>
     act('Could not approve the line.', async () => {
+      let current = line
       if (dirty) {
-        onSaved(await editLine(slug, line.id, text)) // the edit is saved even if the approve then fails
+        current = await editLine(slug, line.id, text)
+        onSaved(current) // the edit is saved even if the approve then fails
         onDraft(null)
+      }
+      if (current.qc_status === 'error') {
+        const issues = current.qc_issues.map((issue) => issue.message).join('; ')
+        throw new HeldBack(`Line ${current.ordinal} still has QC errors, so it was not approved: ${issues}`)
       }
       return approveLine(slug, line.id)
     })
+
+  const discard = () => act('Could not discard the translation.', () => editLine(slug, line.id, ''))
 
   const retranslate = () => act('Could not re-translate the line.', () => retranslateLine(slug, line.id))
 
   async function approveAndNext() {
     if (doneAlready) return onApproveNext(line)
-    if (blank) return
+    if (blank || hasErrors) return
     const updated = await approve()
     if (updated) onApproveNext(updated)
   }
@@ -242,6 +257,11 @@ export function LineCard({
               <button type="button" onClick={() => onDraft(null)} className="text-indigo hover:underline">Discard edit</button>
             </p>
           )}
+          {line.status === 'orphaned' && line.translation !== null && (
+            <button type="button" className={`${secondaryButton} self-start`} disabled={busy} onClick={() => void discard()}>
+              Discard translation
+            </button>
+          )}
           {shownError && <p role="alert" className="text-body text-crimson">{shownError}</p>}
         </Block>
 
@@ -278,8 +298,8 @@ export function LineCard({
           <button
             type="button"
             className={primaryButton}
-            disabled={blank || doneAlready || busy}
-            title={blank ? 'Type the English first' : doneAlready ? 'Already approved. Edit the text to approve a new version.' : 'Ctrl+Enter: approve and open the next line'}
+            disabled={blank || doneAlready || hasErrors || busy}
+            title={blank ? 'Type the English first' : hasErrors ? HAS_ERRORS : doneAlready ? 'Already approved. Edit the text to approve a new version.' : 'Ctrl+Enter: approve and open the next line'}
             onClick={() => void approve()}
           >
             {doneAlready ? 'Approved' : 'Approve'}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useBlocker, useSearchParams } from 'react-router'
 import { useAssistantChanges, useAssistantFocus } from '../components/assistant/assistantContext'
 import type { AutofixNote } from '../components/lines/autofixMessage'
 import { LineCard } from '../components/lines/LineCard'
@@ -7,6 +7,7 @@ import { LineGrid, type LineGridHandle, type ScrollTarget } from '../components/
 import { LinesCard } from '../components/lines/LinesCard'
 import { ProjectSearch } from '../components/lines/ProjectSearch'
 import { SceneList } from '../components/lines/SceneList'
+import { UnsavedPrompt } from '../components/settings/UnsavedPrompt'
 import { sceneProgress } from '../components/lines/scriptsModel'
 import { useScriptsUrl } from '../components/lines/useScriptsUrl'
 import { useShellRefresh } from '../context'
@@ -56,6 +57,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
   const [drafts, setDrafts] = useState<Readonly<Record<number, string>>>({})
   const [updatedLine, setUpdatedLine] = useState<LineOut | null>(null)
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(null)
+  const [linkResets, setLinkResets] = useState(0) // a looked-up line clears the chips, so nothing hides it
   const [lookupFailure, setLookupFailure] = useState<{ param: string; text: string } | null>(null)
   const visible = useRef<readonly LineOut[]>([])
   const root = useRef<HTMLDivElement>(null)
@@ -116,6 +118,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
         if (url.q) return
         if (line.file_id !== fileId) url.setFile(line.file_id)
         setOrphanLink(line.status === 'orphaned' ? line.file_id : null)
+        setLinkResets((k) => k + 1) // the position below is the line's place with no chip on
         setScrollTarget({ index: position })
       },
       (err: unknown) => {
@@ -169,6 +172,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (document.querySelector('[role="alertdialog"]')) return // Esc answers the open prompt (Stay), not the card
       // Esc in the assistant panel or another part of the shell is not about this card.
       if (e.target instanceof Node && e.target !== document.body && !root.current?.contains(e.target)) return
       closeRef.current()
@@ -176,6 +180,19 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [open])
+
+  // Drafts live only on this page: leaving it (another page, a reload) asks first.
+  const unsaved = Object.keys(drafts).length > 0
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
+  useEffect(() => {
+    if (!unsaved) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [unsaved])
 
   function onSaved(line: LineOut) {
     setActive((prev) => (prev?.id === line.id ? line : prev))
@@ -283,6 +300,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           onBack={() => setListView('scenes')}
           className={phoneOnly('lines')}
           refreshKey={fileReads}
+          resetKey={linkResets}
         >
           {(filters, onTotalChange) =>
             (searching || fileId !== null) && (
@@ -334,6 +352,7 @@ export function AllLinesPage({ slug, initialRect }: AllLinesPageProps) {
           />
         )}
       </div>
+      {blocker.state === 'blocked' && <UnsavedPrompt onStay={blocker.reset} onDiscard={blocker.proceed} />}
     </div>
   )
 }

@@ -19,13 +19,15 @@ interface LinesCardProps {
   className?: string
   /** A new value reads the counts again (after a save), keeping the chips and the counts on screen meanwhile. */
   refreshKey?: number
+  /** A new value starts the card over (chips cleared), as a link to a line in the same scene needs. */
+  resetKey?: number
   children: (filters: LineFilters, onTotalChange: (total: number) => void) => ReactNode
 }
 
 export function LinesCard(props: LinesCardProps) {
   const { slug, scope } = props
   // Remount per scope: returning to an earlier scope must not bring back its chips, counts or total.
-  return <LinesCardBody key={JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId, props.initialStatus ?? ''])} {...props} />
+  return <LinesCardBody key={JSON.stringify([slug, scope.fileId, scope.q, scope.narrowId, props.initialStatus ?? '', props.resetKey ?? 0])} {...props} />
 }
 
 function LinesCardBody({ slug, scope, title, subtitle, onClearSearch, initialStatus = '', backLabel, onBack, className = '', refreshKey = 0, children }: LinesCardProps) {
