@@ -1093,3 +1093,16 @@ def test_blocked_flag_has_own_needs_you_reason(client, project_slug, db_for):
     assert by_id[ids[1]]["reasons"] == ["Flag"]
     groups = client.get(f"/api/projects/{project_slug}/triage/counts").json()["groups"]
     assert {"key": "blocked", "label": "Blocked by prompt filter", "count": 1} in groups
+
+
+def test_triage_id_search_finds_orphan(client, project_slug, db_for):
+    url = f"/api/projects/{project_slug}/lines"
+    first = client.get(url).json()["items"][0]
+    with db_for(project_slug) as db:
+        line = db.get(Line, first["id"])
+        line.status, line.ordinal, line.translation = "orphaned", -line.id, "Old"
+        db.commit()
+    result = client.get(url, params={"needs_you": "true", "q": f"#{first['id']}"}).json()
+    assert result["total"] == 1
+    assert [item["id"] for item in result["items"]] == [first["id"]]
+    assert result["items"][0]["reasons"] == ["Orphaned"]

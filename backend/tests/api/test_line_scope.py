@@ -80,3 +80,14 @@ def test_scope_search_and_orphan_filters_have_independent_expected_results(clien
         for params, expected in cases:
             assert {line.id for line in scope_query(db, **params).all()} == expected
             assert {item["id"] for item in client.get(url, params=params).json()["items"]} == expected
+
+
+def test_scope_can_include_orphans(client, project_slug, db_for):
+    from app.api.line_scope import scope_query
+
+    first = client.get(f"/api/projects/{project_slug}/lines").json()["items"][0]
+    with db_for(project_slug) as db:
+        db.get(Line, first["id"]).status = "orphaned"
+        db.commit()
+        assert scope_query(db, q=f"#{first['id']}").count() == 0
+        assert [line.id for line in scope_query(db, q=f"#{first['id']}", include_orphans=True)] == [first["id"]]
