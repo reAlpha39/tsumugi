@@ -29,7 +29,7 @@ function RowCells({ line, draft, searching }: { line: LineOut; draft: string | u
  return <>
  <div><p className="text-body">{line.ordinal}</p><p className="text-meta text-muted">#{line.id}</p></div>
  <div className="min-w-0">{searching && <p className="text-meta text-indigo">{line.file_path}</p>}{line.speaker_raw && <p className="text-meta text-muted">{line.speaker_raw}</p>}<p lang="ja" className="whitespace-pre-wrap text-jp"><Highlight text={line.source} query={searching} /></p></div>
- <div className="min-w-0">{line.speaker_raw && <p className={`text-meta ${line.speaker_en ? 'text-muted' : 'text-ochre-ink'}`}>{line.speaker_en || 'No English name'}</p>}<p className={`whitespace-pre-wrap text-body ${text ? '' : 'text-muted'}`}>{text ? <Highlight text={text} query={searching} /> : 'Not translated yet'}</p>{note && <p className={`text-meta ${note === 'Unsaved edit' ? 'text-ochre-ink' : 'text-muted'}`}>{note}</p>}</div>
+ <div className="min-w-0">{line.speaker_raw && <p className={`text-meta ${line.speaker_en ? 'text-muted' : 'text-ochre-ink'}`}>{line.speaker_en || 'No English name'}</p>}<p className={`whitespace-pre-wrap text-body ${text === null ? 'text-muted' : ''}`}>{text !== null ? <Highlight text={text} query={searching} /> : 'Not translated yet'}</p>{note && <p className={`text-meta ${note === 'Unsaved edit' ? 'text-ochre-ink' : 'text-muted'}`}>{note}</p>}</div>
  <div className="flex flex-col gap-1"><Mark Icon={Icon} label={label} color="text-muted" />{line.qc_status === 'warning' && <Mark Icon={TriangleAlert} label={`QC warning: ${line.qc_issues.map(i => i.message).join('\n')}`} color="text-ochre-ink" />}{line.qc_status === 'error' && <Mark Icon={OctagonAlert} label={`QC error: ${line.qc_issues.map(i => i.message).join('\n')}`} color="text-crimson" />}{line.flags.length > 0 && <Mark Icon={Flag} label={`Flagged: ${line.flags.map(f => f.note).join('\n')}`} color="text-ochre-ink" />}{line.note && <Mark Icon={MessageSquareText} label={`Agent note: ${line.note}`} color="text-muted" />}</div>
  </>
 }
@@ -69,10 +69,10 @@ interface LineGridProps {
   initialRect?: { width: number; height: number }
 }
 
-/** Every line of the project in a virtualised grid, with inline edit and approve. */
+/** Every line of the project in a virtualised read-only grid. */
 export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, onVisibleChange, onTotalChange, onLineChange, updatedLine, scrollTarget, ref, onAutofixingChange, initialRect }: LineGridProps) {
   const refreshRail = useShellRefresh()
-  const { total, loaded, failed, rowAt, ensure, replace, refetch } = useLinePages(slug, filters)
+  const { rows, total, loaded, failed, rowAt, ensure, replace, refetch } = useLinePages(slug, filters)
   useAssistantChanges(refetch)
   const replaceLine = (line: LineOut) => {
     replace(line)
@@ -106,9 +106,7 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   onVisibleRef.current = onVisibleChange
   const onTotalRef = useRef(onTotalChange)
   onTotalRef.current = onTotalChange
-  const visible = Array.from({ length: total }, (_, index) => rowAt(index)).filter((line): line is LineOut => !!line)
-  const visibleKey = JSON.stringify(visible)
-  useEffect(() => { if (loaded) onVisibleRef.current(visible) }, [loaded, visibleKey])
+  useEffect(() => { if (loaded) onVisibleRef.current(rows) }, [loaded, rows])
   useEffect(() => { if (loaded) onTotalRef.current?.(total) }, [loaded, total])
   const items = virtualizer.getVirtualItems()
   const first = items[0]?.index ?? 0
@@ -184,16 +182,22 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
   }
   useImperativeHandle(ref, () => ({ autofix }))
 
+  const pendingFocus = useRef<number | null>(null)
+  useEffect(() => { pendingFocus.current = null }, [slug, JSON.stringify(filters)])
+
   function focusRow(index: number) {
     if (index < 0 || index >= total) return
+    pendingFocus.current = index
+    void ensure(index, index)
     virtualizer.scrollToIndex(index)
     const find = () => scroller.current?.querySelector<HTMLElement>(`[data-index="${index}"][tabindex]`)
     const box = find()
-    if (box) box.focus()
-    else requestAnimationFrame(() => find()?.focus()) // the row is scrolled into view first
+    if (box) { box.focus(); pendingFocus.current = null }
+    else requestAnimationFrame(() => { const next = find(); if (next) { next.focus(); pendingFocus.current = null } }) // the row is scrolled into view first
   }
 
   function stopFollowing() {
+    pendingFocus.current = null
     jump.current = null
   }
 
@@ -208,6 +212,9 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
     if (e.code === 'Enter' && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
       onOpen(line, true)
+    } else if (e.code === 'Space' && !e.ctrlKey && !e.altKey) {
+      e.preventDefault()
+      onOpen(line, false)
     } else if (e.altKey && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) {
       e.preventDefault()
       focusRow(index + (e.code === 'ArrowDown' ? 1 : -1))
@@ -245,8 +252,16 @@ export function LineGrid({ slug, filters, activeId, searching, drafts, onOpen, o
                   <div
                     key={item.key}
                     data-index={item.index}
-                    ref={virtualizer.measureElement}
+                    ref={(element) => {
+                      virtualizer.measureElement(element)
+                      if (element && line && pendingFocus.current === item.index) {
+                        element.focus()
+                        pendingFocus.current = null
+                      }
+                    }}
                     aria-current={isActive ? 'true' : undefined}
+                    role={line ? 'button' : undefined}
+                    aria-label={line ? `Open line ${line.ordinal} (#${line.id}). ${line.source} ${drafts[line.id] ?? line.translation ?? 'Not translated yet'}. ${STATUS[line.status].label}${line.qc_status !== 'clean' ? `, QC ${line.qc_status}` : ''}${line.flags.length ? ', flagged' : ''}` : undefined}
                     tabIndex={line ? 0 : undefined}
                     onClick={() => line && onOpen(line, false)}
                     onDoubleClick={() => line && onOpen(line, true)}
