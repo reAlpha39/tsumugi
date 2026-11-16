@@ -40,7 +40,7 @@ async function renderGrid(
   return view
 }
 
-const boxes = () => Array.from(document.querySelectorAll<HTMLElement>('[data-index][tabindex]'))
+const boxes = () => Array.from(document.querySelectorAll<HTMLElement>('[data-index] button'))
 
 test('a row shows id, speakers and agent note', async () => {
   await renderGrid([line(9355, { speaker_raw: '愛佳', speaker_en: 'Aika', last_stage: 'fluency' })])
@@ -414,9 +414,67 @@ test('Alt+Down waits for the next page before focusing its row', async () => {
   } })
   render(<MemoryRouter><Routes><Route element={<Outlet context={{ refresh: () => {} }} />}><Route index element={<div style={{ height: 128 }}><LineGrid slug="s" filters={{}} searching={null} drafts={{}} onOpen={() => {}} onVisibleChange={() => {}} scrollTarget={{ index: 199 }} initialRect={{ width: 1000, height: 128 }} /></div>} /></Route></Routes></MemoryRouter>)
   const row = await screen.findByText('原文199')
-  row.closest<HTMLElement>('[data-index]')!.focus()
+  row.closest<HTMLElement>('[data-index]')!.querySelector('button')!.focus()
   await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
   await act(async () => resolvePage({ total: 201, items: [line(200)] }))
-  await waitFor(() => expect(screen.getByText('原文200').closest('[data-index]')).toHaveFocus())
+  await waitFor(() => expect(screen.getByText('原文200').closest('[data-index]')!.querySelector('button')).toHaveFocus())
+})
+
+test('the open button is separate from readable speakers and labeled marks', async () => {
+  const { container } = await renderGrid([line(0, { speaker_raw: '愛佳', speaker_en: 'Aika', qc_status: 'warning', qc_issues: [{ rule: 'R', message: 'Long row', severity: 'warning' }], flags: [{ note: 'Check tone' }], note: 'Kept honorific' })])
+  const button = screen.getByRole('button', { name: /open line 0/i })
+  expect(button.tagName).toBe('BUTTON')
+  expect(button).not.toContainElement(screen.getByText('愛佳'))
+  expect(button).not.toContainElement(screen.getByText('Aika'))
+  expect(button).not.toContainElement(screen.getByRole('img', { name: 'QC warning: Long row' }))
+  expect(container.querySelector('[data-index]')).toContainElement(screen.getByRole('img', { name: 'Flagged: Check tone' }))
+  expect(container.querySelector('[data-index]')).toContainElement(screen.getByRole('img', { name: 'Agent note: Kept honorific' }))
+})
+
+test('a cancelled queued row focus cannot steal focus', async () => {
+  await renderGrid([line(0), line(1)])
+  const [first, second] = boxes()
+  first.focus()
+  let queued!: FrameRequestCallback
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queued = cb; return 1 })
+  const original = Element.prototype.querySelector
+  let hideTarget = true
+  const query = vi.spyOn(Element.prototype, 'querySelector').mockImplementation(function (this: Element, selector: string) {
+    if (hideTarget && selector.includes('[data-index="1"]')) return null
+    return original.call(this, selector)
+  })
+  fireEvent.keyDown(first, { altKey: true, code: 'ArrowDown', key: 'ArrowDown' })
+  expect(queued).toBeDefined()
+  fireEvent.wheel(first)
+  hideTarget = false
+  act(() => queued(0))
+  expect(first).toHaveFocus()
+  expect(second).not.toHaveFocus()
+  query.mockRestore()
+})
+
+test('an older queued focus cannot replace a newer request for the same row', async () => {
+  await renderGrid([line(0), line(1)])
+  const [first, second] = boxes()
+  first.focus()
+  const queued: FrameRequestCallback[] = []
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { queued.push(cb); return queued.length })
+  const original = Element.prototype.querySelector
+  let hideTarget = true
+  const query = vi.spyOn(Element.prototype, 'querySelector').mockImplementation(function (this: Element, selector: string) {
+    if (hideTarget && selector.includes('[data-index="1"]')) return null
+    return original.call(this, selector)
+  })
+  fireEvent.keyDown(first, { altKey: true, code: 'ArrowDown', key: 'ArrowDown' })
+  const older = queued.at(-1)!
+  fireEvent.keyDown(first, { altKey: true, code: 'ArrowDown', key: 'ArrowDown' })
+  const newer = queued.at(-1)!
+  expect(newer).not.toBe(older)
+  hideTarget = false
+  act(() => older(0))
+  expect(first).toHaveFocus()
+  act(() => newer(0))
+  expect(second).toHaveFocus()
+  query.mockRestore()
 })
