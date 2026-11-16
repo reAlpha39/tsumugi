@@ -240,6 +240,20 @@ def window(
         return {"total": query.count(), "items": line_outs(db, project, page.all(), with_reasons=needs_you)}
 
 
+@router.get("/lines/counts")
+def line_counts(file_id: int | None = None, q: str | None = None,
+                ctx: ProjectContext = Depends(project_ctx)) -> dict:
+    with ctx.Session() as db:
+        scope = scope_query(db, file_id=file_id, q=q)
+        statuses = dict(scope.with_entities(Line.status, func.count(Line.id)).group_by(Line.status))
+        statuses[ORPHANED] = scope_query(db, file_id=file_id, q=q, status=ORPHANED).count()
+        qc = {"clean": 0, "warning": 0, "error": 0}
+        qc.update(dict(scope.with_entities(Line.qc_status, func.count(Line.id)).group_by(Line.qc_status)))
+        files = dict(scope.with_entities(Line.file_id, func.count(Line.id)).group_by(Line.file_id)) if q else {}
+        return {"total": scope.count(), "status": statuses, "qc": qc,
+                "agent": scope_query(db, file_id=file_id, q=q, agent=True).count(), "files": files}
+
+
 @router.get("/triage/counts")
 def needs_you_counts(ctx: ProjectContext = Depends(project_ctx)) -> dict:
     with ctx.Session() as db:
